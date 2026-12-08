@@ -4,8 +4,13 @@ use froe::content::PropertyValues;
 use froe::content::node::NodeState;
 use froe::content::path::normalized_path;
 use froe::content::property::PropertyValue;
+use froe::journal::parse_record_identifier_text;
 use froe::store::Repository;
+use froe::writer::content_edit::{
+    ContentPath, node_at, node_spec, print_node_spec, print_property, typed_property,
+};
 use froe_export::json::append_json_values;
+use std::process::ExitCode;
 
 use crate::output::sanitize_terminal_text;
 
@@ -82,4 +87,75 @@ fn render_values(values: &PropertyValues) -> String {
     let mut buffer = String::new();
     append_json_values(&mut buffer, values);
     buffer
+}
+
+/// Which state `froe get` reads.
+pub(crate) enum ReadSource {
+    /// The repository head.
+    Head,
+    /// The content a named checkpoint holds.
+    Checkpoint(String),
+    /// The content under a super-root record.
+    Revision(String),
+}
+
+/// Splits `PATH/@NAME` into the node path and the property name.
+fn split_property(path: &str) -> (&str, Option<&str>) {
+    match path.rfind("/@") {
+        Some(at) => {
+            let node = if at == 0 { "/" } else { &path[..at] };
+            (node, Some(&path[at + 2..]))
+        }
+        None => (path, None),
+    }
+}
+
+fn refuse(message: &str) -> ExitCode {
+    eprintln!("froe: {}", sanitize_terminal_text(message));
+    ExitCode::FAILURE
+}
+
+/// `froe get`: one node or property in the edit format, on one line.
+pub(crate) fn print_get(
+    repository: &Repository,
+    path: &str,
+    depth: usize,
+    source: &ReadSource,
+) -> froe::Result<ExitCode> {
+    let (node_path, property_name) = split_property(path);
+    let node_path = match ContentPath::parse(node_path) {
+        Ok(parsed) => parsed,
+        Err(problem) => return Ok(refuse(&format!("{node_path}: {problem}"))),
+    };
+    let root = match source {
+        ReadSource::Head => Some(repository.content_root()?),
+        ReadSource::Checkpoint(name) => match repository
+            .checkpoints()?
+            .into_iter()
+            .find(|(candidate, _)| candidate == name)
+        {
+            Some((_, checkpoint)) => checkpoint.child_node("root")?,
+            None => return Ok(refuse(&format!("no checkpoint named {name}"))),
+        },
+        ReadSource::Revision(text) => match parse_record_identifier_text(text) {
+            Some(record) => repository.node(record).child_node("root")?,
+            None => return Ok(refuse(&format!("{text} is not a record identifier"))),
+        },
+    };
+    let Some(root) = root else {
+        return Ok(refuse("that state has no content root"));
+    };
+    let Some(node) = node_at(root, &node_path)? else {
+        return Ok(refuse(&format!("no node at {node_path}")));
+    };
+    match property_name {
+        None => println!("{}", print_node_spec(&node_spec(&node, depth)?)),
+        Some(name) => match node.property(name)? {
+            Some(property) if !name.starts_with(':') => {
+                println!("{}", print_property(&typed_property(property)));
+            }
+            _ => return Ok(refuse(&format!("no property {name} at {node_path}"))),
+        },
+    }
+    Ok(ExitCode::SUCCESS)
 }

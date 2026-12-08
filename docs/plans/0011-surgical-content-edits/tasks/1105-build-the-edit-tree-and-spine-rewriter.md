@@ -3,7 +3,7 @@ id: build-the-edit-tree-and-spine-rewriter
 title: Build The Edit Tree And Spine Rewriter
 workstream: "0011"
 kind: task
-depends_on: [define-the-edit-model-and-format]
+depends_on: [define-the-edit-model-and-format, add-the-get-command]
 gated: false
 touches:
   - crates/froe/src/writer/content_edit/tree.rs

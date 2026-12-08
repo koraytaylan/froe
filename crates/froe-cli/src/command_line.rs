@@ -93,6 +93,30 @@ pub(crate) enum Command {
         /// The content path, for example /content/dam.
         path: String,
     },
+    /// Print one node, or one property, in the typed JSON form `froe apply`
+    /// accepts (read-only).
+    ///
+    /// `PATH` is a content path such as /content/site/en; `PATH/@NAME` prints
+    /// the property NAME of that node instead. Hidden (`:`-prefixed) items
+    /// are Oak's bookkeeping and are left out; `froe node` shows them. The
+    /// path is resolved through the child maps one segment at a time, so a
+    /// read costs in proportion to its depth, never to the store's size.
+    Get {
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The content path, optionally followed by /@ and a property name.
+        path: String,
+        /// Include children this many levels deep.
+        #[arg(long, default_value_t = 0)]
+        depth: usize,
+        /// Read the content a checkpoint holds instead of the head.
+        #[arg(long, conflicts_with = "revision")]
+        checkpoint: Option<String>,
+        /// Read the content at a super-root record (a journal revision, as
+        /// `froe journal` prints it) instead of the head.
+        #[arg(long)]
+        revision: Option<String>,
+    },
     /// Show the content tree under a path.
     Tree {
         /// The segment store directory.

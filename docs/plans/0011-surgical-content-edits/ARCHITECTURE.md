@@ -9,7 +9,7 @@ Requires plans 0006 and 0007 merged (index model, property-family entry derivati
 - Every byte published is one Oak's own commit of the same batch would publish, modulo the randomized `:count_*` values; otherwise the batch is refused before the head moves.
 - One batch moves the head at most once; a refused, failed or no-op batch never moves it.
 - No existing archive byte is modified; every untouched record is preserved by identity; every checkpoint, `/:async` and every lane checkpoint is unchanged.
-- Asynchronous index state is never written; synchronous property-family index content after the batch equals plan 0007's rebuild of the edited content.
+- Asynchronous index state is never written; synchronous property-family index content after the batch equals plan 0007's rebuild of the edited content, outside `:count_*`.
 - Mutation happens only under `repo.lock`, against state replanned under that lock.
 
 ## State
@@ -32,9 +32,11 @@ froe performs the same diff-then-hook-then-publish sequence offline. Task 1102 p
 
 | Disposition | Hooks (subject to 1102's specification) |
 |---|---|
-| **Reproduce** over the changed nodes | `TypeEditor` checks, `ReferenceEditor` integrity, `NameValidator`, synchronous property-family `IndexUpdate` (mirror, unique, node type, reference, `:count_*`), `:childOrder` maintenance |
-| **Leave to the lane** | Lucene, counter and async property definitions — the lane replays checkpoint→head |
-| **Refuse by name** | version, access-control, permission, user and lock hooks; hybrid Lucene `:property-index`; `valuePattern`; mounts; hidden items |
+| **Reproduce** over the changed nodes | `TypeEditor` checks, `ReferenceEditor` integrity, `NameValidator`, `ConflictValidator` (as a refusal of `rep:MergeConflict`), synchronous property-family `IndexUpdate` (mirror, unique, node type, reference, `:count_*`, empty `:index` creation), `:childOrder` and `:source-path` maintenance |
+| **Leave to the lane** | async Lucene, counter and property definitions, and pure-NRT Lucene (read-only in a synchronous commit) — the lane replays checkpoint→head |
+| **Refuse by name** | `VersionHook`, `VersionablePathHook`, `NamespaceEditor`, `AtomicCounterEditor`, the security validators and `PermissionHook`, user/token/external-identity validators; hybrid Lucene `:property-index`; synchronous counter; pending `reindex`; nested `oak:index`; `valuePattern`; mounts; hidden items an operation names |
+
+Task 1102 pinned the chain (`docs/analysis/write-content-edits.md` §3, against Oak 1.90.0 and the image's `org.apache.sling.jcr.oak.server` 1.4.4); this table summarizes it, and §3.12 there is authoritative for the predicates.
 
 A batch that would make any refuse-disposition hook act is refused before the lock is taken (and again under it), with the hook and path named. That is how the plan stays exact: every byte froe publishes is one Oak would have published, or the batch does not run.
 
@@ -68,24 +70,26 @@ ContentChange { before, after } per changed node ── diff is the input ──
 one super-root rewrite (root + oak:index changes together) → verify → CAS → flush → reopen verify
 ```
 
-The diff is computed from the edit tree, not by walking the store: an operation on one node yields one `ContentChange`; `remove-node`, `move` and `copy` of a subtree yield one change per node in that subtree *only when* a synchronous definition can index a node there (its path filter and `declaringNodeTypes` decide; the `nodetype` index usually can, so its cost is the subtree size). The entry derivation is plan 0007's `property_collector` applied to one node's before and after state, so a rebuild and an incremental edit cannot disagree about what a node contributes.
+The diff is computed from the edit tree, not by walking the store: an operation on one node yields one `ContentChange`. `remove-node`, `move` and `copy` of a subtree always walk that subtree once — the refusal scan must see a contained access-control policy, versionable node or `oak:index` anywhere in it (`PermissionHook` and `VersionHook` recurse), and `copy` rebuilds every node — and the same walk yields the per-node changes the reached synchronous definitions index. A `move` yields removal plus addition for the index editors, plus the moved node's `:source-path`. The entry derivation is plan 0007's `property_collector` applied to one node's before and after state, so a rebuild and an incremental edit cannot disagree about what a node contributes.
 
 ### Edit format
 
 JSON lines, one operation per line, the property value encoding identical to what `froe get` prints:
 
 ```json
-{"op":"test","path":"/content/site/en","property":"jcr:title","equals":{"type":"STRING","value":"Home"}}
-{"op":"set","path":"/content/site/en/jcr:content","property":"jcr:title","value":{"type":"STRING","value":"Welcome"}}
-{"op":"set","path":"/content/site/en/jcr:content","property":"cq:tags","value":{"type":"STRING","values":["a","b"]}}
-{"op":"set","path":"/content/dam/x.png/jcr:content/renditions/original/jcr:content","property":"jcr:data","value":{"type":"BINARY","file":"./x.png"}}
+{"op":"test","path":"/content/site/en/jcr:content","property":"jcr:title","equals":{"type":"String","value":"Home"}}
+{"op":"set","path":"/content/site/en/jcr:content","property":"jcr:title","value":{"type":"String","value":"Welcome"}}
+{"op":"set","path":"/content/site/en/jcr:content","property":"cq:tags","value":{"type":"String","values":["a","b"]}}
+{"op":"set","path":"/content/dam/x.png/jcr:content/renditions/original/jcr:content","property":"jcr:data","value":{"type":"Binary","value":{"file":"./x.png"}}}
 {"op":"remove-property","path":"/content/site/en/jcr:content","property":"legacy"}
-{"op":"add-node","path":"/content/site/en/new","primaryType":"cq:Page","children":{"jcr:content":{"primaryType":"cq:PageContent","properties":{"jcr:title":{"type":"STRING","value":"New"}}}}}
+{"op":"add-node","path":"/content/site/en/new","primaryType":"cq:Page","children":{"jcr:content":{"primaryType":"cq:PageContent","properties":{"jcr:title":{"type":"String","value":"New"}}}}}
 {"op":"move","from":"/content/site/en/old","to":"/content/site/archive/old"}
 {"op":"copy","from":"/content/site/en","to":"/content/site/de"}
 {"op":"order-before","path":"/content/site/en/new","before":"about"}
 {"op":"remove-node","path":"/content/site/en/obsolete"}
 ```
+
+The full grammar — type names, value encodings, binary sources, refusals — is `docs/content-edits.md`.
 
 Operations apply in order to the evolving in-memory tree; a later operation sees an earlier one's effect, exactly as successive `Session` calls before one `save()` do. The batch is one commit: all or nothing.
 
@@ -95,7 +99,7 @@ Operations apply in order to the evolving in-memory tree; a later operation sees
 crates/froe/src/writer/content_edit/
 ├── mod.rs                public API: EditBatch, plan, PreparedEdit, apply, EditOutcome
 ├── model.rs              Operation, TypedValue, BinarySource, Precondition
-├── format.rs             JSON-lines parser/printer; round-trip with `froe get`
+├── format.rs             format errors; format/json.rs (bounded reader), format/decode.rs, format/print.rs
 ├── tree.rs               EditTree: path trie, overlay reads, bottom-up spine rewrite
 ├── structure.rs          move, copy (uuid regeneration + in-subtree reference remap), rename, order-before, :childOrder
 ├── binary.rs             BINARY values from files/base64 through write_binary_stream
@@ -113,17 +117,17 @@ docs/content-edits.md                 operator documentation and edit-format ref
 
 ### Mutation and publication order
 
-| # | Boundary | State visible after a returned error | After process death |
-|---|---|---|---|
-| 1 | lockless plan, `--dry-run` | unchanged; nothing created | unchanged |
-| 2 | `repo.lock` acquired; replan; fingerprint | unchanged; lock released | unchanged; stale lock handled as every mutating command handles it |
-| 3 | records written into a fresh archive above every physical archive number | unchanged head; unreferenced archive at the head's generation | same; the next `compact` reclaims it |
-| 4 | in-session verification of new subtrees | as 3 | as 3 |
-| 5 | `compare_and_set_head` (in memory) | as 3 | as 3 |
-| 6 | `flush`: archives fsynced, then one journal append, directory fsynced | old or new head, reported with durability uncertainty when the append's fsync failed | old or new head; never a third state |
-| 7 | reopen and verify | new head; verification failure reported with the old head named for `froe` recovery | new head |
+Cutpoints are named `content-edit.<boundary>` and armed by task 1110; the regressions named here are the tests that task adds.
 
-No step mutates an existing archive's bytes; the old head and every checkpoint stay readable throughout, and the previous content remains reachable through `journal.log` until a `froe compact` retires it.
+| Boundary / cutpoint | Preconditions | Published or durable change | Returned-error state and named regression | Abrupt-exit state and named regression | Reconciliation |
+| --- | --- | --- | --- | --- | --- |
+| Lockless plan (`--dry-run` stops here) | batch parsed; store opened read-only | none: no lock file created, no byte written | unchanged — `a_dry_run_writes_nothing_and_creates_no_lock` | unchanged — not applicable, nothing is created | rerun |
+| Lock and replan (`content-edit.after-lock`) | repository-shape check passed | `repo.lock` created or opened and locked, as every mutating command does | unchanged, lock released — `a_precondition_that_fails_under_the_lock_moves_nothing` | unchanged; a stale lock is handled as `compact` handles it — `an_edit_killed_while_holding_the_lock_leaves_the_store_unchanged` | rerun |
+| Records appended (`content-edit.before-head-publish`): content spine, binaries, index records, super-root | every operation replanned against the locked head; every `test` and `--expect-head` re-evaluated; refusals, node-type checks, reference integrity and uniqueness passed; fingerprint rechecked; new subtrees verified through the session | segments in a fresh archive above every physical archive number, unreferenced by the journal | old head plus an unreferenced archive — `an_edit_failing_before_publication_leaves_the_head_unmoved` | same — `an_edit_killed_before_publication_leaves_only_an_unreferenced_archive` | `froe compact` reclaims the archive; rerun applies afresh |
+| Head publication (`compare_and_set_head`, then `flush`; `content-edit.after-head-publish-before-flush`) | as above | `compare_and_set_head` changes nothing on disk; `flush` fsyncs the archive, syncs the directory, then appends one journal line naming the new head | old or new head; a failed journal fsync is reported as durability uncertainty naming both heads — `a_flush_failure_reports_which_heads_are_possible` | old or new head, never a third state — `an_edit_killed_during_flush_reopens_at_the_old_or_new_head` | `froe get --revision` on either head, or `froe journal`, shows which; rerun with `--expect-head` is safe |
+| Applied-state verification (`content-edit.before-applied-verification`) | head published and durable | none | reports the mismatch with both heads named — `a_failed_applied_state_verification_reports_rather_than_repairs` | not applicable: the head is durable before this boundary | rerun the check; restore the previous head from `journal.log` if needed |
+
+No boundary modifies an existing archive's bytes, and every checkpoint and the previous head stay readable throughout.
 
 ### Task graph
 
@@ -146,39 +150,74 @@ No step mutates an existing archive's bytes; the old head and every checkpoint s
 
 ### Safety case
 
-Written by task 1101 before any mutating code lands, in the form plans 0007 and 0010 use, and filled by tasks 1110 (fault table, guards) and 1113 (interoperability record, verification report, known gaps, review).
+Written by task 1101 before any mutating code lands, in the form plans 0007 and 0010 use; tasks 1110 (guards, fault tests) and 1113 (interoperability record, verification report, known gaps, review) fill the remaining subsections.
 
 #### Scope and retention
 
-_To be written by task 1101._
+**Default-safe work.** A batch changes exactly the nodes and properties its operations name; the `:childOrder`, `:source-path` (on `move`), and — on `copy`, which rebuilds the subtree as `WorkspaceDelegate.copy` does — fresh `jcr:uuid`, remapped in-subtree references, dropped hidden, version and lock properties and added autocreated items that its structural operations imply; the empty `:index` Oak creates for a selected `property` definition that lacks one; the synchronous property-family index entries those changes imply; and the `:count_*` properties Oak's editor adjusts for them. Nothing in the batch format can name anything else, and every hook whose effects froe does not reproduce refuses the batch instead (task 1102's table).
+
+**What survives unconditionally.**
+
+- Every record the batch does not change, **by identity** (a moved node is changed — it gains `:source-path` — while its descendants are shared) — so the content digest outside the changed paths and `/oak:index` is identical before and after, a testable invariant (`digest_repository_excluding` over the changed paths and the reached definitions).
+- Every checkpoint and the whole of `/:async`, lane checkpoints included. Asynchronous definitions — those `IndexUpdate.isIncluded` leaves out of a synchronous commit — are never written: their lanes index the edit from the checkpoint→head difference on their next cycle.
+- Every index definition the batch's changes cannot reach, and within a reached definition every visible property and child: maintenance touches only the definition's index storage (`:index`, `:references`/`:weakreferences`) and its `:count_*` properties. The `:count_*` values are drawn with froe's own entropy at Oak's `adjustCountSync` call sites — task 1102's open question 1, decided here: Oak's values are random too, and plan 0007 found that a definition with no counters stops being chosen by Oak's planner.
+- `journal.log` history and every existing archive.
+
+**What is made unreachable from the new head.** The replaced spine records and the replaced index records. They stay reachable through the previous journal entry — and through any checkpoint taken before the batch — until `froe compact` retires them.
+
+**No opt-in side effects.** There are no flags that widen what a batch may change. `--dry-run` writes nothing; `--yes` only answers the confirmation; `--expect-head` only narrows.
 
 #### Authoritative state
 
-_To be written by task 1101._
+The lockless plan is advisory: it prints what the batch would do, and nothing from it survives into the apply. `PreparedEdit::prepare` runs the repository-shape check, takes `repo.lock`, and then, against the locked head:
+
+1. replans every operation from disk, resolving paths afresh;
+2. re-evaluates every `test` operation and `--expect-head`;
+3. re-reads the node-type registry from `/jcr:system/jcr:nodeTypes` and the definition set from `/oak:index`, and repeats every refusal, node-type check, reference-integrity and uniqueness check;
+4. fingerprints the store directory.
+
+`apply` rechecks the fingerprint and the path identity before the first append. No record identity from the lockless plan is used after the replan — a test asserts the plan's identities are dropped (`no_record_identity_from_the_lockless_plan_survives_the_replan`).
 
 #### Mutation and publication order
 
-The table under `### Mutation and publication order` above is this section; task 1101 adds the named regression for each row.
+The table under `### Mutation and publication order` above is this section, cited by heading rather than copied so that a later edit cannot leave two versions; each row names its regression.
 
 #### Interruption prefixes
 
-_To be written by task 1101._
+For a returned error and for abrupt death at every boundary, the store is in exactly one of two states: **the old head**, possibly with an unreferenced archive at the head's generation, or **the new head**, with every new subtree verified before publication. There is no third state. `compare_and_set_head` is an in-memory move and `flush` fsyncs the archive and directory before the single journal append, so the cutpoints on either side of the compare-and-set observe the same on-disk prefix. A returned error after the journal append reports the new head as published, with the durability uncertainty of a failed fsync stated; a process that dies cannot report, so the next `froe journal` or `froe get` shows which head is current, and a rerun with `--expect-head` set to the old head refuses rather than applying twice.
 
 #### Observed outcomes
 
-_To be written by task 1101._
+`EditOutcome` is built from observed operations, never from the plan:
+
+- the head before and after (equal, and `NothingToDo`, when every operation was a no-op — the head is not moved);
+- per operation kind, the nodes added, changed and removed and the properties set and removed;
+- per binary written, its length and checksum;
+- per reached synchronous definition, the index entries added and removed;
+- the asynchronous definitions whose lanes will index the change on their next cycle, by name;
+- the archive the records were written to.
 
 #### Resources
 
-_To be written by task 1101._
+- **Memory.** The edit tree is proportional to the operations times their path depth. Each rewritten many-child node holds its child list while it is written (`ChildNodesToWrite::Many`) — the one fan-out-proportional term. Index deltas hold, per reached definition, the changed nodes times their keys. The node-type registry is read once.
+- **Subtree walks.** `remove-node`, `move` and `copy` walk the affected subtree once, always: the refusal scan needs it (task 1102's correction — a contained policy, versionable node or `oak:index` refuses the batch), and the walk carries depth-proportional state. The index stage reuses the same walk. The worst case is a `remove-node` or `copy` of a large subtree under the `nodetype` index: one walk, entries and (for `copy`) new node records proportional to the subtree's nodes, stated in the dry-run report before confirmation.
+- **Binaries** are streamed from file in 4 KiB blocks and never buffered whole; inline base64 is bounded by the 64 MiB line limit.
+- **Disk.** New records only: the spine, the binaries and the changed index records, in one new archive.
+- **Exhaustion** before the head moves (`ENOSPC`, an allocation failure surfacing as an error) leaves the old head and at most an unreferenced archive, as the table's third row states.
 
 #### Guards
 
-_Filled by task 1110._
+| Guard and production callers | Named regression | Neutralization | Observed failing result |
+| --- | --- | --- | --- |
+
+_Rows added by task 1110 as each guard lands._
 
 #### Fault and subprocess tests
 
-_Filled by task 1110._
+| Cutpoint | Fault model | Named test | Asserted prefix |
+| --- | --- | --- | --- |
+
+_Rows added by task 1110 as each cutpoint is armed._
 
 #### Interoperability
 

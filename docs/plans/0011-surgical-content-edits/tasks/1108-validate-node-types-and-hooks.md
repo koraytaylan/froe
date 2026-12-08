@@ -16,8 +16,8 @@ merged_as: ""
 **Steps:**
 
 1. Read the node-type registry from `/jcr:system/jcr:nodeTypes` with supertype closure, property and child-node definitions.
-2. Implement the `TypeEditor` checks 1102 specifies over each changed node only.
-3. Implement `NameValidator` and `ReferenceEditor` integrity as specified.
-4. Implement the refuse-disposition scan: each refusal its own typed error naming the hook and the path.
+2. Implement the `TypeEditor` checks of specification §5.1 over each changed node, refusing by name the value constraints froe does not evaluate and a node without a primary type.
+3. Implement `NameValidator` (§5.3, including PATH values with `.`/`..` elements and identifier paths) and `ReferenceEditor` integrity (§5.2, including the `entryCount` and same-commit quirks), and refuse the `rep:MergeConflict` mixin as `ConflictValidator` would.
+4. Implement the refuse-disposition scan from §3.12 — containment and ancestry for access control, versioning and `oak:index`, not only named items — each refusal its own typed error naming the hook and the path.
 
 - **Done when:** each check and each refusal has a test with a fixture node that triggers it and one that does not, and a valid AEM-shaped page/asset edit passes all checks.

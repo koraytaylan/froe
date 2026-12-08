@@ -9,6 +9,7 @@ touches:
   - crates/froe/src/writer/content_edit/mod.rs
   - crates/froe/src/writer/content_edit/model.rs
   - crates/froe/src/writer/content_edit/format.rs
+  - crates/froe/src/writer/content_edit/format
   - crates/froe/src/writer/mod.rs
   - docs/content-edits.md
 status: planned

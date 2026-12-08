@@ -6,11 +6,10 @@ kind: task
 depends_on: [define-the-edit-model-and-format]
 gated: false
 touches:
-  - crates/froe-cli/src/content_display.rs
-  - crates/froe-cli/src/command_line.rs
-  - crates/froe-cli/src/main.rs
-  - crates/froe-cli/src/command_line/tests.rs
+  - crates/froe/src/writer/content_edit
+  - crates/froe-cli/src
   - crates/froe-cli/tests/command_line_tests
+  - docs/content-edits.md
 status: planned
 merged_as: ""
 ---

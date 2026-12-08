@@ -1,0 +1,339 @@
+//! Reading stored content into the edit model: what `froe get` prints.
+//!
+//! A node becomes a [`NodeSpec`] whose printing parses back with the edit
+//! format, so it can be edited and applied. Lookup goes through the child
+//! maps one path segment at a time — never a walk — so a read costs in
+//! proportion to the path's depth, not to the store or to any node's width.
+//!
+//! Hidden (`:`-prefixed) properties and children are Oak's bookkeeping
+//! (`:childOrder`, index storage) and are not part of the edit model; they
+//! are left out, as the format refuses them. `froe node` shows them.
+
+use crate::content::node::{NodeState, PropertyState, PropertyValues};
+use crate::content::property::{PropertyType, PropertyValue};
+use crate::content::value::BinaryValue;
+use crate::error::Result;
+use crate::writer::content_edit::model::{
+    BinarySource, ContentPath, NodeSpec, TypedProperty, TypedValue,
+};
+
+/// Resolves `path` below `root` (a content root), one child-map lookup
+/// per segment.
+pub fn node_at<'provider>(
+    root: NodeState<'provider>,
+    path: &ContentPath,
+) -> Result<Option<NodeState<'provider>>> {
+    let mut current = root;
+    for name in path.segments() {
+        match current.child_node(name)? {
+            Some(child) => current = child,
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(current))
+}
+
+/// Converts one stored value. Stored text is taken as Oak wrote it, not
+/// re-validated: a read must show what is there.
+fn typed_value(value: PropertyValue) -> TypedValue {
+    match value {
+        PropertyValue::String(text) => TypedValue::String(text),
+        PropertyValue::Binary(BinaryValue::Inline {
+            length,
+            record_identifier,
+        }) => TypedValue::Binary(BinarySource::Preserved {
+            record: record_identifier,
+            length,
+        }),
+        PropertyValue::Binary(BinaryValue::External { blob_identifier }) => {
+            TypedValue::Binary(BinarySource::External {
+                identifier: blob_identifier,
+            })
+        }
+        PropertyValue::Long(number) => TypedValue::Long(number),
+        PropertyValue::Double(number) => TypedValue::Double(number),
+        PropertyValue::Date(text) => TypedValue::Date(text),
+        PropertyValue::Boolean(truth) => TypedValue::Boolean(truth),
+        PropertyValue::Name(text) => TypedValue::Name(text),
+        PropertyValue::Path(text) => TypedValue::Path(text),
+        PropertyValue::Reference(text) => TypedValue::Reference(text),
+        PropertyValue::WeakReference(text) => TypedValue::WeakReference(text),
+        PropertyValue::Uri(text) => TypedValue::Uri(text),
+        PropertyValue::Decimal(text) => TypedValue::Decimal(text),
+    }
+}
+
+/// Converts a stored property into the edit model.
+#[must_use]
+pub fn typed_property(property: PropertyState) -> TypedProperty {
+    match property.values {
+        PropertyValues::Single(value) => TypedProperty::single(typed_value(value)),
+        PropertyValues::Multiple(values) => {
+            let values = values.into_iter().map(typed_value).collect();
+            // Every value a stored property decodes to carries the type
+            // its template names, so the multiple constructor's check
+            // cannot fail; fall back to an empty list rather than panic
+            // on a store that proves otherwise.
+            TypedProperty::multiple(property.property_type, values).unwrap_or_else(|_| {
+                TypedProperty::multiple(property.property_type, Vec::new())
+                    .unwrap_or_else(|_| unreachable!("an empty list has no mismatched value"))
+            })
+        }
+    }
+}
+
+/// The names a `jcr:primaryType` or `jcr:mixinTypes` property carries, when
+/// it is stored as Oak stores it (NAME values).
+fn names_of(property: &PropertyState) -> Option<Vec<String>> {
+    if property.property_type != PropertyType::Name {
+        return None;
+    }
+    let values: Vec<&PropertyValue> = match &property.values {
+        PropertyValues::Single(value) => vec![value],
+        PropertyValues::Multiple(values) => values.iter().collect(),
+    };
+    values
+        .into_iter()
+        .map(|value| match value {
+            PropertyValue::Name(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Reads a node into the edit model, with its children `depth` levels
+/// deep (0: the node's own properties only).
+pub fn node_spec(node: &NodeState<'_>, depth: usize) -> Result<NodeSpec> {
+    let mut spec = NodeSpec::default();
+    for property in node.properties()? {
+        if property.name.starts_with(':') {
+            continue;
+        }
+        match property.name.as_str() {
+            "jcr:primaryType" if !matches!(property.values, PropertyValues::Multiple(_)) => {
+                spec.primary_type = names_of(&property).and_then(|mut names| names.pop());
+                if spec.primary_type.is_none() {
+                    spec.properties
+                        .push((property.name.clone(), typed_property(property)));
+                }
+            }
+            "jcr:mixinTypes" => match names_of(&property) {
+                Some(names) => spec.mixins = names,
+                None => spec
+                    .properties
+                    .push((property.name.clone(), typed_property(property))),
+            },
+            _ => spec
+                .properties
+                .push((property.name.clone(), typed_property(property))),
+        }
+    }
+    if depth > 0 {
+        for (name, child) in node.child_node_entries()? {
+            if !name.starts_with(':') {
+                spec.children.push((name, node_spec(&child, depth - 1)?));
+            }
+        }
+    }
+    Ok(spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use super::{node_at, node_spec};
+    use crate::content::node::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::content::provider::SegmentProvider;
+    use crate::content::template::Template;
+    use crate::error::Result;
+    use crate::segment::identifier::SegmentIdentifier;
+    use crate::segment::record::RecordIdentifier;
+    use crate::segment::view::SegmentView;
+    use crate::writer::content_edit::format::{parse_node_spec, print_node_spec};
+    use crate::writer::content_edit::model::{BinarySource, ContentPath, TypedValue};
+    use crate::writer::memory_segments::MemorySegments as MemoryStore;
+    use crate::writer::record_writer::{
+        ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, RecordWriter,
+        sort_properties_for_template,
+    };
+    use crate::writer::segment_builder::GarbageCollectionGeneration;
+
+    fn new_writer() -> RecordWriter<MemoryStore> {
+        RecordWriter::new(
+            MemoryStore::default(),
+            GarbageCollectionGeneration {
+                generation: 1,
+                full_generation: 1,
+                is_compacted: false,
+            },
+        )
+    }
+
+    /// Counts every segment access, the unit every record read costs.
+    struct CountingProvider<'inner> {
+        inner: &'inner MemoryStore,
+        segment_reads: Cell<usize>,
+    }
+
+    impl SegmentProvider for CountingProvider<'_> {
+        fn segment(&self, segment_identifier: SegmentIdentifier) -> Result<SegmentView<'_>> {
+            self.segment_reads.set(self.segment_reads.get() + 1);
+            self.inner.segment(segment_identifier)
+        }
+
+        fn string(&self, record_identifier: RecordIdentifier) -> Result<Arc<str>> {
+            crate::content::value::read_string(self, record_identifier).map(Arc::from)
+        }
+
+        fn template(&self, record_identifier: RecordIdentifier) -> Result<Arc<Template>> {
+            crate::content::template::read_template(self, record_identifier).map(Arc::new)
+        }
+    }
+
+    const WIDTH: usize = 3_000;
+
+    /// `/wide` with [`WIDTH`] children, each with a title, one with a
+    /// binary and a multi-valued property; `/wide` itself has mixins.
+    fn wide_store() -> (MemoryStore, RecordIdentifier) {
+        let mut writer = new_writer();
+        let mut children = Vec::with_capacity(WIDTH);
+        for index in 0..WIDTH {
+            let title = writer.write_string(&format!("title {index}")).unwrap();
+            let mut properties = vec![PropertyToWrite {
+                name: "jcr:title".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Single(title),
+            }];
+            if index == 7 {
+                let binary = writer.write_binary_content(b"seven").unwrap();
+                let first = writer.write_string("a").unwrap();
+                let second = writer.write_string("b").unwrap();
+                properties.push(PropertyToWrite {
+                    name: "data".to_owned(),
+                    property_type: PropertyType::Binary,
+                    values: PropertyValuesToWrite::Single(binary),
+                });
+                properties.push(PropertyToWrite {
+                    name: "tags".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValuesToWrite::Multiple(vec![first, second]),
+                });
+                let hidden = writer.write_string("x").unwrap();
+                properties.push(PropertyToWrite {
+                    name: ":hidden".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValuesToWrite::Single(hidden),
+                });
+            }
+            sort_properties_for_template(&mut properties);
+            let node = writer
+                .write_node(
+                    Some("nt:unstructured"),
+                    &[],
+                    &ChildNodesToWrite::Zero,
+                    &properties,
+                )
+                .unwrap();
+            children.push((format!("child{index}"), node));
+        }
+        let wide = writer
+            .write_node(
+                Some("nt:unstructured"),
+                &["mix:title".to_owned(), "mix:created".to_owned()],
+                &ChildNodesToWrite::Many(children),
+                &[],
+            )
+            .unwrap();
+        let root = writer
+            .write_node(
+                Some("rep:root"),
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "wide".to_owned(),
+                    node: wide,
+                },
+                &[],
+            )
+            .unwrap();
+        (writer.finish().unwrap(), root)
+    }
+
+    #[test]
+    fn a_lookup_costs_in_proportion_to_depth_not_width() {
+        let (store, root) = wide_store();
+        let counting = CountingProvider {
+            inner: &store,
+            segment_reads: Cell::new(0),
+        };
+        let root = NodeState::new(&counting, root);
+        let path = ContentPath::parse("/wide/child2999").unwrap();
+        let node = node_at(root, &path).unwrap().expect("present");
+        node_spec(&node, 0).unwrap();
+        let lookup_reads = counting.segment_reads.replace(0);
+
+        let wide = node_at(root, &ContentPath::parse("/wide").unwrap())
+            .unwrap()
+            .unwrap();
+        wide.child_node_entries().unwrap();
+        let enumeration_reads = counting.segment_reads.get();
+
+        assert!(
+            lookup_reads * 50 < enumeration_reads,
+            "a lookup read {lookup_reads} times, enumerating {WIDTH} children {enumeration_reads}"
+        );
+        assert!(lookup_reads < 64, "lookup read {lookup_reads} times");
+        assert!(
+            node_at(root, &ContentPath::parse("/wide/absent").unwrap())
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_read_node_prints_in_the_edit_format_and_parses_back() {
+        let (store, root) = wide_store();
+        let root = NodeState::new(&store, root);
+        let wide = node_at(root, &ContentPath::parse("/wide").unwrap())
+            .unwrap()
+            .unwrap();
+
+        let shallow = node_spec(&wide, 0).unwrap();
+        assert_eq!(shallow.primary_type.as_deref(), Some("nt:unstructured"));
+        assert_eq!(shallow.mixins, ["mix:title", "mix:created"]);
+        assert!(shallow.children.is_empty());
+
+        let deep = node_spec(&wide, 1).unwrap();
+        assert_eq!(deep.children.len(), WIDTH);
+        let seven = &deep
+            .children
+            .iter()
+            .find(|(name, _)| name == "child7")
+            .unwrap()
+            .1;
+        let names: Vec<&str> = seven
+            .properties
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert!(!names.contains(&":hidden"), "{names:?}");
+        let data = &seven
+            .properties
+            .iter()
+            .find(|(name, _)| name == "data")
+            .unwrap()
+            .1;
+        assert!(matches!(
+            data.values(),
+            [TypedValue::Binary(BinarySource::Preserved {
+                length: 5,
+                ..
+            })]
+        ));
+
+        let printed = print_node_spec(&deep);
+        assert_eq!(parse_node_spec(&printed).unwrap(), deep);
+    }
+}

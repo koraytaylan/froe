@@ -456,3 +456,47 @@ fn every_mutating_command_help_states_absent_lock_requirements() {
         }
     }
 }
+
+#[test]
+fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
+    let parsed = CommandLine::try_parse_from([
+        "froe",
+        "get",
+        "/store",
+        "/content/@title",
+        "--depth",
+        "2",
+        "--checkpoint",
+        "cp",
+    ])
+    .expect("get parses");
+    let Command::Get {
+        repository,
+        path,
+        depth,
+        checkpoint,
+        revision,
+    } = parsed.command
+    else {
+        panic!("get must dispatch to get");
+    };
+    assert_eq!(repository, std::path::PathBuf::from("/store"));
+    assert_eq!(path, "/content/@title");
+    assert_eq!(depth, 2);
+    assert_eq!(checkpoint.as_deref(), Some("cp"));
+    assert_eq!(revision, None);
+    assert!(
+        CommandLine::try_parse_from([
+            "froe",
+            "get",
+            "/store",
+            "/",
+            "--checkpoint",
+            "cp",
+            "--revision",
+            "r",
+        ])
+        .is_err(),
+        "a checkpoint and a revision name two different states"
+    );
+}

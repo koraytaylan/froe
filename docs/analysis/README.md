@@ -107,6 +107,7 @@ Write-path specifications:
 | [`write-cleanup.md`](write-cleanup.md) | Mark-and-sweep cleanup and reclaim predicates |
 | [`write-commit-path.md`](write-commit-path.md) | Node builder, merge, and checkpoint operations |
 | [`write-backup-restore-recovery.md`](write-backup-restore-recovery.md) | Backup, restore, and journal recovery |
+| [`write-content-edits.md`](write-content-edits.md) | The commit-hook chain a JCR save runs under the Sling launcher, each hook's disposition for content edits, incremental property-family index maintenance, and move, copy and child-order semantics |
 
 Facts in these documents cite the Java file and constant they came from.
 Where the official documentation and the code disagree, the code is

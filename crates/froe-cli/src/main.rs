@@ -140,6 +140,25 @@ pub(crate) fn run_inspection_command(
                 return Ok(ExitCode::FAILURE);
             }
         }
+        Command::Get {
+            repository,
+            path,
+            depth,
+            checkpoint,
+            revision,
+        } => {
+            let source = match (checkpoint, revision) {
+                (Some(name), _) => content_display::ReadSource::Checkpoint(name),
+                (None, Some(revision)) => content_display::ReadSource::Revision(revision),
+                (None, None) => content_display::ReadSource::Head,
+            };
+            return content_display::print_get(
+                &open_repository(&repository, reporter)?,
+                &path,
+                depth,
+                &source,
+            );
+        }
         Command::Tree {
             repository,
             path,

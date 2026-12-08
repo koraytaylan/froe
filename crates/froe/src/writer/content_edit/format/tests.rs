@@ -1,0 +1,497 @@
+use std::path::PathBuf;
+
+use super::{
+    FormatProblem, MAXIMUM_NESTING_DEPTH, parse_batch, parse_node_spec, parse_operation,
+    parse_property, print_node_spec, print_operation, print_property,
+};
+use crate::content::property::PropertyType;
+use crate::journal::parse_record_identifier_text;
+use crate::writer::content_edit::model::{
+    BinarySource, Condition, ContentPath, NodeSpec, Operation, PathProblem, TypedProperty,
+    TypedValue, ValueProblem, canonical_decimal,
+};
+
+/// A small deterministic generator, so a failing case reproduces.
+struct Generator(u64);
+
+impl Generator {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: u64) -> usize {
+        (self.next() % bound) as usize
+    }
+
+    fn pick<'item>(&mut self, items: &[&'item str]) -> &'item str {
+        items[self.below(items.len() as u64)]
+    }
+
+    fn text(&mut self) -> String {
+        const PIECES: [&str; 12] = [
+            "a", "Z", " ", "\"", "\\", "\n", "\t", "\u{1}", "é", "日本", "🦀", "/",
+        ];
+        (0..self.below(6)).map(|_| self.pick(&PIECES)).collect()
+    }
+
+    fn name(&mut self) -> String {
+        const NAMES: [&str; 8] = [
+            "jcr:title",
+            "sling:resourceType",
+            "a",
+            "cq:tags",
+            "x y",
+            "é",
+            "n1",
+            "jcr:content",
+        ];
+        self.pick(&NAMES).to_owned()
+    }
+
+    fn path(&mut self) -> ContentPath {
+        let mut path = ContentPath::root();
+        for _ in 0..self.below(4) {
+            path = path.child(&self.name()).unwrap();
+        }
+        path
+    }
+
+    fn value(&mut self, property_type: PropertyType) -> TypedValue {
+        let text = |kind, text: &str| TypedValue::from_text(kind, text).unwrap();
+        match property_type {
+            PropertyType::String => TypedValue::String(self.text()),
+            PropertyType::Uri => TypedValue::Uri(self.text()),
+            PropertyType::Binary => TypedValue::Binary(self.binary()),
+            PropertyType::Long => TypedValue::Long(self.next() as i64),
+            PropertyType::Double => TypedValue::Double(
+                [
+                    0.0,
+                    -0.0,
+                    1.5,
+                    1e-300,
+                    1e300,
+                    f64::NAN,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                ][self.below(8)],
+            ),
+            PropertyType::Boolean => TypedValue::Boolean(self.next().is_multiple_of(2)),
+            PropertyType::Date => text(
+                PropertyType::Date,
+                self.pick(&["2026-12-08T10:00:00.000Z", "-0001-01-01T00:00:00.000+05:30"]),
+            ),
+            PropertyType::Decimal => text(
+                PropertyType::Decimal,
+                self.pick(&["1.50", "-1E+3", "0.0000001", "12345678901234567890.1"]),
+            ),
+            other => TypedValue::from_text(other, &format!("v{}", self.text())).unwrap(),
+        }
+    }
+
+    fn binary(&mut self) -> BinarySource {
+        match self.below(4) {
+            0 => BinarySource::File(PathBuf::from("./x.png")),
+            1 => BinarySource::Inline((0..self.below(7)).map(|_| self.next() as u8).collect()),
+            2 => BinarySource::Preserved {
+                record: parse_record_identifier_text(
+                    "f81378fb-92b1-4b52-a5c8-e0a67152ed2c.000221a8",
+                )
+                .unwrap(),
+                length: self.next() >> 1,
+            },
+            _ => BinarySource::External {
+                identifier: "0123abcd#42".to_owned(),
+            },
+        }
+    }
+
+    fn property(&mut self) -> TypedProperty {
+        let property_type = PropertyType::from_tag(self.below(12) as u8 + 1).unwrap();
+        if self.next().is_multiple_of(2) {
+            TypedProperty::single(self.value(property_type))
+        } else {
+            let values = (0..self.below(4))
+                .map(|_| self.value(property_type))
+                .collect();
+            TypedProperty::multiple(property_type, values).unwrap()
+        }
+    }
+
+    fn node(&mut self, depth: usize) -> NodeSpec {
+        let mut node = NodeSpec {
+            primary_type: (!self.next().is_multiple_of(3)).then(|| "nt:unstructured".to_owned()),
+            mixins: (0..self.below(3))
+                .map(|index| format!("mix:m{index}"))
+                .collect(),
+            ..NodeSpec::default()
+        };
+        for index in 0..self.below(4) {
+            node.properties.push((format!("p{index}"), self.property()));
+        }
+        if depth > 0 {
+            for index in 0..self.below(3) {
+                node.children
+                    .push((format!("c{index}"), self.node(depth - 1)));
+            }
+        }
+        node
+    }
+
+    fn operation(&mut self) -> Operation {
+        match self.below(12) {
+            0 => Operation::Test {
+                path: self.path(),
+                condition: Condition::Exists(self.next().is_multiple_of(2)),
+            },
+            1 => Operation::Test {
+                path: self.path(),
+                condition: Condition::PropertyEquals {
+                    name: self.name(),
+                    property: self.property(),
+                },
+            },
+            2 => Operation::Test {
+                path: self.path(),
+                condition: Condition::PropertyAbsent { name: self.name() },
+            },
+            3 => Operation::TestHead {
+                head: parse_record_identifier_text("f81378fb-92b1-4b52-a5c8-e0a67152ed2c:7")
+                    .unwrap(),
+            },
+            4 => Operation::Set {
+                path: self.path(),
+                name: self.name(),
+                property: self.property(),
+            },
+            5 => Operation::RemoveProperty {
+                path: self.path(),
+                name: self.name(),
+            },
+            6 => Operation::AddNode {
+                path: self.path().child("new").unwrap(),
+                node: self.node(2),
+            },
+            7 => Operation::RemoveNode { path: self.path() },
+            8 => Operation::Move {
+                from: self.path(),
+                to: self.path(),
+            },
+            9 => Operation::Copy {
+                from: self.path(),
+                to: self.path(),
+            },
+            10 => Operation::OrderBefore {
+                path: self.path(),
+                before: (self.next().is_multiple_of(2)).then(|| self.name()),
+            },
+            _ => {
+                if self.next().is_multiple_of(2) {
+                    Operation::Rename {
+                        path: self.path(),
+                        name: self.name(),
+                    }
+                } else {
+                    Operation::SetMixins {
+                        path: self.path(),
+                        mixins: vec!["mix:referenceable".to_owned()],
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn printing_then_parsing_returns_every_generated_operation() {
+    let mut generator = Generator(0x9E37_79B9_7F4A_7C15);
+    let mut batch = String::new();
+    let mut expected = Vec::new();
+    for _ in 0..2_000 {
+        let operation = generator.operation();
+        let line = print_operation(&operation);
+        assert_eq!(parse_operation(&line).unwrap(), operation, "line: {line}");
+        batch.push_str(&line);
+        batch.push('\n');
+        expected.push(operation);
+    }
+    assert_eq!(parse_batch(batch.as_bytes()).unwrap(), expected);
+}
+
+#[test]
+fn printing_then_parsing_returns_every_generated_node_and_property() {
+    let mut generator = Generator(0xD1B5_4A32_D192_ED03);
+    for _ in 0..500 {
+        let node = generator.node(3);
+        assert_eq!(parse_node_spec(&print_node_spec(&node)).unwrap(), node);
+        let property = generator.property();
+        assert_eq!(
+            parse_property(&print_property(&property)).unwrap(),
+            property
+        );
+    }
+}
+
+#[test]
+fn a_single_value_and_a_one_element_array_stay_distinct() {
+    let single = parse_property(r#"{"type":"String","value":"a"}"#).unwrap();
+    let multiple = parse_property(r#"{"type":"String","values":["a"]}"#).unwrap();
+    assert!(!single.is_multiple());
+    assert!(multiple.is_multiple());
+    assert_ne!(single, multiple);
+    let empty = parse_property(r#"{"type":"Long","values":[]}"#).unwrap();
+    assert_eq!(empty.property_type(), PropertyType::Long);
+    assert!(empty.values().is_empty());
+}
+
+#[test]
+fn a_long_is_read_exactly_beyond_double_precision() {
+    let property = parse_property(r#"{"type":"Long","value":9007199254740993}"#).unwrap();
+    assert_eq!(property.values(), [TypedValue::Long(9_007_199_254_740_993)]);
+}
+
+#[test]
+fn decimals_render_as_big_decimal_to_string() {
+    for (input, expected) in [
+        ("1.50", "1.50"),
+        ("-0.00", "0.00"),
+        ("+5", "5"),
+        ("00012", "12"),
+        (".5", "0.5"),
+        ("5.", "5"),
+        ("1e3", "1E+3"),
+        ("1.5E+3", "1.5E+3"),
+        ("12e-3", "0.012"),
+        ("0.000001", "0.000001"),
+        ("0.0000001", "1E-7"),
+        ("-123.45e-10", "-1.2345E-8"),
+        ("0E+3", "0E+3"),
+    ] {
+        assert_eq!(
+            canonical_decimal(input).as_deref(),
+            Some(expected),
+            "{input}"
+        );
+    }
+    for input in [
+        "",
+        "-",
+        ".",
+        "1e",
+        "abc",
+        "1.2.3",
+        "1e2147483648",
+        "NaN",
+        "1_0",
+        " 1",
+    ] {
+        assert_eq!(canonical_decimal(input), None, "{input:?}");
+    }
+}
+
+fn problem(line: &str) -> (String, FormatProblem) {
+    let error = parse_operation(line).unwrap_err();
+    (error.field, error.problem)
+}
+
+#[test]
+fn malformed_json_names_the_offset() {
+    assert!(matches!(
+        problem(r#"{"op":"remove-node","path":"/a""#).1,
+        FormatProblem::MalformedJson { offset: 31, .. }
+    ));
+    assert!(matches!(
+        problem("{} x").1,
+        FormatProblem::MalformedJson { .. }
+    ));
+    assert!(matches!(
+        problem(r#"{"op":"x\ud800"}"#).1,
+        FormatProblem::MalformedJson { .. }
+    ));
+    assert!(matches!(
+        problem("{\"op\":\"a\u{1}\"}").1,
+        FormatProblem::MalformedJson { .. }
+    ));
+    assert!(matches!(
+        problem(r#"{"a":01}"#).1,
+        FormatProblem::MalformedJson { .. }
+    ));
+}
+
+#[test]
+fn unknown_and_duplicate_fields_are_refused() {
+    assert_eq!(
+        problem(r#"{"op":"remove-node","path":"/a","recursive":true}"#),
+        ("recursive".to_owned(), FormatProblem::UnknownField)
+    );
+    assert_eq!(
+        problem(r#"{"op":"remove-node","path":"/a","path":"/b"}"#).1,
+        FormatProblem::DuplicateKey("path".to_owned())
+    );
+    assert_eq!(
+        problem(
+            r#"{"op":"set","path":"/a","property":"p","value":{"type":"Long","value":1,"vlaue":2}}"#
+        ),
+        ("value.vlaue".to_owned(), FormatProblem::UnknownField)
+    );
+    assert_eq!(
+        problem(r#"{"op":"frobnicate"}"#).1,
+        FormatProblem::UnknownOperation("frobnicate".to_owned())
+    );
+    assert_eq!(
+        problem(r#"{"op":"remove-node"}"#),
+        ("path".to_owned(), FormatProblem::MissingField)
+    );
+}
+
+#[test]
+fn invalid_paths_and_names_are_refused() {
+    for (path, expected) in [
+        ("a/b", PathProblem::NotAbsolute),
+        ("/a/", PathProblem::TrailingSlash),
+    ] {
+        let line = format!(r#"{{"op":"remove-node","path":"{path}"}}"#);
+        assert_eq!(problem(&line).1, FormatProblem::InvalidPath(expected));
+    }
+    for path in [
+        "/a//b", "/a/../b", "/a/./b", "/:hidden", "/a[2]", "/a|b", "/a*",
+    ] {
+        let line = format!(r#"{{"op":"remove-node","path":"{path}"}}"#);
+        assert!(
+            matches!(
+                problem(&line).1,
+                FormatProblem::InvalidPath(PathProblem::InvalidSegment { .. })
+            ),
+            "{path}"
+        );
+    }
+    assert!(matches!(
+        problem(r#"{"op":"rename","path":"/a","name":"b/c"}"#),
+        (field, FormatProblem::InvalidName { .. }) if field == "name"
+    ));
+    assert!(matches!(
+        problem(r#"{"op":"add-node","path":"/a","children":{":x":{}}}"#),
+        (field, FormatProblem::InvalidName { .. }) if field == "children.:x"
+    ));
+}
+
+#[test]
+fn values_of_the_wrong_type_or_grammar_are_refused() {
+    let set = |value: &str| {
+        problem(&format!(
+            r#"{{"op":"set","path":"/a","property":"p","value":{value}}}"#
+        ))
+    };
+    assert_eq!(
+        set(r#"{"type":"Long","value":1.5}"#),
+        (
+            "value.value".to_owned(),
+            FormatProblem::InvalidValue(ValueProblem::Unparseable {
+                property_type: PropertyType::Long,
+                details: "not an integer within 64 bits"
+            })
+        )
+    );
+    let invalid_values = [
+        r#"{"type":"Double","value":"1.5"}"#,
+        r#"{"type":"Double","value":1e400}"#,
+        r#"{"type":"Date","value":"2026-12-08"}"#,
+        r#"{"type":"Decimal","value":"1,5"}"#,
+        r#"{"type":"Name","value":""}"#,
+        r#"{"type":"Binary","value":{"base64":"QQ="}}"#,
+        r#"{"type":"Binary","value":{"base64":"QR=="}}"#,
+        r#"{"type":"Binary","value":{"record":"x","length":1}}"#,
+    ];
+    for value in invalid_values {
+        assert!(
+            matches!(set(value).1, FormatProblem::InvalidValue(_)),
+            "{value}"
+        );
+    }
+    let wrong_shapes = [
+        r#"{"type":"Long","value":"1"}"#,
+        r#"{"type":"Boolean","value":"true"}"#,
+        r#"{"type":"Binary","value":{}}"#,
+        r#"{"type":"String"}"#,
+    ];
+    for value in wrong_shapes {
+        assert!(
+            matches!(set(value).1, FormatProblem::WrongShape { .. }),
+            "{value}"
+        );
+    }
+    assert_eq!(
+        set(r#"{"type":"string","value":"a"}"#).1,
+        FormatProblem::UnknownType("string".to_owned())
+    );
+    assert_eq!(
+        set(r#"{"type":"String","value":"a","values":["b"]}"#),
+        ("value.values".to_owned(), FormatProblem::UnknownField)
+    );
+}
+
+#[test]
+fn type_and_mixin_properties_have_their_own_fields() {
+    assert!(matches!(
+        problem(r#"{"op":"set","path":"/a","property":"jcr:primaryType","value":{"type":"Name","value":"nt:base"}}"#).1,
+        FormatProblem::ReservedProperty(_)
+    ));
+    assert!(matches!(
+        problem(r#"{"op":"add-node","path":"/a","properties":{"jcr:mixinTypes":{"type":"Name","values":[]}}}"#).1,
+        FormatProblem::ReservedProperty(_)
+    ));
+}
+
+#[test]
+fn a_test_takes_exactly_one_condition() {
+    for line in [
+        r#"{"op":"test","path":"/a"}"#,
+        r#"{"op":"test","path":"/a","exists":true,"property":"p"}"#,
+        r#"{"op":"test","path":"/a","property":"p"}"#,
+        r#"{"op":"test","path":"/a","exists":true,"absent":true}"#,
+    ] {
+        assert_eq!(problem(line).1, FormatProblem::AmbiguousCondition, "{line}");
+    }
+}
+
+#[test]
+fn nesting_beyond_the_bound_is_refused() {
+    let deep = "[".repeat(MAXIMUM_NESTING_DEPTH + 2);
+    assert_eq!(problem(&deep).1, FormatProblem::TooDeep);
+}
+
+#[test]
+fn a_batch_names_the_failing_line_and_skips_blank_ones() {
+    let batch = "\n{\"op\":\"remove-node\",\"path\":\"/a\"}\r\n\n{\"op\":\"remove-node\"}\n";
+    let error = parse_batch(batch.as_bytes()).unwrap_err();
+    assert_eq!(error.line, 4);
+    assert_eq!(error.to_string(), "line 4: path: required but missing");
+    assert_eq!(parse_batch(&b"\n  \n"[..]).unwrap(), Vec::new());
+    let error = parse_batch(&b"{\"op\":\"remove-node\",\"path\":\"/\xff\"}"[..]).unwrap_err();
+    assert_eq!((error.line, error.problem), (1, FormatProblem::NotUtf8));
+}
+
+#[test]
+fn content_paths_navigate() {
+    let path = ContentPath::parse("/content/site/en").unwrap();
+    assert_eq!(path.name(), Some("en"));
+    assert_eq!(path.parent().unwrap().as_str(), "/content/site");
+    assert_eq!(
+        ContentPath::parse("/a").unwrap().parent(),
+        Some(ContentPath::root())
+    );
+    assert_eq!(
+        path.segments().collect::<Vec<_>>(),
+        ["content", "site", "en"]
+    );
+    assert!(path.is_same_or_descendant_of(&ContentPath::parse("/content").unwrap()));
+    assert!(
+        !ContentPath::parse("/contents")
+            .unwrap()
+            .is_same_or_descendant_of(&ContentPath::parse("/content").unwrap())
+    );
+    assert!(path.is_same_or_descendant_of(&ContentPath::root()));
+    assert_eq!(ContentPath::root().segments().count(), 0);
+}

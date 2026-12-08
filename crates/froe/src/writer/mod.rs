@@ -13,6 +13,7 @@
 pub mod backup;
 pub mod commit;
 pub mod compaction;
+pub mod content_edit;
 /// Cutpoints the write path calls at its durability boundaries, and the
 /// probes that arm them. The cutpoints sit wherever a run touches disk —
 /// the tar writer, the sweep, the journal rewrite, the maintenance apply —

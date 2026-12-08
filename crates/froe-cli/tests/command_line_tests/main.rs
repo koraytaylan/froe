@@ -8,6 +8,7 @@ use froe::writer::store_writer::WritableRepository;
 
 mod compaction;
 mod compaction_decisions;
+mod content;
 mod diagnostics;
 mod export;
 mod index;
