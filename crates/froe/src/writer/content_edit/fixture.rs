@@ -443,6 +443,10 @@ pub(crate) fn standard_types() -> Vec<TypeDef> {
             ..TypeDef::mixin("mix:versionable")
         },
         TypeDef::mixin("rep:MergeConflict"),
+        TypeDef {
+            residual_properties: true,
+            ..TypeDef::mixin("my:residualMixin")
+        },
         TypeDef::mixin("mix:atomicCounter"),
         TypeDef::primary("oak:QueryIndexDefinition"),
         TypeDef {

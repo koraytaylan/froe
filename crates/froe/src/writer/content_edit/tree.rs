@@ -128,6 +128,9 @@ pub struct EditTree<'provider> {
     root: EditedNode,
     registry: NodeTypeRegistry<'provider>,
     new_binaries_refused: bool,
+    /// The targets of the batch's copies: Oak commits each before the
+    /// rest, so to the session they are stored content, not added.
+    copied: Vec<ContentPath>,
 }
 
 impl<'provider> EditTree<'provider> {
@@ -144,6 +147,7 @@ impl<'provider> EditTree<'provider> {
             registry: NodeTypeRegistry::new(&root)?,
             root: EditedNode::stored(root.record_identifier()),
             new_binaries_refused: false,
+            copied: Vec::new(),
         })
     }
 

@@ -132,6 +132,23 @@ impl EditTree<'_> {
 
     pub(super) fn move_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
         self.check_relocation(from, to)?;
+        // After Oak's copy commit the copy is in the session's base state,
+        // so a move of it is annotated with `:source-path`; froe's stored
+        // state does not hold it, and refuses rather than guess.
+        if let Some(copied) = self
+            .copied
+            .iter()
+            .find(|copied| from.is_same_or_descendant_of(copied))
+        {
+            return Err(EditError::rule(
+                "R-copy",
+                from.as_str(),
+                format!(
+                    "{} was copied earlier in this batch; move or rename it in a later batch",
+                    copied.as_str()
+                ),
+            ));
+        }
         let source = self.source_path(from);
         let transiently_added = match ContentPath::parse(&source) {
             Ok(source) => self.stored_view(&source)?.is_none(),
@@ -221,7 +238,12 @@ impl EditTree<'_> {
         })?;
         self.check_relocation(path, &to)?;
         let next = if self.parent_is_orderable(&parent_path)? {
-            let names = self.pinned_child_names(&parent_path)?;
+            // `parent.getNodes()`: hidden children are not siblings.
+            let names: Vec<String> = self
+                .pinned_child_names(&parent_path)?
+                .into_iter()
+                .filter(|name| !name.starts_with(':'))
+                .collect();
             let position = names.iter().position(|name| *name == old_name);
             position.and_then(|position| names.get(position + 1).cloned())
         } else {
@@ -389,6 +411,7 @@ impl EditTree<'_> {
         let parent = self.existing_node_mut(&to_parent)?;
         place_child(parent, &to_name, copy);
         append_to_child_order(provider, parent, &to_name)?;
+        self.copied.push(to.clone());
         Ok(())
     }
 }

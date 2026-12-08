@@ -404,6 +404,13 @@ fn incremental_maintenance_equals_a_rebuild_over_generated_batches() {
                 &uuids,
             ));
         }
+        // Oak's `ReferenceEditor` does not index a strong reference added in
+        // a commit that moves (removes and re-adds) its target — a quirk
+        // froe reproduces and a rebuild does not have. Keep the two apart so
+        // the comparison with a rebuild stays meaningful.
+        if lines.iter().any(|line| line.contains(r#""op":"move""#)) {
+            lines.retain(|line| !line.contains(r#""type":"Reference""#));
+        }
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
         match edit(&mut store, head, &lines) {
             Ok((new_head, report)) => {
@@ -435,7 +442,8 @@ fn incremental_maintenance_equals_a_rebuild_over_generated_batches() {
         assert_eq!(unique_entries(&store, head), rebuilt(&store, head, "uuid"));
         assert_eq!(
             mirror(&store, head, "reference", ":references"),
-            references(&store, head, false)
+            references(&store, head, false),
+            "{lines:?}"
         );
         assert_eq!(
             mirror(&store, head, "reference", ":weakreferences"),
@@ -587,5 +595,34 @@ fn every_selected_property_definition_gets_an_index_node() {
             .maintained
             .iter()
             .all(|delta| delta.added.is_empty() && delta.removed.is_empty())
+    );
+}
+
+#[test]
+fn a_node_removed_and_re_added_with_its_identifier_keeps_new_references_indexed() {
+    // Oak's diff sees one changed node with the same jcr:uuid, so the
+    // identifier never leaves and a reference added to it is indexed.
+    let uuid = "0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21";
+    let target = format!(
+        r#"{{"op":"add-node","path":"/content/target","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{uuid}"}}}}}}"#
+    );
+    let (mut store, head) = indexed_store(Vec::new());
+    let (head, _) = edit(&mut store, head, &[&target]).unwrap();
+    let reference = format!(
+        r#"{{"op":"set","path":"/content","property":"link","value":{{"type":"Reference","value":"{uuid}"}}}}"#
+    );
+    let (head, _) = edit(
+        &mut store,
+        head,
+        &[
+            r#"{"op":"remove-node","path":"/content/target"}"#,
+            &target,
+            &reference,
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        mirror(&store, head, "reference", ":references"),
+        BTreeSet::from([(uuid.to_owned(), "/content/link".to_owned())])
     );
 }

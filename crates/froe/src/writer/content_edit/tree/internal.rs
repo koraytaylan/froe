@@ -23,6 +23,7 @@ impl<'provider> EditTree<'provider> {
             registry: NodeTypeRegistry::new(&NodeState::new(provider, root))?,
             root: EditedNode::stored(root),
             new_binaries_refused: false,
+            copied: Vec::new(),
         })
     }
 

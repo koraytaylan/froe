@@ -500,3 +500,43 @@ fn structural_refusals_name_their_cause() {
     .unwrap()
     .unwrap();
 }
+
+#[test]
+fn a_node_copied_in_the_batch_is_not_moved_in_it() {
+    // Oak's copy commits first, so a later move of the copy would carry a
+    // :source-path froe cannot derive from the stored state.
+    let (_, problem) = refused(&[
+        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
+        r#"{"op":"move","from":"/content/plain/x2/deep","to":"/content/plain/deep"}"#,
+    ]);
+    assert_eq!(rule_of(&problem), "R-copy");
+    let (_, problem) = refused(&[
+        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
+        r#"{"op":"rename","path":"/content/plain/x2","name":"x3"}"#,
+    ]);
+    assert_eq!(rule_of(&problem), "R-copy");
+}
+
+#[test]
+fn removing_a_mixin_whose_residual_definition_matches_a_property_is_refused() {
+    let (mut store, head) = store(
+        &standard_types(),
+        vec![(
+            "content",
+            Node::typed("nt:folder").child(
+                "n",
+                Node::typed("nt:unstructured")
+                    .mixin("my:residualMixin")
+                    .string("anything", "v"),
+            ),
+        )],
+    );
+    let Err(EditError::Refused { problem, .. }) = apply(
+        &mut store,
+        head,
+        &[r#"{"op":"set-mixins","path":"/content/n","mixins":[]}"#],
+    ) else {
+        panic!("the removal was accepted");
+    };
+    assert_eq!(rule_of(&problem), "R-copy");
+}

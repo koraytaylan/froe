@@ -14,7 +14,6 @@
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
-use crate::error::Result;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
 
@@ -37,6 +36,12 @@ impl NodeChange<'_> {
 
 /// Calls `visit` for every node `changes` touch, reading the stored and the
 /// written records through `provider`.
+///
+/// A subtree change is expanded the way Oak's diff reports it: a node that
+/// exists on both sides is one change with both states (so an identifier
+/// that stayed is not reported as removed and re-added), one on a single
+/// side is a removal or an addition, and a subtree whose record is the same
+/// on both sides is not entered at all.
 pub(crate) fn for_each_node_change<'provider, E: From<crate::error::Error>>(
     provider: &'provider dyn SegmentProvider,
     changes: &[ContentChange],
@@ -51,46 +56,60 @@ pub(crate) fn for_each_node_change<'provider, E: From<crate::error::Error>>(
                 before,
                 after,
             })?,
-            ChangeScope::Subtree => {
-                if let Some(before) = before {
-                    walk(&change.path, before, &mut |path, node| {
-                        visit(NodeChange {
-                            path,
-                            before: Some(node),
-                            after: None,
-                        })
-                    })?;
-                }
-                if let Some(after) = after {
-                    walk(&change.path, after, &mut |path, node| {
-                        visit(NodeChange {
-                            path,
-                            before: None,
-                            after: Some(node),
-                        })
-                    })?;
-                }
-            }
+            ChangeScope::Subtree => walk(&change.path, before, after, &mut visit)?,
         }
     }
     Ok(())
 }
 
-/// Visits `root` and every descendant, parents first, with an explicit
+type Pending<'provider> = (
+    ContentPath,
+    Option<NodeState<'provider>>,
+    Option<NodeState<'provider>>,
+);
+
+/// Visits a subtree's nodes on both sides, parents first, with an explicit
 /// stack so a deep subtree cannot exhaust the thread's.
 fn walk<'provider, E: From<crate::error::Error>>(
     path: &ContentPath,
-    root: NodeState<'provider>,
-    visit: &mut dyn FnMut(ContentPath, NodeState<'provider>) -> std::result::Result<(), E>,
+    before: Option<NodeState<'provider>>,
+    after: Option<NodeState<'provider>>,
+    visit: &mut dyn FnMut(NodeChange<'provider>) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), E> {
-    let mut pending = vec![(path.clone(), root)];
-    while let Some((path, node)) = pending.pop() {
-        let children: Result<Vec<(String, NodeState<'provider>)>> = node.child_node_entries();
-        let children = children?;
-        visit(path.clone(), node)?;
-        for (name, child) in children.into_iter().rev() {
-            pending.push((path.stored_child(&name), child));
+    let mut pending: Vec<Pending<'provider>> = vec![(path.clone(), before, after)];
+    while let Some((path, before, after)) = pending.pop() {
+        if let (Some(before), Some(after)) = (&before, &after)
+            && before.record_identifier() == after.record_identifier()
+        {
+            continue;
         }
+        let before_children: Vec<(String, NodeState<'provider>)> = match &before {
+            Some(node) => node.child_node_entries()?,
+            None => Vec::new(),
+        };
+        let after_children: Vec<(String, NodeState<'provider>)> = match &after {
+            Some(node) => node.child_node_entries()?,
+            None => Vec::new(),
+        };
+        let mut children: Vec<Pending<'provider>> = Vec::new();
+        for (name, child) in &before_children {
+            let other = after_children
+                .iter()
+                .find(|(other, _)| other == name)
+                .map(|(_, node)| *node);
+            children.push((path.stored_child(name), Some(*child), other));
+        }
+        for (name, child) in &after_children {
+            if !before_children.iter().any(|(other, _)| other == name) {
+                children.push((path.stored_child(name), None, Some(*child)));
+            }
+        }
+        visit(NodeChange {
+            path: path.clone(),
+            before,
+            after,
+        })?;
+        pending.extend(children.into_iter().rev());
     }
     Ok(())
 }

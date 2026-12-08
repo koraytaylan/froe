@@ -477,7 +477,51 @@ fn check_mixin_removal(
             ));
         }
     }
+    // Residual definitions: Oak removes an item that matched one only when
+    // no remaining definition matches or the old one was protected — froe
+    // does not read protection, so any match refuses.
+    let residual = node_type.residual_property_definitions()?;
+    if !residual.is_empty() {
+        for name in super::internal::property_names_of(provider, node)? {
+            if name.starts_with(':') || name == "jcr:primaryType" || name == "jcr:mixinTypes" {
+                continue;
+            }
+            let Some(property) = edited_property(provider, node, &name)? else {
+                continue;
+            };
+            let multiple = property.is_multiple();
+            let key = crate::writer::content_edit::node_types::property_key(
+                property.property_type(),
+                multiple,
+            );
+            let undefined = if multiple { "UNDEFINEDS" } else { "UNDEFINED" };
+            if residual
+                .iter()
+                .any(|definition| definition.key == key || definition.key == undefined)
+            {
+                return Err(EditError::rule(
+                    "R-copy",
+                    path.as_str(),
+                    format!(
+                        "removing {mixin} may make Oak remove property {name}, which a residual \
+                         definition of {mixin} matches"
+                    ),
+                ));
+            }
+        }
+    }
     let children = child_names_of(provider, node)?;
+    if !node_type.residual_child_definitions()?.is_empty()
+        && children.iter().any(|name| !name.starts_with(':'))
+    {
+        return Err(EditError::rule(
+            "R-copy",
+            path.as_str(),
+            format!(
+                "removing {mixin} may make Oak remove child nodes a residual definition of it matches"
+            ),
+        ));
+    }
     for (name, _) in node_type.all_named_child_definitions()? {
         if children.contains(&name) {
             return Err(EditError::rule(
