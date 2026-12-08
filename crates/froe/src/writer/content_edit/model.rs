@@ -158,6 +158,17 @@ impl ContentPath {
         }))
     }
 
+    /// The path of a stored child `name`, as the store names it — hidden
+    /// and otherwise unusual names included, which an operation could not
+    /// name but a walk of stored content meets.
+    pub(crate) fn stored_child(&self, name: &str) -> Self {
+        Self(if self.is_root() {
+            format!("/{name}")
+        } else {
+            format!("{}/{name}", self.0)
+        })
+    }
+
     /// Whether `self` is `other` or one of its descendants.
     #[must_use]
     pub fn is_same_or_descendant_of(&self, other: &Self) -> bool {

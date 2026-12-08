@@ -1,0 +1,277 @@
+use crate::content::property::PropertyType;
+use crate::segment::record::RecordIdentifier;
+use crate::writer::content_edit::fixture::{Node, apply, standard_types, store};
+use crate::writer::content_edit::problem::{EditError, EditProblem};
+use crate::writer::memory_segments::MemorySegments;
+
+use super::Hooks;
+
+const UUID: &str = "0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21";
+
+fn content() -> (MemorySegments, RecordIdentifier) {
+    let index = Node::typed("nt:unstructured").child(
+        "oak:index",
+        Node::typed("nt:unstructured").child(
+            "nested",
+            Node::typed("oak:QueryIndexDefinition")
+                .string("type", "property")
+                .names("propertyNames", &["x"]),
+        ),
+    );
+    let lane_only = Node::typed("nt:unstructured").child(
+        "oak:index",
+        Node::typed("nt:unstructured").child(
+            "lucene",
+            Node::typed("oak:QueryIndexDefinition")
+                .string("type", "lucene")
+                .multiple("async", PropertyType::String, &["async"]),
+        ),
+    );
+    let content = Node::typed("sling:Folder")
+        .child("page", Node::typed("nt:unstructured").string("title", "t"))
+        .child(
+            "versioned",
+            Node::typed("nt:unstructured")
+                .mixin("mix:versionable")
+                .string("jcr:uuid", UUID)
+                .boolean("jcr:isCheckedOut", false)
+                .child("child", Node::typed("nt:unstructured")),
+        )
+        .child(
+            "secured",
+            Node::typed("nt:unstructured").child("rep:policy", Node::typed("rep:ACL")),
+        )
+        .child("user", Node::typed("rep:User"))
+        .child(
+            "strict",
+            Node::typed("my:strict")
+                .string("title", "s")
+                .child("body", Node::typed("nt:folder")),
+        )
+        .child("typeless", Node::default())
+        .child(
+            "counter",
+            Node::typed("nt:unstructured").mixin("mix:atomicCounter"),
+        )
+        .child("indexed", index)
+        .child("laned", lane_only);
+    store(&standard_types(), vec![("content", content)])
+}
+
+/// Applies `lines` and runs the hooks over the result.
+fn check(lines: &[&str]) -> Result<(), EditError> {
+    let (mut store, head) = content();
+    let Some(written) = apply(&mut store, head, lines)? else {
+        return Ok(());
+    };
+    Hooks::new(&store, written.root)?.check(&written.changes)
+}
+
+fn rule(lines: &[&str]) -> String {
+    match check(lines) {
+        Err(EditError::Refused {
+            problem: EditProblem::Refused { rule, details, .. },
+            ..
+        }) => {
+            if rule == "TypeEditor" || rule == "NameValidator" {
+                format!("{rule} {}", details.split(':').next().unwrap_or(""))
+            } else {
+                rule.to_owned()
+            }
+        }
+        Err(other) => format!("other: {other}"),
+        Ok(()) => "accepted".to_owned(),
+    }
+}
+
+#[test]
+fn ordinary_edits_pass_every_hook() {
+    for lines in [
+        vec![
+            r#"{"op":"set","path":"/content/page","property":"title","value":{"type":"String","value":"new"}}"#,
+        ],
+        vec![
+            r#"{"op":"add-node","path":"/content/page/child","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"x"},"ref":{"type":"Path","value":"/content/page"}}}"#,
+        ],
+        vec![r#"{"op":"move","from":"/content/page","to":"/content/moved"}"#],
+        vec![r#"{"op":"copy","from":"/content/page","to":"/content/copied"}"#],
+        vec![r#"{"op":"remove-node","path":"/content/page"}"#],
+        vec![
+            r#"{"op":"set","path":"/content/strict","property":"kind","value":{"type":"Name","value":"nt:folder"}}"#,
+        ],
+        vec![
+            r#"{"op":"set","path":"/content/strict","property":"target","value":{"type":"Path","value":"/content/page"}}"#,
+        ],
+        vec![r#"{"op":"add-node","path":"/content/strict/content","primaryType":"nt:folder"}"#],
+        vec![
+            r#"{"op":"set","path":"/content/laned","property":"p","value":{"type":"String","value":"v"}}"#,
+        ],
+    ] {
+        assert_eq!(rule(&lines), "accepted", "{lines:?}");
+    }
+}
+
+#[test]
+fn each_refusal_predicate_fires_by_name() {
+    let cases: Vec<(&str, &str)> = vec![
+        (
+            r#"{"op":"set","path":"/jcr:system/x","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-system",
+        ),
+        (
+            r#"{"op":"set","path":"/content/indexed/oak:index/nested","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-index-content",
+        ),
+        (
+            r#"{"op":"remove-node","path":"/content/indexed"}"#,
+            "R-index-content",
+        ),
+        (
+            r#"{"op":"move","from":"/content/indexed","to":"/content/elsewhere"}"#,
+            "R-nested-definition",
+        ),
+        (
+            r#"{"op":"set","path":"/content/indexed","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-nested-definition",
+        ),
+        (
+            r#"{"op":"set","path":"/content/versioned","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-version",
+        ),
+        (
+            r#"{"op":"set","path":"/content/versioned/child","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-version",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"jcr:isCheckedOut","value":{"type":"Boolean","value":true}}"#,
+            "R-version",
+        ),
+        (
+            r#"{"op":"remove-node","path":"/content/secured"}"#,
+            "R-access-control",
+        ),
+        (
+            r#"{"op":"move","from":"/content/secured","to":"/content/moved"}"#,
+            "R-access-control",
+        ),
+        (
+            r#"{"op":"set","path":"/content/user","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-authorizable",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"rep:token.key","value":{"type":"String","value":"v"}}"#,
+            "R-authorizable",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"rep:externalId","value":{"type":"String","value":"v"}}"#,
+            "R-external-identity",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"jcr:lockOwner","value":{"type":"String","value":"v"}}"#,
+            "R-lock",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"jcr:uuid","value":{"type":"String","value":"v"}}"#,
+            "R-identity-properties",
+        ),
+        (
+            r#"{"op":"set-mixins","path":"/content/page","mixins":["rep:MergeConflict"]}"#,
+            "R-merge-conflict",
+        ),
+        (
+            r#"{"op":"set","path":"/content/counter","property":"oak:increment","value":{"type":"Long","value":1}}"#,
+            "R-atomic-counter",
+        ),
+        (
+            r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#,
+            "R-no-primary",
+        ),
+    ];
+    for (line, expected) in cases {
+        assert_eq!(rule(&[line]), expected, "{line}");
+    }
+}
+
+#[test]
+fn type_editor_checks_definitions_mandatory_items_and_constraints() {
+    let cases: Vec<(&str, &str)> = vec![
+        (
+            r#"{"op":"add-node","path":"/content/n","primaryType":"my:strict","children":{"body":{"primaryType":"nt:folder"}}}"#,
+            "TypeEditor constraint 21",
+        ),
+        (
+            r#"{"op":"add-node","path":"/content/n","primaryType":"my:strict","properties":{"title":{"type":"String","value":"t"}}}"#,
+            "TypeEditor constraint 25",
+        ),
+        (
+            r#"{"op":"set","path":"/content/strict","property":"undeclared","value":{"type":"String","value":"v"}}"#,
+            "TypeEditor constraint 4",
+        ),
+        (
+            r#"{"op":"set","path":"/content/strict","property":"title","value":{"type":"Long","value":1}}"#,
+            "TypeEditor constraint 55",
+        ),
+        (
+            r#"{"op":"remove-property","path":"/content/strict","property":"title"}"#,
+            "TypeEditor constraint 22",
+        ),
+        (
+            r#"{"op":"remove-node","path":"/content/strict/body"}"#,
+            "TypeEditor constraint 26",
+        ),
+        (
+            r#"{"op":"add-node","path":"/content/strict/other","primaryType":"nt:folder"}"#,
+            "TypeEditor constraint 1",
+        ),
+        (
+            r#"{"op":"set","path":"/content/strict","property":"kind","value":{"type":"Name","value":"nt:unstructured"}}"#,
+            "TypeEditor constraint 5",
+        ),
+        (
+            r#"{"op":"set","path":"/content/strict","property":"target","value":{"type":"Path","value":"/elsewhere"}}"#,
+            "TypeEditor constraint 5",
+        ),
+        (
+            r#"{"op":"set","path":"/content/strict","property":"pattern","value":{"type":"String","value":"abc"}}"#,
+            "R-type-constraint",
+        ),
+        (
+            r#"{"op":"add-node","path":"/content/n","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{"jcr:uuid":{"type":"String","value":"not-a-uuid"}}}"#,
+            "TypeEditor constraint 12",
+        ),
+    ];
+    for (line, expected) in cases {
+        assert_eq!(rule(&[line]), expected, "{line}");
+    }
+}
+
+#[test]
+fn name_validator_checks_prefixes_indexes_and_path_elements() {
+    let cases: Vec<(&str, &str)> = vec![
+        (
+            r#"{"op":"set","path":"/content/page","property":"zz:x","value":{"type":"String","value":"v"}}"#,
+            "NameValidator name 1",
+        ),
+        (
+            r#"{"op":"add-node","path":"/content/zz:n","primaryType":"nt:unstructured"}"#,
+            "NameValidator name 1",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"p","value":{"type":"Path","value":"/content/../x"}}"#,
+            "NameValidator name 3",
+        ),
+        (
+            r#"{"op":"set","path":"/content/page","property":"p","value":{"type":"Name","value":"zz:x"}}"#,
+            "NameValidator name 1",
+        ),
+    ];
+    for (line, expected) in cases {
+        assert_eq!(rule(&[line]), expected, "{line}");
+    }
+    assert!(super::name_validator::is_valid_local_name("a b"));
+    assert!(!super::name_validator::is_valid_local_name(" a"));
+    assert!(!super::name_validator::is_valid_local_name("a\tb"));
+    assert!(super::type_editor::is_valid_uuid(UUID));
+    assert!(super::type_editor::is_valid_uuid("1-2-3-4-5"));
+    assert!(!super::type_editor::is_valid_uuid("1-2-3-4"));
+}

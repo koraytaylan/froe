@@ -15,6 +15,8 @@ use std::ffi::OsStr;
 // Every probe forks a child and ends it with a signal, so the whole
 // harness is Unix-only. The `*_if_armed` helpers below stay available on
 // every target, because production code calls them under `cfg(test)`.
+#[cfg(all(test, unix))]
+pub(crate) mod content_edit;
 #[cfg(unix)]
 mod index_reindex;
 #[cfg(unix)]

@@ -17,21 +17,35 @@ use crate::writer::record_writer::{
 
 use super::{EditTree, EditedChild, EditedNode};
 
-/// One node whose own state the batch changed: added, removed, or with
-/// different properties or mixins. A node that is only on the spine — its
-/// record is new because a descendant changed — is not listed.
+/// How much of the content a [`ContentChange`] covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeScope {
+    /// The node's own state — properties, mixins — changed in place; its
+    /// changed descendants are listed on their own.
+    Node,
+    /// The whole subtree at this path was replaced: every node below
+    /// `before` left and every node below `after` arrived, as Oak's diff
+    /// reports an added, removed, moved or copied subtree. Descendants are
+    /// not listed; a consumer walks the two subtrees.
+    Subtree,
+}
+
+/// One change the batch made, at one path.
 ///
-/// A removed node is listed once, at the root of the removed subtree;
-/// the subtree walk that expands it for the index stage belongs to the
-/// structural operations.
+/// A node that is only on the spine — its record is new because a
+/// descendant changed — is not listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContentChange {
     /// The node's path.
     pub path: ContentPath,
-    /// The stored node record before the batch; `None` when added.
+    /// The stored node at this path before the batch; `None` when there
+    /// was none.
     pub before: Option<RecordIdentifier>,
-    /// The written node record after the batch; `None` when removed.
+    /// The written node at this path after the batch; `None` when there is
+    /// none.
     pub after: Option<RecordIdentifier>,
+    /// Whether only the node or its whole subtree changed.
+    pub scope: ChangeScope,
 }
 
 /// What writing a changed edit tree produced.
@@ -41,10 +55,25 @@ pub struct WrittenContent {
     pub root: RecordIdentifier,
     /// The new super-root: the old one with `root` replaced.
     pub head: RecordIdentifier,
-    /// Every node whose own state changed, parents before children.
+    /// Every change, in path order (parents before children).
     pub changes: Vec<ContentChange>,
     /// How many node records the write produced, super-root included.
     pub nodes_written: usize,
+    /// Every binary written from a file or inline content.
+    pub binaries: Vec<WrittenBinary>,
+}
+
+/// A binary value written from a file or inline content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenBinary {
+    /// The node the property is on.
+    pub path: ContentPath,
+    /// The property.
+    pub property: String,
+    /// The number of bytes written.
+    pub length: u64,
+    /// The CRC32 (IEEE, as `java.util.zip.CRC32`) of those bytes.
+    pub crc32: u32,
 }
 
 impl EditTree<'_> {
@@ -62,8 +91,10 @@ impl EditTree<'_> {
             writer,
             changes: Vec::new(),
             nodes_written: 0,
+            binaries: Vec::new(),
+            current: None,
         };
-        let root = context.write_node(&ContentPath::root(), self.root(), None)?;
+        let root = context.write_node(&ContentPath::root(), self.root(), None, false)?;
         let mut super_root_edits = ChildEdits::new();
         super_root_edits.insert("root".to_owned(), Some(root));
         let head = rewrite_node_with_child_edits(
@@ -75,11 +106,13 @@ impl EditTree<'_> {
         context.nodes_written += 1;
         let mut changes = context.changes;
         changes.sort_by(|first, second| first.path.as_str().cmp(second.path.as_str()));
+        let binaries = context.binaries;
         Ok(Some(WrittenContent {
             root,
             head,
             changes,
             nodes_written: context.nodes_written,
+            binaries,
         }))
     }
 }
@@ -89,48 +122,82 @@ struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     writer: &'write mut RecordWriter<Sink>,
     changes: Vec<ContentChange>,
     nodes_written: usize,
+    binaries: Vec<WrittenBinary>,
+    /// The property being written, for naming its binaries.
+    current: Option<(ContentPath, String)>,
 }
 
 impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
-    /// Writes `node` (at `path`) and its changed descendants. `replaced`
-    /// is the stored record an added node takes the place of, when the
-    /// batch removed and re-added the name.
+    /// Writes `node` (at `path`) and its changed descendants. `stored` is
+    /// the node stored at this path before the batch, when `node` was
+    /// placed here; `inside` is whether an ancestor's change already
+    /// covers this path.
     fn write_node(
         &mut self,
         path: &ContentPath,
         node: &EditedNode,
-        replaced: Option<RecordIdentifier>,
+        stored: Option<RecordIdentifier>,
+        inside: bool,
     ) -> Result<RecordIdentifier> {
-        if let (true, Some(base)) = (node.is_unchanged(), node.base) {
-            return Ok(base);
+        let written = match node.base {
+            Some(base) if node.is_unchanged() => base,
+            _ => self.rewrite(path, node, inside || node.placed)?,
+        };
+        if !inside {
+            if node.placed {
+                self.changes.push(ContentChange {
+                    path: path.clone(),
+                    before: stored,
+                    after: Some(written),
+                    scope: ChangeScope::Subtree,
+                });
+            } else if node.own_state_changed() {
+                self.changes.push(ContentChange {
+                    path: path.clone(),
+                    before: node.base,
+                    after: Some(written),
+                    scope: ChangeScope::Node,
+                });
+            }
         }
+        Ok(written)
+    }
+
+    fn rewrite(
+        &mut self,
+        path: &ContentPath,
+        node: &EditedNode,
+        inside: bool,
+    ) -> Result<RecordIdentifier> {
         let mut edits = NodeEdits::default();
         for (name, child) in &node.children {
-            let child_path = path
-                .child(name)
-                .unwrap_or_else(|_| unreachable!("overlay names were validated"));
+            let child_path = path.stored_child(name);
+            let stored = if node.placed || inside {
+                None
+            } else {
+                self.stored_child(node, name)?
+            };
             match child {
                 EditedChild::Removed => {
-                    let before = self.stored_child(node, name)?;
-                    self.changes.push(ContentChange {
-                        path: child_path,
-                        before,
-                        after: None,
-                    });
+                    if !inside && let Some(before) = stored {
+                        self.changes.push(ContentChange {
+                            path: child_path,
+                            before: Some(before),
+                            after: None,
+                            scope: ChangeScope::Subtree,
+                        });
+                    }
                     edits.child_edits.insert(name.clone(), None);
                 }
-                EditedChild::Present(child) if child.is_unchanged() => {}
+                EditedChild::Present(child) if !child.placed && child.is_unchanged() => {}
                 EditedChild::Present(child) => {
-                    let replaced = match child.base {
-                        None => self.stored_child(node, name)?,
-                        Some(_) => None,
-                    };
-                    let written = self.write_node(&child_path, child, replaced)?;
+                    let written = self.write_node(&child_path, child, stored, inside)?;
                     edits.child_edits.insert(name.clone(), Some(written));
                 }
             }
         }
         for (name, change) in &node.properties {
+            self.current = Some((path.clone(), name.clone()));
             match change {
                 Some(property) => edits
                     .property_replacements
@@ -154,13 +221,6 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
             &edits,
         )?;
         self.nodes_written += 1;
-        if node.own_state_changed() {
-            self.changes.push(ContentChange {
-                path: path.clone(),
-                before: node.base.or(replaced),
-                after: Some(written),
-            });
-        }
         Ok(written)
     }
 
@@ -219,18 +279,35 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
     }
 
     fn write_binary(&mut self, source: &BinarySource) -> Result<RecordIdentifier> {
-        match source {
+        let (record, length, crc32) = match source {
             // Checked against the store when the operation resolved.
-            BinarySource::Preserved { record, .. } => Ok(*record),
+            BinarySource::Preserved { record, .. } => return Ok(*record),
             BinarySource::External { identifier } => {
-                self.writer.write_external_binary_identifier(identifier)
+                return self.writer.write_external_binary_identifier(identifier);
             }
-            BinarySource::Inline(bytes) => self.writer.write_binary_stream(bytes.as_slice()),
+            BinarySource::Inline(bytes) => {
+                super::binary::write_stream(self.writer, bytes.as_slice())?
+            }
             BinarySource::File(path) => {
-                let file = std::fs::File::open(path)?;
-                self.writer
-                    .write_binary_stream(std::io::BufReader::new(file))
+                let file = std::fs::File::open(path).map_err(|error| {
+                    crate::error::Error::InputOutput(std::io::Error::new(
+                        error.kind(),
+                        format!("{}: {error}", path.display()),
+                    ))
+                })?;
+                super::binary::write_stream(self.writer, std::io::BufReader::new(file))?
             }
-        }
+        };
+        let (path, property) = self
+            .current
+            .clone()
+            .unwrap_or_else(|| (ContentPath::root(), String::new()));
+        self.binaries.push(WrittenBinary {
+            path,
+            property,
+            length,
+            crc32,
+        });
+        Ok(record)
     }
 }

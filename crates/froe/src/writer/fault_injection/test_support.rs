@@ -244,6 +244,10 @@ pub(crate) fn cleanup_fault_child() {
         run_lucene_import_child(&directory, &cutpoint, &mode);
         return;
     }
+    if scenario == super::content_edit::CONTENT_EDIT_SCENARIO {
+        super::content_edit::run_content_edit_child(&directory, &cutpoint, &mode);
+        return;
+    }
     run_compaction_child(&directory, &scenario, &cutpoint, &mode);
 }
 

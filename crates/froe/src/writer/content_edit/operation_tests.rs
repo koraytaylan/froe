@@ -1,0 +1,224 @@
+//! The operation against stores on disk: the dry run, the lock boundary,
+//! publication, and the rows of the mutation table a returned error can
+//! reach. The process-death rows are in `fault_injection::content_edit`.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use crate::store::Repository;
+use crate::writer::content_edit::fixture::{Node, disk_store, operations, standard_types};
+use crate::writer::content_edit::problem::EditProblem;
+use crate::writer::content_edit::{EditError, EditOptions, PreparedEdit, apply_edit, plan_edit};
+
+pub(crate) struct Scratch(pub(crate) PathBuf);
+
+impl Scratch {
+    pub(crate) fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "froe-content-edit-{name}-{}",
+            crate::writer::identifier_generator::random_u32()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        Scratch(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A store with a unique `uuid` index and a referenceable node.
+pub(crate) fn write_edit_fixture(directory: &Path) {
+    let index = Node::typed("nt:unstructured").child(
+        "uuid",
+        Node::typed("oak:QueryIndexDefinition")
+            .string("type", "property")
+            .names("propertyNames", &["jcr:uuid"])
+            .boolean("unique", true)
+            .child(":index", Node::default()),
+    );
+    let content = Node::typed("nt:unstructured")
+        .child(
+            "page",
+            Node::typed("nt:unstructured").string("jcr:title", "Home"),
+        )
+        .names(":childOrder", &["page"]);
+    disk_store(
+        directory,
+        &standard_types(),
+        vec![("oak:index", index), ("content", content)],
+    );
+}
+
+pub(crate) fn files(directory: &Path) -> BTreeMap<OsString, Vec<u8>> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (
+                entry.file_name(),
+                std::fs::read(entry.path()).unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn head(directory: &Path) -> crate::segment::record::RecordIdentifier {
+    Repository::open(directory)
+        .unwrap()
+        .head_record_identifier()
+}
+
+fn title(directory: &Path, at: &str) -> Option<String> {
+    let repository = Repository::open(directory).unwrap();
+    let node = repository.node_at_path(at).unwrap()?;
+    node.property("jcr:title")
+        .unwrap()
+        .map(|property| match property.values {
+            crate::content::node::PropertyValues::Single(value) => {
+                crate::writer::content_edit::node_types::value_text(&value)
+            }
+            crate::content::node::PropertyValues::Multiple(_) => String::new(),
+        })
+}
+
+const SET_TITLE: &str = r#"{"op":"set","path":"/content/page","property":"jcr:title","value":{"type":"String","value":"Welcome"}}"#;
+
+#[test]
+fn a_dry_run_writes_nothing_and_creates_no_lock() {
+    let scratch = Scratch::new("dry-run");
+    write_edit_fixture(&scratch.0);
+    let lock = scratch.0.join("repo.lock");
+    if lock.exists() {
+        std::fs::remove_file(&lock).unwrap();
+    }
+    let before = files(&scratch.0);
+    let plan = plan_edit(
+        &scratch.0,
+        &operations(&[SET_TITLE]),
+        &EditOptions::default(),
+    )
+    .unwrap();
+    assert!(!plan.is_empty());
+    assert_eq!(plan.staged.changes.len(), 1);
+    assert_eq!(
+        files(&scratch.0),
+        before,
+        "a dry run changed the store directory"
+    );
+    assert!(!lock.exists(), "a dry run created repo.lock");
+}
+
+#[test]
+fn an_applied_edit_moves_the_head_once_and_reads_back_after_a_reopen() {
+    let scratch = Scratch::new("apply");
+    write_edit_fixture(&scratch.0);
+    let journal = |directory: &Path| {
+        crate::journal::read_journal(&directory.join("journal.log"))
+            .unwrap()
+            .len()
+    };
+    let lines_before = journal(&scratch.0);
+    let head_before = head(&scratch.0);
+    let outcome = apply_edit(&scratch.0, operations(&[SET_TITLE]), EditOptions::default()).unwrap();
+    assert!(outcome.moved_the_head());
+    assert_eq!(outcome.head_before, head_before);
+    assert_eq!(head(&scratch.0), outcome.head_after);
+    assert_eq!(journal(&scratch.0), lines_before + 1);
+    assert_eq!(
+        title(&scratch.0, "/content/page").as_deref(),
+        Some("Welcome")
+    );
+
+    // The same batch again is a no-op: no journal line, head unmoved.
+    let again = apply_edit(&scratch.0, operations(&[SET_TITLE]), EditOptions::default()).unwrap();
+    assert!(!again.moved_the_head());
+    assert_eq!(journal(&scratch.0), lines_before + 1);
+}
+
+#[test]
+fn a_precondition_that_fails_under_the_lock_moves_nothing() {
+    let scratch = Scratch::new("precondition");
+    write_edit_fixture(&scratch.0);
+    let head_before = head(&scratch.0);
+    let prepared =
+        PreparedEdit::prepare(&scratch.0, operations(&[SET_TITLE]), EditOptions::default())
+            .unwrap();
+    drop(prepared);
+    // Another head than the one expected: refused before anything is written.
+    let stale = EditOptions {
+        expect_head: Some(
+            crate::journal::parse_record_identifier_text(
+                "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a.00000010",
+            )
+            .unwrap(),
+        ),
+    };
+    let Err(error) = PreparedEdit::prepare(&scratch.0, operations(&[SET_TITLE]), stale) else {
+        panic!("a stale expected head was accepted")
+    };
+    assert!(matches!(
+        error,
+        EditError::Refused {
+            problem: EditProblem::PreconditionFailed { .. },
+            ..
+        }
+    ));
+    assert_eq!(head(&scratch.0), head_before);
+    assert_eq!(title(&scratch.0, "/content/page").as_deref(), Some("Home"));
+}
+
+#[test]
+fn an_edit_failing_before_publication_leaves_the_head_unmoved() {
+    let scratch = Scratch::new("refused");
+    write_edit_fixture(&scratch.0);
+    let uuid = "0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21";
+    let add = |name: &str| {
+        format!(
+            r#"{{"op":"add-node","path":"/content/{name}","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{uuid}"}}}}}}"#
+        )
+    };
+    let first = add("a");
+    apply_edit(&scratch.0, operations(&[&first]), EditOptions::default()).unwrap();
+    let head_before = head(&scratch.0);
+    let second = add("b");
+    // The uniqueness violation is found after the content is written.
+    let error = apply_edit(&scratch.0, operations(&[&second]), EditOptions::default())
+        .expect_err("a duplicate unique key was accepted");
+    assert!(error.to_string().contains("constraint 30"), "{error}");
+    assert_eq!(head(&scratch.0), head_before);
+    let repository = Repository::open(&scratch.0).unwrap();
+    assert!(repository.node_at_path("/content/b").unwrap().is_none());
+}
+
+#[test]
+fn a_store_changed_between_prepare_and_apply_is_refused_before_any_write() {
+    let scratch = Scratch::new("fingerprint");
+    write_edit_fixture(&scratch.0);
+    let head_before = head(&scratch.0);
+    let prepared =
+        PreparedEdit::prepare(&scratch.0, operations(&[SET_TITLE]), EditOptions::default())
+            .unwrap();
+    // Something appears in the store directory after the plan was made.
+    std::fs::write(scratch.0.join("data99999a.tar"), b"not an archive").unwrap();
+    let before = files(&scratch.0);
+    let error = prepared
+        .apply()
+        .expect_err("a changed directory was accepted");
+    assert!(
+        error
+            .to_string()
+            .contains("changed between planning and applying"),
+        "{error}"
+    );
+    assert_eq!(
+        files(&scratch.0),
+        before,
+        "the refused apply wrote into the store"
+    );
+    std::fs::remove_file(scratch.0.join("data99999a.tar")).unwrap();
+    assert_eq!(head(&scratch.0), head_before);
+}

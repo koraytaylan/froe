@@ -17,8 +17,20 @@
 //! named. What needs the store (node types, existence, references, index
 //! constraints) is judged when the batch is planned against it.
 
+mod changes;
+#[cfg(test)]
+pub(crate) mod fixture;
 mod format;
+mod hooks;
+mod index_maintenance;
+mod index_selection;
 mod model;
+mod node_types;
+mod operation;
+#[cfg(test)]
+pub(crate) mod operation_tests;
+mod pipeline;
+mod problem;
 mod snapshot;
 mod tree;
 
@@ -27,9 +39,13 @@ pub use format::{
     parse_node_spec, parse_operation, parse_property, print_node_spec, print_operation,
     print_property,
 };
+pub use index_maintenance::{DefinitionDelta, IndexEntry, IndexReport};
 pub use model::{
     BinarySource, Condition, ContentPath, NodeSpec, Operation, PathProblem, TypedProperty,
     TypedValue, ValueProblem, canonical_decimal, validate_item_name,
 };
+pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
+pub use pipeline::StagedBatch;
+pub use problem::{EditError, EditProblem, EditResult};
 pub use snapshot::{node_at, node_spec, typed_property};
-pub use tree::{ContentChange, EditError, EditProblem, EditTree, WrittenContent};
+pub use tree::{ChangeScope, ContentChange, EditTree, WrittenBinary, WrittenContent};

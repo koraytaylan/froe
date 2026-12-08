@@ -10,6 +10,7 @@ mod compaction;
 mod compaction_decisions;
 mod content;
 mod diagnostics;
+mod edits;
 mod export;
 mod index;
 mod index_reindex;

@@ -1,0 +1,418 @@
+//! `froe apply`, `set`, `remove`, `move` and `copy`: dry runs, confirmed
+//! and refused edits, and a `get` → edit → `apply` → `get` round trip.
+
+use froe::content::property::PropertyType;
+use froe::writer::record_writer::{
+    PropertyToWrite, PropertyValuesToWrite, RecordWriter, SegmentSink, sort_properties_for_template,
+};
+
+use super::*;
+
+/// A node to write: primary type, properties as text, children.
+#[derive(Default)]
+struct Node {
+    primary: Option<&'static str>,
+    properties: Vec<(&'static str, PropertyType, Vec<String>, bool)>,
+    children: Vec<(String, Node)>,
+}
+
+impl Node {
+    fn typed(primary: &'static str) -> Self {
+        Node {
+            primary: Some(primary),
+            ..Node::default()
+        }
+    }
+
+    fn property(
+        mut self,
+        name: &'static str,
+        property_type: PropertyType,
+        values: &[&str],
+        multiple: bool,
+    ) -> Self {
+        self.properties.push((
+            name,
+            property_type,
+            values.iter().map(|value| (*value).to_owned()).collect(),
+            multiple,
+        ));
+        self
+    }
+
+    fn child(mut self, name: &str, child: Node) -> Self {
+        self.children.push((name.to_owned(), child));
+        self
+    }
+}
+
+fn write<Sink: SegmentSink>(
+    writer: &mut RecordWriter<Sink>,
+    node: &Node,
+) -> froe::segment::record::RecordIdentifier {
+    let mut properties = Vec::new();
+    for (name, property_type, values, multiple) in &node.properties {
+        let records: Vec<_> = values
+            .iter()
+            .map(|value| writer.write_string(value).expect("value"))
+            .collect();
+        properties.push(PropertyToWrite {
+            name: (*name).to_owned(),
+            property_type: *property_type,
+            values: if *multiple {
+                PropertyValuesToWrite::Multiple(records)
+            } else {
+                PropertyValuesToWrite::Single(records[0])
+            },
+        });
+    }
+    sort_properties_for_template(&mut properties);
+    let mut children: Vec<_> = node
+        .children
+        .iter()
+        .map(|(name, child)| (name.clone(), write(writer, child)))
+        .collect();
+    let children = match children.len() {
+        0 => ChildNodesToWrite::Zero,
+        1 => {
+            let (name, node) = children.remove(0);
+            ChildNodesToWrite::One { name, node }
+        }
+        _ => ChildNodesToWrite::Many(children),
+    };
+    writer
+        .write_node(node.primary, &[], &children, &properties)
+        .expect("node")
+}
+
+/// A compiled node type with residual definitions, as Oak registers
+/// `nt:unstructured`-like types.
+fn node_type(name: &'static str, orderable: bool, is_abstract: bool, mixin: bool) -> Node {
+    let boolean = |value: bool| if value { "true" } else { "false" };
+    let mut node = Node::typed("nt:nodeType")
+        .property("jcr:nodeTypeName", PropertyType::Name, &[name], false)
+        .property(
+            "jcr:isMixin",
+            PropertyType::Boolean,
+            &[boolean(mixin)],
+            false,
+        )
+        .property(
+            "jcr:isAbstract",
+            PropertyType::Boolean,
+            &[boolean(is_abstract)],
+            false,
+        )
+        .property(
+            "jcr:hasOrderableChildNodes",
+            PropertyType::Boolean,
+            &[boolean(orderable)],
+            false,
+        )
+        .property(
+            "rep:supertypes",
+            PropertyType::Name,
+            if mixin || name == "nt:base" {
+                &[][..]
+            } else {
+                &["nt:base"][..]
+            },
+            true,
+        );
+    if !mixin {
+        node = node
+            .child(
+                "rep:residualPropertyDefinitions",
+                Node::typed("nt:unstructured")
+                    .child(
+                        "UNDEFINED",
+                        Node::typed("nt:propertyDefinition").property(
+                            "jcr:requiredType",
+                            PropertyType::String,
+                            &["UNDEFINED"],
+                            false,
+                        ),
+                    )
+                    .child(
+                        "UNDEFINEDS",
+                        Node::typed("nt:propertyDefinition").property(
+                            "jcr:requiredType",
+                            PropertyType::String,
+                            &["UNDEFINED"],
+                            false,
+                        ),
+                    ),
+            )
+            .child(
+                "rep:residualChildNodeDefinitions",
+                Node::typed("nt:unstructured")
+                    .child("nt:base", Node::typed("nt:childNodeDefinition")),
+            );
+    }
+    node
+}
+
+/// The edit fixture: a registry, namespaces, `/content/page` titled
+/// "Home" with a sibling `/content/other`.
+fn edit_store(name: &str) -> (TestDirectory, std::path::PathBuf) {
+    let directory = TestDirectory::new(name);
+    let path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&path).expect("create store directory");
+    let prefixes = ["jcr", "nt", "mix", "rep", "sling"];
+    let mut namespaces = Node::typed("rep:Unstructured").child(
+        "rep:nsdata",
+        Node::typed("rep:Unstructured").property(
+            "rep:prefixes",
+            PropertyType::String,
+            &prefixes,
+            true,
+        ),
+    );
+    for prefix in prefixes {
+        namespaces = namespaces.property(
+            prefix,
+            PropertyType::String,
+            &["http://example.com/"],
+            false,
+        );
+    }
+    let types = Node::typed("rep:nodeTypes")
+        .child("nt:base", node_type("nt:base", false, true, false))
+        .child(
+            "nt:unstructured",
+            node_type("nt:unstructured", true, false, false),
+        )
+        .child("nt:folder", node_type("nt:folder", false, false, false))
+        .child("rep:root", node_type("rep:root", false, false, false))
+        .child("mix:title", node_type("mix:title", false, false, true));
+    let root = Node::typed("rep:root")
+        .child(
+            "jcr:system",
+            Node::typed("rep:system")
+                .child("jcr:nodeTypes", types)
+                .child("rep:namespaces", namespaces),
+        )
+        .child(
+            "content",
+            Node::typed("nt:folder")
+                .child(
+                    "page",
+                    Node::typed("nt:unstructured")
+                        .property("jcr:title", PropertyType::String, &["Home"], false)
+                        .property("tags", PropertyType::String, &["a", "b"], true),
+                )
+                .child("other", Node::typed("nt:folder")),
+        );
+    let super_root = Node::default()
+        .child("root", root)
+        .child("checkpoints", Node::default());
+    let store = WritableRepository::open(&path).expect("open");
+    let generation = store.writing_generation().expect("generation");
+    let mut writer = store.record_writer(generation);
+    let head = write(&mut writer, &super_root);
+    writer.finish().expect("finish");
+    let previous = store.head();
+    assert!(store.compare_and_set_head(previous, head));
+    store.flush().expect("flush");
+    store.close().expect("close");
+    (directory, path)
+}
+
+struct Run {
+    success: bool,
+    stdout: String,
+    stderr: String,
+}
+
+fn froe(arguments: &[&str], store: &std::path::Path, stdin: Option<&str>) -> Run {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_froe"));
+    command.arg(arguments[0]).arg(store).args(&arguments[1..]);
+    command.stdin(std::process::Stdio::piped());
+    command.stdout(std::process::Stdio::piped());
+    command.stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().expect("run froe");
+    {
+        let mut input = child.stdin.take().expect("stdin");
+        if let Some(text) = stdin {
+            input.write_all(text.as_bytes()).expect("write stdin");
+        }
+    }
+    let output = child.wait_with_output().expect("wait");
+    Run {
+        success: output.status.success(),
+        stdout: String::from_utf8(output.stdout).expect("utf-8"),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
+fn head(store: &std::path::Path) -> String {
+    froe::store::Repository::open(store)
+        .expect("open")
+        .head_record_identifier()
+        .to_string()
+}
+
+#[test]
+pub(crate) fn get_edit_apply_get_changes_exactly_the_edited_property() {
+    let (directory, store) = edit_store("edit-round-trip");
+    let before = froe(&["get", "/content/page"], &store, None);
+    assert!(before.success, "{}", before.stderr);
+    let title = froe(&["get", "/content/page/@jcr:title"], &store, None);
+    assert_eq!(title.stdout, "{\"type\":\"String\",\"value\":\"Home\"}\n");
+
+    let edited = title.stdout.trim_end().replace("Home", "Welcome");
+    let batch = directory.path.join("edits.jsonl");
+    std::fs::write(
+        &batch,
+        format!("{{\"op\":\"set\",\"path\":\"/content/page\",\"property\":\"jcr:title\",\"value\":{edited}}}\n"),
+    )
+    .expect("write the batch");
+    let applied = froe(
+        &["apply", batch.to_str().expect("path"), "--yes"],
+        &store,
+        None,
+    );
+    assert!(applied.success, "{}", applied.stderr);
+    assert!(applied.stdout.contains("head moved"), "{}", applied.stdout);
+
+    let after = froe(&["get", "/content/page"], &store, None);
+    assert_eq!(
+        after.stdout,
+        before.stdout.replace("\"Home\"", "\"Welcome\"")
+    );
+}
+
+#[test]
+pub(crate) fn a_dry_run_prints_the_plan_and_changes_nothing() {
+    let (_directory, store) = edit_store("edit-dry-run");
+    let head_before = head(&store);
+    let run = froe(
+        &["set", "/content/page", "jcr:title", "Draft", "--dry-run"],
+        &store,
+        None,
+    );
+    assert!(run.success, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("changed  /content/page"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.contains("dry-run: repository was not modified"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(head(&store), head_before);
+
+    let json = froe(
+        &["remove", "/content/other", "--dry-run", "--output", "json"],
+        &store,
+        None,
+    );
+    assert!(json.success, "{}", json.stderr);
+    assert!(
+        json.stdout.starts_with("{\"dry_run\":true"),
+        "{}",
+        json.stdout
+    );
+    assert!(
+        json.stdout.contains("\"change\":\"removed\""),
+        "{}",
+        json.stdout
+    );
+    assert_eq!(head(&store), head_before);
+}
+
+#[test]
+pub(crate) fn each_one_shot_command_applies_when_confirmed() {
+    let (_directory, store) = edit_store("edit-one-shot");
+    for arguments in [
+        &[
+            "set",
+            "/content/page",
+            "count",
+            "3",
+            "--type",
+            "Long",
+            "--yes",
+        ][..],
+        &[
+            "set",
+            "/content/page",
+            "tags",
+            "x",
+            "y",
+            "--multiple",
+            "--yes",
+        ],
+        &["remove", "/content/page/@tags", "--yes"],
+        &["move", "/content/other", "/content/moved", "--yes"],
+        &["copy", "/content/page", "/content/copied", "--yes"],
+        &["remove", "/content/moved", "--yes", "--output", "json"],
+    ] {
+        let run = froe(arguments, &store, None);
+        assert!(run.success, "{arguments:?}: {}", run.stderr);
+    }
+    let count = froe(&["get", "/content/page/@count"], &store, None);
+    assert_eq!(count.stdout, "{\"type\":\"Long\",\"value\":3}\n");
+    assert!(!froe(&["get", "/content/page/@tags"], &store, None).success);
+    assert!(!froe(&["get", "/content/moved"], &store, None).success);
+    let copied = froe(&["get", "/content/copied/@jcr:title"], &store, None);
+    assert_eq!(copied.stdout, "{\"type\":\"String\",\"value\":\"Home\"}\n");
+}
+
+#[test]
+pub(crate) fn refused_and_cancelled_edits_leave_the_head_where_it_was() {
+    let (_directory, store) = edit_store("edit-refused");
+    let head_before = head(&store);
+
+    let refused = froe(&["set", "/jcr:system", "x", "y", "--yes"], &store, None);
+    assert!(!refused.success);
+    assert!(refused.stderr.contains("R-system"), "{}", refused.stderr);
+
+    let missing = froe(&["remove", "/content/absent", "--yes"], &store, None);
+    assert!(!missing.success);
+    assert!(
+        missing.stderr.contains("no node at /content/absent"),
+        "{}",
+        missing.stderr
+    );
+
+    let stale = froe(
+        &[
+            "set",
+            "/content/page",
+            "jcr:title",
+            "x",
+            "--yes",
+            "--expect-head",
+            "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a.00000010",
+        ],
+        &store,
+        None,
+    );
+    assert!(!stale.success);
+    assert!(
+        stale.stderr.contains("not the expected"),
+        "{}",
+        stale.stderr
+    );
+
+    let cancelled = froe(
+        &["set", "/content/page", "jcr:title", "x"],
+        &store,
+        Some("no\n"),
+    );
+    assert!(!cancelled.success);
+    assert!(
+        cancelled.stderr.contains("edit cancelled"),
+        "{}",
+        cancelled.stderr
+    );
+
+    let malformed = froe(&["apply", "-"], &store, Some("{\"op\":\"set\"}\n"));
+    assert!(!malformed.success);
+    assert!(malformed.stderr.contains("line 1"), "{}", malformed.stderr);
+
+    assert_eq!(head(&store), head_before);
+}

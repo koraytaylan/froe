@@ -1,0 +1,547 @@
+//! `TypeEditor` (specification §5.1): the effective type of every changed
+//! node, the property and child-node definitions its properties and
+//! children must match, and the mandatory items it must keep.
+//!
+//! Value constraints are evaluated for `NAME`, `PATH`, `BOOLEAN`,
+//! `REFERENCE` and `WEAKREFERENCE`; a definition carrying constraints of
+//! any other type is refused (`R-type-constraint`): froe has no Java regular
+//! expression engine and does not parse Oak's range syntax.
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use crate::content::node::{NodeState, PropertyState, PropertyValues};
+use crate::content::property::PropertyType;
+use crate::writer::content_edit::changes::NodeChange;
+use crate::writer::content_edit::model::ContentPath;
+use crate::writer::content_edit::node_types::{
+    NodeType, NodeTypeRegistry, PropertyDefinition, property_key, type_name, value_text,
+};
+use crate::writer::content_edit::problem::{EditError, EditResult};
+
+fn violation(path: &ContentPath, code: u32, message: impl std::fmt::Display) -> EditError {
+    EditError::rule(
+        "TypeEditor",
+        path.as_str(),
+        format!("constraint {code}: {message}"),
+    )
+}
+
+/// A node's primary type and mixins, resolved (`createEffectiveType`).
+pub(crate) struct EffectiveType<'provider> {
+    types: Vec<Rc<NodeType<'provider>>>,
+}
+
+impl<'provider> EffectiveType<'provider> {
+    pub(crate) fn of(
+        registry: &NodeTypeRegistry<'provider>,
+        path: &ContentPath,
+        primary: Option<&str>,
+        mixins: &[String],
+    ) -> EditResult<Self> {
+        Self::resolve(registry, path, primary, mixins, None)
+    }
+
+    /// `createEffectiveType`, with the parent's default type for the
+    /// node's name allowed to be abstract (OAK-1013).
+    fn resolve(
+        registry: &NodeTypeRegistry<'provider>,
+        path: &ContentPath,
+        primary: Option<&str>,
+        mixins: &[String],
+        default_type: Option<&str>,
+    ) -> EditResult<Self> {
+        let mut types = Vec::with_capacity(1 + mixins.len());
+        let node_type = match primary {
+            Some(primary) => registry.get(primary)?,
+            None => None,
+        };
+        let Some(node_type) = node_type else {
+            return Err(violation(
+                path,
+                1,
+                format!(
+                    "the primary type {} does not exist",
+                    primary.unwrap_or("null")
+                ),
+            ));
+        };
+        if node_type.is_mixin {
+            return Err(violation(
+                path,
+                2,
+                format!("mixin type {} used as the primary type", node_type.name),
+            ));
+        }
+        if node_type.is_abstract && default_type != Some(node_type.name.as_str()) {
+            return Err(violation(
+                path,
+                2,
+                format!("abstract type {} used as the primary type", node_type.name),
+            ));
+        }
+        types.push(node_type);
+        for mixin in mixins {
+            let Some(node_type) = registry.get(mixin)? else {
+                return Err(violation(
+                    path,
+                    5,
+                    format!("the mixin type {mixin} does not exist"),
+                ));
+            };
+            if !node_type.is_mixin {
+                return Err(violation(path, 6, format!("{mixin} is not a mixin type")));
+            }
+            if node_type.is_abstract {
+                return Err(violation(
+                    path,
+                    7,
+                    format!("abstract type {mixin} used as a mixin"),
+                ));
+            }
+            types.push(node_type);
+        }
+        Ok(Self { types })
+    }
+
+    pub(crate) fn is_node_type(&self, name: &str) -> bool {
+        self.types
+            .iter()
+            .any(|node_type| node_type.is_node_type(name))
+    }
+
+    pub(crate) fn mandatory_child_nodes(&self) -> BTreeSet<String> {
+        self.types
+            .iter()
+            .flat_map(|node_type| node_type.mandatory_child_nodes.iter().cloned())
+            .collect()
+    }
+
+    fn mandatory_properties(&self) -> BTreeSet<String> {
+        self.types
+            .iter()
+            .flat_map(|node_type| node_type.mandatory_properties.iter().cloned())
+            .collect()
+    }
+
+    fn type_names(&self) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        for node_type in &self.types {
+            names.insert(node_type.name.clone());
+            names.extend(node_type.supertypes.iter().cloned());
+        }
+        names
+    }
+
+    fn direct_names(&self) -> String {
+        let names: Vec<&str> = self
+            .types
+            .iter()
+            .map(|node_type| node_type.name.as_str())
+            .collect();
+        format!("[{}]", names.join(", "))
+    }
+
+    /// `EffectiveType.getDefinition`.
+    fn definition(&self, property: &PropertyState) -> EditResult<Option<PropertyDefinition>> {
+        let multiple = matches!(property.values, PropertyValues::Multiple(_));
+        let defined = property_key(property.property_type, multiple);
+        let undefined = if multiple { "UNDEFINEDS" } else { "UNDEFINED" };
+        for node_type in &self.types {
+            let definitions = node_type.named_property_definitions(&property.name)?;
+            for key in [defined.as_str(), undefined] {
+                if let Some(definition) =
+                    definitions.iter().find(|definition| definition.key == key)
+                {
+                    return Ok(Some(definition.clone()));
+                }
+            }
+            if let Some(definition) = definitions.iter().find(|definition| definition.mandatory) {
+                return Ok(Some(definition.clone()));
+            }
+        }
+        for node_type in &self.types {
+            let definitions = node_type.residual_property_definitions()?;
+            for key in [defined.as_str(), undefined] {
+                if let Some(definition) =
+                    definitions.iter().find(|definition| definition.key == key)
+                {
+                    return Ok(Some(definition.clone()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// `EffectiveType.isValidChildNode`.
+    fn is_valid_child(&self, name_with_index: &str, child: &EffectiveType<'_>) -> EditResult<bool> {
+        let (name, sns) = drop_index(name_with_index);
+        let child_types = child.type_names();
+        for node_type in &self.types {
+            let definitions = node_type.named_child_definitions(name)?;
+            for definition in &definitions {
+                if child_types.contains(&definition.required_type)
+                    && (!sns || definition.same_name_siblings)
+                {
+                    return Ok(true);
+                }
+            }
+            if definitions.iter().any(|definition| definition.mandatory) {
+                return Ok(false);
+            }
+        }
+        for node_type in &self.types {
+            for definition in node_type.residual_child_definitions()? {
+                if child_types.contains(&definition.required_type)
+                    && (!sns || definition.same_name_siblings)
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// `EffectiveType.getDefaultType`.
+    fn default_type(&self, name_with_index: &str) -> EditResult<Option<String>> {
+        let (name, sns) = drop_index(name_with_index);
+        for node_type in &self.types {
+            let mut definitions = node_type.named_child_definitions(name)?;
+            definitions.extend(node_type.residual_child_definitions()?);
+            for definition in definitions {
+                if let Some(default) = definition.default_primary_type
+                    && (!sns || definition.same_name_siblings)
+                {
+                    return Ok(Some(default));
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// A trailing same-name-sibling index dropped, and whether there was one.
+fn drop_index(name: &str) -> (&str, bool) {
+    if let Some(stripped) = name.strip_suffix(']')
+        && let Some(open) = stripped.rfind('[')
+        && stripped[open + 1..]
+            .chars()
+            .all(|character| character.is_ascii_digit())
+        && open + 1 < stripped.len()
+    {
+        return (&name[..open], true);
+    }
+    (name, false)
+}
+
+/// `java.util.UUID.fromString`'s acceptance: at most 36 characters, five
+/// dash-separated components, each a `Long.parseLong(…, 16)` that fits.
+pub(crate) fn is_valid_uuid(text: &str) -> bool {
+    if text.len() > 36 {
+        return false;
+    }
+    let components: Vec<&str> = text.split('-').collect();
+    components.len() == 5
+        && components.iter().all(|component| {
+            let (negative, digits) = match component.as_bytes().first() {
+                Some(b'-') => (true, &component[1..]),
+                Some(b'+') => (false, &component[1..]),
+                _ => (false, *component),
+            };
+            !digits.is_empty()
+                && digits
+                    .chars()
+                    .all(|character| character.is_ascii_hexdigit())
+                && u128::from_str_radix(digits, 16).is_ok_and(|value| {
+                    value
+                        <= if negative {
+                            1u128 << 63
+                        } else {
+                            (1u128 << 63) - 1
+                        }
+                })
+        })
+}
+
+/// The checks of §5.1.3 for one reported node.
+pub(crate) struct TypeEditor<'registry, 'provider> {
+    registry: &'registry NodeTypeRegistry<'provider>,
+}
+
+impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
+    pub(crate) fn new(registry: &'registry NodeTypeRegistry<'provider>) -> Self {
+        Self { registry }
+    }
+
+    fn effective_of(
+        &self,
+        node: &NodeState<'_>,
+        path: &ContentPath,
+        default_type: Option<&str>,
+    ) -> EditResult<EffectiveType<'provider>> {
+        let template = node.template()?;
+        EffectiveType::resolve(
+            self.registry,
+            path,
+            template.primary_type.as_deref(),
+            &template.mixin_types,
+            default_type,
+        )
+    }
+
+    pub(crate) fn check(
+        &self,
+        change: &NodeChange<'_>,
+        parent: Option<&NodeState<'_>>,
+    ) -> EditResult<()> {
+        let Some(after) = &change.after else {
+            return Ok(());
+        };
+        let path = &change.path;
+        let name = path.name().unwrap_or("");
+        let parent_effective = match parent {
+            Some(parent) => {
+                let parent_path = path.parent().unwrap_or_else(ContentPath::root);
+                Some(self.effective_of(parent, &parent_path, None)?)
+            }
+            None => None,
+        };
+        let default_type = match &parent_effective {
+            Some(parent) => parent.default_type(name)?,
+            None => None,
+        };
+        let effective = self.effective_of(after, path, default_type.as_deref())?;
+        let validate = match &change.before {
+            None => true,
+            Some(before) => {
+                let before = before.template()?;
+                let after = after.template()?;
+                let mut before_mixins = before.mixin_types.clone();
+                let mut after_mixins = after.mixin_types.clone();
+                before_mixins.sort();
+                after_mixins.sort();
+                before.primary_type != after.primary_type || before_mixins != after_mixins
+            }
+        };
+        if validate {
+            if let Some(parent) = &parent_effective
+                && !parent.is_valid_child(name, &effective)?
+            {
+                return Err(violation(
+                    path,
+                    1,
+                    format!(
+                        "no matching definition found for child node {name} in {}",
+                        parent.direct_names()
+                    ),
+                ));
+            }
+            return self.check_node_type_constraints(after, path, &effective);
+        }
+        let Some(before) = &change.before else {
+            return Ok(());
+        };
+        let before_properties = before.properties()?;
+        let after_properties = after.properties()?;
+        for property in &after_properties {
+            if !before_properties.iter().any(|old| old == property) {
+                Self::check_property(property, path, &effective)?;
+            }
+        }
+        let mandatory = effective.mandatory_properties();
+        for property in &before_properties {
+            if mandatory.contains(&property.name)
+                && !after_properties.iter().any(|new| new.name == property.name)
+            {
+                return Err(violation(
+                    path,
+                    22,
+                    format!("mandatory property {} can not be removed", property.name),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `checkNodeTypeConstraints`: the full validation of an added node or
+    /// one whose types changed.
+    fn check_node_type_constraints(
+        &self,
+        after: &NodeState<'_>,
+        path: &ContentPath,
+        effective: &EffectiveType<'provider>,
+    ) -> EditResult<()> {
+        let mut mandatory = effective.mandatory_properties();
+        for property in after.properties()? {
+            mandatory.remove(&property.name);
+            Self::check_property(&property, path, effective)?;
+        }
+        if !mandatory.is_empty() {
+            return Err(violation(
+                path,
+                21,
+                format!(
+                    "mandatory properties {mandatory:?} not found in a new node of type {}",
+                    effective.direct_names()
+                ),
+            ));
+        }
+        let mut names: Vec<String> = after
+            .child_node_entries()?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        for child in effective.mandatory_child_nodes() {
+            match names.iter().position(|name| *name == child) {
+                Some(position) => {
+                    names.remove(position);
+                }
+                None => {
+                    return Err(violation(
+                        path,
+                        25,
+                        format!(
+                            "mandatory child node {child} not found in a new node of type {}",
+                            effective.direct_names()
+                        ),
+                    ));
+                }
+            }
+        }
+        for name in names {
+            if name.starts_with(':') {
+                continue;
+            }
+            let Some(child) = after.child_node(&name)? else {
+                continue;
+            };
+            let child_path = path.stored_child(&name);
+            let default_type = effective.default_type(&name)?;
+            let child_effective =
+                self.effective_of(&child, &child_path, default_type.as_deref())?;
+            if !effective.is_valid_child(&name, &child_effective)? {
+                return Err(violation(
+                    &child_path,
+                    25,
+                    format!(
+                        "unexpected child node {name} in {}",
+                        effective.direct_names()
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `checkPropertyTypeConstraints`.
+    fn check_property(
+        property: &PropertyState,
+        path: &ContentPath,
+        effective: &EffectiveType<'provider>,
+    ) -> EditResult<()> {
+        if property.name.starts_with(':') {
+            return Ok(());
+        }
+        let Some(definition) = effective.definition(property)? else {
+            return Err(violation(
+                path,
+                4,
+                format!(
+                    "no matching property definition found for {}",
+                    property.name
+                ),
+            ));
+        };
+        if property.name == "jcr:uuid" && effective.is_node_type("mix:referenceable") {
+            let valid = match &property.values {
+                PropertyValues::Single(value) => is_valid_uuid(&value_text(value)),
+                PropertyValues::Multiple(values) => values
+                    .first()
+                    .is_some_and(|value| is_valid_uuid(&value_text(value))),
+            };
+            if !valid {
+                return Err(violation(
+                    path,
+                    12,
+                    "invalid UUID value in the jcr:uuid property",
+                ));
+            }
+            return Ok(());
+        }
+        let required = definition
+            .required_type
+            .clone()
+            .unwrap_or_else(|| "UNDEFINED".to_owned());
+        if required.eq_ignore_ascii_case("undefined") {
+            return Ok(());
+        }
+        if !required.eq_ignore_ascii_case(type_name(property.property_type)) {
+            return Err(violation(
+                path,
+                55,
+                format!(
+                    "required property type {required} in {} does not match {}",
+                    property.name,
+                    type_name(property.property_type)
+                ),
+            ));
+        }
+        Self::check_value_constraints(&definition, property, path)
+    }
+
+    /// `checkValueConstraints`: passes when any constraint accepts any one
+    /// value, as Oak's loop does.
+    fn check_value_constraints(
+        definition: &PropertyDefinition,
+        property: &PropertyState,
+        path: &ContentPath,
+    ) -> EditResult<()> {
+        let values: Vec<String> = match &property.values {
+            PropertyValues::Single(value) => vec![value_text(value)],
+            PropertyValues::Multiple(values) => values.iter().map(value_text).collect(),
+        };
+        let constraints = definition.value_constraints.clone().unwrap_or_default();
+        if values.is_empty() || constraints.is_empty() {
+            return Ok(());
+        }
+        let accepts: fn(&str, &str) -> bool = match property.property_type {
+            PropertyType::Name => |constraint, value| constraint == value,
+            PropertyType::Path => |constraint, value| {
+                constraint == "*"
+                    || constraint.strip_suffix("/*").is_some_and(|prefix| {
+                        value.len() > prefix.len()
+                            && value.starts_with(prefix)
+                            && value.as_bytes()[prefix.len()] == b'/'
+                    })
+                    || constraint == value
+            },
+            PropertyType::Boolean => |constraint, value| {
+                (constraint == "true" || constraint == "false") && constraint == value
+            },
+            PropertyType::Reference | PropertyType::WeakReference => |_, _| true,
+            other => {
+                return Err(EditError::rule(
+                    "R-type-constraint",
+                    path.as_str(),
+                    format!(
+                        "{} has value constraints on a {} definition, which froe does not evaluate",
+                        property.name,
+                        type_name(other)
+                    ),
+                ));
+            }
+        };
+        if constraints
+            .iter()
+            .any(|constraint| values.iter().any(|value| accepts(constraint, value)))
+        {
+            Ok(())
+        } else {
+            Err(violation(
+                path,
+                5,
+                format!("value constraint violation in {}", property.name),
+            ))
+        }
+    }
+}

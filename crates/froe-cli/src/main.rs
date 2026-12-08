@@ -14,6 +14,7 @@ mod compaction;
 mod compaction_report;
 mod compaction_summary;
 mod content_display;
+mod content_edit;
 mod index_display;
 mod index_import;
 mod index_reindex;
@@ -91,7 +92,72 @@ pub(crate) fn open_repository(directory: &Path, reporter: &Reporter) -> froe::Re
 }
 
 pub(crate) fn run(command: Command, reporter: &Reporter) -> froe::Result<ExitCode> {
-    run_inspection_command(command, reporter)
+    match command {
+        Command::Apply {
+            repository,
+            edits,
+            flags,
+        } => Ok(content_edit::run_edit(
+            &repository,
+            content_edit::read_batch(&edits),
+            &flags,
+            reporter,
+        )),
+        Command::Set {
+            repository,
+            path,
+            name,
+            values,
+            property_type,
+            multiple,
+            flags,
+        } => {
+            if !multiple && values.len() > 1 {
+                eprintln!("froe: more than one value needs --multiple");
+                return Ok(ExitCode::FAILURE);
+            }
+            let line = content_edit::set_line(&path, &name, &property_type, &values, multiple);
+            Ok(content_edit::run_edit(
+                &repository,
+                content_edit::one_shot(&line),
+                &flags,
+                reporter,
+            ))
+        }
+        Command::Remove {
+            repository,
+            path,
+            flags,
+        } => Ok(content_edit::run_edit(
+            &repository,
+            content_edit::one_shot(&content_edit::remove_line(&path)),
+            &flags,
+            reporter,
+        )),
+        Command::Move {
+            repository,
+            from,
+            to,
+            flags,
+        } => Ok(content_edit::run_edit(
+            &repository,
+            content_edit::one_shot(&content_edit::relocation_line("move", &from, &to)),
+            &flags,
+            reporter,
+        )),
+        Command::Copy {
+            repository,
+            from,
+            to,
+            flags,
+        } => Ok(content_edit::run_edit(
+            &repository,
+            content_edit::one_shot(&content_edit::relocation_line("copy", &from, &to)),
+            &flags,
+            reporter,
+        )),
+        other => run_inspection_command(other, reporter),
+    }
 }
 
 /// The read-only commands that print what the store already holds.

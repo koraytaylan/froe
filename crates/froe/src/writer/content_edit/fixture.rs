@@ -1,0 +1,611 @@
+//! Test fixtures: a content tree described as data, written into memory
+//! segments under a super-root, with a small compiled node-type registry
+//! shaped as Oak's `TypeRegistration` stores it.
+
+use crate::content::node::NodeState;
+use crate::content::property::PropertyType;
+use crate::segment::record::RecordIdentifier;
+use crate::writer::content_edit::model::{ContentPath, Operation};
+use crate::writer::content_edit::snapshot::node_at;
+use crate::writer::content_edit::tree::{EditTree, WrittenContent};
+use crate::writer::content_edit::{EditResult, parse_operation};
+use crate::writer::memory_segments::MemorySegments;
+use crate::writer::record_writer::{
+    ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, RecordWriter,
+    sort_properties_for_template,
+};
+use crate::writer::segment_builder::GarbageCollectionGeneration;
+
+pub(crate) const GENERATION: GarbageCollectionGeneration = GarbageCollectionGeneration {
+    generation: 1,
+    full_generation: 1,
+    is_compacted: false,
+};
+
+pub(crate) fn writer() -> RecordWriter<MemorySegments> {
+    RecordWriter::new(MemorySegments::default(), GENERATION)
+}
+
+/// A property as text values of one type.
+#[derive(Clone)]
+pub(crate) struct Prop {
+    pub(crate) name: String,
+    pub(crate) property_type: PropertyType,
+    pub(crate) values: Vec<String>,
+    pub(crate) multiple: bool,
+}
+
+/// A node to write.
+#[derive(Clone, Default)]
+pub(crate) struct Node {
+    pub(crate) primary: Option<String>,
+    pub(crate) mixins: Vec<String>,
+    pub(crate) properties: Vec<Prop>,
+    pub(crate) children: Vec<(String, Node)>,
+}
+
+impl Node {
+    pub(crate) fn typed(primary: &str) -> Self {
+        Node {
+            primary: Some(primary.to_owned()),
+            ..Node::default()
+        }
+    }
+
+    pub(crate) fn mixin(mut self, mixin: &str) -> Self {
+        self.mixins.push(mixin.to_owned());
+        self
+    }
+
+    pub(crate) fn prop(mut self, name: &str, property_type: PropertyType, value: &str) -> Self {
+        self.properties.push(Prop {
+            name: name.to_owned(),
+            property_type,
+            values: vec![value.to_owned()],
+            multiple: false,
+        });
+        self
+    }
+
+    pub(crate) fn string(self, name: &str, value: &str) -> Self {
+        self.prop(name, PropertyType::String, value)
+    }
+
+    pub(crate) fn boolean(self, name: &str, value: bool) -> Self {
+        self.prop(
+            name,
+            PropertyType::Boolean,
+            if value { "true" } else { "false" },
+        )
+    }
+
+    pub(crate) fn names(mut self, name: &str, values: &[&str]) -> Self {
+        self.properties.push(Prop {
+            name: name.to_owned(),
+            property_type: PropertyType::Name,
+            values: values.iter().map(|value| (*value).to_owned()).collect(),
+            multiple: true,
+        });
+        self
+    }
+
+    pub(crate) fn multiple(
+        mut self,
+        name: &str,
+        property_type: PropertyType,
+        values: &[&str],
+    ) -> Self {
+        self.properties.push(Prop {
+            name: name.to_owned(),
+            property_type,
+            values: values.iter().map(|value| (*value).to_owned()).collect(),
+            multiple: true,
+        });
+        self
+    }
+
+    pub(crate) fn child(mut self, name: &str, child: Node) -> Self {
+        self.children.push((name.to_owned(), child));
+        self
+    }
+
+    /// An orderable node's children, with `:childOrder` listing them.
+    pub(crate) fn ordered(mut self) -> Self {
+        let names: Vec<String> = self.children.iter().map(|(name, _)| name.clone()).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        self = self.names(":childOrder", &names);
+        self
+    }
+}
+
+pub(crate) fn write<Sink: crate::writer::record_writer::SegmentSink>(
+    writer: &mut RecordWriter<Sink>,
+    node: &Node,
+) -> RecordIdentifier {
+    let mut properties = Vec::new();
+    for property in &node.properties {
+        let records: Vec<RecordIdentifier> = property
+            .values
+            .iter()
+            .map(|value| writer.write_string(value).unwrap())
+            .collect();
+        properties.push(PropertyToWrite {
+            name: property.name.clone(),
+            property_type: property.property_type,
+            values: if property.multiple {
+                PropertyValuesToWrite::Multiple(records)
+            } else {
+                PropertyValuesToWrite::Single(records[0])
+            },
+        });
+    }
+    sort_properties_for_template(&mut properties);
+    let children: Vec<(String, RecordIdentifier)> = node
+        .children
+        .iter()
+        .map(|(name, child)| (name.clone(), write(writer, child)))
+        .collect();
+    let children = match children.len() {
+        0 => ChildNodesToWrite::Zero,
+        1 => {
+            let (name, node) = children.into_iter().next().unwrap();
+            ChildNodesToWrite::One { name, node }
+        }
+        _ => ChildNodesToWrite::Many(children),
+    };
+    writer
+        .write_node(
+            node.primary.as_deref(),
+            &node.mixins,
+            &children,
+            &properties,
+        )
+        .unwrap()
+}
+
+/// One property definition of a type, as `TypeRegistration` compiles it.
+pub(crate) struct PropertyDef {
+    pub(crate) name: &'static str,
+    pub(crate) key: &'static str,
+    pub(crate) autocreated: bool,
+    pub(crate) mandatory: bool,
+    pub(crate) defaults: Option<&'static str>,
+    pub(crate) constraints: Vec<&'static str>,
+}
+
+impl PropertyDef {
+    pub(crate) fn new(name: &'static str, key: &'static str) -> Self {
+        PropertyDef {
+            name,
+            key,
+            autocreated: false,
+            mandatory: false,
+            defaults: None,
+            constraints: Vec::new(),
+        }
+    }
+}
+
+/// One named child-node definition.
+pub(crate) struct ChildDef {
+    pub(crate) name: &'static str,
+    pub(crate) required_type: &'static str,
+    pub(crate) mandatory: bool,
+}
+
+/// One node type.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a test fixture mirroring the compiled node type's boolean flags one to one"
+)]
+pub(crate) struct TypeDef {
+    pub(crate) name: &'static str,
+    pub(crate) mixin: bool,
+    pub(crate) is_abstract: bool,
+    pub(crate) orderable: bool,
+    pub(crate) supertypes: Vec<&'static str>,
+    pub(crate) primary_subtypes: Vec<&'static str>,
+    pub(crate) mixin_subtypes: Vec<&'static str>,
+    pub(crate) properties: Vec<PropertyDef>,
+    pub(crate) children: Vec<ChildDef>,
+    pub(crate) residual_properties: bool,
+    pub(crate) residual_children: bool,
+}
+
+impl TypeDef {
+    pub(crate) fn primary(name: &'static str) -> Self {
+        TypeDef {
+            name,
+            mixin: false,
+            is_abstract: false,
+            orderable: false,
+            supertypes: vec!["nt:base"],
+            primary_subtypes: Vec::new(),
+            mixin_subtypes: Vec::new(),
+            properties: vec![
+                PropertyDef {
+                    mandatory: true,
+                    ..PropertyDef::new("jcr:primaryType", "NAME")
+                },
+                PropertyDef::new("jcr:mixinTypes", "NAMES"),
+            ],
+            children: Vec::new(),
+            residual_properties: true,
+            residual_children: true,
+        }
+    }
+
+    pub(crate) fn mixin(name: &'static str) -> Self {
+        TypeDef {
+            mixin: true,
+            supertypes: Vec::new(),
+            properties: Vec::new(),
+            residual_properties: false,
+            residual_children: false,
+            ..TypeDef::primary(name)
+        }
+    }
+
+    fn node(&self) -> Node {
+        let mut node = Node::typed("nt:nodeType")
+            .prop("jcr:nodeTypeName", PropertyType::Name, self.name)
+            .boolean("jcr:isMixin", self.mixin)
+            .boolean("jcr:isAbstract", self.is_abstract)
+            .boolean("jcr:hasOrderableChildNodes", self.orderable)
+            .names("rep:supertypes", &self.supertypes)
+            .names("rep:primarySubtypes", &self.primary_subtypes)
+            .names("rep:mixinSubtypes", &self.mixin_subtypes);
+        let mandatory: Vec<&str> = self
+            .properties
+            .iter()
+            .filter(|definition| definition.mandatory)
+            .map(|definition| definition.name)
+            .collect();
+        node = node.names("rep:mandatoryProperties", &mandatory);
+        let mandatory_children: Vec<&str> = self
+            .children
+            .iter()
+            .filter(|definition| definition.mandatory)
+            .map(|definition| definition.name)
+            .collect();
+        node = node.names("rep:mandatoryChildNodes", &mandatory_children);
+        if !self.children.is_empty() {
+            node = node.child("rep:namedChildNodeDefinitions", self.named_children());
+        }
+        node = node.child("rep:namedPropertyDefinitions", self.named_properties());
+        self.residual_definitions(node)
+    }
+
+    /// `rep:namedChildNodeDefinitions`.
+    fn named_children(&self) -> Node {
+        let mut named = Node::typed("nt:unstructured");
+        for definition in &self.children {
+            named = named.child(
+                definition.name,
+                Node::typed("nt:unstructured").child(
+                    definition.required_type,
+                    Node::typed("nt:childNodeDefinition")
+                        .boolean("jcr:mandatory", definition.mandatory)
+                        .prop(
+                            "jcr:defaultPrimaryType",
+                            PropertyType::Name,
+                            definition.required_type,
+                        ),
+                ),
+            );
+        }
+        named
+    }
+
+    /// `rep:namedPropertyDefinitions`.
+    fn named_properties(&self) -> Node {
+        let mut named = Node::typed("nt:unstructured");
+        for definition in &self.properties {
+            let escaped = match definition.name {
+                "jcr:uuid" => "rep:uuid",
+                "jcr:primaryType" => "rep:primaryType",
+                "jcr:mixinTypes" => "rep:mixinTypes",
+                other => other,
+            };
+            let mut compiled = Node::typed("nt:propertyDefinition")
+                .boolean("jcr:autoCreated", definition.autocreated)
+                .boolean("jcr:mandatory", definition.mandatory)
+                .boolean("jcr:multiple", definition.key.ends_with('S'))
+                .string("jcr:requiredType", definition.key.trim_end_matches('S'));
+            if let Some(defaults) = definition.defaults {
+                compiled =
+                    compiled.multiple("jcr:defaultValues", PropertyType::String, &[defaults]);
+            }
+            if !definition.constraints.is_empty() {
+                compiled = compiled.multiple(
+                    "jcr:valueConstraints",
+                    PropertyType::String,
+                    &definition.constraints,
+                );
+            }
+            named = named.child(
+                escaped,
+                Node::typed("nt:unstructured").child(definition.key, compiled),
+            );
+        }
+        named
+    }
+
+    /// The residual property and child-node definitions, when the type has
+    /// them.
+    fn residual_definitions(&self, mut node: Node) -> Node {
+        if self.residual_properties {
+            node = node.child(
+                "rep:residualPropertyDefinitions",
+                Node::typed("nt:unstructured")
+                    .child(
+                        "UNDEFINED",
+                        Node::typed("nt:propertyDefinition")
+                            .string("jcr:requiredType", "UNDEFINED"),
+                    )
+                    .child(
+                        "UNDEFINEDS",
+                        Node::typed("nt:propertyDefinition")
+                            .string("jcr:requiredType", "UNDEFINED")
+                            .boolean("jcr:multiple", true),
+                    ),
+            );
+        }
+        if self.residual_children {
+            node = node.child(
+                "rep:residualChildNodeDefinitions",
+                Node::typed("nt:unstructured").child(
+                    "nt:base",
+                    Node::typed("nt:childNodeDefinition").prop(
+                        "jcr:defaultPrimaryType",
+                        PropertyType::Name,
+                        "nt:unstructured",
+                    ),
+                ),
+            );
+        }
+        node
+    }
+}
+
+/// The registry most tests use.
+pub(crate) fn standard_types() -> Vec<TypeDef> {
+    vec![
+        TypeDef {
+            is_abstract: true,
+            supertypes: Vec::new(),
+            ..TypeDef::primary("nt:base")
+        },
+        TypeDef {
+            orderable: true,
+            ..TypeDef::primary("nt:unstructured")
+        },
+        TypeDef::primary("nt:folder"),
+        TypeDef::primary("sling:Folder"),
+        TypeDef {
+            orderable: true,
+            ..TypeDef::primary("sling:OrderedFolder")
+        },
+        TypeDef::primary("rep:root"),
+        TypeDef {
+            properties: vec![
+                PropertyDef {
+                    mandatory: true,
+                    ..PropertyDef::new("jcr:primaryType", "NAME")
+                },
+                PropertyDef {
+                    name: "status",
+                    key: "STRING",
+                    autocreated: true,
+                    mandatory: false,
+                    defaults: Some("new"),
+                    constraints: Vec::new(),
+                },
+            ],
+            ..TypeDef::primary("my:defaulted")
+        },
+        TypeDef {
+            is_abstract: true,
+            ..TypeDef::primary("my:abstract")
+        },
+        TypeDef {
+            properties: vec![PropertyDef {
+                name: "jcr:uuid",
+                key: "STRING",
+                autocreated: true,
+                mandatory: true,
+                defaults: None,
+                constraints: Vec::new(),
+            }],
+            mixin_subtypes: vec!["mix:versionable"],
+            ..TypeDef::mixin("mix:referenceable")
+        },
+        TypeDef {
+            properties: vec![
+                PropertyDef {
+                    autocreated: true,
+                    ..PropertyDef::new("jcr:created", "DATE")
+                },
+                PropertyDef {
+                    autocreated: true,
+                    ..PropertyDef::new("jcr:createdBy", "STRING")
+                },
+            ],
+            ..TypeDef::mixin("mix:created")
+        },
+        TypeDef::mixin("mix:title"),
+        TypeDef {
+            orderable: true,
+            ..TypeDef::mixin("mix:orderable")
+        },
+        TypeDef {
+            supertypes: vec!["mix:referenceable"],
+            ..TypeDef::mixin("mix:versionable")
+        },
+        TypeDef::mixin("rep:MergeConflict"),
+        TypeDef::mixin("mix:atomicCounter"),
+        TypeDef::primary("oak:QueryIndexDefinition"),
+        TypeDef {
+            is_abstract: true,
+            ..TypeDef::primary("rep:Policy")
+        },
+        TypeDef {
+            supertypes: vec!["rep:Policy", "nt:base"],
+            ..TypeDef::primary("rep:ACL")
+        },
+        TypeDef {
+            is_abstract: true,
+            ..TypeDef::primary("rep:Authorizable")
+        },
+        TypeDef {
+            supertypes: vec!["rep:Authorizable", "nt:base"],
+            ..TypeDef::primary("rep:User")
+        },
+        strict_type(),
+    ]
+}
+
+/// `my:strict`: no residual definitions, mandatory and constrained
+/// properties, and a mandatory child.
+fn strict_type() -> TypeDef {
+    TypeDef {
+        residual_properties: false,
+        residual_children: false,
+        properties: vec![
+            PropertyDef {
+                mandatory: true,
+                ..PropertyDef::new("jcr:primaryType", "NAME")
+            },
+            PropertyDef::new("jcr:mixinTypes", "NAMES"),
+            PropertyDef {
+                mandatory: true,
+                ..PropertyDef::new("title", "STRING")
+            },
+            PropertyDef {
+                constraints: vec!["nt:folder"],
+                ..PropertyDef::new("kind", "NAME")
+            },
+            PropertyDef {
+                constraints: vec!["/content/*"],
+                ..PropertyDef::new("target", "PATH")
+            },
+            PropertyDef {
+                constraints: vec!["[a-z]+"],
+                ..PropertyDef::new("pattern", "STRING")
+            },
+            PropertyDef::new("jcr:uuid", "STRING"),
+        ],
+        children: vec![
+            ChildDef {
+                name: "content",
+                required_type: "nt:folder",
+                mandatory: false,
+            },
+            ChildDef {
+                name: "body",
+                required_type: "nt:folder",
+                mandatory: true,
+            },
+        ],
+        ..TypeDef::primary("my:strict")
+    }
+}
+
+/// A store whose content root holds `/jcr:system/jcr:nodeTypes` with
+/// `types` and the given top-level children.
+pub(crate) fn store(
+    types: &[TypeDef],
+    content: Vec<(&str, Node)>,
+) -> (MemorySegments, RecordIdentifier) {
+    let super_root = super_root(types, content);
+    let mut writer = writer();
+    let head = write(&mut writer, &super_root);
+    (writer.finish().unwrap(), head)
+}
+
+/// The same tree written into a new store on disk at `directory`.
+pub(crate) fn disk_store(
+    directory: &std::path::Path,
+    types: &[TypeDef],
+    content: Vec<(&str, Node)>,
+) {
+    let super_root = super_root(types, content);
+    std::fs::create_dir_all(directory).unwrap();
+    let store = crate::writer::store_writer::WritableRepository::open(directory).unwrap();
+    let generation = store.writing_generation().unwrap();
+    let mut writer = store.record_writer(generation);
+    let head = write(&mut writer, &super_root);
+    writer.finish().unwrap();
+    let previous = store.head();
+    assert!(store.compare_and_set_head(previous, head));
+    store.flush().unwrap();
+    store.close().unwrap();
+}
+
+/// The super-root of a fixture store.
+fn super_root(types: &[TypeDef], content: Vec<(&str, Node)>) -> Node {
+    let mut node_types = Node::typed("rep:nodeTypes");
+    for definition in types {
+        node_types = node_types.child(definition.name, definition.node());
+    }
+    let prefixes = ["jcr", "nt", "mix", "rep", "sling", "my", "oak", "cq", "dam"];
+    let mut namespaces = Node::typed("rep:Unstructured").child(
+        "rep:nsdata",
+        Node::typed("rep:Unstructured").multiple("rep:prefixes", PropertyType::String, &prefixes),
+    );
+    for prefix in prefixes {
+        namespaces = namespaces.string(prefix, &format!("http://example.com/{prefix}"));
+    }
+    let mut root = Node::typed("rep:root").child(
+        "jcr:system",
+        Node::typed("rep:system")
+            .child("jcr:nodeTypes", node_types)
+            .child("rep:namespaces", namespaces),
+    );
+    for (name, node) in content {
+        root = root.child(name, node);
+    }
+    Node::default()
+        .child("root", root)
+        .child("checkpoints", Node::default())
+}
+
+pub(crate) fn operations(lines: &[&str]) -> Vec<Operation> {
+    lines
+        .iter()
+        .map(|line| parse_operation(line).unwrap())
+        .collect()
+}
+
+pub(crate) fn path(text: &str) -> ContentPath {
+    ContentPath::parse(text).unwrap()
+}
+
+/// Resolves and writes `lines` over `store`, merging what was written
+/// into it.
+pub(crate) fn apply(
+    store: &mut MemorySegments,
+    head: RecordIdentifier,
+    lines: &[&str],
+) -> EditResult<Option<WrittenContent>> {
+    let (written, segments) = {
+        let tree = EditTree::resolve(store, head, &operations(lines))?;
+        let mut writer = writer();
+        let written = tree.write(&mut writer)?;
+        (written, writer.finish()?)
+    };
+    store.segments.extend(segments.segments);
+    Ok(written)
+}
+
+pub(crate) fn node<'store>(
+    store: &'store MemorySegments,
+    head: RecordIdentifier,
+    at: &str,
+) -> Option<NodeState<'store>> {
+    let root = NodeState::new(store, head)
+        .child_node("root")
+        .unwrap()
+        .unwrap();
+    node_at(root, &path(at)).unwrap()
+}

@@ -1,5 +1,4 @@
 use crate::content::node::NodeState;
-use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::format::parse_operation;
 use crate::writer::content_edit::model::{
@@ -7,13 +6,11 @@ use crate::writer::content_edit::model::{
 };
 use crate::writer::content_edit::snapshot::{node_at, node_spec};
 use crate::writer::memory_segments::MemorySegments;
-use crate::writer::record_writer::{
-    ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, RecordWriter,
-    sort_properties_for_template,
-};
+use crate::writer::record_writer::RecordWriter;
 use crate::writer::segment_builder::GarbageCollectionGeneration;
 
-use super::{ContentChange, EditError, EditProblem, EditTree};
+use super::{ChangeScope, ContentChange, EditTree};
+use crate::writer::content_edit::problem::{EditError, EditProblem};
 
 const GENERATION: GarbageCollectionGeneration = GarbageCollectionGeneration {
     generation: 1,
@@ -27,90 +24,30 @@ fn writer() -> RecordWriter<MemorySegments> {
     RecordWriter::new(MemorySegments::default(), GENERATION)
 }
 
-fn string_property(
-    writer: &mut RecordWriter<MemorySegments>,
-    name: &str,
-    text: &str,
-) -> PropertyToWrite {
-    PropertyToWrite {
-        name: name.to_owned(),
-        property_type: PropertyType::String,
-        values: PropertyValuesToWrite::Single(writer.write_string(text).unwrap()),
-    }
-}
-
 /// A super-root over `/content/parent` with [`SIBLINGS`] children
 /// `child<i>`, each titled, and a `checkpoints` child; `/content/parent`
 /// carries `keep` and `title`.
 fn store() -> (MemorySegments, RecordIdentifier) {
-    let mut writer = writer();
-    let mut children = Vec::new();
+    use crate::writer::content_edit::fixture::{Node, standard_types, store};
+    let mut parent = Node::typed("nt:unstructured")
+        .mixin("mix:title")
+        .string("keep", "kept")
+        .string("title", "parent");
     for index in 0..SIBLINGS {
-        let mut properties = vec![
-            string_property(&mut writer, "jcr:title", &format!("title {index}")),
-            string_property(&mut writer, "keep", "kept"),
-        ];
-        sort_properties_for_template(&mut properties);
-        let child = writer
-            .write_node(
-                Some("nt:unstructured"),
-                &[],
-                &ChildNodesToWrite::Zero,
-                &properties,
-            )
-            .unwrap();
-        children.push((format!("child{index}"), child));
+        parent = parent.child(
+            &format!("child{index}"),
+            Node::typed("nt:unstructured")
+                .string("jcr:title", &format!("title {index}"))
+                .string("keep", "kept"),
+        );
     }
-    let mut properties = vec![
-        string_property(&mut writer, "keep", "kept"),
-        string_property(&mut writer, "title", "parent"),
-    ];
-    sort_properties_for_template(&mut properties);
-    let parent = writer
-        .write_node(
-            Some("nt:unstructured"),
-            &["mix:title".to_owned()],
-            &ChildNodesToWrite::Many(children),
-            &properties,
-        )
-        .unwrap();
-    let content = writer
-        .write_node(
-            Some("sling:Folder"),
-            &[],
-            &ChildNodesToWrite::One {
-                name: "parent".to_owned(),
-                node: parent,
-            },
-            &[],
-        )
-        .unwrap();
-    let root = writer
-        .write_node(
-            Some("rep:root"),
-            &[],
-            &ChildNodesToWrite::One {
-                name: "content".to_owned(),
-                node: content,
-            },
-            &[],
-        )
-        .unwrap();
-    let checkpoints = writer
-        .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
-        .unwrap();
-    let head = writer
-        .write_node(
-            None,
-            &[],
-            &ChildNodesToWrite::Many(vec![
-                ("root".to_owned(), root),
-                ("checkpoints".to_owned(), checkpoints),
-            ]),
-            &[],
-        )
-        .unwrap();
-    (writer.finish().unwrap(), head)
+    store(
+        &standard_types(),
+        vec![(
+            "content",
+            Node::typed("sling:Folder").child("parent", parent),
+        )],
+    )
 }
 
 fn operations(lines: &[&str]) -> Vec<Operation> {
@@ -146,7 +83,11 @@ fn edit(
     (store, head, written.0)
 }
 
-fn refusal(store: &MemorySegments, head: RecordIdentifier, lines: &[&str]) -> (usize, EditProblem) {
+fn refusal(
+    store: &MemorySegments,
+    head: RecordIdentifier,
+    lines: &[&str],
+) -> (Option<usize>, EditProblem) {
     match EditTree::resolve(store, head, &operations(lines)) {
         Err(EditError::Refused { operation, problem }) => (operation, problem),
         Err(other) => panic!("store failure: {other}"),
@@ -258,8 +199,8 @@ fn each_operation_reads_the_effects_of_the_ones_before_it() {
         r#"{"op":"test","path":"/content/parent/child3","exists":false}"#,
         r#"{"op":"remove-property","path":"/content/parent/child4","property":"keep"}"#,
         r#"{"op":"test","path":"/content/parent/child4","property":"keep","absent":true}"#,
-        r#"{"op":"set-mixins","path":"/content/parent/child5","mixins":["mix:created"]}"#,
-        r#"{"op":"test","path":"/content/parent/child5","property":"jcr:mixinTypes","equals":{"type":"Name","values":["mix:created"]}}"#,
+        r#"{"op":"set-mixins","path":"/content/parent/child5","mixins":["mix:title"]}"#,
+        r#"{"op":"test","path":"/content/parent/child5","property":"jcr:mixinTypes","equals":{"type":"Name","values":["mix:title"]}}"#,
     ]);
     let written = written.unwrap();
     let root = content_root(&store, written.head);
@@ -303,7 +244,7 @@ fn each_operation_reads_the_effects_of_the_ones_before_it() {
         0,
     )
     .unwrap();
-    assert_eq!(five.mixins, ["mix:created"]);
+    assert_eq!(five.mixins, ["mix:title"]);
 
     let paths: Vec<(&str, bool, bool)> = written
         .changes
@@ -320,7 +261,6 @@ fn each_operation_reads_the_effects_of_the_ones_before_it() {
         paths,
         [
             ("/content/new", false, true),
-            ("/content/new/inner", false, true),
             ("/content/parent/child3", true, false),
             ("/content/parent/child4", true, true),
             ("/content/parent/child5", true, true),
@@ -355,6 +295,7 @@ fn a_removed_and_re_added_node_is_one_change_from_the_old_record() {
             path: path("/content/parent/child9"),
             before: Some(record_at(&store, old_head, "/content/parent/child9")),
             after: Some(record_at(&store, written.head, "/content/parent/child9")),
+            scope: ChangeScope::Subtree,
         }]
     );
     assert_eq!(title(&store, written.head, "/content/parent/child9"), None);
@@ -491,16 +432,11 @@ fn operations_the_content_refuses_name_the_operation_and_the_problem() {
                 found: String::new(),
             },
         ),
-        (
-            vec![r#"{"op":"move","from":"/content/parent","to":"/content/moved"}"#.to_owned()],
-            0,
-            EditProblem::NotYetSupported { operation: "move" },
-        ),
     ];
     for (lines, expected_operation, expected) in cases {
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
         let (operation, problem) = refusal(&store, head, &lines);
-        assert_eq!(operation, expected_operation, "{lines:?}");
+        assert_eq!(operation, Some(expected_operation), "{lines:?}");
         match (&problem, &expected) {
             (
                 EditProblem::BinaryRecordMismatch { record, .. },
@@ -544,4 +480,61 @@ fn reads_through_the_overlay_see_pending_changes() {
     assert!(tree.exists(&path("/content/parent/child39")).unwrap());
     assert!(!tree.exists(&path("/content/parent/child40")).unwrap());
     assert!(!tree.is_unchanged());
+}
+
+#[test]
+fn a_file_binary_is_streamed_and_reported() {
+    let directory = std::env::temp_dir().join(format!(
+        "froe-content-edit-binary-{}",
+        crate::writer::identifier_generator::random_u32()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("data.bin");
+    let bytes: Vec<u8> = (0..40_000u32).map(|index| (index % 7) as u8).collect();
+    std::fs::write(&file, &bytes).unwrap();
+    let set = Operation::Set {
+        path: path("/content/parent"),
+        name: "data".to_owned(),
+        property: TypedProperty::single(TypedValue::Binary(BinarySource::File(file.clone()))),
+    };
+    let (store, head) = store();
+    let tree = EditTree::resolve(&store, head, std::slice::from_ref(&set)).unwrap();
+    let mut written_into = writer();
+    let written = tree.write(&mut written_into).unwrap().unwrap();
+    assert_eq!(
+        written.binaries,
+        [super::WrittenBinary {
+            path: path("/content/parent"),
+            property: "data".to_owned(),
+            length: bytes.len() as u64,
+            crc32: crate::checksum::crc32(&bytes),
+        }]
+    );
+
+    // A store whose binaries live in a blob store refuses new content.
+    let mut tree = EditTree::new(&store, head).unwrap();
+    tree.refuse_new_binaries();
+    let Err(EditError::Refused { problem, .. }) = tree.apply(0, &set) else {
+        panic!("a new binary was accepted");
+    };
+    assert!(matches!(
+        problem,
+        EditProblem::Refused {
+            rule: "R-external-blob-store",
+            ..
+        }
+    ));
+
+    // A missing file is refused when the operation resolves.
+    std::fs::remove_dir_all(&directory).unwrap();
+    let Err(EditError::Refused { problem, .. }) = EditTree::resolve(&store, head, &[set]) else {
+        panic!("a missing file was accepted");
+    };
+    assert!(matches!(
+        problem,
+        EditProblem::Refused {
+            rule: "binary-file",
+            ..
+        }
+    ));
 }

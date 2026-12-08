@@ -117,6 +117,77 @@ pub(crate) enum Command {
         #[arg(long)]
         revision: Option<String>,
     },
+    /// Apply a batch of content edits (JSON lines, see
+    /// docs/content-edits.md) to a stopped repository in one commit.
+    ///
+    /// Every operation applies or none does; synchronous indexes are
+    /// maintained as Oak's commit would maintain them, and asynchronous
+    /// ones catch up on their lane. Hooks froe does not reproduce are
+    /// refused by name. Takes the repository lock: the repository must be
+    /// offline.
+    Apply {
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The batch file, or - for standard input. Relative binary file
+        /// paths are resolved against the batch file's directory.
+        edits: PathBuf,
+        #[command(flatten)]
+        flags: crate::content_edit::EditFlags,
+    },
+    /// Set one property (a one-line `apply`).
+    Set {
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The node's path.
+        path: String,
+        /// The property name.
+        name: String,
+        /// The value; repeat it with --multiple for a multi-valued
+        /// property. For Binary, a file to read.
+        #[arg(required = true, num_args = 1..)]
+        values: Vec<String>,
+        /// The JCR type: String, Long, Double, Boolean, Date, Decimal,
+        /// Name, Path, Reference, `WeakReference`, URI or Binary.
+        #[arg(long = "type", default_value = "String")]
+        property_type: String,
+        /// Write a multi-valued property, even of one value.
+        #[arg(long)]
+        multiple: bool,
+        #[command(flatten)]
+        flags: crate::content_edit::EditFlags,
+    },
+    /// Remove a node and its subtree, or with PATH/@NAME one property.
+    Remove {
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The node's path, or PATH/@NAME for a property.
+        path: String,
+        #[command(flatten)]
+        flags: crate::content_edit::EditFlags,
+    },
+    /// Move (or rename) a node, keeping its identifiers.
+    Move {
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The node to move.
+        from: String,
+        /// Its new path, which must not exist.
+        to: String,
+        #[command(flatten)]
+        flags: crate::content_edit::EditFlags,
+    },
+    /// Copy a subtree as JCR's workspace copy does: fresh identifiers,
+    /// references inside the copy remapped.
+    Copy {
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The node to copy.
+        from: String,
+        /// The copy's path, which must not exist.
+        to: String,
+        #[command(flatten)]
+        flags: crate::content_edit::EditFlags,
+    },
     /// Show the content tree under a path.
     Tree {
         /// The segment store directory.

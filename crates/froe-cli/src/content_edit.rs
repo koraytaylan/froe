@@ -1,0 +1,473 @@
+//! `froe apply`, `froe set`, `froe remove`, `froe move` and `froe copy`:
+//! surgical content edits on a stopped repository.
+//!
+//! The flow is the reindex's. `--dry-run` plans lockless and read-only, and
+//! prints every change and every index entry the batch would add or remove.
+//! Otherwise the command prepares under the lock (replanning from disk),
+//! prints the plan, asks while holding the lock, applies with one head move,
+//! and prints the outcome. The one-shot commands build a one-line batch in
+//! the edit format and go through exactly the same path, so they validate
+//! exactly as `apply` does.
+
+use std::fmt::Write as _;
+use std::io::BufReader;
+use std::path::Path;
+use std::process::ExitCode;
+
+use froe::writer::content_edit::{
+    BinarySource, ChangeScope, EditError, EditOptions, EditPlan, NodeSpec, Operation, PreparedEdit,
+    StagedBatch, TypedProperty, TypedValue, parse_batch, parse_operation, plan_edit,
+};
+
+use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
+use crate::output::{count_noun, sanitize_terminal_path, sanitize_terminal_text};
+use crate::progress::Reporter;
+
+/// How the outcome is printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum EditOutput {
+    /// Lines for a person.
+    Text,
+    /// One JSON object, for scripts.
+    Json,
+}
+
+/// The flags every edit command shares.
+#[derive(Debug, clap::Args)]
+pub(crate) struct EditFlags {
+    /// Plan read-only without the lock and print what would change.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+    /// Proceed without asking for confirmation.
+    #[arg(long, short = 'y')]
+    pub(crate) yes: bool,
+    /// Refuse unless the repository's head is this record (as `froe
+    /// journal` prints it), so an edit planned against one revision is
+    /// never applied to another.
+    #[arg(long, value_name = "RECORD")]
+    pub(crate) expect_head: Option<String>,
+    /// How to print the outcome.
+    #[arg(long, value_enum, default_value = "text")]
+    pub(crate) output: EditOutput,
+}
+
+/// A JSON string literal.
+fn json_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            control if (control as u32) < 0x20 => {
+                let _ = write!(quoted, "\\u{:04x}", control as u32);
+            }
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// One value of `froe set` in the edit format: numbers and booleans as
+/// they are, a binary as a file, everything else as a string.
+fn value_json(property_type: &str, text: &str) -> String {
+    match property_type {
+        "Long" | "Double" | "Boolean" => text.to_owned(),
+        "Binary" => format!("{{\"file\":{}}}", json_string(text)),
+        _ => json_string(text),
+    }
+}
+
+/// The batch line `froe set` stands for.
+pub(crate) fn set_line(
+    path: &str,
+    name: &str,
+    property_type: &str,
+    values: &[String],
+    multiple: bool,
+) -> String {
+    let value = if multiple {
+        let values: Vec<String> = values
+            .iter()
+            .map(|value| value_json(property_type, value))
+            .collect();
+        format!("\"values\":[{}]", values.join(","))
+    } else {
+        format!(
+            "\"value\":{}",
+            value_json(property_type, values.first().map_or("", String::as_str))
+        )
+    };
+    format!(
+        "{{\"op\":\"set\",\"path\":{},\"property\":{},\"value\":{{\"type\":{},{value}}}}}",
+        json_string(path),
+        json_string(name),
+        json_string(property_type)
+    )
+}
+
+/// The batch line `froe remove` stands for: a node, or with `/@name` a
+/// property.
+pub(crate) fn remove_line(path: &str) -> String {
+    match path.rsplit_once("/@") {
+        Some((node, name)) => format!(
+            "{{\"op\":\"remove-property\",\"path\":{},\"property\":{}}}",
+            json_string(if node.is_empty() { "/" } else { node }),
+            json_string(name)
+        ),
+        None => format!("{{\"op\":\"remove-node\",\"path\":{}}}", json_string(path)),
+    }
+}
+
+/// The batch line `froe move` or `froe copy` stands for.
+pub(crate) fn relocation_line(op: &str, from: &str, to: &str) -> String {
+    format!(
+        "{{\"op\":\"{op}\",\"from\":{},\"to\":{}}}",
+        json_string(from),
+        json_string(to)
+    )
+}
+
+/// Parses one-shot lines into operations, reporting a format error.
+pub(crate) fn one_shot(line: &str) -> Result<Vec<Operation>, String> {
+    parse_operation(line)
+        .map(|operation| vec![operation])
+        .map_err(|error| error.to_string())
+}
+
+/// Reads a batch file (or standard input for `-`), resolving relative
+/// binary file paths against the batch file's directory.
+pub(crate) fn read_batch(source: &Path) -> Result<Vec<Operation>, String> {
+    let (parsed, base) = if source == Path::new("-") {
+        let stdin = std::io::stdin();
+        (
+            parse_batch(stdin.lock()),
+            std::env::current_dir().unwrap_or_default(),
+        )
+    } else {
+        let file = std::fs::File::open(source)
+            .map_err(|error| format!("{}: {error}", sanitize_terminal_path(source)))?;
+        let base = source.parent().map(Path::to_path_buf).unwrap_or_default();
+        (parse_batch(BufReader::new(file)), base)
+    };
+    let mut operations = parsed.map_err(|error| error.to_string())?;
+    for operation in &mut operations {
+        resolve_files(operation, &base);
+    }
+    Ok(operations)
+}
+
+/// A property with every relative file source made absolute.
+fn resolved(property: &TypedProperty, base: &Path) -> TypedProperty {
+    let values: Vec<TypedValue> = property
+        .values()
+        .iter()
+        .map(|value| match value {
+            TypedValue::Binary(BinarySource::File(path)) if path.is_relative() => {
+                TypedValue::Binary(BinarySource::File(base.join(path)))
+            }
+            other => other.clone(),
+        })
+        .collect();
+    if property.is_multiple() {
+        TypedProperty::multiple(property.property_type(), values)
+            .unwrap_or_else(|_| property.clone())
+    } else {
+        values
+            .into_iter()
+            .next()
+            .map_or_else(|| property.clone(), TypedProperty::single)
+    }
+}
+
+fn resolve_spec(spec: &mut NodeSpec, base: &Path) {
+    for (_, property) in &mut spec.properties {
+        *property = resolved(property, base);
+    }
+    for (_, child) in &mut spec.children {
+        resolve_spec(child, base);
+    }
+}
+
+fn resolve_files(operation: &mut Operation, base: &Path) {
+    match operation {
+        Operation::Set { property, .. } => *property = resolved(property, base),
+        Operation::AddNode { node, .. } => resolve_spec(node, base),
+        _ => {}
+    }
+}
+
+/// Runs an edit. Returns the exit code.
+pub(crate) fn run_edit(
+    repository: &Path,
+    operations: Result<Vec<Operation>, String>,
+    flags: &EditFlags,
+    reporter: &Reporter,
+) -> ExitCode {
+    let operations = match operations {
+        Ok(operations) => operations,
+        Err(error) => {
+            eprintln!("froe: {}", sanitize_terminal_text(&error));
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut expect_head = None;
+    if let Some(text) = &flags.expect_head {
+        let Some(record) = froe::journal::parse_record_identifier_text(text) else {
+            eprintln!(
+                "froe: --expect-head {} is not a record identifier",
+                sanitize_terminal_text(text)
+            );
+            return ExitCode::FAILURE;
+        };
+        expect_head = Some(record);
+    }
+    let options = EditOptions { expect_head };
+    match run_edit_inner(repository, operations, options, flags, reporter) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            reporter.finish();
+            eprintln!("froe: {}", sanitize_terminal_text(&error.to_string()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_edit_inner(
+    repository: &Path,
+    operations: Vec<Operation>,
+    options: EditOptions,
+    flags: &EditFlags,
+    reporter: &Reporter,
+) -> Result<bool, EditError> {
+    if flags.dry_run {
+        let plan = plan_edit(repository, &operations, &options)?;
+        reporter.finish();
+        print_staged(&plan, None, true, flags.output);
+        return Ok(true);
+    }
+    reporter.status(
+        "note: the repository must be offline — no Oak instance may be running against it, and \
+         the edit holds the repository lock from planning through publication",
+    );
+    let prepared = PreparedEdit::prepare(repository, operations, options)?;
+    reporter.finish();
+    if prepared.plan().is_empty() {
+        print_staged(prepared.plan(), None, false, flags.output);
+        return Ok(true);
+    }
+    if flags.output == EditOutput::Text {
+        print_changes(&prepared.plan().staged);
+    }
+    let answer = confirm(
+        &format!(
+            "about to apply {} in {}",
+            count_noun(
+                prepared.plan().staged.changes.len() as u64,
+                "change",
+                "changes"
+            ),
+            sanitize_terminal_path(&prepared.plan().directory)
+        ),
+        Confirmation::from_assume_yes_flag(flags.yes),
+        reporter,
+    );
+    if answer != PromptAnswer::Yes {
+        report_cancelled("edit", answer);
+        return Ok(false);
+    }
+    let plan = prepared.plan().clone();
+    let outcome = prepared.apply()?;
+    print_staged(&plan, Some(outcome.head_after), false, flags.output);
+    Ok(true)
+}
+
+fn scope_name(before: bool, after: bool, scope: ChangeScope) -> &'static str {
+    match (scope, before, after) {
+        (ChangeScope::Node, _, _) => "changed",
+        (ChangeScope::Subtree, false, true) => "added",
+        (ChangeScope::Subtree, true, false) => "removed",
+        (ChangeScope::Subtree, _, _) => "replaced",
+    }
+}
+
+fn print_changes(staged: &StagedBatch) {
+    for change in &staged.changes {
+        println!(
+            "{:<9}{}",
+            scope_name(
+                change.before.is_some(),
+                change.after.is_some(),
+                change.scope
+            ),
+            sanitize_terminal_text(change.path.as_str())
+        );
+    }
+}
+
+/// Prints a plan or an outcome. `published` is the new head when the
+/// batch was applied.
+fn print_staged(
+    plan: &EditPlan,
+    published: Option<froe::segment::record::RecordIdentifier>,
+    dry_run: bool,
+    output: EditOutput,
+) {
+    let staged = &plan.staged;
+    if output == EditOutput::Json {
+        println!("{}", json_report(staged, published, dry_run));
+        return;
+    }
+    if staged.head_after.is_none() {
+        println!("nothing to do: every operation leaves the content as it is");
+        return;
+    }
+    if published.is_none() {
+        print_changes(staged);
+    }
+    for delta in &staged.index.maintained {
+        if delta.added.is_empty() && delta.removed.is_empty() {
+            continue;
+        }
+        println!(
+            "index    {}: {} added, {} removed",
+            sanitize_terminal_text(&delta.path),
+            delta.added.len(),
+            delta.removed.len()
+        );
+        if dry_run {
+            for entry in &delta.removed {
+                println!(
+                    "  - {} {}",
+                    sanitize_terminal_text(&entry.key),
+                    sanitize_terminal_text(&entry.path)
+                );
+            }
+            for entry in &delta.added {
+                println!(
+                    "  + {} {}",
+                    sanitize_terminal_text(&entry.key),
+                    sanitize_terminal_text(&entry.path)
+                );
+            }
+        }
+    }
+    for (path, lane) in &staged.index.on_lane {
+        println!(
+            "lane     {} catches up on lane {}",
+            sanitize_terminal_text(path),
+            sanitize_terminal_text(lane)
+        );
+    }
+    for binary in &staged.binaries {
+        println!(
+            "binary   {}/@{}: {} bytes, crc32 {:08x}",
+            sanitize_terminal_text(binary.path.as_str()),
+            sanitize_terminal_text(&binary.property),
+            binary.length,
+            binary.crc32
+        );
+    }
+    match published {
+        Some(head) => println!("head moved: {} -> {head}", staged.head_before),
+        None if dry_run => println!(
+            "dry-run: repository was not modified (head {})",
+            staged.head_before
+        ),
+        None => {}
+    }
+}
+
+fn json_report(
+    staged: &StagedBatch,
+    published: Option<froe::segment::record::RecordIdentifier>,
+    dry_run: bool,
+) -> String {
+    let mut json = String::from("{");
+    let _ = write!(
+        json,
+        "\"dry_run\":{dry_run},\"head_before\":\"{}\"",
+        staged.head_before
+    );
+    match (published, staged.head_after) {
+        (Some(head), _) => {
+            let _ = write!(json, ",\"head_after\":\"{head}\"");
+        }
+        (None, Some(head)) if dry_run => {
+            let _ = write!(
+                json,
+                ",\"head_after\":null,\"would_change\":true,\"planned_head\":\"{head}\""
+            );
+        }
+        _ => json.push_str(",\"head_after\":null"),
+    }
+    json.push_str(",\"changes\":[");
+    for (index, change) in staged.changes.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"change\":\"{}\"}}",
+            json_string(change.path.as_str()),
+            scope_name(
+                change.before.is_some(),
+                change.after.is_some(),
+                change.scope
+            )
+        );
+    }
+    json.push_str("],\"indexes\":[");
+    for (index, delta) in staged.index.maintained.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let entries = |entries: &[froe::writer::content_edit::IndexEntry]| {
+            entries
+                .iter()
+                .map(|entry| format!("[{},{}]", json_string(&entry.key), json_string(&entry.path)))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"added\":[{}],\"removed\":[{}]}}",
+            json_string(&delta.path),
+            entries(&delta.added),
+            entries(&delta.removed)
+        );
+    }
+    json.push_str("],\"lanes\":[");
+    for (index, (path, lane)) in staged.index.on_lane.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"lane\":{}}}",
+            json_string(path),
+            json_string(lane)
+        );
+    }
+    json.push_str("],\"binaries\":[");
+    for (index, binary) in staged.binaries.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"property\":{},\"length\":{},\"crc32\":\"{:08x}\"}}",
+            json_string(binary.path.as_str()),
+            json_string(&binary.property),
+            binary.length,
+            binary.crc32
+        );
+    }
+    json.push_str("]}");
+    json
+}

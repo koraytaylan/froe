@@ -1,0 +1,390 @@
+//! The operation: plan lockless, prepare under `repo.lock`, apply with one
+//! head move — the skeleton plans 0007 and 0010 established, and the
+//! mutation table of plan 0011's safety case.
+//!
+//! 1. [`plan_edit`] opens the store read-only and runs the whole batch into
+//!    memory ([`StagedSegments`]): every refusal, every change, every index
+//!    entry the batch would add or remove. It creates no lock file and
+//!    writes no byte. That is the dry run.
+//! 2. [`PreparedEdit::prepare`] runs compaction's gates, takes the lock,
+//!    runs the gates again, and **replans from disk**: no record identity
+//!    from the lockless plan survives, so the preview is safe to show and
+//!    unsafe to use. `--expect-head` is checked against the locked head.
+//! 3. [`PreparedEdit::apply`] rechecks the directory fingerprint and the
+//!    lock's path identity, writes the batch into fresh archives, verifies
+//!    the new records through the open session, publishes with one
+//!    `compare_and_set_head` and one flush, and verifies again from a fresh
+//!    reopen. A failure before the flush leaves the store as it was plus
+//!    unreferenced archives; a failure after it is reported, never
+//!    repaired.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::error::Error;
+use crate::segment::record::RecordIdentifier;
+use crate::store::Repository;
+use crate::writer::content_edit::model::Operation;
+use crate::writer::content_edit::pipeline::{StagedBatch, StagedSegments, stage};
+use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::tree::{ChangeScope, uses_external_blob_store};
+use crate::writer::maintenance::{
+    DirectoryFingerprint, canonical_repository_directory, directory_fingerprint,
+    validate_apply_environment, validate_apply_identity, validate_metadata_source_apply_identity,
+    validate_repository_shape,
+};
+use crate::writer::record_writer::RecordWriter;
+use crate::writer::repository_lock::RepositoryLock;
+use crate::writer::segment_builder::GarbageCollectionGeneration;
+use crate::writer::store_writer::WritableRepository;
+
+/// Fired once the lock is held and the batch replanned under it.
+const AFTER_LOCK: &str = "content-edit.after-lock";
+/// Fired after every record is written and verified, before the head moves.
+const BEFORE_HEAD_PUBLISH: &str = "content-edit.before-head-publish";
+/// Fired between `compare_and_set_head`, which changes nothing on disk, and
+/// the flush that seals the archive and appends the journal line.
+const AFTER_HEAD_PUBLISH_BEFORE_FLUSH: &str = "content-edit.after-head-publish-before-flush";
+/// Fired after publication, before the store is read back.
+const BEFORE_APPLIED_VERIFICATION: &str = "content-edit.before-applied-verification";
+
+#[cfg(test)]
+fn probe(cutpoint: &str) -> crate::error::Result<()> {
+    crate::writer::fault_injection::fail_if_armed(cutpoint)?;
+    crate::writer::fault_injection::crash_if_armed(cutpoint);
+    Ok(())
+}
+
+#[cfg(not(test))]
+#[inline]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the sibling this stands in for can fail, and the caller is the same either way"
+)]
+fn probe(cutpoint: &str) -> crate::error::Result<()> {
+    let _ = cutpoint;
+    Ok(())
+}
+
+/// How a batch is applied.
+#[derive(Clone, Debug, Default)]
+pub struct EditOptions {
+    /// Refuse unless the head is this record.
+    pub expect_head: Option<RecordIdentifier>,
+}
+
+/// The resolved change set: what the batch would do, and whether it does
+/// anything at all.
+#[derive(Clone, Debug)]
+pub struct EditPlan {
+    /// The canonical store directory.
+    pub directory: PathBuf,
+    /// The batch, staged.
+    pub staged: StagedBatch,
+    /// Whether the store keeps binaries in an external blob store, so new
+    /// binary content is refused.
+    pub external_blob_store: bool,
+}
+
+impl EditPlan {
+    /// Whether the batch changes nothing (every operation a no-op).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.staged.head_after.is_none()
+    }
+}
+
+fn check_expected_head(head: RecordIdentifier, options: &EditOptions) -> EditResult<()> {
+    match options.expect_head {
+        Some(expected) if expected != head => {
+            Err(EditError::refused(EditProblem::PreconditionFailed {
+                path: "/".to_owned(),
+                details: format!("head is {head}, not the expected {expected}"),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The plan of a batch over an open read-only store, written into memory.
+fn plan_over(
+    directory: &Path,
+    repository: &Repository,
+    operations: &[Operation],
+    options: &EditOptions,
+) -> EditResult<EditPlan> {
+    let head = repository.head_record_identifier();
+    check_expected_head(head, options)?;
+    let staged_segments = StagedSegments::new(repository);
+    let refuse = uses_external_blob_store(repository.archives());
+    let generation = GarbageCollectionGeneration {
+        generation: 0,
+        full_generation: 0,
+        is_compacted: false,
+    };
+    let staged = stage(&staged_segments, head, operations, refuse, &mut || {
+        Ok(RecordWriter::new(staged_segments.sink(), generation))
+    })?;
+    Ok(EditPlan {
+        directory: directory.to_owned(),
+        staged,
+        external_blob_store: refuse,
+    })
+}
+
+/// Plans a batch without taking the lock or writing a byte: the dry run.
+pub fn plan_edit(
+    directory: &Path,
+    operations: &[Operation],
+    options: &EditOptions,
+) -> EditResult<EditPlan> {
+    let directory = canonical_repository_directory(directory)?;
+    validate_repository_shape(&directory)?;
+    let repository = Repository::open(&directory)?;
+    plan_over(&directory, &repository, operations, options)
+}
+
+/// A batch planned under the repository lock, ready to apply.
+pub struct PreparedEdit {
+    directory: PathBuf,
+    operations: Vec<Operation>,
+    options: EditOptions,
+    plan: EditPlan,
+    fingerprint: DirectoryFingerprint,
+    certified_archive_number: u32,
+    repository_lock: Arc<RepositoryLock>,
+}
+
+/// What an applied batch did.
+#[derive(Clone, Debug)]
+pub struct EditOutcome {
+    /// The head before.
+    pub head_before: RecordIdentifier,
+    /// The head after: equal to `head_before` when nothing changed.
+    pub head_after: RecordIdentifier,
+    /// The batch as applied.
+    pub staged: StagedBatch,
+}
+
+impl EditOutcome {
+    /// Whether the head moved.
+    #[must_use]
+    pub fn moved_the_head(&self) -> bool {
+        self.head_before != self.head_after
+    }
+}
+
+impl PreparedEdit {
+    /// Takes the lock, runs every gate, and replans the batch from disk.
+    pub fn prepare(
+        directory: &Path,
+        operations: Vec<Operation>,
+        options: EditOptions,
+    ) -> EditResult<Self> {
+        let directory = canonical_repository_directory(directory)?;
+        validate_repository_shape(&directory)?;
+        validate_apply_environment(&directory)?;
+        validate_apply_identity(&directory)?;
+
+        let repository_lock = Arc::new(RepositoryLock::acquire(&directory)?);
+        validate_repository_shape(&directory)?;
+        validate_apply_environment(&directory)?;
+        validate_apply_identity(&directory)?;
+        repository_lock.validate_path_identity(&directory)?;
+
+        let repository = Repository::open(&directory)?;
+        let plan = plan_over(&directory, &repository, &operations, &options)?;
+        drop(repository);
+        probe(AFTER_LOCK)?;
+        let fingerprint = directory_fingerprint(&directory)?;
+        let certified_archive_number =
+            crate::writer::store_writer::next_cleanup_archive_number(&directory)?;
+        validate_metadata_source_apply_identity(&directory)?;
+        Ok(Self {
+            directory,
+            operations,
+            options,
+            plan,
+            fingerprint,
+            certified_archive_number,
+            repository_lock,
+        })
+    }
+
+    /// The plan this run will apply, replanned under the lock.
+    #[must_use]
+    pub fn plan(&self) -> &EditPlan {
+        &self.plan
+    }
+
+    fn recheck_before_mutation(&self) -> EditResult<()> {
+        if directory_fingerprint(&self.directory)? != self.fingerprint {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: format!(
+                    "{} changed between planning and applying; refusing before any record \
+                     is written",
+                    self.directory.display()
+                ),
+            }));
+        }
+        self.repository_lock
+            .validate_path_identity(&self.directory)?;
+        Ok(())
+    }
+
+    /// Applies the batch: write, verify, publish, reopen and verify.
+    pub fn apply(self) -> EditResult<EditOutcome> {
+        if self.plan.is_empty() {
+            return Ok(EditOutcome {
+                head_before: self.plan.staged.head_before,
+                head_after: self.plan.staged.head_before,
+                staged: self.plan.staged.clone(),
+            });
+        }
+        self.recheck_before_mutation()?;
+        let store = WritableRepository::open_prepared(
+            &self.directory,
+            self.repository_lock.clone(),
+            self.certified_archive_number,
+        )?;
+        let head_before = store.head();
+        let journal_lines_before =
+            crate::journal::read_journal(&self.directory.join("journal.log"))?.len();
+        let published = self.write_and_publish(&store, head_before);
+        if published.is_err() {
+            let current = store.head();
+            if current != head_before {
+                store.compare_and_set_head(current, head_before);
+            }
+        }
+        let closed = store.close();
+        let staged = published?;
+        closed?;
+
+        probe(BEFORE_APPLIED_VERIFICATION)?;
+        let head_after = staged.head_after.unwrap_or(head_before);
+        verify_after_reopen(&self.directory, head_after, &staged, journal_lines_before)?;
+        Ok(EditOutcome {
+            head_before,
+            head_after,
+            staged,
+        })
+    }
+
+    fn write_and_publish(
+        &self,
+        store: &WritableRepository,
+        head_before: RecordIdentifier,
+    ) -> EditResult<StagedBatch> {
+        check_expected_head(head_before, &self.options)?;
+        if head_before != self.plan.staged.head_before {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: "the head moved while the edit held the lock, which means the lock \
+                          did not hold"
+                    .to_owned(),
+            }));
+        }
+        let generation = store.writing_generation()?;
+        let refuse = self.plan.external_blob_store;
+        let staged = stage(store, head_before, &self.operations, refuse, &mut || {
+            Ok(store.record_writer(generation))
+        })?;
+        let Some(head_after) = staged.head_after else {
+            return Ok(staged);
+        };
+        verify_before_publication(store, head_after, &staged)?;
+        probe(BEFORE_HEAD_PUBLISH)?;
+        if !store.compare_and_set_head(head_before, head_after) {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: "the head moved while the edit held the lock".to_owned(),
+            }));
+        }
+        probe(AFTER_HEAD_PUBLISH_BEFORE_FLUSH)?;
+        Ok(staged)
+    }
+}
+
+/// Every changed path resolves from `head` to the record the batch wrote,
+/// each arrived subtree verifies, and each changed node reads back.
+fn verify_published(
+    provider: &dyn crate::content::provider::SegmentProvider,
+    head: RecordIdentifier,
+    staged: &StagedBatch,
+) -> EditResult<()> {
+    let root = crate::content::node::NodeState::new(provider, head)
+        .child_node("root")?
+        .ok_or_else(|| Error::InvalidFormat {
+            details: "the new head has no content root".to_owned(),
+        })?;
+    for change in &staged.changes {
+        // The index pass rewrites the root after the content pass, so the
+        // root's own record is the published one, not the content pass's.
+        if change.path.is_root() {
+            continue;
+        }
+        let reached = crate::writer::content_edit::snapshot::node_at(root, &change.path)?
+            .map(|node| node.record_identifier());
+        if reached != change.after {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: format!(
+                    "the new head reaches {reached:?} at {}, not the {:?} the batch wrote",
+                    change.path, change.after
+                ),
+            }));
+        }
+        if let Some(after) = change.after {
+            if change.scope == ChangeScope::Subtree {
+                crate::tooling::check::verify_node_tree(provider, after)?;
+            } else {
+                crate::content::node::NodeState::new(provider, after).properties()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn verify_before_publication(
+    store: &WritableRepository,
+    head: RecordIdentifier,
+    staged: &StagedBatch,
+) -> EditResult<()> {
+    verify_published(store, head, staged)
+}
+
+/// The reopen: one more journal line, the published head, every change
+/// resolving through records read with none of the session's caches.
+fn verify_after_reopen(
+    directory: &Path,
+    head: RecordIdentifier,
+    staged: &StagedBatch,
+    journal_lines_before: usize,
+) -> EditResult<()> {
+    let journal_lines = crate::journal::read_journal(&directory.join("journal.log"))?.len();
+    if journal_lines != journal_lines_before + 1 {
+        return Err(EditError::Store(Error::InvalidFormat {
+            details: format!(
+                "the edit left {journal_lines} journal lines where it found \
+                 {journal_lines_before}, and an edit appends exactly one"
+            ),
+        }));
+    }
+    let repository = Repository::open(directory)?;
+    if repository.head_record_identifier() != head {
+        return Err(EditError::Store(Error::InvalidFormat {
+            details: format!(
+                "the reopened store's head is {} rather than the {head} just published",
+                repository.head_record_identifier()
+            ),
+        }));
+    }
+    verify_published(&repository, head, staged)
+}
+
+/// Prepares under the lock and applies immediately.
+pub fn apply_edit(
+    directory: &Path,
+    operations: Vec<Operation>,
+    options: EditOptions,
+) -> EditResult<EditOutcome> {
+    PreparedEdit::prepare(directory, operations, options)?.apply()
+}

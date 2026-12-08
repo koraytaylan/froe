@@ -92,6 +92,41 @@ impl ApproximateCounter {
     }
 }
 
+/// One `adjustCountSync(node, ±1)` draw over a node whose `:count_*`
+/// values are `existing`: the signed value of the counter property to add
+/// under a fresh name ([`counter_property_name`]), or `None` when the draw
+/// writes nothing — which it does with probability at least 99/100.
+///
+/// `getMaxCount(node, added)` considers only the counters of the same
+/// sign, as Oak's does.
+pub(crate) fn adjust_once(existing: &[i64], added: bool) -> Option<i64> {
+    if next_below(COUNT_RESOLUTION) != 0 {
+        return None;
+    }
+    let max = existing
+        .iter()
+        .filter(|value| added == (**value > 0))
+        .map(|value| value.unsigned_abs())
+        .max()
+        .map_or(0, |max| {
+            i64::try_from(max.min(i32::MAX as u64)).unwrap_or(i64::from(i32::MAX))
+        });
+    if max >= COUNT_MAX {
+        return None;
+    }
+    let x = COUNT_RESOLUTION.max(max.saturating_mul(2)) / COUNT_RESOLUTION;
+    if next_below(x) > 0 {
+        return None;
+    }
+    let value = x * COUNT_RESOLUTION;
+    Some(if added { value } else { -value })
+}
+
+/// A fresh `:count_<uuid>` property name.
+pub(crate) fn counter_property_name() -> String {
+    format!("{COUNT_PROPERTY_PREFIX}{}", random_identifier())
+}
+
 /// `RANDOM.nextInt(bound)` for a positive bound.
 ///
 /// Java's own `nextInt` rejects the biased tail of the range; froe draws a

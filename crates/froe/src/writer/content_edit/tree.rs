@@ -14,18 +14,25 @@
 //! no-op resolves to an unchanged tree and the caller moves no head
 //! ([`EditTree::is_unchanged`]).
 //!
-//! What this stage judges is what the operation itself needs — the node
-//! exists, the parent exists, the target is free, a preserved binary is
-//! what it claims to be, a `test` holds. Node types, references, index
-//! constraints and the hooks froe refuses to emulate are later stages.
+//! The session-layer effects of an operation — the `:childOrder` updates,
+//! autocreated items, the mixin bookkeeping of `TreeUtil.addMixin`, the
+//! `:source-path` of a move and the rebuild of a copy — happen here, as
+//! the JCR session layer performs them before the commit hooks run
+//! (specification §5.4–§5.7). The hooks themselves judge the written
+//! result in a later stage.
 
+mod binary;
+pub(crate) mod internal;
+mod session;
+mod structure;
 mod write;
 
+#[cfg(test)]
+mod structure_tests;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
@@ -36,115 +43,20 @@ use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{
     BinarySource, Condition, ContentPath, NodeSpec, Operation, TypedProperty, TypedValue,
 };
+use crate::writer::content_edit::node_types::NodeTypeRegistry;
+use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::snapshot::typed_property;
 
-pub use write::{ContentChange, WrittenContent};
+pub(crate) use binary::uses_external_blob_store;
+pub use write::{ChangeScope, ContentChange, WrittenBinary, WrittenContent};
 
-/// Why an operation cannot be applied to the content it meets.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EditProblem {
-    /// The node an operation addresses does not exist (at that point in
-    /// the batch).
-    NodeNotFound {
-        /// The missing node.
-        path: String,
-    },
-    /// `add-node` names a node that already exists.
-    NodeExists {
-        /// The existing node.
-        path: String,
-    },
-    /// `remove-property` names a property the node does not carry.
-    PropertyNotFound {
-        /// The node.
-        path: String,
-        /// The missing property.
-        name: String,
-    },
-    /// The content root cannot be removed or added.
-    RootNotEditable,
-    /// A `{"record":…}` binary does not name an inline binary of the
-    /// stated length in this store.
-    BinaryRecordMismatch {
-        /// The record named.
-        record: RecordIdentifier,
-        /// What the store holds there, described.
-        found: String,
-    },
-    /// A `test` operation's condition is false.
-    PreconditionFailed {
-        /// The node tested (or `/` for a head test).
-        path: String,
-        /// What was expected and what was found.
-        details: String,
-    },
-    /// The operation lands with a later task of plan 0011.
-    NotYetSupported {
-        /// The operation's name in the edit format.
-        operation: &'static str,
-    },
-}
+/// The hidden property Oak keeps the order of an orderable node's children
+/// in.
+pub(crate) const CHILD_ORDER: &str = ":childOrder";
 
-impl fmt::Display for EditProblem {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            EditProblem::NodeNotFound { path } => write!(formatter, "no node at {path}"),
-            EditProblem::NodeExists { path } => {
-                write!(formatter, "a node already exists at {path}")
-            }
-            EditProblem::PropertyNotFound { path, name } => {
-                write!(formatter, "{path} has no property {name}")
-            }
-            EditProblem::RootNotEditable => {
-                write!(formatter, "the content root cannot be added or removed")
-            }
-            EditProblem::BinaryRecordMismatch { record, found } => write!(
-                formatter,
-                "binary record {record} is not the binary named: {found}"
-            ),
-            EditProblem::PreconditionFailed { path, details } => {
-                write!(formatter, "test failed at {path}: {details}")
-            }
-            EditProblem::NotYetSupported { operation } => {
-                write!(formatter, "operation {operation} is not supported yet")
-            }
-        }
-    }
-}
-
-/// A batch that cannot be resolved: a store failure, or an operation the
-/// content refuses.
-#[derive(Debug)]
-pub enum EditError {
-    /// Reading or writing the store failed.
-    Store(Error),
-    /// Operation `operation` (zero-based, in batch order) was refused.
-    Refused {
-        /// The operation's position in the batch.
-        operation: usize,
-        /// Why.
-        problem: EditProblem,
-    },
-}
-
-impl fmt::Display for EditError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            EditError::Store(error) => error.fmt(formatter),
-            EditError::Refused { operation, problem } => {
-                write!(formatter, "operation {}: {problem}", operation + 1)
-            }
-        }
-    }
-}
-
-impl std::error::Error for EditError {}
-
-impl From<Error> for EditError {
-    fn from(error: Error) -> Self {
-        EditError::Store(error)
-    }
-}
+/// The hidden property `MemoryNodeBuilder.moveTo` annotates a moved node
+/// with.
+pub(crate) const SOURCE_PATH: &str = ":source-path";
 
 /// A child entry of an edited node.
 #[derive(Clone, Debug)]
@@ -155,24 +67,30 @@ pub(crate) enum EditedChild {
     Removed,
 }
 
-/// One node of the overlay: the stored node it derives from, and what the
-/// batch changed about it.
+/// One node of the overlay: the record it derives from, and what the batch
+/// changed about it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EditedNode {
-    /// The stored node record, or `None` for a node the batch adds.
+    /// The record the node starts from: the stored node at this path, the
+    /// source of a move or copy, or `None` for a node the batch adds.
     pub(crate) base: Option<RecordIdentifier>,
-    /// The primary type of an added node. A stored node keeps its own.
+    /// Whether the node was put at this path by the batch — added, moved
+    /// or copied here — rather than being the stored node at this path.
+    pub(crate) placed: bool,
+    /// The primary type of a node without a base.
     pub(crate) added_primary_type: Option<String>,
     /// Replacement mixin types, when they differ from the base node's.
     pub(crate) mixins: Option<Vec<String>>,
-    /// Property changes: `Some` sets, `None` removes a stored property.
+    /// Property changes: `Some` sets, `None` removes a base property.
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
     /// Children the batch entered, added or removed.
     pub(crate) children: BTreeMap<String, EditedChild>,
+    /// The `:source-path` a move in this batch annotated the node with.
+    pub(crate) moved_from: Option<String>,
 }
 
 impl EditedNode {
-    fn stored(base: RecordIdentifier) -> Self {
+    pub(crate) fn stored(base: RecordIdentifier) -> Self {
         Self {
             base: Some(base),
             ..Self::default()
@@ -180,23 +98,25 @@ impl EditedNode {
     }
 
     /// Whether the node's own state — type, mixins, properties — differs
-    /// from its base.
+    /// from what is stored at its path.
     pub(crate) fn own_state_changed(&self) -> bool {
-        self.base.is_none() || self.mixins.is_some() || !self.properties.is_empty()
+        self.placed || self.mixins.is_some() || !self.properties.is_empty()
     }
 
     /// Whether writing this node would reproduce its base record.
     pub(crate) fn is_unchanged(&self) -> bool {
-        !self.own_state_changed()
+        self.base.is_some()
+            && self.mixins.is_none()
+            && self.properties.is_empty()
             && self.children.values().all(|child| match child {
-                EditedChild::Present(node) => node.is_unchanged(),
+                EditedChild::Present(node) => !node.placed && node.is_unchanged(),
                 EditedChild::Removed => false,
             })
     }
 }
 
 /// A node as an operation sees it: in the overlay, or only in the store.
-enum NodeView<'tree, 'provider> {
+pub(crate) enum NodeView<'tree, 'provider> {
     Edited(&'tree EditedNode),
     Stored(NodeState<'provider>),
 }
@@ -206,6 +126,8 @@ pub struct EditTree<'provider> {
     provider: &'provider dyn SegmentProvider,
     head: RecordIdentifier,
     root: EditedNode,
+    registry: NodeTypeRegistry<'provider>,
+    new_binaries_refused: bool,
 }
 
 impl<'provider> EditTree<'provider> {
@@ -219,7 +141,9 @@ impl<'provider> EditTree<'provider> {
         Ok(Self {
             provider,
             head,
+            registry: NodeTypeRegistry::new(&root)?,
             root: EditedNode::stored(root.record_identifier()),
+            new_binaries_refused: false,
         })
     }
 
@@ -228,7 +152,7 @@ impl<'provider> EditTree<'provider> {
         provider: &'provider dyn SegmentProvider,
         head: RecordIdentifier,
         operations: &[Operation],
-    ) -> std::result::Result<Self, EditError> {
+    ) -> EditResult<Self> {
         let mut tree = Self::new(provider, head)?;
         for (index, operation) in operations.iter().enumerate() {
             tree.apply(index, operation)?;
@@ -265,29 +189,20 @@ impl<'provider> EditTree<'provider> {
     }
 
     /// Applies one operation, `index` being its position for error reports.
-    pub fn apply(
-        &mut self,
-        index: usize,
-        operation: &Operation,
-    ) -> std::result::Result<(), EditError> {
-        self.apply_operation(operation)
-            .map_err(|failure| match failure {
-                EditError::Refused { problem, .. } => EditError::Refused {
-                    operation: index,
-                    problem,
-                },
-                EditError::Store(error) => EditError::Store(error),
-            })
+    pub fn apply(&mut self, index: usize, operation: &Operation) -> EditResult<()> {
+        crate::writer::content_edit::hooks::check_operation(operation)
+            .and_then(|()| self.apply_operation(operation))
+            .map_err(|error| error.at_operation(index))
     }
 
-    fn apply_operation(&mut self, operation: &Operation) -> std::result::Result<(), EditError> {
+    fn apply_operation(&mut self, operation: &Operation) -> EditResult<()> {
         match operation {
             Operation::Test { path, condition } => self.test(path, condition),
             Operation::TestHead { head } => {
                 if *head == self.head {
                     Ok(())
                 } else {
-                    Err(refused(EditProblem::PreconditionFailed {
+                    Err(EditError::refused(EditProblem::PreconditionFailed {
                         path: "/".to_owned(),
                         details: format!("head is {}, not {head}", self.head),
                     }))
@@ -299,6 +214,7 @@ impl<'provider> EditTree<'provider> {
                 property,
             } => {
                 self.check_binaries(property)?;
+                self.check_new_binaries(property)?;
                 let provider = self.provider;
                 let node = self.existing_node_mut(path)?;
                 set_property(provider, node, name, Some(property.clone()))?;
@@ -308,7 +224,7 @@ impl<'provider> EditTree<'provider> {
                 let provider = self.provider;
                 let node = self.existing_node_mut(path)?;
                 if !set_property(provider, node, name, None)? {
-                    return Err(refused(EditProblem::PropertyNotFound {
+                    return Err(EditError::refused(EditProblem::PropertyNotFound {
                         path: path.as_str().to_owned(),
                         name: name.clone(),
                     }));
@@ -317,32 +233,18 @@ impl<'provider> EditTree<'provider> {
             }
             Operation::AddNode { path, node } => self.add_node(path, node),
             Operation::RemoveNode { path } => self.remove_node(path),
-            Operation::SetMixins { path, mixins } => {
-                let provider = self.provider;
-                let node = self.existing_node_mut(path)?;
-                // What the node would carry without an override: the base
-                // node's mixins, or none for a node the batch adds.
-                let unchanged = match node.base {
-                    Some(base) => NodeState::new(provider, base)
-                        .template()?
-                        .mixin_types
-                        .clone(),
-                    None => Vec::new(),
-                };
-                node.mixins = (*mixins != unchanged).then(|| mixins.clone());
-                Ok(())
-            }
-            Operation::Move { .. } => not_yet("move"),
-            Operation::Copy { .. } => not_yet("copy"),
-            Operation::Rename { .. } => not_yet("rename"),
-            Operation::OrderBefore { .. } => not_yet("order-before"),
+            Operation::SetMixins { path, mixins } => self.set_mixins(path, mixins),
+            Operation::Move { from, to } => self.move_node(from, to),
+            Operation::Copy { from, to } => self.copy_node(from, to),
+            Operation::Rename { path, name } => self.rename(path, name),
+            Operation::OrderBefore { path, before } => self.order_before(path, before.as_deref()),
         }
     }
 
     /// Refuses a `{"record":…}` binary that is not an inline binary of the
     /// stated length here: writing an identifier the store cannot resolve
     /// would publish a dangling reference.
-    fn check_binaries(&self, property: &TypedProperty) -> std::result::Result<(), EditError> {
+    fn check_binaries(&self, property: &TypedProperty) -> EditResult<()> {
         for value in property.values() {
             let TypedValue::Binary(BinarySource::Preserved { record, length }) = value else {
                 continue;
@@ -355,7 +257,7 @@ impl<'provider> EditTree<'provider> {
                 Ok(BinaryValue::External { .. }) => "an external binary reference".to_owned(),
                 Err(error) => format!("unreadable: {error}"),
             };
-            return Err(refused(EditProblem::BinaryRecordMismatch {
+            return Err(EditError::refused(EditProblem::BinaryRecordMismatch {
                 record: *record,
                 found,
             }));
@@ -363,14 +265,21 @@ impl<'provider> EditTree<'provider> {
         Ok(())
     }
 
-    fn test(
-        &self,
-        path: &ContentPath,
-        condition: &Condition,
-    ) -> std::result::Result<(), EditError> {
+    fn check_spec_binaries(&self, spec: &NodeSpec) -> EditResult<()> {
+        for (_, property) in &spec.properties {
+            self.check_binaries(property)?;
+            self.check_new_binaries(property)?;
+        }
+        for (_, child) in &spec.children {
+            self.check_spec_binaries(child)?;
+        }
+        Ok(())
+    }
+
+    fn test(&self, path: &ContentPath, condition: &Condition) -> EditResult<()> {
         let view = self.view(path)?;
         let failed = |details: String| {
-            Err(refused(EditProblem::PreconditionFailed {
+            Err(EditError::refused(EditProblem::PreconditionFailed {
                 path: path.as_str().to_owned(),
                 details,
             }))
@@ -402,7 +311,7 @@ impl<'provider> EditTree<'provider> {
     }
 
     /// The node at `path` as the batch has left it so far.
-    fn view(&self, path: &ContentPath) -> Result<Option<NodeView<'_, 'provider>>> {
+    pub(crate) fn view(&self, path: &ContentPath) -> Result<Option<NodeView<'_, 'provider>>> {
         let mut current = NodeView::Edited(&self.root);
         for name in path.segments() {
             current = match current {
@@ -424,6 +333,14 @@ impl<'provider> EditTree<'provider> {
             };
         }
         Ok(Some(current))
+    }
+
+    /// The node at `path` in the stored content, ignoring the batch.
+    pub(crate) fn stored_view(&self, path: &ContentPath) -> Result<Option<NodeState<'provider>>> {
+        crate::writer::content_edit::snapshot::node_at(
+            NodeState::new(self.provider, self.base_root()),
+            path,
+        )
     }
 
     /// A property of a viewed node, including the synthesized
@@ -455,109 +372,65 @@ impl<'provider> EditTree<'provider> {
 
     /// The overlay node at `path`, entering it (and its ancestors) into the
     /// overlay; refused when the node does not exist.
-    fn existing_node_mut(
-        &mut self,
-        path: &ContentPath,
-    ) -> std::result::Result<&mut EditedNode, EditError> {
+    pub(crate) fn existing_node_mut(&mut self, path: &ContentPath) -> EditResult<&mut EditedNode> {
         let segments: Vec<&str> = path.segments().collect();
         enter(self.provider, &mut self.root, &segments)?.ok_or_else(|| {
-            refused(EditProblem::NodeNotFound {
+            EditError::refused(EditProblem::NodeNotFound {
                 path: path.as_str().to_owned(),
             })
         })
     }
 
-    fn add_node(
-        &mut self,
-        path: &ContentPath,
-        spec: &NodeSpec,
-    ) -> std::result::Result<(), EditError> {
-        let (Some(parent_path), Some(name)) = (path.parent(), path.name()) else {
-            return Err(refused(EditProblem::RootNotEditable));
-        };
-        if self.exists(path)? {
-            return Err(refused(EditProblem::NodeExists {
-                path: path.as_str().to_owned(),
-            }));
+    /// The parent path and name of a non-root `path`.
+    pub(crate) fn split(path: &ContentPath) -> EditResult<(ContentPath, String)> {
+        match (path.parent(), path.name()) {
+            (Some(parent), Some(name)) => Ok((parent, name.to_owned())),
+            _ => Err(EditError::refused(EditProblem::RootNotEditable)),
         }
-        check_spec_binaries(self, spec)?;
-        let name = name.to_owned();
-        let parent = self.existing_node_mut(&parent_path)?;
-        parent
-            .children
-            .insert(name, EditedChild::Present(Box::new(added_node(spec))));
-        Ok(())
     }
 
-    fn remove_node(&mut self, path: &ContentPath) -> std::result::Result<(), EditError> {
-        let (Some(parent_path), Some(name)) = (path.parent(), path.name()) else {
-            return Err(refused(EditProblem::RootNotEditable));
-        };
+    fn remove_node(&mut self, path: &ContentPath) -> EditResult<()> {
+        let (parent_path, name) = Self::split(path)?;
         if !self.exists(path)? {
-            return Err(refused(EditProblem::NodeNotFound {
+            return Err(EditError::refused(EditProblem::NodeNotFound {
                 path: path.as_str().to_owned(),
             }));
         }
         let provider = self.provider;
         let parent = self.existing_node_mut(&parent_path)?;
-        let stored = match parent.base {
-            Some(base) => NodeState::new(provider, base).child_node(name)?.is_some(),
-            None => false,
-        };
-        if stored {
-            parent
-                .children
-                .insert(name.to_owned(), EditedChild::Removed);
-        } else {
-            parent.children.remove(name);
-        }
+        detach_child(provider, parent, &name)?;
+        session::remove_from_child_order(provider, parent, &name)?;
         Ok(())
     }
 }
 
-fn refused(problem: EditProblem) -> EditError {
-    EditError::Refused {
-        operation: 0,
-        problem,
-    }
-}
-
-fn not_yet(operation: &'static str) -> std::result::Result<(), EditError> {
-    Err(refused(EditProblem::NotYetSupported { operation }))
-}
-
-fn check_spec_binaries(tree: &EditTree<'_>, spec: &NodeSpec) -> std::result::Result<(), EditError> {
-    for (_, property) in &spec.properties {
-        tree.check_binaries(property)?;
-    }
-    for (_, child) in &spec.children {
-        check_spec_binaries(tree, child)?;
-    }
-    Ok(())
-}
-
-/// The overlay node an `add-node` creates, with its nested children.
-fn added_node(spec: &NodeSpec) -> EditedNode {
-    EditedNode {
-        base: None,
-        added_primary_type: spec.primary_type.clone(),
-        mixins: (!spec.mixins.is_empty()).then(|| spec.mixins.clone()),
-        properties: spec
-            .properties
-            .iter()
-            .map(|(name, property)| (name.clone(), Some(property.clone())))
-            .collect(),
-        children: spec
+/// Removes child `name` from `parent`, returning it as an overlay node:
+/// a stored child becomes a [`EditedChild::Removed`] entry, an overlay
+/// child is taken out. `None` when there is no such child.
+pub(crate) fn detach_child(
+    provider: &dyn SegmentProvider,
+    parent: &mut EditedNode,
+    name: &str,
+) -> Result<Option<EditedNode>> {
+    let stored = match parent.base {
+        Some(base) => NodeState::new(provider, base).child_node(name)?,
+        None => None,
+    };
+    let taken = match parent.children.remove(name) {
+        Some(EditedChild::Present(node)) => Some(*node),
+        Some(EditedChild::Removed) => None,
+        None => stored
+            .as_ref()
+            .map(|child| EditedNode::stored(child.record_identifier())),
+    };
+    // A stored child's name stays as a removal even when an overlay child
+    // took its place: what is written must drop the stored one.
+    if stored.is_some() && taken.is_some() {
+        parent
             .children
-            .iter()
-            .map(|(name, child)| {
-                (
-                    name.clone(),
-                    EditedChild::Present(Box::new(added_node(child))),
-                )
-            })
-            .collect(),
+            .insert(name.to_owned(), EditedChild::Removed);
     }
+    Ok(taken)
 }
 
 /// Descends `segments` below `node`, entering stored nodes into the
@@ -588,7 +461,7 @@ fn enter<'node>(
     }
 }
 
-/// The stored property of the node's base, as the edit model reads it.
+/// The base node's property, as the edit model reads it.
 fn base_property(
     provider: &dyn SegmentProvider,
     node: &EditedNode,
@@ -602,9 +475,57 @@ fn base_property(
     }
 }
 
+/// The primary type of an overlay node.
+pub(crate) fn primary_type_of(
+    provider: &dyn SegmentProvider,
+    node: &EditedNode,
+) -> Result<Option<String>> {
+    match node.base {
+        Some(base) => Ok(NodeState::new(provider, base)
+            .template()?
+            .primary_type
+            .clone()),
+        None => Ok(node.added_primary_type.clone()),
+    }
+}
+
+/// The mixin types of an overlay node, in stored order.
+pub(crate) fn mixins_of(provider: &dyn SegmentProvider, node: &EditedNode) -> Result<Vec<String>> {
+    match (&node.mixins, node.base) {
+        (Some(mixins), _) => Ok(mixins.clone()),
+        (None, Some(base)) => Ok(NodeState::new(provider, base)
+            .template()?
+            .mixin_types
+            .clone()),
+        (None, None) => Ok(Vec::new()),
+    }
+}
+
+/// The names of an overlay node's children, hidden ones included: the
+/// base node's in stored order, then the ones the batch added.
+pub(crate) fn child_names_of(
+    provider: &dyn SegmentProvider,
+    node: &EditedNode,
+) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    if let Some(base) = node.base {
+        for (name, _) in NodeState::new(provider, base).child_node_entries()? {
+            if !matches!(node.children.get(&name), Some(EditedChild::Removed)) {
+                names.push(name);
+            }
+        }
+    }
+    for (name, child) in &node.children {
+        if matches!(child, EditedChild::Present(_)) && !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    Ok(names)
+}
+
 /// A property of an overlay node: its change if it has one, its base
 /// otherwise, with the type names synthesized from the overlay.
-fn edited_property(
+pub(crate) fn edited_property(
     provider: &dyn SegmentProvider,
     node: &EditedNode,
     name: &str,
@@ -618,13 +539,7 @@ fn edited_property(
         }
         "jcr:mixinTypes" if node.mixins.is_some() || node.base.is_none() => {
             let mixins = node.mixins.clone().unwrap_or_default();
-            return Ok((!mixins.is_empty()).then(|| {
-                TypedProperty::multiple(
-                    PropertyType::Name,
-                    mixins.into_iter().map(TypedValue::Name).collect(),
-                )
-                .unwrap_or_else(|_| unreachable!("every mixin is a NAME value"))
-            }));
+            return Ok((!mixins.is_empty()).then(|| names_property(mixins)));
         }
         _ => {}
     }
@@ -634,10 +549,19 @@ fn edited_property(
     }
 }
 
+/// A multi-valued NAME property.
+pub(crate) fn names_property(names: Vec<String>) -> TypedProperty {
+    TypedProperty::multiple(
+        PropertyType::Name,
+        names.into_iter().map(TypedValue::Name).collect(),
+    )
+    .unwrap_or_else(|_| unreachable!("every value is a NAME"))
+}
+
 /// Sets (`Some`) or removes (`None`) a property on an overlay node,
 /// recording only a change from the base. Returns whether the property
 /// existed before, which `remove-property` requires.
-fn set_property(
+pub(crate) fn set_property(
     provider: &dyn SegmentProvider,
     node: &mut EditedNode,
     name: &str,
@@ -654,4 +578,21 @@ fn set_property(
         node.properties.insert(name.to_owned(), value);
     }
     Ok(existed)
+}
+
+/// Sets an overlay node's mixins, recording only a change from the base.
+pub(crate) fn set_mixins_of(
+    provider: &dyn SegmentProvider,
+    node: &mut EditedNode,
+    mixins: Vec<String>,
+) -> Result<()> {
+    let base = match node.base {
+        Some(base) => NodeState::new(provider, base)
+            .template()?
+            .mixin_types
+            .clone(),
+        None => Vec::new(),
+    };
+    node.mixins = (mixins != base).then_some(mixins);
+    Ok(())
 }
