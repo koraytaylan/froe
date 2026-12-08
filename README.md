@@ -81,6 +81,14 @@ asynchronous one — and exits 0, 3 or 4 so a runbook can gate on it, a
 contract oak-run's `--index-consistency-check` never had. All three are
 read-only and take no lock. See the [index guide](docs/index.md).
 
+**Read and fix one property without booting the instance.** `froe get`
+prints any node or property by path in a typed JSON form; `froe set`,
+`remove`, `move`, `copy` and `froe apply` (a batch of such edits) change a
+stopped repository in one commit, keeping every synchronous index exactly
+as Oak's own commit would and refusing by name every commit hook froe does
+not reproduce — proved against Oak applying the same batch. See
+[content edits](docs/content-edits.md).
+
 **Reclaim what online GC leaves behind.** Oak's online garbage collector
 runs opportunistically and only sweeps segments — it does not prune the
 journal, remove stale archives from failed compactions, expire
@@ -443,6 +451,9 @@ fn main() -> froe::Result<()> {
 * [`docs/index.md`](docs/index.md)
   — what an Oak index is in `froe`'s terms, the read-only index commands,
   and what `froe index check` proves, does not prove, and exits with.
+* [`docs/content-edits.md`](docs/content-edits.md)
+  — reading by path with `froe get`, the edit commands and their batch
+  format, what happens to indexes, and what is refused.
 
 ## Relationship to Apache Jackrabbit Oak
 

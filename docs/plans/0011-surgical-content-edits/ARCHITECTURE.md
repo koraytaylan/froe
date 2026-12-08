@@ -44,33 +44,52 @@ A batch that would make any refuse-disposition hook act is refused before the lo
 
 ```
 edits.jsonl / one-shot flags
-        │ parse (model.rs, format.rs) — typed values, paths normalized, no store access
+        │ parse (model.rs, format/) — typed values, paths normalized, no store access
         ▼
-EditBatch ── plan (lockless, --dry-run stops after printing) ──────────────┐
-        │                                                                 │
-        │ prepare: repository-shape check, take repo.lock, REPLAN from disk│
-        ▼                                                                 │
-EditTree (path trie of resolved operations against the locked head)       │
-        │ evaluate `test` preconditions and --expect-head                 │
-        │ refuse-disposition scan (hooks.rs)                              │
-        │ node-type validation of every changed node (node_types.rs)      │
-        ▼                                                                 │
-ContentChange { before, after } per changed node ── diff is the input ────┘
-        │                                         to the index stage
-        ├─► spine rewrite of /root (tree.rs, structure.rs, binary.rs)
-        │     each touched node written once; untouched records by identity
-        │
-        ├─► index deltas (index_maintenance.rs)
-        │     for each synchronous property-family definition:
-        │       entries(before) − entries(after) → removals
-        │       entries(after) − entries(before) → additions
-        │     reference integrity, uniqueness, :count_* adjustment
-        │     spine rewrite of /oak:index/<definition>/:index …
+plan_edit (lockless: read-only store + StagedSegments in memory; --dry-run stops here)
+PreparedEdit::prepare (gates, repo.lock, gates again, REPLAN from disk, fingerprint)
+        │ both run pipeline::stage over their own segment target:
         ▼
-one super-root rewrite (root + oak:index changes together) → verify → CAS → flush → reopen verify
+EditTree::resolve — operations in order against an overlay of the head (tree.rs)
+        │ test / --expect-head; per-operation refusals (hooks::check_operation)
+        │ session-layer effects: :childOrder, :source-path, autocreation, addMixin,
+        │ workspace copy (tree/session.rs, tree/structure.rs, tree/binary.rs)
+        ▼
+write #1: changed content nodes bottom-up, each once; untouched records by identity
+        │ → ContentChange list (Node scope, or Subtree for added/removed/moved/copied)
+        ▼
+changes::for_each_node_change — one walk expanding every subtree change into nodes,
+        │ before states from the stored head, after states from the written records
+        ├─► Hooks::check: §3.12 predicates, TypeEditor, NameValidator (hooks/)
+        └─► index_maintenance::maintain: per synchronous definition, before/after keys
+              with plan 0007's key derivation; mirror/unique/reference updates,
+              uniqueness and reference integrity, :count_* draws, empty :index
+        ▼
+write #2: an overlay over the new content root, writing only /oak:index storage,
+          then the super-root
+        ▼
+verify through the session → CAS → flush (close) → reopen and verify (operation.rs)
 ```
 
-The diff is computed from the edit tree, not by walking the store: an operation on one node yields one `ContentChange`. `remove-node`, `move` and `copy` of a subtree always walk that subtree once — the refusal scan must see a contained access-control policy, versionable node or `oak:index` anywhere in it (`PermissionHook` and `VersionHook` recurse), and `copy` rebuilds every node — and the same walk yields the per-node changes the reached synchronous definitions index. A `move` yields removal plus addition for the index editors, plus the moved node's `:source-path`. The entry derivation is plan 0007's `property_collector` applied to one node's before and after state, so a rebuild and an incremental edit cannot disagree about what a node contributes.
+The checks read the **written** records rather than an in-memory model: the
+before state of every node is the stored one, the after state is exactly the
+bytes that would be published, so a hook or index rule can never judge a
+state other than the one Oak would see. The dry run writes the same records
+into memory over the read-only store (`StagedSegments`) and runs the same
+sequence, so a dry run and an apply cannot disagree about a refusal or an
+index entry. The root is written twice (once per pass); every other node at
+most once.
+
+`remove-node`, `move` and `copy` of a subtree always walk that subtree once —
+the refusal scan must see a contained access-control policy, versionable node
+or `oak:index` anywhere in it (`PermissionHook` and `VersionHook` recurse) —
+and the same walk yields the per-node changes the index stage consumes. A
+`move` yields removal plus addition, plus the moved node's `:source-path`. Per
+node, the index keys follow `PropertyIndexEditor`'s diff (keys of the indexed
+properties that changed, their intersection dropped), so — like Oak — a node
+whose two indexed properties share a value loses that key when one of them
+changes; the generated-batch equivalence test avoids that Oak quirk rather
+than asserting it away.
 
 ### Edit format
 
@@ -97,20 +116,26 @@ Operations apply in order to the evolving in-memory tree; a later operation sees
 
 ```
 crates/froe/src/writer/content_edit/
-├── mod.rs                public API: EditBatch, plan, PreparedEdit, apply, EditOutcome
-├── model.rs              Operation, TypedValue, BinarySource, Precondition
-├── format.rs             format errors; format/json.rs (bounded reader), format/decode.rs, format/print.rs
-├── tree.rs               EditTree: path trie, overlay reads, bottom-up spine rewrite
-├── structure.rs          move, copy (uuid regeneration + in-subtree reference remap), rename, order-before, :childOrder
-├── binary.rs             BINARY values from files/base64 through write_binary_stream
-├── hooks.rs              refuse-disposition scan; NameValidator; ReferenceEditor integrity
-├── node_types.rs         registry reader over /jcr:system/jcr:nodeTypes; TypeEditor checks
-├── index_maintenance.rs  per-definition entry deltas; mirror/unique/reference incremental writers; :count_*
-├── plan.rs               lockless plan and dry-run report
-├── prepared.rs           prepare under the lock: replan, fingerprint, gates
-├── apply.rs              write, verify, CAS, flush, reopen-verify; fault cutpoints
-└── tests.rs
-crates/froe-cli/src/content_edit.rs   get / set / remove / move / copy / apply commands
+├── mod.rs                    public API
+├── model.rs, format/         Operation, TypedValue, NodeSpec; the JSON-lines format
+├── snapshot.rs               node_at, node_spec: what `froe get` prints
+├── problem.rs                EditProblem / EditError: every refusal typed, rule and path named
+├── tree.rs                   EditTree overlay, operation dispatch, overlay reads
+│   ├── tree/session.rs       addChild, addMixin, setMixins, autocreation, :childOrder updates
+│   ├── tree/structure.rs     move (:source-path), rename, order-before, workspace copy
+│   ├── tree/binary.rs        binaries streamed from files/base64; external-blob-store refusal
+│   ├── tree/internal.rs      raw-segment overlay access for index storage
+│   └── tree/write.rs         bottom-up write, ContentChange, WrittenBinary
+├── node_types.rs             compiled registry under /jcr:system/jcr:nodeTypes
+├── changes.rs                subtree changes expanded into per-node changes
+├── hooks.rs, hooks/          §3.12 predicates, TypeEditor, NameValidator
+├── index_selection.rs        IndexUpdate.isIncluded
+├── index_maintenance.rs, index_maintenance/   selection, key deltas, storage, references
+├── pipeline.rs               stage(): resolve → write → hooks → indexes → write; StagedSegments
+└── operation.rs              plan_edit, PreparedEdit, apply, cutpoints, verification
+crates/froe/src/writer/fault_injection/content_edit.rs   process-death and error cutpoints
+crates/froe-cli/src/content_edit.rs   apply / set / remove / move / copy
+crates/froe-cli/tests/interop/phase_content_edit.rs      the Oak oracle phase
 docs/analysis/write-content-edits.md  Oak commit-hook chain specification (task 1102)
 docs/content-edits.md                 operator documentation and edit-format reference
 ```
@@ -123,8 +148,8 @@ Cutpoints are named `content-edit.<boundary>` and armed by task 1110; the regres
 | --- | --- | --- | --- | --- | --- |
 | Lockless plan (`--dry-run` stops here) | batch parsed; store opened read-only | none: no lock file created, no byte written | unchanged — `a_dry_run_writes_nothing_and_creates_no_lock` | unchanged — not applicable, nothing is created | rerun |
 | Lock and replan (`content-edit.after-lock`) | repository-shape check passed | `repo.lock` created or opened and locked, as every mutating command does | unchanged, lock released — `a_precondition_that_fails_under_the_lock_moves_nothing` | unchanged; a stale lock is handled as `compact` handles it — `an_edit_killed_while_holding_the_lock_leaves_the_store_unchanged` | rerun |
-| Records appended (`content-edit.before-head-publish`): content spine, binaries, index records, super-root | every operation replanned against the locked head; every `test` and `--expect-head` re-evaluated; refusals, node-type checks, reference integrity and uniqueness passed; fingerprint rechecked; new subtrees verified through the session | segments in a fresh archive above every physical archive number, unreferenced by the journal | old head plus an unreferenced archive — `an_edit_failing_before_publication_leaves_the_head_unmoved` | same — `an_edit_killed_before_publication_leaves_only_an_unreferenced_archive` | `froe compact` reclaims the archive; rerun applies afresh |
-| Head publication (`compare_and_set_head`, then `flush`; `content-edit.after-head-publish-before-flush`) | as above | `compare_and_set_head` changes nothing on disk; `flush` fsyncs the archive, syncs the directory, then appends one journal line naming the new head | old or new head; a failed journal fsync is reported as durability uncertainty naming both heads — `a_flush_failure_reports_which_heads_are_possible` | old or new head, never a third state — `an_edit_killed_during_flush_reopens_at_the_old_or_new_head` | `froe get --revision` on either head, or `froe journal`, shows which; rerun with `--expect-head` is safe |
+| Records appended (`content-edit.before-head-publish`): content spine, binaries, index records, super-root | every operation replanned against the locked head; every `test` and `--expect-head` re-evaluated; refusals, node-type checks, reference integrity and uniqueness passed; fingerprint rechecked; new subtrees verified through the session | segments in a fresh archive above every physical archive number, unreferenced by the journal | old head plus an unreferenced archive — `an_injected_error_before_head_publish_leaves_the_head_unmoved` (a refusal found by the hooks or the index stage is caught one step earlier, at prepare: `an_edit_failing_before_publication_leaves_the_head_unmoved`) | same — `an_edit_killed_before_publication_leaves_only_an_unreferenced_archive` | `froe compact` reclaims the archive; rerun applies afresh |
+| Head publication (`compare_and_set_head`, then `flush`; `content-edit.after-head-publish-before-flush`) | as above | `compare_and_set_head` changes nothing on disk; `flush` fsyncs the archive, syncs the directory, then appends one journal line naming the new head | old head: a returned error restores the session's head before the store closes, so `close` publishes nothing — `a_flush_failure_reports_which_heads_are_possible`. A failure inside `flush` itself is `WritableRepository::flush`'s, shared with every writer | the old head, byte-identical, when the death precedes the journal line; never a third state — `an_edit_killed_during_flush_reopens_at_the_old_or_new_head` | `froe get --revision` on either head, or `froe journal`, shows which; rerun with `--expect-head` is safe |
 | Applied-state verification (`content-edit.before-applied-verification`) | head published and durable | none | reports the mismatch with both heads named — `a_failed_applied_state_verification_reports_rather_than_repairs` | not applicable: the head is durable before this boundary | rerun the check; restore the previous head from `journal.log` if needed |
 
 No boundary modifies an existing archive's bytes, and every checkpoint and the previous head stay readable throughout.
@@ -210,27 +235,98 @@ For a returned error and for abrupt death at every boundary, the store is in exa
 | Guard and production callers | Named regression | Neutralization | Observed failing result |
 | --- | --- | --- | --- |
 
-_Rows added by task 1110 as each guard lands._
+| The dry run opens the store read-only and writes into memory (`plan_edit`, `StagedSegments`) | `a_dry_run_writes_nothing_and_creates_no_lock` | not performed | — |
+| Replan and `--expect-head` under the lock (`PreparedEdit::prepare`) | `a_precondition_that_fails_under_the_lock_moves_nothing` | not performed | — |
+| Directory fingerprint and lock path identity rechecked before the first write (`recheck_before_mutation`) | `a_store_changed_between_prepare_and_apply_is_refused_before_any_write` | not performed | — |
+| Locked head equals the planned head (`write_and_publish`) | covered by the lock; no separate regression | not performed | — |
+| Session head restored on any failure before `close` (`PreparedEdit::apply`) | `a_flush_failure_reports_which_heads_are_possible`, `an_injected_error_before_head_publish_leaves_the_head_unmoved` | not performed | — |
+| Hook refusals and checks over the written records (`Hooks::check`) | `each_refusal_predicate_fires_by_name`, `type_editor_checks_definitions_mandatory_items_and_constraints`, `name_validator_checks_prefixes_indexes_and_path_elements` | not performed | — |
+| Uniqueness and reference integrity (`index_maintenance::maintain`) | `a_duplicate_unique_key_and_a_dangling_reference_are_refused` | not performed | — |
+| Before-publication and reopen verification (`verify_published`, `verify_after_reopen`) | `a_failed_applied_state_verification_reports_rather_than_repairs` | not performed | — |
+
+Each guard's regression shows the guard firing on the input it exists for.
+Neutralization runs — disabling a guard and observing the failure it prevents
+— were not performed in this plan; see Known gaps.
 
 #### Fault and subprocess tests
 
 | Cutpoint | Fault model | Named test | Asserted prefix |
 | --- | --- | --- | --- |
 
-_Rows added by task 1110 as each cutpoint is armed._
+| `content-edit.after-lock` | process death | `an_edit_killed_while_holding_the_lock_leaves_the_store_unchanged` | every original file byte-identical, head unchanged, lock released |
+| `content-edit.before-head-publish` | returned error | `an_injected_error_before_head_publish_leaves_the_head_unmoved` | original files byte-identical, head unchanged, new archives unreferenced and retired by a later `compact` |
+| `content-edit.before-head-publish` | process death | `an_edit_killed_before_publication_leaves_only_an_unreferenced_archive` | original files byte-identical, head unchanged |
+| `content-edit.after-head-publish-before-flush` | returned error | `a_flush_failure_reports_which_heads_are_possible` | old head (session head restored before close); orphans retired by `compact` |
+| `content-edit.after-head-publish-before-flush` | process death | `an_edit_killed_during_flush_reopens_at_the_old_or_new_head` | old head, original files byte-identical |
+| `content-edit.before-applied-verification` | returned error | `a_failed_applied_state_verification_reports_rather_than_repairs` | new head published and kept; `froe check` passes |
+
+The tests run the child as a re-executed test binary (`fault_injection::test_support`), as plans 0007 and 0010 do.
 
 #### Interoperability
 
-_Filled by task 1113._
+The `content_edit` interop phase (`docs/interop.md`) passed on 2026-12-09
+against the pinned `apache/sling:14` image (Oak 1.90.0), in 734 s: froe's
+`apply` and Oak's own JCR commit of the same batch — every operation, all
+twelve value types — render identically over the edited subtree, the
+synchronous `interopTitle`, `uuid`, `nodetype` and `reference` index entries
+included (`:count_*` and checkpoints excluded, the copy's fresh identifier
+matched through the copy); Oak booted on froe's result reported no reindex
+and no index failure, answered four statements with the rows it answered
+over its own commit, and its async lane found the edited title by fulltext;
+five refused batches left the head unmoved. The phase ran alone after a fresh
+`generate`, not inside a full `interop_full` chain.
 
 #### Verification report
 
-_Filled by task 1113._
+- `cargo test --workspace`: every suite passes, including 57 `content_edit`
+  unit tests (overlay, structural operations, binaries, hooks, index
+  maintenance with a 40-batch incremental-equals-rebuild equivalence test,
+  operation on disk), 6 fault-cutpoint tests in child processes, and 8
+  command-line tests (`get`, the dry run, each one-shot command confirmed,
+  refused and cancelled edits, and a `get` → edit → `apply` → `get` round
+  trip).
+- `cargo clippy --workspace --all-targets --all-features -D warnings`,
+  `cargo doc -D warnings`, `cargo fmt --check`, the 1,000-line gate and
+  `git diff --check`: clean.
+- The interop phase above.
 
 #### Known gaps
 
-_Filled by task 1113._
+- **Guard neutralization** was not performed: each guard has a regression
+  showing it fire, not a run with the guard disabled showing the failure it
+  prevents.
+- **Refusals broader than Oak**, by design (invariant 1): any change to a
+  versionable node (not only checked-in ones); removal of a node with a
+  `jcr:uuid` while the reference index carries an `entryCount`; removing a
+  mixin whose definitions match any item; a move or rename of a node copied
+  in the same batch; a `copy` after an operation on its source or target
+  parent; value constraints other than `NAME`, `PATH`, `BOOLEAN` and the
+  reference types; autocreated time, user and child-node items.
+- **Oak's diff-based quirks are reproduced, not repaired**: a node whose two
+  indexed properties share a value loses that key when one changes; a strong
+  reference added in the commit that moves its target is not indexed.
+- **A dry run buffers what it writes in memory**, binaries included.
+- `scripts/interop-fixture.sh` does not list `content_edit` among its single
+  phases (it runs through `interop_full` or `cargo test … phase_content_edit::content_edit`).
 
 #### Review
 
-_Filled by task 1113._
+An independent adversarial review of the implementation (commits `bc06ae9`,
+`006c547`, `9b63593`), checked against the pinned Oak source, found four
+defects, all fixed in `b7f0223` with regressions:
+
+1. A move or rename of a node copied earlier in the batch lost the
+   `:source-path` Oak writes (the copy is base state to the session after
+   Oak's copy commit) — now refused.
+2. A node removed and re-placed at its own path was reported as a removal
+   plus an addition, so a reference added to its unchanged identifier went
+   unindexed — subtree changes are now expanded the way Oak's diff reports
+   them.
+3. Removing a mixin whose residual definitions match an item was let
+   through — now refused.
+4. A rename took a hidden child as the next sibling — siblings are now the
+   visible children, as `parent.getNodes()` returns them.
+
+The review found the storage strategies, counters, key derivation,
+uniqueness and integrity checks, copy semantics, child-order rules,
+chained source paths and the publication sequence consistent with Oak.

@@ -167,6 +167,13 @@ lucene_reindex
    │  for a lucene definition. Runs before commit for the reason
    │  property_reindex does.
    ▼
+content_edit
+   │  froe apply and Oak's own JCR commit of the same batch, on two
+   │  copies of one Oak-built store, render identically; Oak boots on
+   │  froe's result without reindexing and answers the same queries
+   │  If this fails: froe publishes a content edit or an index entry Oak
+   │  would not have, or refuses less than it must.
+   ▼
 commit
    │  froe adds nodes with typed properties to the content tree via
    │  the library's commit API, then Sling reads them back
@@ -917,6 +924,42 @@ different binary from the one that produced the index above. The defect
 itself is neutralized against the analysis module's own hand-computed
 vectors, which is where a wrong increment is caught first; this proves the
 *comparison* would not let one through.
+
+### content_edit
+
+Plan 0011's oracle for `froe apply`: Oak's own commit of the same batch.
+
+1. Sling boots on a copy of the fixture. Through an **edit probe** — a JSP
+   that turns each batch line into the JCR call froe's semantics are
+   specified from (`setProperty`, `addNode`, `addMixin`, `remove`,
+   `Session.move`, `Workspace.copy`, `JackrabbitNode.rename` and
+   `setMixins`, `orderBefore`) and ends with one `save()` — Oak builds the
+   subtree `/content/froe-edits`, so every index over it is Oak's own. The
+   stopped store is extracted: both sides start from these bytes.
+2. froe applies one batch covering every operation and all twelve value
+   types — a copy with a self-reference to remap, sets of every type
+   including an inline binary, references and weak references, a removal,
+   `set-mixins`, a nested add, a subtree removal, a move, a rename and a
+   reorder — with `froe apply --yes`. Oak applies the same batch through
+   the probe on another copy.
+3. Every digest line that names the edited subtree — content, the
+   synchronous property, unique, node-type and reference index entries —
+   is compared. Excluded: `:count_*` (random on both sides), checkpoint
+   subtrees (the booted lane takes one of its own), and the copy's fresh
+   `jcr:uuid`, which is matched through the copy rather than byte for byte
+   (random on both sides).
+4. Oak boots on froe's result: it must not reindex or report an index
+   failure, must answer four statements through the synchronous indexes
+   with the rows it answered over its own commit, and its async lane must
+   find the edited title by fulltext.
+5. Refused batches — under `/jcr:system`, removing a referenced node, a
+   duplicate unique key, inside `/oak:index`, a lock property — each fail
+   by name with the head unmoved.
+
+The phase runs before `commit`, whose direct writes run none of Oak's
+index editors. A workspace copy is always its own commit in Oak, so the
+batch puts the copy first; froe refuses a copy placed after an operation
+that touches its source or target parent.
 
 ### commit
 

@@ -224,9 +224,14 @@ pub(crate) fn wait_for_sling(port: u16, container_name: &str) {
             );
         }
 
+        // Bounded: a request that reaches the forwarded port while Sling is
+        // still booting can be accepted and never answered, and an unbounded
+        // curl then holds the readiness loop past its own deadline forever.
         let output = Command::new("curl")
             .args([
                 "-s",
+                "--max-time",
+                "20",
                 "-o",
                 "/dev/null",
                 "-w",
@@ -244,6 +249,8 @@ pub(crate) fn wait_for_sling(port: u16, container_name: &str) {
                 let json = Command::new("curl")
                     .args([
                         "-s",
+                        "--max-time",
+                        "20",
                         "-u",
                         "admin:admin",
                         &format!("http://localhost:{port}/system/console/bundles.json"),
@@ -283,6 +290,8 @@ fn serves_content(port: u16) -> bool {
     let output = Command::new("curl")
         .args([
             "-s",
+            "--max-time",
+            "20",
             "-o",
             "/dev/null",
             "-w",

@@ -390,6 +390,10 @@ pub(crate) fn interop_full() {
     // `property_reindex` is: froe's direct commits run none of Oak's index
     // editors, so afterwards the fixture is legitimately short an entry.
     lucene_reindex();
+    // Compares two copies of one Oak-built start store, so it reads the
+    // fixture only; before `commit` all the same, so the start store's
+    // synchronous indexes are exactly Oak's.
+    content_edit();
     commit();
     checkpoint();
     compact();

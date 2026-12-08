@@ -1,10 +1,12 @@
 # Content edits
 
-> **Status:** plan 0011 in progress. The edit format
-> (`crates/froe/src/writer/content_edit/`) and `froe get` have landed. The
-> commands that apply edits — `froe apply` and the one-shot `set`, `remove`,
-> `move` and `copy` — land with task 1111, and their operator documentation
-> with task 1114.
+Read any node or property by path, and change content surgically in a
+**stopped** repository: set and remove properties of every JCR type
+including binaries, add and remove nodes, move, copy, rename and reorder —
+in one commit per batch, with every synchronous index kept exactly as
+Oak's own commit would leave it. Plan 0011 specifies and proves it;
+`docs/analysis/write-content-edits.md` is the specification of Oak's
+commit-hook chain the behaviour follows.
 
 ## Reading: `froe get`
 
@@ -28,6 +30,102 @@ printed as `{"record":…,"length":…}` references, never as content. Hidden
 (`:`-prefixed) properties and children are Oak's bookkeeping and are left
 out; `froe node` shows them. A missing node, property or checkpoint exits
 with status 1 and a message on standard error.
+
+## Writing: `froe apply` and the one-shot commands
+
+Every writing command takes the repository lock, so the repository must be
+offline: no Oak or AEM instance may be running against it. Each one
+plans, shows what it will do, asks for confirmation (or takes `--yes`),
+and commits with one head move.
+
+```console
+$ froe apply /path/to/segmentstore edits.jsonl            # a batch file
+$ froe apply /path/to/segmentstore - < edits.jsonl        # from standard input
+$ froe set /path/to/segmentstore /content/site/en/jcr:content jcr:title Welcome
+$ froe set /path/to/segmentstore /content/site/en/jcr:content count 3 --type Long
+$ froe set /path/to/segmentstore /content/site/en/jcr:content cq:tags a b --multiple
+$ froe set /path/to/segmentstore /content/dam/x.png/jcr:content/renditions/original/jcr:content jcr:data ./x.png --type Binary
+$ froe remove /path/to/segmentstore /content/site/en/obsolete        # a node and its subtree
+$ froe remove /path/to/segmentstore /content/site/en/jcr:content/@legacy   # one property
+$ froe move /path/to/segmentstore /content/site/en/old /content/site/archive/old
+$ froe copy /path/to/segmentstore /content/site/en /content/site/de
+```
+
+The one-shot commands are one-line batches and validate exactly as `apply`
+does. Every writing command takes:
+
+| Flag | Effect |
+|---|---|
+| `--dry-run` | Plan read-only, without the lock, and print every change, every index entry the batch would add or remove, the asynchronous indexes that will catch up, and the binaries it would write. Nothing is written and no lock file is created. |
+| `--yes` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
+| `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
+| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries. |
+
+What a successful edit prints:
+
+```text
+changed  /content/site/en/jcr:content
+index    /oak:index/jcrTitle: 1 added, 1 removed
+lane     /oak:index/lucene catches up on lane async
+head moved: 4b0f…:00001a2c -> 8c31…:00000158
+```
+
+Relative binary file paths in a batch file are resolved against the batch
+file's directory (standard input: the current directory).
+
+### What happens to indexes
+
+- **Synchronous property-family indexes** — `property`, unique and
+  `reference` definitions without `async`, or whose `async` lists `nrt` or
+  `sync` — are updated in the same commit, entry by entry, as Oak's
+  `PropertyIndexEditor` and `ReferenceEditor` would: removals and
+  insertions in the content mirror with empty nodes pruned, the unique
+  `entry` lists, `:references`/`:weakreferences`, and the approximate
+  `:count_*` counters drawn at Oak's own call sites. A duplicate unique key
+  refuses the batch, as Oak fails the commit.
+- **Asynchronous indexes** (Lucene, the counter, any `async` property index)
+  are not written. Oak's indexing lane compares its checkpoint with the new
+  head on its next cycle and indexes the edit itself.
+
+### What is refused
+
+A batch Oak's commit hooks would act on in a way froe does not reproduce is
+refused whole, before anything is published, naming the rule and the path
+(the full table is §3.12 of the specification):
+
+- anything under `/jcr:system`, access-control content (policies, ACLs,
+  ACEs) — including a moved, copied or removed subtree that merely contains
+  it — authorizables, users, groups and tokens, and external identity
+  properties;
+- versionable nodes changed, moved, copied or removed, version properties,
+  and edits under a checked-in node;
+- index definitions and their storage, and synchronous index definitions
+  nested below the root; a pending `reindex`, a definition without a
+  provider, a synchronous counter, a hybrid Lucene definition;
+- `jcr:uuid`, lock properties, atomic counters, `rep:MergeConflict`, nodes
+  without a primary type, and value constraints froe does not evaluate
+  (regular expressions and ranges);
+- a node type check `TypeEditor` would fail, a name `NameValidator` would
+  reject, a removal of a node that is still referenced, and a duplicate
+  unique key;
+- autocreated values froe cannot determine (`jcr:created`, `jcr:createdBy`,
+  …) — supply them in the batch;
+- a reorder whose result would depend on an order Oak does not pin (a
+  `:childOrder` missing children);
+- a `copy` placed after an operation that changed its source or its target
+  parent: Oak commits a workspace copy on its own, from the stored state,
+  so put copies first;
+- new binary content in a store that uses an external blob store.
+
+### If something goes wrong
+
+Everything is written into new archives before the head moves. A refusal,
+an error or a crash before the head moves leaves the store as it was plus
+unreferenced archives, which the next `froe compact` removes; rerun the
+batch. A crash after the head moved leaves the new head published;
+`froe journal` and `froe get --revision` show both revisions.
+
+## The edit format
 
 An edit batch is a file of JSON lines: one operation per line, blank lines
 skipped. The batch is one commit — every operation applies or none does —
