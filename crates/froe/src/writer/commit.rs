@@ -222,6 +222,36 @@ pub(crate) fn rewrite_node_with_edits<Sink: SegmentSink>(
     base: Option<RecordIdentifier>,
     edits: &NodeEdits,
 ) -> Result<RecordIdentifier> {
+    rewrite_node_with_type_and_edits(provider, writer, base, &TypeEdits::default(), edits)
+}
+
+/// A change to a node's primary type or mixin types, which live in its
+/// template rather than in its property list. `None` keeps the base
+/// node's.
+#[derive(Default)]
+pub(crate) struct TypeEdits<'edit> {
+    /// The primary type to write in place of the base node's. No edit
+    /// removes one, so there is no way to say "none".
+    pub(crate) primary_type: Option<&'edit str>,
+    /// The mixin types to write in place of the base node's.
+    pub(crate) mixin_types: Option<&'edit [String]>,
+}
+
+/// [`rewrite_node_with_edits`], also replacing the primary type or the
+/// mixin types when `type_edits` names them — what a content edit's
+/// `set-mixins` and `add-node` need, with the same slot preservation for
+/// every property the edit does not name.
+#[allow(
+    clippy::missing_panics_doc,
+    reason = "the single-entry expect is guarded by the match arm's length"
+)]
+pub(crate) fn rewrite_node_with_type_and_edits<Sink: SegmentSink>(
+    provider: &dyn SegmentProvider,
+    writer: &mut RecordWriter<Sink>,
+    base: Option<RecordIdentifier>,
+    type_edits: &TypeEdits<'_>,
+    edits: &NodeEdits,
+) -> Result<RecordIdentifier> {
     let parts = match base {
         Some(node) => read_node_parts(provider, node)?,
         None => NodeParts {
@@ -262,12 +292,9 @@ pub(crate) fn rewrite_node_with_edits<Sink: SegmentSink>(
     crate::writer::record_writer::sort_properties_for_template(&mut properties);
 
     let children = resulting_children(provider, parts.children, &edits.child_edits)?;
-    writer.write_node(
-        parts.primary_type.as_deref(),
-        &parts.mixin_types,
-        &children,
-        &properties,
-    )
+    let primary_type = type_edits.primary_type.or(parts.primary_type.as_deref());
+    let mixin_types = type_edits.mixin_types.unwrap_or(&parts.mixin_types);
+    writer.write_node(primary_type, mixin_types, &children, &properties)
 }
 
 /// The checkpoint metadata AEM reads back.

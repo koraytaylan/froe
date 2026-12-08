@@ -20,6 +20,7 @@
 mod format;
 mod model;
 mod snapshot;
+mod tree;
 
 pub use format::{
     EditFormatError, FormatProblem, MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH, parse_batch,
@@ -31,3 +32,4 @@ pub use model::{
     TypedValue, ValueProblem, canonical_decimal, validate_item_name,
 };
 pub use snapshot::{node_at, node_spec, typed_property};
+pub use tree::{ContentChange, EditError, EditProblem, EditTree, WrittenContent};
