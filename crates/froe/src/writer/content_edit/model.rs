@@ -11,6 +11,13 @@ use std::path::PathBuf;
 use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
 
+mod registration;
+
+pub use registration::{
+    ALL_QUERY_OPERATORS, ChildDefinitionTemplate, NodeTypeSource, NodeTypeTemplate,
+    OnParentVersion, PropertyDefinitionTemplate,
+};
+
 /// Why a path was refused.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PathProblem {
@@ -647,6 +654,39 @@ pub enum Operation {
         /// The node.
         path: ContentPath,
     },
+    /// Register a namespace, as `NamespaceRegistry.registerNamespace` does.
+    RegisterNamespace {
+        /// The prefix.
+        prefix: String,
+        /// The namespace URI.
+        uri: String,
+    },
+    /// Unregister a namespace, as `NamespaceRegistry.unregisterNamespace`
+    /// does.
+    UnregisterNamespace {
+        /// The prefix.
+        prefix: String,
+    },
+    /// Register node types from CND or templates.
+    RegisterNodeTypes {
+        /// The types.
+        source: NodeTypeSource,
+    },
+    /// Unregister node types, as `NodeTypeManager.unregisterNodeTypes`
+    /// does.
+    UnregisterNodeTypes {
+        /// The type names, in JCR form.
+        names: Vec<String>,
+    },
+    /// Register a privilege, as `PrivilegeManager.registerPrivilege` does.
+    RegisterPrivilege {
+        /// The privilege name, in JCR form.
+        name: String,
+        /// Whether the privilege is abstract.
+        is_abstract: bool,
+        /// The declared aggregate privilege names, in JCR form.
+        aggregates: Vec<String>,
+    },
 }
 
 impl Operation {
@@ -656,12 +696,36 @@ impl Operation {
     /// `LockManager.lock` and `LockManager.unlock` read the persisted head
     /// and commit, so the operations before them are saved first and the
     /// ones after them start from their commit.
+    /// A registration (`write-registration-and-blobs.md` §5) commits on its
+    /// own too.
     #[must_use]
     pub fn commits_on_its_own(&self) -> bool {
+        self.is_registration()
+            || matches!(
+                self,
+                Operation::Copy { .. } | Operation::Lock { .. } | Operation::Unlock { .. }
+            )
+    }
+
+    /// Whether the operation registers or unregisters a namespace, node
+    /// types or a privilege: a call on a registry that commits through a
+    /// fresh root, independently of the session.
+    #[must_use]
+    pub fn is_registration(&self) -> bool {
         matches!(
             self,
-            Operation::Copy { .. } | Operation::Lock { .. } | Operation::Unlock { .. }
+            Operation::RegisterNamespace { .. }
+                | Operation::UnregisterNamespace { .. }
+                | Operation::RegisterNodeTypes { .. }
+                | Operation::UnregisterNodeTypes { .. }
+                | Operation::RegisterPrivilege { .. }
         )
+    }
+
+    /// Whether the operation only reads: a `test`.
+    #[must_use]
+    pub fn is_test(&self) -> bool {
+        matches!(self, Operation::Test { .. } | Operation::TestHead { .. })
     }
 }
 

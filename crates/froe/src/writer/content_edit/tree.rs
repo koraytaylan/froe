@@ -318,6 +318,16 @@ impl<'provider> EditTree<'provider> {
             Operation::Copy { from, to } => self.copy_node(from, to),
             Operation::Rename { path, name } => self.rename(path, name),
             Operation::OrderBefore { path, before } => self.order_before(path, before.as_deref()),
+            Operation::RegisterNamespace { .. }
+            | Operation::UnregisterNamespace { .. }
+            | Operation::RegisterNodeTypes { .. }
+            | Operation::UnregisterNodeTypes { .. }
+            | Operation::RegisterPrivilege { .. } => Err(EditError::rule(
+                "save-boundary",
+                "/",
+                "a registration commits through the registry's own root: the pipeline \
+                 performs it, not an edit tree",
+            )),
         }
     }
 

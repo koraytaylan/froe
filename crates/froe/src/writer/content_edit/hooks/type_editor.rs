@@ -45,7 +45,7 @@ impl<'provider> EffectiveType<'provider> {
 
     /// `createEffectiveType`, with the parent's default type for the
     /// node's name allowed to be abstract (OAK-1013).
-    fn resolve(
+    pub(crate) fn resolve(
         registry: &NodeTypeRegistry<'provider>,
         path: &ContentPath,
         primary: Option<&str>,
@@ -201,6 +201,27 @@ impl<'provider> EffectiveType<'provider> {
             }
         }
         Ok(false)
+    }
+
+    /// Every default type `EffectiveType.getDefaultType` could return for
+    /// `name_with_index`, whatever order the definitions are iterated in:
+    /// the defaults of every matching named and residual definition.
+    pub(crate) fn default_type_candidates(&self, name_with_index: &str) -> EditResult<Vec<String>> {
+        let (name, sns) = drop_index(name_with_index);
+        let mut candidates = Vec::new();
+        for node_type in &self.types {
+            let mut definitions = node_type.named_child_definitions(name)?;
+            definitions.extend(node_type.residual_child_definitions()?);
+            for definition in definitions {
+                if let Some(default) = definition.default_primary_type
+                    && (!sns || definition.same_name_siblings)
+                    && !candidates.contains(&default)
+                {
+                    candidates.push(default);
+                }
+            }
+        }
+        Ok(candidates)
     }
 
     /// `EffectiveType.getDefaultType`.

@@ -64,7 +64,7 @@ fn check(lines: &[&str]) -> Result<(), EditError> {
     let Some(written) = apply(&mut store, head, lines)? else {
         return Ok(());
     };
-    Hooks::new(&store, written.root)?
+    Hooks::new(&store, written.root, written.root, false)?
         .check(&written.changes)
         .map(|_| ())
 }
@@ -132,8 +132,12 @@ fn ordinary_edits_pass_every_hook() {
 fn each_refusal_predicate_fires_by_name() {
     let cases: Vec<(&str, &str)> = vec![
         (
-            r#"{"op":"set","path":"/jcr:system/x","property":"p","value":{"type":"String","value":"v"}}"#,
-            "R-system",
+            r#"{"op":"set","path":"/jcr:system/jcr:nodeTypes/x","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-system-protected",
+        ),
+        (
+            r#"{"op":"set","path":"/jcr:system/rep:permissionStore/x","property":"p","value":{"type":"String","value":"v"}}"#,
+            "R-permission-store",
         ),
         (
             r#"{"op":"set","path":"/content/versioned","property":"p","value":{"type":"String","value":"v"}}"#,

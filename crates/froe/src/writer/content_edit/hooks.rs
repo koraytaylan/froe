@@ -33,7 +33,7 @@ use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
 
 use name_validator::NameValidator;
-use type_editor::{EffectiveType, TypeEditor};
+pub(crate) use type_editor::{EffectiveType, TypeEditor, is_valid_uuid};
 
 /// `VersionConstants.VERSION_PROPERTY_NAMES`.
 pub(crate) const VERSION_PROPERTY_NAMES: [&str; 16] = [
@@ -82,36 +82,9 @@ const ACCESS_CONTROL_MIXINS: [&str; 3] = [
 const TOKEN_PROPERTIES: [&str; 2] = ["rep:token.key", "rep:token.exp"];
 const EXTERNAL_IDENTITY_PROPERTIES: [&str; 2] = ["rep:externalId", "rep:externalPrincipalNames"];
 
-fn is_under_system(path: &ContentPath) -> bool {
-    path.segments().next() == Some("jcr:system")
-}
-
 /// The refusals an operation earns by what it names, before it is applied.
 pub(crate) fn check_operation(operation: &Operation) -> EditResult<()> {
-    let paths: Vec<&ContentPath> = match operation {
-        Operation::Test { .. } | Operation::TestHead { .. } => return Ok(()),
-        Operation::Set { path, .. }
-        | Operation::RemoveProperty { path, .. }
-        | Operation::AddNode { path, .. }
-        | Operation::RemoveNode { path }
-        | Operation::Rename { path, .. }
-        | Operation::OrderBefore { path, .. }
-        | Operation::SetMixins { path, .. }
-        | Operation::SetPrimaryType { path, .. }
-        | Operation::Lock { path, .. }
-        | Operation::Unlock { path } => vec![path],
-        Operation::Move { from, to } | Operation::Copy { from, to } => vec![from, to],
-    };
-    for path in paths {
-        if is_under_system(path) {
-            return Err(EditError::rule(
-                "R-system",
-                path.as_str(),
-                "content under /jcr:system belongs to version storage, node types, \
-                 namespaces and privileges, which froe does not edit",
-            ));
-        }
-    }
+    crate::writer::content_edit::system::check_operation_paths(operation)?;
     match operation {
         Operation::Set { path, name, .. } | Operation::RemoveProperty { path, name } => {
             check_property_name(path, name)
@@ -174,22 +147,29 @@ pub(crate) struct Hooks<'provider> {
     registry: NodeTypeRegistry<'provider>,
     after_root: NodeState<'provider>,
     names: NameValidator,
+    registration: bool,
 }
 
 impl<'provider> Hooks<'provider> {
-    /// Hooks over the batch that turned `before_root` into `after_root`.
-    /// The registry and namespaces are read from the after state, as Oak's
-    /// hooks read them; R-system keeps them equal to the before state.
+    /// Hooks over the commit that wrote `after_root`. The registry is read
+    /// from `registry_root` — the after state with the registry compiled
+    /// (`write-registration-and-blobs.md` §3.3), the after state itself when
+    /// no type changed — and the namespaces from the after state, as Oak's
+    /// hooks read them. A `registration` commit is a registry call's own
+    /// write, which the session's protection rules do not judge (§1.4).
     pub(crate) fn new(
         provider: &'provider dyn SegmentProvider,
+        registry_root: RecordIdentifier,
         after_root: RecordIdentifier,
+        registration: bool,
     ) -> Result<Self> {
         let after_root = NodeState::new(provider, after_root);
         Ok(Self {
             provider,
-            registry: NodeTypeRegistry::new(&after_root)?,
+            registry: NodeTypeRegistry::new(&NodeState::new(provider, registry_root))?,
             names: NameValidator::new(&after_root)?,
             after_root,
+            registration,
         })
     }
 
@@ -348,13 +328,11 @@ impl<'provider> Hooks<'provider> {
     /// The §3.12 predicates for one reported node.
     fn check_node(&self, change: &NodeChange<'provider>) -> EditResult<()> {
         let path = &change.path;
-        if is_under_system(path) {
-            return Err(EditError::rule(
-                "R-system",
-                path.as_str(),
-                "an edit under /jcr:system",
-            ));
-        }
+        crate::writer::content_edit::system::check_changed_node(
+            path,
+            change.before.is_some(),
+            self.registration,
+        )?;
         if change.is_hidden() {
             return Ok(());
         }

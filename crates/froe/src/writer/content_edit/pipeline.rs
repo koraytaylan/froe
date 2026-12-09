@@ -34,10 +34,12 @@ use crate::segment::view::{SegmentBytes, SegmentView};
 use crate::writer::content_edit::hooks::Hooks;
 use crate::writer::content_edit::index_maintenance::{IndexReport, maintain};
 use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
-use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
+use crate::writer::content_edit::system::{commit, content_root, registration};
 use crate::writer::content_edit::tree::{
-    ChangeScope, CommitWrites, ContentChange, DataStore, EditTree, WrittenBinary, commit_writes,
+    ChangeScope, CommitWrites, ContentChange, DataStore, EditTree, WrittenBinary, WrittenContent,
+    commit_writes,
 };
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::BuiltSegment;
@@ -93,15 +95,48 @@ pub(crate) fn stage<Sink: SegmentSink>(
         new_binaries,
         session,
     };
+    check_registration_order(operations)?;
     let mut base = head;
     let mut commits = Vec::new();
     for segment in save_segments(operations) {
-        if let Some(commit) = batch.commit_segment(base, segment, new_writer)? {
+        if operations[segment.start].is_registration() {
+            let registered = batch
+                .commit_registration(base, segment.start, new_writer)
+                .map_err(|error| error.at_operation(segment.start))?;
+            if let Some(last) = registered.last() {
+                base = last.head;
+            }
+            commits.extend(registered);
+        } else if let Some(commit) = batch.commit_segment(base, segment, new_writer)? {
             base = commit.head;
             commits.push(commit);
         }
     }
     batch.combine(base, commits)
+}
+
+/// **R-registration-order** (`write-registration-and-blobs.md` §5): the
+/// registration operations form a prefix of the batch, `test`s aside.
+fn check_registration_order(operations: &[Operation]) -> EditResult<()> {
+    let Some(first_content) = operations
+        .iter()
+        .position(|operation| !operation.is_registration() && !operation.is_test())
+    else {
+        return Ok(());
+    };
+    match operations[first_content..]
+        .iter()
+        .position(Operation::is_registration)
+    {
+        Some(offset) => Err(EditError::rule(
+            "R-registration-order",
+            "/",
+            "a registration commits before the session's changes are saved: it must \
+             precede every content operation of the batch",
+        )
+        .at_operation(first_content + offset)),
+        None => Ok(()),
+    }
 }
 
 /// The batch being staged.
@@ -143,27 +178,107 @@ impl Batch<'_> {
         for index in segment {
             tree.apply(index, &self.operations[index])?;
         }
-        let mut generated = tree.take_generated();
-        let mut writer = new_writer()?;
+        let generated = tree.take_generated();
         let data_store = match self.new_binaries {
             NewBinaries::DataStore(data_store) => Some(data_store),
             NewBinaries::Segments | NewBinaries::Refused => None,
         };
-        let Some(written) = tree.write_with_data_store(&mut writer, data_store)? else {
-            writer.finish()?;
+        let mut writer = new_writer()?;
+        let written = tree.write_with_data_store(&mut writer, data_store)?;
+        writer.finish()?;
+        let Some(written) = written else {
             return Ok(None);
         };
-        writer.finish()?;
         drop(tree);
+        self.complete_commit(base, written, generated, false, new_writer)
+            .map(Some)
+    }
 
-        let defaults = Hooks::new(provider, written.root)?.check(&written.changes)?;
+    /// The commits of the registration operation at `index` over `base`
+    /// (`write-registration-and-blobs.md` §5), each over the one before.
+    fn commit_registration<Sink: SegmentSink>(
+        &self,
+        base: RecordIdentifier,
+        index: usize,
+        new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
+    ) -> EditResult<Vec<SegmentCommit>> {
+        let mut commits = Vec::new();
+        let mut head = base;
+        for step in registration::steps(&self.operations[index])? {
+            match self.commit_step(head, &step, new_writer) {
+                Ok(Some(commit)) => {
+                    head = commit.head;
+                    commits.push(commit);
+                }
+                Ok(None) => {}
+                Err(error) if step.ignores(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(commits)
+    }
+    /// One registration commit: `step`'s API writes over `base`, completed
+    /// as any commit is.
+    fn commit_step<Sink: SegmentSink>(
+        &self,
+        base: RecordIdentifier,
+        step: &registration::Step,
+        new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
+    ) -> EditResult<Option<SegmentCommit>> {
+        let tree = registration::write_step(self.provider, base, step)?;
+        let Some(written) = write_tree(&tree, new_writer)? else {
+            return Ok(None);
+        };
+        drop(tree);
+        self.complete_commit(base, written, Vec::new(), true, new_writer)
+            .map(Some)
+    }
+
+    /// Completes a written commit as Oak's hooks do (`write-session-semantics.md`
+    /// §0, `write-registration-and-blobs.md` §3.3–§4.4): the registry
+    /// compiled when a type changed, the validators — with the repository
+    /// scan a non-trivial type change triggers — over the written changes,
+    /// the editors' writes (default types, counters, `rep:nsdata`), the
+    /// synchronous indexes, and `JcrAllCommitHook`.
+    fn complete_commit<Sink: SegmentSink>(
+        &self,
+        base: RecordIdentifier,
+        written: WrittenContent,
+        mut generated: Vec<GeneratedValue>,
+        registration: bool,
+        new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
+    ) -> EditResult<SegmentCommit> {
+        let provider = self.provider;
+        let before = content_root(provider, base)?;
+        let after = NodeState::new(provider, written.root);
+        let mut lists = vec![written.changes.clone()];
+        let (mut head, mut root) = (written.head, written.root);
+
+        let types = commit::TypeChanges::between(&before, &after)?;
+        if types.any() {
+            let tree = commit::compile_types(provider, head, root)?;
+            if let Some(compiled) = write_tree(&tree, new_writer)? {
+                (head, root) = (compiled.head, compiled.root);
+                lists.push(compiled.changes);
+            }
+        }
+        let mut defaults =
+            Hooks::new(provider, root, written.root, registration)?.check(&written.changes)?;
+        let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
+        let added_privileges = commit::validate_privileges(&before, &after)?;
+        if let Some(modified) = types.scanned_types(&before, &after)? {
+            let registry_root = NodeState::new(provider, root);
+            for (path, default) in commit::scan_repository(after, &registry_root, &modified)? {
+                defaults.entry(path).or_insert(default);
+            }
+        }
 
         let mut values = self.session.clone();
         let mut writer = new_writer()?;
         let rewritten = commit_writes(
             provider,
-            written.head,
-            written.root,
+            head,
+            root,
             &CommitWrites {
                 defaults: &defaults,
                 changes: &written.changes,
@@ -173,17 +288,22 @@ impl Batch<'_> {
         )?;
         writer.finish()?;
         generated.extend(values.take_log());
-        let (head, root, changes) = match rewritten {
-            Some(rewritten) => {
-                let changes = net_changes(
-                    provider,
-                    base,
-                    rewritten.head,
-                    &[&written.changes, &rewritten.changes],
-                )?;
-                (rewritten.head, rewritten.root, changes)
+        if let Some(rewritten) = rewritten {
+            (head, root) = (rewritten.head, rewritten.root);
+            lists.push(rewritten.changes);
+        }
+        if rebuild_namespace_data {
+            let tree = commit::rebuild_namespace_data(provider, head, root)?;
+            if let Some(rebuilt) = write_tree(&tree, new_writer)? {
+                (head, root) = (rebuilt.head, rebuilt.root);
+                lists.push(rebuilt.changes);
             }
-            None => (written.head, written.root, written.changes),
+        }
+        let list_slices: Vec<&[ContentChange]> = lists.iter().map(Vec::as_slice).collect();
+        let mut changes = if lists.len() == 1 {
+            written.changes
+        } else {
+            net_changes(provider, base, head, &list_slices)?
         };
 
         let mut index_values = self.session.clone();
@@ -196,16 +316,23 @@ impl Batch<'_> {
             new_writer,
         )?;
         generated.extend(index_values.take_log());
-        let mut writer = new_writer()?;
-        let indexed = index_tree.write(&mut writer)?;
-        writer.finish()?;
-        Ok(Some(SegmentCommit {
-            head: indexed.map_or(head, |indexed| indexed.head),
+        if let Some(indexed) = write_tree(&index_tree, new_writer)? {
+            (head, root) = (indexed.head, indexed.root);
+        }
+        if !added_privileges.is_empty() {
+            let tree = commit::update_jcr_all(provider, head, root, &added_privileges)?;
+            if let Some(updated) = write_tree(&tree, new_writer)? {
+                head = updated.head;
+                changes = net_changes(provider, base, head, &[&changes, &updated.changes])?;
+            }
+        }
+        Ok(SegmentCommit {
+            head,
             changes,
             index,
             binaries: written.binaries,
             generated,
-        }))
+        })
     }
 
     /// The batch's result from its segments' commits, `head_after` the
@@ -298,12 +425,16 @@ pub(crate) fn net_changes(
     Ok(changes)
 }
 
-fn content_root(provider: &dyn SegmentProvider, head: RecordIdentifier) -> Result<NodeState<'_>> {
-    NodeState::new(provider, head)
-        .child_node("root")?
-        .ok_or_else(|| crate::error::Error::InvalidFormat {
-            details: "the super-root has no \"root\" child node".to_owned(),
-        })
+/// Writes `tree` with a writer of its own, finished before the result
+/// is read; `None` when the tree changes nothing.
+fn write_tree<Sink: SegmentSink>(
+    tree: &EditTree<'_>,
+    new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
+) -> Result<Option<WrittenContent>> {
+    let mut writer = new_writer()?;
+    let written = tree.write(&mut writer)?;
+    writer.finish()?;
+    Ok(written)
 }
 
 /// Folds a later commit's index report into the batch's: each

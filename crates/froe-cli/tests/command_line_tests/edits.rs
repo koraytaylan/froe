@@ -366,9 +366,17 @@ pub(crate) fn refused_and_cancelled_edits_leave_the_head_where_it_was() {
     let (_directory, store) = edit_store("edit-refused");
     let head_before = head(&store);
 
-    let refused = froe(&["set", "/jcr:system", "x", "y", "--yes"], &store, None);
+    let refused = froe(
+        &["set", "/jcr:system/jcr:nodeTypes", "x", "y", "--yes"],
+        &store,
+        None,
+    );
     assert!(!refused.success);
-    assert!(refused.stderr.contains("R-system"), "{}", refused.stderr);
+    assert!(
+        refused.stderr.contains("R-system-protected"),
+        "{}",
+        refused.stderr
+    );
 
     let missing = froe(&["remove", "/content/absent", "--yes"], &store, None);
     assert!(!missing.success);

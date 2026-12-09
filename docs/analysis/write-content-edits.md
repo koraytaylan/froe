@@ -410,7 +410,8 @@ batch with `NameValidator` and the path named.
 `NamespaceEditorProvider` wraps `NamespaceEditor` in
 `SubtreeEditor(…, jcr:system, rep:namespaces)`, so it sees only changes under
 `/jcr:system/rep:namespaces`, which it validates and re-indexes into
-`rep:nsdata`. Covered by **R-system** (§3.12).
+`rep:nsdata`. Reproduced, with its `NAMESPACE` codes and the byte-exact
+`rep:nsdata` rebuild, by [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §2.
 
 #### 3.4.4 `TypeEditor` — reproduce, with refusals for what froe will not evaluate
 
@@ -418,8 +419,8 @@ Specified in §5.1. Two of its effects are writes and both are excluded rather
 than reproduced:
 
 * `TypeEditorProvider.getRootEditor` re-validates the whole repository when
-  the compiled registry under `/jcr:system/jcr:nodeTypes` changed —
-  **R-system**.
+  the compiled registry under `/jcr:system/jcr:nodeTypes` changed in a way
+  that is not trivial — reproduced by [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §3.3–§3.4.
 * `TypeEditor.childNodeChanged` writes a default `jcr:primaryType`
   (`effective.getDefaultType(name)`) onto a child that has none. froe's edit
   model requires `primaryType` on every `add-node`, and a stored node without
@@ -560,7 +561,7 @@ Covered by **R-version**.
 #### 3.7.2 `JcrAllCommitHook` — refuse by name
 
 Diffs privileges and rewrites the `jcr:all` aggregate under
-`/jcr:system/rep:privileges`. Covered by **R-system**.
+`/jcr:system/rep:privileges`. Reproduced by [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §4.4.
 
 #### 3.7.3 `PermissionHook` — refuse by name
 
@@ -589,14 +590,14 @@ predicate must also cover subtree operations that merely *contain* them.
 
 | Validator | Acts on | Disposition |
 | --- | --- | --- |
-| `PermissionStoreValidatorProvider` | a `FailingValidator` under `SubtreeValidator(jcr:system, rep:permissionStore)` | covered by **R-system** |
-| `PermissionValidatorProvider` → `PermissionValidator`, or `MoveAwarePermissionValidator` when the `MoveTracker` is non-empty | the committing subject's permissions for every change; additionally `ACCESS 21`/`22` for version-storage nodes | **not applicable offline**: froe runs with file-system authority over a stopped store and has no subject; for an administrative principal `AuthorizationConfigurationImpl.getPermissionProvider` returns `AllPermissionProviderImpl` (`PermissionUtil.isAdminOrSystem`). The version-storage checks are covered by **R-system** |
+| `PermissionStoreValidatorProvider` | a `FailingValidator` under `SubtreeValidator(jcr:system, rep:permissionStore)` | covered by **R-permission-store** |
+| `PermissionValidatorProvider` → `PermissionValidator`, or `MoveAwarePermissionValidator` when the `MoveTracker` is non-empty | the committing subject's permissions for every change; additionally `ACCESS 21`/`22` for version-storage nodes | **not applicable offline**: froe runs with file-system authority over a stopped store and has no subject; for an administrative principal `AuthorizationConfigurationImpl.getPermissionProvider` returns `AllPermissionProviderImpl` (`PermissionUtil.isAdminOrSystem`). The version-storage checks are covered by **R-system-protected** |
 | `AccessControlValidatorProvider` → `AccessControlValidator` | nodes of the AC types, and `rep:RepoAccessControllable` on a non-root node (`checkMixinTypes`) | covered by **R-access-control** |
 | `PrincipalPolicyValidatorProvider` | `rep:PrincipalPolicy`/`rep:PrincipalEntry`/`rep:PrincipalBasedMixin` | covered by **R-access-control** |
 | `UserValidatorProvider` → `UserValidator` | nodes whose primary type makes `UserUtil.getType` answer user or group, and their properties: `rep:principalName`/`rep:authorizableId` immutable, `rep:password` not plain text, `jcr:uuid` must equal the content id derived from the authorizable id, hierarchy under configured roots of `rep:AuthorizableFolder`, admin not removable or disabled | **R-authorizable** below |
 | `CacheValidatorProvider` | nodes named `rep:cache` or of type `rep:Cache` | **R-authorizable** |
 | `TokenValidatorProvider` | properties `rep:token.key`/`rep:token.exp` anywhere, nodes of type `rep:Token`, `.tokens` nodes (`oak-security-spi` `spi/security/authentication/token/TokenConstants.java`) | **R-authorizable**, plus the property names anywhere |
-| `PrivilegeValidatorProvider` | `SubtreeValidator(jcr:system, rep:privileges)` | covered by **R-system** |
+| `PrivilegeValidatorProvider` | `SubtreeValidator(jcr:system, rep:privileges)` | reproduced ([`write-registration-and-blobs.md`](write-registration-and-blobs.md) §4.3) |
 | `ExternalIdentityValidatorProvider` | properties `rep:externalId` and `rep:externalPrincipalNames` anywhere (`ExternalIdentityConstants.RESERVED_PROPERTY_NAMES`); the latter only by a system session, `rep:externalId` immutable for non-system sessions (`protectExternalId` defaults `true`) | **R-external-identity** below |
 
 > **R-authorizable.** Refuse when any reported node, before or after — for
@@ -634,7 +635,8 @@ Already covered: inert (§3.4.6, §3.5).
 
 | Name | Predicate | Hook(s) |
 | --- | --- | --- |
-| **R-system** | any edited path at or below `/jcr:system`, or a move/copy into or out of it | `NamespaceEditor`, `TypeEditorProvider` registration, `VersionStorageEditor`, `JcrAllCommitHook`, `PermissionStoreValidator`, `PrivilegeValidator` |
+| **R-system-protected** | an item edit at or below `/jcr:system/{jcr:versionStorage, jcr:activities, jcr:configurations, jcr:nodeTypes, rep:privileges}` — for `add-node` its parent, for `move` its source or its destination's parent, for `copy` its destination's parent (replaces **R-system**, [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §1.4) | session protection; `VersionStorageEditor` |
+| **R-permission-store** | any change at or below `/jcr:system/rep:permissionStore` | `PermissionStoreValidator` (`Constraint 41`) |
 | **R-hidden** | any operation naming a hidden (`:`-prefixed) property or node, at any path segment | `ConflictHook`; the session layer refuses them too (`AbstractMutableTree.addChild`/`setProperty`: `checkArgument(!isHidden(…))`) |
 | **R-no-primary** | §3.4.4 | `TypeEditor` default-type write |
 | **R-merge-conflict** | §3.4.5 | `ConflictValidator` |

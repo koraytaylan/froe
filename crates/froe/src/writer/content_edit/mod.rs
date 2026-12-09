@@ -35,6 +35,7 @@ mod session;
 #[cfg(test)]
 mod session_tests;
 mod snapshot;
+mod system;
 mod tree;
 
 pub use format::{
@@ -44,8 +45,10 @@ pub use format::{
 };
 pub use index_maintenance::{DefinitionDelta, IndexEntry, IndexReport};
 pub use model::{
-    BinarySource, Condition, ContentPath, NodeSpec, Operation, PathProblem, TypedProperty,
-    TypedValue, ValueProblem, canonical_decimal, validate_item_name,
+    ALL_QUERY_OPERATORS, BinarySource, ChildDefinitionTemplate, Condition, ContentPath, NodeSpec,
+    NodeTypeSource, NodeTypeTemplate, OnParentVersion, Operation, PathProblem,
+    PropertyDefinitionTemplate, TypedProperty, TypedValue, ValueProblem, canonical_decimal,
+    validate_item_name,
 };
 pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
 pub use pipeline::StagedBatch;

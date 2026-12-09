@@ -3,6 +3,8 @@
 use std::io::BufRead;
 use std::path::PathBuf;
 
+mod registration;
+
 use super::json::{Json, parse_json};
 use super::{Decoded, EditFormatError, FormatProblem, Located, MAXIMUM_LINE_BYTES};
 use crate::content::property::PropertyType;
@@ -490,12 +492,12 @@ fn decode_operation(value: Json) -> Decoded<Operation> {
         "unlock" => Operation::Unlock {
             path: fields.path("path")?,
         },
-        _ => {
-            return Err(Located::at(
+        other => registration::decode_registration(other, &mut fields).ok_or_else(|| {
+            Located::at(
                 "op",
-                FormatProblem::UnknownOperation(operation_name),
-            ));
-        }
+                FormatProblem::UnknownOperation(operation_name.clone()),
+            )
+        })??,
     };
     fields.finish()?;
     Ok(operation)

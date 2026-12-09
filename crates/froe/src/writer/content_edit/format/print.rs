@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+mod registration;
+
 use super::decode::encode_base64;
 use crate::content::property::double_to_text;
 use crate::writer::content_edit::model::{
@@ -295,6 +297,10 @@ pub fn print_operation(operation: &Operation) -> String {
         Operation::Unlock { path } => {
             push_string(&mut buffer, "unlock");
             push_path_field(&mut buffer, "path", path);
+        }
+        registration => {
+            let printed = registration::push_registration(&mut buffer, registration);
+            debug_assert!(printed, "every other operation is printed above");
         }
     }
     buffer.push('}');

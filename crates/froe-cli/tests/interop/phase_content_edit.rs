@@ -217,6 +217,7 @@ fn probe_batch(lines: &str) -> String {
                 &[path.as_str(), if deep { "1" } else { "0" }],
             )),
             Operation::Unlock { path } => out.push(probe_line("unlock", &[path.as_str()])),
+            _ => panic!("the probe replays content operations only"),
         }
     }
     out.join("\n")
@@ -630,7 +631,7 @@ fn assert_the_lane_finds(port: u16, path: &str) {
 /// Each refusal class refuses with the head unmoved.
 fn assert_refusals_leave_the_head(store: &Path, work: &Path, target: &str) {
     let cases = [
-        (r#"{"op":"set","path":"/jcr:system","property":"p","value":{"type":"String","value":"v"}}"#.to_owned(), "R-system"),
+        (r#"{"op":"set","path":"/jcr:system/rep:permissionStore","property":"p","value":{"type":"String","value":"v"}}"#.to_owned(), "R-permission-store"),
         (format!(r#"{{"op":"remove-node","path":"{EDITED}/target"}}"#), "ReferenceEditor"),
         (
             format!(r#"{{"op":"add-node","path":"{EDITED}/dup","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{target}"}}}}}}"#),

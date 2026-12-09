@@ -537,3 +537,70 @@ fn the_session_operations_decode_with_their_defaults() {
     assert_eq!(node.primary_type, None);
     assert!(parse_operation(r#"{"op":"set-primary-type","path":"/content/a"}"#).is_err());
 }
+
+#[test]
+fn registration_operations_print_and_parse_back() {
+    use crate::writer::content_edit::model::{
+        ChildDefinitionTemplate, NodeTypeSource, NodeTypeTemplate, OnParentVersion,
+        PropertyDefinitionTemplate, TypedProperty, TypedValue,
+    };
+    let mut property = PropertyDefinitionTemplate::new("ex:size");
+    property.required_type = Some(crate::content::property::PropertyType::Long);
+    property.mandatory = true;
+    property.on_parent_version = OnParentVersion::ALL[4];
+    property.value_constraints = Some(vec!["[0,)".to_owned()]);
+    property.default_values = Some(
+        TypedProperty::multiple(
+            crate::content::property::PropertyType::Long,
+            vec![TypedValue::Long(1)],
+        )
+        .unwrap(),
+    );
+    property.query_operators = vec!["jcr.operator.like".to_owned()];
+    let mut undefined = PropertyDefinitionTemplate::new("*");
+    undefined.required_type = None;
+    let mut template = NodeTypeTemplate::new("ex:Thing");
+    template.supertypes = vec!["nt:base".to_owned()];
+    template.primary_item = Some("ex:size".to_owned());
+    template.properties = vec![property, undefined];
+    template.children = vec![ChildDefinitionTemplate {
+        name: "ex:child".to_owned(),
+        required_primary_types: Some(vec!["nt:folder".to_owned()]),
+        default_primary_type: Some("nt:folder".to_owned()),
+        same_name_siblings: true,
+        ..ChildDefinitionTemplate::default()
+    }];
+    let operations = [
+        Operation::RegisterNamespace {
+            prefix: "ex".to_owned(),
+            uri: "http://example.com/1.0".to_owned(),
+        },
+        Operation::UnregisterNamespace {
+            prefix: "ex".to_owned(),
+        },
+        Operation::RegisterNodeTypes {
+            source: NodeTypeSource::Cnd {
+                text: "[ex:a]\n- p".to_owned(),
+                reregister_existing: true,
+            },
+        },
+        Operation::RegisterNodeTypes {
+            source: NodeTypeSource::Templates {
+                types: vec![template],
+                allow_update: true,
+            },
+        },
+        Operation::UnregisterNodeTypes {
+            names: vec!["ex:Thing".to_owned()],
+        },
+        Operation::RegisterPrivilege {
+            name: "ex:publish".to_owned(),
+            is_abstract: true,
+            aggregates: vec!["jcr:read".to_owned()],
+        },
+    ];
+    for operation in operations {
+        let line = print_operation(&operation);
+        assert_eq!(parse_operation(&line).unwrap(), operation, "line: {line}");
+    }
+}

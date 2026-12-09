@@ -175,7 +175,16 @@ A batch Oak's commit hooks would act on in a way froe does not reproduce is
 refused whole, before anything is published, naming the rule and the path
 (the full table is §3.12 of the specification):
 
-- anything under `/jcr:system`, access-control content (policies, ACLs,
+- under `/jcr:system`: any item edit at or below version storage,
+  activities, configurations, `jcr:nodeTypes` or `rep:privileges`, which
+  the session protects (**R-system-protected**; types and privileges are
+  registered through their own operations instead), and any change at or
+  below the permission store (**R-permission-store**, Oak's `Constraint
+  41`); the rest of `/jcr:system` — the node itself, its other children,
+  the namespace mappings — is edited as content, under the same checks;
+- a registration after a content operation of the batch
+  (**R-registration-order**);
+- access-control content (policies, ACLs,
   ACEs) — including a moved, copied or removed subtree that merely contains
   it — authorizables, users, groups and tokens, and external identity
   properties;
@@ -255,6 +264,20 @@ the batch has not touched in stored order, then the touched ones in Java
 | `lock` | `path`, optional `deep` (default `false`) | Lock a `mix:lockable` node, owned by the session user |
 | `unlock` | `path` | Remove a node's lock |
 | `test` | `path` and one of `exists`; `property` + `equals`; `property` + `absent: true` — or `head` alone | Abort the whole batch unless the condition holds |
+| `register-namespace` | `prefix`, `uri` | Map a new prefix, as `NamespaceRegistry.registerNamespace`; `rep:nsdata` is rebuilt |
+| `unregister-namespace` | `prefix` | Remove a mapping |
+| `register-node-types` | `cnd` (and optional `reregisterExisting`), or `types` (and optional `allowUpdate`) | Import a CND as Jackrabbit's `CndImporter` does, or register JSON node type templates as `NodeTypeManager.registerNodeTypes`; the registry is recompiled and, for a change that is not trivial, the whole repository re-validated |
+| `unregister-node-types` | `names` | Remove node types; content still using one refuses the batch |
+| `register-privilege` | `name`, optional `abstract`, `aggregates` | Register a custom privilege with the next free bits, updating `jcr:all` |
+
+Each registration is its own commit, as Oak's registry calls are: the
+registrations come first in a batch, each sees the ones before it, and the
+content operations after them see what they registered. Oak's failures are
+reported by their codes (`NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
+`PRIV-41`…`PRIV-53`) or by the exception the API throws
+(`NamespaceRegistry`, `NodeTypeManager`, `CndImporter`, `PrivilegeManager`).
+A CND's namespace declaration Oak refuses is skipped, as `CndImporter`
+skips it.
 
 `jcr:primaryType` and `jcr:mixinTypes` are never set as properties; they
 have their own fields (`primaryType`, `mixins`, `set-mixins`,
@@ -270,6 +293,14 @@ have their own fields (`primaryType`, `mixins`, `set-mixins`,
 {"op":"move","from":"/content/site/en/old","to":"/content/site/archive/old"}
 {"op":"order-before","path":"/content/site/en/new","before":"about"}
 {"op":"remove-node","path":"/content/site/en/obsolete"}
+```
+
+```json
+{"op":"register-namespace","prefix":"ex","uri":"http://example.com/ns/1.0"}
+{"op":"register-node-types","cnd":"<ex='http://example.com/ns/1.0'>\n[ex:Thing] > nt:unstructured\n - ex:size (LONG) = '1' mandatory autocreated"}
+{"op":"register-node-types","allowUpdate":true,"types":[{"name":"ex:Tag","mixin":true,"properties":[{"name":"ex:label","requiredType":"String"}]}]}
+{"op":"unregister-node-types","names":["ex:Tag"]}
+{"op":"register-privilege","name":"ex:approve","abstract":false,"aggregates":[]}
 ```
 
 ## Values
