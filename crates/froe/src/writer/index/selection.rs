@@ -95,7 +95,7 @@ pub enum SelectionRefusal {
     },
     /// A `lucene` definition declaring something this plan does not
     /// reproduce: a codec verdict that is not `oakCodec`, a
-    /// definition-level `valueRegex`, a property definition using
+    /// definition-level `valueRegex` Java cannot compile, a property definition using
     /// `function`, `dynamicBoost`, `useInSimilarity` or `similarityTags`,
     /// a `compatVersion` of 1, a `maxFieldLength` of zero, a
     /// consumer-registered analyzer, or one of the other constructs
@@ -134,11 +134,6 @@ pub enum SelectionRefusal {
         path: String,
         /// What went wrong reading it.
         reason: String,
-    },
-    /// A `valuePattern` froe cannot evaluate.
-    ValuePatternNotSupported {
-        /// The definition.
-        path: String,
     },
     /// A definition whose `PathFilter` Oak cannot construct. Oak's own cycle
     /// skips such a definition when the filter throws, so Oak leaves its
@@ -224,7 +219,6 @@ impl SelectionRefusal {
             | Self::ExternalIndex { path, .. }
             | Self::NoEditor { path, .. }
             | Self::Unmodellable { path, .. }
-            | Self::ValuePatternNotSupported { path }
             | Self::MountFragmentPresent { path, .. }
             | Self::HybridCounter { path, .. }
             | Self::PathFilterUnconstructable { path, .. }
@@ -265,11 +259,6 @@ impl std::fmt::Display for SelectionRefusal {
             Self::Unmodellable { path, reason } => {
                 write!(formatter, "{path} could not be read: {reason}")
             }
-            Self::ValuePatternNotSupported { path } => write!(
-                formatter,
-                "{path} carries a valuePattern froe cannot evaluate, so its entries \
-                 cannot be derived"
-            ),
             Self::PathFilterUnconstructable { path, reason } => write!(
                 formatter,
                 "{path} has a path filter Oak cannot construct ({reason}), so Oak's own \
@@ -576,19 +565,6 @@ fn refuse_by_shape(definition: &IndexDefinition) -> Option<SelectionRefusal> {
     // relative to it. Refused rather than approximated.
     if !path.starts_with("/oak:index/") || path.matches('/').count() != 2 {
         return Some(SelectionRefusal::NestedDefinition { path });
-    }
-
-    // Oak's own editor filters values through the pattern before indexing
-    // them. froe evaluates the prefix halves and not the regular expression,
-    // so a rebuild would write entries Oak would have left out — a wrong
-    // index rather than a missing one.
-    if definition
-        .property
-        .value_pattern
-        .regular_expression()
-        .is_some()
-    {
-        return Some(SelectionRefusal::ValuePatternNotSupported { path });
     }
 
     // A rebuild replaces the definition's hidden children, and a mount

@@ -9,8 +9,11 @@ use crate::index::property::type_predicate::TypePredicate;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::fixture::{self, Node, standard_types, store};
 use crate::writer::content_edit::node_types::value_text;
+use crate::writer::content_edit::pipeline::StagedSegments;
 use crate::writer::content_edit::problem::{EditError, EditProblem};
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::memory_segments::MemorySegments;
+use crate::writer::record_writer::RecordWriter;
 
 use super::{IndexReport, maintain};
 
@@ -58,7 +61,42 @@ fn definitions() -> Node {
             "nrt",
             Node::typed("oak:QueryIndexDefinition")
                 .string("type", "lucene")
-                .multiple("async", PropertyType::String, &["async", "nrt"]),
+                .multiple("async", PropertyType::String, &["async", "nrt"])
+                .child(
+                    "indexRules",
+                    Node::typed("nt:unstructured").child(
+                        "nt:base",
+                        Node::typed("nt:unstructured").child(
+                            "properties",
+                            Node::typed("nt:unstructured").child(
+                                "title",
+                                Node::typed("nt:unstructured")
+                                    .string("name", "jcr:title")
+                                    .boolean("propertyIndex", true),
+                            ),
+                        ),
+                    ),
+                ),
+        )
+}
+
+/// The definitions nested under `/content/nested`: a property index and a
+/// counter scoped to that subtree.
+fn nested_definitions() -> Node {
+    Node::typed("nt:unstructured")
+        .child(
+            "title",
+            Node::typed("oak:QueryIndexDefinition")
+                .string("type", "property")
+                .names("propertyNames", &["jcr:title"])
+                .child(":index", Node::default()),
+        )
+        .child(
+            "count",
+            Node::typed("oak:QueryIndexDefinition")
+                .string("type", "counter")
+                .prop("seed", PropertyType::Long, "123456789")
+                .prop("resolution", PropertyType::Long, "1"),
         )
 }
 
@@ -67,7 +105,16 @@ fn indexed_store(extra: Vec<(&str, Node)>) -> (MemorySegments, RecordIdentifier)
         ("oak:index", definitions()),
         (
             "content",
-            Node::typed("nt:unstructured").child("skip", Node::typed("nt:unstructured")),
+            Node::typed("nt:unstructured")
+                .child("skip", Node::typed("nt:unstructured"))
+                .child(
+                    "nested",
+                    Node::typed("nt:unstructured")
+                        .child("oak:index", nested_definitions())
+                        .child("a", Node::typed("nt:unstructured"))
+                        .child("b", Node::typed("nt:unstructured"))
+                        .child("c", Node::typed("nt:unstructured")),
+                ),
         ),
     ];
     content.extend(extra);
@@ -83,22 +130,42 @@ fn edit(
     let Some(written) = fixture::apply(store, head, lines)? else {
         return Ok((head, IndexReport::default()));
     };
-    let (index_written, report) = {
-        let (tree, report) = maintain(store, head, written.root, &written.changes)?;
-        let mut writer = fixture::writer();
+    let (index_written, report, segments) = {
+        let staged = StagedSegments::new(store);
+        let mut values = SessionValues::default();
+        let (tree, report) = maintain(
+            &staged,
+            head,
+            written.root,
+            &written.changes,
+            &mut values,
+            &mut || Ok(RecordWriter::new(staged.sink(), fixture::GENERATION)),
+        )?;
+        let mut writer = RecordWriter::new(staged.sink(), fixture::GENERATION);
         let index_written = tree.write(&mut writer)?;
-        let segments = writer.finish()?;
-        (
-            index_written.map(|written| (written.head, segments)),
-            report,
-        )
+        writer.finish()?;
+        drop(tree);
+        (index_written, report, staged.into_written())
     };
+    absorb(store, segments);
     match index_written {
-        Some((new_head, segments)) => {
-            store.segments.extend(segments.segments);
-            Ok((new_head, report))
-        }
+        Some(index_written) => Ok((index_written.head, report)),
         None => Ok((written.head, report)),
+    }
+}
+
+/// Moves staged segments into the memory store.
+pub(super) fn absorb(
+    store: &mut MemorySegments,
+    segments: Vec<(
+        crate::segment::identifier::SegmentIdentifier,
+        std::sync::Arc<crate::segment::parsed_segment::ParsedSegment>,
+        Vec<u8>,
+    )>,
+) {
+    for (identifier, parsed, bytes) in segments {
+        store.segments.insert(identifier, (parsed, bytes));
+        store.write_order.push(identifier);
     }
 }
 
@@ -240,6 +307,116 @@ fn rebuilt(
         }
     }
     entries
+}
+
+/// The `/content/nested` owner's definition `name`.
+fn nested_definition<'store>(
+    store: &'store MemorySegments,
+    head: RecordIdentifier,
+    name: &str,
+) -> NodeState<'store> {
+    let nested = fixture::node(store, head, "/content/nested").unwrap();
+    nested
+        .child_node("oak:index")
+        .unwrap()
+        .unwrap()
+        .child_node(name)
+        .unwrap()
+        .unwrap()
+}
+
+/// The nested title index's `(key, owner-relative path)` pairs, read back.
+fn nested_mirror(store: &MemorySegments, head: RecordIdentifier) -> BTreeSet<(String, String)> {
+    let mut entries = BTreeSet::new();
+    let index = nested_definition(store, head, "title")
+        .child_node(":index")
+        .unwrap()
+        .unwrap();
+    for (key, node) in index.child_node_entries().unwrap() {
+        let mut pending = vec![(String::new(), node)];
+        while let Some((path, node)) = pending.pop() {
+            if node.property("match").unwrap().is_some() {
+                entries.insert((
+                    key.clone(),
+                    if path.is_empty() {
+                        "/".to_owned()
+                    } else {
+                        path.clone()
+                    },
+                ));
+            }
+            for (name, child) in node.child_node_entries().unwrap() {
+                pending.push((format!("{path}/{name}"), child));
+            }
+        }
+    }
+    entries
+}
+
+/// What a rebuild of the nested title index over its owner would hold:
+/// every `jcr:title` below `/content/nested`, at its owner-relative path.
+fn nested_rebuilt(store: &MemorySegments, head: RecordIdentifier) -> BTreeSet<(String, String)> {
+    let owner = fixture::node(store, head, "/content/nested").unwrap();
+    let definition_node = nested_definition(store, head, "title");
+    let definition =
+        IndexDefinition::read(&definition_node, "/content/nested/oak:index/title").unwrap();
+    let mut entries = BTreeSet::new();
+    crate::writer::index::property_collector::walk_visible(&owner, |node, path| {
+        if let Some(property) = node.property("jcr:title")? {
+            for key in keys_for_property(
+                &property,
+                &definition.property.value_pattern,
+                &definition.path,
+            )
+            .unwrap()
+            {
+                entries.insert((key, path.to_owned()));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    entries
+}
+
+/// The nested counter's `:cnt` values by owner-relative path, read back.
+fn nested_counts(store: &MemorySegments, head: RecordIdentifier) -> BTreeSet<(String, i64)> {
+    let mut counts = BTreeSet::new();
+    let Some(index) = nested_definition(store, head, "count")
+        .child_node(":index")
+        .unwrap()
+    else {
+        return counts;
+    };
+    let mut pending = vec![("/".to_owned(), index)];
+    while let Some((path, node)) = pending.pop() {
+        if let Some(count) = node.property(":cnt").unwrap()
+            && let PropertyValues::Single(PropertyValue::Long(count)) = count.values
+        {
+            counts.insert((path.clone(), count));
+        }
+        for (name, child) in node.child_node_entries().unwrap() {
+            let child_path = if path == "/" {
+                format!("/{name}")
+            } else {
+                format!("{path}/{name}")
+            };
+            pending.push((child_path, child));
+        }
+    }
+    counts
+}
+
+/// What the counter builder credits over the nested owner with the
+/// definition's seed and resolution.
+fn nested_counts_rebuilt(
+    store: &MemorySegments,
+    head: RecordIdentifier,
+) -> BTreeSet<(String, i64)> {
+    let owner = fixture::node(store, head, "/content/nested").unwrap();
+    let builder = crate::writer::index::counter_builder::CounterBuilder::with_seed(123_456_789, 1);
+    let built = builder.build(&owner, &mut fixture::writer()).unwrap();
+    built.credited_by_path.into_iter().collect()
 }
 
 /// Every strong reference in the content, as the reference index holds it.
@@ -390,11 +567,31 @@ fn all_uuids(store: &MemorySegments, head: RecordIdentifier) -> Vec<String> {
 
 #[test]
 fn incremental_maintenance_equals_a_rebuild_over_generated_batches() {
-    let (mut store, mut head) = indexed_store(Vec::new());
+    let (mut store, head) = indexed_store(Vec::new());
+    // The nested counter starts from its own rebuild, which the lifecycle
+    // makes when the flag is raised.
+    let (mut head, report) = edit(
+        &mut store,
+        head,
+        &[r#"{"op":"set","path":"/content/nested/oak:index/count","property":"reindex","value":{"type":"Boolean","value":true}}"#],
+    )
+    .unwrap();
+    assert_eq!(report.rebuilt.len(), 1, "{report:?}");
+    assert_eq!(
+        nested_counts(&store, head),
+        nested_counts_rebuilt(&store, head)
+    );
     let mut generator = Generator(0x9E37_79B9_7F4A_7C15);
-    let mut live = vec!["/content".to_owned(), "/content/skip".to_owned()];
+    let mut live = vec![
+        "/content".to_owned(),
+        "/content/skip".to_owned(),
+        "/content/nested/a".to_owned(),
+        "/content/nested/b".to_owned(),
+        "/content/nested/c".to_owned(),
+    ];
     let mut counter = 0;
     let mut applied = 0;
+    let mut nested_reached = (0, 0);
     for _batch in 0..40 {
         let uuids = all_uuids(&store, head);
         let mut lines = Vec::new();
@@ -451,8 +648,24 @@ fn incremental_maintenance_equals_a_rebuild_over_generated_batches() {
             mirror(&store, head, "reference", ":weakreferences"),
             references(&store, head, true)
         );
+        assert_eq!(
+            nested_mirror(&store, head),
+            nested_rebuilt(&store, head),
+            "nested title after {lines:?}"
+        );
+        assert_eq!(
+            nested_counts(&store, head),
+            nested_counts_rebuilt(&store, head),
+            "nested counter after {lines:?}"
+        );
+        nested_reached.0 = nested_reached.0.max(nested_counts(&store, head).len());
+        nested_reached.1 = nested_reached.1.max(nested_mirror(&store, head).len());
     }
     assert!(counter > 20, "the generator added too little");
+    assert!(
+        nested_reached.0 > 1 && nested_reached.1 > 0,
+        "the generator barely reached the nested owner: {nested_reached:?}"
+    );
     assert!(applied >= 25, "only {applied} of 40 batches applied");
 }
 
@@ -462,9 +675,15 @@ fn live_nodes(store: &MemorySegments, head: RecordIdentifier) -> Vec<String> {
     let mut pending = vec![("/content".to_owned(), content)];
     while let Some((path, node)) = pending.pop() {
         for (name, child) in node.child_node_entries().unwrap() {
-            pending.push((format!("{path}/{name}"), child));
+            if name != "oak:index" {
+                pending.push((format!("{path}/{name}"), child));
+            }
         }
-        live.push(path);
+        // The nested owner itself stays put: moving it re-inserts its whole
+        // subtree, which Oak's counter counts twice (§4.4).
+        if path != "/content/nested" {
+            live.push(path);
+        }
     }
     live
 }
@@ -525,56 +744,6 @@ fn a_duplicate_unique_key_and_a_dangling_reference_are_refused() {
         )),
         "accepted"
     );
-}
-
-#[test]
-fn index_states_oak_would_act_on_are_refused() {
-    for (definition, expected) in [
-        (
-            Node::typed("oak:QueryIndexDefinition")
-                .string("type", "property")
-                .names("propertyNames", &["p"])
-                .boolean("reindex", true),
-            "R-reindex",
-        ),
-        (
-            Node::typed("oak:QueryIndexDefinition").string("type", "mystery"),
-            "R-reindex",
-        ),
-        (
-            Node::typed("oak:QueryIndexDefinition").string("type", "counter"),
-            "R-sync-counter",
-        ),
-        (
-            Node::typed("oak:QueryIndexDefinition")
-                .string("type", "lucene")
-                .multiple("async", PropertyType::String, &["async", "sync"]),
-            "R-hybrid",
-        ),
-        (
-            Node::typed("oak:QueryIndexDefinition").string("type", "property"),
-            "R-no-property-names",
-        ),
-    ] {
-        let (mut store, head) = store(
-            &standard_types(),
-            vec![
-                (
-                    "oak:index",
-                    Node::typed("nt:unstructured").child("odd", definition),
-                ),
-                ("content", Node::typed("nt:unstructured")),
-            ],
-        );
-        let result = edit(
-            &mut store,
-            head,
-            &[
-                r#"{"op":"set","path":"/content","property":"p","value":{"type":"String","value":"v"}}"#,
-            ],
-        );
-        assert_eq!(rule(result).split(' ').next(), Some(expected));
-    }
 }
 
 #[test]

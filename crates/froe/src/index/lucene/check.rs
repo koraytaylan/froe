@@ -445,7 +445,7 @@ pub fn check_structure<Source: LuceneFileSource + ?Sized>(
 }
 
 /// Reads one commit file and every `.si` it names, through the directory.
-fn read_commit<Source: LuceneFileSource + ?Sized>(
+pub(crate) fn read_commit<Source: LuceneFileSource + ?Sized>(
     directory: &Source,
     commit_name: &str,
 ) -> std::result::Result<crate::index::lucene::segments::CommitFile, String> {

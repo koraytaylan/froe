@@ -169,7 +169,16 @@ impl Batch<'_> {
             None => (written.head, written.root, written.changes),
         };
 
-        let (index_tree, index) = maintain(provider, base, root, &changes)?;
+        let mut index_values = self.session.clone();
+        let (index_tree, index) = maintain(
+            provider,
+            base,
+            root,
+            &changes,
+            &mut index_values,
+            new_writer,
+        )?;
+        generated.extend(index_values.take_log());
         let mut writer = new_writer()?;
         let indexed = index_tree.write(&mut writer)?;
         writer.finish()?;
@@ -302,6 +311,8 @@ fn absorb_index_report(batch: &mut IndexReport, later: IndexReport) {
     batch.skipped.extend(later.skipped);
     batch.skipped.sort();
     batch.skipped.dedup();
+    batch.rebuilt.extend(later.rebuilt);
+    batch.actions.extend(later.actions);
 }
 
 type StagedSegment = (Arc<ParsedSegment>, Arc<Vec<u8>>);
@@ -343,6 +354,21 @@ impl<'base> StagedSegments<'base> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .len(),
         )
+    }
+
+    /// What was written, so a test can move it into a memory store and
+    /// chain commits over it.
+    #[cfg(test)]
+    pub(crate) fn into_written(self) -> Vec<(SegmentIdentifier, Arc<ParsedSegment>, Vec<u8>)> {
+        self.written
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .into_iter()
+            .map(|(identifier, (parsed, bytes))| {
+                let bytes = Arc::try_unwrap(bytes).unwrap_or_else(|shared| shared.as_ref().clone());
+                (identifier, parsed, bytes)
+            })
+            .collect()
     }
 
     /// The sink a [`RecordWriter`] writes into.

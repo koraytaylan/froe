@@ -157,11 +157,10 @@ fn a_lucene_definition_without_a_binary_text_policy_is_refused() {
 }
 
 #[test]
-fn a_value_pattern_regular_expression_is_refused_rather_than_ignored() {
-    // Oak's editor filters values through the pattern before indexing them.
-    // froe evaluates the prefix halves and not the regular expression, so
-    // rebuilding would write entries Oak would have left out — a wrong
-    // index, which is worse than no index.
+fn a_value_pattern_regular_expression_is_evaluated_and_planned() {
+    // Oak's editor filters values through the pattern before indexing
+    // them, and froe now evaluates it as `java.util.regex` does, so the
+    // definition is planned rather than refused.
     let directory = TestDirectory::new("guard-value-pattern");
     let store = store_with(
         &directory,
@@ -176,10 +175,40 @@ fn a_value_pattern_regular_expression_is_refused_rather_than_ignored() {
             ],
         ),
     );
-    let refusal = refusal_for_the_subject(&directory, &store);
+    let plan = plan_naming_the_subject(&directory, &store);
     assert!(
-        refusal.contains("carries a valuePattern froe cannot evaluate"),
-        "{refusal}"
+        !plan.is_empty(),
+        "a valuePattern froe evaluates is planned: {:?}",
+        plan.warnings
+    );
+}
+
+#[test]
+fn a_value_pattern_java_cannot_compile_fails_the_plan_as_oak_fails() {
+    let directory = TestDirectory::new("guard-value-pattern-invalid");
+    let store = store_with(
+        &directory,
+        flagged(
+            "property",
+            vec![
+                (
+                    "propertyNames",
+                    Property::Names(vec!["jcr:title".to_owned()]),
+                ),
+                ("valuePattern", Property::Text("[".to_owned())),
+            ],
+        ),
+    );
+    // Oak's `Pattern.compile` throws on the definition; planning fails the
+    // same way rather than skipping it.
+    let failure = plan_reindex(
+        &store,
+        &options(&directory).with_indexes(["/oak:index/subject".to_owned()]),
+    )
+    .expect_err("an uncompilable valuePattern fails the plan");
+    assert!(
+        failure.to_string().contains("fails as Java's would"),
+        "{failure}"
     );
 }
 

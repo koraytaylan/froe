@@ -39,10 +39,9 @@ pub const MAXIMUM_KEY_SOURCE_UNITS: usize = 100;
 /// The keys `property` contributes to a property index, or an empty set when
 /// it contributes none.
 ///
-/// Fallible because the value-pattern test is: a definition whose composed
-/// rule reaches a regular expression answers with the typed `Unsupported`
-/// error, which this function propagates rather than swallowing. Silently
-/// reinterpreting such a definition is exactly what the scope forbids.
+/// Fallible because the value-pattern test is: a regular expression that
+/// does not compile, or that Java would not finish matching, answers with
+/// the typed error, which this function propagates rather than swallowing.
 pub fn keys_for_property(
     property: &PropertyState,
     pattern: &ValuePattern,
@@ -200,15 +199,18 @@ mod tests {
     }
 
     #[test]
-    fn a_regular_expression_the_rule_reaches_is_propagated_rather_than_swallowed() {
+    fn a_regular_expression_filters_the_values_it_reaches() {
         let pattern = ValuePattern::new(None, None, Some("x.*".to_owned()));
-        let error = keys_for_property(&strings(&["anything"]), &pattern, PATH)
-            .expect_err("the pattern is reached");
+        let keys: Vec<String> = keys_for_property(&strings(&["xray", "yankee"]), &pattern, PATH)
+            .expect("the pattern answers")
+            .into_iter()
+            .collect();
+        assert_eq!(keys, ["xray"]);
+        let invalid = ValuePattern::new(None, None, Some("x(".to_owned()));
+        let error = keys_for_property(&strings(&["anything"]), &invalid, PATH)
+            .expect_err("an invalid pattern is propagated rather than swallowed");
         assert!(
-            matches!(
-                error,
-                crate::index::IndexError::UnsupportedValuePattern { .. }
-            ),
+            matches!(error, crate::index::IndexError::ValuePatternFailed { .. }),
             "{error}"
         );
     }

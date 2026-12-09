@@ -18,6 +18,7 @@ pub mod dump;
 pub mod layout;
 pub mod read;
 pub mod segments;
+pub mod term_lookup;
 pub mod writer;
 
 pub use check::{BlobFault, LuceneBlobReport, check_blobs};

@@ -236,19 +236,30 @@ fn remove_at(tree: &mut EditTree<'_>, segments: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// `UniqueEntryStoreStrategy.count` for one key: the number of `entry`
-/// values.
-pub(super) fn unique_count(
+/// The `entry` values of one unique key, in stored order; empty when the
+/// key node is absent.
+pub(super) fn unique_entries(
     tree: &mut EditTree<'_>,
     definition: &[&str],
+    storage: &str,
     key: &str,
-) -> Result<usize> {
-    let mut key_path = with_storage(definition, ":index");
+) -> Result<Vec<String>> {
+    let mut key_path = with_storage(definition, storage);
     key_path.push(key);
     let provider = tree.provider();
-    match node(tree, &key_path, false)? {
-        Some(key_node) => Ok(edited_property(provider, key_node, "entry")?
-            .map_or(0, |entries| entries.values().len())),
-        None => Ok(0),
-    }
+    let Some(key_node) = node(tree, &key_path, false)? else {
+        return Ok(Vec::new());
+    };
+    Ok(edited_property(provider, key_node, "entry")?
+        .map(|entries| {
+            entries
+                .values()
+                .iter()
+                .map(|value| match value {
+                    TypedValue::String(text) => text.clone(),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        })
+        .unwrap_or_default())
 }

@@ -428,7 +428,7 @@ impl DocumentMaker<'_> {
             // nothing at all, the typed and analyzed fields unaffected.
             return Ok(());
         };
-        if !self.includes_property_value(property, value, definition) {
+        if !self.includes_property_value(property, value, definition)? {
             return Ok(());
         }
         let name = format!("{DOC_VALUE_PREFIX}{}", property.name);
@@ -508,7 +508,7 @@ impl DocumentMaker<'_> {
                 let Some(text) = value.as_text() else {
                     continue;
                 };
-                if !self.includes_value(&text, definition) {
+                if !self.includes_value(&text, definition)? || !self.passes_value_regex(&text)? {
                     continue;
                 }
                 if definition.analyzed && included_by_definition {
@@ -543,7 +543,7 @@ impl DocumentMaker<'_> {
         state: &mut DocumentState,
     ) -> IndexResult<()> {
         for value in values_of(property) {
-            if !self.includes_property_value(property, value, definition) {
+            if !self.includes_property_value(property, value, definition)? {
                 continue;
             }
             let field = match property.property_type {
@@ -808,8 +808,8 @@ impl DocumentMaker<'_> {
     fn index_node_name(&self, path: &str, rule: &IndexingRule, state: &mut DocumentState) {
         let name = path.rsplit('/').next().unwrap_or(path);
         if rule.fulltext_enabled {
-            // The definition-level `valueRegex` would gate this value, and
-            // a definition carrying one is refused at load.
+            // The definition-level `valueRegex` gates only the
+            // per-property fulltext loop, never the node name's value.
             self.index_fulltext(FULLTEXT_FIELD, name, None, state);
         }
     }
@@ -942,25 +942,44 @@ impl DocumentMaker<'_> {
         property: &PropertyState,
         value: &PropertyValue,
         definition: &PropertyDefinition,
-    ) -> bool {
+    ) -> IndexResult<bool> {
         if property.property_type == PropertyType::Binary {
-            return true;
+            return Ok(true);
         }
         if definition.value_pattern.matches_all() {
-            return true;
+            return Ok(true);
         }
-        value
-            .as_text()
-            .is_some_and(|text| self.includes_value(&text, definition))
+        match value.as_text() {
+            Some(text) => self.includes_value(&text, definition),
+            None => Ok(false),
+        }
     }
 
     /// §3.4's **bare form**, which is the same pattern over a value that
-    /// is already a string.
-    fn includes_value(&self, value: &str, definition: &PropertyDefinition) -> bool {
+    /// is already a string. A match Java cannot finish fails the document
+    /// the way Oak's commit fails.
+    fn includes_value(&self, value: &str, definition: &PropertyDefinition) -> IndexResult<bool> {
         definition
             .value_pattern
             .matches(value, self.definition_path)
-            .unwrap_or(true)
+    }
+
+    /// The definition-level `valueRegex`, applied with `Matcher.find` — a
+    /// substring match — inside the per-property fulltext loop alone
+    /// (`lucene-oak-documents.md` §3.4).
+    fn passes_value_regex(&self, value: &str) -> IndexResult<bool> {
+        let Some(crate::index::lucene::documents::rules::ValueRegex(pattern)) =
+            &self.rules.value_regex
+        else {
+            return Ok(true);
+        };
+        pattern
+            .find(value)
+            .map_err(|error| IndexError::ValuePatternFailed {
+                definition_path: self.definition_path.to_owned(),
+                pattern: pattern.as_str().to_owned(),
+                reason: error.to_string(),
+            })
     }
 
     /// The epoch millisecond of a `DATE` value, which is the one refusal

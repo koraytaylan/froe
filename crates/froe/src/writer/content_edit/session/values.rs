@@ -25,6 +25,9 @@ pub enum GeneratedKind {
     User,
     /// An atomic counter's consolidated `oak:counter`.
     Counter,
+    /// A random index `seed` a commit's index editor drew
+    /// (`write-index-lifecycle.md` §2.3).
+    Seed,
 }
 
 impl GeneratedKind {
@@ -36,6 +39,7 @@ impl GeneratedKind {
             GeneratedKind::Time => "time",
             GeneratedKind::User => "user",
             GeneratedKind::Counter => "counter",
+            GeneratedKind::Seed => "seed",
         }
     }
 }
@@ -157,6 +161,34 @@ impl SessionValues {
         let user = self.user.clone();
         self.record(path, property, GeneratedKind::User, &user);
         user
+    }
+
+    /// A random `seed` for `property` of `path`, drawn as Oak's index
+    /// editors draw one: the most significant 64 bits of a fresh version 4
+    /// UUID.
+    pub(crate) fn seed(&mut self, path: &ContentPath, property: &str) -> Result<i64> {
+        let mut bytes = [0u8; 16];
+        crate::writer::identifier_generator::random_bytes(&mut bytes)?;
+        bytes[6] = (bytes[6] & 0x0F) | 0x40;
+        let mut most_significant = [0u8; 8];
+        most_significant.copy_from_slice(&bytes[..8]);
+        let seed = i64::from_be_bytes(most_significant);
+        self.record(path, property, GeneratedKind::Seed, &seed.to_string());
+        Ok(seed)
+    }
+
+    /// The clock's reading in epoch milliseconds for the `LONG` `property`
+    /// of `path`, as `Clock.SIMPLE.getTime()` gives it.
+    pub(crate) fn epoch_time(&mut self, path: &ContentPath, property: &str) -> i64 {
+        let milliseconds =
+            crate::java::parse_epoch_milliseconds(&self.now).unwrap_or_else(host_now);
+        self.record(
+            path,
+            property,
+            GeneratedKind::Time,
+            &milliseconds.to_string(),
+        );
+        milliseconds
     }
 
     /// Records a counter value a commit consolidated.

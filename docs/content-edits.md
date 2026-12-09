@@ -104,17 +104,44 @@ expressions with Java's `java.util.regex` semantics.
 
 ### What happens to indexes
 
+froe runs the index stage of Oak's commit (`IndexUpdate`) over the batch, at
+every save boundary, and the plan and outcome report what it did:
+
 - **Synchronous property-family indexes** — `property`, unique and
   `reference` definitions without `async`, or whose `async` lists `nrt` or
   `sync` — are updated in the same commit, entry by entry, as Oak's
   `PropertyIndexEditor` and `ReferenceEditor` would: removals and
   insertions in the content mirror with empty nodes pruned, the unique
   `entry` lists, `:references`/`:weakreferences`, and the approximate
-  `:count_*` counters drawn at Oak's own call sites. A duplicate unique key
-  refuses the batch, as Oak fails the commit.
-- **Asynchronous indexes** (Lucene, the counter, any `async` property index)
-  are not written. Oak's indexing lane compares its checkpoint with the new
-  head on its next cycle and indexes the edit itself.
+  `:count_*` counters drawn at Oak's own call sites. A synchronous
+  `counter` keeps its `:index` counts, drawing a `seed` when it has none.
+  A duplicate unique key refuses the batch, as Oak fails the commit.
+- **Definitions are content.** Adding, changing, removing, renaming,
+  moving or copying a definition — under `/oak:index` or any content
+  node's `oak:index`, where it indexes that node's subtree with paths
+  relative to it — is judged as Oak judges it. A definition that is new, or
+  carries `reindex = true`, is **rebuilt in the same commit** over its
+  owner's subtree (`reindexCount` raised, hidden children removed unless
+  they carry `retainNodeInReindex`, `corrupt` cleared); `reindex-async`
+  moves it to the `async-reindex` lane instead. A type without a provider
+  gains `reindex = true`; a `corrupt` definition is skipped. Each rebuild
+  is a traversal of the owner's subtree and is reported as `rebuild` (JSON
+  `rebuilds`), with what the stage wrote into definitions as `index`
+  lines (JSON `index_actions`).
+- **The disabler**: a rebuilt definition with `supersedes` raises
+  `:disableIndexesOnNextCycle`, and the next commit marks the superseded
+  definitions `disabled` (or removes a node type from their
+  `declaringNodeTypes`).
+- **Composite-mount storage** (`:oak:mount-*` children) is left alone by
+  incremental updates and removed by a rebuild, as Oak does.
+- **A hybrid Lucene definition** (`async` plus `nrt` or `sync`) keeps its
+  `:property-index` for its `sync` properties; a `unique` one is checked
+  against that store and the persisted Lucene index, as Oak does.
+- **A Lucene definition without `async`** is rebuilt whole with
+  `froe index reindex`'s Lucene rebuild in each commit that touches content.
+- **Asynchronous indexes** are not written. Oak's indexing lane compares
+  its checkpoint with the new head on its next cycle and indexes the edit
+  itself.
 
 ### What is refused
 
@@ -128,9 +155,17 @@ refused whole, before anything is published, naming the rule and the path
   properties;
 - versionable nodes changed, moved, copied or removed, version properties,
   and edits under a checked-in node;
-- index definitions and their storage, and synchronous index definitions
-  nested below the root; a pending `reindex`, a definition without a
-  provider, a synchronous counter, a hybrid Lucene definition;
+- a commit Oak's index stage fails, named by Oak's exception
+  (`IndexUpdate` rule): a multi-valued `reindex`, a `corrupt` that is not a
+  date, an `async` naming no single lane, a duplicate key found by a
+  rebuild, a property definition without `propertyNames`, a `valuePattern`
+  Java cannot compile, and a hybrid definition without `indexRules`, whose
+  owner arrives with the batch, whose storage lacks `head` or `entry`, or
+  whose unique value another node already holds;
+- a synchronous Lucene definition `froe index reindex` does not reproduce,
+  or whose binaries carry a `jcr:mimeType` (`R-sync-lucene`); a hybrid
+  definition with a relative `sync` property (`R-hybrid-aggregate`) or a
+  rule construct `froe index reindex` does not read (`R-hybrid-definition`);
 - `rep:MergeConflict`;
 - a node type check `TypeEditor` would fail, a name `NameValidator` would
   reject, a removal of a node that is still referenced, and a duplicate

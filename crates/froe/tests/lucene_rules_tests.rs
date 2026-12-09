@@ -375,16 +375,29 @@ fn the_definition_level_settings_are_read() {
     assert!(rules.suggest_analyzed);
 }
 
-/// A definition-level `valueRegex` gates the per-property fulltext loop
-/// with a regular expression froe does not evaluate.
+/// A definition-level `valueRegex` gates the per-property fulltext loop;
+/// it is compiled when the rules are read.
 #[test]
-fn a_definition_level_value_regex_is_refused_by_name() {
+fn a_definition_level_value_regex_is_compiled_with_the_rules() {
     let definition = default_definition().string("valueRegex", "^abc.*$");
     let (_directory, rules) = read_rules("value-regex", &definition, None);
-    let Err(refusal) = rules else {
-        panic!("a definition-level valueRegex is refused");
+    let rules = rules.expect("a valid valueRegex reads");
+    let regex = rules.value_regex.expect("the regex is kept");
+    assert_eq!(regex.0.as_str(), "^abc.*$");
+    assert!(regex.0.find("abcdef").unwrap());
+    assert!(!regex.0.find("xabc").unwrap());
+}
+
+/// One `java.util.regex` cannot compile fails the read, as Oak's
+/// `Pattern.compile` throws.
+#[test]
+fn a_value_regex_java_cannot_compile_fails_the_read() {
+    let definition = default_definition().string("valueRegex", "(");
+    let (_directory, rules) = read_rules("value-regex-invalid", &definition, None);
+    let Err(failure) = rules else {
+        panic!("an invalid valueRegex fails the read");
     };
-    assert!(refusal.to_string().contains("^abc.*$"), "{refusal}");
+    assert!(failure.to_string().contains("Unclosed group"), "{failure}");
 }
 
 /// `suggestAnalyzed` on the definition root is where older definitions

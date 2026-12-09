@@ -86,10 +86,6 @@ fn is_under_system(path: &ContentPath) -> bool {
     path.segments().next() == Some("jcr:system")
 }
 
-fn is_index_content(path: &ContentPath) -> bool {
-    path.segments().any(|segment| segment == "oak:index")
-}
-
 /// The refusals an operation earns by what it names, before it is applied.
 pub(crate) fn check_operation(operation: &Operation) -> EditResult<()> {
     let paths: Vec<&ContentPath> = match operation {
@@ -113,13 +109,6 @@ pub(crate) fn check_operation(operation: &Operation) -> EditResult<()> {
                 path.as_str(),
                 "content under /jcr:system belongs to version storage, node types, \
                  namespaces and privileges, which froe does not edit",
-            ));
-        }
-        if is_index_content(path) {
-            return Err(EditError::rule(
-                "R-index-content",
-                path.as_str(),
-                "index definitions and their content are not edited by froe",
             ));
         }
     }
@@ -366,13 +355,6 @@ impl<'provider> Hooks<'provider> {
                 "an edit under /jcr:system",
             ));
         }
-        if is_index_content(path) {
-            return Err(EditError::rule(
-                "R-index-content",
-                path.as_str(),
-                "an edit at or below an oak:index node, or of a subtree containing one",
-            ));
-        }
         if change.is_hidden() {
             return Ok(());
         }
@@ -393,7 +375,6 @@ impl<'provider> Hooks<'provider> {
             }
         }
         if let Some(after) = &change.after {
-            Self::check_nested_definition(path, after)?;
             let template = after.template()?;
             if template
                 .mixin_types
@@ -524,33 +505,10 @@ impl<'provider> Hooks<'provider> {
         Ok(())
     }
 
-    /// R-nested-definition: `IndexUpdate.enter` at a node other than the
-    /// root selects the definitions under its own `oak:index`.
-    fn check_nested_definition(path: &ContentPath, node: &NodeState<'_>) -> EditResult<()> {
-        if path.is_root() {
-            return Ok(());
-        }
-        if let Some(index) = node.child_node("oak:index")? {
-            for (definition_name, definition) in index.child_node_entries()? {
-                if crate::writer::content_edit::index_selection::is_synchronous(&definition)? {
-                    return Err(EditError::rule(
-                        "R-nested-definition",
-                        path.as_str(),
-                        format!(
-                            "oak:index/{definition_name} is a synchronous definition scoped to \
-                             this node"
-                        ),
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// The predicates the diff applies to the nodes it passes through: a
     /// valid effective type (`TypeEditor` computes one for every changed
     /// node), no checked-in versionable ancestor, no authorizable
-    /// ancestor, no nested synchronous index definition.
+    /// ancestor.
     fn check_ancestor(
         &self,
         path: &ContentPath,
@@ -587,7 +545,6 @@ impl<'provider> Hooks<'provider> {
             }
         }
         Self::check_authorizable(path, path.name().unwrap_or(""), &is_type)?;
-        Self::check_nested_definition(path, &node)?;
         Ok(())
     }
 }

@@ -261,6 +261,17 @@ impl PropertyDefinition {
     }
 }
 
+/// A compiled definition-level `valueRegex`, equal to another by its
+/// source text.
+#[derive(Clone, Debug)]
+pub struct ValueRegex(pub crate::regex::Pattern);
+
+impl PartialEq for ValueRegex {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
 /// Every rule of one definition, with the definition-level settings the
 /// document maker also consults.
 #[allow(
@@ -292,6 +303,9 @@ pub struct IndexingRules {
     pub evaluate_path_restrictions: bool,
     /// `maxFieldLength`, as stored; `None` for the default.
     pub maximum_field_length: Option<i64>,
+    /// `valueRegex`, compiled: the substring gate of the per-property
+    /// fulltext loop.
+    pub value_regex: Option<ValueRegex>,
     /// Whether a `tika` child was present. Nothing is read from it, and an
     /// operator wants to know that froe saw it.
     pub has_tika_configuration: bool,
@@ -400,6 +414,19 @@ impl PropertyDefinition {
                 ),
             });
         }
+        let value_pattern = ValuePattern::from_definition(node, definition_path, warnings)?;
+        if let Some(error) = value_pattern.compile_error() {
+            // `ValuePattern`'s constructor compiles unguarded, so Oak cannot
+            // build the definition: `PatternSyntaxException`.
+            return Err(IndexError::ValuePatternFailed {
+                definition_path: definition_path.to_owned(),
+                pattern: value_pattern
+                    .regular_expression()
+                    .unwrap_or_default()
+                    .to_owned(),
+                reason: error.to_string(),
+            });
+        }
         Ok(Self {
             node_name: node_name.to_owned(),
             ancestors: ancestors_of(&name),
@@ -431,7 +458,7 @@ impl PropertyDefinition {
             ),
             unique,
             sync,
-            value_pattern: ValuePattern::from_definition(node, definition_path, warnings)?,
+            value_pattern,
         })
     }
 }
@@ -459,7 +486,9 @@ fn ancestors_of(name: &str) -> Vec<String> {
 }
 
 impl IndexingRule {
-    /// Reads one `indexRules/<type>` child.
+    /// Reads one `indexRules/<type>` child. `for_documents` refuses the
+    /// `sync` and `unique` property definitions the document maker does
+    /// not reproduce; a hybrid definition's property callback reads them.
     ///
     /// # Errors
     ///
@@ -470,6 +499,7 @@ impl IndexingRule {
         node: &NodeState<'_>,
         content_root: &NodeState<'_>,
         aggregates: &[Aggregate],
+        for_documents: bool,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
         let inherited = optional_boolean(node, "inherited", true)?;
@@ -502,7 +532,7 @@ impl IndexingRule {
                 }
                 let definition =
                     PropertyDefinition::read(definition_path, &name, &child, warnings)?;
-                if definition.sync || definition.unique {
+                if for_documents && (definition.sync || definition.unique) {
                     return Err(IndexError::UnsupportedDefinition {
                         definition_path: definition_path.to_owned(),
                         feature: format!(
@@ -652,25 +682,8 @@ impl IndexingRules {
                  prefix, which is a second format rather than a variation on this one"
             )));
         }
-        let Some(rule_node) = definition.child_node("indexRules")? else {
-            return Err(refuse(
-                "it carries no indexRules, so Oak synthesizes version-1 rules from the flat \
-                 includePropertyNames"
-                    .to_owned(),
-            ));
-        };
-        let aggregates = aggregate::read_aggregates(definition)?;
-        let mut rules = Vec::new();
-        for (node_type_name, node) in children_in_tree_order(&rule_node)? {
-            rules.push(IndexingRule::read(
-                definition_path,
-                &node_type_name,
-                &node,
-                content_root,
-                &aggregates,
-                warnings,
-            )?);
-        }
+        let (rules, aggregates) =
+            Self::read_rule_list(definition, definition_path, content_root, true, warnings)?;
         let fulltext_enabled = rules.iter().any(|rule| rule.fulltext_enabled);
         let codec = match strict_string(definition.property("codec")?.as_ref()) {
             // `Codec.forName` resolves the registered name, and the name
@@ -692,18 +705,22 @@ impl IndexingRules {
                 }
             )));
         }
-        if let Some(pattern) = strict_string(definition.property("valueRegex")?.as_ref()) {
-            // A definition-level regular expression, applied with
-            // `Matcher.find` inside the per-property fulltext loop. froe
-            // evaluates no value regular expression — plans 0006 and 0007
-            // refuse `valuePattern` for the same reason — and a value
-            // wrongly kept or dropped here is a term that should not be
-            // in the index or one that should.
-            return Err(refuse(format!(
-                "it restricts values with the regular expression {pattern:?}, which froe does \
-                 not evaluate"
-            )));
-        }
+        // A definition-level regular expression, applied with
+        // `Matcher.find` inside the per-property fulltext loop and compiled
+        // once when the definition is built: a pattern Java cannot compile
+        // fails that build.
+        let value_regex = match strict_string(definition.property("valueRegex")?.as_ref()) {
+            Some(pattern) => Some(ValueRegex(
+                crate::regex::Pattern::compile(pattern).map_err(|error| {
+                    IndexError::ValuePatternFailed {
+                        definition_path: definition_path.to_owned(),
+                        pattern: pattern.to_owned(),
+                        reason: error.to_string(),
+                    }
+                })?,
+            )),
+            None => None,
+        };
         let maximum_field_length = converting_long(definition.property("maxFieldLength")?.as_ref());
         if maximum_field_length == Some(0) {
             return Err(refuse(
@@ -745,9 +762,72 @@ impl IndexingRules {
             )?,
             maximum_field_length,
             has_tika_configuration: definition.child_node("tika")?.is_some(),
+            value_regex,
         };
         rules.refuse_conflicting_doc_value_types(definition_path)?;
         Ok(rules)
+    }
+
+    /// The rules and aggregates alone, without the definition-level checks
+    /// only the document maker needs: what Oak's property-index callback of
+    /// a hybrid definition consults (`write-index-lifecycle.md` §6.5).
+    ///
+    /// # Errors
+    ///
+    /// An old-format definition with no `indexRules`, and every construct
+    /// [`PropertyDefinition::read`] and [`IndexingRule::read`] refuse.
+    pub fn read_rules_only(
+        definition: &NodeState<'_>,
+        definition_path: &str,
+        content_root: &NodeState<'_>,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<Self> {
+        let (rules, aggregates) =
+            Self::read_rule_list(definition, definition_path, content_root, false, warnings)?;
+        Ok(Self {
+            rules,
+            aggregates,
+            codec: CodecVerdict::Lucene46,
+            index_original_term: false,
+            suggest_analyzed: false,
+            evaluate_path_restrictions: false,
+            maximum_field_length: None,
+            has_tika_configuration: false,
+            value_regex: None,
+        })
+    }
+
+    /// `indexRules`, in tree order, and `aggregates`.
+    fn read_rule_list(
+        definition: &NodeState<'_>,
+        definition_path: &str,
+        content_root: &NodeState<'_>,
+        for_documents: bool,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<(Vec<IndexingRule>, Vec<Aggregate>)> {
+        let Some(rule_node) = definition.child_node("indexRules")? else {
+            return Err(IndexError::UnsupportedDefinition {
+                definition_path: definition_path.to_owned(),
+                feature:
+                    "it carries no indexRules, so Oak synthesizes version-1 rules from the flat \
+                 includePropertyNames"
+                        .to_owned(),
+            });
+        };
+        let aggregates = aggregate::read_aggregates(definition)?;
+        let mut rules = Vec::new();
+        for (node_type_name, node) in children_in_tree_order(&rule_node)? {
+            rules.push(IndexingRule::read(
+                definition_path,
+                &node_type_name,
+                &node,
+                content_root,
+                &aggregates,
+                for_documents,
+                warnings,
+            )?);
+        }
+        Ok((rules, aggregates))
     }
 
     /// The rule that applies to a node, which is Oak's

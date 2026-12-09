@@ -115,6 +115,25 @@ impl CounterBuilder {
         }
     }
 
+    /// A builder hashing with exactly `seed` and `resolution`, as one
+    /// commit's `NodeCounterEditor` does: the stored seed already narrowed
+    /// by the caller, or the full 64-bit value the commit that draws it
+    /// hashes with (`write-index-lifecycle.md` §2.3).
+    #[must_use]
+    pub fn with_seed(seed: i64, resolution: i64) -> Self {
+        Self {
+            seed,
+            created_seed: None,
+            bit_mask: bit_mask_for(resolution),
+        }
+    }
+
+    /// The mask `resolution` gives: `highestOneBit(resolution) * 2 - 1`.
+    #[must_use]
+    pub fn bit_mask_of(resolution: i64) -> i32 {
+        bit_mask_for(resolution)
+    }
+
     /// The seed in use, narrowed as the editor reads it.
     #[must_use]
     pub fn seed(&self) -> i64 {

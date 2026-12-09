@@ -636,7 +636,7 @@ fn assert_refusals_leave_the_head(store: &Path, work: &Path, target: &str) {
             format!(r#"{{"op":"add-node","path":"{EDITED}/dup","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{target}"}}}}}}"#),
             "is protected",
         ),
-        (r#"{"op":"set","path":"/oak:index/uuid","property":"p","value":{"type":"String","value":"v"}}"#.to_owned(), "R-index-content"),
+        (r#"{"op":"set","path":"/oak:index/uuid","property":"reindex","value":{"type":"Boolean","values":[true]}}"#.to_owned(), "IllegalStateException"),
     ];
     for (index, (line, expected)) in cases.iter().enumerate() {
         let head = froe_head(store);

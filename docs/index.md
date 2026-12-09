@@ -303,13 +303,14 @@ head would move it forward silently, past entries Oak's own lane has not
 reached.
 
 Everything else is refused by name rather than approximated —
-`elasticsearch`, `disabled`, `ordered`, an unknown type, a
-`valuePattern` regular expression froe does not evaluate, a definition
+`elasticsearch`, `disabled`, `ordered`, an unknown type, a definition
 carrying a composite mount's index data, a path filter Oak cannot construct,
 a definition nested under a content node, a node that is not an
 `oak:QueryIndexDefinition`, a lane mid-run at `/:async/async-reindex`, and a
-multi-valued `reindexCount`. A definition you name with `--index` is always
-answered: rebuilt, or refused with the reason. Without `--index`, every
+multi-valued `reindexCount`. A `valuePattern` or Lucene `valueRegex` is
+evaluated with Java's `java.util.regex` semantics; one Java cannot compile
+fails the plan, as `Pattern.compile` fails Oak's editor. A definition you
+name with `--index` is always answered: rebuilt, or refused with the reason. Without `--index`, every
 definition flagged `reindex = true` is considered, exactly as Oak's own
 cycle considers them.
 
@@ -471,8 +472,6 @@ it is fulltext-enabled — a rule with a node aggregate, or with a property
 definition that is indexed and either `analyzed` or `nodeScopeIndex`.
 Anything else is `Lucene46`, which froe does not write. Then:
 
-* a definition-level `valueRegex` — it gates the fulltext loop with a
-  regular expression froe does not evaluate;
 * `similarityTags`, `useInSimilarity`, `dynamicBoost`, `function` — each
   writes a field this version does not produce;
 * `compatVersion 1`, which names its analyzed fields without the `full:`

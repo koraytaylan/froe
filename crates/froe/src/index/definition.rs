@@ -233,6 +233,24 @@ impl IndexDefinition {
     /// Oak tolerates is tolerated here and reported as a warning, so one
     /// malformed definition never kills a listing.
     pub fn read(node: &NodeState<'_>, path: &str) -> IndexResult<Self> {
+        let (definition, deferred) = Self::read_deferring_failures(node, path)?;
+        match deferred.into_first() {
+            Some(error) => Err(error),
+            None => Ok(definition),
+        }
+    }
+
+    /// Reads the definition node at `path` as a synchronous commit meets
+    /// it, where the lane and the path filter fail later and differently:
+    /// Oak resolves the lane name only at the incremental branch (F-3 of
+    /// `write-index-lifecycle.md` §8) and catches a property editor's path
+    /// filter failure (§2.3). Those two failures are returned beside the
+    /// definition — whose lane is then `None` and whose filter includes
+    /// everything — for the caller to raise where Oak does.
+    pub(crate) fn read_deferring_failures(
+        node: &NodeState<'_>,
+        path: &str,
+    ) -> IndexResult<(Self, DeferredFailures)> {
         let mut warnings = Vec::new();
         let name = path.rsplit('/').next().unwrap_or(path).to_owned();
 
@@ -275,12 +293,27 @@ impl IndexDefinition {
             }
         };
 
-        let (lane, indexing_mode) = read_lane(node, path)?;
+        let mut deferred = DeferredFailures::default();
+        let (lane, indexing_mode) = match read_lane(node, path) {
+            Ok(lane) => lane,
+            Err(error @ (IndexError::NoLaneName { .. } | IndexError::SeveralLaneNames { .. })) => {
+                deferred.lane = Some(error);
+                (None, lane_mode(node)?)
+            }
+            Err(error) => return Err(error),
+        };
         let property = read_property_fields(node, path, &mut warnings)?;
-        let path_filter = PathFilter::from_definition(node, path)?;
+        let path_filter = match PathFilter::from_definition(node, path) {
+            Ok(filter) => filter,
+            Err(error @ IndexError::Record(_)) => return Err(error),
+            Err(error) => {
+                deferred.path_filter = Some(error);
+                PathFilter::default()
+            }
+        };
         let (visible_children, hidden_children) = read_child_names(node, &mut warnings)?;
 
-        Ok(Self {
+        let definition = Self {
             path: path.to_owned(),
             name,
             index_type,
@@ -304,7 +337,8 @@ impl IndexDefinition {
             visible_children,
             hidden_children,
             warnings,
-        })
+        };
+        Ok((definition, deferred))
     }
 
     /// Whether Oak's indexer maintains this definition at all: it needs both
@@ -339,6 +373,32 @@ impl IndexDefinition {
             .map(String::as_str)
             .collect()
     }
+}
+
+/// The failures [`IndexDefinition::read_deferring_failures`] sets aside.
+#[derive(Debug, Default)]
+pub(crate) struct DeferredFailures {
+    /// `getAsyncLaneName`'s: no lane name, or several.
+    pub(crate) lane: Option<IndexError>,
+    /// `PathFilter`'s: an empty or relative include set.
+    pub(crate) path_filter: Option<IndexError>,
+}
+
+impl DeferredFailures {
+    /// The failure [`IndexDefinition::read`] raises: the lane's first.
+    fn into_first(self) -> Option<IndexError> {
+        self.lane.or(self.path_filter)
+    }
+}
+
+/// The indexing mode of a definition whose lane name does not resolve.
+fn lane_mode(node: &NodeState<'_>) -> IndexResult<IndexingMode> {
+    let values = converting_strings(node.property("async")?.as_ref());
+    Ok(IndexingMode {
+        synchronous: false,
+        synchronous_synonym: values.iter().any(|value| value == "sync"),
+        near_real_time: values.iter().any(|value| value == "nrt"),
+    })
 }
 
 /// `IndexUtils.getAsyncLaneName`, with the two refusals it performs.

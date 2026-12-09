@@ -404,6 +404,7 @@ fn print_staged(
             sanitize_terminal_text(lane)
         );
     }
+    print_index_lifecycle(staged);
     for binary in &staged.binaries {
         println!(
             "binary   {}/@{}: {} bytes, crc32 {:08x}",
@@ -430,6 +431,58 @@ fn print_staged(
         ),
         None => {}
     }
+}
+
+/// The rebuilds the commit makes, each a traversal of its owner's
+/// subtree, and what `IndexUpdate` writes into definitions.
+fn print_index_lifecycle(staged: &StagedBatch) {
+    for rebuilt in &staged.index.rebuilt {
+        println!(
+            "rebuild  {} over {}: {} nodes traversed, {} entries",
+            sanitize_terminal_text(&rebuilt.path),
+            sanitize_terminal_text(&rebuilt.owner),
+            rebuilt.nodes_visited,
+            rebuilt.entries
+        );
+    }
+    for action in &staged.index.actions {
+        println!(
+            "index    {}: {}",
+            sanitize_terminal_text(&action.path),
+            sanitize_terminal_text(&action.action)
+        );
+    }
+}
+
+/// The `rebuilds` and `index_actions` arrays of the JSON report.
+fn json_index_lifecycle(json: &mut String, staged: &StagedBatch) {
+    json.push_str(",\"rebuilds\":[");
+    for (index, rebuilt) in staged.index.rebuilt.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"owner\":{},\"nodes_visited\":{},\"entries\":{}}}",
+            json_string(&rebuilt.path),
+            json_string(&rebuilt.owner),
+            rebuilt.nodes_visited,
+            rebuilt.entries
+        );
+    }
+    json.push_str("],\"index_actions\":[");
+    for (index, action) in staged.index.actions.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"action\":{}}}",
+            json_string(&action.path),
+            json_string(&action.action)
+        );
+    }
+    json.push(']');
 }
 
 fn json_report(
@@ -503,7 +556,9 @@ fn json_report(
             json_string(lane)
         );
     }
-    json.push_str("],\"binaries\":[");
+    json.push(']');
+    json_index_lifecycle(&mut json, staged);
+    json.push_str(",\"binaries\":[");
     for (index, binary) in staged.binaries.iter().enumerate() {
         if index > 0 {
             json.push(',');

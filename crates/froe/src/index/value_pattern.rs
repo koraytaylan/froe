@@ -7,21 +7,51 @@
 //! them. `docs/analysis/index-property-storage.md` §4.1 quotes
 //! `ValuePattern.matches` and states the order.
 //!
-//! froe carries no general regular-expression engine and will not approximate
-//! Java's. A `valuePattern` is therefore a typed refusal — but **only when
-//! the composed rule actually reaches it**. An include prefix that matches
-//! short-circuits before the pattern is consulted, so a definition that
-//! stores one is perfectly checkable for the values its prefixes admit.
+//! The regular expression is `Pattern.compile(valuePattern)` and
+//! `matcher(value).matches()`, evaluated by [`crate::regex`], the exact
+//! `java.util.regex` engine (`docs/analysis/java-regex.md` site B). Oak
+//! compiles the pattern in `ValuePattern`'s constructor, unguarded, so an
+//! invalid pattern is a `PatternSyntaxException` the moment an editor is
+//! built for the definition: [`ValuePattern::compile_error`] answers that
+//! question for the commit, and [`ValuePattern::matches`] fails with the
+//! same error if a value reaches the pattern anyway. A match Java would not
+//! finish within froe's bounds (`RegexError::TooComplex`) is a failure too,
+//! never a verdict.
 
 use crate::content::node::{NodeState, PropertyState};
 use crate::index::{IndexError, IndexResult, IndexWarning, strict_string, strict_strings};
+use crate::regex::{Pattern, RegexError};
+
+/// A stored `valuePattern`, compiled once.
+#[derive(Clone, Debug)]
+struct CompiledPattern {
+    /// The text as stored.
+    source: String,
+    /// `Pattern.compile(source)`.
+    compiled: Result<Pattern, RegexError>,
+}
+
+impl CompiledPattern {
+    fn new(source: String) -> Self {
+        let compiled = Pattern::compile(&source);
+        Self { source, compiled }
+    }
+}
+
+impl PartialEq for CompiledPattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+}
+
+impl Eq for CompiledPattern {}
 
 /// The value restriction on an index definition.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct ValuePattern {
     included_prefixes: Option<Vec<String>>,
     excluded_prefixes: Option<Vec<String>>,
-    regular_expression: Option<String>,
+    regular_expression: Option<CompiledPattern>,
 }
 
 impl ValuePattern {
@@ -54,12 +84,8 @@ impl ValuePattern {
         let regular_expression = definition
             .property("valuePattern")?
             .as_ref()
-            .and_then(|property| strict_string(Some(property)).map(str::to_owned));
-        if let Some(pattern) = &regular_expression {
-            warnings.push(IndexWarning::ValuePatternNotEvaluated {
-                pattern: pattern.clone(),
-            });
-        }
+            .and_then(|property| strict_string(Some(property)).map(str::to_owned))
+            .map(CompiledPattern::new);
         Ok(Self {
             included_prefixes: included,
             excluded_prefixes: excluded,
@@ -78,7 +104,7 @@ impl ValuePattern {
         Self {
             included_prefixes,
             excluded_prefixes,
-            regular_expression,
+            regular_expression: regular_expression.map(CompiledPattern::new),
         }
     }
 
@@ -94,7 +120,21 @@ impl ValuePattern {
     /// The stored regular expression, when there is one.
     #[must_use]
     pub fn regular_expression(&self) -> Option<&str> {
-        self.regular_expression.as_deref()
+        self.regular_expression
+            .as_ref()
+            .map(|pattern| pattern.source.as_str())
+    }
+
+    /// Why the stored regular expression does not compile, when it does
+    /// not: Java's `PatternSyntaxException` (or froe's bound on a pattern
+    /// too deeply nested to compile on Oak's stack), which Oak's
+    /// `ValuePattern` constructor raises unguarded — `write-index-lifecycle.md`
+    /// §8, F-7.
+    #[must_use]
+    pub fn compile_error(&self) -> Option<&RegexError> {
+        self.regular_expression
+            .as_ref()
+            .and_then(|pattern| pattern.compiled.as_ref().err())
     }
 
     /// Whether `value` is indexed, following `ValuePattern.matches` exactly:
@@ -124,10 +164,16 @@ impl ValuePattern {
         match &self.regular_expression {
             None if self.included_prefixes.is_some() => Ok(false),
             None => Ok(true),
-            Some(pattern) => Err(IndexError::UnsupportedValuePattern {
-                definition_path: definition_path.to_owned(),
-                pattern: pattern.clone(),
-            }),
+            Some(pattern) => pattern
+                .compiled
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|compiled| compiled.matches(value))
+                .map_err(|error| IndexError::ValuePatternFailed {
+                    definition_path: definition_path.to_owned(),
+                    pattern: pattern.source.clone(),
+                    reason: error.to_string(),
+                }),
         }
     }
 }
@@ -225,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn a_regular_expression_is_refused_only_where_the_rule_reaches_it() {
+    fn a_regular_expression_is_evaluated_only_where_the_rule_reaches_it() {
         let pattern = ValuePattern::new(Some(prefixes(&["ab"])), None, Some("x.*".to_owned()));
         assert!(
             pattern
@@ -233,14 +279,26 @@ mod tests {
                 .expect("the include prefix short-circuits"),
             "an include prefix must win before the pattern is consulted"
         );
-        let error = pattern
-            .matches("xy", PATH)
-            .expect_err("a value with no include prefix reaches the pattern");
+        assert!(pattern.matches("xy", PATH).expect("x.* matches xy"));
         assert!(
-            matches!(
-                error,
-                crate::index::IndexError::UnsupportedValuePattern { .. }
-            ),
+            !pattern
+                .matches("yx", PATH)
+                .expect("matches() is whole-input")
+        );
+    }
+
+    #[test]
+    fn an_invalid_regular_expression_fails_as_java_does() {
+        let pattern = ValuePattern::new(None, None, Some("a(".to_owned()));
+        assert!(matches!(
+            pattern.compile_error(),
+            Some(crate::regex::RegexError::Syntax(_))
+        ));
+        let error = pattern
+            .matches("a", PATH)
+            .expect_err("an invalid pattern cannot answer");
+        assert!(
+            matches!(error, crate::index::IndexError::ValuePatternFailed { .. }),
             "{error}"
         );
     }

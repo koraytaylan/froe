@@ -134,14 +134,17 @@ pub enum IndexError {
         /// `valueExcludedPrefixes`.
         property_name: String,
     },
-    /// A value pattern froe cannot evaluate was reached by the composed
-    /// match rule. froe carries no regular-expression engine and will not
-    /// approximate Java's.
-    UnsupportedValuePattern {
+    /// A value reached the definition's `valuePattern` and Java would not
+    /// answer: the pattern does not compile (`PatternSyntaxException`),
+    /// Java throws matching it, or the match is past froe's bounds. Oak's
+    /// commit fails on each.
+    ValuePatternFailed {
         /// The definition carrying the pattern.
         definition_path: String,
         /// The stored pattern text, for the operator to read.
         pattern: String,
+        /// What the regular-expression engine reported.
+        reason: String,
     },
     /// A Lucene definition declares something this plan does not
     /// reproduce. Each such construct writes a field froe would not, and
@@ -237,13 +240,14 @@ impl fmt::Display for IndexError {
                  {property_name} that is not a STRING; Oak reads it as null and fails on the \
                  first value it tests"
             ),
-            IndexError::UnsupportedValuePattern {
+            IndexError::ValuePatternFailed {
                 definition_path,
                 pattern,
+                reason,
             } => write!(
                 formatter,
                 "the index definition at {definition_path} restricts values with the regular \
-                 expression {pattern:?}, which froe does not evaluate"
+                 expression {pattern:?}, which fails as Java's would: {reason}"
             ),
             IndexError::UnsupportedDefinition {
                 definition_path,
@@ -348,12 +352,6 @@ pub enum IndexWarning {
         /// The stored type, as its JCR name plus `[]` when multi-valued.
         stored_type: String,
     },
-    /// The definition restricts values with a regular expression. froe
-    /// reports the definition but refuses to rebuild or check it.
-    ValuePatternNotEvaluated {
-        /// The stored pattern text.
-        pattern: String,
-    },
     /// The definition's parent is not `/oak:index`, so it is a non-root
     /// index. It is listed; the mutating commands refuse it.
     NonRootDefinition,
@@ -400,10 +398,6 @@ impl fmt::Display for IndexWarning {
                 formatter,
                 "unique is stored as {stored_type} rather than Boolean, so Oak treats this as a \
                  mirror index whatever the value says"
-            ),
-            IndexWarning::ValuePatternNotEvaluated { pattern } => write!(
-                formatter,
-                "valuePattern {pattern:?} is a regular expression froe does not evaluate"
             ),
             IndexWarning::NonRootDefinition => {
                 formatter.write_str("the definition is not a child of /oak:index")

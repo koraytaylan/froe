@@ -74,15 +74,29 @@ fn a_definition_whose_codec_is_not_oak_codec_is_refused_naming_lucene46() {
 }
 
 #[test]
-fn a_definition_level_value_regex_is_refused_by_name() {
+fn a_definition_level_value_regex_is_evaluated_and_planned() {
+    // `valueRegex` gates the per-property fulltext loop, and froe now
+    // evaluates it as `java.util.regex` does.
     let directory = TestDirectory::new("guard-value-regex");
     let definition = lucene_definition(
         vec![("valueRegex", Property::Text("^keep.*$".to_owned()))],
         Vec::new(),
     );
     let store = write_lucene_store(&directory, definition);
+    let plan = plan_reindex(&store, &lucene_options(&directory)).expect("plan");
+    assert_eq!(plan.actions.len(), 1, "{:?}", plan.warnings);
+}
+
+#[test]
+fn a_value_regex_java_cannot_compile_is_refused_naming_the_exception() {
+    let directory = TestDirectory::new("guard-value-regex-invalid");
+    let definition = lucene_definition(
+        vec![("valueRegex", Property::Text("(".to_owned()))],
+        Vec::new(),
+    );
+    let store = write_lucene_store(&directory, definition);
     let message = refusal(&directory, &store, true);
-    assert!(message.contains("^keep.*$"), "{message}");
+    assert!(message.contains("fails as Java's would"), "{message}");
 }
 
 #[test]

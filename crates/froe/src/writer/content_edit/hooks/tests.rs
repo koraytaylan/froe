@@ -136,22 +136,6 @@ fn each_refusal_predicate_fires_by_name() {
             "R-system",
         ),
         (
-            r#"{"op":"set","path":"/content/indexed/oak:index/nested","property":"p","value":{"type":"String","value":"v"}}"#,
-            "R-index-content",
-        ),
-        (
-            r#"{"op":"remove-node","path":"/content/indexed"}"#,
-            "R-index-content",
-        ),
-        (
-            r#"{"op":"move","from":"/content/indexed","to":"/content/elsewhere"}"#,
-            "R-nested-definition",
-        ),
-        (
-            r#"{"op":"set","path":"/content/indexed","property":"p","value":{"type":"String","value":"v"}}"#,
-            "R-nested-definition",
-        ),
-        (
             r#"{"op":"set","path":"/content/versioned","property":"p","value":{"type":"String","value":"v"}}"#,
             "R-version",
         ),
@@ -190,6 +174,21 @@ fn each_refusal_predicate_fires_by_name() {
     ];
     for (line, expected) in cases {
         assert_eq!(rule(&[line]), expected, "{line}");
+    }
+}
+
+#[test]
+fn index_content_and_nested_definitions_are_left_to_the_index_stage() {
+    // `write-index-lifecycle.md` §3 and §4 replace R-index-content and
+    // R-nested-definition: the hooks accept these, and the index stage
+    // reproduces what Oak's IndexUpdate does with them.
+    for line in [
+        r#"{"op":"set","path":"/content/indexed/oak:index/nested","property":"p","value":{"type":"String","value":"v"}}"#,
+        r#"{"op":"remove-node","path":"/content/indexed"}"#,
+        r#"{"op":"move","from":"/content/indexed","to":"/content/elsewhere"}"#,
+        r#"{"op":"set","path":"/content/indexed","property":"p","value":{"type":"String","value":"v"}}"#,
+    ] {
+        assert_eq!(rule(&[line]), "accepted", "{line}");
     }
 }
 
