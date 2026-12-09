@@ -27,6 +27,7 @@ impl<'provider> EditTree<'provider> {
             session: super::SessionBuilder::default(),
             values: crate::writer::content_edit::session::values::SessionValues::default(),
             boundary: super::SegmentState::Fresh,
+            checked_in: crate::writer::content_edit::version::CheckedInPolicy::Refuse,
         })
     }
 

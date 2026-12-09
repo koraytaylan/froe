@@ -149,6 +149,27 @@ impl SessionValues {
         Ok(identifier)
     }
 
+    /// The session clock's instant (epoch milliseconds) and zone (minutes
+    /// east of UTC).
+    pub(crate) fn instant(&self) -> (i64, i32) {
+        crate::java::parse_with_offset(&self.now).unwrap_or_else(|| (host_now(), 0))
+    }
+
+    /// A time the version code takes from the batch's clock
+    /// (`write-versioning.md` §5.6) for `property` of `path`, written in the
+    /// zone `offset_minutes`; `None` when the instant has no JCR date.
+    pub(crate) fn clock_time(
+        &mut self,
+        path: &ContentPath,
+        property: &str,
+        milliseconds: i64,
+        offset_minutes: i32,
+    ) -> Option<String> {
+        let text = crate::java::format_iso8601(milliseconds, offset_minutes)?;
+        self.record(path, property, GeneratedKind::Time, &text);
+        Some(text)
+    }
+
     /// The clock's reading for `property` of `path`.
     pub(crate) fn time(&mut self, path: &ContentPath, property: &str) -> String {
         let now = self.now.clone();

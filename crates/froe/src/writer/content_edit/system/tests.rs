@@ -24,7 +24,7 @@ use super::content_root;
 /// The built-in types the tests need, shaped as Oak's
 /// `builtin_nodetypes.cnd` declares them — `nt:propertyDefinition`'s
 /// literal-word value constraints included.
-const BUILT_INS: &str = r"
+pub(crate) const BUILT_INS: &str = r"
 <jcr='http://www.jcp.org/jcr/1.0'>
 <nt='http://www.jcp.org/jcr/nt/1.0'>
 <mix='http://www.jcp.org/jcr/mix/1.0'>
@@ -151,7 +151,7 @@ const BUILT_INS: &str = r"
 ";
 
 /// The namespace mappings of the initial store, in the order written.
-const MAPPINGS: [(&str, &str); 7] = [
+pub(crate) const MAPPINGS: [(&str, &str); 7] = [
     ("jcr", "http://www.jcp.org/jcr/1.0"),
     ("nt", "http://www.jcp.org/jcr/nt/1.0"),
     ("mix", "http://www.jcp.org/jcr/mix/1.0"),
@@ -225,6 +225,7 @@ fn run(
         operations,
         crate::writer::content_edit::pipeline::NewBinaries::Segments,
         &SessionValues::default(),
+        true,
         &mut || Ok(RecordWriter::new(staged.sink(), generation)),
     )
 }
@@ -250,7 +251,7 @@ fn refusal(result: EditResult<StagedBatch>) -> (&'static str, Option<usize>, Str
 }
 
 /// A JSON string literal of `text`.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut quoted = String::from("\"");
     for character in text.chars() {
         match character {
@@ -265,7 +266,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// The `register-node-types` line importing `cnd`.
-fn cnd_line(cnd: &str) -> String {
+pub(crate) fn cnd_line(cnd: &str) -> String {
     format!(r#"{{"op":"register-node-types","cnd":{}}}"#, quoted(cnd))
 }
 
@@ -275,7 +276,7 @@ fn bootstrap(staged: &StagedSegments<'_>, head: RecordIdentifier) -> RecordIdent
 }
 
 /// The node at `at` under `head`.
-fn node<'store>(
+pub(crate) fn node<'store>(
     staged: &'store StagedSegments<'_>,
     head: RecordIdentifier,
     at: &str,
@@ -284,7 +285,7 @@ fn node<'store>(
 }
 
 /// The text values of property `name` at `at`.
-fn values(
+pub(crate) fn values(
     staged: &StagedSegments<'_>,
     head: RecordIdentifier,
     at: &str,

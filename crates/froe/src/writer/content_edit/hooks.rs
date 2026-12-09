@@ -4,7 +4,7 @@
 //! Each hook is either reproduced as a check — `TypeEditor`,
 //! `NameValidator`, `ConflictValidator` — or stood in for by a refusal
 //! predicate of §3.12 when froe would have to write what the hook writes
-//! (version storage, the permission store, the authorizable caches) or
+//! (the permission store, the authorizable caches) or
 //! cannot evaluate what it evaluates. A refusal names its rule and the
 //! path; every predicate may refuse more than Oak would reject, never
 //! less (invariant 1).
@@ -22,7 +22,7 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::content::node::{NodeState, PropertyState};
+use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
 use crate::segment::record::RecordIdentifier;
@@ -34,26 +34,6 @@ use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
 
 use name_validator::NameValidator;
 pub(crate) use type_editor::{EffectiveType, TypeEditor, is_valid_uuid};
-
-/// `VersionConstants.VERSION_PROPERTY_NAMES`.
-pub(crate) const VERSION_PROPERTY_NAMES: [&str; 16] = [
-    "jcr:activity",
-    "jcr:activityTitle",
-    "jcr:baseVersion",
-    "jcr:childVersionHistory",
-    "jcr:configuration",
-    "jcr:copiedFrom",
-    "jcr:frozenMixinTypes",
-    "jcr:frozenPrimaryType",
-    "jcr:frozenUuid",
-    "jcr:isCheckedOut",
-    "jcr:mergeFailed",
-    "jcr:predecessors",
-    "jcr:root",
-    "jcr:successors",
-    "jcr:versionableUuid",
-    "jcr:versionHistory",
-];
 
 /// The access-control node types (`AC_NODETYPE_NAMES` and the
 /// principal-based ones), matched with their subtypes.
@@ -113,12 +93,7 @@ fn check_spec_names(
 /// refuses them where their definition is protected and accepts them as
 /// ordinary properties elsewhere.
 fn check_property_name(path: &ContentPath, name: &str) -> EditResult<()> {
-    let rule = if VERSION_PROPERTY_NAMES.contains(&name) {
-        Some((
-            "R-version",
-            "version properties are maintained by VersionHook",
-        ))
-    } else if TOKEN_PROPERTIES.contains(&name) {
+    let rule = if TOKEN_PROPERTIES.contains(&name) {
         Some((
             "R-authorizable",
             "token properties are owned by TokenValidator",
@@ -402,7 +377,7 @@ impl<'provider> Hooks<'provider> {
     }
 
     /// The type- and name-based predicates for one state of a reported
-    /// node: R-version, R-access-control, R-authorizable. A node without a
+    /// node: R-access-control, R-authorizable. A node without a
     /// primary type is judged by its mixins (`TypeEditor` defaults it).
     fn check_state(
         &self,
@@ -427,14 +402,6 @@ impl<'provider> Hooks<'provider> {
             }
             Ok(false)
         };
-        if is_type("mix:versionable")? {
-            return Err(EditError::rule(
-                "R-version",
-                path.as_str(),
-                "a versionable node is changed, moved, copied or removed; VersionHook would \
-                 write version storage",
-            ));
-        }
         if ACCESS_CONTROL_NAMES.contains(&name) {
             return Err(EditError::rule(
                 "R-access-control",
@@ -485,8 +452,8 @@ impl<'provider> Hooks<'provider> {
 
     /// The predicates the diff applies to the nodes it passes through: a
     /// valid effective type (`TypeEditor` computes one for every changed
-    /// node), no checked-in versionable ancestor, no authorizable
-    /// ancestor.
+    /// node), no authorizable ancestor. A checked-in versionable ancestor
+    /// is `VersionEditor`'s (`write-versioning.md` §4.1).
     fn check_ancestor(
         &self,
         path: &ContentPath,
@@ -503,25 +470,6 @@ impl<'provider> Hooks<'provider> {
                 || primary == type_name
                 || template.mixin_types.iter().any(|mixin| mixin == type_name))
         };
-        if is_type("mix:versionable")? {
-            let checked_out = match node.property("jcr:isCheckedOut")? {
-                Some(PropertyState {
-                    values:
-                        crate::content::node::PropertyValues::Single(
-                            crate::content::property::PropertyValue::Boolean(value),
-                        ),
-                    ..
-                }) => value,
-                _ => true,
-            };
-            if !checked_out {
-                return Err(EditError::rule(
-                    "R-version",
-                    path.as_str(),
-                    "an edit under a checked-in versionable node",
-                ));
-            }
-        }
         Self::check_authorizable(path, path.name().unwrap_or(""), &is_type)?;
         Ok(())
     }

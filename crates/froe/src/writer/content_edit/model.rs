@@ -12,11 +12,13 @@ use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
 
 mod registration;
+mod version;
 
 pub use registration::{
     ALL_QUERY_OPERATORS, ChildDefinitionTemplate, NodeTypeSource, NodeTypeTemplate,
     OnParentVersion, PropertyDefinitionTemplate,
 };
+pub use version::VersionAction;
 
 /// Why a path was refused.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -678,6 +680,14 @@ pub enum Operation {
         /// The type names, in JCR form.
         names: Vec<String>,
     },
+    /// A version operation on a versionable node (`write-versioning.md`
+    /// §5.7), committed on its own.
+    Version {
+        /// The versionable node.
+        path: ContentPath,
+        /// What is done to it or its history.
+        action: VersionAction,
+    },
     /// Register a privilege, as `PrivilegeManager.registerPrivilege` does.
     RegisterPrivilege {
         /// The privilege name, in JCR form.
@@ -701,6 +711,7 @@ impl Operation {
     #[must_use]
     pub fn commits_on_its_own(&self) -> bool {
         self.is_registration()
+            || self.is_version_operation()
             || matches!(
                 self,
                 Operation::Copy { .. } | Operation::Lock { .. } | Operation::Unlock { .. }
@@ -720,6 +731,14 @@ impl Operation {
                 | Operation::UnregisterNodeTypes { .. }
                 | Operation::RegisterPrivilege { .. }
         )
+    }
+
+    /// Whether the operation is an explicit version operation
+    /// (`write-versioning.md` §5.7), which commits through the version
+    /// manager rather than the session.
+    #[must_use]
+    pub fn is_version_operation(&self) -> bool {
+        matches!(self, Operation::Version { .. })
     }
 
     /// Whether the operation only reads: a `test`.

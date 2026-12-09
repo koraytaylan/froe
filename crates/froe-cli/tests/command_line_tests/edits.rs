@@ -443,12 +443,14 @@ pub(crate) fn the_session_flags_are_checked_and_the_generated_values_reported() 
             "--now",
             "2024-02-29T13:14:15.678+02:00",
             "--time-zone=-05:30",
+            "--no-auto-version",
         ],
         &store,
         Some(batch),
     );
     assert!(run.success, "{}", run.stderr);
     assert!(run.stdout.contains("\"generated\":["), "{}", run.stdout);
+    assert!(run.stdout.contains("\"versioning\":[]"), "{}", run.stdout);
     for (flag, value) in [
         ("--now", "2024-02-29T13:14:15Z"),
         ("--now", "2024-02-30T00:00:00.000Z"),

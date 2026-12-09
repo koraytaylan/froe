@@ -454,6 +454,9 @@ impl<'provider> EditTree<'provider> {
         self.check_binaries(property)?;
         self.check_new_binaries(property)?;
         self.check_not_protected(path)?;
+        if self.exists(path)? {
+            self.check_checked_out(path, Some((name, property.is_multiple())))?;
+        }
         let (mut session, root) = self.session_parts();
         let node = super::existing_in(session.provider, root, path)?;
         set_property_checked(&mut session, node, path, name, property)
@@ -482,6 +485,7 @@ impl<'provider> EditTree<'provider> {
                 format!("ConstraintViolationException: property {name} is protected"),
             ));
         }
+        self.check_checked_out(path, Some((name, existing.is_multiple())))?;
         let node = super::existing_in(provider, &mut self.root, path)?;
         set_property(provider, node, name, None)?;
         self.session.update(path);

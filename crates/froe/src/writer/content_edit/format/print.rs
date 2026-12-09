@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 mod registration;
+mod version;
 
 use super::decode::encode_base64;
 use crate::content::property::double_to_text;
@@ -298,6 +299,7 @@ pub fn print_operation(operation: &Operation) -> String {
             push_string(&mut buffer, "unlock");
             push_path_field(&mut buffer, "path", path);
         }
+        Operation::Version { path, action } => version::push_version(&mut buffer, path, action),
         registration => {
             let printed = registration::push_registration(&mut buffer, registration);
             debug_assert!(printed, "every other operation is printed above");

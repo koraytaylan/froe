@@ -98,6 +98,11 @@ pub struct EditOptions {
     /// the data store for it, or froe keeps new binaries in segments, which
     /// Oak reads as well.
     pub data_store: Option<DataStoreOptions>,
+    /// Whether a change on a versionable node creates a new version
+    /// (`write-versioning.md` §5.1): `true` unless `--no-auto-version`,
+    /// which saves as Oak's plain session does and refuses what a
+    /// checked-in node forbids.
+    pub auto_version: bool,
 }
 
 impl Default for EditOptions {
@@ -108,6 +113,7 @@ impl Default for EditOptions {
             now: None,
             time_zone_offset_minutes: 0,
             data_store: None,
+            auto_version: true,
         }
     }
 }
@@ -218,6 +224,7 @@ fn plan_over(
         operations,
         new_binaries(external, data_store),
         &session,
+        options.auto_version,
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )?;
     Ok(EditPlan {
@@ -407,6 +414,7 @@ impl PreparedEdit {
             &self.operations,
             new_binaries(self.plan.external_blob_store, data_store.as_ref()),
             &session,
+            self.options.auto_version,
             &mut || Ok(store.record_writer(generation)),
         )?;
         if staged.binaries.iter().any(|binary| {

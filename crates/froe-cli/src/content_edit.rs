@@ -33,6 +33,17 @@ pub(crate) enum EditOutput {
     Json,
 }
 
+/// How an edit versions what it changes (`write-versioning.md` §5.1).
+#[derive(Debug, clap::Args)]
+pub(crate) struct VersioningFlags {
+    /// Save as Oak's plain session does: no version is created for a
+    /// changed versionable node, and an edit a checked-in node forbids is
+    /// refused with Oak's code. By default each versionable node whose
+    /// versioned state the batch changes gets one new version.
+    #[arg(long)]
+    pub(crate) no_auto_version: bool,
+}
+
 /// The flags every edit command shares.
 #[derive(Debug, clap::Args)]
 pub(crate) struct EditFlags {
@@ -86,6 +97,9 @@ pub(crate) struct EditFlags {
         requires = "data_store"
     )]
     pub(crate) data_store_length_in_id: bool,
+    /// What a change on a versionable node does.
+    #[command(flatten)]
+    pub(crate) versioning: VersioningFlags,
     /// How to print the outcome.
     #[arg(long, value_enum, default_value = "text")]
     pub(crate) output: EditOutput,
@@ -274,6 +288,7 @@ pub(crate) fn run_edit(
             min_record_length: flags.data_store_min_record_length,
             length_in_id: flags.data_store_length_in_id,
         }),
+        auto_version: !flags.versioning.no_auto_version,
         ..EditOptions::default()
     };
     if let Some(text) = &flags.now {
@@ -450,6 +465,18 @@ fn print_staged(
             binary.crc32
         );
     }
+    for event in &staged.versioning {
+        let detail = event
+            .detail
+            .as_deref()
+            .map(|detail| format!(" {}", sanitize_terminal_text(detail)))
+            .unwrap_or_default();
+        println!(
+            "version  {} {}{detail}",
+            event.kind.name(),
+            sanitize_terminal_text(&event.path)
+        );
+    }
     for value in &staged.generated {
         println!(
             "generated {}/@{} {}: {}",
@@ -544,6 +571,27 @@ fn json_binaries(json: &mut String, staged: &StagedBatch) {
     json.push(']');
 }
 
+/// The JSON `versioning` array: what versioning did, in commit order.
+fn json_versioning(json: &mut String, staged: &StagedBatch) {
+    json.push_str(",\"versioning\":[");
+    for (index, event) in staged.versioning.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let detail = event
+            .detail
+            .as_deref()
+            .map_or_else(|| "null".to_owned(), json_string);
+        let _ = write!(
+            json,
+            "{{\"kind\":{},\"path\":{},\"detail\":{detail}}}",
+            json_string(event.kind.name()),
+            json_string(&event.path)
+        );
+    }
+    json.push(']');
+}
+
 fn json_report(
     staged: &StagedBatch,
     published: Option<froe::segment::record::RecordIdentifier>,
@@ -618,6 +666,7 @@ fn json_report(
     json.push(']');
     json_index_lifecycle(&mut json, staged);
     json_binaries(&mut json, staged);
+    json_versioning(&mut json, staged);
     json.push_str(",\"generated\":[");
     for (index, value) in staged.generated.iter().enumerate() {
         if index > 0 {

@@ -59,13 +59,14 @@ does. Every writing command takes:
 | `--dry-run` | Plan read-only, without the lock, and print every change, every index entry the batch would add or remove, the asynchronous indexes that will catch up, and the binaries it would write. Nothing is written and no lock file is created. |
 | `--yes` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
-| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries, and every generated value. |
+| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries, what versioning did, and every generated value. |
 | `--user ID` | The session user Oak would write for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`. |
 | `--now DATE` | The instant every autocreated date gets, as a JCR date (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
 | `--time-zone ZONE` | The zone autocreated dates are written in: `UTC`, `Z` or `±hh:mm`. Default `UTC`, or the zone of `--now`. |
 | `--data-store DIR` | The `FileDataStore` root (its `path`) new binaries of at least 16 512 bytes go to — see [Binaries in a data store](#binaries-in-a-data-store). |
 | `--data-store-min-record-length N` | With `--data-store`: content up to `N` bytes gets an in-memory `0x…` id instead of a record (the data store's `minRecordLength`). Default `4096`. |
 | `--data-store-length-in-id true\|false` | With `--data-store`: whether ids end in `#<length>` (`encodeLengthInId`); must agree with the ids the store already holds. Default `true`. |
+| `--no-auto-version` | Save as Oak's plain session does: no version is created for a changed versionable node, and an edit a checked-in node forbids is refused with Oak's code — see [Versioning](#versioning). |
 
 What a successful edit prints:
 
@@ -128,6 +129,36 @@ value is converted to its definition's required type as Oak's session
 converts it. Value constraints of every type are evaluated, regular
 expressions with Java's `java.util.regex` semantics.
 
+### Versioning
+
+A change on a versionable node creates a new version
+([specification](analysis/write-versioning.md) §5). Every versionable node
+whose versioned state the batch changes — a property or child its
+on-parent-version actions copy into a version, anywhere in the scope a
+check-in freezes — ends the batch with one new version recording the
+result, and in the check-out state it had before: a checked-out node is
+check-pointed after the save (`checkin` then `checkout`), a checked-in one
+is checked out before the content operations and checked in after them.
+Nested versionable nodes are checked in deepest first. A versionable node
+that is only moved or renamed, newly created (it gets its history and root
+version, as Oak does), removed or unversioned gets no version. The batch is
+still one head move: froe writes, in memory, the commits Oak's
+`VersionManager` calls and `session.save()` would make, each through the
+version hooks and the index stage, and publishes their end state.
+
+Every effect of Oak's `VersionHook` and `VersionablePathHook` is
+reproduced, with or without automatic versioning: version histories with
+their root version and labels node for every new versionable node, the
+`rep:VersionablePaths` path of each, `jcr:copiedFrom` on copies, the
+removal of an empty history with its versionable node, and the index
+entries of everything written under `/jcr:system/jcr:versionStorage`. New
+identifiers are random version 4 UUIDs and each `jcr:created` comes from
+the batch's clock (`--now`, in `--time-zone`), strictly increasing per
+check-in; all are listed with the generated values, and each history
+created or removed, check-out, check-in (with the version's name),
+restore and label change is listed as a `version` line (the JSON
+`versioning` array).
+
 ### What happens to indexes
 
 froe runs the index stage of Oak's commit (`IndexUpdate`) over the batch, at
@@ -188,8 +219,20 @@ refused whole, before anything is published, naming the rule and the path
   ACEs) — including a moved, copied or removed subtree that merely contains
   it — authorizables, users, groups and tokens, and external identity
   properties;
-- versionable nodes changed, moved, copied or removed, version properties,
-  and edits under a checked-in node;
+- with `--no-auto-version`, an edit Oak refuses because of a checked-in
+  node: a `set`, `remove-property` or `set-mixins` (`VersionException`), or
+  a change the commit's read-only rule rejects (`OakVersion0001`,
+  `OakVersion0000`); a changed version property (`OakConstraint0100`);
+- a check-in Oak would fail — an ABORT item in the frozen scope
+  (`OakVersion0003`), a definition lookup failure, a frozen copy that
+  duplicates a unique key — and states Oak's version code would crash on
+  or corrupt (**R-version-inconsistent**, **R-version-name-collision**,
+  **R-version-successor-order**, **R-version-opv**);
+- a version operation after a content operation (**R-version-op-order**),
+  on a node that is not versionable
+  (`UnsupportedRepositoryOperationException`) or that carries a lock
+  (**R-lock**), and a restore that needs a chained restore of a versioned
+  child (**R-version-restore**);
 - a commit Oak's index stage fails, named by Oak's exception
   (`IndexUpdate` rule): a multi-valued `reindex`, a `corrupt` that is not a
   date, an `async` naming no single lane, a duplicate key found by a
@@ -269,6 +312,13 @@ the batch has not touched in stored order, then the touched ones in Java
 | `register-node-types` | `cnd` (and optional `reregisterExisting`), or `types` (and optional `allowUpdate`) | Import a CND as Jackrabbit's `CndImporter` does, or register JSON node type templates as `NodeTypeManager.registerNodeTypes`; the registry is recompiled and, for a change that is not trivial, the whole repository re-validated |
 | `unregister-node-types` | `names` | Remove node types; content still using one refuses the batch |
 | `register-privilege` | `name`, optional `abstract`, `aggregates` | Register a custom privilege with the next free bits, updating `jcr:all` |
+| `checkin` | `path` | `VersionManager.checkin`: a new version of a checked-out versionable node, which ends checked in; nothing for a checked-in one |
+| `checkout` | `path` | `VersionManager.checkout` of a checked-in versionable node |
+| `checkpoint` | `path` | `VersionManager.checkpoint`: `checkin` then `checkout` |
+| `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in |
+| `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel` on the node's history |
+| `remove-version-label` | `path`, `label` | `VersionHistory.removeVersionLabel` |
+| `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking its predecessors and successors and dropping its labels |
 
 Each registration is its own commit, as Oak's registry calls are: the
 registrations come first in a batch, each sees the ones before it, and the
@@ -278,6 +328,16 @@ reported by their codes (`NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
 (`NamespaceRegistry`, `NodeTypeManager`, `CndImporter`, `PrivilegeManager`).
 A CND's namespace declaration Oak refuses is skipped, as `CndImporter`
 skips it.
+
+The version operations address a versionable node by path and are also
+commits of their own, made through the version manager: they come after
+the registrations and before every content operation, and automatic
+versioning judges the content operations against their result. Oak's
+failures are reported by their exception (`VersionException`,
+`LabelExistsVersionException`, `ItemExistsException`,
+`UnsupportedRepositoryOperationException`) or commit code
+(`OakVersion0002` for a label on the root version, `OakVersion0007` for
+removing it, `OakIntegrity0001` for removing a version still referenced).
 
 `jcr:primaryType` and `jcr:mixinTypes` are never set as properties; they
 have their own fields (`primaryType`, `mixins`, `set-mixins`,
@@ -301,6 +361,12 @@ have their own fields (`primaryType`, `mixins`, `set-mixins`,
 {"op":"register-node-types","allowUpdate":true,"types":[{"name":"ex:Tag","mixin":true,"properties":[{"name":"ex:label","requiredType":"String"}]}]}
 {"op":"unregister-node-types","names":["ex:Tag"]}
 {"op":"register-privilege","name":"ex:approve","abstract":false,"aggregates":[]}
+```
+
+```json
+{"op":"checkin","path":"/content/site/en"}
+{"op":"add-version-label","path":"/content/site/en","version":"1.0","label":"launch"}
+{"op":"restore","path":"/content/site/fr","version":"1.2"}
 ```
 
 ## Values

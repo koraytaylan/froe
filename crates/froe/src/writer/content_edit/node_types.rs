@@ -105,7 +105,14 @@ pub(crate) struct NodeType<'provider> {
     node: NodeState<'provider>,
 }
 
-impl NodeType<'_> {
+impl<'provider> NodeType<'provider> {
+    /// The compiled type node itself, which the version code reads its
+    /// declared supertypes and definitions from (`write-versioning.md`
+    /// §1.2).
+    pub(crate) fn type_node(&self) -> &NodeState<'provider> {
+        &self.node
+    }
+
     /// Whether this type is `name` or has it as a supertype.
     pub(crate) fn is_node_type(&self, name: &str) -> bool {
         self.name == name || self.supertypes.iter().any(|supertype| supertype == name)

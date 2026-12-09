@@ -254,6 +254,7 @@ fn a_dry_run_keeps_no_binary_content_in_memory() {
         &operations(&[&line]),
         crate::writer::content_edit::pipeline::NewBinaries::Segments,
         &crate::writer::content_edit::session::values::SessionValues::default(),
+        true,
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )
     .unwrap();

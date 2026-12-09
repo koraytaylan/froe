@@ -116,6 +116,11 @@ fn ordinary_edits_pass_every_hook() {
         vec![
             r#"{"op":"set","path":"/content/page","property":"jcr:uuid","value":{"type":"String","value":"v"}}"#,
         ],
+        // A version property on a node that is not versionable is an
+        // ordinary property (`write-versioning.md` §4.1).
+        vec![
+            r#"{"op":"set","path":"/content/page","property":"jcr:isCheckedOut","value":{"type":"Boolean","value":true}}"#,
+        ],
         // The default primary type is written for a moved typeless node
         // (`write-session-semantics.md` §8.2), and an increment is
         // consolidated after the hooks (§7).
@@ -138,18 +143,6 @@ fn each_refusal_predicate_fires_by_name() {
         (
             r#"{"op":"set","path":"/jcr:system/rep:permissionStore/x","property":"p","value":{"type":"String","value":"v"}}"#,
             "R-permission-store",
-        ),
-        (
-            r#"{"op":"set","path":"/content/versioned","property":"p","value":{"type":"String","value":"v"}}"#,
-            "R-version",
-        ),
-        (
-            r#"{"op":"set","path":"/content/versioned/child","property":"p","value":{"type":"String","value":"v"}}"#,
-            "R-version",
-        ),
-        (
-            r#"{"op":"set","path":"/content/page","property":"jcr:isCheckedOut","value":{"type":"Boolean","value":true}}"#,
-            "R-version",
         ),
         (
             r#"{"op":"remove-node","path":"/content/secured"}"#,
@@ -178,6 +171,32 @@ fn each_refusal_predicate_fires_by_name() {
     ];
     for (line, expected) in cases {
         assert_eq!(rule(&[line]), expected, "{line}");
+    }
+}
+
+/// R-version is withdrawn: an edit on or below a checked-in versionable
+/// node fails the session's checked-out precondition with Oak's
+/// `VersionException` (`write-versioning.md` §5.2, §7).
+#[test]
+fn edits_under_a_checked_in_versionable_fail_the_session_rule() {
+    for line in [
+        r#"{"op":"set","path":"/content/versioned","property":"p","value":{"type":"String","value":"v"}}"#,
+        r#"{"op":"set","path":"/content/versioned/child","property":"p","value":{"type":"String","value":"v"}}"#,
+        r#"{"op":"set-mixins","path":"/content/versioned/child","mixins":["mix:title"]}"#,
+    ] {
+        match check(&[line]) {
+            Err(EditError::Refused {
+                problem:
+                    EditProblem::CheckedIn {
+                        code, checked_in, ..
+                    },
+                ..
+            }) => {
+                assert_eq!(code, "VersionException", "{line}");
+                assert_eq!(checked_in, "/content/versioned", "{line}");
+            }
+            other => panic!("{line}: {other:?}"),
+        }
     }
 }
 

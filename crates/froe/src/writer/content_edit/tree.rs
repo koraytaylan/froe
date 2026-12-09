@@ -36,6 +36,7 @@ mod session;
 mod session_builder;
 mod structure;
 mod types;
+mod versioning;
 mod write;
 
 #[cfg(test)]
@@ -60,6 +61,7 @@ use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
 use crate::writer::content_edit::snapshot::typed_property;
+use crate::writer::content_edit::version::CheckedInPolicy;
 
 pub(crate) use binary::uses_external_blob_store;
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
@@ -165,6 +167,9 @@ pub struct EditTree<'provider> {
     values: SessionValues,
     /// What the tree has applied, for the save-boundary rule.
     boundary: SegmentState,
+    /// What the session rule does with a checked-in node
+    /// (`write-versioning.md` §5.2).
+    checked_in: CheckedInPolicy,
 }
 
 /// Where a tree stands with respect to the save boundary a `copy` is.
@@ -197,6 +202,7 @@ impl<'provider> EditTree<'provider> {
             session: SessionBuilder::default(),
             values: SessionValues::default(),
             boundary: SegmentState::Fresh,
+            checked_in: CheckedInPolicy::Refuse,
         })
     }
 
@@ -326,6 +332,12 @@ impl<'provider> EditTree<'provider> {
                 "save-boundary",
                 "/",
                 "a registration commits through the registry's own root: the pipeline \
+                 performs it, not an edit tree",
+            )),
+            Operation::Version { .. } => Err(EditError::rule(
+                "save-boundary",
+                "/",
+                "a version operation commits through the version manager: the pipeline \
                  performs it, not an edit tree",
             )),
         }

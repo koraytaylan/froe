@@ -17,7 +17,7 @@ mod templates;
 mod type_diff;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;

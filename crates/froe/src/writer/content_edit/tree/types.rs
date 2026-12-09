@@ -39,6 +39,8 @@ impl EditTree<'_> {
         requested: &[String],
     ) -> EditResult<()> {
         self.check_not_protected(path)?;
+        self.existing_node_mut(path)?;
+        self.check_checked_out(path, None)?;
         let provider = self.provider;
         let existing = mixins_of(provider, self.existing_node_mut(path)?)?;
         let mut to_add: Vec<String> = Vec::new();

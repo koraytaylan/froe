@@ -32,6 +32,7 @@ pub(super) fn commit(
             &operations,
             crate::writer::content_edit::pipeline::NewBinaries::Segments,
             &session,
+            true,
             &mut || Ok(RecordWriter::new(segments.sink(), fixture::GENERATION)),
         );
         (staged, segments.into_written())

@@ -37,6 +37,7 @@ mod session_tests;
 mod snapshot;
 mod system;
 mod tree;
+mod version;
 
 pub use format::{
     EditFormatError, FormatProblem, MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH, parse_batch,
@@ -47,8 +48,8 @@ pub use index_maintenance::{DefinitionDelta, IndexEntry, IndexReport};
 pub use model::{
     ALL_QUERY_OPERATORS, BinarySource, ChildDefinitionTemplate, Condition, ContentPath, NodeSpec,
     NodeTypeSource, NodeTypeTemplate, OnParentVersion, Operation, PathProblem,
-    PropertyDefinitionTemplate, TypedProperty, TypedValue, ValueProblem, canonical_decimal,
-    validate_item_name,
+    PropertyDefinitionTemplate, TypedProperty, TypedValue, ValueProblem, VersionAction,
+    canonical_decimal, validate_item_name,
 };
 pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
 pub use pipeline::StagedBatch;
@@ -61,3 +62,4 @@ pub use tree::{
     ChangeScope, ContentChange, DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions, EditTree,
     WrittenBinary, WrittenContent,
 };
+pub use version::{VersionEvent, VersionEventKind};

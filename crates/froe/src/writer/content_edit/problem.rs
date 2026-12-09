@@ -67,6 +67,22 @@ pub enum EditProblem {
         /// The parent.
         path: String,
     },
+    /// Oak refuses an edit because a versionable node is checked in
+    /// (`write-versioning.md` §1.3, §4.1, §7): the session's
+    /// `VersionException`, or `VersionEditor`'s `OakVersion0001` /
+    /// `OakVersion0000` at commit. Automatic versioning checks the node out
+    /// first; `--no-auto-version` refuses with this.
+    CheckedIn {
+        /// Oak's failure: `VersionException`, `OakVersion0001` or
+        /// `OakVersion0000`.
+        code: &'static str,
+        /// The item the edit touched.
+        path: String,
+        /// The checked-in versionable node that makes it read-only.
+        checked_in: String,
+        /// Oak's message.
+        details: String,
+    },
     /// A refusal standing in for an Oak commit hook or session-layer rule
     /// froe does not reproduce, or a constraint Oak would fail the commit
     /// on.
@@ -116,6 +132,15 @@ impl fmt::Display for EditProblem {
             EditProblem::NotOrderable { path } => {
                 write!(formatter, "{path} does not have orderable child nodes")
             }
+            EditProblem::CheckedIn {
+                code,
+                path,
+                checked_in,
+                details,
+            } => write!(
+                formatter,
+                "{code} at {path}: {details} (the versionable node {checked_in} is checked in)"
+            ),
             EditProblem::Refused {
                 rule,
                 path,

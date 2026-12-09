@@ -4,6 +4,7 @@ use std::io::BufRead;
 use std::path::PathBuf;
 
 mod registration;
+mod version;
 
 use super::json::{Json, parse_json};
 use super::{Decoded, EditFormatError, FormatProblem, Located, MAXIMUM_LINE_BYTES};
@@ -492,15 +493,23 @@ fn decode_operation(value: Json) -> Decoded<Operation> {
         "unlock" => Operation::Unlock {
             path: fields.path("path")?,
         },
-        other => registration::decode_registration(other, &mut fields).ok_or_else(|| {
-            Located::at(
-                "op",
-                FormatProblem::UnknownOperation(operation_name.clone()),
-            )
-        })??,
+        other => decode_extension(other, &mut fields)?,
     };
     fields.finish()?;
     Ok(operation)
+}
+
+/// A registration or version operation `name`, or the refusal of an
+/// unknown one.
+fn decode_extension(name: &str, fields: &mut Fields) -> Decoded<Operation> {
+    registration::decode_registration(name, fields)
+        .or_else(|| version::decode_version(name, fields))
+        .unwrap_or_else(|| {
+            Err(Located::at(
+                "op",
+                FormatProblem::UnknownOperation(name.to_owned()),
+            ))
+        })
 }
 
 /// A `lock`'s optional `deep`, `false` when absent.

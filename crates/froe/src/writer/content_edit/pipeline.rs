@@ -18,6 +18,9 @@
 //! read, or referenced by a later segment, once its segment is in the
 //! store.
 
+mod versioning;
+
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, RwLock};
@@ -41,6 +44,7 @@ use crate::writer::content_edit::tree::{
     ChangeScope, CommitWrites, ContentChange, DataStore, EditTree, WrittenBinary, WrittenContent,
     commit_writes,
 };
+use crate::writer::content_edit::version::{CheckedIn, VersionClock, VersionEvent};
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::BuiltSegment;
 
@@ -62,6 +66,10 @@ pub struct StagedBatch {
     /// Every value the session or a commit generated — identifiers, times,
     /// the user id, counter values — in the order they were drawn.
     pub generated: Vec<GeneratedValue>,
+    /// What versioning did — histories created and removed, check-outs,
+    /// check-ins with their version names, restores, labels — in commit
+    /// order (`write-versioning.md` §5.6).
+    pub versioning: Vec<VersionEvent>,
 }
 
 /// Where a batch's new binary content goes (`write-registration-and-blobs.md`
@@ -78,40 +86,62 @@ pub(crate) enum NewBinaries<'data_store> {
 }
 
 /// Resolves, writes and checks `operations` over `head`, segment by
-/// segment, with the session's user and clock from `session`. `new_writer`
-/// opens a writer whose records `provider` can read once it is finished.
+/// segment, with the session's user and clock from `session`. With
+/// `auto_version`, every versionable node whose versioned state the
+/// content operations change gets a new version (`write-versioning.md`
+/// §5). `new_writer` opens a writer whose records `provider` can read once
+/// it is finished.
 pub(crate) fn stage<Sink: SegmentSink>(
     provider: &dyn SegmentProvider,
     head: RecordIdentifier,
     operations: &[Operation],
     new_binaries: NewBinaries<'_>,
     session: &SessionValues,
+    auto_version: bool,
     new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
 ) -> EditResult<StagedBatch> {
+    let (start, offset) = session.instant();
     let batch = Batch {
         provider,
         head,
         operations,
         new_binaries,
         session,
+        clock: VersionClock::new(start, offset),
+        versioning: RefCell::new(Versioning::default()),
     };
     check_registration_order(operations)?;
+    crate::writer::content_edit::version::operations::check_operation_order(operations)?;
     let mut base = head;
     let mut commits = Vec::new();
-    for segment in save_segments(operations) {
-        if operations[segment.start].is_registration() {
-            let registered = batch
+    let mut segments = save_segments(operations).into_iter().peekable();
+    while let Some(segment) = segments.peek() {
+        let first = &operations[segment.start];
+        let only_tests = operations[segment.clone()].iter().all(Operation::is_test);
+        let produced = if first.is_registration() {
+            batch
                 .commit_registration(base, segment.start, new_writer)
-                .map_err(|error| error.at_operation(segment.start))?;
-            if let Some(last) = registered.last() {
-                base = last.head;
-            }
-            commits.extend(registered);
-        } else if let Some(commit) = batch.commit_segment(base, segment, new_writer)? {
-            base = commit.head;
-            commits.push(commit);
+                .map_err(|error| error.at_operation(segment.start))?
+        } else if first.is_version_operation() {
+            batch
+                .commit_version_operation(base, segment.start, new_writer)
+                .map_err(|error| error.at_operation(segment.start))?
+        } else if only_tests {
+            batch
+                .commit_segment(base, segment.clone(), new_writer)?
+                .into_iter()
+                .collect()
+        } else {
+            break;
+        };
+        if let Some(last) = produced.last() {
+            base = last.head;
         }
+        commits.extend(produced);
+        segments.next();
     }
+    let content: Vec<Range<usize>> = segments.collect();
+    base = batch.commit_content(base, &content, auto_version, &mut commits, new_writer)?;
     batch.combine(base, commits)
 }
 
@@ -146,6 +176,39 @@ struct Batch<'batch> {
     operations: &'batch [Operation],
     new_binaries: NewBinaries<'batch>,
     session: &'batch SessionValues,
+    /// The clock of every `jcr:created` the version code writes.
+    clock: VersionClock,
+    /// Automatic versioning's state across the batch's commits.
+    versioning: RefCell<Versioning>,
+}
+
+/// What the version code carries from one commit to the next.
+#[derive(Debug, Default)]
+struct Versioning {
+    /// Whether checked-in nodes are recorded rather than refused: the
+    /// trial run of automatic versioning (§5.2).
+    collecting: bool,
+    /// The checked-in nodes recorded so far.
+    collected: Vec<CheckedIn>,
+    /// What versioning did so far.
+    events: Vec<VersionEvent>,
+}
+
+/// What kind of Oak commit a commit stands for, which decides the hooks
+/// that judge it.
+#[derive(Clone, Debug)]
+enum CommitKind {
+    /// A session save or a workspace copy, with the copy's
+    /// `jcr:copiedFrom` (`write-versioning.md` §4.6).
+    Session { copied_from: Option<String> },
+    /// A registry call's own write.
+    Registration,
+    /// A version manager call's write on a versionable node, which
+    /// `VersionEditor` completes.
+    VersionCall,
+    /// A version history call's write in version storage, already
+    /// completed as `VersionStorageEditor` completes it.
+    History,
 }
 
 /// What one segment's commit wrote.
@@ -175,9 +238,12 @@ impl Batch<'_> {
         if matches!(self.new_binaries, NewBinaries::Refused) {
             tree.refuse_new_binaries();
         }
+        tree.set_checked_in_policy(self.checked_in_policy());
+        let copied_from = self.copied_from(base, &segment)?;
         for index in segment {
             tree.apply(index, &self.operations[index])?;
         }
+        self.record_checked_in(tree.take_checked_in());
         let generated = tree.take_generated();
         let data_store = match self.new_binaries {
             NewBinaries::DataStore(data_store) => Some(data_store),
@@ -190,8 +256,14 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        self.complete_commit(base, written, generated, false, new_writer)
-            .map(Some)
+        self.complete_commit(
+            base,
+            written,
+            generated,
+            &CommitKind::Session { copied_from },
+            new_writer,
+        )
+        .map(Some)
     }
 
     /// The commits of the registration operation at `index` over `base`
@@ -230,22 +302,29 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        self.complete_commit(base, written, Vec::new(), true, new_writer)
-            .map(Some)
+        self.complete_commit(
+            base,
+            written,
+            Vec::new(),
+            &CommitKind::Registration,
+            new_writer,
+        )
+        .map(Some)
     }
 
     /// Completes a written commit as Oak's hooks do (`write-session-semantics.md`
-    /// §0, `write-registration-and-blobs.md` §3.3–§4.4): the registry
-    /// compiled when a type changed, the validators — with the repository
-    /// scan a non-trivial type change triggers — over the written changes,
-    /// the editors' writes (default types, counters, `rep:nsdata`), the
-    /// synchronous indexes, and `JcrAllCommitHook`.
+    /// §0, `write-registration-and-blobs.md` §3.3–§4.4, `write-versioning.md`
+    /// §4, §6): the registry compiled when a type changed, `VersionHook`,
+    /// the validators — with the repository scan a non-trivial type change
+    /// triggers — over the written changes, the editors' writes (default
+    /// types, counters, `rep:nsdata`), the synchronous indexes,
+    /// `VersionablePathHook` and `JcrAllCommitHook`.
     fn complete_commit<Sink: SegmentSink>(
         &self,
         base: RecordIdentifier,
         written: WrittenContent,
         mut generated: Vec<GeneratedValue>,
-        registration: bool,
+        kind: &CommitKind,
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<SegmentCommit> {
         let provider = self.provider;
@@ -262,12 +341,33 @@ impl Batch<'_> {
                 lists.push(compiled.changes);
             }
         }
-        let mut defaults =
-            Hooks::new(provider, root, written.root, registration)?.check(&written.changes)?;
+        let registry_root = root;
+        if let Some(hooked) = self.version_hook(
+            base,
+            head,
+            root,
+            &written.changes,
+            kind,
+            &mut generated,
+            new_writer,
+        )? {
+            (head, root) = (hooked.head, hooked.root);
+            lists.push(hooked.changes);
+        }
+        let mut defaults = match kind {
+            CommitKind::History => BTreeMap::new(),
+            _ => Hooks::new(
+                provider,
+                registry_root,
+                written.root,
+                matches!(kind, CommitKind::Registration),
+            )?
+            .check(&written.changes)?,
+        };
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         let added_privileges = commit::validate_privileges(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
-            let registry_root = NodeState::new(provider, root);
+            let registry_root = NodeState::new(provider, registry_root);
             for (path, default) in commit::scan_repository(after, &registry_root, &modified)? {
                 defaults.entry(path).or_insert(default);
             }
@@ -300,12 +400,42 @@ impl Batch<'_> {
             }
         }
         let list_slices: Vec<&[ContentChange]> = lists.iter().map(Vec::as_slice).collect();
-        let mut changes = if lists.len() == 1 {
+        let changes = if lists.len() == 1 {
             written.changes
         } else {
             net_changes(provider, base, head, &list_slices)?
         };
+        self.finish_commit(
+            base,
+            (head, root),
+            changes,
+            &added_privileges,
+            generated,
+            written.binaries,
+            kind,
+            new_writer,
+        )
+    }
 
+    /// The end of [`Self::complete_commit`]: the synchronous indexes over
+    /// `changes`, then the writes no index sees — `VersionablePathHook`'s
+    /// and `JcrAllCommitHook`'s.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the commit's state is handed over as the hooks leave it"
+    )]
+    fn finish_commit<Sink: SegmentSink>(
+        &self,
+        base: RecordIdentifier,
+        (mut head, mut root): (RecordIdentifier, RecordIdentifier),
+        mut changes: Vec<ContentChange>,
+        added_privileges: &[String],
+        mut generated: Vec<GeneratedValue>,
+        binaries: Vec<WrittenBinary>,
+        kind: &CommitKind,
+        new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
+    ) -> EditResult<SegmentCommit> {
+        let provider = self.provider;
         let mut index_values = self.session.clone();
         let (index_tree, index) = maintain(
             provider,
@@ -319,8 +449,30 @@ impl Batch<'_> {
         if let Some(indexed) = write_tree(&index_tree, new_writer)? {
             (head, root) = (indexed.head, indexed.root);
         }
+        if !matches!(kind, CommitKind::Registration) {
+            let mut values = self.session.clone();
+            let tree = {
+                let mut versioning = self.versioning.borrow_mut();
+                crate::writer::content_edit::version::storage::versionable_paths(
+                    provider,
+                    head,
+                    root,
+                    &changes,
+                    &mut values,
+                    &self.clock,
+                    &mut versioning.events,
+                )?
+            };
+            generated.extend(values.take_log());
+            if let Some(tree) = tree
+                && let Some(recorded) = write_tree(&tree, new_writer)?
+            {
+                (head, root) = (recorded.head, recorded.root);
+                changes = net_changes(provider, base, head, &[&changes, &recorded.changes])?;
+            }
+        }
         if !added_privileges.is_empty() {
-            let tree = commit::update_jcr_all(provider, head, root, &added_privileges)?;
+            let tree = commit::update_jcr_all(provider, head, root, added_privileges)?;
             if let Some(updated) = write_tree(&tree, new_writer)? {
                 head = updated.head;
                 changes = net_changes(provider, base, head, &[&changes, &updated.changes])?;
@@ -330,7 +482,7 @@ impl Batch<'_> {
             head,
             changes,
             index,
-            binaries: written.binaries,
+            binaries,
             generated,
         })
     }
@@ -349,6 +501,7 @@ impl Batch<'_> {
             index: IndexReport::default(),
             binaries: Vec::new(),
             generated: Vec::new(),
+            versioning: std::mem::take(&mut self.versioning.borrow_mut().events),
         };
         if commits.is_empty() {
             return Ok(staged);
