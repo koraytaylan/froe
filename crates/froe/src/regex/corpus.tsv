@@ -1,0 +1,525 @@
+# id	op	pattern	input	expected  («HEX» = U+HEX)
+lit-001	m	abc	abc	true
+lit-002	m	abc	abcd	false
+lit-003	f	abc	xabcx	true
+lit-004	m			true
+lit-005	m		a	false
+lit-006	f		abc	true
+lit-007	m	\t\n\r\f\a\e	«9»«A»«D»«C»«7»«1B»	true
+lit-008	m	\cA\c[	«1»«1B»	true
+lit-009	m	\c		error
+lit-010	m	\0101	A	true
+lit-011	m	\0377	«FF»	true
+lit-012	m	\0400	 0	true
+lit-013	m	\012	«A»	true
+lit-014	m	\08		error
+lit-015	m	\0		error
+lit-016	m	\x41\x{42}\x{1F600}	AB«1F600»	true
+lit-017	m	\x4		error
+lit-018	m	\x{110000}		error
+lit-019	m	\x{}		error
+lit-020	m	\x{10FFFF}	«10FFFF»	true
+lit-021	m	Aé	A«E9»	true
+lit-022	m	😀	«1F600»	true
+lit-023	m	\u004		error
+lit-024	m	\N{LATIN SMALL LETTER A}	a	true
+lit-025	m	\N{latin small letter a}	a	true
+lit-026	m	\N{ SPACE }	 	true
+lit-027	m	\N{NO SUCH NAME}		error
+lit-028	m	\N{CJK UNIFIED IDEOGRAPH-4E00}	«4E00»	error
+lit-029	m	\N{CJK UNIFIED IDEOGRAPHS 4E00}	«4E00»	true
+lit-030	m	\N{LATIN SMALL LETTER A	a	error
+lit-031	m	\NA		error
+lit-032	m	\@\#\-\ 	@#- 	true
+lit-033	m	\«E9»	«E9»	true
+lit-034	m	a\\	a\	true
+lit-035	m	a\	a	error
+lit-036	m	\y	y	error
+lit-037	m	\g	g	error
+lit-038	m	\E	E	error
+lit-039	m	\8	8	false
+lit-040	m	a«0»b	a«0»b	true
+lit-041	m	«1F600»	«1F600»	true
+quote-042	m	\Q.*\E	.*	true
+quote-043	m	\Q.*\E	ab	false
+quote-044	m	\Qa.b	a.b	true
+quote-045	m	\Qa.b	axb	false
+quote-046	m	[\Q]\E]	]	true
+quote-047	m	[\Qa-c\E]	b	false
+quote-048	m	[\Qa-c\E]	-	true
+quote-049	m	\Q1\E{2}	11	true
+quote-050	m	a\Q\E{2}	aa	true
+quote-051	m	\Q\E*		error
+quote-052	m	\Q\E		true
+quote-053	m	\\Q	\Q	true
+quote-054	m	\Qa\\E	a\\	false
+quote-055	m	\Qa\b\E	a\b	true
+quote-056	m	(?x)\Q a \E	 a 	true
+pred-057	m	\v	«B»	true
+pred-058	m	\v	«2028»	true
+pred-059	m	\V	a	true
+pred-060	m	[\v-\x{0D}]	«C»	true
+pred-061	m	\h+	«9» «A0»«3000»«180E»	true
+pred-062	m	\h	«A»	false
+pred-063	m	\H	a	true
+pred-064	m	\R	«D»«A»	true
+pred-065	m	\R	«2028»	true
+pred-066	m	\R	«B»	true
+pred-067	m	\R\R	«D»«A»	true
+pred-068	m	\R{2}	«D»«A»	false
+pred-069	m	(?:\R){2}	«D»«A»	false
+pred-070	m	(\R){2}	«D»«A»	false
+pred-071	m	\R?\n	«D»«A»	false
+pred-072	m	\R*\n	«D»«A»	false
+pred-073	m	\R??\n	«D»«A»	false
+pred-074	m	(\R)\n	«D»«A»	true
+pred-075	m	[\R]	«A»	error
+pred-076	m	\d	«663»	false
+pred-077	m	(?U)\d	«663»	true
+pred-078	m	\w	«E9»	false
+pred-079	m	(?U)\w	«E9»	true
+pred-080	m	\w	_	true
+pred-081	m	\s	«B»	true
+pred-082	m	\s	«A0»	false
+pred-083	m	(?U)\s	«A0»	true
+pred-084	m	(?U)\s	«85»	true
+pred-085	m	\S	«85»	true
+pred-086	m	\D\W	a!	true
+pred-087	m	\D\W	1!	false
+pred-088	m	\D\W	!!	true
+pred-089	m	.	«A»	false
+pred-090	m	.	«D»	false
+pred-091	m	.	«85»	false
+pred-092	m	.	«2028»	false
+pred-093	m	.	«2029»	false
+pred-094	m	.	«B»	true
+pred-095	m	(?s).	«A»	true
+pred-096	m	(?d).	«D»	true
+pred-097	m	(?d).	«A»	false
+pred-098	m	.	«1F600»	true
+pred-099	m	..	«1F600»	false
+pred-100	m	\X	e«301»	true
+pred-101	m	\X	«1F1FA»«1F1F8»	true
+pred-102	m	\X\X	«1F1FA»«1F1F8»	false
+pred-103	m	\X	«D»«A»	true
+pred-104	m	\X{2}	a«1F600»	true
+pred-105	m	\X	«1F468»«200D»«1F469»	true
+pred-106	m	\X	«915»«94D»«937»	false
+pred-107	m	\X	«AC00»«11A8»	true
+pred-108	m	[\X]	a	error
+pred-109	m	.\b{g}.	ab	true
+pred-110	m	.\b{g}.	e«301»	false
+pred-111	m	..\b{g}.	ab«301»	true
+pred-112	m	\b{x}		error
+pred-113	m	a(?=b)\b{g}b	ab	exception
+pred-114	m	.(?=.*)\b{g}.	ab	exception
+pred-115	m	(?:ab){1}\b{g}c	abc	false
+pred-116	m	ab\b{g}c	abc	true
+pred-117	m	[\b{g}]	a	error
+class-118	m	[abc]	b	true
+class-119	m	[^abc]	d	true
+class-120	m	[^abc]	a	false
+class-121	m	[a-z]+	hello	true
+class-122	m	[z-a]	a	error
+class-123	m	[]a]	]	true
+class-124	m	[^]a]	b	true
+class-125	m	[]		error
+class-126	m	[		error
+class-127	m	[a	a	error
+class-128	m	[a-]	-	true
+class-129	m	[-a]	-	true
+class-130	m	[a-[bc]]	-	true
+class-131	m	[a-[bc]]	c	true
+class-132	m	[a[bc]]	c	true
+class-133	m	[[a][b]]	b	true
+class-134	m	[a-c&&b-d]	b	true
+class-135	m	[a-c&&b-d]	d	false
+class-136	m	[a-c&&b-d]	a	false
+class-137	m	[a-z&&[^aeiou]]+	xyz	true
+class-138	m	[a-z&&[^aeiou]]+	xyza	false
+class-139	m	[^a-c&&b]	a	true
+class-140	m	[^a-c&&b]	b	false
+class-141	m	[&&a]	a	true
+class-142	m	[a&&]	a	true
+class-143	m	[a&b]	&	true
+class-144	m	[abc&&b]	b	true
+class-145	m	[abc&&b]	a	false
+class-146	m	[a-c[x-z]&&[b-y]]	x	true
+class-147	m	[a-c[x-z]&&[b-y]]	a	false
+class-148	m	[a-c[x-z]&&[b-y]]	z	false
+class-149	m	[[a]&&[b]]	a	false
+class-150	m	[[x]a&&]	a	error
+class-151	m	[a[x]&&]	a	false
+class-152	m	[a[x]&&]	x	true
+class-153	m	[\d&&]	5	true
+class-154	m	[a&&b&&c]	a	false
+class-155	m	[a&&b&c]	&	false
+class-156	m	[\^a&&^]	^	true
+class-157	m	(?x)[a -z]	q	true
+class-158	m	[\d\s]	 	true
+class-159	m	[\w&&\D]	5	false
+class-160	m	[\w&&\D]	_	true
+class-161	m	[\p{L}&&[^\p{Lu}]]	a	true
+class-162	m	[\p{L}&&[^\p{Lu}]]	A	false
+class-163	m	[\x{1F600}-\x{1F64F}]	«1F610»	true
+class-164	m	[a-\x{1F600}]	«1F000»	true
+class-165	m	[A-Z]	Q	true
+class-166	m	[a-\d]	a	error
+class-167	m	[\d-z]	-	true
+class-168	m	[\s-a]	-	true
+class-169	m	[a-\s]	a	error
+class-170	m	[^\x00-\x{10FFFF}]	a	false
+class-171	m	[^a]	«1F600»	true
+class-172	m	[^a]{2}	«1F600»	false
+class-173	m	[\[]	[	true
+class-174	m	[\8]	8	error
+class-175	m	[\b]	«8»	error
+class-176	m	[\A]	A	error
+class-177	m	[\Z]	Z	error
+class-178	m	[\k]	k	error
+class-179	m	[\N{LATIN SMALL LETTER A}]	a	true
+class-180	m	[\cA\0101\e]	A	true
+class-181	m	[[:alpha:]]	:	true
+class-182	m	[[:alpha:]]	x	false
+class-183	m	a]	a]	true
+class-184	m	a}	a}	true
+class-185	m	[«1F600»]	«1F600»	true
+class-186	m	[«1F600»-«1F64F»]	«1F610»	true
+class-187	m	[😀]	«1F600»	true
+posix-188	m	\p{Lower}	a	true
+posix-189	m	\p{Lower}	«E9»	false
+posix-190	m	(?U)\p{Lower}	«E9»	true
+posix-191	m	(?i)\p{Lower}	A	true
+posix-192	m	\p{Upper}	Z	true
+posix-193	m	\p{Alpha}\p{Digit}\p{Alnum}	a1b	true
+posix-194	m	\p{Punct}	_	true
+posix-195	m	\p{Punct}	«A7»	false
+posix-196	m	(?U)\p{Punct}	«A7»	true
+posix-197	m	\p{Graph}	~	true
+posix-198	m	\p{Print}	 	true
+posix-199	m	\p{Blank}	«9»	true
+posix-200	m	\p{Cntrl}	«7F»	true
+posix-201	m	\p{XDigit}	F	true
+posix-202	m	\p{XDigit}	g	false
+posix-203	m	\p{Space}	«B»	true
+posix-204	m	\p{ASCII}	«7F»	true
+posix-205	m	\p{ASCII}	«80»	false
+posix-206	m	\p{lower}	a	error
+posix-207	m	(?U)\p{lower}	a	true
+posix-208	m	(?U)\p{Alpha}	«E9»	true
+posix-209	m	\p{IsLower}	«E9»	true
+javaprop-210	m	\p{javaLowerCase}	«E9»	true
+javaprop-211	m	\p{javaUpperCase}	«C9»	true
+javaprop-212	m	(?i)\p{javaUpperCase}	a	true
+javaprop-213	m	\p{javaWhitespace}	«1C»	true
+javaprop-214	m	\p{javaWhitespace}	«A0»	false
+javaprop-215	m	\p{javaSpaceChar}	«A0»	true
+javaprop-216	m	\p{javaDigit}	«663»	true
+javaprop-217	m	\p{javaJavaIdentifierStart}	$	true
+javaprop-218	m	\p{javaJavaIdentifierPart}	«0»	true
+javaprop-219	m	\p{javaIdentifierIgnorable}	«0»	true
+javaprop-220	m	\p{javaMirrored}	(	true
+javaprop-221	m	\p{javaDefined}	«378»	false
+javaprop-222	m	\p{javaISOControl}	«85»	true
+javaprop-223	m	\p{javaTitleCase}	«1C5»	true
+javaprop-224	m	\p{javaAlphabetic}	«2160»	true
+javaprop-225	m	\p{javaLetter}	«2160»	false
+javaprop-226	m	\p{javaIdeographic}	«4E00»	true
+javaprop-227	m	\p{javaLetterOrDigit}	5	true
+javaprop-228	m	\p{javaUnicodeIdentifierStart}	_	false
+javaprop-229	m	\p{javaUnicodeIdentifierPart}	_	true
+javaprop-230	m	\p{javalowercase}	a	error
+unicode-231	m	\p{L}	«E9»	true
+unicode-232	m	\pL	a	true
+unicode-233	m	\pLu	au	true
+unicode-234	m	\p{IsL}	«E9»	true
+unicode-235	m	\p{Lu}	«C9»	true
+unicode-236	m	\p{Lu}	«1C5»	false
+unicode-237	m	\p{IsLu}	«C9»	true
+unicode-238	m	\p{gc=Lu}	«C9»	true
+unicode-239	m	\p{general_category=Lu}	«C9»	true
+unicode-240	m	\p{GC=Lu}	«C9»	true
+unicode-241	m	\p{gc=lu}	«C9»	error
+unicode-242	m	(?i)\p{Lu}	a	true
+unicode-243	m	\p{LC}	«1C5»	true
+unicode-244	m	\p{LD}	5	true
+unicode-245	m	\p{L1}	«FF»	true
+unicode-246	m	\p{all}	«A»	true
+unicode-247	m	\p{Cn}	«378»	true
+unicode-248	m	\p{C}	«378»	true
+unicode-249	m	\p{Nd}	«663»	true
+unicode-250	m	\p{Sc}	$	true
+unicode-251	m	\P{L}	1	true
+unicode-252	m	[^\P{L}]	a	true
+unicode-253	m	\p{^L}	1	error
+unicode-254	m	\p{}		error
+unicode-255	m	\p{L	a	error
+unicode-256	m	\p		error
+unicode-257	m	\p{IsLatin}	a	true
+unicode-258	m	\p{IsLATIN}	a	true
+unicode-259	m	\p{IsGreek}	«3B1»	true
+unicode-260	m	\p{script=Greek}	«3B1»	true
+unicode-261	m	\p{sc=Grek}	«3B1»	true
+unicode-262	m	\p{IsGrek}	«3B1»	true
+unicode-263	m	\p{IsHan}	«4E00»	true
+unicode-264	m	\p{sc=hani}	«4E00»	true
+unicode-265	m	\p{IsCommon}	1	true
+unicode-266	m	\p{Latin}	a	error
+unicode-267	m	\p{InGreek}	«3B1»	true
+unicode-268	m	\p{InGreek}	a	false
+unicode-269	m	\p{InGreekandCoptic}	«3B1»	true
+unicode-270	m	\p{InGreek and Coptic}	«3B1»	true
+unicode-271	m	\p{InGreek_and_Coptic}	«3B1»	error
+unicode-272	m	\p{InBasic Latin}	a	true
+unicode-273	m	\p{blk=BasicLatin}	a	true
+unicode-274	m	\p{block=Basic_Latin}	a	true
+unicode-275	m	\p{InNoSuchBlock}	a	error
+unicode-276	m	\p{IsNoSuch}	a	error
+unicode-277	m	\p{IsAlphabetic}	«2160»	true
+unicode-278	m	\p{IsIdeographic}	«4E00»	true
+unicode-279	m	\p{IsLetter}	«2160»	false
+unicode-280	m	\p{IsLowercase}	«AA»	true
+unicode-281	m	\p{Ll}	«AA»	false
+unicode-282	m	\p{IsUppercase}	«2160»	true
+unicode-283	m	\p{IsTitlecase}	«1C5»	true
+unicode-284	m	\p{IsPunctuation}	_	true
+unicode-285	m	\p{IsControl}	«85»	true
+unicode-286	m	\p{IsWhite_Space}	«85»	true
+unicode-287	m	\p{IsWhiteSpace}	«2028»	true
+unicode-288	m	\p{IsDigit}	«663»	true
+unicode-289	m	\p{IsHex_Digit}	«FF21»	true
+unicode-290	m	\p{IsJoin_Control}	«200D»	true
+unicode-291	m	\p{IsNoncharacter_Code_Point}	«FFFE»	true
+unicode-292	m	\p{IsAssigned}	«378»	false
+unicode-293	m	\p{IsEmoji}	«1F600»	true
+unicode-294	m	\p{IsEmoji}	#	true
+unicode-295	m	\p{IsEmoji_Presentation}	#	false
+unicode-296	m	\p{IsExtended_Pictographic}	«A9»	true
+unicode-297	m	\p{IsWord}	«200C»	true
+unicode-298	m	\p{IsAlnum}	«663»	true
+unicode-299	m	\p{isLatin}	a	error
+case-300	m	(?i)abc	ABC	true
+case-301	m	(?i)«E9»	«C9»	false
+case-302	m	(?iu)«E9»	«C9»	true
+case-303	m	(?iU)«E9»	«C9»	true
+case-304	m	(?u)a	A	false
+case-305	m	(?i)[«E9»]	«C9»	false
+case-306	m	(?iu)[«E9»]	«C9»	true
+case-307	m	(?i)[a-z]	Q	true
+case-308	m	(?i)[A-C]	b	true
+case-309	m	(?i)[^a]	A	false
+case-310	m	(?i)[à-þ]	«C0»	false
+case-311	m	(?iu)[à-þ]	«C0»	true
+case-312	m	(?i)k	«212A»	false
+case-313	m	(?iu)k	«212A»	true
+case-314	m	(?i)[k]	«212A»	false
+case-315	m	(?iu)[k]	«212A»	true
+case-316	m	(?iu)[a-z]	«212A»	true
+case-317	m	(?iu)s	«17F»	true
+case-318	m	(?iu)[s]	«17F»	true
+case-319	m	(?iu)[«FF»]	«178»	true
+case-320	m	(?iu)i	«130»	true
+case-321	m	(?iu)i	«131»	true
+case-322	m	(?iu)«DF»	SS	false
+case-323	m	(?iu)ss	«DF»	false
+case-324	m	(?iu)\x{10400}	«10428»	true
+case-325	m	(?i)\x{10400}	«10428»	false
+case-326	m	(?i)(a)\1	aA	true
+case-327	m	(?iu)(«E9»)\1	«E9»«C9»	true
+case-328	m	(?i)(«E9»)\1	«E9»«C9»	false
+case-329	m	(?i)\p{IsUppercase}	a	true
+case-330	m	(?i)\p{Upper}	a	true
+case-331	m	(?i)\p{IsLatin}	A	true
+flags-332	m	a(?i)b	aB	true
+flags-333	m	(?i)a(?-i)b	AB	false
+flags-334	m	(?i:a)b	Ab	true
+flags-335	m	(?i:a)b	AB	false
+flags-336	m	((?i)a)b	AB	false
+flags-337	m	((?i)a)b	Ab	true
+flags-338	m	(?i)a|b	B	true
+flags-339	m	a(?i)|b	B	true
+flags-340	m	(?x) a b # comment	ab	true
+flags-341	m	(?x)a\ b	a b	true
+flags-342	m	(?x)[a b]	 	false
+flags-343	m	(?x)a#c«A»b	ab	true
+flags-344	m	(?x)a{1, 2}	aa	true
+flags-345	m	(?x)[#]	#	error
+flags-346	m	(?x)a#	a	true
+flags-347	m	(?q)		error
+flags-348	m	(?i		error
+flags-349	m	(?)a	a	true
+flags-350	m	(?-)a	a	true
+flags-351	m	(?i-i)a	A	false
+flags-352	m	(?#comment)a	a	error
+flags-353	m	(?c)[é]	e«301»	true
+flags-354	m	(?c)é	e«301»	false
+flags-355	m	(?c)\p{L}	e«301»	true
+flags-356	m	(?c)[e]	e«301»	false
+flags-357	m	(?U)\bé	xé	false
+flags-358	m	(?s:.)(?-s:.)	«A»«A»	false
+quant-359	m	a*		true
+quant-360	m	a*	aaa	true
+quant-361	m	a+		false
+quant-362	m	a?	a	true
+quant-363	m	a{2}	aa	true
+quant-364	m	a{2}	aaa	false
+quant-365	m	a{2,}	aaaa	true
+quant-366	m	a{2,3}	aaaa	false
+quant-367	m	a{0}		true
+quant-368	m	a{3,2}		error
+quant-369	m	a{,2}		error
+quant-370	m	a{		error
+quant-371	m	a{1	a	error
+quant-372	m	a{1,2,3}	a	error
+quant-373	m	a{2147483648}	a	error
+quant-374	m	a{2147483647}	a	false
+quant-375	m	a{0,2147483647}	aa	true
+quant-376	m	x{2}{3}	xx	true
+quant-377	m	{1}		true
+quant-378	m	{		error
+quant-379	m	ab{2}	abb	true
+quant-380	m	ab{2}	abab	false
+quant-381	m	x**		error
+quant-382	m	*a	a	error
+quant-383	m	+		error
+quant-384	m	?		error
+quant-385	m	a|*		error
+quant-386	m	x*?	xxx	true
+quant-387	m	x*+	xxx	true
+quant-388	m	x*+x	xxx	false
+quant-389	m	x++x	xx	false
+quant-390	m	x?+x	x	false
+quant-391	m	x{1,3}+x	xxx	false
+quant-392	m	x*?+	x	error
+quant-393	m	x{2}?	xx	true
+quant-394	m	^*a	a	true
+quant-395	m	(a|ab)(c|bcd)(d*)	abcd	true
+quant-396	m	(a|ab)c	abc	true
+quant-397	m	(?>a|ab)c	abc	false
+quant-398	m	(a|ab){1}c	abc	true
+quant-399	m	(?:a|ab){2}c	aabc	true
+quant-400	m	(a|)*b	aab	true
+quant-401	m	(a*)*b	b	true
+quant-402	m	(a*)+		true
+quant-403	m	(a?){3}		true
+quant-404	m	(a?){3}	a	true
+quant-405	m	(a|b)*?b	aab	true
+quant-406	m	(?:ab)*?	abab	true
+quant-407	m	(?>a*)a	aaa	false
+quant-408	m	(a|aa)+b	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	false
+quant-409	m	(x+x+)+y	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	false
+quant-410	m	.*«1F600»	ab«1F600»	true
+quant-411	m	\x{1F600}+	«1F600»«1F600»	true
+quant-412	m	«1F600»+	«1F600»«1F600»	true
+quant-413	m	a«1F600»+	a«1F600»«1F600»	true
+quant-414	m	a«1F600»+	a«1F600»a«1F600»	false
+group-415	m	(a)\1	aa	true
+group-416	m	(a)\2	aa	false
+group-417	m	(a)\10	aa0	true
+group-418	m	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10	abcdefghijj	true
+group-419	m	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\11	abcdefghija1	true
+group-420	m	\1(a)	aa	false
+group-421	m	(a\1)	aa	false
+group-422	m	(\2two|(one))+	oneonetwo	true
+group-423	m	(?<n>a)\k<n>	aa	true
+group-424	m	\k<n>		error
+group-425	m	\k<n>(?<n>a)	aa	error
+group-426	m	(?<n>a)(?<n>b)	ab	error
+group-427	m	(?<1a>x)	x	error
+group-428	m	(?<a_b>x)	x	error
+group-429	m	(?<ab9>x)\k<ab9>	xx	true
+group-430	m	(?<n>a)\k	a	error
+group-431	m	(?<n>a)\k<n	a	error
+group-432	m	(?P<n>a)	a	error
+group-433	m	(?:a)	a	true
+group-434	m	(a	a	error
+group-435	m	a)	a	error
+group-436	m	()		true
+group-437	m	(|a)		true
+group-438	m	a|		true
+group-439	m	|		true
+group-440	m	a||b		true
+group-441	m	(?$)		error
+group-442	m	(?@)		error
+group-443	m	(?<x		error
+look-444	m	(?=a)a	a	true
+look-445	m	(?!a)b	b	true
+look-446	m	a(?=b)	a	false
+look-447	m	a(?=b)b	ab	true
+look-448	m	(?=.*a).*	ba	true
+look-449	m	(?<=a)b	ab	false
+look-450	f	(?<=a)b	ab	true
+look-451	m	a(?<=a)b	ab	true
+look-452	m	a(?<!a)b	ab	false
+look-453	m	a(?<=a|bc)	a	true
+look-454	f	(?<=a+)b	aab	true
+look-455	f	(?<=b+)c	bc	true
+look-456	f	(?<=ab+)c	abc	true
+look-457	f	(?<=a+b+)c	abc	false
+look-458	f	(?<=a+b*)c	ac	false
+look-459	f	(?<=a+b)c	abc	true
+look-460	f	(?<=x*)y	y	true
+look-461	m	(?<=(?:a|b){1,2})c	c	error
+look-462	f	(?<=(a){1,2})c	aac	true
+look-463	m	(a)(?<=\1)	a	error
+look-464	f	(?<=a{1,3})b	aab	true
+look-465	f	(?<=\R)a	«D»«A»a	true
+look-466	f	(?<=\X)a	ba	false
+look-467	f	(?<=^)a	a	true
+look-468	f	(?<!^)a	a	false
+look-469	f	(?<=«1F600»)a	«1F600»a	true
+look-470	f	(?<=.)a	«1F600»a	true
+look-471	m	(?<=a		error
+look-472	f	(?<=^.)a	«1F600»a	false
+look-473	f	(?<=^\x{1F600})a	«1F600»a	false
+look-474	f	(?<=^«1F600»)a	«1F600»a	true
+look-475	f	(?<=^.)a«1F600»?	«1F600»a	true
+anchor-476	m	^a$	a	true
+anchor-477	m	a$	a«A»	false
+anchor-478	f	a$	a«A»	true
+anchor-479	f	a$	a«D»«A»	true
+anchor-480	f	a$	a«A»«A»	false
+anchor-481	f	a$	a«D»	true
+anchor-482	f	a$	a«2028»	true
+anchor-483	f	a\Z	a«A»	true
+anchor-484	f	a\z	a«A»	false
+anchor-485	f	(?m)a$	a«A»b	true
+anchor-486	f	(?m)a$	a«85»b	true
+anchor-487	f	(?md)a$	a«85»b	false
+anchor-488	f	(?d)a$	a«D»	false
+anchor-489	f	(?m)^b	a«A»b	true
+anchor-490	f	(?m)^b	a«D»«A»b	true
+anchor-491	f	(?m)^$	a«A»	false
+anchor-492	f	(?m)$		true
+anchor-493	f	(?m)^		false
+anchor-494	f	^		true
+anchor-495	f	(?m)\r^\n	«D»«A»	false
+anchor-496	f	(?m)\r$\n	«D»«A»	false
+anchor-497	f	\Aa	a	true
+anchor-498	f	\Ab	ab	false
+anchor-499	m	\Ga	a	true
+anchor-500	f	\Gb	ab	false
+anchor-501	m	a\b	a	true
+anchor-502	f	\bb	ab	false
+anchor-503	f	\b«E9»	x«E9»	true
+anchor-504	f	(?U)\b«E9»	x«E9»	false
+anchor-505	m	a\B\x{301}	a«301»	true
+anchor-506	m	a\b\x{301}	a«301»	false
+anchor-507	m	\B		true
+anchor-508	m	\b		false
+anchor-509	m	a$$	a	true
+anchor-510	m	a$\n	a«A»	true
+anchor-511	m	a$\r\n	a«D»«A»	true
+anchor-512	m	a$\n	a«D»«A»	false
+find-513	m	a*	b	false
+find-514	f	a*	b	true
+find-515	f	x		false
+find-516	f	foo	xfoox	true
+find-517	f	^foo	xfoo	false
+find-518	f	o+	foo	true
+find-519	f	\uD83D	«1F600»	false
+find-520	f	\x{DE00}	«1F600»	false
+find-521	m	\uD83D\x{DE00}	«1F600»	false
+lone-522	m	.	«D83D»	true
+lone-523	m	\x{D83D}	«D83D»	true
+lone-524	m	[^a]	«DE00»	true

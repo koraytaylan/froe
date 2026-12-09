@@ -66,7 +66,9 @@
 //! * [`journal`] — the head revision log;
 //! * [`gc_journal`] — optional garbage-collection history;
 //! * [`store`] — the assembled read-only repository;
-//! * [`index`] — Oak's query-index definitions, lanes and storage.
+//! * [`index`] — Oak's query-index definitions, lanes and storage;
+//! * [`regex`] — `java.util.regex` as Oak evaluates value constraints and
+//!   index patterns.
 //!
 //! Long-running operations — opening a large store, planning a compaction,
 //! compacting, checking consistency — have a `_with_progress` twin that
@@ -90,6 +92,7 @@ pub mod journal;
 pub(crate) mod packed_records;
 pub(crate) mod parallel;
 pub mod progress;
+pub mod regex;
 pub mod segment;
 pub mod store;
 pub mod tar_archive;
