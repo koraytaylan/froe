@@ -144,6 +144,34 @@ pub enum SelectionRefusal {
         /// Why the filter could not be constructed.
         reason: String,
     },
+    /// A regular expression of the definition that `java.util.regex` does
+    /// not compile — a property definition's `valuePattern`, a Lucene
+    /// definition's `valueRegex` or an `isRegexp` property name. Oak
+    /// compiles each while building the definition's editor
+    /// (`ValuePattern`'s constructor, `IndexDefinition`'s), unguarded, so
+    /// the `PatternSyntaxException` fails the cycle that would reindex it:
+    /// Oak cannot rebuild the definition, and neither does froe.
+    PatternSyntax {
+        /// The definition.
+        path: String,
+        /// The pattern and Java's exception, as the engine reported them.
+        reason: String,
+    },
+    /// A `lucene` definition Oak's own `LuceneIndexDefinition` throws on
+    /// while it is built — a setting it cannot convert
+    /// (`documents::definition_settings`), or a check its constructors
+    /// make. Oak's cycle builds that definition in `getIndexEditor`: an
+    /// `IllegalStateException` is caught by `IndexUpdate`, which skips the
+    /// definition and leaves its `reindex` flag set; anything else fails
+    /// the cycle. Either way Oak rebuilds nothing, and neither does froe.
+    OakCannotBuild {
+        /// The definition.
+        path: String,
+        /// The Java exception's simple name.
+        exception: String,
+        /// Its message.
+        details: String,
+    },
     /// A counter that is also maintained synchronously. Its lane's replay
     /// adds to what is there, so a counter rebuilt from the head and then
     /// replayed would be doubled.
@@ -222,6 +250,8 @@ impl SelectionRefusal {
             | Self::MountFragmentPresent { path, .. }
             | Self::HybridCounter { path, .. }
             | Self::PathFilterUnconstructable { path, .. }
+            | Self::PatternSyntax { path, .. }
+            | Self::OakCannotBuild { path, .. }
             | Self::NestedDefinition { path }
             | Self::NotADefinition { path }
             | Self::DanglingLaneCheckpoint { path, .. }
@@ -263,6 +293,30 @@ impl std::fmt::Display for SelectionRefusal {
                 formatter,
                 "{path} has a path filter Oak cannot construct ({reason}), so Oak's own \
                  cycle skips it and leaves its reindex flag set"
+            ),
+            Self::PatternSyntax { path, reason } => write!(
+                formatter,
+                "{path} cannot be rebuilt: {reason}; Oak's editor raises that \
+                 PatternSyntaxException while it is built, so Oak's own cycle fails on it too"
+            ),
+            Self::OakCannotBuild {
+                path,
+                exception,
+                details,
+            } if exception == "IllegalStateException" => write!(
+                formatter,
+                "{path} cannot be rebuilt: Oak's LuceneIndexDefinition throws {exception} \
+                 ({details}) while it is built, which IndexUpdate catches, so Oak's own cycle \
+                 skips it and leaves its reindex flag set"
+            ),
+            Self::OakCannotBuild {
+                path,
+                exception,
+                details,
+            } => write!(
+                formatter,
+                "{path} cannot be rebuilt: Oak's LuceneIndexDefinition throws {exception} \
+                 ({details}) while it is built, so Oak's own reindex fails on it too"
             ),
             Self::HybridCounter { path, lane } => write!(
                 formatter,
@@ -379,6 +433,22 @@ pub fn select(
         }
         if let Some(refusal) = refuse_by_shape(&definition) {
             selection.refused.push(refusal);
+            continue;
+        }
+        if let Some(error) = definition.property.value_pattern.compile_error()
+            && definition.index_type.as_ref() == Some(&IndexType::Property)
+        {
+            selection.refused.push(SelectionRefusal::PatternSyntax {
+                path: definition.path.clone(),
+                reason: format!(
+                    "its valuePattern {:?} does not compile: {error}",
+                    definition
+                        .property
+                        .value_pattern
+                        .regular_expression()
+                        .unwrap_or_default()
+                ),
+            });
             continue;
         }
         if definition.index_type.as_ref() == Some(&IndexType::Lucene)
@@ -549,6 +619,20 @@ fn refuse_lucene(
     ) {
         Ok(_) => Ok(None),
         Err(crate::index::IndexError::Record(error)) => Err(error),
+        Err(
+            error @ (crate::index::IndexError::ValuePatternFailed { .. }
+            | crate::index::IndexError::NamePatternFailed { .. }),
+        ) => Ok(Some(SelectionRefusal::PatternSyntax {
+            path,
+            reason: error.to_string(),
+        })),
+        Err(crate::index::IndexError::DefinitionRejected {
+            exception, details, ..
+        }) => Ok(Some(SelectionRefusal::OakCannotBuild {
+            path,
+            exception,
+            details,
+        })),
         Err(other) => Ok(Some(SelectionRefusal::LuceneDefinitionUnsupported {
             path,
             reason: other.to_string(),

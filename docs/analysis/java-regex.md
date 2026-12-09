@@ -1166,6 +1166,17 @@ Because `CharPropertyGreedy`, and `Curly`/`GroupCurly` over iterations of one
 length, do not recurse per iteration, the common shapes (`.*`, `[a-z]+`, `\d{4}`, `(ab)*`)
 never approach it.
 
+*Correction (plan 0012):* the per-call **work** bound froe also keeps
+(`Limit::MAX_STEPS`, one unit per node call or scanned input position) was
+50 million, which refused patterns the JDK finishes in well under a second.
+Measured on a release build against the local 21.0.2: froe runs about
+190 million steps a second and the JDK the same work about 3.4 times faster
+(`.*a.*a.*a.*b` on 500 `a`s: froe 28.6 s, JDK 8.4 s; on 600 `a`s, about
+10 000 million steps, JDK 17.3 s). The bound is now **10 000 million**
+steps: froe refuses only work the JDK spends some 15 s or more on for one
+value, and reaches that refusal after about 54 s. The depth (1 000) and
+nesting (100) bounds are unchanged.
+
 ## 10. Recommendation
 
 **Implement the exact engine, as a structural port of the JDK's node graph,

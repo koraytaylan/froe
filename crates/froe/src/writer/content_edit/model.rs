@@ -387,8 +387,13 @@ impl TypedValue {
 /// 2, `"1E+3"` scale −3), and `toString` prints plainly when the scale is
 /// non-negative and the adjusted exponent is at least −6, and in
 /// scientific notation otherwise.
+///
+/// Digits are what `Character.digit(char, 10)` accepts — every BMP decimal
+/// digit, in the mantissa and in the exponent alike — and print as ASCII.
 #[must_use]
 pub fn canonical_decimal(text: &str) -> Option<String> {
+    let ascii = ascii_decimal_digits(text);
+    let text = ascii.as_str();
     let (negative, body) = match text.as_bytes().first()? {
         b'-' => (true, &text[1..]),
         b'+' => (false, &text[1..]),
@@ -453,6 +458,23 @@ pub fn canonical_decimal(text: &str) -> Option<String> {
         }
     }
     Some(rendered)
+}
+
+/// `text` with every non-ASCII BMP decimal digit replaced by its ASCII
+/// digit, as `BigDecimal`'s parser reads it through `Character.digit`; a
+/// supplementary character (a surrogate pair to Java) is never a digit and
+/// is left for the parse to reject.
+fn ascii_decimal_digits(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            u16::try_from(u32::from(character))
+                .ok()
+                .filter(|_| !character.is_ascii())
+                .and_then(crate::java::java_decimal_digit)
+                .and_then(|digit| char::from_digit(u32::from(digit), 10))
+                .unwrap_or(character)
+        })
+        .collect()
 }
 
 /// The exponent of a decimal: an optional sign and at least one digit,

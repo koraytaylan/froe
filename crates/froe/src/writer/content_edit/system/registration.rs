@@ -11,9 +11,12 @@
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::segment::record::RecordIdentifier;
+use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::model::{NodeTypeSource, NodeTypeTemplate, Operation};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
-use crate::writer::content_edit::tree::{EditTree, detach_child};
+use crate::writer::content_edit::tree::{
+    EditTree, append_to_child_order_of_root_write, detach_child,
+};
 
 use super::cnd::{ParsedCnd, parse, templates_to_register};
 use super::memory::{MemoryNode, lay_over};
@@ -59,8 +62,9 @@ impl Step {
     /// Whether `error`, failing this commit, is ignored rather than
     /// failing the batch: `TemplateBuilderFactory.setNamespace` swallows
     /// every `RepositoryException`, so a CND namespace declaration Oak
-    /// refuses is skipped. froe's own refusals (`R-…`) and store failures
-    /// are never ignored.
+    /// refuses is skipped. froe's own refusals (`R-…`), store failures and
+    /// Oak's unchecked tree failures (not `RepositoryException`s) are never
+    /// ignored.
     pub(crate) fn ignores(&self, error: &EditError) -> bool {
         matches!(self, Step::RegisterNamespace { from_cnd: true, .. })
             && matches!(
@@ -68,7 +72,7 @@ impl Step {
                 EditError::Refused {
                     problem: EditProblem::Refused { rule, .. },
                     ..
-                } if !rule.starts_with("R-")
+                } if !rule.starts_with("R-") && *rule != namespaces::TREE_FAILURE_RULE
             )
     }
 }
@@ -144,20 +148,26 @@ pub(crate) fn write_step<'provider>(
     let mut tree = EditTree::new(provider, head)?;
     match step {
         Step::RegisterNamespace { prefix, uri, .. } => {
-            let stored = system_node(&root, "rep:namespaces")?
-                .ok_or_else(|| missing(namespaces::NAMESPACES_PATH))?;
-            let node = tree
-                .node_at_segments(&["jcr:system", "rep:namespaces"], false)?
-                .ok_or_else(|| missing(namespaces::NAMESPACES_PATH))?;
-            namespaces::register(provider, &stored, node, prefix, uri)?;
+            match (
+                system_node(&root, "rep:namespaces")?,
+                tree.node_at_segments(&["jcr:system", "rep:namespaces"], false)?,
+            ) {
+                (Some(stored), Some(node)) => {
+                    namespaces::register(provider, &stored, node, prefix, uri)?;
+                }
+                _ => namespaces::register_without_registry(prefix, uri)?,
+            }
         }
         Step::UnregisterNamespace { prefix } => {
-            let stored = system_node(&root, "rep:namespaces")?
-                .ok_or_else(|| missing(namespaces::NAMESPACES_PATH))?;
-            let node = tree
-                .node_at_segments(&["jcr:system", "rep:namespaces"], false)?
-                .ok_or_else(|| missing(namespaces::NAMESPACES_PATH))?;
-            namespaces::unregister(provider, &stored, node, prefix)?;
+            match (
+                system_node(&root, "rep:namespaces")?,
+                tree.node_at_segments(&["jcr:system", "rep:namespaces"], false)?,
+            ) {
+                (Some(stored), Some(node)) => {
+                    namespaces::unregister(provider, &stored, node, prefix)?;
+                }
+                _ => namespaces::unregister_without_registry(prefix)?,
+            }
         }
         Step::RegisterTemplates {
             templates,
@@ -199,16 +209,11 @@ pub(crate) fn write_step<'provider>(
     Ok(tree)
 }
 
-fn missing(path: &str) -> EditError {
-    EditError::rule(
-        "R-system-missing",
-        path,
-        "the registry node the call writes is missing",
-    )
-}
-
 /// `ReadWriteNodeTypeManager.registerNodeTypes`: every template written
-/// over its type node, in order.
+/// over its type node, in order. A missing `/jcr:system` or
+/// `jcr:nodeTypes` is first created bare, without a primary type
+/// (`getOrCreateNodeTypes` calls `Tree.addChild`), and the commit's
+/// `TypeEditor` then gives each its parent's default type or refuses it.
 fn write_types(
     root: &NodeState<'_>,
     tree: &mut EditTree<'_>,
@@ -216,16 +221,19 @@ fn write_types(
     allow_update: bool,
 ) -> EditResult<()> {
     let provider = tree.provider();
-    let stored_types =
-        system_node(root, "jcr:nodeTypes")?.ok_or_else(|| missing(NODE_TYPES_PATH))?;
+    let stored_types = system_node(root, "jcr:nodeTypes")?;
+    get_or_create_node_types(tree)?;
     let mut written: Vec<(String, MemoryNode)> = Vec::new();
     for template in templates {
         let existing = match written.iter().find(|(name, _)| *name == template.name) {
             Some((_, node)) => Some(node.clone()),
-            None => stored_types
-                .child_node(&template.name)?
-                .map(|node| MemoryNode::read(&node))
-                .transpose()?,
+            None => match &stored_types {
+                Some(types) => types
+                    .child_node(&template.name)?
+                    .map(|node| MemoryNode::read(&node))
+                    .transpose()?,
+                None => None,
+            },
         };
         let node = write_type(existing.as_ref(), template, allow_update)?;
         match written.iter_mut().find(|(name, _)| *name == template.name) {
@@ -236,8 +244,35 @@ fn write_types(
     for (name, node) in written {
         let target = tree
             .node_at_segments(&["jcr:system", "jcr:nodeTypes", &name], true)?
-            .ok_or_else(|| missing(NODE_TYPES_PATH))?;
+            .unwrap_or_else(|| unreachable!("node_at_segments creates what is missing"));
         lay_over(provider, target, &node)?;
+    }
+    Ok(())
+}
+
+/// `ReadWriteNodeTypeManager.getOrCreateNodeTypes`: `/jcr:system` and
+/// `jcr:nodeTypes`, each added bare where missing, with the parent's
+/// `:childOrder` (when it has one) extended as `MutableTree.addChild` does.
+fn get_or_create_node_types(tree: &mut EditTree<'_>) -> EditResult<()> {
+    let provider = tree.provider();
+    let steps: [(&[&str], &str); 2] = [(&[], "jcr:system"), (&["jcr:system"], "jcr:nodeTypes")];
+    for (parent_segments, name) in steps {
+        let mut segments = parent_segments.to_vec();
+        segments.push(name);
+        if tree.node_at_segments(&segments, false)?.is_some() {
+            continue;
+        }
+        tree.node_at_segments(&segments, true)?;
+        let parent_path = if parent_segments.is_empty() {
+            ContentPath::root()
+        } else {
+            ContentPath::parse(&format!("/{}", parent_segments.join("/")))
+                .unwrap_or_else(|_| unreachable!("a literal path"))
+        };
+        let parent = tree
+            .node_at_segments(parent_segments, false)?
+            .unwrap_or_else(|| unreachable!("the parent exists or was just created"));
+        append_to_child_order_of_root_write(provider, parent, &parent_path, name)?;
     }
     Ok(())
 }
@@ -252,7 +287,13 @@ fn unregister_types(
     let mappings = NamespaceMappings::read(root)?;
     let types = tree
         .node_at_segments(&["jcr:system", "jcr:nodeTypes"], false)?
-        .ok_or_else(|| missing(NODE_TYPES_PATH))?;
+        .ok_or_else(|| {
+            EditError::rule(
+                "NodeTypeManager",
+                NODE_TYPES_PATH,
+                "NoSuchNodeTypeException: Node types can not be unregistered.",
+            )
+        })?;
     for name in names {
         let oak_name = mappings
             .oak_name(name)
@@ -320,7 +361,7 @@ fn register_privilege(
     let provider = tree.provider();
     let target = tree
         .node_at_segments(&["jcr:system", "rep:privileges"], false)?
-        .ok_or_else(|| missing(PRIVILEGES_PATH))?;
+        .ok_or_else(|| repository_exception("Privilege store does not exist.".to_owned()))?;
     lay_over(provider, target, &store)?;
     Ok(())
 }

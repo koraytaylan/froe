@@ -4,10 +4,12 @@
 //! conversion exists, `oak-store-spi` `Conversions` what it yields, and a
 //! value that does not parse fails the call (`ValueFormatException`).
 //!
-//! Every conversion the specification states is reproduced. The few it
-//! leaves open — `DOUBLE` to `DECIMAL`, a `DECIMAL` whose integral part
-//! leaves Java's `long`, a binary whose bytes are not in the batch — are
-//! refused rather than guessed (`R-conversion`).
+//! Every conversion is reproduced: `DOUBLE` to `DECIMAL` is
+//! `BigDecimal.valueOf(double)` (`new BigDecimal(Double.toString(d))`, so
+//! `NaN` and the infinities throw `NumberFormatException`), and a `DECIMAL`
+//! to `LONG` or `DATE` goes through `BigDecimal.longValue()`, the low 64 bits
+//! of the integral part. Only a binary whose bytes are not in the batch is
+//! refused (`R-conversion`): froe does not read a stored blob's content here.
 
 use crate::content::property::{PropertyType, double_to_text};
 use crate::writer::content_edit::model::{
@@ -20,6 +22,9 @@ use crate::writer::content_edit::model::{
 pub(crate) enum ConversionProblem {
     /// Oak throws `ValueFormatException`.
     Oak(String),
+    /// `java.math.BigDecimal` throws `NumberFormatException`, which Oak's
+    /// session does not wrap: `Node.setProperty` itself throws it.
+    NumberFormat(String),
     /// froe does not reproduce this conversion.
     Unspecified(String),
 }
@@ -122,45 +127,10 @@ fn epoch_milliseconds(value: &TypedValue) -> Result<Option<i64>, ConversionProbl
     })
 }
 
-/// `BigDecimal.longValue()` of a canonical decimal: the integral part,
-/// truncated toward zero, when it fits a `long`.
+/// `BigDecimal.longValue()` of a canonical decimal
+/// ([`crate::java::big_decimal_long_value`]).
 fn decimal_long_value(text: &str) -> Result<i64, ConversionProblem> {
-    let unspecified = || {
-        ConversionProblem::Unspecified(format!(
-            "the decimal {text} does not fit a long without wrapping"
-        ))
-    };
-    let (mantissa, exponent) = match text.find('E') {
-        Some(at) => (
-            &text[..at],
-            text[at + 1..].parse::<i64>().map_err(|_| unspecified())?,
-        ),
-        None => (text, 0),
-    };
-    let negative = mantissa.starts_with('-');
-    let mantissa = mantissa.trim_start_matches('-');
-    let (integral, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut digits: String = integral.to_owned();
-    if exponent > 0 {
-        let shift = usize::try_from(exponent).map_err(|_| unspecified())?;
-        if shift > 40 {
-            return Err(unspecified());
-        }
-        let taken: String = fraction.chars().take(shift).collect();
-        digits.push_str(&taken);
-        digits.extend(std::iter::repeat_n('0', shift - taken.len()));
-    } else if exponent < 0 {
-        let shift = usize::try_from(-exponent).map_err(|_| unspecified())?;
-        let keep = digits.len().saturating_sub(shift);
-        digits.truncate(keep);
-    }
-    let magnitude: i128 = if digits.is_empty() {
-        0
-    } else {
-        digits.parse().map_err(|_| unspecified())?
-    };
-    let value = if negative { -magnitude } else { magnitude };
-    i64::try_from(value).map_err(|_| unspecified())
+    crate::java::big_decimal_long_value(text).ok_or_else(|| failed(text, PropertyType::Long))
 }
 
 /// The `long` a `DATE`, `LONG`, `DOUBLE` or `DECIMAL` converts through.
@@ -253,9 +223,18 @@ pub(crate) fn convert_value(
             _ => Ok(TypedValue::Double(long_to_double(numeric(value, target)?))),
         },
         PropertyType::Decimal => match value {
-            TypedValue::Double(_) => Err(ConversionProblem::Unspecified(
-                "a DOUBLE as DECIMAL".to_owned(),
-            )),
+            // `BigDecimal.valueOf(double)`: the decimal `Double.toString`
+            // spells, so `0.1` stays `0.1` and `1.0E20` is `1.0E+20`.
+            TypedValue::Double(number) => {
+                let text = double_to_text(*number);
+                canonical_decimal(&text)
+                    .map(TypedValue::Decimal)
+                    .ok_or_else(|| {
+                        ConversionProblem::NumberFormat(format!(
+                            "BigDecimal.valueOf({text}): not a decimal number"
+                        ))
+                    })
+            }
             _ => Ok(TypedValue::Decimal(numeric(value, target)?.to_string())),
         },
         PropertyType::Date => {
@@ -363,9 +342,52 @@ mod tests {
             convert_property(&single(TypedValue::Boolean(true)), PropertyType::Long),
             Err(ConversionProblem::Oak(_))
         ));
-        assert!(matches!(
-            convert_property(&single(TypedValue::Double(1.5)), PropertyType::Decimal),
-            Err(ConversionProblem::Unspecified(_))
-        ));
+    }
+
+    #[test]
+    fn a_double_becomes_the_decimal_big_decimal_value_of_gives() {
+        let decimal = |number: f64| {
+            convert_property(&single(TypedValue::Double(number)), PropertyType::Decimal)
+        };
+        let expected = |text: &str| Ok(single(TypedValue::Decimal(text.to_owned())));
+        // `new BigDecimal(Double.toString(d)).toString()`.
+        assert_eq!(decimal(1.5), expected("1.5"));
+        assert_eq!(decimal(0.1), expected("0.1"));
+        assert_eq!(decimal(100.0), expected("100.0"));
+        assert_eq!(decimal(-0.0), expected("0.0"));
+        assert_eq!(decimal(1e20), expected("1.0E+20"));
+        assert_eq!(decimal(1e-5), expected("0.000010"));
+        assert_eq!(decimal(1.0e-7), expected("1.0E-7"));
+        assert_eq!(decimal(5e-324), expected("4.9E-324"));
+        for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(matches!(
+                decimal(number),
+                Err(ConversionProblem::NumberFormat(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_decimal_wraps_to_its_low_long_bits() {
+        let long = |text: &str| {
+            convert_property(
+                &single(TypedValue::Decimal(text.to_owned())),
+                PropertyType::Long,
+            )
+        };
+        let expected = |number: i64| Ok(single(TypedValue::Long(number)));
+        // `new BigDecimal(text).longValue()` as a JDK computes it.
+        assert_eq!(long("9223372036854775807"), expected(i64::MAX));
+        assert_eq!(long("9223372036854775808"), expected(i64::MIN));
+        assert_eq!(long("18446744073709551617.9"), expected(1));
+        assert_eq!(long("-9223372036854775809"), expected(i64::MAX));
+        assert_eq!(long("1E+19"), expected(-8_446_744_073_709_551_616));
+        assert_eq!(long("1E+64"), expected(0));
+        assert_eq!(long("2E+63"), expected(0));
+        assert_eq!(long("3E+63"), expected(i64::MIN));
+        assert_eq!(long("1E+63"), expected(-9_223_372_036_854_775_808));
+        assert_eq!(long("-2.5E-1"), expected(0));
+        assert_eq!(long("-123.9"), expected(-123));
+        assert_eq!(long("1E-2147483647"), expected(0));
     }
 }

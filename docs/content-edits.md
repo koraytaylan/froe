@@ -360,9 +360,10 @@ refused whole, before anything is published, naming the rule and the path
   owner arrives with the batch, whose storage lacks `head` or `entry`, or
   whose unique value another node already holds;
 - a synchronous Lucene definition `froe index reindex` does not reproduce,
-  or whose binaries carry a `jcr:mimeType` (`R-sync-lucene`); a hybrid
-  definition with a relative `sync` property (`R-hybrid-aggregate`) or a
-  rule construct `froe index reindex` does not read (`R-hybrid-definition`);
+  or whose binaries need a Tika parser to run — a PDF, an OpenDocument file,
+  a text file naming its charset; the parser is named (`R-sync-lucene`); a
+  hybrid definition with a `function` nested more than 1000 deep
+  (`R-hybrid-definition`);
 - `rep:MergeConflict`;
 - a node type check `TypeEditor` would fail, a name `NameValidator` would
   reject, a removal of a node that is still referenced, and a duplicate
@@ -371,8 +372,7 @@ refused whole, before anything is published, naming the rule and the path
   property no definition matches, a single value over a multi-valued one,
   a failing conversion, a lock on a node that is not lockable or already
   locked, an unlock of a node that is not locked (`Session` rule);
-- conversions Oak leaves unspecified (`DOUBLE` to `DECIMAL`, a `DECIMAL`
-  whose long value overflows, binary content froe does not hold), value
+- conversions Oak leaves unspecified (binary content froe does not hold), value
   constraints froe cannot decide (a regular expression past froe's bounds,
   where Java's outcome depends on its stack; the length of a binary in an
   external blob store), and a node without a primary type that Oak's

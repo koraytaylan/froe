@@ -20,7 +20,7 @@
 mod support;
 
 use froe::content::PropertyType;
-use froe::index::lucene::documents::aggregate::Match;
+use froe::index::lucene::documents::aggregate::{Included, Matcher};
 use froe::index::lucene::documents::name_pattern::ALL_PROPERTIES;
 use froe::index::lucene::documents::rules::{CodecVerdict, IndexingRules, PropertyDefinition};
 use froe::index::{IndexError, IndexWarning};
@@ -70,9 +70,21 @@ fn the_default_shape_reads_as_an_oak_codec_definition() {
     assert!(rule.inherited, "a rule's `inherited` defaults to true");
     // The catch-all is a pattern, not an exact name, and a hidden name
     // reaches it — the bug compatibility Oak's own comment records.
-    assert!(rule.config_of("jcr:title").is_some());
-    assert!(rule.config_of(":nodeName").is_some());
-    assert!(rule.config_of("jcr:content/jcr:title").is_none());
+    assert!(
+        rule.config_of("jcr:title")
+            .expect("no pattern failure")
+            .is_some()
+    );
+    assert!(
+        rule.config_of(":nodeName")
+            .expect("no pattern failure")
+            .is_some()
+    );
+    assert!(
+        rule.config_of("jcr:content/jcr:title")
+            .expect("no pattern failure")
+            .is_none()
+    );
 }
 
 #[test]
@@ -192,6 +204,7 @@ fn child_order_decides_which_pattern_a_name_resolves_through() {
         let rules = rules.expect("the definition reads");
         let found = rules.rules[0]
             .config_of("myTags")
+            .expect("no pattern failure")
             .expect("both patterns match the name");
         assert_eq!(
             found.node_name, expected,
@@ -280,6 +293,7 @@ fn a_name_resolves_case_insensitively_and_a_duplicate_leaves_one() {
     let rule = &rules.rules[0];
     let found = rule
         .config_of("sling:resourcetype")
+        .expect("no pattern failure")
         .expect("the case-insensitive hit");
     assert_eq!(found.node_name, "other");
     assert!(found.node_scope_index);
@@ -290,7 +304,11 @@ fn a_name_resolves_case_insensitively_and_a_duplicate_leaves_one() {
     );
     // The lookup itself is case-insensitive in both directions, which is
     // what the fixture's lower-cased names depend on.
-    assert!(rule.config_of("SLING:resourceType").is_some());
+    assert!(
+        rule.config_of("SLING:resourceType")
+            .expect("no pattern failure")
+            .is_some()
+    );
 }
 
 #[test]
@@ -310,6 +328,7 @@ fn an_unindexed_definition_reads_every_other_flag_as_false() {
     let rules = rules.expect("the definition reads");
     let found = rules.rules[0]
         .config_of("jcr:description")
+        .expect("no pattern failure")
         .expect("the definition");
     assert!(!found.index);
     assert!(
@@ -335,6 +354,7 @@ fn an_explicit_boost_forces_a_definition_analyzed() {
     let rules = rules.expect("the definition reads");
     let found = rules.rules[0]
         .config_of("jcr:title")
+        .expect("no pattern failure")
         .expect("the definition");
     assert!(found.analyzed, "a boosted field MUST be analyzed");
     assert!((found.boost - 2.5).abs() < f32::EPSILON);
@@ -352,6 +372,7 @@ fn a_relative_name_carries_its_ancestors() {
     let rules = rules.expect("the definition reads");
     let found = rules.rules[0]
         .config_of("jcr:content/metadata/dc:title")
+        .expect("no pattern failure")
         .expect("the definition");
     assert!(found.relative);
     assert_eq!(found.ancestors, vec!["jcr:content", "metadata"]);
@@ -738,8 +759,24 @@ fn a_node_no_rule_covers_resolves_to_nothing() {
     );
 }
 
+/// `nodeTypeIndex` is the **definition's** setting (`IndexDefinition`
+/// reads it from `defn`, and the inner `IndexingRule` consults that field);
+/// a rule's own `sync` then makes the synthesized type definitions
+/// synchronous, which keeps a `:property-index` the reindex does not build.
 #[test]
 fn a_synchronous_node_type_rule_is_refused_by_name() {
+    let definition = definition_with_rules(vec![
+        rule_over("nt:base", None),
+        ("nt:file".to_owned(), Node::new().boolean("sync", true)),
+    ])
+    .boolean("nodeTypeIndex", true);
+    let (_directory, rules) = read_rules("sync-node-type", &definition, None);
+    let Err(refusal) = rules else {
+        panic!("a synchronous nodeTypeIndex rule is refused");
+    };
+    assert!(refusal.to_string().contains("nodeTypeIndex"), "{refusal}");
+
+    // On a rule, `nodeTypeIndex` is no setting at all.
     let definition = definition_with_rules(vec![
         rule_over("nt:base", None),
         (
@@ -749,11 +786,15 @@ fn a_synchronous_node_type_rule_is_refused_by_name() {
                 .boolean("sync", true),
         ),
     ]);
-    let (_directory, rules) = read_rules("sync-node-type", &definition, None);
-    let Err(refusal) = rules else {
-        panic!("a synchronous nodeTypeIndex rule is refused");
-    };
-    assert!(refusal.to_string().contains("nodeTypeIndex"), "{refusal}");
+    let (_directory, rules) = read_rules("rule-node-type", &definition, None);
+    let rules = rules.expect("a rule-level nodeTypeIndex is ignored");
+    let file = rules
+        .rules
+        .iter()
+        .find(|rule| rule.node_type_name == "nt:file")
+        .expect("the nt:file rule");
+    assert!(!file.node_type_index);
+    assert!(file.properties.is_empty(), "{:?}", file.properties.keys());
 }
 
 #[test]
@@ -808,16 +849,39 @@ fn an_aggregate_matcher_walks_its_includes() {
     // `jcr:content` ends the first include, so it aggregates; `renditions`
     // matches the `*` of the second and continues; `metadata` under it
     // ends that one.
-    let matcher = aggregate.matcher();
-    let (after_content, outcome) = matcher.step("jcr:content", &node).expect("step");
-    assert!(matches!(outcome, Match::Aggregate(_)), "{outcome:?}");
-    let _ = after_content;
-    let (after_star, outcome) = matcher.step("renditions", &node).expect("step");
-    assert_eq!(outcome, Match::Continue);
-    let (_, outcome) = after_star.step("metadata", &node).expect("step");
-    assert!(matches!(outcome, Match::Aggregate(_)), "{outcome:?}");
-    let (_, outcome) = after_star.step("other", &node).expect("step");
-    assert_eq!(outcome, Match::Stop, "no include can match deeper");
+    let content = Matcher::new(Included::Node(&aggregate.includes[0]));
+    let stepped = content
+        .step("jcr:content", &node, "/oak:index/test")
+        .expect("step")
+        .expect("the first include matches");
+    assert!(stepped.is_found());
+    assert_eq!(stepped.matched_path(), Some("jcr:content"));
+    let metadata = Matcher::new(Included::Node(&aggregate.includes[1]));
+    let after_star = metadata
+        .step("renditions", &node, "/oak:index/test")
+        .expect("step")
+        .expect("`*` matches any name");
+    assert!(!after_star.is_found());
+    let mut deeper = Vec::new();
+    after_star
+        .next_set(&rules, &node, &mut deeper)
+        .expect("next set");
+    let [deeper] = deeper.as_slice() else {
+        panic!("a continuing matcher goes one element deeper: {deeper:?}");
+    };
+    let found = deeper
+        .step("metadata", &node, "/oak:index/test")
+        .expect("step")
+        .expect("the second element matches");
+    assert!(found.is_found());
+    assert_eq!(found.matched_path(), Some("renditions/metadata"));
+    assert!(
+        deeper
+            .step("other", &node, "/oak:index/test")
+            .expect("step")
+            .is_none(),
+        "no include can match deeper"
+    );
 }
 
 /// `unique` forces `sync`, and `sync` forces `propertyIndex`. A rule
@@ -878,7 +942,7 @@ fn an_includes_primary_type_is_enforced_on_the_last_step_alone() {
     let mut warnings: Vec<IndexWarning> = Vec::new();
     let rules = IndexingRules::read(&node, "/oak:index/test", &root, &mut warnings)
         .expect("the definition reads");
-    let matcher = rules.rules[0].aggregate.matcher();
+    let matcher = Matcher::new(Included::Node(&rules.rules[0].aggregate.includes[0]));
     let resource = repository
         .node_at_path("/oak:index/test/resource")
         .expect("resolve the node")
@@ -887,12 +951,15 @@ fn an_includes_primary_type_is_enforced_on_the_last_step_alone() {
         .node_at_path("/oak:index/test/folder")
         .expect("resolve the node")
         .expect("the node exists");
-    let (_, outcome) = matcher.step("jcr:content", &resource).expect("step");
-    assert!(matches!(outcome, Match::Aggregate(_)), "{outcome:?}");
-    let (_, outcome) = matcher.step("jcr:content", &folder).expect("step");
-    assert_eq!(
-        outcome,
-        Match::Stop,
+    let outcome = matcher
+        .step("jcr:content", &resource, "/oak:index/test")
+        .expect("step");
+    assert!(outcome.is_some_and(|matched| matched.is_found()));
+    let outcome = matcher
+        .step("jcr:content", &folder, "/oak:index/test")
+        .expect("step");
+    assert!(
+        outcome.is_none(),
         "the primary type is enforced on the last step"
     );
 }

@@ -8,14 +8,22 @@
 //! # What is here
 //!
 //! [`rules`] for the indexing rules and their property definitions,
+//! [`applied_rule`] for a rule as it applies to a node's type,
 //! [`name_pattern`] for `isRegexp` names, [`aggregate`] for the node
 //! aggregates, [`document_maker`] for the maker itself, [`facets`] for the
 //! facet fields and [`binaries`] for the text a binary property
-//! contributes.
+//! contributes; [`relative_includes`] for what a rule hands the synchronous
+//! editor's aggregate matchers; [`image_tika`] for what the pinned image's
+//! Tika extracts on the synchronous path.
 
 pub mod aggregate;
+pub mod applied_rule;
 pub mod binaries;
+pub mod config_util;
+pub mod definition_settings;
 pub mod document_maker;
 pub mod facets;
+pub mod image_tika;
 pub mod name_pattern;
+pub mod relative_includes;
 pub mod rules;

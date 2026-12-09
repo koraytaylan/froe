@@ -66,6 +66,7 @@ use crate::writer::content_edit::snapshot::typed_property;
 use crate::writer::content_edit::version::CheckedInPolicy;
 
 pub(crate) use binary::uses_external_blob_store;
+pub(crate) use child_order::append_to_child_order_of_root_write;
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
 pub(crate) use data_store::DataStore;
 pub use data_store::{DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions};

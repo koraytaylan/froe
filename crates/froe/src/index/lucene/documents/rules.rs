@@ -18,13 +18,16 @@
 use std::collections::BTreeMap;
 
 use crate::content::node::NodeState;
-use crate::content::property::PropertyValue;
 use crate::index::lucene::documents::aggregate::{self, Aggregate};
+pub use crate::index::lucene::documents::applied_rule::{AppliedRule, RuleContext};
+use crate::index::lucene::documents::config_util::Reader;
+use crate::index::lucene::documents::definition_settings;
 use crate::index::lucene::documents::name_pattern::{ALL_PROPERTIES, NamePattern};
+use crate::index::lucene::documents::relative_includes::{self, RelativeInclude};
 use crate::index::value_pattern::ValuePattern;
 use crate::index::{
-    IndexError, IndexResult, IndexWarning, children_in_tree_order, converting_boolean,
-    converting_long, converting_strings, strict_name, strict_names, strict_string, values_of,
+    IndexError, IndexResult, IndexWarning, children_in_tree_order, converting_strings, strict_name,
+    strict_names, strict_string,
 };
 
 /// `PropertyDefinition.DEFAULT_BOOST`.
@@ -75,8 +78,9 @@ pub struct IndexingRule {
     pub boost: f32,
     /// `includePropertyTypes`, empty for the rule's own default of all.
     pub include_property_types: Vec<String>,
-    /// `nodeTypeIndex`, which makes the rule a pure node-type index over
-    /// `jcr:primaryType` and `jcr:mixinTypes`.
+    /// The **definition's** `nodeTypeIndex` (`IndexDefinition.nodeTypeIndex`,
+    /// which the inner `IndexingRule` reads), making every rule a pure
+    /// node-type index over `jcr:primaryType` and `jcr:mixinTypes`.
     pub node_type_index: bool,
     /// `indexNodeName`, or a property definition named `:nodeName`.
     pub node_name_indexed: bool,
@@ -90,6 +94,17 @@ pub struct IndexingRule {
     pub patterns: Vec<(NamePattern, PropertyDefinition)>,
     /// The rule's node aggregates.
     pub aggregate: Aggregate,
+    /// The rule's `propAggregate`, in Oak's tree order: one
+    /// `PropertyInclude` per relative definition `collectPropConfigs`
+    /// created — a later `put` replacing it or not — and, for the
+    /// synchronous editor, a `function`'s `FunctionInclude`s.
+    pub relative_includes: Vec<RelativeInclude>,
+    /// `nullCheckEnabledProperties`: every definition `collectPropConfigs`
+    /// created with `nullCheckEnabled`, in tree order — one a later `put`
+    /// replaced in [`Self::properties`] included.
+    pub null_checked: Vec<PropertyDefinition>,
+    /// `notNullCheckEnabledProperties`, likewise.
+    pub not_null_checked: Vec<PropertyDefinition>,
     /// `aggregate.hasNodeAggregates() || hasAnyFullTextEnabledProperty()`,
     /// which is what selects `oakCodec`.
     pub fulltext_enabled: bool,
@@ -109,15 +124,24 @@ impl IndexingRule {
     /// then the patterns in order. **A hidden name goes through the
     /// patterns too** — Oak's own comment calls that bug compatibility,
     /// and it is why `:nodeName` reaches a catch-all pattern.
-    #[must_use]
-    pub fn config_of(&self, property_name: &str) -> Option<&PropertyDefinition> {
+    ///
+    /// # Errors
+    ///
+    /// [`IndexError::NamePatternFailed`] where a pattern the name reaches
+    /// fails to match as Java's would (see [`NamePattern::matches`]).
+    pub fn config_of(
+        &self,
+        property_name: &str,
+    ) -> Result<Option<&PropertyDefinition>, IndexError> {
         if let Some(definition) = self.properties.get(&fold_case(property_name)) {
-            return Some(definition);
+            return Ok(Some(definition));
         }
-        self.patterns
-            .iter()
-            .find(|(pattern, _)| pattern.matches(property_name))
-            .map(|(_, definition)| definition)
+        for (pattern, definition) in &self.patterns {
+            if pattern.matches(property_name)? {
+                return Ok(Some(definition));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether the rule registers under a node type name, which is Oak's
@@ -135,54 +159,6 @@ impl IndexingRule {
             .values()
             .chain(self.patterns.iter().map(|(_, definition)| definition))
     }
-
-    /// The **relative** definitions, which Oak turns into
-    /// `Aggregate.PropertyInclude`s and combines in front of the rule's
-    /// node aggregates:
-    ///
-    /// ```java
-    /// for (PropertyDefinition pd : propConfigs.values()) {
-    ///     if (pd.relative) propIncludes.add(new Aggregate.PropertyInclude(pd));
-    /// }
-    /// …
-    /// includes.addAll(propAggregate.getIncludes());
-    /// if (nodeAggregate != null) includes.addAll(nodeAggregate.getIncludes());
-    /// ```
-    ///
-    /// A relative name reaches nothing through [`Self::config_of`] — that
-    /// is asked about a node's own property name, whose parent is empty —
-    /// so this walk is the **only** way such a definition contributes a
-    /// field, and `jcr:content/…` is the shape AEM's own definitions are
-    /// written in.
-    #[must_use]
-    pub fn property_includes(&self) -> Vec<PropertyInclude<'_>> {
-        let exact = self.properties.values().map(|definition| PropertyInclude {
-            definition,
-            pattern: None,
-        });
-        let patterned = self
-            .patterns
-            .iter()
-            .map(|(pattern, definition)| PropertyInclude {
-                definition,
-                pattern: Some(pattern),
-            });
-        exact
-            .chain(patterned)
-            .filter(|include| include.definition.relative)
-            .collect()
-    }
-}
-
-/// One relative property definition as the aggregate walk needs it: the
-/// definition, and — for a regular-expression one — the compiled name
-/// expression its ancestor's property names are matched against.
-#[derive(Clone, Copy, Debug)]
-pub struct PropertyInclude<'rule> {
-    /// The definition itself.
-    pub definition: &'rule PropertyDefinition,
-    /// The pattern, for an `isRegexp` definition.
-    pub pattern: Option<&'rule NamePattern>,
 }
 
 /// One `properties/<name>` child of a rule.
@@ -313,41 +289,11 @@ pub struct IndexingRules {
 
 /// Folds a name the way Oak's `String.CASE_INSENSITIVE_ORDER` does for the
 /// names a definition holds.
-fn fold_case(name: &str) -> String {
+pub(crate) fn fold_case(name: &str) -> String {
     name.to_lowercase()
 }
 
 // ---------------------------------------------------------- the reading
-
-/// `ConfigUtil.getOptionalValue` for a boolean: absent is the default,
-/// present is read **converting**, so a `STRING` `"true"` counts.
-fn optional_boolean(node: &NodeState<'_>, name: &str, default: bool) -> IndexResult<bool> {
-    let property = node.property(name)?;
-    Ok(match property {
-        None => default,
-        Some(property) => converting_boolean(Some(&property)),
-    })
-}
-
-/// The same for a long.
-fn optional_long(node: &NodeState<'_>, name: &str, default: i64) -> IndexResult<i64> {
-    Ok(converting_long(node.property(name)?.as_ref()).unwrap_or(default))
-}
-
-/// `ConfigUtil.getOptionalValue` for a float, which Oak reads through
-/// `Type.DOUBLE`.
-fn optional_float(node: &NodeState<'_>, name: &str, default: f32) -> IndexResult<f32> {
-    let Some(property) = node.property(name)? else {
-        return Ok(default);
-    };
-    let Some(text) = values_of(&property)
-        .first()
-        .and_then(PropertyValue::as_text)
-    else {
-        return Ok(default);
-    };
-    Ok(text.parse::<f32>().unwrap_or(default))
-}
 
 impl PropertyDefinition {
     /// Reads one `properties/<name>` child, in the order Oak's own
@@ -377,18 +323,39 @@ impl PropertyDefinition {
                 });
             }
         }
-        let is_regexp = optional_boolean(node, "isRegexp", false)?;
-        let name = strict_string(node.property("name")?.as_ref())
-            .map_or_else(|| node_name.to_owned(), str::to_owned);
+        Self::read_unrestricted(definition_path, node_name, node, warnings)
+    }
+
+    /// [`Self::read`] without its refusals of what only a document carries
+    /// (`function`, `dynamicBoost`, `useInSimilarity`, `similarityTags`),
+    /// which is what the synchronous editor's callback reads.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the property reads; [`IndexError::DefinitionRejected`]
+    /// and [`IndexError::ValuePatternFailed`] where Oak's own constructor
+    /// throws.
+    pub fn read_unrestricted(
+        definition_path: &str,
+        node_name: &str,
+        node: &NodeState<'_>,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<Self> {
+        let reader = Reader::constructor(definition_path);
+        let is_regexp = reader.boolean(node, "isRegexp", false)?;
+        // `getNamePropertyValue`: `getValue(Type.STRING)`, converting.
+        let name = reader
+            .string(node, "name")?
+            .unwrap_or_else(|| node_name.to_owned());
         let relative = is_relative_property(&name);
-        let boost = optional_float(node, "boost", DEFAULT_BOOST)?;
-        let weight = optional_long(node, "weight", DEFAULT_PROPERTY_WEIGHT)?;
-        let index = optional_boolean(node, "index", true)?;
+        let boost = reader.float(node, "boost", DEFAULT_BOOST)?;
+        let weight = reader.long(node, "weight", DEFAULT_PROPERTY_WEIGHT)?;
+        let index = reader.boolean(node, "index", true)?;
         // Everything below is `getOptionalValueIfIndexed`: an unindexed
         // definition reads as false however it is written.
         let if_indexed = |name: &str, default: bool| -> IndexResult<bool> {
             if index {
-                optional_boolean(node, name, default)
+                reader.boolean(node, name, default)
             } else {
                 Ok(false)
             }
@@ -406,11 +373,12 @@ impl PropertyDefinition {
         if null_check_enabled && is_regexp {
             // `PropertyDefinition.validate` throws, so Oak cannot load the
             // definition at all.
-            return Err(IndexError::UnsupportedDefinition {
+            return Err(IndexError::DefinitionRejected {
                 definition_path: definition_path.to_owned(),
-                feature: format!(
-                    "the property definition {node_name} sets nullCheckEnabled on a regular \
-                     expression, which Oak's own validation refuses"
+                exception: "IllegalStateException".to_owned(),
+                details: format!(
+                    "nullCheckEnabled can be set to true for property definition using regular \
+                     expression (the property definition {node_name})"
                 ),
             });
         }
@@ -497,29 +465,38 @@ impl IndexingRule {
         definition_path: &str,
         node_type_name: &str,
         node: &NodeState<'_>,
-        content_root: &NodeState<'_>,
-        aggregates: &[Aggregate],
+        context: RuleContext<'_, '_>,
         for_documents: bool,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
-        let inherited = optional_boolean(node, "inherited", true)?;
-        let node_type_index = optional_boolean(node, "nodeTypeIndex", false)?;
+        let RuleContext {
+            content_root,
+            aggregates,
+            node_type_index,
+        } = context;
+        let reader = Reader::constructor(definition_path);
+        let inherited = reader.boolean(node, "inherited", true)?;
         let mut properties: BTreeMap<String, PropertyDefinition> = BTreeMap::new();
         let mut patterns = Vec::new();
+        let mut relative_includes = Vec::new();
+        let mut created = Vec::new();
         if node_type_index {
-            // A pure node-type rule indexes `jcr:primaryType` and
-            // `jcr:mixinTypes` and ignores every property definition. Its
-            // `sync` is the rule's own, and a synchronous rule keeps a
-            // `:property-index` this plan does not build.
-            if optional_boolean(node, "sync", false)? {
+            // `collectPropConfigs` under the **definition's** `nodeTypeIndex`:
+            // `createNodeTypeDefinition` for both type properties, `sync`
+            // the rule's own, and every `properties` child ignored.
+            let sync = reader.boolean(node, "sync", false)?;
+            if for_documents && sync {
+                // A synchronous rule keeps a `:property-index` this plan's
+                // reindex does not build.
                 return Err(IndexError::UnsupportedDefinition {
                     definition_path: definition_path.to_owned(),
                     feature: format!(
-                        "the rule {node_type_name} is a synchronous nodeTypeIndex, which Oak \
-                         keeps a :property-index for"
+                        "the rule {node_type_name} of a nodeTypeIndex definition is synchronous, \
+                         which Oak keeps a :property-index for"
                     ),
                 });
             }
+            relative_includes::add_node_type_definitions(&mut properties, sync);
         } else if let Some(property_node) = node.child_node("properties")? {
             for (name, child) in children_in_tree_order(&property_node)? {
                 if properties.contains_key(&fold_case(&name)) {
@@ -530,30 +507,33 @@ impl IndexingRule {
                     // is skipped whole, refusals included.
                     continue;
                 }
-                let definition =
-                    PropertyDefinition::read(definition_path, &name, &child, warnings)?;
-                if for_documents && (definition.sync || definition.unique) {
-                    return Err(IndexError::UnsupportedDefinition {
-                        definition_path: definition_path.to_owned(),
-                        feature: format!(
-                            "the property definition {name} of rule {node_type_name} is {}, which \
-                             Oak keeps a :property-index for",
-                            if definition.unique { "unique" } else { "sync" }
-                        ),
-                    });
-                }
-                if definition.is_regexp {
-                    let pattern = NamePattern::parse(definition_path, &definition.name)?;
-                    patterns.push((pattern, definition));
+                let collected = (
+                    &mut properties,
+                    &mut patterns,
+                    &mut relative_includes,
+                    &mut created,
+                );
+                if for_documents {
+                    relative_includes::read_for_documents(
+                        (definition_path, node_type_name),
+                        (&name, &child),
+                        collected,
+                        warnings,
+                    )?;
                 } else {
-                    // A plain `put`: two children whose `name` properties
-                    // agree case-insensitively leave the **later** one, and
-                    // the earlier is gone from `propDefinitions` entirely.
-                    properties.insert(fold_case(&definition.name), definition);
+                    relative_includes::read_for_callback(
+                        definition_path,
+                        (&name, &child),
+                        collected,
+                        warnings,
+                    )?;
                 }
             }
         }
-        let aggregate = aggregate::for_node_type(aggregates, node_type_name);
+        if !node_type_index {
+            relative_includes::ensure_node_type_indexing_is_consistent(&mut properties);
+        }
+        let aggregate = aggregate::for_node_type(aggregates, node_type_name).clone();
         let fulltext_enabled = aggregate.has_node_aggregates()
             || properties
                 .values()
@@ -564,24 +544,16 @@ impl IndexingRule {
                 .values()
                 .chain(patterns.iter().map(|(_, definition)| definition))
                 .any(|definition| definition.node_scope_index);
-        // `jcr:primaryType` is on every node, so a rule that indexes it
-        // covers every node it applies to; so does a non-relative
-        // `nullCheckEnabled` property, which OAK-1085 is about.
-        let indexes_all_nodes_of_matching_type = node_type_index
-            || node_fulltext_indexed
-            || properties
-                .values()
-                .any(|definition| definition.null_check_enabled && !definition.relative)
-            || properties.contains_key(&fold_case("jcr:primaryType"));
-        let node_name_indexed = optional_boolean(node, "indexNodeName", false)?
+        let (null_checked, not_null_checked) = null_checks(created);
+        let node_name_indexed = reader.boolean(node, "indexNodeName", false)?
             || properties
                 .values()
                 .any(|definition| definition.name == NODE_NAME_PROPERTY);
-        let rule = Self {
+        let mut rule = Self {
             node_type_name: node_type_name.to_owned(),
             inherited,
             registered_types: registered_types(content_root, node_type_name, inherited)?,
-            boost: optional_float(node, "boost", DEFAULT_BOOST)?,
+            boost: reader.float(node, "boost", DEFAULT_BOOST)?,
             include_property_types: converting_strings(
                 node.property("includePropertyTypes")?.as_ref(),
             ),
@@ -590,31 +562,73 @@ impl IndexingRule {
             properties,
             patterns,
             aggregate,
+            relative_includes,
+            null_checked,
+            not_null_checked,
             fulltext_enabled,
             node_fulltext_indexed,
-            indexes_all_nodes_of_matching_type,
+            indexes_all_nodes_of_matching_type: false,
         };
         rule.validate(definition_path)?;
+        rule.indexes_all_nodes_of_matching_type = rule.all_nodes_indexed(node_fulltext_indexed)?;
         Ok(rule)
+    }
+
+    /// `areAlMatchingNodeByTypeIndexed`, for a rule whose combined
+    /// aggregate gives `nodeFullTextIndexed`:
+    ///
+    /// ```java
+    /// if (nodeTypeIndex) return true;
+    /// if (nodeFullTextIndexed) return true;
+    /// for (PropertyDefinition pd : nullCheckEnabledProperties) if (!pd.relative) return true;
+    /// return getConfig(JcrConstants.JCR_PRIMARYTYPE) != null;
+    /// ```
+    ///
+    /// `jcr:primaryType` is on every node, so a rule that indexes it — by
+    /// name, or through a pattern `getConfig` reaches — covers every node
+    /// it applies to; so does a non-relative `nullCheckEnabled` property,
+    /// which OAK-1085 is about.
+    fn all_nodes_indexed(&self, node_fulltext_indexed: bool) -> IndexResult<bool> {
+        Ok(self.node_type_index
+            || node_fulltext_indexed
+            || self
+                .null_checked
+                .iter()
+                .any(|definition| !definition.relative)
+            || self.config_of(relative_includes::PRIMARY_TYPE)?.is_some())
     }
 
     /// `IndexingRule.validateRuleDefinition`, which throws rather than
     /// warning: Oak cannot load such a definition at all.
     fn validate(&self, definition_path: &str) -> IndexResult<()> {
-        if self.node_type_name == "nt:base"
-            && self
-                .definitions()
-                .any(|definition| definition.null_check_enabled)
-        {
-            return Err(IndexError::UnsupportedDefinition {
+        if self.node_type_name == "nt:base" && !self.null_checked.is_empty() {
+            return Err(IndexError::DefinitionRejected {
                 definition_path: definition_path.to_owned(),
-                feature: "an nt:base rule carries a nullCheckEnabled property definition, which \
-                          Oak's own rule validation refuses"
+                exception: "IllegalStateException".to_owned(),
+                details: "nt:base based rule cannot have a PropertyDefinition with \
+                          nullCheckEnabled"
                     .to_owned(),
             });
         }
         Ok(())
     }
+}
+
+/// `nullCheckEnabledProperties` and `notNullCheckEnabledProperties`, each
+/// in the order the definitions were created.
+fn null_checks(
+    created: Vec<PropertyDefinition>,
+) -> (Vec<PropertyDefinition>, Vec<PropertyDefinition>) {
+    let null_checked = created
+        .iter()
+        .filter(|definition| definition.null_check_enabled)
+        .cloned()
+        .collect();
+    let not_null_checked = created
+        .into_iter()
+        .filter(|definition| definition.not_null_check_enabled)
+        .collect();
+    (null_checked, not_null_checked)
 }
 
 /// The node types a rule registers under: its own name, and — when
@@ -671,11 +685,17 @@ impl IndexingRules {
         content_root: &NodeState<'_>,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
+        let reader = Reader::constructor(definition_path);
+        let outside = Reader::outside(definition_path);
         let refuse = |feature: String| IndexError::UnsupportedDefinition {
             definition_path: definition_path.to_owned(),
             feature,
         };
-        let compat_version = optional_long(definition, "compatVersion", 2)?;
+        // Every conversion Oak's `LuceneIndexDefinition` makes, first: a
+        // definition Oak cannot build fails with Oak's exception ahead of
+        // anything froe refuses.
+        definition_settings::check(definition, definition_path)?;
+        let compat_version = outside.long(definition, "compatVersion", 2)?;
         if compat_version < 2 {
             return Err(refuse(format!(
                 "compatVersion {compat_version} names its analyzed fields without the `full:` \
@@ -721,7 +741,10 @@ impl IndexingRules {
             )),
             None => None,
         };
-        let maximum_field_length = converting_long(definition.property("maxFieldLength")?.as_ref());
+        let maximum_field_length = match definition.property("maxFieldLength")? {
+            Some(_) => Some(i64::from(outside.int(definition, "maxFieldLength", 0)?)),
+            None => None,
+        };
         if maximum_field_length == Some(0) {
             return Err(refuse(
                 "maxFieldLength is zero, which leaves every analyzed field empty in 4.7.2 rather \
@@ -739,15 +762,15 @@ impl IndexingRules {
         }
         let index_original_term = match definition.child_node("analyzers")? {
             None => false,
-            Some(analyzers) => optional_boolean(&analyzers, "indexOriginalTerm", false)?,
+            Some(analyzers) => reader.boolean(&analyzers, "indexOriginalTerm", false)?,
         };
         // `suggestion/@suggestAnalyzed`, falling back to the definition
         // root, which is where older definitions carry it.
         let suggest_analyzed = match definition.child_node("suggestion")? {
             Some(suggestion) if suggestion.property("suggestAnalyzed")?.is_some() => {
-                optional_boolean(&suggestion, "suggestAnalyzed", false)?
+                reader.boolean(&suggestion, "suggestAnalyzed", false)?
             }
-            _ => optional_boolean(definition, "suggestAnalyzed", false)?,
+            _ => reader.boolean(definition, "suggestAnalyzed", false)?,
         };
         let rules = Self {
             rules,
@@ -755,7 +778,7 @@ impl IndexingRules {
             codec,
             index_original_term,
             suggest_analyzed,
-            evaluate_path_restrictions: optional_boolean(
+            evaluate_path_restrictions: reader.boolean(
                 definition,
                 "evaluatePathRestrictions",
                 false,
@@ -782,6 +805,7 @@ impl IndexingRules {
         content_root: &NodeState<'_>,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
+        definition_settings::check(definition, definition_path)?;
         let (rules, aggregates) =
             Self::read_rule_list(definition, definition_path, content_root, false, warnings)?;
         Ok(Self {
@@ -814,15 +838,26 @@ impl IndexingRules {
                         .to_owned(),
             });
         };
-        let aggregates = aggregate::read_aggregates(definition)?;
+        // `this.nodeTypeIndex = getOptionalValue(defn, PROP_INDEX_NODE_TYPE, false);
+        //  this.aggregates = nodeTypeIndex ? Map.of() : collectAggregates(defn);`
+        let node_type_index =
+            Reader::constructor(definition_path).boolean(definition, "nodeTypeIndex", false)?;
+        let aggregates = if node_type_index {
+            Vec::new()
+        } else {
+            aggregate::read_aggregates(definition, definition_path)?
+        };
         let mut rules = Vec::new();
         for (node_type_name, node) in children_in_tree_order(&rule_node)? {
             rules.push(IndexingRule::read(
                 definition_path,
                 &node_type_name,
                 &node,
-                content_root,
-                &aggregates,
+                RuleContext {
+                    content_root,
+                    aggregates: &aggregates,
+                    node_type_index,
+                },
                 for_documents,
                 warnings,
             )?);
@@ -831,65 +866,51 @@ impl IndexingRules {
     }
 
     /// The rule that applies to a node, which is Oak's
-    /// `getApplicableIndexingRule`: the **primary type first**, then the
-    /// mixins in order, and within each the first rule registered under
-    /// that name.
+    /// `getApplicableIndexingRule(NodeState)`: the **primary type first**,
+    /// then the mixins in order, and within each the first rule registered
+    /// under that name — a rule's own registration covering its subtypes
+    /// when it is `inherited`.
+    ///
+    /// What applies is `new IndexingRule(rule, ntName)` for the name it was
+    /// found under, whose aggregate is that **name's**: see
+    /// [`AppliedRule`].
     ///
     /// # Errors
     ///
     /// Propagates the node-type reads.
-    /// The aggregate a **matched** node's own type declares, which is
-    /// `Aggregate.NodeInclude.getAggregate`:
-    ///
-    /// ```java
-    /// Aggregate agg = aggMapper.getAggregate(ConfigUtil.getPrimaryTypeName(state));
-    /// if (agg == null) {
-    ///     for (String mixin : ConfigUtil.getMixinNames(state)) {
-    ///         agg = aggMapper.getAggregate(mixin);
-    ///         if (agg != null) break;
-    ///     }
-    /// }
-    /// ```
-    ///
-    /// with `aggMapper` the definition's own `aggregates` map. The lookup
-    /// is by **name, exactly** — no rule, and no type inheritance.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the node-type reads.
-    pub fn aggregate_of(&self, node: &NodeState<'_>) -> IndexResult<Option<&Aggregate>> {
-        let primary = strict_name(node.property("jcr:primaryType")?.as_ref()).map(str::to_owned);
-        let mixins = strict_names(node.property("jcr:mixinTypes")?.as_ref()).unwrap_or_default();
-        for name in primary.into_iter().chain(mixins) {
-            if let Some(aggregate) = self
-                .aggregates
-                .iter()
-                .find(|aggregate| aggregate.node_type_name == name)
-            {
-                return Ok(Some(aggregate));
+    pub fn applicable_rule(&self, node: &NodeState<'_>) -> IndexResult<Option<AppliedRule<'_>>> {
+        // `IndexDefinition.getPrimaryTypeName`: a `NAME`, else a `STRING`,
+        // else `nt:base`; the mixins through `getValue(NAMES)`.
+        let primary_property = node.property(relative_includes::PRIMARY_TYPE)?;
+        let primary = strict_name(primary_property.as_ref())
+            .or_else(|| strict_string(primary_property.as_ref()))
+            .unwrap_or("nt:base")
+            .to_owned();
+        let mixins = converting_strings(node.property(relative_includes::MIXIN_TYPES)?.as_ref());
+        for name in std::iter::once(primary).chain(mixins) {
+            if let Some(rule) = self.rules.iter().find(|rule| rule.registers_under(&name)) {
+                return Ok(Some(AppliedRule::new(rule, &self.aggregates, &name)));
             }
         }
         Ok(None)
     }
 
-    /// The rule that applies to a node, which is Oak's
-    /// `getApplicableIndexingRule`: the **primary type first**, then the
-    /// mixins in order, and within each the first rule registered under
-    /// that name — a rule's own registration covering its subtypes when
-    /// it is `inherited`.
+    /// `getApplicableIndexingRule(ConfigUtil.getPrimaryTypeName(state))`:
+    /// the **primary type alone**, which is how the document maker finds
+    /// the rule covering an aggregated node.
     ///
     /// # Errors
     ///
-    /// Propagates the node-type reads.
-    pub fn applicable_rule(&self, node: &NodeState<'_>) -> IndexResult<Option<&IndexingRule>> {
-        let primary = strict_name(node.property("jcr:primaryType")?.as_ref()).map(str::to_owned);
-        let mixins = strict_names(node.property("jcr:mixinTypes")?.as_ref()).unwrap_or_default();
-        for name in primary.into_iter().chain(mixins) {
-            if let Some(rule) = self.rules.iter().find(|rule| rule.registers_under(&name)) {
-                return Ok(Some(rule));
-            }
-        }
-        Ok(None)
+    /// Propagates the node-type read.
+    pub fn rule_for_primary_type(
+        &self,
+        node: &NodeState<'_>,
+    ) -> IndexResult<Option<&IndexingRule>> {
+        let primary = aggregate::primary_type_of(node)?;
+        Ok(self
+            .rules
+            .iter()
+            .find(|rule| rule.registers_under(&primary)))
     }
 
     /// Two rules typing one property differently produce one field name

@@ -37,11 +37,19 @@ mod references;
 mod storage;
 
 #[cfg(test)]
+mod definition_settings_tests;
+#[cfg(test)]
+mod hybrid_aggregate_tests;
+#[cfg(test)]
 mod lifecycle_failure_tests;
 #[cfg(test)]
 mod lifecycle_lucene_tests;
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+mod sync_lucene_binary_tests;
+#[cfg(test)]
+mod term_lookup_tests;
 #[cfg(test)]
 mod tests;
 

@@ -29,9 +29,20 @@ pub(super) fn invalid_name(name: &str) -> EditError {
     )
 }
 
+/// `ValueFormatException` from the value factory that made a template's
+/// default value.
+fn invalid_value(message: &str) -> EditError {
+    EditError::rule(
+        "ValueFactory",
+        "/jcr:system/jcr:nodeTypes",
+        format!("ValueFormatException: {message}"),
+    )
+}
+
 /// `template` with every name mapped to its Oak name; default values of
-/// type `NAME` are mapped too, and `PATH` ones checked
-/// ([`super::cnd::oak_path`]).
+/// type `NAME` are mapped too, `PATH` ones mapped as the value factory
+/// does ([`super::jcr_path::oak_path`]) and `URI` ones checked by
+/// `java.net.URI`.
 pub(super) fn resolve(
     template: &NodeTypeTemplate,
     namespaces: &NamespaceMappings,
@@ -85,7 +96,12 @@ fn resolve_values(
                 .oak_name(name)
                 .map(TypedValue::Name)
                 .ok_or_else(|| invalid_name(name)),
-            TypedValue::Path(path) => super::cnd::oak_path(path, namespaces).map(TypedValue::Path),
+            TypedValue::Path(path) => super::jcr_path::oak_path(path, namespaces)
+                .map(TypedValue::Path)
+                .ok_or_else(|| invalid_value(&format!("Invalid path: {path}"))),
+            TypedValue::Uri(uri) if !crate::java::is_valid_java_uri(uri) => {
+                Err(invalid_value(&format!("Invalid value {uri} for type URI")))
+            }
             other => Ok(other.clone()),
         })
         .collect::<EditResult<Vec<_>>>()?;

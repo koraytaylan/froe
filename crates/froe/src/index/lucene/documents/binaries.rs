@@ -33,6 +33,7 @@
 //! keyed by the blob's content identity, which an inlined value does not
 //! have.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::content::BinaryValue;
@@ -63,6 +64,10 @@ pub enum BinaryTextFallback {
 pub struct BinaryTextPolicy {
     fallback: BinaryTextFallback,
     pre_extracted_text_directory: Option<PathBuf>,
+    /// What Oak's own extraction yields for particular values, decided
+    /// before the rebuild ([`super::image_tika`]).
+    /// Keyed by the value's debug form, which names its record or blob.
+    known: BTreeMap<String, Option<String>>,
 }
 
 impl BinaryTextPolicy {
@@ -72,7 +77,16 @@ impl BinaryTextPolicy {
         Self {
             fallback,
             pre_extracted_text_directory: None,
+            known: BTreeMap::new(),
         }
+    }
+
+    /// The same, answering `text` for `value` — `None` for no field —
+    /// ahead of the pre-extracted store and the fallback.
+    #[must_use]
+    pub fn with_known_text(mut self, value: &BinaryValue, text: Option<String>) -> Self {
+        self.known.insert(format!("{value:?}"), text);
+        self
     }
 
     /// The same, reading Oak's own pre-extracted text store first.
@@ -104,6 +118,9 @@ impl BinaryTextPolicy {
         if !has_mime_type {
             return None;
         }
+        if let Some(text) = self.known.get(&format!("{value:?}")) {
+            return text.clone();
+        }
         if let BinaryValue::External { blob_identifier } = value
             && let Some(text) = self.pre_extracted_text(blob_identifier)
         {
@@ -130,5 +147,29 @@ impl BinaryTextPolicy {
         }
         path.push(identity);
         std::fs::read_to_string(path).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BinaryTextFallback, BinaryTextPolicy, TEXT_EXTRACTION_ERROR};
+    use crate::content::BinaryValue;
+
+    #[test]
+    fn a_known_text_answers_ahead_of_the_fallback() {
+        let known = BinaryValue::External {
+            blob_identifier: "known#3".to_owned(),
+        };
+        let other = BinaryValue::External {
+            blob_identifier: "other#3".to_owned(),
+        };
+        let policy =
+            BinaryTextPolicy::new(BinaryTextFallback::Marker).with_known_text(&known, None);
+        assert_eq!(policy.text_of(&known, true), None);
+        assert_eq!(
+            policy.text_of(&other, true),
+            Some(TEXT_EXTRACTION_ERROR.to_owned())
+        );
+        assert_eq!(policy.text_of(&known, false), None);
     }
 }

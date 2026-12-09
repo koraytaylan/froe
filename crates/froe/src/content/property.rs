@@ -144,11 +144,10 @@ impl PropertyValue {
 /// with at least one fractional digit for magnitudes in
 /// `[10^-3, 10^7)`, and `d.dddEn` computerized scientific notation
 /// outside that range. Digit selection is the shortest representation
-/// that round-trips, like modern Java; a handful of extreme subnormals
-/// pick a different — equally round-tripping — shortest form (known
-/// residue: `Double.MIN_VALUE` renders `5.0E-324` here where Java prints
-/// `4.9E-324`; both parse to the identical bits, and a later Java
-/// compaction would re-render its own spelling).
+/// that round-trips, like modern Java (JDK 19+ `Double.toString`): when
+/// one digit would do, Java chooses the decimal of one *or two* digits
+/// closest to the value, which differs from the one-digit form only for
+/// subnormals — `Double.MIN_VALUE` is `4.9E-324`, not `5.0E-324`.
 #[must_use]
 pub fn double_to_text(value: f64) -> String {
     if value.is_nan() {
@@ -183,6 +182,11 @@ pub fn double_to_text(value: f64) -> String {
         .chars()
         .filter(|character| *character != '.')
         .collect();
+    let (digits, exponent) = if digits.len() == 1 {
+        closest_of_one_or_two_digits(value.abs()).unwrap_or((digits, exponent))
+    } else {
+        (digits, exponent)
+    };
 
     let sign = if value.is_sign_negative() { "-" } else { "" };
     let digit_count = digits.len() as i32;
@@ -222,6 +226,28 @@ pub fn double_to_text(value: f64) -> String {
         rendered.push_str(&exponent.to_string());
     }
     format!("{sign}{rendered}")
+}
+
+/// Java's choice when the shortest round-tripping decimal has one digit:
+/// the decimal of one or two digits closest to `magnitude`
+/// (`Double.toString`'s set `T`). Rust's `{:.1e}` rounds the exact binary
+/// value to two digits, which is that closest decimal; it is taken when it
+/// still rounds to `magnitude`, with a trailing zero dropped.
+fn closest_of_one_or_two_digits(magnitude: f64) -> Option<(String, i32)> {
+    let two_digits = format!("{magnitude:.1e}");
+    if two_digits.parse::<f64>().ok()?.to_bits() != magnitude.to_bits() {
+        return None;
+    }
+    let (mantissa, exponent_text) = two_digits.split_once('e')?;
+    let exponent = exponent_text.parse::<i32>().ok()?;
+    let mut digits: String = mantissa
+        .chars()
+        .filter(|character| *character != '.')
+        .collect();
+    if digits.ends_with('0') {
+        digits.pop();
+    }
+    Some((digits, exponent))
 }
 
 /// Reads and decodes the value record at `value_identifier` as a value of
@@ -447,5 +473,14 @@ mod tests {
                 "{value} round-trips"
             );
         }
+    }
+
+    #[test]
+    fn a_one_digit_shortest_form_takes_the_closest_two_digit_decimal() {
+        // JDK 19+ `Double.toString` (JDK-4511638).
+        use super::double_to_text;
+        assert_eq!(double_to_text(5e-324), "4.9E-324", "Double.MIN_VALUE");
+        assert_eq!(double_to_text(-1e-323), "-9.9E-324");
+        assert_eq!(double_to_text(1e23), "1.0E23");
     }
 }

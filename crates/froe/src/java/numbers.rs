@@ -92,3 +92,46 @@ pub(crate) fn parse_java_i32(value: &[u16]) -> Option<i32> {
     }
     Some(if negative { result } else { -result })
 }
+
+/// `BigDecimal.longValue()` of a canonical decimal: the integral part,
+/// truncated toward zero, reduced to its low 64 bits as
+/// `BigInteger.longValue()` does (two's complement of the magnitude when
+/// negative), or `None` for text that is not a decimal. A scale of −64 or less leaves no low bit set
+/// (`10^64` is a multiple of `2^64`), which is the JDK's own shortcut.
+pub(crate) fn big_decimal_long_value(text: &str) -> Option<i64> {
+    let (mantissa, exponent) = match text.find(['e', 'E']) {
+        Some(at) => (&text[..at], text[at + 1..].parse::<i64>().ok()?),
+        None => (text, 0),
+    };
+    let negative = mantissa.starts_with('-');
+    let mantissa = mantissa.trim_start_matches(['-', '+']);
+    let (integral, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let unscaled: Vec<u8> = integral.bytes().chain(fraction.bytes()).collect();
+    if unscaled.is_empty() || !unscaled.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let fraction_length = i64::try_from(fraction.len()).ok()?;
+    let scale = fraction_length - exponent;
+    let kept = if scale > 0 {
+        let dropped = usize::try_from(scale).unwrap_or(usize::MAX);
+        &unscaled[..unscaled.len().saturating_sub(dropped)]
+    } else {
+        &unscaled[..]
+    };
+    let mut low_bits = kept.iter().fold(0u64, |accumulated, digit| {
+        accumulated
+            .wrapping_mul(10)
+            .wrapping_add(u64::from(digit - b'0'))
+    });
+    if scale < 0 {
+        low_bits = if scale <= -64 {
+            0
+        } else {
+            (0..-scale).fold(low_bits, |accumulated, _| accumulated.wrapping_mul(10))
+        };
+    }
+    if negative {
+        low_bits = low_bits.wrapping_neg();
+    }
+    Some(i64::from_ne_bytes(low_bits.to_ne_bytes()))
+}

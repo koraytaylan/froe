@@ -2,100 +2,163 @@
 //! takes from **outside** the node it is made for.
 //!
 //! `docs/analysis/lucene-oak-documents.md` §4, from `oak-search`'s
-//! `Aggregate` and `FulltextDocumentMaker.indexAggregates`.
+//! `Aggregate.collectAggregates` and `FulltextDocumentMaker.indexAggregates`
+//! (1.90.0).
 //!
-//! Oak combines two kinds of include into one list — the relative property
-//! definitions first, then the `aggregates/<type>/include*` children — and
-//! walks it per child. A matched node contributes its properties, and a
-//! matched node whose own rule declares an aggregate is entered in turn,
-//! as deep as `reaggregateLimit` allows.
+//! The applied rule's combined aggregate is one list — the relative
+//! property definitions in tree order, then the node includes declared
+//! under the type the rule applied through — and the walk is Oak's own:
+//! one [`Matcher`] per include, stepped child by child. At each node, the
+//! children visited are every child in stored order when some live
+//! matcher's element is `*`, and otherwise the children the matchers name,
+//! in the order a `java.util.HashMap` keyed by those names iterates. Per
+//! child, every matcher is stepped in order: one that ends its include
+//! hands its results to the document **at once**, and the survivors —
+//! one element deeper, or the matched node's own type's aggregate — make
+//! the set the child is walked with.
+
+use crate::java_hash::JavaHashMap;
 
 use super::{
-    DocumentMaker, DocumentState, FULLTEXT_FIELD, IndexResult, IndexingRule, Match, Matcher,
-    NodeState, PropertyInclude, PropertyState, PropertyType, RELATIVE_NODE_PREFIX, values_of,
+    DocumentMaker, DocumentState, FULLTEXT_FIELD, IndexResult, NodeState, PropertyState,
+    PropertyType, RELATIVE_NODE_PREFIX, values_of,
 };
+use crate::index::lucene::documents::aggregate::{Included, Matcher};
+use crate::index::lucene::documents::relative_includes::RelativeInclude;
+use crate::index::lucene::documents::rules::{AppliedRule, IndexingRule};
 
 impl DocumentMaker<'_> {
-    /// §4: the aggregates, whose values arrive in each aggregated node's
-    /// property order — and, in front of them, the relative property
-    /// definitions Oak turns into property includes of the same walk.
+    /// §4: `indexingRule.getAggregate().collectAggregates(state, collector)`.
+    ///
+    /// `collectAggregates(root)` first asks `matchingType(nodeTypeName,
+    /// root)`, which the applied rule always passes: its name is the
+    /// primary type or the mixin it was found under.
     pub(super) fn index_aggregates(
         &self,
         node: &NodeState<'_>,
-        rule: &IndexingRule,
+        rule: &AppliedRule<'_>,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        let property_includes = rule.property_includes();
-        // Before the node is read for anything: a definition with neither
-        // include kind is the common one, and it owes this walk nothing.
-        if !rule.aggregate.has_node_aggregates() && property_includes.is_empty() {
+        let matchers: Vec<Matcher<'_>> = rule
+            .relative_includes
+            .iter()
+            .map(Included::Property)
+            .chain(rule.aggregate.includes.iter().map(Included::Node))
+            .map(Matcher::new)
+            .collect();
+        // A definition with neither include kind is the common one, and it
+        // owes this walk nothing — not even a read of the node.
+        if matchers.is_empty() {
             return Ok(());
         }
         let walk = AggregateWalk {
-            rule,
+            rule: rule.rule(),
             // Oak hands `indexProperty` the **document's own** node state
             // for a property include, however deep the property lives, so
             // the binary gate is the root node's `jcr:mimeType`.
             root_has_mime_type: node.property("jcr:mimeType")?.is_some(),
-            property_includes,
         };
-        let level = AggregateLevel {
-            nodes: rule.aggregate.matcher(),
-            properties: PropertyIncludeMatcher::new(&walk.property_includes),
-        };
-        self.walk_aggregate(&walk, &level, node, "", state)
+        self.collect_aggregates(&walk, node, &matchers, state)
     }
 
-    /// One level of the aggregate walk.
-    ///
-    /// The two include kinds are one list in Oak, the property includes in
-    /// front of the node ones, and `collectAggregates` evaluates that list
-    /// **per child** — so a child that ends both kinds contributes its
-    /// property-include fields first.
-    fn walk_aggregate(
+    /// `Aggregate.collectAggregates(nodeState, matchers, collector)`.
+    fn collect_aggregates(
         &self,
         walk: &AggregateWalk<'_>,
-        level: &AggregateLevel<'_>,
         node: &NodeState<'_>,
-        matched: &str,
+        matchers: &[Matcher<'_>],
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        for (name, child) in node.child_node_entries()? {
-            let (next_properties, ended_properties) = level.properties.step(&name);
-            let (next_nodes, outcome) = level.nodes.step(&name, &child)?;
-            for include in ended_properties {
-                self.index_property_include(&child, walk, include, state)?;
-            }
-            // `Matcher.getMatchedPath`: the path of the matched node
-            // **relative to the node the document is for**, which is what
-            // the document's own rule is asked about below.
-            let child_path = if matched.is_empty() {
-                name.clone()
-            } else {
-                format!("{matched}/{name}")
-            };
-            match outcome {
-                Match::Stop if next_properties.is_exhausted() => continue,
-                Match::Stop | Match::Continue => {}
-                Match::Aggregate(includes) => {
-                    for include in includes {
-                        let relative = include.relative_node.then(|| {
-                            format!("{RELATIVE_NODE_PREFIX}{}", include.elements.join("/"))
-                        });
-                        let names: Vec<&str> = std::iter::once(FULLTEXT_FIELD)
-                            .chain(relative.as_deref())
-                            .collect();
-                        self.aggregate_node(&child, walk.writing_into(&names, &child_path), state)?;
-                    }
+        for (name, child) in self.children_to_match(node, matchers)? {
+            let mut next = Vec::new();
+            for matcher in matchers {
+                let Some(result) = matcher.step(&name, &child, self.definition_path)? else {
+                    continue;
+                };
+                if result.is_found() {
+                    self.collect_results(walk, &result, &child, state)?;
                 }
+                result.next_set(self.rules, &child, &mut next)?;
             }
-            let next = AggregateLevel {
-                nodes: next_nodes,
-                properties: next_properties,
-            };
-            self.walk_aggregate(walk, &next, &child, &child_path, state)?;
+            if !next.is_empty() {
+                self.collect_aggregates(walk, &child, &next, state)?;
+            }
         }
         Ok(())
+    }
+
+    /// `hasPatternMatcher` chooses between the two child walks:
+    /// `getChildNodeEntries()` when some matcher's element is `*`, and
+    /// otherwise `collectAggregatesForDirectMatchers`' `HashMap` of the
+    /// children the matchers name — iterated in Java's hash order, not
+    /// in stored order.
+    fn children_to_match<'node>(
+        &self,
+        node: &NodeState<'node>,
+        matchers: &[Matcher<'_>],
+    ) -> IndexResult<Vec<(String, NodeState<'node>)>> {
+        let mut pattern_based = false;
+        for matcher in matchers {
+            if matcher.is_pattern_based(self.definition_path)? {
+                pattern_based = true;
+                break;
+            }
+        }
+        if pattern_based {
+            return Ok(node.child_node_entries()?);
+        }
+        let mut found = Vec::new();
+        let mut by_name: JavaHashMap<usize> = JavaHashMap::new();
+        for matcher in matchers {
+            let name = matcher.element(self.definition_path)?;
+            if let Some(child) = node.child_node(name)? {
+                found.push((name.to_owned(), child));
+                by_name.insert(name.to_owned(), found.len() - 1);
+            }
+        }
+        // `children.put(nodeName, …)` keeps the first insertion's place;
+        // the entry is the same child either way.
+        let order: Vec<usize> = by_name.iter().map(|(_, at)| *at).collect();
+        let mut slots: Vec<Option<(String, NodeState<'node>)>> =
+            found.into_iter().map(Some).collect();
+        Ok(order
+            .into_iter()
+            .filter_map(|at| slots.get_mut(at).and_then(Option::take))
+            .collect())
+    }
+
+    /// `Matcher.collectResults`: a property include's properties at the
+    /// matched node, or a node include's node — into
+    /// `fullnode:<rootIncludePath>` first when the **root** include is a
+    /// `relativeNode` one, then into `:fulltext`.
+    ///
+    /// ```java
+    /// if (rootInclude.relativeNode) results.onResult(new NodeIncludeResult(nodePath, rootIncludePath, nodeState));
+    /// results.onResult(new NodeIncludeResult(nodePath, nodeState));
+    /// ```
+    fn collect_results(
+        &self,
+        walk: &AggregateWalk<'_>,
+        matcher: &Matcher<'_>,
+        node: &NodeState<'_>,
+        state: &mut DocumentState,
+    ) -> IndexResult<()> {
+        let node_path = matcher.matched_path().unwrap_or_default();
+        match matcher.include() {
+            Included::Property(include) => self.index_property_include(node, walk, include, state),
+            Included::Node(_) => {
+                if let Included::Node(root) = matcher.root_include()
+                    && root.relative_node
+                {
+                    let field = format!(
+                        "{RELATIVE_NODE_PREFIX}{}",
+                        matcher.root_include_path().unwrap_or_default()
+                    );
+                    self.aggregate_node(node, &field, node_path, walk.rule, state)?;
+                }
+                self.aggregate_node(node, FULLTEXT_FIELD, node_path, walk.rule, state)
+            }
+        }
     }
 
     /// One property include's fields, under the **relative path** as the
@@ -115,11 +178,11 @@ impl DocumentMaker<'_> {
         &self,
         node: &NodeState<'_>,
         walk: &AggregateWalk<'_>,
-        include: PropertyInclude<'_>,
+        include: &RelativeInclude,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        let definition = include.definition;
-        let parent = definition.ancestors.join("/");
+        let definition = &include.definition;
+        let parent = include.elements.join("/");
         for mut property in included_properties(node, include)? {
             property.name = format!("{parent}/{}", property.name);
             if definition.ordered {
@@ -136,29 +199,23 @@ impl DocumentMaker<'_> {
         Ok(())
     }
 
-    /// One aggregated node's properties, each a `:fulltext` value — and,
-    /// for a `relativeNode` include, a `fullnode:<include path>` one
-    /// **beside** it rather than instead of it.
+    /// `indexAggregatedNode`: one aggregated node's properties, each a
+    /// value of `field`.
     ///
-    /// Oak's own rebuild is what says "beside": over a definition whose
-    /// aggregate names one child twice, once plainly and once relatively,
-    /// the page's `:fulltext` carries that child's values **twice** and
-    /// `fullnode:jcr:content` carries them once — so the relative include
-    /// contributed to both fields.
-    ///
-    /// The property definition consulted here is the one the rule covering
-    /// **the aggregated node** holds, not the document's own rule:
-    /// `indexAggregatedNode` resolves `getApplicableIndexingRule(result
-    /// .nodeState)` and asks that rule whether the property is excluded
-    /// from aggregation.
+    /// The rule consulted for the node's own settings is the one its
+    /// **primary type** alone resolves to —
+    /// `getApplicableIndexingRule(ConfigUtil.getPrimaryTypeName(state))`,
+    /// no mixin consulted — and the document's rule answers for the path
+    /// relative to the document's own node.
     fn aggregate_node(
         &self,
         node: &NodeState<'_>,
-        into: AggregatedInto<'_>,
+        field: &str,
+        matched: &str,
+        document_rule: &IndexingRule,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        let names = into.names;
-        let covering = self.rules.applicable_rule(node)?;
+        let covering = self.rules.rule_for_primary_type(node)?;
         // `indexAggregatedNode`'s type gate is one rule's or the other's,
         // not both: the rule covering the **aggregated** node when one
         // does, and the document's own when none does.
@@ -167,7 +224,7 @@ impl DocumentMaker<'_> {
         // if (ruleAggNode != null) { if (!ruleAggNode.includePropertyType(tag)) continue; }
         // else if (!indexingRule.includePropertyType(tag)) continue;
         // ```
-        let included_types = covering.map_or(&into.document_rule.include_property_types, |rule| {
+        let included_types = covering.map_or(&document_rule.include_property_types, |rule| {
             &rule.include_property_types
         });
         let has_mime_type = node.property("jcr:mimeType")?.is_some();
@@ -187,15 +244,15 @@ impl DocumentMaker<'_> {
             // PropertyDefinition pd = indexingRule.getConfig(PathUtils.concat(result.nodePath, pname));
             // if (pd != null) { if (!pd.index) continue; if (pd.excludeFromAggregate) continue; }
             // ```
-            let relative_path = format!("{}/{}", into.matched, property.name);
-            let from_document = into.document_rule.config_of(&relative_path);
+            let relative_path = format!("{matched}/{}", property.name);
+            let from_document = document_rule.config_of(&relative_path)?;
             if from_document
                 .is_some_and(|definition| !definition.index || definition.exclude_from_aggregation)
             {
                 continue;
             }
             if property.property_type == PropertyType::Binary {
-                self.index_binary(&property, has_mime_type, names, state);
+                self.index_binary(&property, has_mime_type, &[field], state);
                 continue;
             }
             // And the rule covering the **aggregated** node, asked with
@@ -207,7 +264,10 @@ impl DocumentMaker<'_> {
             // PropertyDefinition pdAgg = ruleAggNode != null ? ruleAggNode.getConfig(pname) : null;
             // if (pdAgg != null && !pdAgg.nodeScopeIndex) continue;
             // ```
-            let definition = covering.and_then(|rule| rule.config_of(&property.name));
+            let definition = match covering {
+                Some(rule) => rule.config_of(&property.name)?,
+                None => None,
+            };
             if definition.is_some_and(|definition| !definition.node_scope_index) {
                 continue;
             }
@@ -215,123 +275,17 @@ impl DocumentMaker<'_> {
                 let Some(text) = value.as_text() else {
                     continue;
                 };
-                for name in names {
-                    let position = state.fields.len();
-                    self.index_fulltext(name, &text, None, state);
-                    if let Some(definition) = definition
-                        && let Some(field) = state.fields.get_mut(position)
-                    {
-                        // `if (pd != null) field.setBoost(pd.boost)`.
-                        field.boost = definition.boost;
-                    }
+                let position = state.fields.len();
+                self.index_fulltext(field, &text, None, state);
+                if let Some(definition) = definition
+                    && let Some(added) = state.fields.get_mut(position)
+                {
+                    // `if (pd != null) field.setBoost(pd.boost)`.
+                    added.boost = definition.boost;
                 }
             }
-        }
-        self.reaggregate(node, into, state)
-    }
-
-    /// The **re-aggregation**: an aggregated node whose own rule declares
-    /// an aggregate contributes that aggregate's nodes too, into the same
-    /// fields, after its own properties.
-    ///
-    /// `reaggregateLimit` — five by default — is how many levels deep that
-    /// goes, and the one compared is the **root** aggregate's, however
-    /// deep the walk is:
-    ///
-    /// ```java
-    /// Aggregate nextAgg = currentInclude.getAggregate(matchedNodeState);
-    /// if (nextAgg != null && aggregateStack.size() < rootState.rootAggregate.reAggregationLimit)
-    /// ```
-    ///
-    /// The aggregate entered is the **matched node's own type's**, from
-    /// the definition's `aggregates` map rather than through any rule —
-    /// see [`IndexingRules::aggregate_of`]. Oak's rebuild of the interop
-    /// fixture pins the rest: a `meta` child
-    /// of type `sling:Folder` whose own type declares `include0 = inner`
-    /// puts that grandchild's values in the page's `:fulltext` **and** in
-    /// the `fullnode:meta` of the relative include that reached `meta`.
-    fn reaggregate(
-        &self,
-        node: &NodeState<'_>,
-        into: AggregatedInto<'_>,
-        state: &mut DocumentState,
-    ) -> IndexResult<()> {
-        let Some(aggregate) = self.rules.aggregate_of(node)? else {
-            return Ok(());
-        };
-        if !aggregate.has_node_aggregates() || into.depth >= into.limit {
-            return Ok(());
-        }
-        self.walk_reaggregate(node, &aggregate.matcher(), into, state)
-    }
-
-    /// One level of a re-aggregation's own walk, which carries the field
-    /// names of the include that reached the node it started from.
-    fn walk_reaggregate(
-        &self,
-        node: &NodeState<'_>,
-        matcher: &Matcher<'_>,
-        into: AggregatedInto<'_>,
-        state: &mut DocumentState,
-    ) -> IndexResult<()> {
-        for (name, child) in node.child_node_entries()? {
-            let (next, outcome) = matcher.step(&name, &child)?;
-            let child_path = format!("{}/{name}", into.matched);
-            match outcome {
-                Match::Stop => continue,
-                Match::Continue => {}
-                Match::Aggregate(includes) => {
-                    // Once per include that ended here, as at the top
-                    // level — a node two includes name is aggregated
-                    // twice — and into the **outer** include's fields,
-                    // because the field name a re-aggregated value takes
-                    // is the one the walk entered with.
-                    for _ended in includes {
-                        self.aggregate_node(&child, into.deeper(&child_path), state)?;
-                    }
-                }
-            }
-            self.walk_reaggregate(&child, &next, into.at(&child_path), state)?;
         }
         Ok(())
-    }
-}
-
-/// What a matched node's values are written into: the fields, and how
-/// deep a re-aggregation from it may still go.
-#[derive(Clone, Copy)]
-struct AggregatedInto<'walk> {
-    /// `:fulltext`, and the `fullnode:<path>` of the include that reached
-    /// the node this descends from.
-    names: &'walk [&'walk str],
-    /// The rule the **document** is being made under, which is the type
-    /// gate's fallback for an aggregated node no rule covers and the rule
-    /// the `index` and `excludeFromAggregation` flags are read from.
-    document_rule: &'walk IndexingRule,
-    /// The matched node's path **relative to the document's own node**,
-    /// which is the key that rule is asked with.
-    matched: &'walk str,
-    /// The **root** aggregate's `reAggregationLimit`, which is the one Oak
-    /// compares its stack against however deep the stack is.
-    limit: usize,
-    /// How many aggregates the walk has entered, which is that stack's
-    /// size.
-    depth: usize,
-}
-
-impl<'walk> AggregatedInto<'walk> {
-    /// The same fields, one aggregate deeper, at the node `matched`.
-    fn deeper(self, matched: &'walk str) -> Self {
-        Self {
-            matched,
-            depth: self.depth + 1,
-            ..self
-        }
-    }
-
-    /// The same fields at a node of the current re-aggregation level.
-    const fn at(self, matched: &'walk str) -> Self {
-        Self { matched, ..self }
     }
 }
 
@@ -343,103 +297,19 @@ struct AggregateWalk<'rule> {
     /// is the gate a property include's binary is gated by however deep
     /// the property lives: Oak passes the root state to `indexProperty`.
     root_has_mime_type: bool,
-    /// The relative definitions, in Oak's own combined order.
-    property_includes: Vec<PropertyInclude<'rule>>,
 }
 
-impl AggregateWalk<'_> {
-    /// The fields an include of this walk writes into, at the top of the
-    /// aggregate stack.
-    fn writing_into<'names>(
-        &'names self,
-        names: &'names [&'names str],
-        matched: &'names str,
-    ) -> AggregatedInto<'names> {
-        AggregatedInto {
-            names,
-            document_rule: self.rule,
-            matched,
-            limit: usize::try_from(self.rule.aggregate.reaggregation_limit).unwrap_or(0),
-            depth: 0,
-        }
-    }
-}
-
-/// One level of the walk: where each include kind has matched to.
-struct AggregateLevel<'rule> {
-    nodes: Matcher<'rule>,
-    properties: PropertyIncludeMatcher<'rule>,
-}
-
-/// The property includes' half of the walk, which is the same state
-/// machine over each definition's **ancestor** elements.
-struct PropertyIncludeMatcher<'rule> {
-    includes: &'rule [PropertyInclude<'rule>],
-    /// One entry per live include: its index, and the depth it has
-    /// matched to.
-    live: Vec<(usize, usize)>,
-}
-
-impl<'rule> PropertyIncludeMatcher<'rule> {
-    fn new(includes: &'rule [PropertyInclude<'rule>]) -> Self {
-        let live = includes
-            .iter()
-            .enumerate()
-            .filter(|(_, include)| !include.definition.ancestors.is_empty())
-            .map(|(at, _)| (at, 0usize))
-            .collect();
-        Self { includes, live }
-    }
-
-    /// Steps into the child `name`, returning the level below and the
-    /// includes whose ancestor path ends on that child.
-    fn step(&self, name: &str) -> (Self, Vec<PropertyInclude<'rule>>) {
-        let mut live = Vec::new();
-        let mut ended = Vec::new();
-        for (at, depth) in &self.live {
-            let ancestors = &self.includes[*at].definition.ancestors;
-            let Some(element) = ancestors.get(*depth) else {
-                continue;
-            };
-            if element != MATCH_ALL_STEP && element != name {
-                continue;
-            }
-            if depth + 1 == ancestors.len() {
-                ended.push(self.includes[*at]);
-            } else {
-                live.push((*at, depth + 1));
-            }
-        }
-        (
-            Self {
-                includes: self.includes,
-                live,
-            },
-            ended,
-        )
-    }
-
-    /// Whether no include can still match below this level, which is the
-    /// property half of `Match::Stop`.
-    const fn is_exhausted(&self) -> bool {
-        self.live.is_empty()
-    }
-}
-
-/// `Aggregate.MATCH_ALL`, which an ancestor element carries as well.
-const MATCH_ALL_STEP: &str = "*";
-
-/// The properties one property include contributes at the node its
-/// ancestor path ended on.
+/// `PropertyInclude.collectResults`: the properties one property include
+/// contributes at the node its ancestor path ended on.
 ///
 /// ```java
 /// if (pattern != null) {
 ///     for (PropertyState ps : nodeState.getProperties()) {
-///         if (pattern.matcher(ps.getName()).matches()) results.onResult(…);
+///         if (!NodeStateUtils.isHidden(ps.getName()) && pattern.matcher(ps.getName()).matches()) results.onResult(…);
 ///     }
 /// } else {
 ///     PropertyState ps = nodeState.getProperty(propertyName);
-///     if (ps != null) results.onResult(…);
+///     if (ps != null && !NodeStateUtils.isHidden(ps.getName())) results.onResult(…);
 /// }
 /// ```
 ///
@@ -456,25 +326,19 @@ const MATCH_ALL_STEP: &str = "*";
 /// either kind.
 fn included_properties(
     node: &NodeState<'_>,
-    include: PropertyInclude<'_>,
+    include: &RelativeInclude,
 ) -> IndexResult<Vec<PropertyState>> {
-    let definition = include.definition;
-    let name = definition
-        .name
-        .rsplit('/')
-        .next()
-        .unwrap_or(&definition.name);
-    let Some(pattern) = include.pattern else {
-        if name.starts_with(':') {
+    if include.name_pattern.is_none() {
+        if include.property_name.starts_with(':') {
             return Ok(Vec::new());
         }
-        return Ok(node.property(name)?.into_iter().collect());
-    };
-    let parent = definition.ancestors.join("/");
-    Ok(node
-        .properties()?
-        .into_iter()
-        .filter(|property| !property.name.starts_with(':'))
-        .filter(|property| pattern.matches(&format!("{parent}/{}", property.name)))
-        .collect())
+        return Ok(node.property(&include.property_name)?.into_iter().collect());
+    }
+    let mut included = Vec::new();
+    for property in node.properties()? {
+        if !property.name.starts_with(':') && include.aggregates_property(&property.name)? {
+            included.push(property);
+        }
+    }
+    Ok(included)
 }

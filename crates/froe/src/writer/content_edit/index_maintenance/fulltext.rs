@@ -8,17 +8,23 @@
 //!
 //! The S6 bookkeeping is Oak's: a drawn `seed` when there is none, and a
 //! `:index-definition` clone when there is none or `refresh` is set. froe
-//! extracts no binary text, so a commit whose rebuild would meet a binary
-//! Oak extracts — one on a node with `jcr:mimeType` — is refused.
+//! runs no Tika: a binary's text is what [`ImageTika`] decides the pinned
+//! image yields without parsing, and a commit whose rebuild needs any other
+//! parse is refused naming the parser.
 
-use crate::content::property::PropertyType;
+use std::collections::BTreeMap;
+
+use crate::content::BinaryValue;
+use crate::content::property::{PropertyType, PropertyValue};
+use crate::content::value::read_binary_content;
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::IndexError;
-use crate::index::converting_boolean;
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
+use crate::index::lucene::documents::image_tika::{Binary, Extraction, ImageTika};
 use crate::index::lucene::documents::rules::IndexingRules;
 use crate::index::path_filter::PathVerdict;
+use crate::index::{converting_boolean, strict_string, values_of};
 use crate::progress::DiscardedProgress;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
@@ -34,7 +40,7 @@ use crate::writer::index::property_collector::walk_visible;
 use crate::writer::record_writer::SegmentSink;
 
 use super::lifecycle::Judgement;
-use super::providers::{Definition, Editor, Provided, index_failure};
+use super::providers::{Definition, Editor, ILLEGAL_STATE_EXCEPTION, Provided, index_failure};
 use super::{
     Cycle, NewWriter, Owner, RebuiltIndex, oak_failure, record_action, refusal, write_property,
 };
@@ -64,11 +70,27 @@ pub(super) fn fulltext_editor(
         return Ok(Provided::Skipped);
     }
     let mut warnings = Vec::new();
-    let rules = IndexingRules::read(node, index_path, &cycle.commit.after_root, &mut warnings)
+    let rules =
+        match IndexingRules::read(node, index_path, &cycle.commit.after_root, &mut warnings) {
+            // `IndexUpdate` catches an `IllegalStateException` out of
+            // `getIndexEditor` — a setting `ConfigUtil` cannot read as one value,
+            // or a constructor's own check — logs it and skips the definition
+            // for this commit (S6).
+            Err(IndexError::DefinitionRejected { exception, .. })
+                if exception == ILLEGAL_STATE_EXCEPTION =>
+            {
+                return Ok(Provided::Skipped);
+            }
+            read => read,
+        }
         .map_err(|error| match &error {
-            IndexError::ValuePatternFailed { reason, .. } => {
+            IndexError::ValuePatternFailed { reason, .. }
+            | IndexError::NamePatternFailed { reason, .. } => {
                 oak_failure(index_path, "PatternSyntaxException", reason)
             }
+            IndexError::DefinitionRejected {
+                exception, details, ..
+            } => oak_failure(index_path, exception, details),
             IndexError::UnsupportedDefinition { feature, .. } => refusal(
                 "R-sync-lucene",
                 index_path,
@@ -184,41 +206,111 @@ fn store_definition(
     Ok(())
 }
 
-/// A binary Oak's extraction would read: on a node with `jcr:mimeType`
-/// that the path filter includes.
-fn refuse_extracted_binaries(
+/// What Oak's extraction yields for every binary the rebuild may meet —
+/// each binary below a node the path filter includes, gated by its own node
+/// or by any ancestor that declares `jcr:mimeType` (a relative property
+/// include gates by the document's node) — as [`ImageTika`] decides it;
+/// a binary it cannot decide, or whose gates disagree, refuses the commit.
+fn binary_texts(
+    provider: &dyn crate::SegmentProvider,
     owner: &Owner<'_>,
     editor: &FulltextEditor,
-    index_path: &str,
-) -> EditResult<()> {
-    let mut found = None;
+    judgement: &Judgement<'_>,
+) -> EditResult<BinaryTextPolicy> {
+    let index_path = judgement.index_path.as_str();
+    let image = ImageTika::for_definition(&judgement.node, index_path)
+        .map_err(|error| index_failure(index_path, &error))?;
+    let filter = &editor.definition.path_filter;
+    let mut gates: BTreeMap<String, (Option<String>, bool)> = BTreeMap::new();
+    let mut decided: BTreeMap<String, (BinaryValue, Extraction)> = BTreeMap::new();
+    let mut refused: Option<String> = None;
     walk_visible(&owner.after, |node, path| {
-        if found.is_some() || editor.definition.path_filter.filter(path) != PathVerdict::Include {
+        if refused.is_some() {
             return Ok(());
         }
-        if node.property("jcr:mimeType")?.is_none() {
-            return Ok(());
+        if let Some(mime) = node.property("jcr:mimeType")? {
+            let encoded = strict_string(node.property("jcr:encoding")?.as_ref()).is_some();
+            gates.insert(
+                path.to_owned(),
+                (strict_string(Some(&mime)).map(str::to_owned), encoded),
+            );
         }
-        if node
-            .properties()?
+        let ancestry: Vec<&str> = std::iter::once(path)
+            .chain(path.match_indices('/').map(|(at, _)| &path[..at]))
+            .collect();
+        if !ancestry
             .iter()
-            .any(|property| property.property_type == PropertyType::Binary)
+            .any(|candidate| filter.filter(candidate) == PathVerdict::Include)
         {
-            found = Some(path.to_owned());
+            return Ok(());
+        }
+        for property in node.properties()? {
+            if property.property_type != PropertyType::Binary {
+                continue;
+            }
+            for value in values_of(&property) {
+                let PropertyValue::Binary(binary) = value else {
+                    continue;
+                };
+                let length = match &binary {
+                    BinaryValue::Inline { length, .. } => Some(*length),
+                    BinaryValue::External { blob_identifier } => blob_identifier
+                        .rsplit_once('#')
+                        .and_then(|(_, length)| length.parse().ok()),
+                };
+                let read = || match &binary {
+                    BinaryValue::Inline {
+                        record_identifier, ..
+                    } => read_binary_content(provider, *record_identifier).ok(),
+                    BinaryValue::External { .. } => None,
+                };
+                let subject = Binary {
+                    length,
+                    content: &read,
+                };
+                for gate in &ancestry {
+                    let Some((mime, encoding)) = gates.get(*gate) else {
+                        continue;
+                    };
+                    let encoded = *encoding && property.name == "jcr:data";
+                    let extraction = image.extract(mime.as_deref(), encoded, &subject);
+                    let key = format!("{binary:?}");
+                    if let Extraction::Refused(reason) = &extraction {
+                        refused = Some(format!("the binary at {path}/{}: {reason}", property.name));
+                        return Ok(());
+                    }
+                    if let Some((_, earlier)) = decided.get(&key)
+                        && *earlier != extraction
+                    {
+                        refused = Some(format!(
+                            "the binary at {path}/{} yields different text under the jcr:mimeType \
+                             of different nodes",
+                            property.name
+                        ));
+                        return Ok(());
+                    }
+                    decided.insert(key, (binary.clone(), extraction));
+                }
+            }
         }
         Ok(())
     })?;
-    match found {
-        Some(path) => Err(refusal(
+    if let Some(reason) = refused {
+        return Err(refusal(
             "R-sync-lucene",
             index_path,
-            format!(
-                "rebuilding it would extract the text of the binary at {path}, and froe runs \
-                 no text extraction"
-            ),
-        )),
-        None => Ok(()),
+            format!("rebuilding it would extract text froe does not reproduce — {reason}"),
+        ));
     }
+    let mut policy = BinaryTextPolicy::new(BinaryTextFallback::Skip);
+    for (value, extraction) in decided.into_values() {
+        let text = match extraction {
+            Extraction::Text(text) => Some(text),
+            Extraction::Nothing | Extraction::Refused(_) => None,
+        };
+        policy = policy.with_known_text(&value, text);
+    }
+    Ok(policy)
 }
 
 /// Plan 0010's reindex over the owner's subtree, and the definition
@@ -233,11 +325,10 @@ fn rebuild_whole<Sink: SegmentSink>(
     reindex: bool,
 ) -> EditResult<()> {
     let index_path = &judgement.index_path;
-    refuse_extracted_binaries(owner, editor, index_path)?;
+    let policy = binary_texts(cycle.commit.provider, owner, editor, judgement)?;
     let work = scratch_directory()?;
     let runs = RunLocation::new(work.join("runs"), "sync-lucene");
     let budget = SortBudget::of_bytes(SORT_BUDGET_BYTES);
-    let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip);
     let segment_directory = work.join("segment");
     let subject = LuceneRebuildSubject {
         state_root: &owner.after,

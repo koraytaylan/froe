@@ -23,8 +23,8 @@
 //!   `gc.log` parser accepts a Unicode digit and that the manifest reader
 //!   accepts an escaped key; that a helper in isolation does is not the
 //!   property anyone relies on.
-//! * The **Java-semantics primitives** the index plans add — [`url_encoder`]
-//!   and [`iso8601`] — are tested here, by replaying vectors a real JDK
+//! * The **Java-semantics primitives** the index plans add — [`url_encoder`],
+//!   [`iso8601`] and [`uri`] — are tested here, by replaying vectors a real JDK
 //!   produced. The
 //!   property being pinned *is* "this function equals Java's", so the test
 //!   belongs with the function, and the oracle is a file rather than a
@@ -36,6 +36,7 @@ mod iso8601;
 mod numbers;
 mod properties;
 mod split;
+mod uri;
 mod url_encoder;
 
 pub(crate) use floating::*;
@@ -43,4 +44,5 @@ pub(crate) use iso8601::*;
 pub(crate) use numbers::*;
 pub(crate) use properties::*;
 pub(crate) use split::*;
+pub(crate) use uri::*;
 pub(crate) use url_encoder::*;

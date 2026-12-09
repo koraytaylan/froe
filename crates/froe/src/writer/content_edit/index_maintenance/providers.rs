@@ -68,6 +68,9 @@ pub(super) enum Provided {
     Missing,
 }
 
+/// The exception `IndexUpdate` catches around `getIndexEditor`.
+pub(super) const ILLEGAL_STATE_EXCEPTION: &str = "IllegalStateException";
+
 /// S6.
 pub(super) fn editor(
     cycle: &mut Cycle<'_, '_>,

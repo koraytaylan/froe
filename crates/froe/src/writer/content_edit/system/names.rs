@@ -49,7 +49,8 @@ impl NamespaceMappings {
         self.by_prefix.get(prefix).map(String::as_str)
     }
 
-    fn prefix_of(&self, uri: &str) -> Option<&str> {
+    /// The prefix mapped to `uri`.
+    pub(super) fn prefix_of(&self, uri: &str) -> Option<&str> {
         self.by_prefix
             .iter()
             .find(|(_, mapped)| *mapped == uri)
@@ -111,6 +112,19 @@ fn is_valid_local_name(local: &str) -> bool {
         }
         true
     })
+}
+
+#[cfg(test)]
+impl NamespaceMappings {
+    /// Mappings holding exactly `pairs`.
+    pub(super) fn with<const N: usize>(pairs: [(&str, &str); N]) -> Self {
+        Self {
+            by_prefix: pairs
+                .iter()
+                .map(|(prefix, uri)| ((*prefix).to_owned(), (*uri).to_owned()))
+                .collect(),
+        }
+    }
 }
 
 #[cfg(test)]

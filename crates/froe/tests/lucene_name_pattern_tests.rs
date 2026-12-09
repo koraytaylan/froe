@@ -5,8 +5,9 @@
 //! image, through Oak's own `NamePattern` logic — the parent-and-name
 //! split and a whole-string match, not a bare regular-expression match.
 //!
-//! Every pattern froe's bounded subset accepts must answer as Java does,
-//! and every one it does not must be a refusal rather than a misreading.
+//! Every pattern must answer as Java does: froe evaluates the name
+//! expression with its exact `java.util.regex` engine, so only a pattern
+//! Java's own parser refuses is refused.
 //!
 //! `docs/analysis/lucene-oak-documents.md` §2.4 is the specification these
 //! confirm.
@@ -54,24 +55,11 @@ fn unescape(text: &str) -> String {
     }
 }
 
-/// The patterns froe refuses, with what it refuses them for. Every other
-/// pattern in the fixture must be carried exactly.
-const REFUSED: [(&str, &str); 10] = [
-    (r"\d+", "the escape"),
-    (r"\w+", "the escape"),
-    ("a{2,3}", "a counted quantifier"),
-    ("(?i)abc", "a group flag"),
-    ("(?:ab)c", "a group flag"),
-    (r"(a)\1", "the escape"),
-    ("(?=a)b", "a group flag"),
-    ("[[:alpha:]]", "a nested character class"),
-    ("a**", "a doubled quantifier"),
-    ("[z-a]", "a range whose end precedes its start"),
-];
-
+/// Every row answers as Java does: a pattern Java's parser refuses is
+/// refused here as a `PatternSyntaxException`, and every other one matches
+/// exactly as Java's engine did.
 #[test]
-fn every_supported_pattern_answers_as_javas_own_engine_does() {
-    let mut refused: Vec<String> = Vec::new();
+fn every_pattern_answers_as_javas_own_engine_does() {
     for vector in vectors() {
         match NamePattern::parse("/oak:index/test", &vector.pattern) {
             Ok(pattern) => {
@@ -80,7 +68,7 @@ fn every_supported_pattern_answers_as_javas_own_engine_does() {
                     "froe accepted {:?}, which Java's own parser refuses",
                     vector.pattern
                 );
-                let matched = pattern.matches(&vector.path);
+                let matched = pattern.matches(&vector.path).expect("a verdict");
                 assert_eq!(
                     matched,
                     vector.verdict == "match",
@@ -91,36 +79,19 @@ fn every_supported_pattern_answers_as_javas_own_engine_does() {
                 );
             }
             Err(refusal) => {
-                let expected = REFUSED
-                    .iter()
-                    .find(|(pattern, _)| *pattern == vector.pattern)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "froe refuses {:?}, which is in the subset: {refusal}",
-                            vector.pattern
-                        )
-                    });
-                assert!(
-                    refusal.to_string().contains(expected.1),
-                    "{:?} was refused for the wrong reason: {refusal}",
+                assert_eq!(
+                    vector.verdict, "invalid",
+                    "froe refuses {:?}, which Java compiles: {refusal}",
                     vector.pattern
                 );
                 assert!(
-                    matches!(refusal, IndexError::UnsupportedNamePattern { .. }),
+                    matches!(refusal, IndexError::NamePatternFailed { .. }),
                     "{refusal}"
                 );
-                refused.push(vector.pattern.clone());
+                assert!(refusal.to_string().contains("near index"), "{refusal}");
             }
         }
     }
-    refused.sort_unstable();
-    refused.dedup();
-    let mut expected: Vec<String> = REFUSED
-        .iter()
-        .map(|(pattern, _)| (*pattern).to_owned())
-        .collect();
-    expected.sort_unstable();
-    assert_eq!(refused, expected, "exactly these patterns are refused");
 }
 
 /// The catch-all is the one pattern whose parent is special-cased, and it
@@ -128,11 +99,12 @@ fn every_supported_pattern_answers_as_javas_own_engine_does() {
 #[test]
 fn the_catch_all_pattern_matches_a_relative_name_and_no_path() {
     let pattern = NamePattern::parse("/oak:index/test", ALL_PROPERTIES).expect("the catch-all");
-    assert!(pattern.matches("jcr:title"));
+    let matches = |path: &str| pattern.matches(path).expect("a verdict");
+    assert!(matches("jcr:title"));
     // A hidden name goes through the patterns too, which is the bug
     // compatibility Oak's own comment records.
-    assert!(pattern.matches(":nodeName"));
-    assert!(!pattern.matches("jcr:content/jcr:title"));
+    assert!(matches(":nodeName"));
+    assert!(!matches("jcr:content/jcr:title"));
     assert_eq!(pattern.text(), ALL_PROPERTIES);
 }
 
@@ -142,25 +114,32 @@ fn the_catch_all_pattern_matches_a_relative_name_and_no_path() {
 #[test]
 fn a_patterns_parent_path_must_equal_the_propertys() {
     let relative = NamePattern::parse("/oak:index/test", "jcr:content/.*").expect("a pattern");
-    assert!(relative.matches("jcr:content/jcr:title"));
-    assert!(!relative.matches("jcr:title"));
-    assert!(!relative.matches("other/jcr:title"));
+    let verdict = |pattern: &NamePattern, path: &str| pattern.matches(path).expect("a verdict");
+    assert!(verdict(&relative, "jcr:content/jcr:title"));
+    assert!(!verdict(&relative, "jcr:title"));
+    assert!(!verdict(&relative, "other/jcr:title"));
     let absolute = NamePattern::parse("/oak:index/test", "/.*").expect("a pattern");
-    assert!(absolute.matches("/jcr:title"));
-    assert!(!absolute.matches("jcr:title"));
+    assert!(verdict(&absolute, "/jcr:title"));
+    assert!(!verdict(&absolute, "jcr:title"));
 }
 
-/// A quantifier over a quantified group is where a backtracking matcher
-/// goes exponential; froe refuses it rather than hanging.
+/// Java's full syntax is evaluated, not a subset: escapes, counted
+/// quantifiers, inline flags, look-arounds and back-references.
 #[test]
-fn a_quantified_quantifier_is_refused() {
-    let Err(refusal) = NamePattern::parse("/oak:index/test", "(a*)*b") else {
-        panic!("a quantified quantifier is refused");
+fn constructs_beyond_the_former_subset_are_evaluated() {
+    let verdict = |pattern: &str, path: &str| {
+        NamePattern::parse("/oak:index/test", pattern)
+            .expect("Java compiles it")
+            .matches(path)
+            .expect("a verdict")
     };
-    assert!(
-        refusal
-            .to_string()
-            .contains("a quantifier over a quantified group"),
-        "{refusal}"
-    );
+    assert!(verdict(r"\d+", "123"));
+    assert!(!verdict(r"\w+", "a-b"));
+    assert!(verdict("a{2,3}", "aaa"));
+    assert!(verdict("(?i)abc", "ABC"));
+    assert!(verdict("(?:ab)c", "abc"));
+    assert!(verdict(r"(a)\1", "aa"));
+    assert!(!verdict("(?=a)b", "b"));
+    assert!(verdict("(a*)*b", "aaab"));
+    assert!(verdict("jcr:content/\\p{Lu}.*", "jcr:content/Title"));
 }

@@ -156,16 +156,27 @@ pub enum IndexError {
         /// What it declares, named for the operator.
         feature: String,
     },
-    /// An `isRegexp` property name froe's bounded subset does not carry.
-    /// froe has no regular-expression engine and will not approximate
-    /// Java's: a pattern read approximately is a field that silently
-    /// stops being written.
-    UnsupportedNamePattern {
+    /// A definition Oak's own `IndexDefinition` throws on while it is built
+    /// (`PropertyDefinition.validate`, `IndexingRule.validateRuleDefinition`,
+    /// the function parser), so no Oak editor exists for it either.
+    DefinitionRejected {
+        /// The definition.
+        definition_path: String,
+        /// The Java exception's simple name.
+        exception: String,
+        /// Its message, or what raised it.
+        details: String,
+    },
+    /// An `isRegexp` property name Java would not answer: its name
+    /// expression does not compile (`PatternSyntaxException`, raised
+    /// unguarded by `NamePattern`'s constructor), Java throws matching it,
+    /// or the match is past froe's bounds. Oak's indexing fails on each.
+    NamePatternFailed {
         /// The definition carrying the pattern.
         definition_path: String,
         /// The pattern text, as stored.
         pattern: String,
-        /// What in it was not carried, for the operator to read.
+        /// What the regular-expression engine reported.
         reason: String,
     },
     /// A `DATE` value that Jackrabbit's own `ISO8601` refuses.
@@ -256,14 +267,23 @@ impl fmt::Display for IndexError {
                 formatter,
                 "the index definition at {definition_path} cannot be rebuilt natively: {feature}"
             ),
-            IndexError::UnsupportedNamePattern {
+            IndexError::DefinitionRejected {
+                definition_path,
+                exception,
+                details,
+            } => write!(
+                formatter,
+                "the index definition at {definition_path} is one Oak itself cannot build: \
+                 {exception}: {details}"
+            ),
+            IndexError::NamePatternFailed {
                 definition_path,
                 pattern,
                 reason,
             } => write!(
                 formatter,
                 "the index definition at {definition_path} names properties with the regular \
-                 expression {pattern:?}, which froe does not evaluate: it holds {reason}"
+                 expression {pattern:?}, which fails as Java's would: {reason}"
             ),
             IndexError::UnparseableDate { value } => write!(
                 formatter,

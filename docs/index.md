@@ -307,9 +307,22 @@ Everything else is refused by name rather than approximated —
 carrying a composite mount's index data, a path filter Oak cannot construct,
 a definition nested under a content node, a node that is not an
 `oak:QueryIndexDefinition`, a lane mid-run at `/:async/async-reindex`, and a
-multi-valued `reindexCount`. A `valuePattern` or Lucene `valueRegex` is
-evaluated with Java's `java.util.regex` semantics; one Java cannot compile
-fails the plan, as `Pattern.compile` fails Oak's editor. A definition you
+multi-valued `reindexCount`. A `valuePattern`, Lucene `valueRegex` or
+`isRegexp` property name is evaluated with Java's `java.util.regex`
+semantics; a definition holding one Java cannot compile is refused, naming
+the `PatternSyntaxException`, whether or not any value would reach it —
+Oak compiles each while it builds the definition's editor, unguarded, so
+its own cycle cannot reindex that definition either. A Lucene definition
+with a setting Oak cannot convert while it builds the definition — text
+where a number belongs, an `int` setting past `int`, a multi-valued setting,
+an unknown `compatVersion` — is refused naming Oak's exception, and whether
+Oak's own cycle would skip it (an `IllegalStateException`, which leaves its
+`reindex` flag set) or fail on it
+([`lucene-oak-documents.md` §1.3](analysis/lucene-oak-documents.md)).
+A content edit treats such a synchronous or hybrid definition as Oak's
+commit does: a multi-valued setting skips the definition for the commit,
+any other conversion failure refuses the commit naming the exception.
+A definition you
 name with `--index` is always answered: rebuilt, or refused with the reason. Without `--index`, every
 definition flagged `reindex = true` is considered, exactly as Oak's own
 cycle considers them.
@@ -432,11 +445,17 @@ a **relative** property definition such as `jcr:content/jcr:title`, whose
 value lives on a child and whose fields carry the relative path as their
 name; and an **aggregate**, whose matched nodes contribute their text to
 the aggregating node's `:fulltext` — and to `fullnode:<path>` beside it for
-a `relativeNode` include. An aggregated node whose own **node type**
-declares an aggregate is followed in turn, as deep as the definition's
-`reaggregateLimit` allows — the type is looked up in the definition's own
-`aggregates` list, so an aggregate declared for a type no indexing rule
-covers is still entered. What `excludeFromAggregation` leaves out is
+a `relativeNode` include. The aggregate a node takes is the one declared
+for **its own** type (the primary type or mixin its rule was found under),
+not the rule's: an `aggregates/nt:base` aggregates nothing for an
+`nt:unstructured` node an inherited `nt:base` rule covers. Every child of
+`aggregates/<type>` with a `STRING` `path` is an include, and an include's
+`primaryType` matches a mixin too. An aggregated node whose own **node type**
+declares an aggregate is followed in turn, at most five levels deep
+whatever `reaggregateLimit` says — Oak 1.90.0 never compares a stored
+limit — and the type is looked up in the definition's own `aggregates`
+list, so an aggregate declared for a type no indexing rule covers is still
+entered. What `excludeFromAggregation` leaves out is
 decided by the **rule covering that node**, which is a different question
 and a different lookup.
 
@@ -768,8 +787,9 @@ drift, and the refusal names the first difference.
   completes that case: its catch-up step skips the `sync` lane and leaves
   the definition on `async = temp-sync`. There is no Oak behaviour to
   match and no oracle to prove against.
-* **A hybrid definition** — one whose property definitions or `nodeTypeIndex`
-  rule carry `sync` or `unique`. Oak keeps the synchronous half in the
+* **A hybrid definition** — one whose property definitions carry `sync` or
+  `unique`, or whose rules carry `sync` under a definition-level
+  `nodeTypeIndex`. Oak keeps the synchronous half in the
   hidden child `:property-index`, maintained by its incremental editor, and
   froe builds none.
 * **A directory that is not a coherent Lucene index** — no commit file, a

@@ -231,7 +231,7 @@ impl<'provider> SegmentFiles<'provider> {
         let Some(field_info) = fields.iter().find(|info| info.name == field) else {
             return Ok(Vec::new());
         };
-        let Some(found) = find_term(&mut self.open_file("tim")?, field_info, term)? else {
+        let Some(found) = find_term(&mut self.open_file("tim")?, &fields, field_info, term)? else {
             return Ok(Vec::new());
         };
         let documents = read_documents(
@@ -419,8 +419,16 @@ impl<'bytes> Bytes<'bytes> {
 }
 
 /// The field directory of `.tim`, then the walk from the field's root block.
+///
+/// Each directory entry carries `sumTotalTermFreq` only when **its own**
+/// field records frequencies (`BlockTreeTermsReader`'s constructor reads
+/// `fieldInfo.getIndexOptions() == DOCS_ONLY ? -1 : in.readVLong()` for the
+/// entry's field), so an entry is decoded against `fields`, never against
+/// the field being looked up: a `:fulltext` or analyzed field listed before
+/// a `DOCS_ONLY` property field shifts every later entry otherwise.
 fn find_term<Source: Read + Seek>(
     reader: &mut Reader<Source>,
+    fields: &[FieldInfo],
     field: &FieldInfo,
     term: &[u8],
 ) -> LuceneResult<Option<FoundTerm>> {
@@ -437,7 +445,11 @@ fn find_term<Source: Read + Seek>(
         let _term_count = read_variable_long(reader)?;
         let root_length = read_variable_length(reader)?;
         let root_code = reader.read_exact(root_length)?;
-        if field.has_frequencies() {
+        let listed = fields
+            .iter()
+            .find(|info| info.number == number)
+            .ok_or_else(|| block_failure(reader, "the terms dictionary lists an unknown field"))?;
+        if listed.has_frequencies() {
             read_variable_long(reader)?;
         }
         read_variable_long(reader)?;

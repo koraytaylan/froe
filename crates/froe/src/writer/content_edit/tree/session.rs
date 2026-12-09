@@ -332,6 +332,9 @@ pub(crate) fn set_property_checked(
                 ConversionProblem::Oak(details) => {
                     session_refusal(path, format!("ValueFormatException: {name}: {details}"))
                 }
+                ConversionProblem::NumberFormat(details) => {
+                    session_refusal(path, format!("NumberFormatException: {name}: {details}"))
+                }
                 ConversionProblem::Unspecified(details) => EditError::rule(
                     "R-conversion",
                     path.as_str(),

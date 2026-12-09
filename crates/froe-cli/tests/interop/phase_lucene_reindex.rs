@@ -628,7 +628,7 @@ fn binary_bearing_documents(store: &Path, definition: &str) -> lucene_enumeratio
         if let Ok(Some(rule)) = rules.applicable_rule(&node) {
             aggregating |= rule.aggregate.has_node_aggregates();
             if model.path_filter.filter(&path) == PathVerdict::Include
-                && carries_indexed_binary(&node, rule)
+                && carries_indexed_binary(&node, rule.rule())
             {
                 affected.insert((path.clone(), lucene_enumeration::FULLTEXT_FIELD.to_owned()));
             }
@@ -688,7 +688,7 @@ fn carries_indexed_binary(
     }
     properties.iter().any(|property| {
         property.property_type == froe::PropertyType::Binary
-            && rule.config_of(&property.name).is_some_and(
+            && rule.config_of(&property.name).ok().flatten().is_some_and(
                 froe::index::lucene::documents::rules::PropertyDefinition::fulltext_enabled,
             )
     })

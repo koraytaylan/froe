@@ -2,6 +2,7 @@
 //! operations, through the pipeline over an in-memory store whose node
 //! type registry is itself registered — and compiled — by a CND import.
 
+mod missing_registries;
 mod namespaces;
 mod node_types;
 mod privileges;
@@ -165,6 +166,11 @@ pub(crate) const MAPPINGS: [(&str, &str); 7] = [
 /// store holding `jcr:read` and `jcr:all` over two built-ins, a
 /// permission store and `/content`.
 fn initial() -> (MemorySegments, RecordIdentifier) {
+    initial_without(&[])
+}
+
+/// [`initial`] without the `/jcr:system` children named in `omitted`.
+fn initial_without(omitted: &[&str]) -> (MemorySegments, RecordIdentifier) {
     let mut namespaces = Node::typed("rep:Unstructured");
     for (prefix, uri) in MAPPINGS {
         namespaces = namespaces.string(prefix, uri);
@@ -192,15 +198,22 @@ fn initial() -> (MemorySegments, RecordIdentifier) {
                 .names("rep:aggregates", &["jcr:read"])
                 .multiple("rep:bits", PropertyType::Long, &[&long((1 << 21) - 1)]),
         );
-    let system = Node::typed("rep:system")
-        .child("jcr:nodeTypes", Node::typed("rep:nodeTypes"))
-        .child("rep:namespaces", namespaces)
-        .child("rep:privileges", privileges)
-        .child(
+    let children = [
+        ("jcr:nodeTypes", Node::typed("rep:nodeTypes")),
+        ("rep:namespaces", namespaces),
+        ("rep:privileges", privileges),
+        (
             "rep:permissionStore",
             Node::typed("rep:PermissionStore").string("rep:entry", "x"),
-        )
-        .child("jcr:versionStorage", Node::typed("nt:unstructured"));
+        ),
+        ("jcr:versionStorage", Node::typed("nt:unstructured")),
+    ];
+    let system = children
+        .into_iter()
+        .filter(|(name, _)| !omitted.contains(name))
+        .fold(Node::typed("rep:system"), |system, (name, child)| {
+            system.child(name, child)
+        });
     let root = Node::typed("rep:root")
         .child("jcr:system", system)
         .child("content", Node::typed("nt:unstructured"));

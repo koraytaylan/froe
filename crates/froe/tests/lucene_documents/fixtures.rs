@@ -252,8 +252,7 @@ pub(crate) fn make(
     let rule = rules
         .applicable_rule(&page)
         .expect("resolve a rule")
-        .expect("a rule applies")
-        .clone();
+        .expect("a rule applies");
     let maker = DocumentMaker::new("/oak:index/test", &rules, policy);
     let made = maker
         .make(&page, "/content/page", &rule)

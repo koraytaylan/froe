@@ -187,7 +187,10 @@ pub fn estimate_lucene_index(
                 if property.name.starts_with(':') {
                     continue;
                 }
-                let Some(definition) = rule.config_of(&property.name) else {
+                let Some(definition) = rule
+                    .config_of(&property.name)
+                    .map_err(super::property_collector::index_error_to_store_error)?
+                else {
                     continue;
                 };
                 if !definition.index {
@@ -358,7 +361,7 @@ fn make_and_write_documents(
             // root is the state root, so a definition's documents carry the
             // paths Oak's own editor would have carried.
             let made = maker
-                .make(node, absolute(path), rule)
+                .make(node, absolute(path), &rule)
                 .map_err(super::property_collector::index_error_to_store_error)?;
             let Some(made) = made else {
                 return Ok(());

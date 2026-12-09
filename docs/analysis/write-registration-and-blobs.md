@@ -242,6 +242,11 @@ and independently of the session's pending changes**, which a
    `/jcr:system/rep:namespaces` whose value equals `uri`, set
    `prefix = uri` (`STRING`), commit.
 
+*Correction (plan 0012):* with no `rep:namespaces`, step 4's `setProperty`
+throws `IllegalStateException("The tree for /jcr:system/rep:namespaces does
+not exist")` (`MutableTree.beforeWrite`) — not a `RepositoryException`, so a
+CND import does not swallow it; froe fails the batch naming it.
+
 `unregisterNamespace(prefix)`: empty prefix → `NamespaceException`; no
 property `prefix` on `rep:namespaces` → `NamespaceException("... can not be
 unregistered")`; otherwise remove the property and commit. No check that the
@@ -344,7 +349,11 @@ names: `NS-1` … `NS-5` mirror the codes.
 ### 3.1 The API path (`oak-core` `plugins/nodetype/write/ReadWriteNodeTypeManager.java`)
 
 `registerNodeTypes(ntds, allowUpdate)` takes a fresh latest root (as §2.1),
-creates `/jcr:system/jcr:nodeTypes` if missing, calls
+creates `/jcr:system/jcr:nodeTypes` if missing (*correction (plan 0012):*
+`getOrCreateNodeTypes` adds `jcr:system` and `jcr:nodeTypes` bare through
+`Tree.addChild`, and `TypeEditor` gives them their default primary types;
+`unregisterNodeTypes` with no registry throws `NoSuchNodeTypeException("Node
+types can not be unregistered.")` — froe reproduces both), calls
 `NodeTypeTemplateImpl.writeTo(types, allowUpdate)` for each definition (a
 non-`NodeTypeTemplateImpl` is first copied into one), and commits **once** for
 the whole array. `registerNodeType(ntd, allowUpdate)` is a one-element array.
@@ -631,6 +640,14 @@ over invalid content), and reports its progress. Raw item edits under
    `UNDEFINED` fails ("Invalid type"), `DATE` keeps the given text after an
    `ISO8601.parse` check, `NAME`/`PATH` are mapped to Oak form, `REFERENCE`/
    `WEAKREFERENCE` must be UUIDs, `BINARY` stores the text's bytes.
+   *Correction (plan 0012):* `URI` is `new URI(value)` — JDK 21's RFC 2396
+   parser, ported exactly (`java/uri.rs`, replayed against 1 519 JDK
+   verdicts) — and `PATH` is `NamePathMapperImpl.getOakPath` then
+   `JcrPathParser.validate` (ported, `system/jcr_path.rs`): only `{uri}local`
+   is resolved (`GlobalNameMapper`), so an **unregistered** prefix is
+   accepted as written; `[id]` paths are kept. A failure is
+   `ValueFormatException("Invalid value … for type URI")` /
+   `"Invalid path"`, as Oak's. Both were refused before.
    `queryops` maps `=`, `<>`, `<`, `<=`, `>`, `>=`, `LIKE` to the constants in
    the order written.
 3. Templates go into a `HashMap` by name (a duplicate definition replaces the
@@ -693,7 +710,8 @@ session's root. `registerPrivilege(name, isAbstract, aggregates)`:
   (unlike §2 and §3, a privilege cannot be registered mid-session);
 * empty name → `RepositoryException`; names mapped JCR→Oak; the declared
   aggregates become a linked set (order of first occurrence kept);
-* a fresh latest root: `rep:privileges` missing → `RepositoryException`;
+* a fresh latest root: `rep:privileges` missing → `RepositoryException`
+  (`"Privilege store does not exist."`, reproduced since plan 0012);
   a child of that name exists → `RepositoryException("… already exists")`;
 * `TreeUtil.addChild(privileges, name, rep:Privilege)` — `jcr:primaryType`
   only; `rep:isAbstract = true` (`BOOLEAN`) only when abstract;

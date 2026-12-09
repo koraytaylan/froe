@@ -46,6 +46,40 @@ fn string_value(property: &crate::content::node::PropertyState) -> Option<&str> 
     }
 }
 
+/// The rule of a failure Oak raises as an unchecked exception from the
+/// tree API, which no caller catches — a CND import's namespace
+/// declaration included.
+pub(crate) const TREE_FAILURE_RULE: &str = "MutableTree";
+
+/// `registerNamespace` when `/jcr:system/rep:namespaces` does not exist:
+/// the two empty-name checks, then `namespaces.setProperty` on the missing
+/// tree throws `IllegalStateException` (`MutableTree.beforeWrite`).
+pub(super) fn register_without_registry(prefix: &str, uri: &str) -> EditResult<()> {
+    if prefix.is_empty() && uri.is_empty() {
+        return Ok(());
+    }
+    if prefix.is_empty() || uri.is_empty() {
+        return Err(namespace_exception(
+            "Cannot remap the default empty namespace",
+        ));
+    }
+    Err(EditError::rule(
+        TREE_FAILURE_RULE,
+        NAMESPACES_PATH,
+        format!("IllegalStateException: The tree for {NAMESPACES_PATH} does not exist"),
+    ))
+}
+
+/// `unregisterNamespace` when `/jcr:system/rep:namespaces` does not exist:
+/// no mapping can be removed.
+pub(super) fn unregister_without_registry(prefix: &str) -> EditResult<()> {
+    Err(namespace_exception(if prefix.is_empty() {
+        "Cannot unregister the default empty namespace".to_owned()
+    } else {
+        format!("Namespace mapping from {prefix} can not be unregistered")
+    }))
+}
+
 /// `ReadWriteNamespaceRegistry.registerNamespace` on the registry node
 /// `namespaces` (stored as `stored`): `false` when the call is a no-op and
 /// commits nothing.

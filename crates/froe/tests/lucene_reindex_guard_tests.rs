@@ -121,6 +121,74 @@ fn a_definition_using_an_unported_feature_is_refused_by_name() {
 }
 
 #[test]
+fn a_setting_oak_cannot_convert_is_refused_as_oaks_reindex_fails() {
+    // `LuceneIndexDefinition` converts `costPerEntry` with
+    // `ConfigUtil.getOptionalValue(defn, name, double)`; the reindex builds
+    // it first, so `Double.parseDouble` fails Oak's reindex.
+    let directory = TestDirectory::new("guard-unconvertible-double");
+    let definition = lucene_definition(
+        vec![("costPerEntry", Property::Text("cheap".to_owned()))],
+        Vec::new(),
+    );
+    let store = write_lucene_store(&directory, definition);
+    let before = store_contents(&store);
+    let message = refusal(&directory, &store, true);
+    assert!(
+        message.contains("throws NumberFormatException (For input string: \"cheap\")"),
+        "{message}"
+    );
+    assert_eq!(store_contents(&store), before);
+}
+
+#[test]
+fn a_multi_valued_property_setting_is_refused_with_oaks_wrapped_exception() {
+    // `PropertyDefinition`: `getOptionalValue(defn, "weight", int)` of a
+    // multi-valued property, rethrown by `IndexDefinition`'s constructor and
+    // caught by `IndexUpdate`, which skips the definition.
+    let directory = TestDirectory::new("guard-multi-valued-weight");
+    let definition = lucene_definition(
+        Vec::new(),
+        vec![(
+            "title",
+            Node::new()
+                .with(
+                    "jcr:primaryType",
+                    Property::Name("nt:unstructured".to_owned()),
+                )
+                .with("name", Property::Text("jcr:title".to_owned()))
+                .with(
+                    "weight",
+                    Property::Texts(vec!["1".to_owned(), "2".to_owned()]),
+                ),
+        )],
+    );
+    let store = write_lucene_store(&directory, definition);
+    let message = refusal(&directory, &store, true);
+    assert!(
+        message.contains(
+            "throws IllegalStateException (java.lang.IllegalStateException: Multiple values \
+             provided for property weight in index definition . Single value was expected)"
+        ) && message.contains("skips it and leaves its reindex flag set"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_int_setting_past_int_is_refused_naming_the_overflow() {
+    let directory = TestDirectory::new("guard-int-overflow");
+    let definition = lucene_definition(
+        vec![("maxFieldLength", Property::Long(3_000_000_000))],
+        Vec::new(),
+    );
+    let store = write_lucene_store(&directory, definition);
+    let message = refusal(&directory, &store, true);
+    assert!(
+        message.contains("throws ArithmeticException (integer overflow)"),
+        "{message}"
+    );
+}
+
+#[test]
 fn a_hybrid_definition_is_refused_by_name() {
     let directory = TestDirectory::new("guard-hybrid");
     let definition = lucene_definition(

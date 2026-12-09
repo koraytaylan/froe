@@ -6,6 +6,7 @@
 mod cnd;
 pub(crate) mod commit;
 mod compile;
+mod jcr_path;
 mod memory;
 mod names;
 mod namespaces;

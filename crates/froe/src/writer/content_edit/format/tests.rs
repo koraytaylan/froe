@@ -277,6 +277,9 @@ fn decimals_render_as_big_decimal_to_string() {
         ("0.0000001", "1E-7"),
         ("-123.45e-10", "-1.2345E-8"),
         ("0E+3", "0E+3"),
+        // `Character.digit`: Arabic-Indic and fullwidth digits, exponent too.
+        ("\u{0661}\u{0662}.\u{0665}", "12.5"),
+        ("\u{ff11}E\u{ff13}", "1E+3"),
     ] {
         assert_eq!(
             canonical_decimal(input).as_deref(),
@@ -295,6 +298,8 @@ fn decimals_render_as_big_decimal_to_string() {
         "NaN",
         "1_0",
         " 1",
+        // A supplementary digit is a surrogate pair to Java, not a digit.
+        "\u{1d7cf}",
     ] {
         assert_eq!(canonical_decimal(input), None, "{input:?}");
     }

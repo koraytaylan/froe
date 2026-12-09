@@ -8,26 +8,34 @@
 //! The definition consulted is the stored `:index-definition` when there is
 //! one (§6.5 item 4), read against `after`'s node types. The callback fires
 //! at a node the path filter includes and a rule applies to, for each
-//! changed property the rule configures as `sync`; the second store of the
-//! uniqueness check is [`stored_paths_for_term`] over the persisted `:data`.
+//! changed property the rule configures as `sync`, and — through the
+//! editor's aggregate matchers ([`aggregates`]) — at an aggregate's root
+//! for each changed property a relative `sync` definition reaches; the
+//! second store of the uniqueness check is [`stored_paths_for_term`] over
+//! the persisted `:data`.
 
-use std::collections::BTreeSet;
+mod aggregates;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use crate::content::node::{NodeState, PropertyState};
-use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
-use crate::index::lucene::documents::rules::{IndexingRules, PropertyDefinition};
+use crate::index::lucene::documents::rules::{IndexingRule, IndexingRules, PropertyDefinition};
 use crate::index::lucene::term_lookup::stored_paths_for_term;
 use crate::index::path_filter::PathVerdict;
 use crate::index::property::key_encoding::keys_for_property;
+use crate::index::{IndexError, converting_strings};
+use crate::java_hash::JavaHashSet;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::snapshot::node_at;
 use crate::writer::content_edit::tree::internal::property_at;
 
+use self::aggregates::{Level, Step};
 use super::lifecycle::Judgement;
-use super::providers::{Definition, Editor, Provided, index_failure};
+use super::providers::{Definition, Editor, ILLEGAL_STATE_EXCEPTION, Provided, index_failure};
 use super::storage;
 use super::{Cycle, Owner, delta_for, oak_failure, refusal, write_property};
 
@@ -73,34 +81,28 @@ pub(super) fn hybrid_editor(
         return Ok(Provided::Skipped);
     }
     let mut warnings = Vec::new();
-    let rules = IndexingRules::read_rules_only(
+    let rules = match IndexingRules::read_rules_only(
         &effective,
         index_path,
         &cycle.commit.after_root,
         &mut warnings,
-    )
-    .map_err(|error| rules_failure(index_path, &error))?;
-    let mut has_sync = false;
-    for rule in &rules.rules {
-        for property in rule.definitions() {
-            if !property.sync {
-                continue;
-            }
-            if property.relative {
-                return Err(refusal(
-                    "R-hybrid-aggregate",
-                    index_path,
-                    format!(
-                        "the sync property definition {} is relative, and Oak reaches it \
-                         through aggregate matchers froe does not evaluate for the \
-                         :property-index callback",
-                        property.name
-                    ),
-                ));
-            }
-            has_sync = true;
+    ) {
+        // `IndexUpdate`'s `catch (IllegalStateException e)` around
+        // `getIndexEditor`: the definition is skipped for this commit.
+        Err(IndexError::DefinitionRejected { exception, .. })
+            if exception == ILLEGAL_STATE_EXCEPTION =>
+        {
+            return Ok(Provided::Skipped);
         }
-    }
+        read => read.map_err(|error| rules_failure(index_path, &error))?,
+    };
+    // `hasSyncPropertyDefinitions`: a function's arguments are not in it,
+    // the synthesized node-type definitions are.
+    let has_sync = rules
+        .rules
+        .iter()
+        .flat_map(IndexingRule::definitions)
+        .any(|property| property.sync);
     Ok(Provided::Editor(Editor::Hybrid(Box::new(HybridEditor {
         definition,
         rules,
@@ -109,16 +111,20 @@ pub(super) fn hybrid_editor(
 }
 
 /// A rules read that fails: a pattern Java cannot compile is F-7, a
-/// construct plan 0010 does not reproduce stays its refusal, anything else
-/// is the definition Oak cannot build (F-12).
+/// definition Oak's own constructors throw on is that exception (F-12), and
+/// a function nested past what froe vouches for is the one refusal left.
 fn rules_failure(
     index_path: &str,
     error: &IndexError,
 ) -> crate::writer::content_edit::problem::EditError {
     match error {
-        IndexError::ValuePatternFailed { reason, .. } => {
+        IndexError::ValuePatternFailed { reason, .. }
+        | IndexError::NamePatternFailed { reason, .. } => {
             oak_failure(index_path, "PatternSyntaxException", reason)
         }
+        IndexError::DefinitionRejected {
+            exception, details, ..
+        } => oak_failure(index_path, exception, details),
         IndexError::UnsupportedDefinition { feature, .. } => {
             refusal("R-hybrid-definition", index_path, feature.clone())
         }
@@ -143,6 +149,9 @@ pub(super) struct HybridMaintenance<'judged, 'provider> {
     unique_keys: Vec<UniqueKey>,
     added: Vec<storage::IndexEntry>,
     removed: Vec<storage::IndexEntry>,
+    /// The editors of the walk below the owner, by owner-relative path;
+    /// `None` where Oak creates none.
+    levels: BTreeMap<String, Option<Rc<Level<'judged>>>>,
 }
 
 impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
@@ -169,7 +178,65 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
             unique_keys: Vec::new(),
             added: Vec::new(),
             removed: Vec::new(),
+            levels: BTreeMap::new(),
         })
+    }
+
+    /// The editor Oak's walk has at `relative`, with its matchers.
+    fn level(
+        &mut self,
+        cycle: &Cycle<'_, '_>,
+        relative: &str,
+    ) -> EditResult<Option<Rc<Level<'judged>>>> {
+        if let Some(level) = self.levels.get(relative) {
+            return Ok(level.clone());
+        }
+        let editor: &'judged HybridEditor = self.editor;
+        let index_path = self.judgement.index_path.clone();
+        let verdict = editor.definition.path_filter.filter(relative);
+        let path = relative
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .fold(self.owner.path.clone(), |path, segment| {
+                path.stored_child(segment)
+            });
+        let after = node_at(cycle.commit.after_root, &path)?;
+        let before = node_at(cycle.commit.before_root, &path)?;
+        let level = match relative.rfind('/') {
+            _ if relative == "/" => {
+                let rule = match (&after, verdict) {
+                    (Some(node), PathVerdict::Include) => editor
+                        .rules
+                        .applicable_rule(node)
+                        .map_err(|error| index_failure(&index_path, &error))?,
+                    _ => None,
+                };
+                Some(Rc::new(Level::root(rule, relative)))
+            }
+            Some(at) => {
+                let parent_relative = if at == 0 { "/" } else { &relative[..at] };
+                let parent = self.level(cycle, parent_relative)?;
+                match (parent, after.as_ref().or(before.as_ref())) {
+                    (Some(parent), Some(node)) if verdict != PathVerdict::Exclude => {
+                        let step = Step {
+                            name: &relative[at + 1..],
+                            relative,
+                            node,
+                            removed: after.is_none(),
+                            included: verdict == PathVerdict::Include,
+                        };
+                        Level::child(&parent, &editor.rules, &index_path, step, || {
+                            editor.rules.applicable_rule(node)
+                        })?
+                        .map(Rc::new)
+                    }
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        self.levels.insert(relative.to_owned(), level.clone());
+        Ok(level)
     }
 
     /// `propertyAdded/Changed/Deleted` at one reported node.
@@ -182,25 +249,20 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
         if !self.editor.has_sync {
             return Ok(());
         }
-        // A deleted node fires nothing: no aggregate keeps a sync editor
-        // descending.
-        let Some(after) = &change.after else {
+        // A removed node has an editor only while an aggregate matcher
+        // survives into it; `enter` then reads its rule from `before`.
+        let Some(level) = self.level(cycle, relative)? else {
             return Ok(());
         };
-        if self.editor.definition.path_filter.filter(relative) != PathVerdict::Include {
+        if level.rule.is_none() && level.matched.is_empty() {
             return Ok(());
         }
         let index_path = self.judgement.index_path.clone();
-        let Some(rule) = self
-            .editor
-            .rules
-            .applicable_rule(after)
-            .map_err(|error| index_failure(&index_path, &error))?
-        else {
-            return Ok(());
-        };
         let mut names: BTreeSet<String> = BTreeSet::new();
-        for state in [change.before.as_ref(), Some(after)].into_iter().flatten() {
+        for state in [change.before.as_ref(), change.after.as_ref()]
+            .into_iter()
+            .flatten()
+        {
             for property in state.properties()? {
                 if !property.name.starts_with(':') {
                     names.insert(property.name);
@@ -208,28 +270,56 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
             }
         }
         for name in names {
-            let Some(property) = rule.config_of(&name) else {
-                continue;
-            };
-            if !property.sync {
-                continue;
-            }
             let before = match &change.before {
                 Some(state) => state.property(&name)?,
                 None => None,
             };
-            let after_state = after.property(&name)?;
+            let after_state = match &change.after {
+                Some(state) => state.property(&name)?,
+                None => None,
+            };
             if before == after_state {
                 continue;
             }
-            self.property_updated(
-                cycle,
-                relative,
-                &name,
-                property,
-                before.as_ref(),
-                after_state.as_ref(),
-            )?;
+            if let Some(rule) = level.rule
+                && let Some(property) = rule
+                    .config_of(&name)
+                    .map_err(|error| index_failure(&index_path, &error))?
+                && property.sync
+            {
+                self.property_updated(
+                    cycle,
+                    relative,
+                    &name,
+                    property,
+                    before.as_ref(),
+                    after_state.as_ref(),
+                )?;
+            }
+            for matcher in &level.matched {
+                let Some(include) = matcher.property_include() else {
+                    continue;
+                };
+                if !include
+                    .aggregates_property(&name)
+                    .map_err(|error| index_failure(&index_path, &error))?
+                    || !include.definition.sync
+                {
+                    continue;
+                }
+                let property_path = match matcher.path() {
+                    Some(path) => format!("{path}/{name}"),
+                    None => name.clone(),
+                };
+                self.property_updated(
+                    cycle,
+                    &matcher.root,
+                    &property_path,
+                    &include.definition,
+                    before.as_ref(),
+                    after_state.as_ref(),
+                )?;
+            }
         }
         Ok(())
     }
@@ -431,16 +521,12 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
         if paths.len() <= 1 {
             return Ok(());
         }
-        let mut valid = Vec::new();
+        // `getValidPaths` fills a `HashSet`, which is the order the message
+        // lists them in.
+        let mut valid = JavaHashSet::new();
         for path in paths {
-            if carries_key(
-                cycle.commit.after_root,
-                &path,
-                unique,
-                &self.editor.rules,
-                index_path,
-            )? {
-                valid.push(path);
+            if carries_key(cycle.commit.after_root, &path, unique)? {
+                valid.insert(path);
             }
         }
         if valid.len() > 1 {
@@ -452,7 +538,7 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
                      [{}] for index [{index_path}]. Indexed paths [{}]",
                     unique.relative_path,
                     unique.key,
-                    valid.join(", ")
+                    valid.iter().collect::<Vec<_>>().join(", ")
                 ),
             ));
         }
@@ -460,34 +546,29 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
     }
 }
 
-/// Whether the node at `path` — resolved from the repository root, as Oak
-/// resolves it for every owner — exists in `after` and its property encodes
-/// to the key.
-fn carries_key(
-    root: NodeState<'_>,
-    path: &str,
-    unique: &UniqueKey,
-    rules: &IndexingRules,
-    index_path: &str,
-) -> EditResult<bool> {
+/// `UniquenessConstraintValidator.getValidPaths` for one path: the node at
+/// `path` — resolved from the repository root, as Oak resolves it for every
+/// owner — exists in `after`, and the property at the relative path below
+/// it has a value whose `Type.STRINGS` conversion **equals the key**. Oak
+/// compares the stored string with the encoded key, not the value's own
+/// encoding and with no value pattern, so a value the key encoding changes
+/// never counts.
+fn carries_key(root: NodeState<'_>, path: &str, unique: &UniqueKey) -> EditResult<bool> {
     let Ok(content_path) = ContentPath::parse(path) else {
         return Ok(false);
     };
-    let Some(node) = node_at(root, &content_path)? else {
+    let Some(mut node) = node_at(root, &content_path)? else {
         return Ok(false);
     };
-    let Some(property) = node.property(&unique.relative_path)? else {
-        return Ok(false);
-    };
-    let pattern = rules
-        .rules
-        .iter()
-        .find_map(|rule| rule.config_of(&unique.relative_path))
-        .map(|definition| definition.value_pattern.clone())
-        .unwrap_or_default();
-    let keys = keys_for_property(&property, &pattern, index_path)
-        .map_err(|error| index_failure(index_path, &error))?;
-    Ok(keys.iter().any(|key| *key == unique.key))
+    let mut steps: Vec<&str> = unique.relative_path.split('/').collect();
+    let name = steps.pop().unwrap_or_default();
+    for step in steps.into_iter().filter(|step| !step.is_empty()) {
+        let Some(child) = node.child_node(step)? else {
+            return Ok(false);
+        };
+        node = child;
+    }
+    Ok(converting_strings(node.property(name)?.as_ref()).contains(&unique.key))
 }
 
 /// `child(name)`: creates the overlay node, saying whether it was absent.

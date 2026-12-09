@@ -56,13 +56,15 @@ fn a_run_rebuilds_a_lucene_index_and_leaves_the_content_tree_untouched() {
     else {
         panic!("a Lucene definition reports its own rebuild: {report:?}");
     };
-    // The root, `/content`, `/content/page`, `/jcr:system` and its
-    // subtree, and `/oak:index` and its subtree are all visited; the
-    // documents are the nodes a rule applies to, which is every node with
-    // a primary type.
-    // `/content` and `/content/page`: the checkpoint's two typed nodes.
-    assert_eq!(*documents, 2, "{documents} documents");
-    assert!(nodes_visited > documents, "{nodes_visited} nodes visited");
+    // The checkpoint's root, `/content`, `/content/page`, `/jcr:system`
+    // and its subtree are visited; the documents are the nodes a rule
+    // applies to. The `nt:base` rule covers the two typed nodes **and** the
+    // four untyped ones (the root, `/jcr:system`, `jcr:nodeTypes` and
+    // `nt:base` below it): `IndexDefinition.getPrimaryTypeName` reads a node
+    // without `jcr:primaryType` as `nt:base` ("In case not a proper JCR
+    // assume nt:base"). So every visited node is a document here.
+    assert_eq!(*documents, 6, "{documents} documents");
+    assert_eq!(nodes_visited, documents, "{nodes_visited} nodes visited");
     assert!(*segment_bytes > 0);
     assert_eq!(
         files,
@@ -306,7 +308,8 @@ fn the_plan_reports_the_lucene_action_with_its_proxies() {
     };
     assert_eq!(path, "/oak:index/lucene");
     assert_eq!(*rules, 1);
-    assert_eq!(*documents, 2);
+    // Two typed nodes and four untyped ones, which Oak reads as `nt:base`.
+    assert_eq!(*documents, 6);
     assert!(*indexed_bytes > 0, "the indexed-byte proxy is reported");
     assert_eq!(binary_text_policy, "the extraction-error marker");
 }

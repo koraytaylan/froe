@@ -516,9 +516,10 @@ no provider, ignored — **inert**. Any other type without `async`: §2.4
    A tracker holding an older *unstored* definition is the one residual way a
    running Oak can differ; it requires `:index-definition` to be absent.
 5. if that definition `hasSyncPropertyDefinitions()` (a rule with a property
-   definition whose `sync` or `unique` is true, or a `nodeTypeIndex` rule with
-   `sync` — ID §6.3; `IndexDefinition.IndexingRule` adds synthetic
-   `jcr:primaryType`/`jcr:mixinTypes` definitions with `sync` for the latter),
+   definition whose `sync` or `unique` is true, or a rule with `sync` under a
+   definition-level `nodeTypeIndex` — ID §6.3; `IndexDefinition.IndexingRule`
+   adds synthetic `jcr:primaryType`/`jcr:mixinTypes` definitions with `sync`
+   for the latter),
    a `PropertyIndexUpdateCallback(indexPath, definition, root)` is created over
    the **original, writable** builder;
 6. the definition builder handed to the editor context is replaced by
@@ -542,6 +543,49 @@ A deleted node fires nothing unless an aggregate matcher keeps the editor
 descending (`childNodeDeleted` returns `null` when the matcher state is empty).
 `path` is the editor's owner-relative path (§4.1). froe needs plan 0010's rule
 and aggregate evaluation to decide this.
+
+*Correction (plan 0012):* the matchers are reproduced rather than refused
+(`R-hybrid-aggregate` and `R-hybrid-definition` are gone), from `oak-search`
+1.90.0 `FulltextIndexEditor.getMatcherState`/`propertyUpdated`,
+`Aggregate.Matcher` and `IndexDefinition.IndexingRule.collectPropConfigs`:
+
+* `enter` at a node the path filter `INCLUDE`s with an applicable rule creates
+  one matcher per include of the rule's combined aggregate — a
+  `PropertyInclude` for **every** relative definition in `properties` tree order
+  (including one a later case-insensitive `put` drops from `propDefns`), a
+  `FunctionInclude` per function argument deeper than one element (built from
+  the function definition's own node with the argument as node name, so its
+  `sync` is that node's), then the node aggregate declared for the type the
+  rule was **found under** (`new IndexingRule(rule, ntName)` combines with
+  `ntName`'s aggregate, not the declared rule type's); the combined
+  aggregate's recursion limit is always the default five. Every child of
+  `aggregates/<type>` with a `STRING` `path` is a node include; one whose path
+  has no element throws `ArrayIndexOutOfBoundsException` on its first step,
+  which fails the commit as Oak's.
+* A child steps its parent's inherited and current matchers: `*` or the exact
+  name per element, a node include's `primaryType` matched against the last
+  node's primary type **or mixins**; a finished node include hands down the
+  matched node's own type's aggregate. A removed child gets an editor only
+  while a matcher survives; inside it `enter` reads the rule from `before`, so
+  that node's own `sync` properties fire too (with `after` null).
+* At an editor, each `MATCH_FOUND` matcher whose include is a `PropertyInclude`
+  and `aggregatesProperty(name)` (the name, or `Pattern.compile(getName(name))`
+  for `isRegexp`) calls the callback with the matcher's root as the node path
+  and `matchedPath + "/" + name` as the property path.
+* Under a definition-level `nodeTypeIndex` (`IndexDefinition.nodeTypeIndex`,
+  read from the definition node — a rule-level one is no setting), every
+  rule contributes `jcr:primaryType`/`jcr:mixinTypes` definitions
+  (`createNodeTypeDefinition`, `sync` the rule's) and the definition has no
+  aggregates; otherwise a
+  `jcr:primaryType` definition with `propertyIndex` adds `jcr:mixinTypes`
+  (`ensureNodeTypeIndexingIsConsistent`). `function`, `dynamicBoost`,
+  `useInSimilarity` and `similarityTags` no longer refuse the hybrid path.
+* What `IndexDefinition` throws on fails the commit with Oak's exception:
+  `nullCheckEnabled` on an `isRegexp` definition or on an `nt:base` rule
+  (`IllegalStateException`), an unclosed `[` in a function
+  (`StringIndexOutOfBoundsException`), a pattern Java cannot compile
+  (`PatternSyntaxException`). The one refusal left is a function nested more
+  than 1000 deep, where Java's recursive parser depends on its stack.
 
 #### 6.5.2 What the callback writes
 
@@ -595,6 +639,11 @@ On the root fulltext editor's `leave`, `callback.done()` →
    exist in `after` **resolved from the repository root** and carry the value at
    `propertyRelativePath` (for a nested definition the owner-relative paths are
    resolved from the root — a quirk froe reproduces);
+   *correction (plan 0012):* "carry the value" is `getValidPaths`'s
+   `uniqueProp.getValue(Type.STRINGS)` element **equal to the key** — the stored
+   string against the *encoded* key, with no value pattern — so a value the key
+   encoding changes (`a b` → `a%20b`) never makes a path valid, and the
+   surviving paths are listed in `HashSet` order;
 3. more than one left → `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated for property [<rel>] with value [<key>] for index [<indexPath>]. Indexed paths [<paths>]")`.
 
 The second store needs a term lookup over the persisted Lucene index in the
@@ -634,6 +683,27 @@ semantics (segment generations, buffered deletes and `.del` files, the
 froe specification covers; the rebuild case is plan 0010's offline reindex
 with the in-commit bookkeeping above. **Decision: Q1.** Neither the fixture nor
 Sling's `LuceneIndexRepositoryInitializer` creates such a definition.
+
+*Correction (plan 0012) — binaries on this path.* `FulltextBinaryTextExtractor`
+(`oak-search` 1.90.0) is enabled on the synchronous path as on every other: the
+gating node's strict `STRING` `jcr:mimeType`, mapped through `tika/mimeTypes`,
+must be `MediaType.parse`-equal to a type the `AutoDetectParser` over Oak's
+`tika-config.xml` supports and not one of that file's `EmptyParser` `<mime>`
+strings (compared as written). Replaying Tika 1.28.5 over the image's
+`oak_tar` bundle set (`tika-core`, `tika-parsers`, `pdfbox`; no POI, no
+`juniversalchardet`, no TagSoup) gives 108 supported types — no HTML or Office
+parser. froe now reproduces, rather than refuses: no value for any other type
+or a missing/non-`STRING` `jcr:mimeType`; `TextExtractionError` for an empty
+blob (`ZeroByteFileException`) and for `text/plain`, `text/csv`, `text/tsv`
+whose first 8 KiB name no HTML `meta … charset` (`TextAndCSVParser`'s encoding
+detection fails: the ICU detector needs POI's `IOUtils`, the universal one
+`juniversalchardet`); and seven newlines (eight with a `jcr:encoding` on
+`jcr:data`) for `application/gzip` and `image/vnd.microsoft.icon`, which reach
+`EmptyParser` because the configuration lists their aliases. Everything else —
+a supported type whose parser would run (`pdf.PDFParser`, `odf.OpenDocumentParser`,
+…), a text binary naming its charset, a non-simple media type string, a
+custom `tika/config.xml`, unreadable content — stays `R-sync-lucene`, naming
+the parser (`image_tika.rs` holds the table).
 
 ---
 
@@ -684,6 +754,7 @@ refuse too).
 | F-10 | hybrid unique validation finds two valid paths | `OakConstraint0030` (§6.5.3) |
 | F-11 | hybrid: a mirror property node without `head`; or a recorded unique key whose node has no `entry` at validation (e.g. a key inserted by one node and removed, in a later diff position, by another node whose value had never been indexed) | `NullPointerException` |
 | F-12 | an `IllegalArgumentException` or other unchecked exception building an NRT Lucene definition (`LuceneIndexDefinition…build()`, e.g. a malformed property definition), or from `getIndexEditor` of any provider other than an `IllegalStateException` | the exception, unchecked |
+| F-13 | a selected `lucene` definition (synchronous or hybrid) one of whose settings `ConfigUtil.getOptionalValue` or a direct `getValue` cannot convert while `getIndexEditor` builds `LuceneIndexDefinition` — a non-numeric text where a number is read, an `int` setting past `int`, a `compatVersion`/`:version` other than 1 or 2, a property definition's `type` that is not one `STRING` (`lucene-oak-documents.md` §1.3) | `NumberFormatException`, `ArithmeticException("integer overflow")`, `IllegalArgumentException("Unknown version : N")` or `NullPointerException`, unchecked |
 
 An unchecked exception propagates out of `CommitHook.processCommit` through
 `SegmentNodeStore.merge` (`LockBasedScheduler.schedule` wraps only
@@ -691,7 +762,11 @@ An unchecked exception propagates out of `CommitHook.processCommit` through
 `revisions.setHead` is never reached.
 
 Not failures, and therefore **not** to be refused: an `IllegalStateException`
-inside `getIndexEditor` (definition skipped for the commit, S6); a missing or
+inside `getIndexEditor` (definition skipped for the commit, S6) — including
+every multi-valued Lucene setting `ConfigUtil` rejects and the
+`PropertyDefinition.validate` / `IndexingRule.validateRuleDefinition`
+checks, which froe had reported as F-12 failures (corrected: the
+definition is skipped and keeps its `reindex` flag); a missing or
 non-`STRING` `type`, or a wrong `jcr:primaryType` (S2, S3); `reindex` as a
 `STRING` other than `"true"` (converts to `false`).
 

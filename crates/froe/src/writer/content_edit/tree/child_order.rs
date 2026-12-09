@@ -102,6 +102,23 @@ pub(crate) fn append_to_child_order(
     Ok(())
 }
 
+/// `MutableTree.addChild`'s parent update outside a session (a write
+/// through a fresh `Root`): a parent with `:childOrder` gets the name
+/// appended.
+pub(crate) fn append_to_child_order_of_root_write(
+    provider: &dyn SegmentProvider,
+    parent: &mut EditedNode,
+    parent_path: &ContentPath,
+    name: &str,
+) -> EditResult<()> {
+    if let Some(order) = child_order(provider, parent, parent_path)? {
+        let mut order: Vec<String> = order.into_iter().filter(|listed| listed != name).collect();
+        order.push(name.to_owned());
+        set_child_order(provider, parent, order)?;
+    }
+    Ok(())
+}
+
 /// `setOrderableChildren(true)` on a new node: an empty `:childOrder`
 /// (`updateChildOrder(true)` over no children).
 pub(crate) fn start_child_order(

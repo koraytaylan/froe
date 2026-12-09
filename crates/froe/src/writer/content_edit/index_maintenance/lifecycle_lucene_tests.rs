@@ -250,7 +250,7 @@ fn a_synchronous_lucene_definition_plan_0010_does_not_reproduce_stays_refused() 
 
 /// Grafts `/oak:index/<from>/:data` under `/oak:index/<to>`, as the
 /// persisted index a running Oak's tracker would open for `to`.
-fn graft_data(
+pub(super) fn graft_data(
     store: &mut MemorySegments,
     head: RecordIdentifier,
     from: &str,

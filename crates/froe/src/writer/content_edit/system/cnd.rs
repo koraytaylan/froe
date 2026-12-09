@@ -21,7 +21,7 @@ use crate::writer::content_edit::problem::{EditError, EditResult};
 use super::memory::multiple;
 use super::names::NamespaceMappings;
 use super::stream_tokenizer::{StreamTokenizer, Token};
-use super::templates::{invalid_name, resolve};
+use super::templates::resolve;
 
 /// `Lexer.EOF`.
 const END: &str = "eof";
@@ -503,7 +503,11 @@ fn default_value(
                 parse_error(format!("ValueFormatException: Invalid name: {text}"))
             })?)
         }
-        PropertyType::Path => TypedValue::Path(oak_path(text, namespaces)?),
+        PropertyType::Path => {
+            TypedValue::Path(super::jcr_path::oak_path(text, namespaces).ok_or_else(|| {
+                parse_error(format!("ValueFormatException: Invalid path: {text}"))
+            })?)
+        }
         PropertyType::Reference | PropertyType::WeakReference => {
             if !crate::writer::content_edit::hooks::is_valid_uuid(text) {
                 return Err(parse_error(format!(
@@ -516,54 +520,11 @@ fn default_value(
                 TypedValue::WeakReference(text.to_owned())
             }
         }
-        PropertyType::Uri => {
-            return Err(EditError::rule(
-                "R-uri-default",
-                "/jcr:system/jcr:nodeTypes",
-                format!(
-                    "a URI default value ({text:?}) is checked by java.net.URI, which froe does \
-                     not reproduce"
-                ),
-            ));
+        // `new URI(value)`; the text itself is stored.
+        PropertyType::Uri if crate::java::is_valid_java_uri(text) => {
+            TypedValue::Uri(text.to_owned())
         }
-    })
-}
-
-/// `NamePathMapper.getOakPath` for the paths froe can map without
-/// normalizing: an identifier path `[…]` as it is, or `/`-separated
-/// names, absolute or relative. A path with `.`, `..`, an index, an empty
-/// step or a trailing `/` is refused rather than normalized.
-pub(super) fn oak_path(path: &str, namespaces: &NamespaceMappings) -> EditResult<String> {
-    if path.starts_with('[') && path.ends_with(']') {
-        return Ok(path.to_owned());
-    }
-    if path == "/" {
-        return Ok(path.to_owned());
-    }
-    let (absolute, relative) = match path.strip_prefix('/') {
-        Some(rest) => (true, rest),
-        None => (false, path),
-    };
-    let mut mapped = Vec::new();
-    for step in relative.split('/') {
-        if step.is_empty() || step == "." || step == ".." || step.contains('[') {
-            return Err(EditError::rule(
-                "R-path-default",
-                "/jcr:system/jcr:nodeTypes",
-                format!("the path {path:?} needs JcrPathParser's normalization"),
-            ));
-        }
-        mapped.push(
-            namespaces
-                .oak_name(step)
-                .ok_or_else(|| invalid_name(path))?,
-        );
-    }
-    let joined = mapped.join("/");
-    Ok(if absolute {
-        format!("/{joined}")
-    } else {
-        joined
+        PropertyType::Uri => return Err(invalid("URI")),
     })
 }
 

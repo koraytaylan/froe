@@ -35,8 +35,7 @@ fn the_node_name_term_is_the_name_after_its_colon() {
     let rule = rules
         .applicable_rule(&page)
         .expect("resolve a rule")
-        .expect("a rule applies")
-        .clone();
+        .expect("a rule applies");
     let maker = DocumentMaker::new("/oak:index/test", &rules, marker_policy());
     let made = maker
         .make(&page, "/content/jcr:content", &rule)
@@ -295,14 +294,17 @@ fn a_binary_contributes_a_stored_fulltext_value_or_nothing() {
 }
 
 /// §4: an aggregated node's values land in `:fulltext`, or in
-/// `fullnode:<include path>` for a `relativeNode` include.
+/// `fullnode:<matched path>` for a `relativeNode` include. The aggregate is
+/// declared under the node's own type: the `nt:base` rule applies to an
+/// `nt:unstructured` node as `IndexingRule(rule, "nt:unstructured")`, whose
+/// aggregate is that name's.
 #[test]
 fn an_aggregate_contributes_its_childrens_values() {
     let mut definition = definition_with(vec![("title", node_scope("jcr:title"))]);
     definition = definition.child(
         "aggregates",
         Node::new().child(
-            "nt:base",
+            "nt:unstructured",
             Node::new().child("include0", Node::new().string("path", "jcr:content")),
         ),
     );
@@ -323,7 +325,7 @@ fn an_aggregate_contributes_its_childrens_values() {
     relative = relative.child(
         "aggregates",
         Node::new().child(
-            "nt:base",
+            "nt:unstructured",
             Node::new().child(
                 "include0",
                 Node::new()
@@ -338,15 +340,16 @@ fn an_aggregate_contributes_its_childrens_values() {
         names(&made),
         vec![
             ":path",
-            ":fulltext",
+            "fullnode:jcr:content",
             "fullnode:jcr:content",
             ":fulltext",
-            "fullnode:jcr:content",
+            ":fulltext",
             ":fulltext"
         ],
         "a relativeNode include writes `fullnode:<path>` **beside** the \
-         `:fulltext` value, not instead of it — the last `:fulltext` here \
-         is the node name's own"
+         `:fulltext` value, not instead of it: `NodeInclude.collectResults` \
+         emits the relative result over every property first, then the plain \
+         one — the last `:fulltext` here is the node name's own"
     );
 }
 
@@ -367,7 +370,7 @@ fn a_boost_reaches_the_aggregate_value_and_not_the_analyzed_field() {
     definition = definition.child(
         "aggregates",
         Node::new().child(
-            "nt:base",
+            "nt:unstructured",
             Node::new().child("include0", Node::new().string("path", "jcr:content")),
         ),
     );
@@ -465,7 +468,7 @@ fn the_documents_own_rule_excludes_an_aggregated_property_by_its_path() {
     .child(
         "aggregates",
         Node::new().child(
-            "nt:base",
+            "nt:unstructured",
             Node::new().child("include0", Node::new().string("path", "inner")),
         ),
     );
@@ -579,14 +582,20 @@ fn a_reaggregated_type_needs_no_indexing_rule_of_its_own() {
 fn a_rule_matched_by_inheritance_does_not_lend_its_aggregate() {
     let definition = definition_with(vec![("title", node_scope("jcr:title"))]).child(
         "aggregates",
-        Node::new().child(
-            "nt:base",
-            Node::new().child("include0", Node::new().string("path", "inner")),
-        ),
+        Node::new()
+            .child(
+                "nt:unstructured",
+                Node::new().child("include0", Node::new().string("path", "inner")),
+            )
+            .child(
+                "nt:base",
+                Node::new().child("include0", Node::new().string("path", "inner")),
+            ),
     );
     let subject = unstructured().child(
         "inner",
-        unstructured()
+        Node::new()
+            .single("jcr:primaryType", PropertyType::Name, "oak:Unstructured")
             .string("jcr:title", "innercorn")
             .child("inner", unstructured().string("jcr:title", "deepcorn")),
     );
@@ -601,8 +610,8 @@ fn a_rule_matched_by_inheritance_does_not_lend_its_aggregate() {
     assert!(terms.contains(&"innercorn".to_owned()), "{terms:?}");
     assert!(
         !terms.contains(&"deepcorn".to_owned()),
-        "the matched node's own type is `nt:unstructured`, which the aggregates map does not \
-         carry, so nothing is re-aggregated: {terms:?}"
+        "the matched node's own type is `oak:Unstructured`, which the aggregates map does not \
+         carry — the `nt:base` rule covering it lends nothing: {terms:?}"
     );
 }
 

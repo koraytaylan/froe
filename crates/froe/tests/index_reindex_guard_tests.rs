@@ -184,7 +184,7 @@ fn a_value_pattern_regular_expression_is_evaluated_and_planned() {
 }
 
 #[test]
-fn a_value_pattern_java_cannot_compile_fails_the_plan_as_oak_fails() {
+fn a_value_pattern_java_cannot_compile_is_refused_as_oaks_editor_fails() {
     let directory = TestDirectory::new("guard-value-pattern-invalid");
     let store = store_with(
         &directory,
@@ -199,16 +199,13 @@ fn a_value_pattern_java_cannot_compile_fails_the_plan_as_oak_fails() {
             ],
         ),
     );
-    // Oak's `Pattern.compile` throws on the definition; planning fails the
-    // same way rather than skipping it.
-    let failure = plan_reindex(
-        &store,
-        &options(&directory).with_indexes(["/oak:index/subject".to_owned()]),
-    )
-    .expect_err("an uncompilable valuePattern fails the plan");
+    // Oak's `ValuePattern` constructor compiles the pattern while the
+    // editor is built, whatever the content holds: the definition cannot be
+    // reindexed, and is refused naming Java's exception.
+    let refusal = refusal_for_the_subject(&directory, &store);
     assert!(
-        failure.to_string().contains("fails as Java's would"),
-        "{failure}"
+        refusal.contains("PatternSyntaxException") && refusal.contains("valuePattern"),
+        "{refusal}"
     );
 }
 

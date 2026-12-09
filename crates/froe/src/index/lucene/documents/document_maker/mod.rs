@@ -25,11 +25,10 @@ use crate::index::lucene::analysis::numeric::{
 };
 use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings, TokenStreamResult, field_names};
 use crate::index::lucene::codec::postings::IndexOptions;
-use crate::index::lucene::documents::aggregate::{Match, Matcher};
 use crate::index::lucene::documents::binaries::BinaryTextPolicy;
 use crate::index::lucene::documents::facets::{FacetDimension, FacetValue, facet_field_name};
 use crate::index::lucene::documents::rules::{
-    IndexingRule, IndexingRules, PropertyDefinition, PropertyInclude,
+    AppliedRule, IndexingRule, IndexingRules, PropertyDefinition,
 };
 use crate::index::lucene::writer::{DocValue, Document, Field, StoredValue, Token};
 use crate::index::{IndexError, IndexResult};
@@ -160,7 +159,7 @@ impl<'definition> DocumentMaker<'definition> {
         &self,
         node: &NodeState<'_>,
         path: &str,
-        rule: &IndexingRule,
+        rule: &AppliedRule<'_>,
     ) -> IndexResult<Option<MadeDocument>> {
         let mut state = DocumentState::new(path);
         state.add(string_field(PATH_FIELD, path, true));
@@ -402,7 +401,7 @@ impl DocumentMaker<'_> {
             if property.name.starts_with(':') && property.name != NODE_NAME_FIELD {
                 continue;
             }
-            let Some(definition) = rule.config_of(&property.name) else {
+            let Some(definition) = rule.config_of(&property.name)? else {
                 continue;
             };
             if !definition.index {
@@ -786,13 +785,15 @@ impl DocumentMaker<'_> {
         rule: &IndexingRule,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        for definition in rule.definitions() {
-            if definition.null_check_enabled && property_for(node, definition)?.is_none() {
+        // `getNullCheckEnabledProperties()` and its `notNull` twin: the
+        // definitions in the order `collectPropConfigs` created them.
+        for definition in &rule.null_checked {
+            if property_for(node, definition)?.is_none() {
                 state.add_dirty(string_field(NULL_PROPERTIES_FIELD, &definition.name, false));
             }
         }
-        for definition in rule.definitions() {
-            if definition.not_null_check_enabled && property_for(node, definition)?.is_some() {
+        for definition in &rule.not_null_checked {
+            if property_for(node, definition)?.is_some() {
                 state.add_dirty(string_field(
                     NOT_NULL_PROPERTIES_FIELD,
                     &definition.name,
@@ -805,7 +806,7 @@ impl DocumentMaker<'_> {
 
     /// §3.7: the `:nodeName` term, and the node name's own `:fulltext`
     /// value.
-    fn index_node_name(&self, path: &str, rule: &IndexingRule, state: &mut DocumentState) {
+    fn index_node_name(&self, path: &str, rule: &AppliedRule<'_>, state: &mut DocumentState) {
         let name = path.rsplit('/').next().unwrap_or(path);
         if rule.fulltext_enabled {
             // The definition-level `valueRegex` gates only the

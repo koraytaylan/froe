@@ -268,8 +268,7 @@ fn an_unparseable_date_is_refused_by_name() {
     let rule = rules
         .applicable_rule(&page)
         .expect("resolve a rule")
-        .expect("a rule applies")
-        .clone();
+        .expect("a rule applies");
     let maker = DocumentMaker::new("/oak:index/test", &rules, marker_policy());
     let Err(refusal) = maker.make(&page, "/content/page", &rule) else {
         panic!("an unparseable date is refused");

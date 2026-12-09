@@ -191,8 +191,15 @@ impl Limit {
     /// 2 810 characters, §9) from a shallow caller; Oak's commit stack sits
     /// beneath the matcher, so the bound keeps a wide margin.
     pub const MAX_DEPTH: usize = 1_000;
-    /// The work bound per `matches()` or `find()` call.
-    pub const MAX_STEPS: u64 = 50_000_000;
+    /// The work bound per `matches()` or `find()` call: ten thousand
+    /// million node calls or scanned positions. froe's release build runs
+    /// about 190 million a second, a local JDK 21 the same work about 3.4
+    /// times faster: `.*a.*a.*a.*b` against 500 `a`s took froe 28.6 s and
+    /// that JVM 8.4 s, and against 600 `a`s froe refuses after 54 s where
+    /// the JVM answers in 17 s. A pattern froe refuses keeps the JDK
+    /// matching one value for some 15 s or more, past what an Oak save
+    /// plausibly completes (`java-regex.md` §9).
+    pub const MAX_STEPS: u64 = 10_000_000_000;
 }
 
 impl fmt::Display for Limit {

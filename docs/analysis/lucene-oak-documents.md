@@ -113,6 +113,118 @@ which `IndexDefinition` synthesizes rules from the flat
 names its analyzed fields without the `full:` prefix (§3.2), which is a
 second format rather than a variation on this one.
 
+### 1.3 Setting conversions Oak cannot make
+
+Oak builds `LuceneIndexDefinition` (`oak-lucene`) whenever it needs an
+editor: `LuceneIndexEditorProvider.getIndexEditor` for a synchronous or
+hybrid commit, the async cycle's reindex, and the index tracker's load.
+Every scalar setting goes through `oak-search` `ConfigUtil.getOptionalValue`,
+which converts with `SegmentPropertyState.getValue` and `oak-store-spi`
+`Conversions.convert(value, baseType)`; a few are read with a direct
+`getValue`. Where that conversion throws, the build throws, at the same
+point, before anything is indexed. froe runs the same conversions, in the
+same order, before it reads anything else
+(`index::lucene::documents::definition_settings`, the converters in
+`config_util`):
+
+| Variant (`ConfigUtil`) | Conversion | Throws |
+| --- | --- | --- |
+| `boolean` | `Boolean.parseBoolean` of the stored text | only on a multi-valued property |
+| `String` | the stored text | only on a multi-valued property |
+| `long` | `Long.parseLong` of the text; `(long)` of a `DOUBLE`; `BigDecimal.longValue` of a `DECIMAL`; epoch millis of a `DATE` | `NumberFormatException("For input string: \"…\"")` |
+| `int` | the `long`, then `Math.toIntExact` | that, or `ArithmeticException("integer overflow")` |
+| `double` | `Double.parseDouble` of the text (trimmed); widened `LONG`/`DATE` | `NumberFormatException` (`"empty String"` for blank text) |
+| `float` | the `double`, `floatValue()` | as `double` |
+
+A multi-valued property fails `Validate.checkState(type.isArray())`, and
+`ConfigUtil` rethrows it as `IllegalStateException("Multiple values provided
+for property <name> in index definition . Single value was expected")`;
+inside `IndexDefinition`'s constructor that is rethrown once more as
+`new IllegalStateException(e)`, whose message is the cause's `toString()`.
+
+The settings, in Oak's order (`IndexDefinition.java` lines 416–516,
+`PropertyDefinition.java` 139–188, `LuceneIndexDefinition.java` 66–78):
+
+1. **Format version**, before the constructor
+   (`determineIndexFormatVersion`): `compatVersion`, else `:version`, as
+   `IndexFormatVersion.getVersion(Math.toIntExact(getValue(LONG)))` — a
+   direct read, so a multi-valued one is a bare `IllegalStateException`,
+   and a version other than 1 or 2 is `IllegalArgumentException("Unknown
+   version : N")`; with neither and no `:data`, `fulltextEnabled` by a
+   direct `getValue(BOOLEAN)`; otherwise `fulltextEnabled` (`boolean`).
+2. **Definition, before the rules**: `selectionPolicy` (String),
+   `nodeTypeIndex` (boolean), `blobSize` (int); unless `nodeTypeIndex`,
+   each `aggregates/<type>/@reaggregateLimit` (int) and each include's
+   `relativeNode` (boolean), in `getChildNodeEntries` order; for an
+   old-format definition `fulltextEnabled` and `oak.experimental.storage`
+   (boolean); `testMode` (boolean).
+3. **Each rule**, in tree order: `boost` (float), `inherited` (boolean);
+   under `nodeTypeIndex` its `sync` (boolean), else each `properties` child
+   not already claimed (§2.1) as a `PropertyDefinition`: `isRegexp`
+   (boolean), `name` (String, **converting** — a `NAME` is read as its
+   text), `boost` (float), `weight` (int), `dynamicBoost`, `index`
+   (boolean), then, only when `index`, `useInExcerpt`, `nodeScopeIndex`,
+   `analyzed` (unless `boost` is set), `ordered`; `type` by `getString`,
+   which is null for anything but one `STRING`, so
+   `PropertyType.valueFromName(null)` throws `NullPointerException`; when
+   indexed `useInSuggest`, `useInSpellcheck`, `useInSimilarity`,
+   `similarityRerank`, `similarityTags`, `nullCheckEnabled`,
+   `notNullCheckEnabled`, `excludeFromAggregation`;
+   `similaritySearchDenseVectorSize` (int); when indexed `facets`;
+   `function` (String); when indexed `unique`, then `sync` unless unique,
+   then `propertyIndex` unless sync; `validate()`. Then the rule's
+   `indexNodeName` (boolean) and `validateRuleDefinition()`.
+4. **Definition, after the rules**: `evaluatePathRestrictions` (boolean);
+   `valueRegex`, `queryFilterRegex`, `functionName` (String); `entryCount`
+   (long); `maxFieldLength` (int); `costPerEntry`, `costPerExecution`
+   (double); each `tika/mimeTypes/*/*/@mappedType` by a direct
+   `getValue(STRING)`; `tika/@maxExtractLength`,
+   `suggestUpdateFrequencyMinutes` (on `suggestion`, else the definition)
+   and `reindexCount` (int — its default is the `int` literal `0`);
+   `suggestAnalyzed` (boolean); under `facets`, `secure` by a direct
+   `getValue(STRING)` unless it is one `BOOLEAN`, `sampleSize` (int) when
+   that names `statistical`, and `topChildren` (int); `useIfExists`
+   (String); `deprecated`, `dynamicBoostLite` (boolean).
+5. **`LuceneIndexDefinition`, after `super(...)`**, outside the
+   constructor's `try`: `saveDirectoryListing` (boolean), `maxFieldLength`
+   (int), `analyzers/@indexOriginalTerm` (boolean — unless `analyzers`
+   has children, whose analyzers froe refuses before modelling what their
+   factory throws), `codec` (String).
+
+Where it fails:
+
+- **A commit** (`write-index-lifecycle.md` §8): `IndexUpdate` wraps
+  `getIndexEditor` in `catch (IllegalStateException e)`, logs, and skips
+  the definition for the commit — so every multi-valued setting, and the
+  constructors' own `validate` checks, leave the definition unmaintained
+  and its `reindex` flag set, and the commit goes through. Any other
+  exception (`NumberFormatException`, `ArithmeticException`,
+  `IllegalArgumentException`, `NullPointerException`) fails the commit,
+  and froe refuses it naming that exception (F-13).
+- **`froe index reindex`**: Oak's cycle builds the definition the same
+  way, so it either skips it (leaving `reindex` set) or fails; froe
+  refuses the definition at selection (`SelectionRefusal::OakCannotBuild`)
+  saying which.
+
+Two build failures that are not conversions keep their own place, after
+this pass: a `PatternSyntaxException` from `valueRegex`, `queryFilterRegex`
+or a `valuePattern`, and the function parser's. A definition with both a
+conversion failure late in Oak's order and one of those earlier is named
+by the conversion failure. A binary-valued setting is refused by froe
+(the segment store reads the binary's record as text, which froe does not
+reproduce).
+
+> **Correction.** froe read these settings leniently: an unconvertible
+> value fell back to the default, a multi-valued one used its first value,
+> a `DOUBLE` `weight` or a `DECIMAL` `blobSize` fell back rather than
+> converting, `boost` parsed with Rust's float grammar rather than
+> `Double.parseDouble`'s, `name` was read only as a `STRING`, and the
+> settings froe does not use (`costPerEntry`, `entryCount`, `blobSize`,
+> `reindexCount`, `topChildren`, …) were not read at all. Each is now
+> converted as above. The constructors' `validate` checks were reported
+> as commit failures; `IndexUpdate` catches them, so they now skip the
+> definition (§8 of `write-index-lifecycle.md`).
+
 ---
 
 ## 2. Rules, and the property definition a name resolves to
@@ -139,6 +251,48 @@ for (String ntName : ntNames) {
 So `inherited` is not a query-time test: it expands the rule across the
 node-type hierarchy when the definition is read.
 
+What is registered under each name is not the declared rule but
+`new IndexingRule(rule, ntName)`, which shares its property definitions
+and differs in its aggregate:
+
+```java
+this.aggregate = combine(propAggregate, nodeTypeName);   // nodeTypeName = ntName
+this.fulltextEnabled = aggregate.hasNodeAggregates() || original.fulltextEnabled;
+this.nodeFullTextIndexed = aggregate.hasNodeAggregates() || original.nodeFullTextIndexed;
+this.indexesAllNodesOfMatchingType = areAlMatchingNodeByTypeIndexed();
+```
+
+`combine` looks the node aggregate up under **`ntName`**, so a node takes
+the aggregate declared for the type the rule was found under — its primary
+type or the mixin — and never the one declared for the rule's own type
+unless the two are the same.
+
+> **Correction (plan 0012, `oak-search` 1.90.0 `IndexDefinition.java`,
+> `IndexingRule(IndexingRule, String)` and `combine`).** froe formerly gave
+> every node the aggregate of the rule's declared type, so an
+> `aggregates/nt:base` aggregated the children of every `nt:unstructured`
+> node an inherited `nt:base` rule covered. It now applies the rule as
+> `documents::rules::AppliedRule`: the found name's aggregate and the three
+> flags that follow from it.
+
+`nodeTypeIndex` is a setting of the **definition**, not of a rule:
+`IndexDefinition` reads `getOptionalValue(defn, "nodeTypeIndex", false)`,
+the inner `IndexingRule.collectPropConfigs` consults that field, and an
+index definition with it set has no aggregates at all
+(`this.aggregates = nodeTypeIndex ? Map.of() : collectAggregates(defn)`).
+Every rule of such a definition holds exactly two property definitions —
+`createNodeTypeDefinition` for `jcr:primaryType` and `jcr:mixinTypes`,
+`propertyIndex = true` and the rule's own `sync` — and ignores its
+`properties`. Any other rule ends `collectPropConfigs` with
+`ensureNodeTypeIndexingIsConsistent`: an indexed `jcr:primaryType` with no
+`jcr:mixinTypes` definition gains one with the same `sync`.
+
+> **Correction (plan 0012, `IndexDefinition.java` lines 431–434, 1329–1346
+> and 1410–1419).** froe formerly read `nodeTypeIndex` from the rule node
+> and, for a document, synthesized neither type definition nor the
+> `jcr:mixinTypes` one; a rule-level `nodeTypeIndex` is now no setting at
+> all, and both syntheses reach the document.
+
 ### 2.2 Resolving a rule for a node
 
 `IndexDefinition.getApplicableIndexingRule`:
@@ -157,7 +311,14 @@ return null;
 
 **The primary type first, then the mixins**, and within each the first rule
 whose own condition holds. A node no rule applies to contributes no
-document at all.
+document at all. `getPrimaryTypeName` here is `IndexDefinition`'s own: a
+`NAME`, else a `STRING`, else **`nt:base`** ("In case not a proper JCR
+assume nt:base") — so a node without `jcr:primaryType` is covered by an
+`nt:base` rule.
+
+The aggregate walk asks a second, narrower question about a matched node —
+`getApplicableIndexingRule(ConfigUtil.getPrimaryTypeName(state))`, the
+**primary type alone**, no mixin consulted (§4.1.1).
 
 ### 2.3 Resolving a property name
 
@@ -242,20 +403,21 @@ only for it, the parent is `""` and the whole text is the name expression.
 The match is then a **parent-path equality** followed by a **whole-string**
 regular-expression match — `Matcher.matches`, not `find`.
 
-froe carries no regular-expression engine and will not approximate Java's,
-so `documents/name_pattern.rs` implements a **bounded subset** — literals,
-`.`, `*`, `+`, `?`, `|`, grouping, character classes with negation, ranges
-and escapes, and `^` and `$` at the ends, where `Matcher.matches` makes
-them redundant — and refuses everything else by name. That covers the
-catch-all above and the patterns AEM's shipped definitions use,
-`jcr:content/.*` and `.*Tags` among them; `\d`, `\w`, `{2,3}`, `(?i)`,
-`(?:`, a back-reference, a look-around and a nested class are each a named
-refusal, as is a quantifier over a quantified group, which is where a
-backtracking matcher goes exponential. Task 1005's vectors evaluate a
-table of patterns and property paths through this same `NamePattern`
-logic inside the image, so every accepted pattern is proved against
-Java's own engine and every refused one is proved to be refused rather
-than misread.
+The name expression is compiled and matched by froe's exact
+`java.util.regex` engine (`crate::regex`, [`java-regex.md`](java-regex.md)
+site C), so every pattern Java compiles is evaluated as Java evaluates it.
+
+> **Correction (plan 0012).** froe formerly evaluated a bounded subset here
+> and refused every other construct (`\d`, `{2,3}`, `(?i)`, look-arounds, a
+> quantified group, …) as `UnsupportedNamePattern`. Oak's `NamePattern`
+> constructor runs `Pattern.compile` unguarded
+> (`oak-search` `IndexDefinition.java`, `NamePattern(String, PropertyDefinition)`),
+> so the only patterns Oak cannot use are the ones Java refuses: froe now
+> reports exactly those, as `NamePatternFailed` carrying the
+> `PatternSyntaxException`, and a match Java would not answer (an
+> `IndexOutOfBoundsException`, or one past the engine's stack-dependent
+> bounds) the same way, never as a verdict. Task 1005's vectors replay every
+> row, the two Java refuses included.
 
 Precedence, stated once: rule order and property-definition order are the
 `:childOrder` of `indexRules` and `properties`, raw child order when that
@@ -631,7 +793,12 @@ dirty |= augmentCustomFields(path, document, state);
 
 * `:nullProps` gets the **name** of every `nullCheckEnabled` property the
   node lacks; `:notNullProps` the name of every `notNullCheckEnabled`
-  property it has. Both are untokenized `StringField`s.
+  property it has. Both are untokenized `StringField`s. The lists are the
+  ones `collectPropConfigs` fills as it **creates** each definition, in
+  tree order — a definition a later case-insensitive `put` replaced in
+  `propConfigs` stays in them, and `areAlMatchingNodeByTypeIndexed` reads
+  the same list. (`getConfig(jcr:primaryType)` there reaches the patterns
+  too, so a catch-all pattern makes every node of the type indexed.)
 * **`augmentCustomFields` calls a consumer-registered field provider.**
   froe reproduces none: an AEM deployment that registers one gets fields
   froe cannot know about. **This is an AEM safety invariant** — §9 states
@@ -704,8 +871,25 @@ continuing from the previous field's end state as `lucene-oak-analysis.md`
 
 ## 4. Aggregates
 
-`Aggregate.java`. An `aggregates/<type>/include*` child declares a `path`
-of `/`-separated steps:
+`Aggregate.java`. **Every** child of `aggregates/<type>` is an include,
+whatever its name, and one whose `path` is not a single `STRING`
+(`NodeState.getString`) is skipped with a warning
+(`IndexDefinition.collectAggregates`):
+
+```java
+for (ChildNodeEntry include : cne.getNodeState().getChildNodeEntries()) {
+    String primaryType = is.getString(AGG_PRIMARY_TYPE);
+    String path = is.getString(AGG_PATH);
+    boolean relativeNode = getOptionalValue(is, AGG_RELATIVE_NODE, false);
+    if (path == null) { log.warn(…); continue; }
+    includes.add(new Aggregate.NodeInclude(this, primaryType, path, relativeNode));
+}
+```
+
+> **Correction (plan 0012).** froe formerly read only children named
+> `include*` and kept one without a `path` as an include with no step.
+
+An include declares a `path` of `/`-separated steps:
 
 ```java
 public static final String MATCH_ALL = "*";
@@ -717,15 +901,27 @@ if (MATCH_ALL.equals(element)) { … }
 * each step is either `*` or a literal child name — **there is no
   double-star step**, and a non-`*` element is compared literally;
 * `maxDepth()` is the number of steps;
-* `primaryType` is enforced **on the last step only**:
+* `primaryType` is enforced **on the last step only**, and
+  `matchingType` accepts the node's primary type **or any of its mixins**:
 
   ```java
   //As per JR2 the primaryType is enforced on last element
   if (depth == maxDepth() - 1 && primaryType != null && !matchingType(primaryType, nodeState))
+  …
+  if (nodeTypeName.equals(ConfigUtil.getPrimaryTypeName(nodeState))) return true;
+  for (String mixin : ConfigUtil.getMixinNames(nodeState)) if (nodeTypeName.equals(mixin)) return true;
   ```
 
-* `relativeNode` changes the field a matched node's text lands in, from
-  `:fulltext` to `fullnode:<include path>`:
+  > **Correction (plan 0012).** froe formerly compared the primary type
+  > alone.
+
+* a `path` with no element (`""`, `/`) leaves `elements` empty, and the
+  first document the include is consulted for throws
+  `ArrayIndexOutOfBoundsException` from `elements[0]` — froe fails the
+  rebuild with that exception;
+* `relativeNode` adds the field `fullnode:<rootIncludePath>` beside
+  `:fulltext`, where `rootIncludePath` is the **matched** path (the child's
+  name for a `*` step), not the include's pattern:
 
   ```java
   Field field = result.isRelativeNode() ?
@@ -733,11 +929,31 @@ if (MATCH_ALL.equals(element)) { … }
   if (pd != null) field.setBoost(pd.boost);
   ```
 
-* `reaggregateLimit` bounds how deep a re-aggregation walks.
+* `reaggregateLimit` is read into the per-type aggregate and **bounds
+  nothing** (§4.1.2).
 
 The matcher is a small state machine over the include's elements, and an
 aggregated property contributes through `Aggregate.PropertyInclude` with
 the same property-definition rules as §2.5.
+
+The walk is `Aggregate.collectAggregates`, and froe reproduces it step for
+step. One matcher per include of the applied rule's combined aggregate;
+at each node, the children visited are every child in stored order when
+some live matcher's current element is `*` (`hasPatternMatcher`), and
+otherwise the children the matchers name, iterated in the order of the
+`HashMap` `collectAggregatesForDirectMatchers` puts them in — Java's hash
+order, not stored order. Per child, each matcher is stepped in order; one
+that ends its include hands its results to the document **at once**
+(a node include: the `fullnode:` result over every property first when the
+root include is `relativeNode`, then the `:fulltext` one), and the
+survivors — one element deeper, or the matched node's own aggregate — are
+the set the child is walked with.
+
+> **Correction (plan 0012, `Aggregate.java` `collectAggregates`,
+> `matchChildren`, `Matcher.nextSet`, `NodeInclude.collectResults`).** froe
+> formerly walked every child in stored order, wrote both fields per value,
+> named the relative field after the include's pattern, and finished a
+> matched node's re-aggregation before stepping the next include.
 
 ### 4.1 `relativeNode` writes **both** fields
 
@@ -750,10 +966,20 @@ values into `:fulltext` as well as into its own `fullnode:` field. So a
 relative include contributes to `:fulltext` *beside* its own field, and a
 node named by two includes is aggregated once per include.
 
-This is pinned by the oracle rather than by a line of Java: the interop
-suite's `lucene_reindex` phase carries both shapes, and froe reproducing
-only the `fullnode:` half made Oak's own rebuild differ on the page
-document's `:fulltext` positions.
+This is pinned by the oracle, and the line of Java is
+`NodeInclude.collectResults`, which emits a relative result **and** a plain
+one for the same node:
+
+```java
+if (rootInclude.relativeNode) results.onResult(new NodeIncludeResult(nodePath, rootIncludePath, nodeState));
+results.onResult(new NodeIncludeResult(nodePath, nodeState));
+```
+
+Each result runs `indexAggregatedNode` over every property, so the node's
+`fullnode:` values all precede its `:fulltext` ones. The interop suite's
+`lucene_reindex` phase carries both shapes, and froe reproducing only the
+`fullnode:` half made Oak's own rebuild differ on the page document's
+`:fulltext` positions.
 
 ### 4.1.1 The three gates on an aggregated property
 
@@ -818,8 +1044,11 @@ properties. `Matcher.nextSet` is where it happens:
 ```java
 if (status == Status.MATCH_FOUND) {
     Aggregate nextAgg = currentInclude.getAggregate(matchedNodeState);
-    if (nextAgg != null && aggregateStack.size() < rootState.rootAggregate.reAggregationLimit) {
-        for (Include include : nextAgg.getIncludes()) matchers.add(new Matcher(this, include, currentPath));
+    if (nextAgg != null) {
+        int recursionLevel = aggregateStack.size() + 1;
+        if (recursionLevel >= rootState.rootAggregate.reAggregationLimit) return;
+        for (int i = 0; i < nextAgg.includes.size(); i++)
+            destination.add(new Matcher(this, nextAgg.includes.get(i), currentPath));
     }
 }
 ```
@@ -845,9 +1074,17 @@ aggregate declared for a type **no rule covers** is still entered, and a
 rule matched *by inheritance* does **not** lend its aggregate. The bound
 is the number of aggregates already entered, so a self-recursive
 aggregate is stopped by depth alone and not by a "seen this one" test.
-And the limit compared is the **root** aggregate's — the one the
-document's own rule declares — however deep the walk is, so an inner
-rule's own `reaggregateLimit` is never read.
+And the limit compared is the **root** aggregate's: the rule's combined
+aggregate, which `combine` builds with `new Aggregate(nodeTypeName,
+includes)` — the constructor that takes the default of **five**. No stored
+`reaggregateLimit` is ever compared: a matched node is aggregated at most
+five levels down (the top-level match and four re-aggregations).
+
+> **Correction (plan 0012, `Aggregate.java` `Matcher.nextSet` and
+> `IndexDefinition.IndexingRule.combine`).** This section formerly said
+> the limit was the document's own rule's `reaggregateLimit` and compared
+> `aggregateStack.size() < limit`; froe followed it, entering one more
+> level than Oak and honouring a stored limit Oak ignores.
 
 Oak's own rebuild pins the field set: the `meta` child above is reached by
 a `relativeNode` include, its rule declares `include0 = inner`, and the
@@ -867,14 +1104,28 @@ whose parent path is `""`, and §2.4's match begins with a parent-path
 equality. Its only path into a document is the aggregate walk:
 
 ```java
-List<Aggregate.Include> propIncludes = newArrayList();
-for (PropertyDefinition pd : propConfigs.values()) {
-    if (pd.relative) propIncludes.add(new Aggregate.PropertyInclude(pd));
+for (Tree prop : propTree.getChildren()) {                  // tree order
+    if (propDefnNode.exists() && !propDefns.containsKey(propName)) {
+        PropertyDefinition pd = createPropertyDefinition(this, propName, propDefnNode);
+        …
+        if (pd.isRegexp) patterns.add(new NamePattern(pd.name, pd)); else propDefns.put(pd.name, pd);
+        if (pd.relative) propAggregate.add(new Aggregate.PropertyInclude(pd));
+        …
+    }
 }
 …
-includes.addAll(propAggregate.getIncludes());
-if (nodeAggregate != null) includes.addAll(nodeAggregate.getIncludes());
+List<Aggregate.Include> includes = new ArrayList<>(propAggregate.getIncludes());
+if (nodeTypeAgg != null) includes.addAll(nodeTypeAgg.getIncludes());
 ```
+
+The includes are in the **tree order** of `properties`, exact and patterned
+interleaved, and a definition a later child's case-insensitive `put`
+replaces in `propDefns` keeps its include.
+
+> **Correction (plan 0012, `IndexDefinition.java` `collectPropConfigs`).**
+> This section formerly quoted a loop over `propConfigs.values()`; froe
+> followed it, emitting the exact definitions in folded-name order, then
+> the patterns, and dropping a replaced definition's include.
 
 A `PropertyInclude`'s elements are the definition's **ancestors**; the last
 name is the property. At the node its ancestor path ends on, an exact
@@ -905,8 +1156,8 @@ of them — a `jcr:content/jcr:title` definition with `ordered` and a
   rather than by its own node's.
 
 Because the combined list puts the property includes first, a child that
-ends both kinds contributes its property-include fields before its
-aggregated values.
+ends both kinds at the same step contributes its property-include fields
+before its aggregated values.
 
 ---
 
@@ -1040,7 +1291,7 @@ addBinary(doc, null, binaryValues);
 ```
 
 and `addBinary` adds each extracted string as a **stored** `:fulltext`
-value — or `fullnode:<include path>` for a `relativeNode` aggregate:
+value — or `fullnode:<matched path>` for a `relativeNode` aggregate:
 
 ```java
 if (path != null) doc.add(newFulltextField(path, binaryValue, true));

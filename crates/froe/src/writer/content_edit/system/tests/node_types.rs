@@ -295,3 +295,39 @@ fn definition_nodes_with_literal_word_constraints_are_accepted() {
         ["ABORT"]
     );
 }
+
+#[test]
+fn uri_and_path_defaults_are_converted_as_the_value_factory_does() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let cnd = "<ex='http://example.com/ns/1.0'>\n\
+               [ex:U]\n  - ex:u (URI) = 'http://example.com/a?b#c'\n\
+               [ex:P]\n  - ex:p (PATH) = '/a/./b/../c[1]/{http://example.com/ns/1.0}d[2]'";
+    let head = apply(&staged, head, &[&cnd_line(cnd)]);
+    let definition = |name: &str| format!("{TYPES}/{name}/jcr:propertyDefinition");
+    assert_eq!(
+        values(&staged, head, &definition("ex:U"), "jcr:defaultValues"),
+        ["http://example.com/a?b#c"]
+    );
+    assert_eq!(
+        values(&staged, head, &definition("ex:P"), "jcr:defaultValues"),
+        ["/a/c/ex:d[2]"]
+    );
+    for (default, kind) in [("(URI) = 'a b'", "URI"), ("(PATH) = '/..'", "path")] {
+        let cnd = format!("[ex:E]\n  - ex:x {default}");
+        let (rule, _, details) = refusal(run(
+            &staged,
+            head,
+            &operations(&[REGISTER_EX, &cnd_line(&cnd)]),
+        ));
+        assert_eq!(rule, "CndImporter", "{details}");
+        assert!(
+            details.contains("ValueFormatException"),
+            "{kind}: {details}"
+        );
+    }
+    let template = r#"{"op":"register-node-types","types":[{"name":"ex:F","properties":[{"name":"ex:u","requiredType":"URI","defaultValues":{"type":"URI","values":["a b"]}}]}]}"#;
+    let (rule, _, _) = refusal(run(&staged, head, &operations(&[REGISTER_EX, template])));
+    assert_eq!(rule, "ValueFactory");
+}

@@ -1021,6 +1021,17 @@ as given and lets `TypeEditor` refuse (code 55) where Oak converts — a
 divergence. **Reproduce** steps 1–5, the conversion table and the
 `Conversions` results.
 
+*Correction (plan 0012):* the cases once refused as unspecified are
+specified by the JDK. `DOUBLE`→`DECIMAL` is `BigDecimal.valueOf(double)` =
+`new BigDecimal(Double.toString(d))` (JDK 19+ `Double.toString`, so
+`Double.MIN_VALUE` is `4.9E-324`); `NaN`/`±Infinity` throw an unwrapped
+`NumberFormatException`, which fails the call. `DECIMAL`→`LONG` is
+`BigDecimal.longValue()`: the low 64 bits of the integer part, wrapping
+(`2E+63` → `0`, `3E+63` → `-9223372036854775808`; a scale ≤ −64 gives `0`).
+`new BigDecimal(String)` reads digits with `Character.digit`, so non-ASCII
+decimal digits (`١٢.٥` → `12.5`, `１E３` → `1E+3`) convert. Only a stored
+binary's content froe does not hold stays refused (`R-conversion`).
+
 Consequences: `jcr:primaryType`, `jcr:mixinTypes` (nt:base's protected
 definitions), `jcr:uuid` on a referenceable node, `jcr:created`/`jcr:createdBy`
 under `mix:created`, `oak:counter`, and lock properties on a lockable node are
