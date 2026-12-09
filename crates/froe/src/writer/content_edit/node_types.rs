@@ -21,6 +21,10 @@ use crate::error::Result;
 use crate::index::{strict_boolean, strict_name, strict_names};
 
 /// One property definition, as `TypeRegistration` compiled it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the compiled definition's boolean flags one to one"
+)]
 #[derive(Clone, Debug)]
 pub(crate) struct PropertyDefinition {
     /// The definition's key: the required type's name, `S` appended when
@@ -34,6 +38,8 @@ pub(crate) struct PropertyDefinition {
     pub(crate) mandatory: bool,
     /// `jcr:autoCreated`.
     pub(crate) autocreated: bool,
+    /// `jcr:protected`.
+    pub(crate) protected: bool,
     /// `jcr:valueConstraints`, when present.
     pub(crate) value_constraints: Option<Vec<String>>,
     /// `jcr:defaultValues`, when present.
@@ -41,6 +47,10 @@ pub(crate) struct PropertyDefinition {
 }
 
 /// One child-node definition: one per required primary type.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the compiled definition's boolean flags one to one"
+)]
 #[derive(Clone, Debug)]
 pub(crate) struct ChildDefinition {
     /// The required primary type the definition is keyed by.
@@ -53,9 +63,15 @@ pub(crate) struct ChildDefinition {
     pub(crate) mandatory: bool,
     /// `jcr:autoCreated`.
     pub(crate) autocreated: bool,
+    /// `jcr:protected`.
+    pub(crate) protected: bool,
 }
 
 /// What a type node says about itself.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the compiled definition's boolean flags one to one"
+)]
 #[derive(Debug)]
 pub(crate) struct NodeType<'provider> {
     /// The type's name.
@@ -76,6 +92,16 @@ pub(crate) struct NodeType<'provider> {
     pub(crate) mandatory_properties: Vec<String>,
     /// `rep:mandatoryChildNodes`.
     pub(crate) mandatory_child_nodes: Vec<String>,
+    /// `rep:protectedProperties`: the names of protected named property
+    /// definitions.
+    pub(crate) protected_properties: Vec<String>,
+    /// `rep:protectedChildNodes`: the names of protected named child-node
+    /// definitions.
+    pub(crate) protected_child_nodes: Vec<String>,
+    /// `rep:hasProtectedResidualProperties`.
+    pub(crate) has_protected_residual_properties: bool,
+    /// `rep:hasProtectedResidualChildNodes`.
+    pub(crate) has_protected_residual_child_nodes: bool,
     node: NodeState<'provider>,
 }
 
@@ -207,6 +233,7 @@ fn property_definitions(definitions: &NodeState<'_>) -> Result<Vec<PropertyDefin
             multiple: strict_boolean(definition.property("jcr:multiple")?.as_ref()),
             mandatory: strict_boolean(definition.property("jcr:mandatory")?.as_ref()),
             autocreated: strict_boolean(definition.property("jcr:autoCreated")?.as_ref()),
+            protected: strict_boolean(definition.property("jcr:protected")?.as_ref()),
             value_constraints: texts(definition.property("jcr:valueConstraints")?.as_ref()),
             default_values: definition.property("jcr:defaultValues")?,
         });
@@ -228,6 +255,7 @@ fn child_definitions(definitions: &NodeState<'_>) -> Result<Vec<ChildDefinition>
             ),
             mandatory: strict_boolean(definition.property("jcr:mandatory")?.as_ref()),
             autocreated: strict_boolean(definition.property("jcr:autoCreated")?.as_ref()),
+            protected: strict_boolean(definition.property("jcr:protected")?.as_ref()),
         });
     }
     Ok(all)
@@ -319,6 +347,16 @@ fn load<'provider>(name: &str, node: NodeState<'provider>) -> Result<NodeType<'p
         mixin_subtypes: names("rep:mixinSubtypes")?,
         mandatory_properties: names("rep:mandatoryProperties")?,
         mandatory_child_nodes: names("rep:mandatoryChildNodes")?,
+        protected_properties: names("rep:protectedProperties")?,
+        protected_child_nodes: names("rep:protectedChildNodes")?,
+        has_protected_residual_properties: strict_boolean(
+            node.property("rep:hasProtectedResidualProperties")?
+                .as_ref(),
+        ),
+        has_protected_residual_child_nodes: strict_boolean(
+            node.property("rep:hasProtectedResidualChildNodes")?
+                .as_ref(),
+        ),
         node,
     })
 }

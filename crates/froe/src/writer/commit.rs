@@ -32,7 +32,8 @@ pub type ChildEdits = BTreeMap<String, Option<RecordIdentifier>>;
 /// The reusable parts of an existing node.
 struct NodeParts {
     primary_type: Option<String>,
-    mixin_types: Vec<String>,
+    /// `None` when the node has no `jcr:mixinTypes`.
+    mixin_types: Option<Vec<String>>,
     properties: Vec<PropertyToWrite>,
     children: ExistingChildren,
 }
@@ -95,7 +96,9 @@ fn read_node_parts(provider: &dyn SegmentProvider, node: RecordIdentifier) -> Re
 
     Ok(NodeParts {
         primary_type: template.primary_type.clone(),
-        mixin_types: template.mixin_types.clone(),
+        mixin_types: template
+            .has_mixin_types
+            .then(|| template.mixin_types.clone()),
         properties,
         children,
     })
@@ -118,18 +121,19 @@ pub fn rewrite_node_with_child_edits<Sink: SegmentSink>(
         Some(node) => read_node_parts(provider, node)?,
         None => NodeParts {
             primary_type: None,
-            mixin_types: Vec::new(),
+            mixin_types: None,
             properties: Vec::new(),
             children: ExistingChildren::Zero,
         },
     };
 
     let children = resulting_children(provider, parts.children, edits)?;
-    writer.write_node(
+    writer.write_node_with_types(
         parts.primary_type.as_deref(),
-        &parts.mixin_types,
+        parts.mixin_types.as_deref(),
         &children,
         &parts.properties,
+        None,
     )
 }
 
@@ -233,8 +237,14 @@ pub(crate) struct TypeEdits<'edit> {
     /// The primary type to write in place of the base node's. No edit
     /// removes one, so there is no way to say "none".
     pub(crate) primary_type: Option<&'edit str>,
-    /// The mixin types to write in place of the base node's.
-    pub(crate) mixin_types: Option<&'edit [String]>,
+    /// The mixin types to write in place of the base node's: `Some(None)`
+    /// writes no `jcr:mixinTypes`, `Some(Some(list))` writes `list`, an
+    /// empty list included.
+    #[expect(
+        clippy::option_option,
+        reason = "keep, remove and write — an empty NAMES list included — are three cases"
+    )]
+    pub(crate) mixin_types: Option<Option<&'edit [String]>>,
 }
 
 /// [`rewrite_node_with_edits`], also replacing the primary type or the
@@ -256,7 +266,7 @@ pub(crate) fn rewrite_node_with_type_and_edits<Sink: SegmentSink>(
         Some(node) => read_node_parts(provider, node)?,
         None => NodeParts {
             primary_type: None,
-            mixin_types: Vec::new(),
+            mixin_types: None,
             properties: Vec::new(),
             children: ExistingChildren::Zero,
         },
@@ -293,8 +303,10 @@ pub(crate) fn rewrite_node_with_type_and_edits<Sink: SegmentSink>(
 
     let children = resulting_children(provider, parts.children, &edits.child_edits)?;
     let primary_type = type_edits.primary_type.or(parts.primary_type.as_deref());
-    let mixin_types = type_edits.mixin_types.unwrap_or(&parts.mixin_types);
-    writer.write_node(primary_type, mixin_types, &children, &properties)
+    let mixin_types = type_edits
+        .mixin_types
+        .unwrap_or(parts.mixin_types.as_deref());
+    writer.write_node_with_types(primary_type, mixin_types, &children, &properties, None)
 }
 
 /// The checkpoint metadata AEM reads back.

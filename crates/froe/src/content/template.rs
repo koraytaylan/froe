@@ -49,6 +49,10 @@ pub struct Template {
     pub primary_type: Option<String>,
     /// The node's `jcr:mixinTypes` values; empty when absent.
     pub mixin_types: Vec<String>,
+    /// Whether the node has a `jcr:mixinTypes` at all: Oak's `Template`
+    /// sets the head flag for any `NAMES` `jcr:mixinTypes`, an empty one —
+    /// what removing a node's last mixin leaves — included.
+    pub has_mixin_types: bool,
     /// The child node arity.
     pub child_arity: ChildNodeArity,
     /// The property slots, in on-disk order. The position of a slot is the
@@ -227,6 +231,7 @@ fn read_template_internal(
         Template {
             primary_type,
             mixin_types,
+            has_mixin_types,
             child_arity,
             properties,
         },

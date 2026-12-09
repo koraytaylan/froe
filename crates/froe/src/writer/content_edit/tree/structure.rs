@@ -29,16 +29,19 @@ use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
-use crate::writer::content_edit::node_types::NodeTypeRegistry;
+use crate::writer::content_edit::node_types::{NodeType, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::content_edit::snapshot::typed_property;
 
 use super::child_order::{append_to_child_order, ordered_child_names};
-use super::session::{Supplied, add_mixin, autocreate, fresh_uuid, place_child, primary_type};
+use super::session::{
+    Session, Supplied, add_mixin, autocreate, child_type, effective_types_of, place_child,
+};
 use super::session_builder::SessionBuilder;
 use super::{
     CHILD_ORDER, EditTree, EditedChild, EditedNode, NodeView, SOURCE_PATH, detach_child,
-    existing_in, mixins_of, primary_type_of, set_mixins_of, set_property,
+    existing_in, mixins_of, primary_type_of, set_mixin_property, set_primary_type_of, set_property,
 };
 
 /// `VersionConstants.VERSION_PROPERTY_NAMES`: never copied.
@@ -175,6 +178,12 @@ impl EditTree<'_> {
     /// parent and the new one.
     pub(super) fn move_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
         self.check_relocation(from, to)?;
+        // `SessionDelegate.move` checks the source's and the destination's
+        // parents (§10.2), not the moved node.
+        let (from_parent, _) = Self::split(from)?;
+        let (to_parent, _) = Self::split(to)?;
+        self.check_not_protected(&from_parent)?;
+        self.check_not_protected(&to_parent)?;
         let source = self.source_path(from)?;
         // `isTransientlyAdded`: nothing at the source path in the segment's
         // base.
@@ -275,6 +284,7 @@ impl EditTree<'_> {
         if !self.exists(path)? {
             return Err(not_found(path));
         }
+        self.check_not_protected(&parent_path)?;
         if !self.parent_is_orderable(&parent_path)? {
             return Err(EditError::refused(EditProblem::NotOrderable {
                 path: parent_path.as_str().to_owned(),
@@ -347,14 +357,21 @@ impl EditTree<'_> {
     pub(super) fn copy_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
         self.check_relocation(from, to)?;
         let (to_parent, to_name) = Self::split(to)?;
+        self.check_not_protected(&to_parent)?;
         let source = self.stored_view(from)?.ok_or_else(|| not_found(from))?;
+        let parent_types = {
+            let (session, root) = self.session_parts();
+            let parent = existing_in(session.provider, root, &to_parent)?;
+            effective_types_of(&session, parent)?
+        };
         let mut copier = Copier {
             provider: self.provider,
             registry: &self.registry,
             translated: HashMap::new(),
             session: SessionBuilder::default(),
+            values: &mut self.values,
         };
-        let mut copy = copier.copy(&source, to)?;
+        let mut copy = copier.copy(&source, to, &parent_types)?;
         copier.remap(&source, &mut copy, to)?;
         copy.placed = true;
         let provider = self.provider;
@@ -373,9 +390,11 @@ struct Copier<'copy, 'provider> {
     /// The copy's own session: Oak builds it in a fresh root whose order
     /// nothing reads, so the model is only fed.
     session: SessionBuilder,
+    /// The batch's user, clock and generated-value log.
+    values: &'copy mut SessionValues,
 }
 
-impl Copier<'_, '_> {
+impl<'provider> Copier<'_, 'provider> {
     /// The child names a copy iterates the source in: `getChildren()` of
     /// the source in a fresh root — its `NAMES` `:childOrder`, then the
     /// unlisted children in stored order (`OrderedChildnameIterator` over
@@ -410,11 +429,26 @@ impl Copier<'_, '_> {
             .collect())
     }
 
-    fn copy(&mut self, source: &NodeState<'_>, path: &ContentPath) -> EditResult<EditedNode> {
+    /// `WorkspaceCopy.copy` of `source` to `path`, under a parent whose
+    /// effective types are `parent_types`: `TreeUtil.addChild` with the
+    /// source's primary type (the parent's default child type when it has
+    /// none), its properties, its mixins, a fresh `jcr:uuid`, its children.
+    fn copy(
+        &mut self,
+        source: &NodeState<'_>,
+        path: &ContentPath,
+        parent_types: &[std::rc::Rc<NodeType<'provider>>],
+    ) -> EditResult<EditedNode> {
         let template = source.template()?;
-        let node_type = primary_type(self.registry, path, template.primary_type.as_deref())?;
+        let node_type = child_type(
+            self.registry,
+            parent_types,
+            path,
+            template.primary_type.as_deref(),
+        )?;
         let mut node = EditedNode::stored(source.record_identifier());
         let provider = self.provider;
+        set_primary_type_of(provider, &mut node, &node_type.name)?;
 
         // What the copy drops: hidden, version and lock properties.
         let mut supplied = Vec::new();
@@ -435,32 +469,24 @@ impl Copier<'_, '_> {
         };
 
         // `TreeUtil.addChild`'s autocreation, then the mixins one by one.
-        autocreate(
+        let mut session = Session {
             provider,
-            &mut self.session,
-            &mut node,
-            &node_type,
-            path,
-            &supplied,
-        )?;
-        set_mixins_of(provider, &mut node, Vec::new())?;
+            registry: self.registry,
+            builder: &mut self.session,
+            values: self.values,
+        };
+        autocreate(&mut session, &mut node, &node_type, path, &supplied)?;
+        set_mixin_property(provider, &mut node, None)?;
         for mixin in &template.mixin_types {
-            add_mixin(
-                provider,
-                self.registry,
-                &mut self.session,
-                &mut node,
-                path,
-                mixin,
-                &supplied,
-            )?;
+            add_mixin(&mut session, &mut node, path, mixin, &supplied)?;
         }
+        let child_types = effective_types_of(&session, &node)?;
 
         if let Some(identifier) = properties
             .iter()
             .find(|property| property.name == "jcr:uuid")
         {
-            let fresh = fresh_uuid()?;
+            let fresh = self.values.identifier(path, "jcr:uuid")?;
             // `property.getValue(Type.STRING)`: the identifier as text,
             // whatever type it is stored as.
             if let crate::content::node::PropertyValues::Single(old) = &identifier.values {
@@ -488,7 +514,7 @@ impl Copier<'_, '_> {
             let child_source = source
                 .child_node(name)?
                 .ok_or_else(|| not_found(&child_path))?;
-            let child = self.copy(&child_source, &child_path)?;
+            let child = self.copy(&child_source, &child_path, &child_types)?;
             if !child.is_unchanged() {
                 node.children
                     .insert(name.clone(), EditedChild::Present(Box::new(child)));

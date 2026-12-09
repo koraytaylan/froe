@@ -206,12 +206,8 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
             }
         }
         let type_edits = TypeEdits {
-            primary_type: node
-                .base
-                .is_none()
-                .then_some(node.added_primary_type.as_deref())
-                .flatten(),
-            mixin_types: node.mixins.as_deref(),
+            primary_type: node.primary_type.as_deref(),
+            mixin_types: node.mixins.as_ref().map(Option::as_deref),
         };
         let written = rewrite_node_with_type_and_edits(
             self.provider,

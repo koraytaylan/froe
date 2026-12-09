@@ -116,13 +116,6 @@ fn refused(lines: &[&str]) -> (Option<usize>, EditProblem) {
     }
 }
 
-fn rule_of(problem: &EditProblem) -> &'static str {
-    match problem {
-        EditProblem::Refused { rule, .. } => rule,
-        _ => "",
-    }
-}
-
 #[test]
 fn a_move_annotates_the_moved_node_and_shares_its_descendants() {
     let (mut store, head) = content();
@@ -396,26 +389,45 @@ fn set_mixins_follows_node_delegate() {
         .unwrap();
     assert_eq!(template.mixin_types, ["mix:created"]);
 
-    // Removing mix:created would make Oak drop jcr:created: refused.
-    let (_, problem) =
-        refused(&[r#"{"op":"set-mixins","path":"/content/mixed","mixins":["mix:title"]}"#]);
-    assert_eq!(rule_of(&problem), "R-copy");
+    assert!(texts(&store, new, "/content/mixed", "jcr:created").is_some());
 
-    // Adding mix:referenceable autocreates an identifier; mix:created
-    // would need a timestamp froe does not invent.
+    // Replacing mix:created by mix:title removes what only it defined
+    // (`write-session-semantics.md` §2.1).
+    let after = apply(
+        &mut store,
+        new,
+        &[r#"{"op":"set-mixins","path":"/content/mixed","mixins":["mix:title"]}"#],
+    )
+    .unwrap()
+    .unwrap()
+    .head;
+    let template = node(&store, after, "/content/mixed")
+        .unwrap()
+        .template()
+        .unwrap();
+    assert_eq!(template.mixin_types, ["mix:title"]);
+    assert!(texts(&store, after, "/content/mixed", "jcr:created").is_none());
+    assert!(texts(&store, after, "/content/mixed", "jcr:createdBy").is_none());
+
+    // Adding mix:referenceable autocreates an identifier, mix:created a
+    // time and the session user.
     let (mut store, head) = content();
     let new = apply(
         &mut store,
         head,
-        &[r#"{"op":"set-mixins","path":"/content/plain/y","mixins":["mix:referenceable"]}"#],
+        &[
+            r#"{"op":"set-mixins","path":"/content/plain/y","mixins":["mix:referenceable"]}"#,
+            r#"{"op":"set-mixins","path":"/content/plain/x","mixins":["mix:created"]}"#,
+        ],
     )
     .unwrap()
     .unwrap()
     .head;
     assert!(texts(&store, new, "/content/plain/y", "jcr:uuid").is_some());
-    let (_, problem) =
-        refused(&[r#"{"op":"set-mixins","path":"/content/plain/y","mixins":["mix:created"]}"#]);
-    assert_eq!(rule_of(&problem), "R-copy");
+    assert_eq!(
+        texts(&store, new, "/content/plain/x", "jcr:createdBy"),
+        Some(vec!["admin".to_owned()])
+    );
 }
 
 #[test]
@@ -446,8 +458,8 @@ fn structural_refusals_name_their_cause() {
             "type",
         ),
         (
-            r#"{"op":"add-node","path":"/content/plain/n","primaryType":"nt:folder","mixins":["mix:created"]}"#,
-            "R-copy",
+            r#"{"op":"add-node","path":"/content/plain/n","primaryType":"nt:folder","mixins":["mix:created"],"properties":{"jcr:created":{"type":"Date","value":"2021-01-01T00:00:00.000Z"}}}"#,
+            "Session",
         ),
     ];
     for (line, expected) in cases {
@@ -464,19 +476,21 @@ fn structural_refusals_name_their_cause() {
         assert_eq!(kind, expected, "{line}: {problem}");
     }
 
-    // Supplying the autocreated items makes the same add valid.
+    // Without them the add is valid: the items are autocreated.
     let (mut store, head) = content();
-    apply(
+    let new = apply(
         &mut store,
         head,
-        &[r#"{"op":"add-node","path":"/content/plain/n","primaryType":"nt:folder","mixins":["mix:created"],"properties":{"jcr:created":{"type":"Date","value":"2021-01-01T00:00:00.000Z"},"jcr:createdBy":{"type":"String","value":"me"}}}"#],
+        &[r#"{"op":"add-node","path":"/content/plain/n","primaryType":"nt:folder","mixins":["mix:created"]}"#],
     )
     .unwrap()
-    .unwrap();
+    .unwrap()
+    .head;
+    assert!(texts(&store, new, "/content/plain/n", "jcr:created").is_some());
 }
 
 #[test]
-fn removing_a_mixin_whose_residual_definition_matches_a_property_is_refused() {
+fn removing_a_mixin_whose_residual_definition_matches_a_property_keeps_it() {
     let (mut store, head) = store(
         &standard_types(),
         vec![(
@@ -489,12 +503,19 @@ fn removing_a_mixin_whose_residual_definition_matches_a_property_is_refused() {
             ),
         )],
     );
-    let Err(EditError::Refused { problem, .. }) = apply(
+    let new = apply(
         &mut store,
         head,
         &[r#"{"op":"set-mixins","path":"/content/n","mixins":[]}"#],
-    ) else {
-        panic!("the removal was accepted");
-    };
-    assert_eq!(rule_of(&problem), "R-copy");
+    )
+    .unwrap()
+    .unwrap()
+    .head;
+    // nt:unstructured's residual definition still matches it, unprotected.
+    assert_eq!(
+        texts(&store, new, "/content/n", "anything"),
+        Some(vec!["v".to_owned()])
+    );
+    let template = node(&store, new, "/content/n").unwrap().template().unwrap();
+    assert!(template.has_mixin_types && template.mixin_types.is_empty());
 }

@@ -353,7 +353,9 @@ fn generated_operation(
         4 => {
             let path = pick(generator, live);
             format!(
-                r#"{{"op":"set","path":"{path}","property":"status","value":{{"type":"String","value":"s{}"}}}}"#,
+                // Multi-valued, as the added nodes carry it: Oak refuses a
+                // single value over an array (`ValueFormatException`).
+                r#"{{"op":"set","path":"{path}","property":"status","value":{{"type":"String","values":["s{}"]}}}}"#,
                 generator.next(3)
             )
         }
@@ -484,7 +486,7 @@ fn a_duplicate_unique_key_and_a_dangling_reference_are_refused() {
     let (head, _) = edit(
         &mut store,
         head,
-        &[r#"{"op":"add-node","path":"/content/target","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{"jcr:uuid":{"type":"String","value":"0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21"}}}"#],
+        &[r#"{"op":"add-node","path":"/content/target","primaryType":"nt:unstructured","properties":{"jcr:uuid":{"type":"String","value":"0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21"}}}"#],
     )
     .unwrap();
     assert_eq!(
@@ -604,7 +606,7 @@ fn a_node_removed_and_re_added_with_its_identifier_keeps_new_references_indexed(
     // identifier never leaves and a reference added to it is indexed.
     let uuid = "0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21";
     let target = format!(
-        r#"{{"op":"add-node","path":"/content/target","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{uuid}"}}}}}}"#
+        r#"{{"op":"add-node","path":"/content/target","primaryType":"nt:unstructured","properties":{{"jcr:uuid":{{"type":"String","value":"{uuid}"}}}}}}"#
     );
     let (mut store, head) = indexed_store(Vec::new());
     let (head, _) = edit(&mut store, head, &[&target]).unwrap();

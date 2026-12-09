@@ -15,8 +15,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use froe::writer::content_edit::{
-    BinarySource, ChangeScope, EditError, EditOptions, EditPlan, NodeSpec, Operation, PreparedEdit,
-    StagedBatch, TypedProperty, TypedValue, parse_batch, parse_operation, plan_edit,
+    BinarySource, ChangeScope, DEFAULT_USER, EditError, EditOptions, EditPlan, NodeSpec, Operation,
+    PreparedEdit, StagedBatch, TypedProperty, TypedValue, parse_batch, parse_now, parse_operation,
+    parse_time_zone, plan_edit,
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
@@ -46,6 +47,19 @@ pub(crate) struct EditFlags {
     /// never applied to another.
     #[arg(long, value_name = "RECORD")]
     pub(crate) expect_head: Option<String>,
+    /// The session user id written for `jcr:createdBy`,
+    /// `jcr:lastModifiedBy` and `jcr:lockOwner`.
+    #[arg(long, value_name = "ID", default_value = DEFAULT_USER)]
+    pub(crate) user: String,
+    /// The instant every autocreated date gets, as a JCR date
+    /// (`2024-01-31T12:00:00.000+01:00`); its zone is the default for
+    /// `--time-zone`. The host clock when absent.
+    #[arg(long, value_name = "DATE")]
+    pub(crate) now: Option<String>,
+    /// The zone autocreated dates are written in: `UTC`, `Z` or `±hh:mm`.
+    /// `UTC` unless `--now` names one.
+    #[arg(long, value_name = "ZONE")]
+    pub(crate) time_zone: Option<String>,
     /// How to print the outcome.
     #[arg(long, value_enum, default_value = "text")]
     pub(crate) output: EditOutput,
@@ -226,7 +240,33 @@ pub(crate) fn run_edit(
         };
         expect_head = Some(record);
     }
-    let options = EditOptions { expect_head };
+    let mut options = EditOptions {
+        expect_head,
+        user: flags.user.clone(),
+        ..EditOptions::default()
+    };
+    if let Some(text) = &flags.now {
+        let Some((now, offset)) = parse_now(text) else {
+            eprintln!(
+                "froe: --now {} is not a JCR date as Oak writes one (yyyy-MM-ddTHH:mm:ss.SSS and Z or \
+                 ±hh:mm)",
+                sanitize_terminal_text(text)
+            );
+            return ExitCode::FAILURE;
+        };
+        options.now = Some(now);
+        options.time_zone_offset_minutes = offset;
+    }
+    if let Some(text) = &flags.time_zone {
+        let Some(offset) = parse_time_zone(text) else {
+            eprintln!(
+                "froe: --time-zone {} is not UTC, Z or ±hh:mm",
+                sanitize_terminal_text(text)
+            );
+            return ExitCode::FAILURE;
+        };
+        options.time_zone_offset_minutes = offset;
+    }
     match run_edit_inner(repository, operations, options, flags, reporter) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -373,6 +413,15 @@ fn print_staged(
             binary.crc32
         );
     }
+    for value in &staged.generated {
+        println!(
+            "generated {}/@{} {}: {}",
+            sanitize_terminal_text(value.path.as_str()),
+            sanitize_terminal_text(&value.property),
+            value.kind.name(),
+            sanitize_terminal_text(&value.value)
+        );
+    }
     match published {
         Some(head) => println!("head moved: {} -> {head}", staged.head_before),
         None if dry_run => println!(
@@ -466,6 +515,20 @@ fn json_report(
             json_string(&binary.property),
             binary.length,
             binary.crc32
+        );
+    }
+    json.push_str("],\"generated\":[");
+    for (index, value) in staged.generated.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"path\":{},\"property\":{},\"kind\":{},\"value\":{}}}",
+            json_string(value.path.as_str()),
+            json_string(&value.property),
+            json_string(value.kind.name()),
+            json_string(&value.value)
         );
     }
     json.push_str("]}");

@@ -274,7 +274,7 @@ impl<'provider> NodeState<'provider> {
                 values: PropertyValues::Single(PropertyValue::Name(primary_type.clone())),
             });
         }
-        if !template.mixin_types.is_empty() {
+        if template.has_mixin_types {
             properties.push(PropertyState {
                 name: "jcr:mixinTypes".to_owned(),
                 property_type: PropertyType::Name,
@@ -345,7 +345,7 @@ impl<'provider> NodeState<'provider> {
                 values: PropertyValues::Single(PropertyValue::Name(primary_type.clone())),
             }));
         }
-        if name == "jcr:mixinTypes" && !template.mixin_types.is_empty() {
+        if name == "jcr:mixinTypes" && template.has_mixin_types {
             return Ok(Some(PropertyState {
                 name: "jcr:mixinTypes".to_owned(),
                 property_type: PropertyType::Name,

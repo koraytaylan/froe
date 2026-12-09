@@ -24,6 +24,13 @@ const CUTOVER_DAYS: i64 = -141_427;
 /// accepts: `±YYYY-MM-DDThh:mm:ss.SSSTZD`. `None` for anything else,
 /// which is `ISO8601.parse` returning `null`.
 pub(crate) fn parse_epoch_milliseconds(text: &str) -> Option<i64> {
+    parse_with_offset(text).map(|(milliseconds, _)| milliseconds)
+}
+
+/// [`parse_epoch_milliseconds`], also returning the designator's offset
+/// from UTC in minutes — the zone of the `Calendar` `ISO8601.parse`
+/// returns, which `ISO8601.format` of that calendar writes back.
+pub(crate) fn parse_with_offset(text: &str) -> Option<(i64, i32)> {
     // Java indexes a `String` by UTF-16 code unit, and an astral character
     // would shift every field that follows it by one.
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -82,7 +89,66 @@ pub(crate) fn parse_epoch_milliseconds(text: &str) -> Option<i64> {
     let seconds =
         days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second)
             - i64::from(offset_minutes) * 60;
-    Some(seconds * 1_000 + i64::from(millisecond))
+    Some((seconds * 1_000 + i64::from(millisecond), offset_minutes))
+}
+
+/// `ISO8601.format(calendar)` of a `GregorianCalendar` set to `milliseconds`
+/// in a zone `offset_minutes` east of UTC: `YYYY-MM-DDThh:mm:ss.SSS` from
+/// the calendar's fields (the year astronomical, so BC years are zero or
+/// negative and printed with a `-`), then `Z` or `±hh:mm`. `None` where
+/// Jackrabbit throws: a year outside ±9999.
+pub(crate) fn format_iso8601(milliseconds: i64, offset_minutes: i32) -> Option<String> {
+    use std::fmt::Write as _;
+    let local = milliseconds.checked_add(i64::from(offset_minutes) * 60_000)?;
+    let days = local.div_euclid(86_400_000);
+    let within_day = local.rem_euclid(86_400_000);
+    let (year, month, day) = civil_date(days);
+    if !(-9999..=9999).contains(&year) {
+        return None;
+    }
+    let mut text = String::with_capacity(29);
+    if year < 0 {
+        text.push('-');
+    }
+    let hour = within_day / 3_600_000;
+    let minute = within_day / 60_000 % 60;
+    let second = within_day / 1_000 % 60;
+    let millisecond = within_day % 1_000;
+    let _ = write!(
+        text,
+        "{:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millisecond:03}",
+        year.abs()
+    );
+    if offset_minutes == 0 {
+        text.push('Z');
+    } else {
+        let magnitude = offset_minutes.unsigned_abs();
+        text.push(if offset_minutes < 0 { '-' } else { '+' });
+        let _ = write!(text, "{:02}:{:02}", magnitude / 60, magnitude % 60);
+    }
+    Some(text)
+}
+
+/// The astronomical year, month and day of a day number, in the calendar
+/// `GregorianCalendar` uses for it: Gregorian from the cutover, Julian
+/// before.
+fn civil_date(days: i64) -> (i64, i64, i64) {
+    let gregorian = days >= CUTOVER_DAYS;
+    // Shift into positive Julian day numbers by whole Julian four-year
+    // cycles, which move the year by exactly four each.
+    let cycles = if gregorian { 0 } else { 10_000 };
+    let julian_day = days + 2_440_588 + cycles * 1_461;
+    let mut f = julian_day + 1_401;
+    if gregorian {
+        f += (4 * julian_day + 274_277) / 146_097 * 3 / 4 - 38;
+    }
+    let e = 4 * f + 3;
+    let g = e % 1_461 / 4;
+    let h = 5 * g + 2;
+    let day = h % 153 / 5 + 1;
+    let month = (h / 153 + 2) % 12 + 1;
+    let year = e / 1_461 - 4_716 + (14 - month) / 12 - cycles * 4;
+    (year, month, day)
 }
 
 /// One fixed-width field, through `Integer.parseInt`: every BMP decimal
@@ -190,4 +256,59 @@ fn is_leap_year(year: i64, gregorian: bool) -> bool {
         return false;
     }
     !gregorian || year.rem_euclid(100) != 0 || year.rem_euclid(400) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_iso8601, parse_with_offset};
+
+    #[test]
+    fn format_writes_the_calendar_fields_and_the_zone_designator() {
+        assert_eq!(
+            format_iso8601(0, 0).as_deref(),
+            Some("1970-01-01T00:00:00.000Z")
+        );
+        assert_eq!(
+            format_iso8601(1_700_000_000_123, 180).as_deref(),
+            Some("2023-11-15T01:13:20.123+03:00")
+        );
+        assert_eq!(
+            format_iso8601(1_700_000_000_123, -330).as_deref(),
+            Some("2023-11-14T16:43:20.123-05:30")
+        );
+        // The last Julian millisecond before the cutover.
+        assert_eq!(
+            format_iso8601(-12_219_292_800_001, 0).as_deref(),
+            Some("1582-10-04T23:59:59.999Z")
+        );
+        assert_eq!(format_iso8601(i64::MAX / 2, 0), None);
+    }
+
+    #[test]
+    fn format_is_the_inverse_of_parse_across_both_calendars_and_eras() {
+        for text in [
+            "2024-02-29T23:59:59.999Z",
+            "1582-10-15T00:00:00.000Z",
+            "1582-10-04T12:00:00.000+01:00",
+            "0001-01-01T00:00:00.000Z",
+            "0000-12-31T23:59:59.999Z",
+            "-0001-03-01T00:00:00.000Z",
+            "-9999-01-01T00:00:00.000-12:00",
+            "9999-12-31T23:59:59.999+14:00",
+            "1900-02-28T08:30:00.250-08:00",
+        ] {
+            let (milliseconds, offset) = parse_with_offset(text).unwrap();
+            assert_eq!(
+                format_iso8601(milliseconds, offset).as_deref(),
+                Some(text),
+                "{text}"
+            );
+        }
+        for milliseconds in
+            (-300_000_000_000_000_i64..250_000_000_000_000).step_by(7_777_777_777_777)
+        {
+            let text = format_iso8601(milliseconds, 0).unwrap();
+            assert_eq!(parse_with_offset(&text), Some((milliseconds, 0)), "{text}");
+        }
+    }
 }

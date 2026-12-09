@@ -254,9 +254,11 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         }
         sort_properties_for_template(&mut properties);
 
-        let rewritten = self.writer.write_node_with_stable_identifier(
+        let rewritten = self.writer.write_node_with_types(
             template.primary_type.as_deref(),
-            &template.mixin_types,
+            template
+                .has_mixin_types
+                .then_some(template.mixin_types.as_slice()),
             &children,
             &properties,
             Some(stable_identifier),

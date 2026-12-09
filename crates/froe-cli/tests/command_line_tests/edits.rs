@@ -416,3 +416,43 @@ pub(crate) fn refused_and_cancelled_edits_leave_the_head_where_it_was() {
 
     assert_eq!(head(&store), head_before);
 }
+
+#[test]
+pub(crate) fn the_session_flags_are_checked_and_the_generated_values_reported() {
+    let (_directory, store) = edit_store("edit-session-flags");
+    let head_before = head(&store);
+    let batch =
+        "{\"op\":\"add-node\",\"path\":\"/content/new\",\"primaryType\":\"nt:unstructured\"}\n";
+    let run = froe(
+        &[
+            "apply",
+            "-",
+            "--dry-run",
+            "--output",
+            "json",
+            "--user",
+            "editor",
+            "--now",
+            "2024-02-29T13:14:15.678+02:00",
+            "--time-zone=-05:30",
+        ],
+        &store,
+        Some(batch),
+    );
+    assert!(run.success, "{}", run.stderr);
+    assert!(run.stdout.contains("\"generated\":["), "{}", run.stdout);
+    for (flag, value) in [
+        ("--now", "2024-02-29T13:14:15Z"),
+        ("--now", "2024-02-30T00:00:00.000Z"),
+        ("--time-zone", "Europe/Paris"),
+    ] {
+        let run = froe(
+            &["apply", "-", "--dry-run", flag, value],
+            &store,
+            Some(batch),
+        );
+        assert!(!run.success, "{flag} {value} was accepted");
+        assert!(run.stderr.contains(flag), "{}", run.stderr);
+    }
+    assert_eq!(head(&store), head_before);
+}

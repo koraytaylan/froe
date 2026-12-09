@@ -476,6 +476,20 @@ fn decode_operation(value: Json) -> Decoded<Operation> {
             path: fields.path("path")?,
             mixins: name_list("mixins", fields.require("mixins")?)?,
         },
+        "set-primary-type" => Operation::SetPrimaryType {
+            path: fields.path("path")?,
+            primary_type: match fields.require("primaryType")? {
+                Json::String(name) => checked_name("primaryType", name)?,
+                other => return Err(wrong_shape("primaryType", "a string", &other)),
+            },
+        },
+        "lock" => Operation::Lock {
+            path: fields.path("path")?,
+            deep: lock_depth(&mut fields)?,
+        },
+        "unlock" => Operation::Unlock {
+            path: fields.path("path")?,
+        },
         _ => {
             return Err(Located::at(
                 "op",
@@ -485,6 +499,15 @@ fn decode_operation(value: Json) -> Decoded<Operation> {
     };
     fields.finish()?;
     Ok(operation)
+}
+
+/// A `lock`'s optional `deep`, `false` when absent.
+fn lock_depth(fields: &mut Fields) -> Decoded<bool> {
+    match fields.take("deep") {
+        None => Ok(false),
+        Some(Json::Boolean(deep)) => Ok(deep),
+        Some(other) => Err(wrong_shape("deep", "a boolean", &other)),
+    }
 }
 
 /// The `property` of a `set`, refusing the two names with their own

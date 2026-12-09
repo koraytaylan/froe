@@ -141,7 +141,7 @@ impl Generator {
     }
 
     fn operation(&mut self) -> Operation {
-        match self.below(12) {
+        match self.below(15) {
             0 => Operation::Test {
                 path: self.path(),
                 condition: Condition::Exists(self.next().is_multiple_of(2)),
@@ -187,6 +187,15 @@ impl Generator {
                 path: self.path(),
                 before: (self.next().is_multiple_of(2)).then(|| self.name()),
             },
+            12 => Operation::SetPrimaryType {
+                path: self.path(),
+                primary_type: "nt:folder".to_owned(),
+            },
+            13 => Operation::Lock {
+                path: self.path(),
+                deep: self.next().is_multiple_of(2),
+            },
+            14 => Operation::Unlock { path: self.path() },
             _ => {
                 if self.next().is_multiple_of(2) {
                     Operation::Rename {
@@ -494,4 +503,37 @@ fn content_paths_navigate() {
     );
     assert!(path.is_same_or_descendant_of(&ContentPath::root()));
     assert_eq!(ContentPath::root().segments().count(), 0);
+}
+
+#[test]
+fn the_session_operations_decode_with_their_defaults() {
+    let path = ContentPath::parse("/content/a").unwrap();
+    assert_eq!(
+        parse_operation(r#"{"op":"lock","path":"/content/a"}"#).unwrap(),
+        Operation::Lock {
+            path: path.clone(),
+            deep: false
+        }
+    );
+    assert_eq!(
+        parse_operation(r#"{"op":"unlock","path":"/content/a"}"#).unwrap(),
+        Operation::Unlock { path: path.clone() }
+    );
+    assert_eq!(
+        parse_operation(
+            r#"{"op":"set-primary-type","path":"/content/a","primaryType":"nt:folder"}"#
+        )
+        .unwrap(),
+        Operation::SetPrimaryType {
+            path: path.clone(),
+            primary_type: "nt:folder".to_owned()
+        }
+    );
+    let Operation::AddNode { node, .. } =
+        parse_operation(r#"{"op":"add-node","path":"/content/a"}"#).unwrap()
+    else {
+        panic!("not an add-node");
+    };
+    assert_eq!(node.primary_type, None);
+    assert!(parse_operation(r#"{"op":"set-primary-type","path":"/content/a"}"#).is_err());
 }

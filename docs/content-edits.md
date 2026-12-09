@@ -59,7 +59,10 @@ does. Every writing command takes:
 | `--dry-run` | Plan read-only, without the lock, and print every change, every index entry the batch would add or remove, the asynchronous indexes that will catch up, and the binaries it would write. Nothing is written and no lock file is created. |
 | `--yes` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
-| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries. |
+| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries, and every generated value. |
+| `--user ID` | The session user Oak would write for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`. |
+| `--now DATE` | The instant every autocreated date gets, as a JCR date (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
+| `--time-zone ZONE` | The zone autocreated dates are written in: `UTC`, `Z` or `±hh:mm`. Default `UTC`, or the zone of `--now`. |
 
 What a successful edit prints:
 
@@ -67,11 +70,37 @@ What a successful edit prints:
 changed  /content/site/en/jcr:content
 index    /oak:index/jcrTitle: 1 added, 1 removed
 lane     /oak:index/lucene catches up on lane async
+generated /content/site/en/new/@jcr:created time: 2024-01-31T12:00:00.000Z
 head moved: 4b0f…:00001a2c -> 8c31…:00000158
 ```
 
 Relative binary file paths in a batch file are resolved against the batch
 file's directory (standard input: the current directory).
+
+### What the session generates
+
+froe writes what Oak's session and commit editors would, and lists each
+generated value (`generated` lines, the JSON `generated` array):
+
+- **autocreated items** of a node's types and mixins, when a node is added,
+  copied, given a mixin or a new primary type: a random `jcr:uuid`, the
+  session clock for `jcr:created`/`jcr:lastModified`, the session user for
+  `jcr:createdBy`/`jcr:lastModifiedBy`, a definition's default values
+  otherwise, and autocreated child nodes;
+- **the default primary type** for a node added without `primaryType`, or
+  any reported node that has none (the parent's default child type);
+- **atomic counters**: an `oak:increment` added on a `mix:atomicCounter`
+  node is consolidated into `oak:counter` at commit, as Oak's synchronous
+  `AtomicCounterEditor` does;
+- **locks**: `jcr:lockIsDeep` and `jcr:lockOwner` (the session user).
+
+Removing a mixin removes the properties and children only it defined (or
+that it defined protected while no remaining type does). Protected items
+— `jcr:uuid` on a referenceable node, `jcr:created` under `mix:created`,
+lock properties on a lockable node, … — cannot be set or supplied, and a
+value is converted to its definition's required type as Oak's session
+converts it. Value constraints of every type are evaluated, regular
+expressions with Java's `java.util.regex` semantics.
 
 ### What happens to indexes
 
@@ -102,14 +131,20 @@ refused whole, before anything is published, naming the rule and the path
 - index definitions and their storage, and synchronous index definitions
   nested below the root; a pending `reindex`, a definition without a
   provider, a synchronous counter, a hybrid Lucene definition;
-- `jcr:uuid`, lock properties, atomic counters, `rep:MergeConflict`, nodes
-  without a primary type, and value constraints froe does not evaluate
-  (regular expressions and ranges);
+- `rep:MergeConflict`;
 - a node type check `TypeEditor` would fail, a name `NameValidator` would
   reject, a removal of a node that is still referenced, and a duplicate
   unique key;
-- autocreated values froe cannot determine (`jcr:created`, `jcr:createdBy`,
-  …) — supply them in the batch;
+- what Oak's session refuses: a protected item set, supplied or removed, a
+  property no definition matches, a single value over a multi-valued one,
+  a failing conversion, a lock on a node that is not lockable or already
+  locked, an unlock of a node that is not locked (`Session` rule);
+- conversions Oak leaves unspecified (`DOUBLE` to `DECIMAL`, a `DECIMAL`
+  whose long value overflows, binary content froe does not hold), value
+  constraints froe cannot decide (a regular expression past froe's bounds,
+  where Java's outcome depends on its stack; the length of a binary in an
+  external blob store), and a node without a primary type that Oak's
+  commit would validate without reporting it;
 - new binary content in a store that uses an external blob store.
 
 ### If something goes wrong
@@ -127,9 +162,9 @@ skipped. The batch is one commit — every operation applies or none does —
 and each operation sees the effect of the ones before it, as successive JCR
 `Session` calls before one `save()` do.
 
-A `copy` is a save boundary: Oak's `Workspace.copy` commits on its own, so
-froe stands for `save()` before it and continues the batch from the copy's
-commit. Every commit check runs at each boundary — a batch whose earlier
+A `copy`, `lock` or `unlock` is a save boundary: Oak's `Workspace.copy` and
+`LockManager` commit on their own, so froe stands for `save()` before it and
+continues the batch from its commit. Every commit check runs at each boundary — a batch whose earlier
 part Oak would refuse to save is refused, even if a later operation would
 have repaired it — and the head still moves once, at the end. After the
 boundary, a node the batch added or copied is ordinary stored content: a
@@ -147,17 +182,21 @@ the batch has not touched in stored order, then the touched ones in Java
 |---|---|---|
 | `set` | `path`, `property`, `value` | Set a property, replacing any of the same name |
 | `remove-property` | `path`, `property` | Remove a property |
-| `add-node` | `path`, `primaryType`, optional `mixins`, `properties`, `children` | Add a node (and nested children) where none exists |
+| `add-node` | `path`, optional `primaryType`, `mixins`, `properties`, `children` | Add a node (and nested children) where none exists; without `primaryType`, the parent's default child type |
 | `remove-node` | `path` | Remove a node and its subtree |
 | `move` | `from`, `to` | Move a subtree, keeping its identifiers |
 | `copy` | `from`, `to` | Copy a subtree as JCR's workspace copy does |
 | `rename` | `path`, `name` | Rename a node in place, keeping its position |
 | `order-before` | `path`, `before` (sibling name, or `null` for last) | Reorder a node among its siblings |
-| `set-mixins` | `path`, `mixins` | Replace a node's mixin types |
+| `set-mixins` | `path`, `mixins` | Replace a node's mixin types, removing what a removed mixin alone defined |
+| `set-primary-type` | `path`, `primaryType` | Change a node's primary type, autocreating its items |
+| `lock` | `path`, optional `deep` (default `false`) | Lock a `mix:lockable` node, owned by the session user |
+| `unlock` | `path` | Remove a node's lock |
 | `test` | `path` and one of `exists`; `property` + `equals`; `property` + `absent: true` — or `head` alone | Abort the whole batch unless the condition holds |
 
 `jcr:primaryType` and `jcr:mixinTypes` are never set as properties; they
-have their own fields (`primaryType`, `mixins`, `set-mixins`).
+have their own fields (`primaryType`, `mixins`, `set-mixins`,
+`set-primary-type`).
 
 ```json
 {"op":"test","path":"/content/site/en/jcr:content","property":"jcr:title","equals":{"type":"String","value":"Home"}}

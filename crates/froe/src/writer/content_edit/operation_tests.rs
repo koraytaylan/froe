@@ -156,6 +156,7 @@ fn a_precondition_that_fails_under_the_lock_moves_nothing() {
             )
             .unwrap(),
         ),
+        ..EditOptions::default()
     };
     let Err(error) = PreparedEdit::prepare(&scratch.0, operations(&[SET_TITLE]), stale) else {
         panic!("a stale expected head was accepted")
@@ -178,7 +179,7 @@ fn an_edit_failing_before_publication_leaves_the_head_unmoved() {
     let uuid = "0b2f8a39-6a5e-4c55-9b6c-3d1f0e4a7c21";
     let add = |name: &str| {
         format!(
-            r#"{{"op":"add-node","path":"/content/{name}","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{uuid}"}}}}}}"#
+            r#"{{"op":"add-node","path":"/content/{name}","primaryType":"nt:unstructured","properties":{{"jcr:uuid":{{"type":"String","value":"{uuid}"}}}}}}"#
         )
     };
     let first = add("a");
@@ -252,6 +253,7 @@ fn a_dry_run_keeps_no_binary_content_in_memory() {
         repository.head_record_identifier(),
         &operations(&[&line]),
         false,
+        &crate::writer::content_edit::session::values::SessionValues::default(),
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )
     .unwrap();
@@ -312,7 +314,7 @@ fn a_segment_whose_commit_fails_refuses_the_batch_even_if_a_later_one_repairs_it
     // I-5b: Oak stops at the failing save; one commit would have passed.
     let add = |name: &str| {
         format!(
-            r#"{{"op":"add-node","path":"/content/{name}","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"5f0c8a1e-2b3d-4c5e-8f60-718293a4b5c6"}}}}}}"#
+            r#"{{"op":"add-node","path":"/content/{name}","primaryType":"nt:unstructured","properties":{{"jcr:uuid":{{"type":"String","value":"5f0c8a1e-2b3d-4c5e-8f60-718293a4b5c6"}}}}}}"#
         )
     };
     let (first, second) = (add("a"), add("b"));

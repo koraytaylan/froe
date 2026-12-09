@@ -27,6 +27,7 @@ use crate::store::Repository;
 use crate::writer::content_edit::model::Operation;
 use crate::writer::content_edit::pipeline::{StagedBatch, StagedSegments, stage};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::session::values::{DEFAULT_USER, SessionValues, host_now};
 use crate::writer::content_edit::tree::{ChangeScope, uses_external_blob_store};
 use crate::writer::maintenance::{
     DirectoryFingerprint, canonical_repository_directory, directory_fingerprint,
@@ -67,10 +68,57 @@ fn probe(cutpoint: &str) -> crate::error::Result<()> {
 }
 
 /// How a batch is applied.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct EditOptions {
     /// Refuse unless the head is this record.
     pub expect_head: Option<RecordIdentifier>,
+    /// The session user id Oak would write for `jcr:createdBy`,
+    /// `jcr:lastModifiedBy` and `jcr:lockOwner` (`write-session-semantics.md`
+    /// §1.8): [`DEFAULT_USER`] unless given.
+    pub user: String,
+    /// The instant every autocreated date gets, in milliseconds since the
+    /// epoch; `None` reads the host clock once, when the batch is planned
+    /// (and again when it is replanned under the lock).
+    pub now: Option<i64>,
+    /// The zone autocreated dates are written in, in minutes east of UTC.
+    pub time_zone_offset_minutes: i32,
+}
+
+impl Default for EditOptions {
+    fn default() -> Self {
+        EditOptions {
+            expect_head: None,
+            user: DEFAULT_USER.to_owned(),
+            now: None,
+            time_zone_offset_minutes: 0,
+        }
+    }
+}
+
+impl EditOptions {
+    /// These options with the host clock read into `now` when none is
+    /// given.
+    #[must_use]
+    pub fn with_clock_read(mut self) -> Self {
+        self.now.get_or_insert_with(host_now);
+        self
+    }
+
+    /// The session's user and clock, the host clock read now when no
+    /// instant is given.
+    fn session_values(&self) -> EditResult<SessionValues> {
+        let now = self.now.unwrap_or_else(host_now);
+        let Some(text) = crate::java::format_iso8601(now, self.time_zone_offset_minutes) else {
+            return Err(EditError::refused(EditProblem::PreconditionFailed {
+                path: "/".to_owned(),
+                details: format!(
+                    "the instant {now} cannot be written as a JCR date (its year is outside \
+                     ±9999)"
+                ),
+            }));
+        };
+        Ok(SessionValues::new(&self.user, text))
+    }
 }
 
 /// The resolved change set: what the batch would do, and whether it does
@@ -122,9 +170,15 @@ fn plan_over(
         full_generation: 0,
         is_compacted: false,
     };
-    let staged = stage(&staged_segments, head, operations, refuse, &mut || {
-        Ok(RecordWriter::new(staged_segments.sink(), generation))
-    })?;
+    let session = options.session_values()?;
+    let staged = stage(
+        &staged_segments,
+        head,
+        operations,
+        refuse,
+        &session,
+        &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
+    )?;
     Ok(EditPlan {
         directory: directory.to_owned(),
         staged,
@@ -138,6 +192,7 @@ pub fn plan_edit(
     operations: &[Operation],
     options: &EditOptions,
 ) -> EditResult<EditPlan> {
+    let options = &options.clone().with_clock_read();
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
     let repository = Repository::open(&directory)?;
@@ -181,6 +236,8 @@ impl PreparedEdit {
         operations: Vec<Operation>,
         options: EditOptions,
     ) -> EditResult<Self> {
+        // One instant for the plan shown and the batch applied.
+        let options = options.with_clock_read();
         let directory = canonical_repository_directory(directory)?;
         validate_repository_shape(&directory)?;
         validate_apply_environment(&directory)?;
@@ -286,9 +343,15 @@ impl PreparedEdit {
         }
         let generation = store.writing_generation()?;
         let refuse = self.plan.external_blob_store;
-        let staged = stage(store, head_before, &self.operations, refuse, &mut || {
-            Ok(store.record_writer(generation))
-        })?;
+        let session = self.options.session_values()?;
+        let staged = stage(
+            store,
+            head_before,
+            &self.operations,
+            refuse,
+            &session,
+            &mut || Ok(store.record_writer(generation)),
+        )?;
         let Some(head_after) = staged.head_after else {
             return Ok(staged);
         };

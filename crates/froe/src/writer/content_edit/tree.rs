@@ -28,10 +28,13 @@
 
 mod binary;
 mod child_order;
+mod commit_writes;
 pub(crate) mod internal;
+mod locks;
 mod session;
 mod session_builder;
 mod structure;
+mod types;
 mod write;
 
 #[cfg(test)]
@@ -54,9 +57,11 @@ use crate::writer::content_edit::model::{
 };
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
 use crate::writer::content_edit::snapshot::typed_property;
 
 pub(crate) use binary::uses_external_blob_store;
+pub(crate) use commit_writes::{CommitWrites, commit_writes};
 pub(crate) use session_builder::SessionBuilder;
 pub use write::{ChangeScope, ContentChange, WrittenBinary, WrittenContent};
 
@@ -87,10 +92,18 @@ pub(crate) struct EditedNode {
     /// Whether the node was put at this path by the batch — added, moved
     /// or copied here — rather than being the stored node at this path.
     pub(crate) placed: bool,
-    /// The primary type of a node without a base.
-    pub(crate) added_primary_type: Option<String>,
-    /// Replacement mixin types, when they differ from the base node's.
-    pub(crate) mixins: Option<Vec<String>>,
+    /// The primary type: of a node without a base, or one written in
+    /// place of the base node's (`set-primary-type`, a default type
+    /// `TypeEditor` writes) when it differs from it.
+    pub(crate) primary_type: Option<String>,
+    /// The `jcr:mixinTypes` written in place of the base node's, when it
+    /// differs: `Some(None)` for none, `Some(Some(list))` for a `NAMES`
+    /// list — empty after the last mixin is removed, as Oak writes it.
+    #[expect(
+        clippy::option_option,
+        reason = "keep, remove and write — an empty NAMES list included — are three cases"
+    )]
+    pub(crate) mixins: Option<Option<Vec<String>>>,
     /// Property changes: `Some` sets, `None` removes a base property.
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
     /// Children the batch entered, added or removed.
@@ -108,13 +121,17 @@ impl EditedNode {
     /// Whether the node's own state — type, mixins, properties — differs
     /// from what is stored at its path.
     pub(crate) fn own_state_changed(&self) -> bool {
-        self.placed || self.mixins.is_some() || !self.properties.is_empty()
+        self.placed
+            || self.mixins.is_some()
+            || (self.base.is_some() && self.primary_type.is_some())
+            || !self.properties.is_empty()
     }
 
     /// Whether writing this node would reproduce its base record.
     pub(crate) fn is_unchanged(&self) -> bool {
         self.base.is_some()
             && self.mixins.is_none()
+            && self.primary_type.is_none()
             && self.properties.is_empty()
             && self.children.values().all(|child| match child {
                 EditedChild::Present(node) => !node.placed && node.is_unchanged(),
@@ -141,6 +158,8 @@ pub struct EditTree<'provider> {
     batch_head: RecordIdentifier,
     /// The session builder's touched children, for in-session child order.
     session: SessionBuilder,
+    /// The session's user and clock, and what it generated.
+    values: SessionValues,
     /// What the tree has applied, for the save-boundary rule.
     boundary: SegmentState,
 }
@@ -153,7 +172,7 @@ pub(crate) enum SegmentState {
     Fresh,
     /// Transient session operations applied.
     Transient,
-    /// A `copy`, which commits on its own, applied.
+    /// A `copy`, `lock` or `unlock`, which commits on its own, applied.
     Committed,
 }
 
@@ -173,8 +192,19 @@ impl<'provider> EditTree<'provider> {
             new_binaries_refused: false,
             batch_head: head,
             session: SessionBuilder::default(),
+            values: SessionValues::default(),
             boundary: SegmentState::Fresh,
         })
+    }
+
+    /// Gives the session the user id and clock the batch runs with.
+    pub(crate) fn set_session_values(&mut self, values: SessionValues) {
+        self.values = values;
+    }
+
+    /// Every value the tree generated, in order.
+    pub(crate) fn take_generated(&mut self) -> Vec<GeneratedValue> {
+        self.values.take_log()
     }
 
     /// Names the head the whole batch started from, for `test-head`, when
@@ -232,8 +262,8 @@ impl<'provider> EditTree<'provider> {
             .map_err(|error| error.at_operation(index))
     }
 
-    /// A `copy` commits on its own (specification §0): it must meet a
-    /// fresh tree and end it. The pipeline splits a batch so it always
+    /// A `copy`, `lock` or `unlock` commits on its own (specification §0):
+    /// it must meet a fresh tree and end it. The pipeline splits a batch so it always
     /// does; a caller that does not is refused rather than given a copy of
     /// stale content.
     fn enter_segment(&mut self, operation: &Operation) -> EditResult<()> {
@@ -245,8 +275,8 @@ impl<'provider> EditTree<'provider> {
                 return Err(EditError::rule(
                     "save-boundary",
                     "/",
-                    "a copy commits on its own: resolve it in a tree of its own, after the \
-                     operations before it are written",
+                    "a copy, lock or unlock commits on its own: resolve it in a tree of its \
+                     own, after the operations before it are written",
                 ));
             }
         };
@@ -271,30 +301,16 @@ impl<'provider> EditTree<'provider> {
                 path,
                 name,
                 property,
-            } => {
-                self.check_binaries(property)?;
-                self.check_new_binaries(property)?;
-                let provider = self.provider;
-                let node = existing_in(provider, &mut self.root, path)?;
-                set_property(provider, node, name, Some(property.clone()))?;
-                self.session.update(path);
-                Ok(())
-            }
-            Operation::RemoveProperty { path, name } => {
-                let provider = self.provider;
-                let node = existing_in(provider, &mut self.root, path)?;
-                if !set_property(provider, node, name, None)? {
-                    return Err(EditError::refused(EditProblem::PropertyNotFound {
-                        path: path.as_str().to_owned(),
-                        name: name.clone(),
-                    }));
-                }
-                self.session.update(path);
-                Ok(())
-            }
+            } => self.set(path, name, property),
+            Operation::RemoveProperty { path, name } => self.remove_property(path, name),
             Operation::AddNode { path, node } => self.add_node(path, node),
             Operation::RemoveNode { path } => self.remove_node(path),
             Operation::SetMixins { path, mixins } => self.set_mixins(path, mixins),
+            Operation::SetPrimaryType { path, primary_type } => {
+                self.set_primary_type(path, primary_type)
+            }
+            Operation::Lock { path, deep } => self.lock(path, *deep),
+            Operation::Unlock { path } => self.unlock(path),
             Operation::Move { from, to } => self.move_node(from, to),
             Operation::Copy { from, to } => self.copy_node(from, to),
             Operation::Rename { path, name } => self.rename(path, name),
@@ -452,6 +468,7 @@ impl<'provider> EditTree<'provider> {
                 path: path.as_str().to_owned(),
             }));
         }
+        self.check_not_protected(path)?;
         // `MemoryNodeBuilder.remove()`: the removed node is connected, its
         // name kept as a missing key; then the parent's `:childOrder`.
         self.session.update(path);
@@ -555,30 +572,60 @@ fn base_property(
     }
 }
 
-/// The primary type of an overlay node.
+/// The primary type of an overlay node: its `NAME` `jcr:primaryType`.
 pub(crate) fn primary_type_of(
     provider: &dyn SegmentProvider,
     node: &EditedNode,
 ) -> Result<Option<String>> {
-    match node.base {
-        Some(base) => Ok(NodeState::new(provider, base)
+    match (&node.primary_type, node.base) {
+        (Some(primary), _) => Ok(Some(primary.clone())),
+        (None, Some(base)) => Ok(NodeState::new(provider, base)
             .template()?
             .primary_type
             .clone()),
-        None => Ok(node.added_primary_type.clone()),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Sets an overlay node's primary type, recording only a change from the
+/// base.
+pub(crate) fn set_primary_type_of(
+    provider: &dyn SegmentProvider,
+    node: &mut EditedNode,
+    primary: &str,
+) -> Result<()> {
+    let base = match node.base {
+        Some(base) => NodeState::new(provider, base)
+            .template()?
+            .primary_type
+            .clone(),
+        None => None,
+    };
+    node.primary_type =
+        (node.base.is_none() || base.as_deref() != Some(primary)).then(|| primary.to_owned());
+    Ok(())
+}
+
+/// The `jcr:mixinTypes` of an overlay node: `None` when it has none.
+pub(crate) fn mixin_property_of(
+    provider: &dyn SegmentProvider,
+    node: &EditedNode,
+) -> Result<Option<Vec<String>>> {
+    match (&node.mixins, node.base) {
+        (Some(mixins), _) => Ok(mixins.clone()),
+        (None, Some(base)) => {
+            let template = NodeState::new(provider, base).template()?;
+            Ok(template
+                .has_mixin_types
+                .then(|| template.mixin_types.clone()))
+        }
+        (None, None) => Ok(None),
     }
 }
 
 /// The mixin types of an overlay node, in stored order.
 pub(crate) fn mixins_of(provider: &dyn SegmentProvider, node: &EditedNode) -> Result<Vec<String>> {
-    match (&node.mixins, node.base) {
-        (Some(mixins), _) => Ok(mixins.clone()),
-        (None, Some(base)) => Ok(NodeState::new(provider, base)
-            .template()?
-            .mixin_types
-            .clone()),
-        (None, None) => Ok(Vec::new()),
-    }
+    Ok(mixin_property_of(provider, node)?.unwrap_or_default())
 }
 
 /// The names of an overlay node's children, hidden ones included, in no
@@ -612,15 +659,14 @@ pub(crate) fn edited_property(
     name: &str,
 ) -> Result<Option<TypedProperty>> {
     match name {
-        "jcr:primaryType" if node.base.is_none() => {
+        "jcr:primaryType" if node.base.is_none() || node.primary_type.is_some() => {
             return Ok(node
-                .added_primary_type
+                .primary_type
                 .clone()
                 .map(|name| TypedProperty::single(TypedValue::Name(name))));
         }
         "jcr:mixinTypes" if node.mixins.is_some() || node.base.is_none() => {
-            let mixins = node.mixins.clone().unwrap_or_default();
-            return Ok((!mixins.is_empty()).then(|| names_property(mixins)));
+            return Ok(node.mixins.clone().flatten().map(names_property));
         }
         _ => {}
     }
@@ -661,18 +707,30 @@ pub(crate) fn set_property(
     Ok(existed)
 }
 
-/// Sets an overlay node's mixins, recording only a change from the base.
+/// Sets an overlay node's `jcr:mixinTypes` to the `NAMES` list `mixins`.
 pub(crate) fn set_mixins_of(
     provider: &dyn SegmentProvider,
     node: &mut EditedNode,
     mixins: Vec<String>,
 ) -> Result<()> {
+    set_mixin_property(provider, node, Some(mixins))
+}
+
+/// Sets (`Some`) or removes (`None`) an overlay node's `jcr:mixinTypes`,
+/// recording only a change from the base.
+pub(crate) fn set_mixin_property(
+    provider: &dyn SegmentProvider,
+    node: &mut EditedNode,
+    mixins: Option<Vec<String>>,
+) -> Result<()> {
     let base = match node.base {
-        Some(base) => NodeState::new(provider, base)
-            .template()?
-            .mixin_types
-            .clone(),
-        None => Vec::new(),
+        Some(base) => {
+            let template = NodeState::new(provider, base).template()?;
+            template
+                .has_mixin_types
+                .then(|| template.mixin_types.clone())
+        }
+        None => None,
     };
     node.mixins = (mixins != base).then_some(mixins);
     Ok(())

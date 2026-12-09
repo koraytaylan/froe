@@ -171,6 +171,7 @@ pub(crate) struct PropertyDef {
     pub(crate) mandatory: bool,
     pub(crate) defaults: Option<&'static str>,
     pub(crate) constraints: Vec<&'static str>,
+    pub(crate) protected: bool,
 }
 
 impl PropertyDef {
@@ -182,6 +183,15 @@ impl PropertyDef {
             mandatory: false,
             defaults: None,
             constraints: Vec::new(),
+            protected: false,
+        }
+    }
+
+    /// The definition, protected.
+    pub(crate) fn protected(self) -> Self {
+        PropertyDef {
+            protected: true,
+            ..self
         }
     }
 }
@@ -225,9 +235,9 @@ impl TypeDef {
             properties: vec![
                 PropertyDef {
                     mandatory: true,
-                    ..PropertyDef::new("jcr:primaryType", "NAME")
+                    ..PropertyDef::new("jcr:primaryType", "NAME").protected()
                 },
-                PropertyDef::new("jcr:mixinTypes", "NAMES"),
+                PropertyDef::new("jcr:mixinTypes", "NAMES").protected(),
             ],
             children: Vec::new(),
             residual_properties: true,
@@ -269,6 +279,13 @@ impl TypeDef {
             .map(|definition| definition.name)
             .collect();
         node = node.names("rep:mandatoryChildNodes", &mandatory_children);
+        let protected: Vec<&str> = self
+            .properties
+            .iter()
+            .filter(|definition| definition.protected)
+            .map(|definition| definition.name)
+            .collect();
+        node = node.names("rep:protectedProperties", &protected);
         if !self.children.is_empty() {
             node = node.child("rep:namedChildNodeDefinitions", self.named_children());
         }
@@ -310,11 +327,20 @@ impl TypeDef {
             let mut compiled = Node::typed("nt:propertyDefinition")
                 .boolean("jcr:autoCreated", definition.autocreated)
                 .boolean("jcr:mandatory", definition.mandatory)
+                .boolean("jcr:protected", definition.protected)
                 .boolean("jcr:multiple", definition.key.ends_with('S'))
                 .string("jcr:requiredType", definition.key.trim_end_matches('S'));
             if let Some(defaults) = definition.defaults {
-                compiled =
-                    compiled.multiple("jcr:defaultValues", PropertyType::String, &[defaults]);
+                // Stored in the definition's own type, as `TypeRegistration`
+                // copies them.
+                let default_type = match definition.key.trim_end_matches('S') {
+                    "LONG" => PropertyType::Long,
+                    "BOOLEAN" => PropertyType::Boolean,
+                    "NAME" => PropertyType::Name,
+                    "DATE" => PropertyType::Date,
+                    _ => PropertyType::String,
+                };
+                compiled = compiled.multiple("jcr:defaultValues", default_type, &[defaults]);
             }
             if !definition.constraints.is_empty() {
                 compiled = compiled.multiple(
@@ -391,15 +417,12 @@ pub(crate) fn standard_types() -> Vec<TypeDef> {
             properties: vec![
                 PropertyDef {
                     mandatory: true,
-                    ..PropertyDef::new("jcr:primaryType", "NAME")
+                    ..PropertyDef::new("jcr:primaryType", "NAME").protected()
                 },
                 PropertyDef {
-                    name: "status",
-                    key: "STRING",
                     autocreated: true,
-                    mandatory: false,
                     defaults: Some("new"),
-                    constraints: Vec::new(),
+                    ..PropertyDef::new("status", "STRING")
                 },
             ],
             ..TypeDef::primary("my:defaulted")
@@ -410,12 +433,9 @@ pub(crate) fn standard_types() -> Vec<TypeDef> {
         },
         TypeDef {
             properties: vec![PropertyDef {
-                name: "jcr:uuid",
-                key: "STRING",
                 autocreated: true,
                 mandatory: true,
-                defaults: None,
-                constraints: Vec::new(),
+                ..PropertyDef::new("jcr:uuid", "STRING").protected()
             }],
             mixin_subtypes: vec!["mix:versionable"],
             ..TypeDef::mixin("mix:referenceable")
@@ -424,11 +444,11 @@ pub(crate) fn standard_types() -> Vec<TypeDef> {
             properties: vec![
                 PropertyDef {
                     autocreated: true,
-                    ..PropertyDef::new("jcr:created", "DATE")
+                    ..PropertyDef::new("jcr:created", "DATE").protected()
                 },
                 PropertyDef {
                     autocreated: true,
-                    ..PropertyDef::new("jcr:createdBy", "STRING")
+                    ..PropertyDef::new("jcr:createdBy", "STRING").protected()
                 },
             ],
             ..TypeDef::mixin("mix:created")
@@ -447,7 +467,6 @@ pub(crate) fn standard_types() -> Vec<TypeDef> {
             residual_properties: true,
             ..TypeDef::mixin("my:residualMixin")
         },
-        TypeDef::mixin("mix:atomicCounter"),
         TypeDef::primary("oak:QueryIndexDefinition"),
         TypeDef {
             is_abstract: true,
@@ -467,6 +486,44 @@ pub(crate) fn standard_types() -> Vec<TypeDef> {
         },
         strict_type(),
     ]
+    .into_iter()
+    .chain(session_mixins())
+    .collect()
+}
+
+/// The mixins whose items the session generates or protects:
+/// `mix:lastModified`, `mix:lockable`, `mix:atomicCounter`.
+fn session_mixins() -> Vec<TypeDef> {
+    vec![
+        TypeDef {
+            properties: vec![
+                PropertyDef {
+                    autocreated: true,
+                    ..PropertyDef::new("jcr:lastModified", "DATE")
+                },
+                PropertyDef {
+                    autocreated: true,
+                    ..PropertyDef::new("jcr:lastModifiedBy", "STRING")
+                },
+            ],
+            ..TypeDef::mixin("mix:lastModified")
+        },
+        TypeDef {
+            properties: vec![
+                PropertyDef::new("jcr:lockOwner", "STRING").protected(),
+                PropertyDef::new("jcr:lockIsDeep", "BOOLEAN").protected(),
+            ],
+            ..TypeDef::mixin("mix:lockable")
+        },
+        TypeDef {
+            properties: vec![PropertyDef {
+                autocreated: true,
+                defaults: Some("0"),
+                ..PropertyDef::new("oak:counter", "LONG").protected()
+            }],
+            ..TypeDef::mixin("mix:atomicCounter")
+        },
+    ]
 }
 
 /// `my:strict`: no residual definitions, mandatory and constrained
@@ -478,9 +535,9 @@ fn strict_type() -> TypeDef {
         properties: vec![
             PropertyDef {
                 mandatory: true,
-                ..PropertyDef::new("jcr:primaryType", "NAME")
+                ..PropertyDef::new("jcr:primaryType", "NAME").protected()
             },
-            PropertyDef::new("jcr:mixinTypes", "NAMES"),
+            PropertyDef::new("jcr:mixinTypes", "NAMES").protected(),
             PropertyDef {
                 mandatory: true,
                 ..PropertyDef::new("title", "STRING")

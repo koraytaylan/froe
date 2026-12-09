@@ -31,6 +31,9 @@ mod operation;
 pub(crate) mod operation_tests;
 mod pipeline;
 mod problem;
+mod session;
+#[cfg(test)]
+mod session_tests;
 mod snapshot;
 mod tree;
 
@@ -47,5 +50,8 @@ pub use model::{
 pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
 pub use pipeline::StagedBatch;
 pub use problem::{EditError, EditProblem, EditResult};
+pub use session::values::{
+    DEFAULT_USER, GeneratedKind, GeneratedValue, host_now, parse_now, parse_time_zone,
+};
 pub use snapshot::{node_at, node_spec, typed_property};
 pub use tree::{ChangeScope, ContentChange, EditTree, WrittenBinary, WrittenContent};

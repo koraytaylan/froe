@@ -62,7 +62,8 @@ const EDIT_PROBE: &str = concat!(
     "  } else if (op.equals(\"add-node\")) {\n",
     "   int slash = a[1].lastIndexOf('/');\n",
     "   Node parent = s.getNode(slash == 0 ? \"/\" : a[1].substring(0, slash));\n",
-    "   parent.addNode(a[1].substring(slash + 1), a[2]);\n",
+    "   if (a[2].isEmpty()) parent.addNode(a[1].substring(slash + 1));\n",
+    "   else parent.addNode(a[1].substring(slash + 1), a[2]);\n",
     "  } else if (op.equals(\"add-mixin\")) { s.getNode(a[1]).addMixin(a[2]);\n",
     "  } else if (op.equals(\"remove-node\")) { s.getNode(a[1]).remove();\n",
     "  } else if (op.equals(\"move\")) { s.move(a[1], a[2]);\n",
@@ -74,6 +75,12 @@ const EDIT_PROBE: &str = concat!(
     "  } else if (op.equals(\"set-mixins\")) { Node n = s.getNode(a[1]);\n",
     "   String[] mixins = a[2].isEmpty() ? new String[0] : a[2].split(\",\");\n",
     "   n.getClass().getMethod(\"setMixins\", String[].class).invoke(n, (Object) mixins);\n",
+    "  } else if (op.equals(\"set-primary-type\")) { s.getNode(a[1]).setPrimaryType(a[2]);\n",
+    "  } else if (op.equals(\"lock\")) { s.save();\n",
+    "   s.getWorkspace().getLockManager().lock(a[1], a[2].equals(\"1\"), false, Long.MAX_VALUE, null);\n",
+    "  } else if (op.equals(\"unlock\")) { s.save();\n",
+    "   javax.jcr.lock.LockManager locks = s.getWorkspace().getLockManager();\n",
+    "   locks.addLockToken(a[1]); locks.unlock(a[1]);\n",
     "  } else { throw new RepositoryException(\"unknown probe operation \" + op); }\n",
     " }\n",
     " s.save();\n",
@@ -155,7 +162,7 @@ fn probe_batch(lines: &str) -> String {
     fn add(path: &str, spec: &NodeSpec, out: &mut Vec<String>) {
         out.push(probe_line(
             "add-node",
-            &[path, spec.primary_type.as_deref().expect("a primary type")],
+            &[path, spec.primary_type.as_deref().unwrap_or("")],
         ));
         for mixin in &spec.mixins {
             out.push(probe_line("add-mixin", &[path, mixin]));
@@ -201,6 +208,15 @@ fn probe_batch(lines: &str) -> String {
                 "set-mixins",
                 &[path.as_str(), &mixins.join(",")],
             )),
+            Operation::SetPrimaryType { path, primary_type } => out.push(probe_line(
+                "set-primary-type",
+                &[path.as_str(), &primary_type],
+            )),
+            Operation::Lock { path, deep } => out.push(probe_line(
+                "lock",
+                &[path.as_str(), if deep { "1" } else { "0" }],
+            )),
+            Operation::Unlock { path } => out.push(probe_line("unlock", &[path.as_str()])),
         }
     }
     out.join("\n")
@@ -326,6 +342,11 @@ fn edit_batch(target: &str, source: &str) -> String {
         ),
         ("amount", r#"{"type":"Decimal","value":"1.50"}"#.to_owned()),
         ("tags", r#"{"type":"String","values":["x","y"]}"#.to_owned()),
+        // Oak accepts a lock property on a node that is not lockable.
+        (
+            "jcr:lockOwner",
+            r#"{"type":"String","value":"me"}"#.to_owned(),
+        ),
         (
             "data",
             r#"{"type":"Binary","value":{"base64":"ZnJvZSBpbnRlcm9w"}}"#.to_owned(),
@@ -613,10 +634,9 @@ fn assert_refusals_leave_the_head(store: &Path, work: &Path, target: &str) {
         (format!(r#"{{"op":"remove-node","path":"{EDITED}/target"}}"#), "ReferenceEditor"),
         (
             format!(r#"{{"op":"add-node","path":"{EDITED}/dup","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{target}"}}}}}}"#),
-            "constraint 30",
+            "is protected",
         ),
         (r#"{"op":"set","path":"/oak:index/uuid","property":"p","value":{"type":"String","value":"v"}}"#.to_owned(), "R-index-content"),
-        (format!(r#"{{"op":"set","path":"{EDITED}/page","property":"jcr:lockOwner","value":{{"type":"String","value":"me"}}}}"#), "R-lock"),
     ];
     for (index, (line, expected)) in cases.iter().enumerate() {
         let head = froe_head(store);

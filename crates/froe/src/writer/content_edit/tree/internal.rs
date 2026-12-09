@@ -25,6 +25,7 @@ impl<'provider> EditTree<'provider> {
             new_binaries_refused: false,
             batch_head: head,
             session: super::SessionBuilder::default(),
+            values: crate::writer::content_edit::session::values::SessionValues::default(),
             boundary: super::SegmentState::Fresh,
         })
     }

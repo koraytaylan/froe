@@ -2,22 +2,23 @@
 //! node, the property and child-node definitions its properties and
 //! children must match, and the mandatory items it must keep.
 //!
-//! Value constraints are evaluated for `NAME`, `PATH`, `BOOLEAN`,
-//! `REFERENCE` and `WEAKREFERENCE`; a definition carrying constraints of
-//! any other type is refused (`R-type-constraint`): froe has no Java regular
-//! expression engine and does not parse Oak's range syntax.
+//! Value constraints of every type are evaluated as
+//! `write-session-semantics.md` §9 specifies
+//! ([`crate::writer::content_edit::session::constraints`]). A node without a
+//! primary type is validated against the default `TypeEditor` writes for it
+//! (§8.2), which the hook stage computes before it runs this check.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
-use crate::content::property::PropertyType;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::node_types::{
     NodeType, NodeTypeRegistry, PropertyDefinition, property_key, type_name, value_text,
 };
 use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::session::constraints::{ConstraintError, values_satisfy};
 
 fn violation(path: &ContentPath, code: u32, message: impl std::fmt::Display) -> EditError {
     EditError::rule(
@@ -203,7 +204,7 @@ impl<'provider> EffectiveType<'provider> {
     }
 
     /// `EffectiveType.getDefaultType`.
-    fn default_type(&self, name_with_index: &str) -> EditResult<Option<String>> {
+    pub(crate) fn default_type(&self, name_with_index: &str) -> EditResult<Option<String>> {
         let (name, sns) = drop_index(name_with_index);
         for node_type in &self.types {
             let mut definitions = node_type.named_child_definitions(name)?;
@@ -266,11 +267,26 @@ pub(crate) fn is_valid_uuid(text: &str) -> bool {
 /// The checks of §5.1.3 for one reported node.
 pub(crate) struct TypeEditor<'registry, 'provider> {
     registry: &'registry NodeTypeRegistry<'provider>,
+    /// The default primary types written for reported nodes without one.
+    defaults: &'registry BTreeMap<String, String>,
 }
 
 impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
-    pub(crate) fn new(registry: &'registry NodeTypeRegistry<'provider>) -> Self {
-        Self { registry }
+    pub(crate) fn new(
+        registry: &'registry NodeTypeRegistry<'provider>,
+        defaults: &'registry BTreeMap<String, String>,
+    ) -> Self {
+        Self { registry, defaults }
+    }
+
+    /// The node's primary type as the commit leaves it: its own, or the
+    /// default written for it.
+    fn primary_of(&self, node: &NodeState<'_>, path: &ContentPath) -> EditResult<Option<String>> {
+        Ok(node
+            .template()?
+            .primary_type
+            .clone()
+            .or_else(|| self.defaults.get(path.as_str()).cloned()))
     }
 
     fn effective_of(
@@ -280,10 +296,22 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         default_type: Option<&str>,
     ) -> EditResult<EffectiveType<'provider>> {
         let template = node.template()?;
+        let primary = self.primary_of(node, path)?;
+        if primary.is_none() {
+            // An unreported node without a primary type, under a node the
+            // commit validates fully: Oak's handling of it is not
+            // specified, so it is refused rather than guessed.
+            return Err(EditError::rule(
+                "R-no-primary",
+                path.as_str(),
+                "a node without a primary type that the commit does not report, below a node \
+                 it validates fully",
+            ));
+        }
         EffectiveType::resolve(
             self.registry,
             path,
-            template.primary_type.as_deref(),
+            primary.as_deref(),
             &template.mixin_types,
             default_type,
         )
@@ -314,13 +342,14 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         let validate = match &change.before {
             None => true,
             Some(before) => {
+                let after_primary = self.primary_of(after, path)?;
                 let before = before.template()?;
                 let after = after.template()?;
                 let mut before_mixins = before.mixin_types.clone();
                 let mut after_mixins = after.mixin_types.clone();
                 before_mixins.sort();
                 after_mixins.sort();
-                before.primary_type != after.primary_type || before_mixins != after_mixins
+                before.primary_type != after_primary || before_mixins != after_mixins
             }
         };
         if validate {
@@ -372,6 +401,10 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         effective: &EffectiveType<'provider>,
     ) -> EditResult<()> {
         let mut mandatory = effective.mandatory_properties();
+        if self.defaults.contains_key(path.as_str()) {
+            // The default `TypeEditor` wrote before validating.
+            mandatory.remove("jcr:primaryType");
+        }
         for property in after.properties()? {
             mandatory.remove(&property.name);
             Self::check_property(&property, path, effective)?;
@@ -489,59 +522,31 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         Self::check_value_constraints(&definition, property, path)
     }
 
-    /// `checkValueConstraints`: passes when any constraint accepts any one
-    /// value, as Oak's loop does.
+    /// `checkValueConstraints` (§9): passes when any constraint accepts
+    /// any one value, as Oak's loop does.
     fn check_value_constraints(
         definition: &PropertyDefinition,
         property: &PropertyState,
         path: &ContentPath,
     ) -> EditResult<()> {
-        let values: Vec<String> = match &property.values {
-            PropertyValues::Single(value) => vec![value_text(value)],
-            PropertyValues::Multiple(values) => values.iter().map(value_text).collect(),
-        };
         let constraints = definition.value_constraints.clone().unwrap_or_default();
-        if values.is_empty() || constraints.is_empty() {
-            return Ok(());
-        }
-        let accepts: fn(&str, &str) -> bool = match property.property_type {
-            PropertyType::Name => |constraint, value| constraint == value,
-            PropertyType::Path => |constraint, value| {
-                constraint == "*"
-                    || constraint.strip_suffix("/*").is_some_and(|prefix| {
-                        value.len() > prefix.len()
-                            && value.starts_with(prefix)
-                            && value.as_bytes()[prefix.len()] == b'/'
-                    })
-                    || constraint == value
-            },
-            PropertyType::Boolean => |constraint, value| {
-                (constraint == "true" || constraint == "false") && constraint == value
-            },
-            PropertyType::Reference | PropertyType::WeakReference => |_, _| true,
-            other => {
-                return Err(EditError::rule(
-                    "R-type-constraint",
-                    path.as_str(),
-                    format!(
-                        "{} has value constraints on a {} definition, which froe does not evaluate",
-                        property.name,
-                        type_name(other)
-                    ),
-                ));
-            }
-        };
-        if constraints
-            .iter()
-            .any(|constraint| values.iter().any(|value| accepts(constraint, value)))
-        {
-            Ok(())
-        } else {
-            Err(violation(
+        match values_satisfy(property, &constraints) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(violation(
                 path,
                 5,
                 format!("value constraint violation in {}", property.name),
-            ))
+            )),
+            Err(ConstraintError::Oak(details)) => Err(EditError::rule(
+                "TypeEditor",
+                path.as_str(),
+                format!("{}: {details}", property.name),
+            )),
+            Err(ConstraintError::Unsupported(details)) => Err(EditError::rule(
+                "R-type-constraint",
+                path.as_str(),
+                format!("{}: {details}", property.name),
+            )),
         }
     }
 }

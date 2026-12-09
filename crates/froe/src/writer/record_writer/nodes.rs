@@ -68,7 +68,7 @@ pub enum ChildNodesToWrite {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct TemplateKey {
     pub(crate) primary_type: Option<String>,
-    pub(crate) mixin_types: Vec<String>,
+    pub(crate) mixin_types: Option<Vec<String>>,
     pub(crate) child_arity: u8,
     pub(crate) single_child_name: Option<String>,
     pub(crate) properties: Vec<(String, u8)>,
@@ -77,7 +77,7 @@ pub(crate) struct TemplateKey {
 impl TemplateKey {
     pub(in crate::writer) fn of(
         primary_type: Option<&str>,
-        mixin_types: &[String],
+        mixin_types: Option<&[String]>,
         child_nodes: &ChildNodesToWrite,
         properties: &[PropertyToWrite],
     ) -> Self {
@@ -91,7 +91,7 @@ impl TemplateKey {
         };
         Self {
             primary_type: primary_type.map(str::to_owned),
-            mixin_types: mixin_types.to_vec(),
+            mixin_types: mixin_types.map(<[String]>::to_vec),
             child_arity,
             single_child_name,
             properties: properties
@@ -190,6 +190,25 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         child_nodes: &ChildNodesToWrite,
         properties: &[PropertyToWrite],
     ) -> Result<RecordIdentifier> {
+        self.write_template_with_types(
+            primary_type,
+            (!mixin_types.is_empty()).then_some(mixin_types),
+            child_nodes,
+            properties,
+        )
+    }
+
+    /// [`Self::write_template`] with the mixin list given as Oak's
+    /// `Template` holds it: `None` when the node has no `jcr:mixinTypes`,
+    /// and `Some` — even empty — when it has a `NAMES` one, whose flag the
+    /// template head carries with a count of zero.
+    pub(crate) fn write_template_with_types(
+        &mut self,
+        primary_type: Option<&str>,
+        mixin_types: Option<&[String]>,
+        child_nodes: &ChildNodesToWrite,
+        properties: &[PropertyToWrite],
+    ) -> Result<RecordIdentifier> {
         // A template is the *shape* of a node, and a tree has far fewer
         // shapes than nodes — Oak caps its own template cache at 3000 for
         // that reason. Without this every node wrote its own copy, which on
@@ -208,15 +227,16 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
     pub(super) fn write_template_record(
         &mut self,
         primary_type: Option<&str>,
-        mixin_types: &[String],
+        mixin_types: Option<&[String]>,
         child_nodes: &ChildNodesToWrite,
         properties: &[PropertyToWrite],
     ) -> Result<RecordIdentifier> {
-        if mixin_types.len() >= 1 << 10 {
+        let mixin_list = mixin_types.unwrap_or_default();
+        if mixin_list.len() >= 1 << 10 {
             return Err(Error::InvalidFormat {
                 details: format!(
                     "{} mixin types exceed the template limit of 1023",
-                    mixin_types.len()
+                    mixin_list.len()
                 ),
             });
         }
@@ -238,11 +258,11 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             }
             None => None,
         };
-        let mut mixin_identifiers = Vec::with_capacity(mixin_types.len());
-        if !mixin_types.is_empty() {
+        let mut mixin_identifiers = Vec::with_capacity(mixin_list.len());
+        if mixin_types.is_some() {
             head |= 1 << 30;
-            head |= (mixin_types.len() as u32) << 18;
-            for mixin in mixin_types {
+            head |= (mixin_list.len() as u32) << 18;
+            for mixin in mixin_list {
                 mixin_identifiers.push(self.write_string(mixin)?);
             }
         }
@@ -337,6 +357,30 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         properties: &[PropertyToWrite],
         stable_identifier: Option<[u8; 20]>,
     ) -> Result<RecordIdentifier> {
+        self.write_node_with_types(
+            primary_type,
+            (!mixin_types.is_empty()).then_some(mixin_types),
+            child_nodes,
+            properties,
+            stable_identifier,
+        )
+    }
+
+    /// [`Self::write_node_with_stable_identifier`] with the mixin list as
+    /// [`Self::write_template_with_types`] takes it, so a node whose
+    /// `jcr:mixinTypes` is an empty `NAMES` list keeps it.
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "record slice indexing is in-bounds by construction of the allocation"
+    )]
+    pub(crate) fn write_node_with_types(
+        &mut self,
+        primary_type: Option<&str>,
+        mixin_types: Option<&[String]>,
+        child_nodes: &ChildNodesToWrite,
+        properties: &[PropertyToWrite],
+        stable_identifier: Option<[u8; 20]>,
+    ) -> Result<RecordIdentifier> {
         // **Sorted here, not by the caller.** Oak's own `getProperties`
         // pairs `template.getPropertyTemplates()[i]` — the array its
         // `Template` constructor sorted — with `properties.getEntry(i)`,
@@ -362,7 +406,7 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             &sorted
         };
         let template_identifier =
-            self.write_template(primary_type, mixin_types, child_nodes, properties)?;
+            self.write_template_with_types(primary_type, mixin_types, child_nodes, properties)?;
 
         let child_identifier = match child_nodes {
             ChildNodesToWrite::Zero => None,

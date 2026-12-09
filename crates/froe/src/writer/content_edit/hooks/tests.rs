@@ -64,7 +64,9 @@ fn check(lines: &[&str]) -> Result<(), EditError> {
     let Some(written) = apply(&mut store, head, lines)? else {
         return Ok(());
     };
-    Hooks::new(&store, written.root)?.check(&written.changes)
+    Hooks::new(&store, written.root)?
+        .check(&written.changes)
+        .map(|_| ())
 }
 
 fn rule(lines: &[&str]) -> String {
@@ -105,6 +107,21 @@ fn ordinary_edits_pass_every_hook() {
         vec![r#"{"op":"add-node","path":"/content/strict/content","primaryType":"nt:folder"}"#],
         vec![
             r#"{"op":"set","path":"/content/laned","property":"p","value":{"type":"String","value":"v"}}"#,
+        ],
+        // Oak's own hooks accept these; the session writes no lock and no
+        // identifier check runs for a node that is not referenceable.
+        vec![
+            r#"{"op":"set","path":"/content/page","property":"jcr:lockOwner","value":{"type":"String","value":"v"}}"#,
+        ],
+        vec![
+            r#"{"op":"set","path":"/content/page","property":"jcr:uuid","value":{"type":"String","value":"v"}}"#,
+        ],
+        // The default primary type is written for a moved typeless node
+        // (`write-session-semantics.md` §8.2), and an increment is
+        // consolidated after the hooks (§7).
+        vec![r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#],
+        vec![
+            r#"{"op":"set","path":"/content/counter","property":"oak:increment","value":{"type":"Long","value":1}}"#,
         ],
     ] {
         assert_eq!(rule(&lines), "accepted", "{lines:?}");
@@ -167,24 +184,8 @@ fn each_refusal_predicate_fires_by_name() {
             "R-external-identity",
         ),
         (
-            r#"{"op":"set","path":"/content/page","property":"jcr:lockOwner","value":{"type":"String","value":"v"}}"#,
-            "R-lock",
-        ),
-        (
-            r#"{"op":"set","path":"/content/page","property":"jcr:uuid","value":{"type":"String","value":"v"}}"#,
-            "R-identity-properties",
-        ),
-        (
             r#"{"op":"set-mixins","path":"/content/page","mixins":["rep:MergeConflict"]}"#,
             "R-merge-conflict",
-        ),
-        (
-            r#"{"op":"set","path":"/content/counter","property":"oak:increment","value":{"type":"Long","value":1}}"#,
-            "R-atomic-counter",
-        ),
-        (
-            r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#,
-            "R-no-primary",
         ),
     ];
     for (line, expected) in cases {
@@ -204,12 +205,22 @@ fn type_editor_checks_definitions_mandatory_items_and_constraints() {
             "TypeEditor constraint 25",
         ),
         (
+            // The session finds no definition first (§10.1).
             r#"{"op":"set","path":"/content/strict","property":"undeclared","value":{"type":"String","value":"v"}}"#,
-            "TypeEditor constraint 4",
+            "Session",
         ),
         (
+            r#"{"op":"move","from":"/content/page","to":"/content/strict/undeclared"}"#,
+            "TypeEditor constraint 1",
+        ),
+        (
+            // Converted to the required STRING on set (§10.3).
             r#"{"op":"set","path":"/content/strict","property":"title","value":{"type":"Long","value":1}}"#,
-            "TypeEditor constraint 55",
+            "accepted",
+        ),
+        (
+            r#"{"op":"set","path":"/content/strict","property":"kind","value":{"type":"Boolean","value":true}}"#,
+            "Session",
         ),
         (
             r#"{"op":"remove-property","path":"/content/strict","property":"title"}"#,
@@ -232,12 +243,18 @@ fn type_editor_checks_definitions_mandatory_items_and_constraints() {
             "TypeEditor constraint 5",
         ),
         (
-            r#"{"op":"set","path":"/content/strict","property":"pattern","value":{"type":"String","value":"abc"}}"#,
-            "R-type-constraint",
+            r#"{"op":"set","path":"/content/strict","property":"pattern","value":{"type":"String","value":"abc1"}}"#,
+            "TypeEditor constraint 5",
         ),
         (
+            // A supplied jcr:uuid on a referenceable node is protected.
             r#"{"op":"add-node","path":"/content/n","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{"jcr:uuid":{"type":"String","value":"not-a-uuid"}}}"#,
-            "TypeEditor constraint 12",
+            "Session",
+        ),
+        (
+            // An existing one is kept by addMixin, and checked.
+            r#"{"op":"set-mixins","path":"/content/page","mixins":["mix:referenceable"]}"#,
+            "accepted",
         ),
     ];
     for (line, expected) in cases {

@@ -280,6 +280,22 @@ pub fn print_operation(operation: &Operation) -> String {
             push_key(&mut buffer, "mixins");
             push_names(&mut buffer, mixins);
         }
+        Operation::SetPrimaryType { path, primary_type } => {
+            push_string(&mut buffer, "set-primary-type");
+            push_path_field(&mut buffer, "path", path);
+            push_name_field(&mut buffer, "primaryType", primary_type);
+        }
+        Operation::Lock { path, deep } => {
+            push_string(&mut buffer, "lock");
+            push_path_field(&mut buffer, "path", path);
+            buffer.push(',');
+            push_key(&mut buffer, "deep");
+            buffer.push_str(if *deep { "true" } else { "false" });
+        }
+        Operation::Unlock { path } => {
+            push_string(&mut buffer, "unlock");
+            push_path_field(&mut buffer, "path", path);
+        }
     }
     buffer.push('}');
     buffer

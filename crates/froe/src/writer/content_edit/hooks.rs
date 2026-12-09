@@ -20,7 +20,7 @@ mod type_editor;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::node::{NodeState, PropertyState};
 use crate::content::provider::SegmentProvider;
@@ -54,9 +54,6 @@ pub(crate) const VERSION_PROPERTY_NAMES: [&str; 16] = [
     "jcr:versionableUuid",
     "jcr:versionHistory",
 ];
-
-/// `LockConstants.LOCK_PROPERTY_NAMES`.
-pub(crate) const LOCK_PROPERTY_NAMES: [&str; 2] = ["jcr:lockIsDeep", "jcr:lockOwner"];
 
 /// The access-control node types (`AC_NODETYPE_NAMES` and the
 /// principal-based ones), matched with their subtypes.
@@ -103,7 +100,10 @@ pub(crate) fn check_operation(operation: &Operation) -> EditResult<()> {
         | Operation::RemoveNode { path }
         | Operation::Rename { path, .. }
         | Operation::OrderBefore { path, .. }
-        | Operation::SetMixins { path, .. } => vec![path],
+        | Operation::SetMixins { path, .. }
+        | Operation::SetPrimaryType { path, .. }
+        | Operation::Lock { path, .. }
+        | Operation::Unlock { path } => vec![path],
         Operation::Move { from, to } | Operation::Copy { from, to } => vec![from, to],
     };
     for path in paths {
@@ -137,9 +137,7 @@ fn check_spec_names(
     spec: &crate::writer::content_edit::model::NodeSpec,
 ) -> EditResult<()> {
     for (name, _) in &spec.properties {
-        if name != "jcr:uuid" {
-            check_property_name(path, name)?;
-        }
+        check_property_name(path, name)?;
     }
     for (name, child) in &spec.children {
         check_spec_names(&path.stored_child(name), child)?;
@@ -147,19 +145,13 @@ fn check_spec_names(
     Ok(())
 }
 
-/// The property names an operation may not set or remove.
+/// The property names an operation may not set or remove. `jcr:uuid`,
+/// the lock properties and the other protected items are judged by the
+/// session's protection rule (`write-session-semantics.md` §10.1), which
+/// refuses them where their definition is protected and accepts them as
+/// ordinary properties elsewhere.
 fn check_property_name(path: &ContentPath, name: &str) -> EditResult<()> {
-    let rule = if name == "jcr:uuid" {
-        Some((
-            "R-identity-properties",
-            "jcr:uuid is set by the session layer",
-        ))
-    } else if LOCK_PROPERTY_NAMES.contains(&name) {
-        Some((
-            "R-lock",
-            "lock properties are session state froe does not emulate",
-        ))
-    } else if VERSION_PROPERTY_NAMES.contains(&name) {
+    let rule = if VERSION_PROPERTY_NAMES.contains(&name) {
         Some((
             "R-version",
             "version properties are maintained by VersionHook",
@@ -212,8 +204,10 @@ impl<'provider> Hooks<'provider> {
         })
     }
 
-    /// Runs every check over `changes`.
-    pub(crate) fn check(&self, changes: &[ContentChange]) -> EditResult<()> {
+    /// Runs every check over `changes`, and returns the default primary
+    /// types `TypeEditor` writes for the reported nodes without one, by path
+    /// (`write-session-semantics.md` §8.2).
+    pub(crate) fn check(&self, changes: &[ContentChange]) -> EditResult<BTreeMap<String, String>> {
         let mut ancestors = BTreeSet::new();
         for change in changes {
             let mut parent = change.path.parent();
@@ -228,7 +222,8 @@ impl<'provider> Hooks<'provider> {
                 self.check_removed_child(&change.path)?;
             }
         }
-        let type_editor = TypeEditor::new(&self.registry);
+        let defaults = self.default_primary_types(changes, &ancestors)?;
+        let type_editor = TypeEditor::new(&self.registry, &defaults);
         for_each_node_change(self.provider, changes, |change: NodeChange<'_>| {
             self.check_node(&change)?;
             if !change.is_hidden() {
@@ -238,9 +233,72 @@ impl<'provider> Hooks<'provider> {
         })?;
         for ancestor in ancestors {
             let path = ContentPath::parse(&ancestor).unwrap_or_else(|_| ContentPath::root());
-            self.check_ancestor(&path)?;
+            if defaults.contains_key(path.as_str())
+                && let Some(node) = self.after_node(&path)?
+            {
+                // A defaulted ancestor's primary type changed: `TypeEditor`
+                // validates it fully, as against a before state without one.
+                type_editor.check(
+                    &NodeChange {
+                        path: path.clone(),
+                        before: Some(node),
+                        after: Some(node),
+                    },
+                    self.after_parent(&path)?.as_ref(),
+                )?;
+            }
+            self.check_ancestor(&path, &defaults)?;
         }
-        Ok(())
+        Ok(defaults)
+    }
+
+    /// `TypeEditor.childNodeChanged`'s default (§8.2): every reported node
+    /// — an ancestor of a change, or a visible node of a change — without a
+    /// `NAME` `jcr:primaryType` gets its parent's default child type,
+    /// parents first; none available fails the commit with constraint 4.
+    fn default_primary_types(
+        &self,
+        changes: &[ContentChange],
+        ancestors: &BTreeSet<String>,
+    ) -> EditResult<BTreeMap<String, String>> {
+        let mut reported = ancestors.clone();
+        for_each_node_change(
+            self.provider,
+            changes,
+            |change: NodeChange<'_>| -> EditResult<()> {
+                if change.after.is_some() && !change.is_hidden() {
+                    reported.insert(change.path.as_str().to_owned());
+                }
+                Ok(())
+            },
+        )?;
+        let mut defaults: BTreeMap<String, String> = BTreeMap::new();
+        for path in reported {
+            let path = ContentPath::parse(&path).unwrap_or_else(|_| ContentPath::root());
+            let Some(node) = self.after_node(&path)? else {
+                continue;
+            };
+            if node.template()?.primary_type.is_some() {
+                continue;
+            }
+            let no_default = || {
+                EditError::rule(
+                    "TypeEditor",
+                    path.as_str(),
+                    "constraint 4: no default primary type available",
+                )
+            };
+            let (Some(parent_path), Some(name)) = (path.parent(), path.name()) else {
+                return Err(no_default());
+            };
+            let Some(parent) = self.after_node(&parent_path)? else {
+                return Err(no_default());
+            };
+            let effective = self.effective(&parent, &parent_path, &defaults)?;
+            let default = effective.default_type(name)?.ok_or_else(no_default)?;
+            defaults.insert(path.as_str().to_owned(), default);
+        }
+        Ok(defaults)
     }
 
     fn after_node(&self, path: &ContentPath) -> Result<Option<NodeState<'provider>>> {
@@ -258,12 +316,16 @@ impl<'provider> Hooks<'provider> {
         &self,
         node: &NodeState<'_>,
         path: &ContentPath,
+        defaults: &BTreeMap<String, String>,
     ) -> EditResult<EffectiveType<'provider>> {
         let template = node.template()?;
         EffectiveType::of(
             &self.registry,
             path,
-            template.primary_type.as_deref(),
+            template
+                .primary_type
+                .as_deref()
+                .or_else(|| defaults.get(path.as_str()).map(String::as_str)),
             &template.mixin_types,
         )
     }
@@ -279,7 +341,7 @@ impl<'provider> Hooks<'provider> {
         if parent.child_node(name)?.is_some() {
             return Ok(());
         }
-        let effective = self.effective(&parent, &parent_path)?;
+        let effective = self.effective(&parent, &parent_path, &BTreeMap::new())?;
         if effective
             .mandatory_child_nodes()
             .iter()
@@ -344,18 +406,6 @@ impl<'provider> Hooks<'provider> {
                     "ConflictValidator fails a commit carrying rep:MergeConflict",
                 ));
             }
-            if template
-                .mixin_types
-                .iter()
-                .any(|mixin| mixin == "mix:atomicCounter")
-                && after.property("oak:increment")?.is_some()
-            {
-                return Err(EditError::rule(
-                    "R-atomic-counter",
-                    path.as_str(),
-                    "AtomicCounterEditor would consolidate oak:increment",
-                ));
-            }
             let before_mixins = match &change.before {
                 Some(before) => before.template()?.mixin_types.clone(),
                 None => Vec::new(),
@@ -393,7 +443,8 @@ impl<'provider> Hooks<'provider> {
     }
 
     /// The type- and name-based predicates for one state of a reported
-    /// node: R-no-primary, R-version, R-access-control, R-authorizable.
+    /// node: R-version, R-access-control, R-authorizable. A node without a
+    /// primary type is judged by its mixins (`TypeEditor` defaults it).
     fn check_state(
         &self,
         path: &ContentPath,
@@ -401,13 +452,7 @@ impl<'provider> Hooks<'provider> {
         state: &NodeState<'provider>,
     ) -> EditResult<()> {
         let template = state.template()?;
-        let Some(primary) = template.primary_type.as_deref() else {
-            return Err(EditError::rule(
-                "R-no-primary",
-                path.as_str(),
-                "a node without a single NAME jcr:primaryType",
-            ));
-        };
+        let primary = template.primary_type.as_deref().unwrap_or("nt:base");
         let is_type = |type_name: &str| -> EditResult<bool> {
             for direct in
                 std::iter::once(primary).chain(template.mixin_types.iter().map(String::as_str))
@@ -506,11 +551,15 @@ impl<'provider> Hooks<'provider> {
     /// valid effective type (`TypeEditor` computes one for every changed
     /// node), no checked-in versionable ancestor, no authorizable
     /// ancestor, no nested synchronous index definition.
-    fn check_ancestor(&self, path: &ContentPath) -> EditResult<()> {
+    fn check_ancestor(
+        &self,
+        path: &ContentPath,
+        defaults: &BTreeMap<String, String>,
+    ) -> EditResult<()> {
         let Some(node) = self.after_node(path)? else {
             return Ok(());
         };
-        let effective = self.effective(&node, path)?;
+        let effective = self.effective(&node, path, defaults)?;
         let template = node.template()?;
         let primary = template.primary_type.clone().unwrap_or_default();
         let is_type = |type_name: &str| -> EditResult<bool> {

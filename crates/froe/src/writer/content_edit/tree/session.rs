@@ -1,90 +1,56 @@
 //! What the JCR session layer does around an edit before the commit hooks
-//! see it (specification §5.4, §5.6.1, §5.7): `TreeUtil.addChild` with its
-//! orderable flag and autocreated items, `TreeUtil.addMixin` with its
-//! implied-mixin rule and `NodeDelegate.setMixins`, each builder write
-//! replayed into the session's child-order model.
+//! see it (`write-session-semantics.md` §1, §10): `TreeUtil.addChild` with
+//! its orderable flag and autocreated items, `TreeUtil.addMixin` with its
+//! implied-mixin rule, and `NodeDelegate.setProperty` with its definition,
+//! protection and conversion — each builder write replayed into the
+//! session's child-order model.
 //!
-//! Autocreation is reproduced only where its value is determined: a fresh
-//! `jcr:uuid` (random in Oak too) and a definition's `jcr:defaultValues`.
-//! A missing time- or user-valued item, or an autocreated child node, is
-//! refused (`R-copy`, §5.6.3): froe has no session user and does not invent
-//! a timestamp. An item the operation itself supplies is not missing — Oak
-//! would autocreate it and then overwrite it.
+//! Autocreation dispatches on the item's name, as `TreeUtil` does: a fresh
+//! `jcr:uuid`, the session's clock for `jcr:created` and
+//! `jcr:lastModified`, its user id for `jcr:createdBy` and
+//! `jcr:lastModifiedBy`, a definition's `jcr:defaultValues` otherwise; an
+//! autocreated child node is added with its definition's default type.
+//! Only an item with none of these is refused, as Oak refuses it.
 
-use std::fmt::Write as _;
+use std::rc::Rc;
 
 use crate::content::node::PropertyValues;
 use crate::content::provider::SegmentProvider;
-use crate::error::Result;
 use crate::writer::content_edit::model::{ContentPath, NodeSpec, TypedProperty, TypedValue};
 use crate::writer::content_edit::node_types::{NodeType, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::session::conversion::{ConversionProblem, convert_property};
+use crate::writer::content_edit::session::definitions::{
+    default_child_type, effective_types, find_matching_property_definition, is_node_protected,
+    is_property_protected, node_types, required_property_type, type_names,
+};
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::content_edit::snapshot::typed_property;
 
 use super::child_order::{append_to_child_order, start_child_order};
 use super::session_builder::SessionBuilder;
 use super::{
-    EditTree, EditedChild, EditedNode, edited_property, mixins_of, present_child_names,
+    EditTree, EditedChild, EditedNode, NodeView, edited_property, mixins_of, present_child_names,
     primary_type_of, set_mixins_of, set_property,
 };
 
-/// A fresh random identifier, as `UUIDUtils.generateUUID` makes one: a
-/// version 4 UUID from the operating system's entropy.
-pub(crate) fn fresh_uuid() -> Result<String> {
-    let mut bytes = [0u8; 16];
-    crate::writer::identifier_generator::random_bytes(&mut bytes)?;
-    bytes[6] = (bytes[6] & 0x0F) | 0x40;
-    bytes[8] = (bytes[8] & 0x3F) | 0x80;
-    let hex = bytes
-        .iter()
-        .fold(String::with_capacity(32), |mut hex, byte| {
-            // Writing to a `String` cannot fail.
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        });
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    ))
+/// A refusal the session layer makes, named by the exception Oak throws.
+pub(crate) fn session_refusal(path: &ContentPath, details: impl Into<String>) -> EditError {
+    EditError::rule("Session", path.as_str(), details)
 }
 
-/// A registered, concrete primary type, as `TreeUtil.addChild` requires.
-pub(crate) fn primary_type<'provider>(
-    registry: &NodeTypeRegistry<'provider>,
-    path: &ContentPath,
-    name: Option<&str>,
-) -> EditResult<std::rc::Rc<NodeType<'provider>>> {
-    let Some(name) = name else {
-        return Err(EditError::rule(
-            "R-no-primary",
-            path.as_str(),
-            "a node without a primary type",
-        ));
-    };
-    let invalid = |reason| {
-        EditError::refused(EditProblem::InvalidNodeType {
-            path: path.as_str().to_owned(),
-            name: name.to_owned(),
-            reason,
-        })
-    };
-    let node_type = registry
-        .get(name)?
-        .ok_or_else(|| invalid("does not exist"))?;
-    if node_type.is_abstract {
-        return Err(invalid("is abstract"));
-    }
-    if node_type.is_mixin {
-        return Err(invalid("is a mixin, not a primary type"));
-    }
-    Ok(node_type)
+/// What the session layer works with while an operation builds or changes
+/// nodes: the registry, the child-order model and the generated values.
+pub(crate) struct Session<'context, 'provider> {
+    pub(crate) provider: &'provider dyn SegmentProvider,
+    pub(crate) registry: &'context NodeTypeRegistry<'provider>,
+    pub(crate) builder: &'context mut SessionBuilder,
+    pub(crate) values: &'context mut SessionValues,
 }
 
-/// What an operation supplies itself, which autocreation must not refuse.
+/// What an operation supplies itself, which autocreation leaves to it: a
+/// copy writes the source's items over the autocreated ones, so creating
+/// them first would change nothing but the generated-value log.
 pub(crate) struct Supplied<'spec> {
     pub(crate) properties: Vec<&'spec str>,
 }
@@ -97,15 +63,65 @@ impl Supplied<'_> {
     }
 }
 
+/// The primary type `TreeUtil.addChild` gives a child `name` of a parent
+/// whose effective types are `parent_types`: `requested`, or the default
+/// child type when none is requested; it must exist, must not be a mixin,
+/// and must not be abstract unless it is the default (OAK-1013).
+pub(crate) fn child_type<'provider>(
+    registry: &NodeTypeRegistry<'provider>,
+    parent_types: &[Rc<NodeType<'provider>>],
+    path: &ContentPath,
+    requested: Option<&str>,
+) -> EditResult<Rc<NodeType<'provider>>> {
+    let name = path.name().unwrap_or("");
+    let default = default_child_type(parent_types, name)?;
+    let Some(type_name) = requested.or(default.as_deref()) else {
+        return Err(session_refusal(
+            path,
+            "ConstraintViolationException: no default node type available",
+        ));
+    };
+    let invalid = |reason| {
+        EditError::refused(EditProblem::InvalidNodeType {
+            path: path.as_str().to_owned(),
+            name: type_name.to_owned(),
+            reason,
+        })
+    };
+    let node_type = registry
+        .get(type_name)?
+        .ok_or_else(|| invalid("does not exist"))?;
+    if node_type.is_abstract && default.as_deref() != Some(type_name) {
+        return Err(invalid("is abstract"));
+    }
+    if node_type.is_mixin {
+        return Err(invalid("is a mixin, not a primary type"));
+    }
+    Ok(node_type)
+}
+
+/// The effective types of an overlay node, as `TreeUtil.getEffectiveType`
+/// reads them.
+pub(crate) fn effective_types_of<'provider>(
+    session: &Session<'_, 'provider>,
+    node: &EditedNode,
+) -> EditResult<Vec<Rc<NodeType<'provider>>>> {
+    Ok(effective_types(
+        session.registry,
+        primary_type_of(session.provider, node)?.as_deref(),
+        &mixins_of(session.provider, node)?,
+    )?)
+}
+
 /// `TreeUtil.autoCreateItems` for one type on `node`.
 pub(crate) fn autocreate(
-    provider: &dyn SegmentProvider,
-    session: &mut SessionBuilder,
+    session: &mut Session<'_, '_>,
     node: &mut EditedNode,
     node_type: &NodeType<'_>,
     path: &ContentPath,
     supplied: &Supplied<'_>,
 ) -> EditResult<()> {
+    let provider = session.provider;
     for (name, definitions) in node_type.all_named_property_definitions()? {
         if name == "jcr:primaryType" || name == "jcr:mixinTypes" {
             continue;
@@ -113,15 +129,21 @@ pub(crate) fn autocreate(
         let Some(definition) = definitions.iter().find(|definition| definition.autocreated) else {
             continue;
         };
-        if edited_property(provider, node, &name)?.is_some() {
-            continue;
-        }
-        if supplied.properties.contains(&name.as_str()) {
+        if edited_property(provider, node, &name)?.is_some()
+            || supplied.properties.contains(&name.as_str())
+        {
             continue;
         }
         let value = match name.as_str() {
-            "jcr:uuid" => Some(TypedProperty::single(TypedValue::String(fresh_uuid()?))),
-            "jcr:created" | "jcr:lastModified" | "jcr:createdBy" | "jcr:lastModifiedBy" => None,
+            "jcr:uuid" => Some(TypedProperty::single(TypedValue::String(
+                session.values.identifier(path, &name)?,
+            ))),
+            "jcr:created" | "jcr:lastModified" => Some(TypedProperty::single(TypedValue::Date(
+                session.values.time(path, &name),
+            ))),
+            "jcr:createdBy" | "jcr:lastModifiedBy" => Some(TypedProperty::single(
+                TypedValue::String(session.values.user(path, &name)),
+            )),
             _ => match &definition.default_values {
                 Some(defaults) if definition.multiple => Some(typed_property(defaults.clone())),
                 Some(defaults) => match &defaults.values {
@@ -138,48 +160,81 @@ pub(crate) fn autocreate(
             },
         };
         let Some(value) = value else {
-            return Err(EditError::rule(
-                "R-copy",
-                path.as_str(),
+            return Err(session_refusal(
+                path,
                 format!(
-                    "{} would autocreate {name}, whose value froe cannot determine; \
-                     supply it in the operation",
+                    "RepositoryException: unable to auto-create value for {name}, which {} \
+                     autocreates without a default",
                     node_type.name
                 ),
             ));
         };
-        session.update(path);
+        session.builder.update(path);
         set_property(provider, node, &name, Some(value))?;
     }
     for (name, definitions) in node_type.all_named_child_definitions()? {
-        if definitions.iter().any(|definition| definition.autocreated)
-            && !present_child_names(provider, node)?.contains(&name)
-        {
-            return Err(EditError::rule(
-                "R-copy",
-                path.as_str(),
-                format!(
-                    "{} would autocreate child node {name}, which froe does not do",
-                    node_type.name
-                ),
-            ));
+        let Some(definition) = definitions.iter().find(|definition| definition.autocreated) else {
+            continue;
+        };
+        if present_child_names(provider, node)?.contains(&name) {
+            continue;
         }
+        let child_path = path.stored_child(&name);
+        let parent_types = effective_types_of(session, node)?;
+        let child = add_child(
+            session,
+            node,
+            path,
+            &parent_types,
+            &child_path,
+            definition.default_primary_type.as_deref(),
+        )?;
+        node.children
+            .insert(name, EditedChild::Present(Box::new(child)));
     }
     Ok(())
+}
+
+/// `TreeUtil.addChild(parent, name, type)`: `parent.addChild(name)` — the
+/// parent's `:childOrder` — then `jcr:primaryType`, an empty `:childOrder`
+/// when the type is orderable, and the type's autocreated items. Returns
+/// the new node for the caller to place.
+pub(crate) fn add_child<'provider>(
+    session: &mut Session<'_, 'provider>,
+    parent: &mut EditedNode,
+    parent_path: &ContentPath,
+    parent_types: &[Rc<NodeType<'provider>>],
+    path: &ContentPath,
+    requested: Option<&str>,
+) -> EditResult<EditedNode> {
+    let node_type = child_type(session.registry, parent_types, path, requested)?;
+    let name = path.name().unwrap_or("");
+    session.builder.update(path);
+    append_to_child_order(session.provider, session.builder, parent, parent_path, name)?;
+    let mut node = EditedNode {
+        placed: true,
+        primary_type: Some(node_type.name.clone()),
+        ..EditedNode::default()
+    };
+    session.builder.update(path);
+    if node_type.orderable {
+        start_child_order(session.provider, session.builder, &mut node, path)?;
+    }
+    autocreate(session, &mut node, &node_type, path, &Supplied::none())?;
+    Ok(node)
 }
 
 /// `TreeUtil.addMixin`: validates the mixin, skips one already implied by
 /// the primary type or an existing mixin, appends it and autocreates its
 /// items.
 pub(crate) fn add_mixin(
-    provider: &dyn SegmentProvider,
-    registry: &NodeTypeRegistry<'_>,
-    session: &mut SessionBuilder,
+    session: &mut Session<'_, '_>,
     node: &mut EditedNode,
     path: &ContentPath,
     mixin: &str,
     supplied: &Supplied<'_>,
 ) -> EditResult<()> {
+    let provider = session.provider;
     let invalid = |reason| {
         EditError::refused(EditProblem::InvalidNodeType {
             path: path.as_str().to_owned(),
@@ -187,7 +242,8 @@ pub(crate) fn add_mixin(
             reason,
         })
     };
-    let node_type = registry
+    let node_type = session
+        .registry
         .get(mixin)?
         .ok_or_else(|| invalid("does not exist"))?;
     if node_type.is_abstract {
@@ -209,51 +265,112 @@ pub(crate) fn add_mixin(
         return Ok(());
     }
     mixins.push(mixin.to_owned());
-    session.update(path);
+    session.builder.update(path);
     set_mixins_of(provider, node, mixins)?;
-    autocreate(provider, session, node, &node_type, path, supplied)
+    autocreate(session, node, &node_type, path, supplied)
+}
+
+/// `NodeDelegate.setProperty(state, exactTypeMatch, false)`, as
+/// `Node.setProperty` calls it: a single value matches fuzzily, a
+/// multi-valued one exactly (§10.1). The property's arity must agree with
+/// an existing one's; the definition found must not be protected; a
+/// required type converts the values.
+pub(crate) fn set_property_checked(
+    session: &mut Session<'_, '_>,
+    node: &mut EditedNode,
+    path: &ContentPath,
+    name: &str,
+    property: &TypedProperty,
+) -> EditResult<()> {
+    let provider = session.provider;
+    let multiple = property.is_multiple();
+    if let Some(old) = edited_property(provider, node, name)?
+        && old.is_multiple() != multiple
+    {
+        return Err(session_refusal(
+            path,
+            if multiple {
+                format!(
+                    "ValueFormatException: can not assign multiple values to single valued \
+                     property {name}"
+                )
+            } else {
+                format!(
+                    "ValueFormatException: can not assign a single value to multi-valued \
+                     property {name}"
+                )
+            },
+        ));
+    }
+    let types = node_types(
+        session.registry,
+        primary_type_of(provider, node)?.as_deref(),
+        &mixins_of(provider, node)?,
+    )?;
+    let Some(definition) = find_matching_property_definition(
+        &types,
+        name,
+        property.property_type(),
+        multiple,
+        multiple,
+    )?
+    else {
+        return Err(session_refusal(
+            path,
+            format!("ConstraintViolationException: no matching property definition for {name}"),
+        ));
+    };
+    if definition.protected {
+        return Err(session_refusal(
+            path,
+            format!("ConstraintViolationException: property {name} is protected"),
+        ));
+    }
+    let converted = match required_property_type(&definition) {
+        Some(required) => {
+            convert_property(property, required).map_err(|problem| match problem {
+                ConversionProblem::Oak(details) => {
+                    session_refusal(path, format!("ValueFormatException: {name}: {details}"))
+                }
+                ConversionProblem::Unspecified(details) => EditError::rule(
+                    "R-conversion",
+                    path.as_str(),
+                    format!("{name}: {details} is a conversion froe does not reproduce"),
+                ),
+            })?
+        }
+        None => property.clone(),
+    };
+    session.builder.update(path);
+    set_property(provider, node, name, Some(converted))?;
+    Ok(())
 }
 
 /// `TreeUtil.addChild` for a node `spec` describes, then its mixins,
 /// properties and children as successive `addMixin`, `setProperty` and
-/// `addNode` calls would leave them. The caller has already made the
-/// `setChildNode` call that puts the node at `path` (and its parent's
-/// `:childOrder` update); every later builder write is replayed into
-/// `session` in Oak's order.
+/// `addNode` calls would leave them. Returns the new node for the caller to
+/// place under `parent`, whose `:childOrder` this updates.
 pub(crate) fn build_added_node(
-    provider: &dyn SegmentProvider,
-    registry: &NodeTypeRegistry<'_>,
-    session: &mut SessionBuilder,
+    session: &mut Session<'_, '_>,
+    parent: &mut EditedNode,
+    parent_path: &ContentPath,
     path: &ContentPath,
     spec: &NodeSpec,
 ) -> EditResult<EditedNode> {
-    let node_type = primary_type(registry, path, spec.primary_type.as_deref())?;
-    let mut node = EditedNode {
-        placed: true,
-        added_primary_type: spec.primary_type.clone(),
-        ..EditedNode::default()
-    };
-    // `child.setProperty(JCR_PRIMARYTYPE, …)`.
-    session.update(path);
-    if node_type.orderable {
-        start_child_order(provider, session, &mut node, path)?;
-    }
-    let supplied = Supplied {
-        properties: spec
-            .properties
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect(),
-    };
-    autocreate(provider, session, &mut node, &node_type, path, &supplied)?;
+    let parent_types = effective_types_of(session, parent)?;
+    let mut node = add_child(
+        session,
+        parent,
+        parent_path,
+        &parent_types,
+        path,
+        spec.primary_type.as_deref(),
+    )?;
     for mixin in &spec.mixins {
-        add_mixin(
-            provider, registry, session, &mut node, path, mixin, &supplied,
-        )?;
+        add_mixin(session, &mut node, path, mixin, &Supplied::none())?;
     }
     for (name, property) in &spec.properties {
-        session.update(path);
-        set_property(provider, &mut node, name, Some(property.clone()))?;
+        set_property_checked(session, &mut node, path, name, property)?;
     }
     for (name, child) in &spec.children {
         let child_path = path.child(name).map_err(|_| {
@@ -263,21 +380,114 @@ pub(crate) fn build_added_node(
                 format!("invalid name {name}"),
             )
         })?;
-        if node.children.contains_key(name) {
+        if present_child_names(session.provider, &node)?.contains(name) {
             return Err(EditError::refused(EditProblem::NodeExists {
                 path: child_path.as_str().to_owned(),
             }));
         }
-        session.update(&child_path);
-        append_to_child_order(provider, session, &mut node, path, name)?;
-        let built = build_added_node(provider, registry, session, &child_path, child)?;
+        let built = build_added_node(session, &mut node, path, &child_path, child)?;
         node.children
             .insert(name.clone(), EditedChild::Present(Box::new(built)));
     }
     Ok(node)
 }
 
-impl EditTree<'_> {
+impl<'provider> EditTree<'provider> {
+    /// The session over this tree's registry, model and values.
+    pub(crate) fn session_parts(&mut self) -> (Session<'_, 'provider>, &mut EditedNode) {
+        (
+            Session {
+                provider: self.provider,
+                registry: &self.registry,
+                builder: &mut self.session,
+                values: &mut self.values,
+            },
+            &mut self.root,
+        )
+    }
+
+    /// The primary type and mixins of the node at `path` as the batch has
+    /// left it.
+    pub(crate) fn types_at(&self, path: &ContentPath) -> EditResult<(Option<String>, Vec<String>)> {
+        match self.view(path)? {
+            Some(NodeView::Edited(node)) => Ok((
+                primary_type_of(self.provider, node)?,
+                mixins_of(self.provider, node)?,
+            )),
+            Some(NodeView::Stored(node)) => {
+                let template = node.template()?;
+                Ok((template.primary_type.clone(), template.mixin_types.clone()))
+            }
+            None => Err(EditError::refused(EditProblem::NodeNotFound {
+                path: path.as_str().to_owned(),
+            })),
+        }
+    }
+
+    /// `ItemWriteOperation.checkPreconditions`' protection check of the
+    /// node at `path` (§10.2): a node its parent's definitions protect is
+    /// not written through the session.
+    pub(crate) fn check_not_protected(&self, path: &ContentPath) -> EditResult<()> {
+        let (Some(parent), Some(name)) = (path.parent(), path.name()) else {
+            return Ok(());
+        };
+        let (parent_primary, parent_mixins) = self.types_at(&parent)?;
+        let parent_types = node_types(&self.registry, parent_primary.as_deref(), &parent_mixins)?;
+        let (primary, mixins) = self.types_at(path)?;
+        let own = node_types(&self.registry, primary.as_deref(), &mixins)?;
+        if is_node_protected(&parent_types, name, &type_names(&own))? {
+            return Err(session_refusal(
+                path,
+                "ConstraintViolationException: the node is protected",
+            ));
+        }
+        Ok(())
+    }
+
+    /// `froe set`: `Node.setProperty` on an existing node.
+    pub(super) fn set(
+        &mut self,
+        path: &ContentPath,
+        name: &str,
+        property: &TypedProperty,
+    ) -> EditResult<()> {
+        self.check_binaries(property)?;
+        self.check_new_binaries(property)?;
+        self.check_not_protected(path)?;
+        let (mut session, root) = self.session_parts();
+        let node = super::existing_in(session.provider, root, path)?;
+        set_property_checked(&mut session, node, path, name, property)
+    }
+
+    /// `Property.remove()`: the property must exist and must not be
+    /// protected.
+    pub(super) fn remove_property(&mut self, path: &ContentPath, name: &str) -> EditResult<()> {
+        let provider = self.provider;
+        let Some(existing) = self.property(path, name)? else {
+            return Err(EditError::refused(EditProblem::PropertyNotFound {
+                path: path.as_str().to_owned(),
+                name: name.to_owned(),
+            }));
+        };
+        let (primary, mixins) = self.types_at(path)?;
+        let types = node_types(&self.registry, primary.as_deref(), &mixins)?;
+        if is_property_protected(
+            &types,
+            name,
+            existing.property_type(),
+            existing.is_multiple(),
+        )? {
+            return Err(session_refusal(
+                path,
+                format!("ConstraintViolationException: property {name} is protected"),
+            ));
+        }
+        let node = super::existing_in(provider, &mut self.root, path)?;
+        set_property(provider, node, name, None)?;
+        self.session.update(path);
+        Ok(())
+    }
+
     pub(super) fn add_node(&mut self, path: &ContentPath, spec: &NodeSpec) -> EditResult<()> {
         let (parent_path, name) = Self::split(path)?;
         if self.exists(path)? {
@@ -285,158 +495,19 @@ impl EditTree<'_> {
                 path: path.as_str().to_owned(),
             }));
         }
+        if !self.exists(&parent_path)? {
+            return Err(EditError::refused(EditProblem::NodeNotFound {
+                path: parent_path.as_str().to_owned(),
+            }));
+        }
         self.check_spec_binaries(spec)?;
-        // `parent.addChild(name)`: `setChildNode`, then the parent's
-        // `:childOrder`; the node's own writes follow.
-        self.session.update(path);
-        let provider = self.provider;
-        let parent = super::existing_in(provider, &mut self.root, &parent_path)?;
-        append_to_child_order(provider, &mut self.session, parent, &parent_path, &name)?;
-        let built = build_added_node(provider, &self.registry, &mut self.session, path, spec)?;
-        let parent = self.existing_node_mut(&parent_path)?;
+        self.check_not_protected(&parent_path)?;
+        let (mut session, root) = self.session_parts();
+        let parent = super::existing_in(session.provider, root, &parent_path)?;
+        let built = build_added_node(&mut session, parent, &parent_path, path, spec)?;
         place_child(parent, &name, built);
         Ok(())
     }
-
-    /// `NodeDelegate.setMixins`: add the new mixins through `addMixin`,
-    /// then — when any are removed — rewrite `jcr:mixinTypes` as the
-    /// remaining ones plus every requested one, as Oak does.
-    pub(super) fn set_mixins(
-        &mut self,
-        path: &ContentPath,
-        requested: &[String],
-    ) -> EditResult<()> {
-        let provider = self.provider;
-        let registry = &self.registry;
-        let session = &mut self.session;
-        let node = super::existing_in(provider, &mut self.root, path)?;
-        let existing = mixins_of(provider, node)?;
-        let mut to_add: Vec<String> = Vec::new();
-        for mixin in requested {
-            if !to_add.contains(mixin) {
-                to_add.push(mixin.clone());
-            }
-        }
-        let to_remove: Vec<String> = existing
-            .iter()
-            .filter(|mixin| !to_add.contains(mixin))
-            .cloned()
-            .collect();
-        to_add.retain(|mixin| !existing.contains(mixin));
-        for mixin in &to_add {
-            add_mixin(
-                provider,
-                registry,
-                session,
-                node,
-                path,
-                mixin,
-                &Supplied::none(),
-            )?;
-        }
-        for mixin in &to_remove {
-            check_mixin_removal(provider, registry, node, path, mixin)?;
-        }
-        if !to_remove.is_empty() {
-            let mut mixins: Vec<String> = mixins_of(provider, node)?
-                .into_iter()
-                .filter(|mixin| !to_remove.contains(mixin))
-                .collect();
-            for mixin in &to_add {
-                if !mixins.contains(mixin) {
-                    mixins.push(mixin.clone());
-                }
-            }
-            session.update(path);
-            set_mixins_of(provider, node, mixins)?;
-        }
-        Ok(())
-    }
-}
-
-/// `NodeDelegate.updateMixins` step 3 removes the items whose definition
-/// came from a removed mixin. froe does not reproduce that cleanup: it
-/// refuses removing a mixin whose named definitions match an item the node
-/// carries.
-fn check_mixin_removal(
-    provider: &dyn SegmentProvider,
-    registry: &NodeTypeRegistry<'_>,
-    node: &EditedNode,
-    path: &ContentPath,
-    mixin: &str,
-) -> EditResult<()> {
-    let Some(node_type) = registry.get(mixin)? else {
-        return Ok(());
-    };
-    for (name, _) in node_type.all_named_property_definitions()? {
-        if name != "jcr:primaryType"
-            && name != "jcr:mixinTypes"
-            && edited_property(provider, node, &name)?.is_some()
-        {
-            return Err(EditError::rule(
-                "R-copy",
-                path.as_str(),
-                format!("removing {mixin} would make Oak remove property {name}; remove it first"),
-            ));
-        }
-    }
-    // Residual definitions: Oak removes an item that matched one only when
-    // no remaining definition matches or the old one was protected — froe
-    // does not read protection, so any match refuses.
-    let residual = node_type.residual_property_definitions()?;
-    if !residual.is_empty() {
-        for name in super::internal::property_names_of(provider, node)? {
-            if name.starts_with(':') || name == "jcr:primaryType" || name == "jcr:mixinTypes" {
-                continue;
-            }
-            let Some(property) = edited_property(provider, node, &name)? else {
-                continue;
-            };
-            let multiple = property.is_multiple();
-            let key = crate::writer::content_edit::node_types::property_key(
-                property.property_type(),
-                multiple,
-            );
-            let undefined = if multiple { "UNDEFINEDS" } else { "UNDEFINED" };
-            if residual
-                .iter()
-                .any(|definition| definition.key == key || definition.key == undefined)
-            {
-                return Err(EditError::rule(
-                    "R-copy",
-                    path.as_str(),
-                    format!(
-                        "removing {mixin} may make Oak remove property {name}, which a residual \
-                         definition of {mixin} matches"
-                    ),
-                ));
-            }
-        }
-    }
-    let children = present_child_names(provider, node)?;
-    if !node_type.residual_child_definitions()?.is_empty()
-        && children.iter().any(|name| !name.starts_with(':'))
-    {
-        return Err(EditError::rule(
-            "R-copy",
-            path.as_str(),
-            format!(
-                "removing {mixin} may make Oak remove child nodes a residual definition of it matches"
-            ),
-        ));
-    }
-    for (name, _) in node_type.all_named_child_definitions()? {
-        if children.contains(&name) {
-            return Err(EditError::rule(
-                "R-copy",
-                path.as_str(),
-                format!(
-                    "removing {mixin} would make Oak remove child node {name}; remove it first"
-                ),
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// Puts `node` at child `name` of `parent`. A stored child of that name

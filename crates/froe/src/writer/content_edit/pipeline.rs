@@ -35,7 +35,10 @@ use crate::writer::content_edit::hooks::Hooks;
 use crate::writer::content_edit::index_maintenance::{IndexReport, maintain};
 use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
 use crate::writer::content_edit::problem::EditResult;
-use crate::writer::content_edit::tree::{ChangeScope, ContentChange, EditTree, WrittenBinary};
+use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
+use crate::writer::content_edit::tree::{
+    ChangeScope, CommitWrites, ContentChange, EditTree, WrittenBinary, commit_writes,
+};
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::BuiltSegment;
 
@@ -54,16 +57,20 @@ pub struct StagedBatch {
     pub index: IndexReport,
     /// The binaries written from files or inline content.
     pub binaries: Vec<WrittenBinary>,
+    /// Every value the session or a commit generated — identifiers, times,
+    /// the user id, counter values — in the order they were drawn.
+    pub generated: Vec<GeneratedValue>,
 }
 
 /// Resolves, writes and checks `operations` over `head`, segment by
-/// segment. `new_writer` opens a writer whose records `provider` can read
-/// once it is finished.
+/// segment, with the session's user and clock from `session`. `new_writer`
+/// opens a writer whose records `provider` can read once it is finished.
 pub(crate) fn stage<Sink: SegmentSink>(
     provider: &dyn SegmentProvider,
     head: RecordIdentifier,
     operations: &[Operation],
     refuse_new_binaries: bool,
+    session: &SessionValues,
     new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
 ) -> EditResult<StagedBatch> {
     let batch = Batch {
@@ -71,6 +78,7 @@ pub(crate) fn stage<Sink: SegmentSink>(
         head,
         operations,
         refuse_new_binaries,
+        session,
     };
     let mut base = head;
     let mut commits = Vec::new();
@@ -89,6 +97,7 @@ struct Batch<'batch> {
     head: RecordIdentifier,
     operations: &'batch [Operation],
     refuse_new_binaries: bool,
+    session: &'batch SessionValues,
 }
 
 /// What one segment's commit wrote.
@@ -97,12 +106,14 @@ struct SegmentCommit {
     changes: Vec<ContentChange>,
     index: IndexReport,
     binaries: Vec<WrittenBinary>,
+    generated: Vec<GeneratedValue>,
 }
 
 impl Batch<'_> {
     /// One Oak commit: the `segment`'s operations over `base`, written,
-    /// checked by the hooks, with the synchronous indexes maintained.
-    /// `None` when the segment changes nothing.
+    /// checked by the hooks, completed by the editors' own writes, with the
+    /// synchronous indexes maintained. `None` when the segment changes
+    /// nothing.
     fn commit_segment<Sink: SegmentSink>(
         &self,
         base: RecordIdentifier,
@@ -112,12 +123,14 @@ impl Batch<'_> {
         let provider = self.provider;
         let mut tree = EditTree::new(provider, base)?;
         tree.set_batch_head(self.head);
+        tree.set_session_values(self.session.clone());
         if self.refuse_new_binaries {
             tree.refuse_new_binaries();
         }
         for index in segment {
             tree.apply(index, &self.operations[index])?;
         }
+        let mut generated = tree.take_generated();
         let mut writer = new_writer()?;
         let Some(written) = tree.write(&mut writer)? else {
             writer.finish()?;
@@ -126,17 +139,46 @@ impl Batch<'_> {
         writer.finish()?;
         drop(tree);
 
-        Hooks::new(provider, written.root)?.check(&written.changes)?;
+        let defaults = Hooks::new(provider, written.root)?.check(&written.changes)?;
 
-        let (index_tree, index) = maintain(provider, base, written.root, &written.changes)?;
+        let mut values = self.session.clone();
+        let mut writer = new_writer()?;
+        let rewritten = commit_writes(
+            provider,
+            written.head,
+            written.root,
+            &CommitWrites {
+                defaults: &defaults,
+                changes: &written.changes,
+            },
+            &mut values,
+            &mut writer,
+        )?;
+        writer.finish()?;
+        generated.extend(values.take_log());
+        let (head, root, changes) = match rewritten {
+            Some(rewritten) => {
+                let changes = net_changes(
+                    provider,
+                    base,
+                    rewritten.head,
+                    &[&written.changes, &rewritten.changes],
+                )?;
+                (rewritten.head, rewritten.root, changes)
+            }
+            None => (written.head, written.root, written.changes),
+        };
+
+        let (index_tree, index) = maintain(provider, base, root, &changes)?;
         let mut writer = new_writer()?;
         let indexed = index_tree.write(&mut writer)?;
         writer.finish()?;
         Ok(Some(SegmentCommit {
-            head: indexed.map_or(written.head, |indexed| indexed.head),
-            changes: written.changes,
+            head: indexed.map_or(head, |indexed| indexed.head),
+            changes,
             index,
             binaries: written.binaries,
+            generated,
         }))
     }
 
@@ -153,6 +195,7 @@ impl Batch<'_> {
             changes: Vec::new(),
             index: IndexReport::default(),
             binaries: Vec::new(),
+            generated: Vec::new(),
         };
         if commits.is_empty() {
             return Ok(staged);
@@ -170,6 +213,7 @@ impl Batch<'_> {
         for commit in commits {
             absorb_index_report(&mut staged.index, commit.index);
             staged.binaries.extend(commit.binaries);
+            staged.generated.extend(commit.generated);
         }
         Ok(staged)
     }

@@ -626,17 +626,42 @@ pub enum Operation {
         /// The new mixin types, in order.
         mixins: Vec<String>,
     },
+    /// Change a node's primary type, as `Node.setPrimaryType` does.
+    SetPrimaryType {
+        /// The node.
+        path: ContentPath,
+        /// The new primary type.
+        primary_type: String,
+    },
+    /// Lock a `mix:lockable` node, open-scoped, as
+    /// `LockManager.lock(path, deep, false, …)` does.
+    Lock {
+        /// The node.
+        path: ContentPath,
+        /// Whether the lock covers the node's subtree.
+        deep: bool,
+    },
+    /// Unlock a locked node, as `addLockToken(path)` and
+    /// `LockManager.unlock(path)` do.
+    Unlock {
+        /// The node.
+        path: ContentPath,
+    },
 }
 
 impl Operation {
     /// Whether the JCR call this operation stands for commits on its own
     /// rather than joining the session's pending changes: a *save
-    /// boundary* (`write-session-semantics.md` §0). `Workspace.copy` reads
-    /// the persisted head and commits, so the operations before it are
-    /// saved first and the ones after it start from its commit.
+    /// boundary* (`write-session-semantics.md` §0). `Workspace.copy`,
+    /// `LockManager.lock` and `LockManager.unlock` read the persisted head
+    /// and commit, so the operations before them are saved first and the
+    /// ones after them start from their commit.
     #[must_use]
     pub fn commits_on_its_own(&self) -> bool {
-        matches!(self, Operation::Copy { .. })
+        matches!(
+            self,
+            Operation::Copy { .. } | Operation::Lock { .. } | Operation::Unlock { .. }
+        )
     }
 }
 

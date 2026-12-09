@@ -31,12 +31,14 @@
 //!   hand-written expectation. A caller-side test could not distinguish a
 //!   wrong encoder from a wrong caller.
 
+mod floating;
 mod iso8601;
 mod numbers;
 mod properties;
 mod split;
 mod url_encoder;
 
+pub(crate) use floating::*;
 pub(crate) use iso8601::*;
 pub(crate) use numbers::*;
 pub(crate) use properties::*;
