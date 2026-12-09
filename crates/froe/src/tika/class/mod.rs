@@ -21,7 +21,7 @@ mod types;
 
 use super::metadata::{Metadata, TITLE};
 use super::oakstream::BlobStream;
-use super::sink::{Document, Halt, Step};
+use super::sink::{Document, Step};
 use super::{ExtractionError, Options};
 use reader::{JString, Reader, fail, is};
 use types::Type;
@@ -92,7 +92,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
 }
 
 /// `ClassParser.parse` over `stream`.
-fn parse_from(content: &[u8], document: &mut Document<'_>, stream: BlobStream) -> Step {
+pub(crate) fn parse_from(content: &[u8], document: &mut Document<'_>, stream: BlobStream) -> Step {
     document.bytes_read = content.len() as u64;
     // `ClassReader.readStream`: the buffer is `available()` bytes, but 4096
     // when that is under 256 and at most 1 MiB; a class read in one chunk
@@ -369,11 +369,7 @@ impl Visitor<'_, '_> {
             self.package = Some(class_name[..dot].to_vec());
             class_name = class_name[dot + 1..].to_vec();
         }
-        let Ok(title) = String::from_utf16(&class_name) else {
-            return Err(Halt::unsupported(
-                "a class name with a lone surrogate, which froe's metadata cannot hold",
-            ));
-        };
+        let title = crate::tika::metadata::head_value(&class_name);
         let metadata = &mut *self.document.metadata;
         metadata.set(&TITLE, &title);
         metadata.set_name(super::embedded::RESOURCE_NAME, &format!("{title}.class"));

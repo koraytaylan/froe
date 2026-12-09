@@ -14,6 +14,7 @@ use froe::index::lucene::codec::segment_info::SegmentDirectory;
 use froe::index::lucene::compound::read_table_of_contents;
 use froe::index::lucene::read::Reader;
 use froe::index::lucene::segments::{read_commit_file, read_segment_info};
+use froe::index::lucene::writer::ReadOnlyCodec;
 use froe::progress::WorkUnit;
 use froe::{
     DocValue, Document, LuceneField as Field, LuceneIndexWriter, Result, SegmentCodec, SortBudget,
@@ -692,4 +693,145 @@ fn the_lucene46_codec_writes_lucene_s_compressed_stored_fields_and_per_field_fil
     })
     .expect("read the commit");
     assert_eq!(commit.segments[0].codec_name, "Lucene46");
+}
+
+/// `CompressingProbe`'s document `at`: `probe_document`'s fields, with a
+/// longer excerpt so the 1 KiB chunks pass an `.fdx` block of 1024, a run
+/// of 300 documents storing nothing (chunks closed at 128 documents, of no
+/// bytes), a 30 KiB document (sliced) and a 1.4 KiB one (not).
+fn compressing_probe_document(at: usize) -> Document {
+    let stores = !(1000..1300).contains(&at);
+    let mut document = Document::new();
+    if stores {
+        document = document.with(string_field(":path", &format!("/content/node/{at}")));
+    }
+    let mut title_field = Field::indexed(
+        "title",
+        IndexOptions::DocumentsAndFrequenciesAndPositions,
+        vec![token(&probe_words(at, 1 + at % 4), 1, 0)],
+    );
+    title_field.omit_norms = false;
+    document = document.with(title_field);
+    if stores {
+        if at % 3 != 1 {
+            let excerpt = probe_words(at * 3, at % 61);
+            document = document.with(Field::stored("excerpt", StoredValue::Text(excerpt)));
+        }
+        if at % 50 == 7 {
+            let bytes = (0..=at % 23)
+                .map(|offset| (offset * 31 + at) as u8)
+                .collect();
+            document = document.with(Field::stored("blob", StoredValue::Binary(bytes)));
+        }
+        let huge = match at {
+            150 => Some(probe_words(5, 6000)),
+            400 => Some(probe_words(11, 250)),
+            _ => None,
+        };
+        if let Some(huge) = huge {
+            document = document.with(Field::stored("huge", StoredValue::Text(huge)));
+        }
+    }
+    let square = i64::try_from(at * at).expect("small") - 5000;
+    document = document.with(doc_value_field(":dvn", DocValue::Numeric(square)));
+    if at.is_multiple_of(4) {
+        let value = format!("v{}", at % 9);
+        let mut both = string_field("zboth", &value);
+        both.stored = None;
+        document = document.with(both).with(doc_value_field(
+            "zboth",
+            DocValue::Sorted(value.into_bytes()),
+        ));
+    }
+    document
+}
+
+/// The segment Lucene 4.7.2's own `IndexWriter` wrote with Oak's
+/// `compressingCodec` for `compressing_probe_document(0..12000)`.
+const COMPRESSING_FIXTURE: &str = "lucene-4-7-compressing-codec";
+
+/// `compressingCodec` stores fields in Deflate chunks of 1 KiB through one
+/// compressor, and keeps `oakCodec`'s flat postings and doc values: the
+/// compound file holds Lucene's names, every sub-file the codec decides is
+/// Lucene's bytes, and the commit names the codec.
+#[test]
+fn the_compressing_codec_writes_lucene_s_deflate_chunks() {
+    let workspace = Workspace::new("compressing");
+    let mut writer = LuceneIndexWriter::new(
+        Collected::default(),
+        workspace.runs("writer"),
+        SortBudget::of_bytes(ROOMY),
+    )
+    .with_codec(SegmentCodec::Compressing);
+    for at in 0..12_000 {
+        writer
+            .add_document(&compressing_probe_document(at))
+            .expect("add");
+    }
+    let (directory, _) = writer.finish().expect("finish");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(COMPRESSING_FIXTURE);
+    let read = |name: &str| std::fs::read(fixture.join(name)).expect("read the fixture");
+    let ours = sub_files(&directory.files["_0.cfe"], &directory.files["_0.cfs"]);
+    let lucene = sub_files(&read("_0.cfe"), &read("_0.cfs"));
+    assert_eq!(
+        ours.keys().collect::<Vec<_>>(),
+        lucene.keys().collect::<Vec<_>>()
+    );
+    // `.doc` and `.tip` are §10.3's valid alternatives — `PACKED` at every
+    // bit width, linear transducer arcs — which no codec changes.
+    let differing: Vec<&String> = ours
+        .iter()
+        .filter(|(name, bytes)| {
+            ![".doc", ".tip"].contains(&name.as_str()) && lucene[*name] != **bytes
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert!(differing.is_empty(), "{differing:?} differ from Lucene's");
+    let commit = read_commit_file(&mut directory.reader("segments_1"), "segments_1", |name| {
+        Ok(directory.reader(name))
+    })
+    .expect("read the commit");
+    assert_eq!(commit.segments[0].codec_name, "compressingCodec");
+}
+
+/// The four codecs Lucene 4.7.2 keeps for reading fail where its own
+/// `IndexWriter` fails with them, in the image's JVM: `Lucene41` at the
+/// first document, the others when a segment holding one is flushed; and a
+/// writer that received no document commits under any of them.
+#[test]
+fn a_read_only_codec_fails_where_lucene_s_writer_does() {
+    for codec in [
+        ReadOnlyCodec::Lucene40,
+        ReadOnlyCodec::Lucene41,
+        ReadOnlyCodec::Lucene42,
+        ReadOnlyCodec::Lucene45,
+    ] {
+        let workspace = Workspace::new("read-only");
+        let writer = || {
+            LuceneIndexWriter::new(
+                Collected::default(),
+                workspace.runs("writer"),
+                SortBudget::of_bytes(ROOMY),
+            )
+            .with_codec(SegmentCodec::ReadOnly(codec))
+        };
+        writer().finish().expect("an empty index commits");
+        let mut written = writer();
+        let added = written.add_document(&probe_document(0));
+        let failure = if codec == ReadOnlyCodec::Lucene41 {
+            added.expect_err("Lucene41 throws at the first document")
+        } else {
+            added.expect("the document is buffered");
+            let Err(failure) = written.finish() else {
+                panic!("{codec:?}: the flush throws");
+            };
+            failure
+        };
+        assert!(
+            matches!(&failure, froe::Error::LuceneCodecCannotWrite { codec: name } if name == SegmentCodec::ReadOnly(codec).name()),
+            "{codec:?}: {failure}"
+        );
+    }
 }

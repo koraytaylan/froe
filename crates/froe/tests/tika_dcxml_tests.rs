@@ -9,11 +9,10 @@ mod tika_leaf;
 
 #[test]
 fn xml_matches_the_images_tika() {
-    // 89 refusals: 85 documents in multi-byte JDK charsets (until the JDK
-    // charset decoders plug into `xml::decoder::jdk_decoder`), 2 write
-    // limits that split a surrogate pair and 2 odd UCS-2 inputs that read
-    // a recycled buffer.
-    tika_leaf::check_corpus("xml", froe::tika::dcxml::parse_xml, 89, true);
+    // 6 refusals: 4 write limits that split a surrogate pair and 2 odd
+    // UCS-2 inputs that read a recycled buffer. Every document in a JDK
+    // charset decodes through `java_charset`.
+    tika_leaf::check_corpus("xml", froe::tika::dcxml::parse_xml, 6, true);
 }
 
 #[test]

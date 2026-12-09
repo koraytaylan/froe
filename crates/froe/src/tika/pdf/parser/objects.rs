@@ -7,6 +7,7 @@ use std::rc::Rc;
 use super::lexer::{Lexer, is_end_of_name, is_eol, java_char, latin1};
 use super::number::{Number, cos_number};
 use super::source::SequentialSource;
+use crate::java_charset::Charset;
 use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, PdfError, PdfResult};
 
 /// What `parseDirObject` returns when it is not `null`.
@@ -42,31 +43,16 @@ fn hex_value(byte: u8) -> u8 {
     }
 }
 
-/// `windows-1252` as the JDK decodes it (unmapped bytes become U+FFFD).
-fn windows_1252(byte: u8) -> char {
-    const HIGH: [u16; 32] = [
-        0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
-        0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
-        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178,
-    ];
-    match byte {
-        0x80..=0x9F => {
-            char::from_u32(u32::from(HIGH[usize::from(byte - 0x80)])).unwrap_or('\u{FFFD}')
-        }
-        _ => char::from(byte),
-    }
-}
-
 /// `BaseParser.decodeBuffer`: strict UTF-8, else windows-1252.
 pub(crate) fn decode_name(bytes: &[u8]) -> Rc<str> {
-    match std::str::from_utf8(bytes) {
-        Ok(text) => Rc::from(text),
-        Err(_) => Rc::from(
-            bytes
-                .iter()
-                .map(|&byte| windows_1252(byte))
-                .collect::<String>(),
-        ),
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        Rc::from(text)
+    } else {
+        let windows_1252 =
+            Charset::for_name("windows-1252").expect("the image's JDK has windows-1252");
+        Rc::from(String::from_utf16_lossy(
+            &windows_1252.decode_complete(bytes),
+        ))
     }
 }
 

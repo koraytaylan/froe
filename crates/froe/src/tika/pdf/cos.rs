@@ -393,6 +393,9 @@ pub(crate) enum PdfError {
     Runtime(String),
     /// A path froe does not reproduce: the caller refuses.
     Unsupported(String),
+    /// A path whose outcome in the image depends on the cause (the JVM's
+    /// stack or heap, a loop that never ends): a decided refusal.
+    Undecidable(crate::tika::Undecidable, String),
     /// The content handler threw (`SAXException`): the write limit, or a
     /// `SecureContentHandler` or `SafeContentHandler` verdict. `PDFBox` and
     /// Tika wrap and sometimes defer it, but Oak's verdict follows the

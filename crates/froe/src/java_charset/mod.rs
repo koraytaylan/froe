@@ -19,15 +19,25 @@
 //! * The **data** — every table those loops index — is the image's own,
 //!   dumped from live decoders by reflection (`tables`).
 //! * The **driver** is `CharsetDecoder.decode(in, out, endOfInput)` with
-//!   `REPLACE` (`CharsetDecoder::decode`) and `sun.nio.cs.StreamDecoder`
-//!   with its 8 KiB byte buffer (`stream`): where a decoder's answer
-//!   depends on where the input was cut (a shift byte at a buffer end,
-//!   `x-JISAutoDetect`'s guess), the cut is the one Java makes.
+//!   `REPLACE` or `REPORT` (`CharsetDecoder::decode`),
+//!   `CharsetDecoder.decode(ByteBuffer)` over a whole input
+//!   ([`Charset::decode_complete`], behind [`JdkCharsets`]) and
+//!   `sun.nio.cs.StreamDecoder` with its 8 KiB byte buffer (`stream`):
+//!   where a decoder's answer depends on where the input was cut (a shift
+//!   byte at a buffer end, `x-JISAutoDetect`'s guess), the cut is the one
+//!   Java makes.
+//!
+//! This is froe's only JDK charset implementation: Tika's parsers reach it
+//! through [`crate::tika::JavaCharsets`] ([`JdkCharsets`]), the Xerces
+//! port's `InputStreamReader` and the hyphenation grammar reader through
+//! `CharsetDecoder`, Hunspell through `Charset::decode_reporting`, and
+//! HTML text extraction (`crate::tika_text`) through `stream`.
 //!
 //! The JDK decoders work on UTF-16 code units; so does this module. A
 //! decoded value is a `Vec<u16>` and may hold an unpaired surrogate where
 //! Java's would.
 
+mod complete;
 mod double_byte;
 mod euc;
 mod gb18030;
@@ -40,6 +50,7 @@ mod jis_auto_detect;
 mod single_byte;
 mod sjis_0213;
 pub(crate) mod stream;
+pub use complete::JdkCharsets;
 pub use stream::Availability;
 mod tables;
 mod unicode;
@@ -121,17 +132,27 @@ pub(crate) trait DecodeLoop: Send {
 
     /// `implReset()`: back to the initial state.
     fn reset(&mut self) {}
+
+    /// `implFlush(out)`: what the decoder still holds, written at the end
+    /// of `CharsetDecoder.decode(ByteBuffer)`. Only `ISCII91` holds
+    /// anything; every other decoder of the image inherits the empty one.
+    fn flush(&mut self, _dst: &mut CharBuf<'_>) -> CoderResult {
+        CoderResult::Underflow
+    }
 }
 
-/// `CharsetDecoder` with `onMalformedInput(REPLACE)` and
-/// `onUnmappableCharacter(REPLACE)`, as `InputStreamReader` configures it.
+/// `CharsetDecoder` with both coding error actions `REPLACE`, as
+/// `new InputStreamReader(in, charset)` configures it, or both `REPORT`,
+/// as `charset.newDecoder()` leaves them.
 pub(crate) struct CharsetDecoder {
     inner: Box<dyn DecodeLoop>,
     replacement: Vec<u16>,
+    report: bool,
 }
 
 impl CharsetDecoder {
-    /// `decode(in, out, endOfInput)` under `REPLACE`.
+    /// `decode(in, out, endOfInput)`: under `REPORT` an error is returned
+    /// with the input still at the bad sequence.
     pub(crate) fn decode(
         &mut self,
         input: &mut ByteBuf<'_>,
@@ -151,6 +172,9 @@ impl CharsetDecoder {
                 }
                 CoderResult::Malformed(_) | CoderResult::Unmappable(_) => {}
             }
+            if self.report {
+                return result;
+            }
             let (CoderResult::Malformed(length) | CoderResult::Unmappable(length)) = result else {
                 unreachable!("only errors reach the replacement")
             };
@@ -162,6 +186,11 @@ impl CharsetDecoder {
             }
             input.position += length;
         }
+    }
+
+    /// `flush(out)`.
+    pub(crate) fn flush(&mut self, output: &mut CharBuf<'_>) -> CoderResult {
+        self.inner.flush(output)
     }
 
     /// `reset()`.
@@ -218,6 +247,16 @@ impl Charset {
         CharsetDecoder {
             inner: decoder_for(self.name),
             replacement,
+            report: false,
+        }
+    }
+
+    /// `newDecoder()` as it comes: malformed and unmappable input
+    /// reported.
+    pub(crate) fn new_reporting_decoder(self) -> CharsetDecoder {
+        CharsetDecoder {
+            report: true,
+            ..self.new_decoder()
         }
     }
 
@@ -236,6 +275,33 @@ impl Charset {
             out.extend_from_slice(&buffer[..count]);
         }
         out
+    }
+
+    /// What `new InputStreamReader(stream, charset.newDecoder())` reading
+    /// `bytes` to the end returns, the stream answering `available()` as
+    /// `availability` says.
+    ///
+    /// # Errors
+    ///
+    /// The `CharacterCodingException` the reader throws at the first
+    /// malformed or unmappable sequence (an incomplete one at the end
+    /// included): [`CoderResult::Malformed`] or [`CoderResult::Unmappable`]
+    /// with its length (`getInputLength()`).
+    pub(crate) fn decode_reporting(
+        self,
+        bytes: &[u8],
+        availability: stream::Availability,
+    ) -> Result<Vec<u16>, CoderResult> {
+        let mut reader = stream::StreamDecoder::new(
+            stream::ByteStream::new(bytes, availability),
+            self.new_reporting_decoder(),
+        );
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut buffer = [0_u16; 8192];
+        while let Some(count) = reader.read(&mut buffer, 0, 8192) {
+            out.extend_from_slice(&buffer[..count]);
+        }
+        reader.failure().map_or(Ok(out), Err)
     }
 }
 

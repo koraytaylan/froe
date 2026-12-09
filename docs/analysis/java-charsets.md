@@ -41,6 +41,36 @@ HTML `meta` names, so every charset Java can name is reachable.
   on where the input is cut; `BufferedReader`'s fill, `read`, `mark`.
 - Output is UTF-16 code units (`Vec<u16>`), unpaired surrogates included.
 
+## Integration
+
+This is froe's one JDK charset implementation; every port that decodes
+bytes by a JDK charset name goes through it:
+
+- **Whole inputs** (`CharsetDecoder.decode(ByteBuffer)`, what
+  `new String(bytes, charset)` and `charset.decode(buffer)` run):
+  `Charset::decode_complete` — `reset`, one `decode(in, out, true)` with
+  `REPLACE`, `flush`, the output grown to `2n + 1` on overflow. Only
+  `ISCII91` writes anything on `flush` (the character it held back);
+  every other decoder of the image inherits the empty `implFlush`.
+  `JdkCharsets` is the production `crate::tika::JavaCharsets`, so every
+  Tika parser decodes with it; the PDF port's `COSString` and name
+  decoding (UTF-16BE/LE, UTF-8, windows-1252) call it directly.
+- **`InputStreamReader`** (`StreamDecoder`, with `REPLACE`):
+  `Charset::decode` for HTML text extraction and the hyphenation grammar
+  reader's JDK readers; the Xerces port's own `StreamDecoder` drives
+  `CharsetDecoder` incrementally over Xerces' stream.
+- **`InputStreamReader` over `newDecoder()`** (`REPORT`, which throws the
+  first error): `Charset::decode_reporting`, for Hunspell's affix and
+  dictionary files and Lucene's word lists and synonym files (UTF-8).
+
+Where the stream is cut matters for `x-JISAutoDetect` alone: it chooses
+its decoder from the bytes of the read that brings the first non-ASCII
+byte. Every other decoder keeps its state across calls, so any sequence
+of cuts decodes like the whole input (checked over seeded random inputs
+of every charset cut every 1, 2, 3, 28 and 97 bytes). The hyphenation
+grammar reader, which does not follow Xerces' reads for a JDK reader,
+refuses `x-JISAutoDetect` for that reason.
+
 ## Verification
 
 `cargo test -p froe --lib java_charset` against vectors made by
@@ -52,9 +82,21 @@ lines), 55 malformed/truncated inputs each in full (9515 lines), and
 round-trips of 120 encodable code points (171 lines). All pass. A
 deliberately wrong error length in one decoder fails 11 vectors.
 
+The consumers' own vectors, dumped from the same JVM, cross-check it too:
+`tests/fixtures/tika/charsets.txt` and `charset-decodes.txt` (whole-input
+decodes, `tika_rtf_tests`), `lucene-custom-analysis/jdk-decoders.txt`
+(`InputStreamReader`), Hunspell's `charset-vectors.tsv` and
+`jis/vectors.tsv` (`REPORT` readers, `x-JISAutoDetect`'s cuts), and the
+Tika `xml` corpus's documents in multi-byte charsets (Xerces'
+incremental reads).
+
 ## Limits
 
 - Decoding only; no encoders.
+- `CharsetDecoder.decode(ByteBuffer)` starts its output at
+  `averageCharsPerByte()` times the input length, which the tables do not
+  record; `decode_complete` starts at the input length. That only decides
+  how often the buffer grows, never what is decoded.
 - Only the decoders `InputStreamReader` reaches over heap buffers
   (`decodeArrayLoop`); the direct-buffer loops are equivalent by
   construction in the JDK and not ported.

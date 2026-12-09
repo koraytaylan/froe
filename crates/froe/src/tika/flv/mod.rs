@@ -18,7 +18,7 @@ mod amf;
 
 use super::metadata::Metadata;
 use super::sink::{Document, Halt, Step};
-use super::{ExtractionError, Options};
+use super::{ExtractionError, Options, Undecidable};
 use amf::{AmfError, Reader, Value};
 
 /// `FLVParser`'s class name.
@@ -176,6 +176,7 @@ fn script_data(bytes: &[u8], metadata: &mut Metadata, options: Options<'_>) -> S
         reader.value(-1, 0).map_err(|error| match error {
             AmfError::Eof => eof(),
             AmfError::Unsupported(reason) => Halt::unsupported(reason),
+            AmfError::StackDepth(reason) => Halt::undecidable(Undecidable::StackDepth, reason),
         })
     };
     read(&mut reader)?;

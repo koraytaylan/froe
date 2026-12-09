@@ -26,6 +26,7 @@ use crate::index::lucene::analysis::numeric::{
 use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings, TokenStreamResult, field_names};
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::documents::binaries::BinaryTextPolicy;
+use crate::index::lucene::documents::extraction::BinaryGate;
 use crate::index::lucene::documents::facets::{FacetDimension, FacetValue};
 use crate::index::lucene::documents::rules::{
     AppliedRule, IndexingRule, IndexingRules, PropertyDefinition,
@@ -34,6 +35,9 @@ use crate::index::lucene::writer::{DocValue, Document, Field, StoredValue, Token
 use crate::index::{IndexError, IndexResult};
 
 mod aggregation;
+mod binary_text;
+
+use binary_text::{analysis_failure, binary_gate};
 mod conversions;
 mod dynamic_boost;
 mod facet_build;
@@ -146,6 +150,13 @@ impl<'definition> DocumentMaker<'definition> {
             suggest_analyzed: rules.suggest_analyzed,
         })
         .with_similarity_fields(similarity::similarity_fields(rules));
+        // Read when the rules were, so its construction already succeeded.
+        let analyzer = match rules.analyzers.as_ref().map(|node| {
+            crate::index::lucene::documents::custom_analyzers::build_default(node, definition_path)
+        }) {
+            Some(Ok(Some(default))) => analyzer.with_custom_default(default),
+            _ => analyzer,
+        };
         Self {
             definition_path,
             rules,
@@ -189,7 +200,13 @@ impl<'definition> DocumentMaker<'definition> {
         if self.rules.evaluate_path_restrictions {
             self.index_ancestors(path, &mut state);
         }
-        Ok(Some(self.finalize(state)))
+        let made = self.finalize(state);
+        // Lucene inverts the document only once Oak's maker returned it, so
+        // an analyzer's exception comes after every failure of the maker.
+        if let Some(failed) = self.analyzer.take_failure() {
+            return Err(analysis_failure(path, failed));
+        }
+        Ok(Some(made))
     }
 }
 
@@ -397,7 +414,7 @@ impl DocumentMaker<'_> {
         rule: &IndexingRule,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        let has_mime_type = node.property("jcr:mimeType")?.is_some();
+        let gate = binary_gate(node)?;
         let name = path.rsplit('/').next().unwrap_or(path).to_owned();
         let node_name_property = PropertyState {
             name: NODE_NAME_FIELD.to_owned(),
@@ -421,7 +438,7 @@ impl DocumentMaker<'_> {
             if definition.ordered {
                 self.index_ordered(node.provider(), property, definition, state)?;
             }
-            self.index_property(node, property, definition, rule, has_mime_type, state)?;
+            self.index_property(node, property, definition, rule, &gate, state)?;
         }
         Ok(())
     }
@@ -438,7 +455,7 @@ impl DocumentMaker<'_> {
         property: &PropertyState,
         definition: &PropertyDefinition,
         rule: &IndexingRule,
-        has_mime_type: bool,
+        gate: &BinaryGate,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
         // Two lists, and they are not the same one. The **rule's** gates
@@ -458,8 +475,7 @@ impl DocumentMaker<'_> {
         // binary branch, whatever the definition's own flags — a binary
         // the rule's type list leaves out takes the branch below instead.
         if property.property_type == PropertyType::Binary && included_type {
-            self.index_binary(property, has_mime_type, &[FULLTEXT_FIELD], state);
-            return Ok(());
+            return self.index_binary(root.provider(), property, gate, &[FULLTEXT_FIELD], state);
         }
         if definition.property_index && included_by_definition {
             self.index_typed(root.provider(), property, definition, state)?;
@@ -586,6 +602,17 @@ impl DocumentMaker<'_> {
         // Lucene's own `Field.setBoost` would throw on it. The one place
         // Oak sets a property definition's boost is the aggregate value
         // below, whose `TextField` keeps norms. §3.2 and §4.
+        if definition.use_in_excerpt
+            && let Some(violation) = &analyzed.offset_violation
+        {
+            self.analyzer.record_unsupported(
+                &name,
+                format!(
+                    "{violation}: Oak keeps the half-inverted document, deleted, which froe \
+                     does not write"
+                ),
+            );
+        }
         state.add_dirty(oak_text_field(
             &name,
             &analyzed,
@@ -622,33 +649,42 @@ impl DocumentMaker<'_> {
     }
 
     /// §6: a binary's text, which is **stored** where a `nodeScopeIndex`
-    /// value is not.
+    /// value is not: `newBinary`'s list for the property, each value
+    /// indexed under every name of `names`.
     fn index_binary(
         &self,
+        provider: &dyn crate::SegmentProvider,
         property: &PropertyState,
-        has_mime_type: bool,
+        gate: &BinaryGate,
         names: &[&str],
         state: &mut DocumentState,
-    ) {
-        for value in values_of(property) {
-            let PropertyValue::Binary(binary) = value else {
-                continue;
-            };
-            if let Some(text) = self.binaries.text_of(binary, has_mime_type) {
-                // The same field set an aggregated *text* value takes, a
-                // `relativeNode` include's `fullnode:<path>` beside
-                // `:fulltext` rather than instead of it. The fixture
-                // carries no binary under an aggregate, so only the text
-                // half of that is pinned by Oak's own rebuild.
-                for name in names {
-                    self.index_fulltext(name, &text, Some(&text), state);
-                }
+    ) -> IndexResult<()> {
+        let texts = self
+            .binaries
+            .property_texts(provider, &property.name, &property.values, gate)
+            .map_err(|refusal| IndexError::Refused {
+                path: format!("{}/{}", state.path.trim_end_matches('/'), property.name),
+                rule: refusal.rule,
+                reason: refusal.reason,
+            })?;
+        for text in &texts {
+            // A Java string: a write limit may have left a lone surrogate,
+            // which the analyzer sees as Java does and the stored field
+            // writes as `UnicodeUtil.UTF16toUTF8` does — U+FFFD.
+            let stored = String::from_utf16_lossy(text);
+            // The same field set an aggregated *text* value takes, a
+            // `relativeNode` include's `fullnode:<path>` beside
+            // `:fulltext` rather than instead of it.
+            for name in names {
+                let analyzed = self.analyzer.tokens_units(name, text);
+                state.add_dirty(text_field(name, &analyzed, Some(&stored)));
             }
         }
         // Oak's binary branch marks the document dirty whatever the
         // extraction returned, so a node whose only indexable property is
         // an unextractable binary still yields a document.
         state.dirty = true;
+        Ok(())
     }
 
     /// §5.1: one facet value per non-empty value, which the build pass

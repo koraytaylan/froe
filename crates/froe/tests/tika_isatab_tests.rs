@@ -15,7 +15,7 @@ fn isatab_matches_the_images_tika() {
 
 #[test]
 fn the_study_heading_reads_the_callers_metadata() {
-    let charsets = tika_leaf::Charsets::load();
+    let charsets = froe::java_charset::JdkCharsets;
     let mut metadata = Metadata::new();
     metadata.set_name("Study Identifier", "S1");
     let options = Options {

@@ -165,6 +165,11 @@ impl MediaType {
         self.kind == kind && self.subtype == subtype && self.parameters.is_empty()
     }
 
+    /// Whether `getBaseType()` is `kind/subtype`, whatever the parameters.
+    pub(crate) fn has_base(&self, kind: &str, subtype: &str) -> bool {
+        self.kind == kind && self.subtype == subtype
+    }
+
     /// `getParameters().get(name)`.
     pub(crate) fn parameter(&self, name: &str) -> Option<&str> {
         self.parameters.get(name).map(String::as_str)

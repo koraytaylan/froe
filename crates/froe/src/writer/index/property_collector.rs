@@ -539,6 +539,28 @@ pub(crate) fn walk_visible(
 pub(crate) fn index_error_to_store_error(error: crate::index::IndexError) -> Error {
     match error {
         crate::index::IndexError::Record(source) => source,
+        error @ crate::index::IndexError::Refused { .. } => {
+            let details = error.to_string();
+            let crate::index::IndexError::Refused { rule, .. } = error else {
+                unreachable!("matched above")
+            };
+            Error::IndexingStopped {
+                rule: Some(rule),
+                exception: None,
+                details,
+            }
+        }
+        error @ crate::index::IndexError::AnalysisFailed { .. } => {
+            let details = error.to_string();
+            let crate::index::IndexError::AnalysisFailed { exception, .. } = error else {
+                unreachable!("matched above")
+            };
+            Error::IndexingStopped {
+                rule: None,
+                exception: Some(exception),
+                details,
+            }
+        }
         other => Error::InvalidFormat {
             details: other.to_string(),
         },

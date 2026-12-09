@@ -15,8 +15,9 @@
 
 mod tika_vectors;
 
+use froe::java_charset::JdkCharsets;
 use froe::tika::Metadata;
-use tika_vectors::{Corpus, TableCharsets, Verdict, judge_with};
+use tika_vectors::{Corpus, Verdict, judge_with};
 
 /// The groups (the directories holding a `group.type`), in name order.
 fn groups(corpus: &Corpus) -> Vec<&str> {
@@ -39,7 +40,7 @@ fn values<'a>(corpus: &'a Corpus, group: &str) -> Vec<&'a str> {
 
 #[test]
 fn reused_metadata_matches_the_images_tika() {
-    let charsets = TableCharsets::load();
+    let charsets = JdkCharsets;
     let corpus = Corpus::load("reuse");
     let mut agreed = 0;
     let mut refused = Vec::new();

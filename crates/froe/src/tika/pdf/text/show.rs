@@ -71,7 +71,12 @@ impl Engine<'_> {
         while offset < bytes.len() {
             let (code, length) = font.font.borrow().read_code(bytes, offset)?;
             if length == 0 {
-                return Err(PdfError::Unsupported("PDF font read an empty code".into()));
+                // `showText` loops while the stream has bytes, and a code
+                // that consumes none never advances it.
+                return Err(PdfError::Undecidable(
+                    crate::tika::Undecidable::Hang,
+                    "PDF font read an empty code".into(),
+                ));
             }
             offset += length;
             let mut word_spacing = 0.0_f32;

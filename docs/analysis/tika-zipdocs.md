@@ -24,7 +24,7 @@ EndDocumentShieldingContentHandler}`, `sax/xpath/*`, `metadata/*`,
 
 | Parser | API | froe |
 |---|---|---|
-| `odf.OpenDocumentParser` (18 types) | `odf::parse_odf` | exact; refuses pictures whose parser froe does not forward (PDF, flat ODF, text with an HTML charset) |
+| `odf.OpenDocumentParser` (18 types) | `odf::parse_odf` | exact; refuses pictures whose parser froe does not forward (PDF, flat ODF) |
 | default detector (`MimeTypes`) | `mime::detect` | exact |
 | `odf.FlatOpenDocumentParser` (4 types) | `flatodf::parse_flat_odf` | exact |
 | `indesign.IDMLParser` | `idml::parse_idml` | exact |
@@ -36,18 +36,16 @@ Oak hands Tika a stream (`TikaInputStream.get(stream)`: no file, no open
 container), so every parser here takes its `ZipInputStream` branch;
 `ZipFile` is never reached.
 
-- **zlib.** `inflate.c`, `inftrees.c`, `inffast.c` of zlib 1.3.1 (the
-  JDK's bundled copy), raw and zlib-wrapped, state machine for state
-  machine: the same modes, the same `inflate_fast` entry bounds (6 input,
-  258 output bytes) and bit-accumulator give-back, so the input a call
-  consumes and the output it produces match call for call. Errors keep
-  zlib's messages (`invalid stored block lengths`, `invalid distance too
-  far back`, …).
-- **`Inflater`.** `inflate(byte[])` with `setInput`, `needsInput`,
-  `finished`, `getRemaining`, `getBytesRead/Written`, `reset` (pending
-  output kept as the JDK keeps it); a `DataFormatException` carries the
-  message and the output discarded with it. Reusable by any port that
-  inflates as Java does (`pub(crate)`).
+- **zlib and `Inflater`.** `crate::zlib::Inflater`: zlib 1.3.1's
+  `inflate.c`, `inftrees.c`, `inffast.c` (the JDK's bundled copy) state
+  machine for state machine, behind `java.util.zip.Inflater` — `setInput`,
+  `inflate(byte[])`, `needsInput`, `finished`, `getRemaining`,
+  `getBytesRead/Written`, `reset` (pending output kept as the JDK keeps it).
+  The input a call consumes and the output it produces match call for call;
+  errors keep zlib's messages (`invalid stored block lengths`, `invalid
+  distance too far back`, …), and the output a throwing call discarded
+  counts in `getBytesWritten`. Specified in `zlib-deflate.md` §3; the zip
+  reader no longer carries its own copy.
 - **`ZipInputStream`.** 512-byte `PushbackInputStream` fills, `readLOC`
   (signature, flag bit 0 → `ZipException("encrypted ZIP entry not
   supported")`, names through `ZipCoder` UTF-8 — malformed bytes throw
@@ -101,7 +99,8 @@ over it; entries in archive order (`handleZipStream`):
   `GeoParser` write nothing; a parser that cannot link throws
   `NoClassDefFoundError` (the parse fails); `TextAndCSVParser` (every
   `text/` type) throws a swallowed `TikaException` before any output
-  unless `HtmlEncodingDetector` finds a charset (refused then);
+  unless `HtmlEncodingDetector` or the type finds a charset, and then
+  writes the text as a paragraph (`registry/text_and_csv.rs`);
   `DcXMLParser` (`application/xml`, its specializations, SVG) writes a `p`
   holding a space per start tag and the character data, closed in a
   `finally` (a Xerces error is a swallowed `TikaException`; the
@@ -259,7 +258,8 @@ XLIFF writes nothing yields no text.
 `zip/`: `GenInflate.java` and `GenZip.java`, run in the image's JVM, record
 every `Inflater.inflate` call (inputs fed in varied chunk sizes, mutated
 streams) and every `ZipInputStream` read of generated and mutated
-archives; `zip/tests.rs` replays them (the kept set: 120 streams, 180
+archives; `zip/tests.rs` replays them (the `Inflater` ones against
+`crate::zlib::Inflater`) (the kept set: 120 streams, 180
 archives, and a zlib header naming an unknown method).
 
 `odf/`, `flatodf/`, `idml/`, `xlz/`: `odf/gen_zipdocs.py` (fixed seeds)

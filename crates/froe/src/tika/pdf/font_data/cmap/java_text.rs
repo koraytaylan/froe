@@ -1,36 +1,13 @@
 //! The Java string conversions `CMapParser` relies on.
 
-/// `new String(bytes, UTF_16BE)` under the JDK's `REPLACE` action: a pair
-/// of surrogates decodes to one character; a low surrogate alone, or a high surrogate followed by anything but a low one (both units
-/// then) is one U+FFFD; so is whatever is left at the end (an odd byte,
-/// or a high surrogate with at most one byte after it).
+/// `new String(bytes, UTF_16BE)` under the JDK's `REPLACE` action
+/// (`crate::java_charset`). Every unpaired surrogate is replaced, so the
+/// text holds exactly its units.
 pub(super) fn utf16_be(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() / 2);
-    let mut index = 0;
-    while bytes.len() - index >= 2 {
-        let unit = u16::from_be_bytes([bytes[index], bytes[index + 1]]);
-        if (0xD800..0xDC00).contains(&unit) {
-            if bytes.len() - index < 4 {
-                break;
-            }
-            let low = u16::from_be_bytes([bytes[index + 2], bytes[index + 3]]);
-            if (0xDC00..0xE000).contains(&low) {
-                let code_point =
-                    0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
-                text.push(char::from_u32(code_point).unwrap_or(char::REPLACEMENT_CHARACTER));
-            } else {
-                text.push(char::REPLACEMENT_CHARACTER);
-            }
-            index += 4;
-        } else {
-            text.push(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER));
-            index += 2;
-        }
-    }
-    if index < bytes.len() {
-        text.push(char::REPLACEMENT_CHARACTER);
-    }
-    text
+    let units = crate::java_charset::Charset::for_name("UTF-16BE")
+        .expect("the image's JDK has UTF-16BE")
+        .decode_complete(bytes);
+    String::from_utf16_lossy(&units)
 }
 
 /// `(char) b` for each byte: ISO-8859-1.

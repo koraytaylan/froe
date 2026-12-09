@@ -398,6 +398,11 @@ property and kind:
 | `node-name` | A new authorizable's random node name (`RandomAuthorizableNodeName`). |
 | `salt` | The random salt of a password hashed from plaintext. |
 
+A synchronous `lucene` definition's hidden `:status` node is listed at the
+definition, under the property `:status/<name>`: its `uid` (a `time`, in
+epoch milliseconds, drawn only when there is none), `lastUpdated`, and
+`reindexCompletionTimestamp` on a reindex.
+
 Autocreated items are written when a node is added, copied, given a mixin
 or a new primary type: random identifiers, the clock, the session user, a
 definition's default values otherwise, and autocreated child nodes. A node
@@ -598,8 +603,9 @@ Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on diff order, stack
 depth or a Java hash collision under one in a billion, because Oak
 itself cannot write the target, or because reproducing it would mean
-reproducing a Tika parser. The last row is different: Oak accepts those
-commits, and froe does not yet build what Oak writes for them:
+reproducing a JVM limit of the consumer's. `R-tika-gap` and
+`R-analysis-gap` are different: Oak accepts those commits, and froe does
+not yet build what Oak writes for them:
 
 | Rule | Refused | Why |
 |---|---|---|
@@ -616,8 +622,10 @@ commits, and froe does not yet build what Oak writes for them:
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |
-| `R-tika-parser` | Binary content under a synchronous `lucene` definition whose type goes to a Tika parser that would read it — `pdf.PDFParser`, `microsoft.OldExcelParser`, `rtf.RTFParser`, `gdal.GDALParser` and the rest; the refusal names the parser | Matching Oak means reproducing that parser's text exactly; an approximation would index text Oak never wrote |
-| `R-sync-lucene` | A synchronous `lucene` definition whose codec is neither `oakCodec` nor Lucene's default `Lucene46` (`compressingCodec`'s Deflate chunks, a read-only 4.x codec), one using a consumer-registered analyzer, or binary content whose extracted text froe cannot yet settle (a text file naming its charset in an HTML `meta` element, a custom `tika/config.xml`, content froe cannot read) | Not yet built: Oak indexes these, froe does not reproduce the documents |
+| `R-tika-undecidable` | A binary under a synchronous `lucene` definition whose parse in the image would hit a limit of the consumer JVM rather than an answer of the content: stack depth, heap, wall clock (Oak's 60 s extraction timeout), a PDFBox hang, a state left by an earlier parse in the same JVM (`IptcAnpaParser`'s static format), or the deployment's filesystem; the refusal names which | Oak's text, or its `TextExtractionError`, depends on that JVM, not on the binary |
+| `R-tika-gap` | A binary whose parse reaches a case froe's Tika port records as not reproduced; the refusal names it | Not yet built: Oak indexes these |
+| `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
+| `R-analysis-gap` | An `analyzers` node that builds what froe does not reproduce (a Hunspell dictionary or affix file Lucene refuses to parse, a Hunspell factory without `affix`, an analyzer resource in an external blob store), or an analyzer throwing `IllegalArgumentException` mid-document; the refusal names it | Not yet built: Oak's result is an exception chain or a half-inverted, deleted document froe does not model |
 
 ## Malformed input
 

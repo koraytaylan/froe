@@ -17,7 +17,7 @@
 //! elements writes nothing at all. Nothing is caught, so a document Xerces
 //! rejects fails the parse.
 
-use super::metadata::Metadata;
+use super::metadata::{Metadata, head_value};
 use super::sink::{Document, Step};
 use super::xml::leaf;
 use super::xml::sax::{self, Attribute, ContentHandler};
@@ -66,15 +66,11 @@ struct Handler<'d, 'm> {
 }
 
 /// `Attributes.getValue(qName)` as a Java string.
-fn value_of(
-    attributes: &[Attribute],
-    qname: &str,
-) -> Result<Option<String>, crate::tika::sink::Halt> {
+fn value_of(attributes: &[Attribute], qname: &str) -> Option<String> {
     attributes
         .iter()
         .find(|attribute| attribute.qname == qname)
-        .map(|attribute| leaf::java_string(&attribute.value))
-        .transpose()
+        .map(|attribute| head_value(&attribute.value))
 }
 
 impl Handler<'_, '_> {
@@ -97,19 +93,19 @@ impl ContentHandler for Handler<'_, '_> {
     ) -> Step {
         if local_name == "file" {
             self.files += 1;
-            let source_language = value_of(attributes, "source-language")?;
+            let source_language = value_of(attributes, "source-language");
             self.add("original", source_language.as_deref());
             self.document.start("div")?;
             self.document.start("h1")?;
             if let Some(original) =
-                value_of(attributes, "original")?.filter(|value| !value.is_empty())
+                value_of(attributes, "original").filter(|value| !value.is_empty())
             {
                 let units: Vec<u16> = original.encode_utf16().collect();
                 self.document.characters(&units)?;
             }
             self.document.end("h1")?;
             self.add("source-language", source_language.as_deref());
-            if let Some(target) = value_of(attributes, "target-language")? {
+            if let Some(target) = value_of(attributes, "target-language") {
                 self.add("target-language", Some(&target));
             }
         }

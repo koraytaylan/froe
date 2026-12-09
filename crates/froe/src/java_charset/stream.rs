@@ -80,6 +80,7 @@ pub(crate) struct StreamDecoder<'a> {
     position: usize,
     limit: usize,
     leftover: Option<u16>,
+    failure: Option<CoderResult>,
 }
 
 impl<'a> StreamDecoder<'a> {
@@ -92,7 +93,15 @@ impl<'a> StreamDecoder<'a> {
             position: 0,
             limit: 0,
             leftover: None,
+            failure: None,
         }
+    }
+
+    /// The error a read threw (`cr.throwException()`) when a reporting
+    /// decoder met malformed or unmappable input; the reader reads nothing
+    /// more.
+    pub(crate) fn failure(&self) -> Option<CoderResult> {
+        self.failure
     }
 
     /// `read(cbuf, off, len)`: `None` at end of input.
@@ -102,6 +111,9 @@ impl<'a> StreamDecoder<'a> {
         offset: usize,
         length: usize,
     ) -> Option<usize> {
+        if self.failure.is_some() {
+            return None;
+        }
         if length == 0 {
             return Some(0);
         }
@@ -211,7 +223,10 @@ impl<'a> StreamDecoder<'a> {
                 }
                 CoderResult::Overflow => break,
                 CoderResult::Malformed(_) | CoderResult::Unmappable(_) => {
-                    unreachable!("REPLACE never reports an error")
+                    // `cr.throwException()`: only a reporting decoder
+                    // returns an error.
+                    self.failure = Some(result);
+                    return None;
                 }
             }
         }

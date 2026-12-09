@@ -232,7 +232,8 @@ impl CosParser<'_> {
         while !source.is_eof()? && numbers.has_next() {
             rows += 1;
             if rows > LARGEST_XREF_STREAM_ROWS {
-                return Err(PdfError::Unsupported(
+                return Err(PdfError::Undecidable(
+                    crate::tika::Undecidable::Heap,
                     "an xref stream with too many rows".into(),
                 ));
             }

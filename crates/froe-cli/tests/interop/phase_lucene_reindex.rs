@@ -24,8 +24,8 @@
 //! while any segment carries a deletion, and fails naming the condition
 //! rather than comparing a weakened pair.
 //!
-//! **One difference is declared.** froe extracts no text, so under
-//! `--binary-text marker` it indexes Oak's own `TextExtractionError` where
+//! **One difference is declared.** The phase runs `--binary-text marker`,
+//! which extracts no text, so froe indexes Oak's own `TextExtractionError` where
 //! Oak indexed a binary's extracted text. `lucene_enumeration.rs` removes
 //! that at the posting level from **both** sides before any statistic is
 //! derived, and the phase asserts the removal covers exactly the documents
@@ -303,7 +303,7 @@ fn oak_rebuild_once(extracted: &Path, names: &[String]) {
 /// Read with plan 0008's own `segments_N` reader over the dump's files,
 /// rather than inferred from a file listing: a `.del` is not the only way a
 /// deletion is recorded, and the count is what the claim is about.
-fn segments_carrying_deletions(dump: &Path) -> Vec<String> {
+pub(crate) fn segments_carrying_deletions(dump: &Path) -> Vec<String> {
     let mut carrying = Vec::new();
     for directory in dumped_index_directories(dump) {
         for (segment, deletions) in deletions_per_segment(&directory.path) {
@@ -320,13 +320,13 @@ fn segments_carrying_deletions(dump: &Path) -> Vec<String> {
 
 /// One dumped index directory: which definition it is, and where its files
 /// are.
-struct DumpedIndex {
-    index_path: String,
-    path: PathBuf,
+pub(crate) struct DumpedIndex {
+    pub(crate) index_path: String,
+    pub(crate) path: PathBuf,
 }
 
 /// Every index directory under one `froe index dump` output.
-fn dumped_index_directories(dump: &Path) -> Vec<DumpedIndex> {
+pub(crate) fn dumped_index_directories(dump: &Path) -> Vec<DumpedIndex> {
     let dumps = dump.join("index-dumps");
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&dumps).expect("read the dump's index-dumps") {
@@ -552,7 +552,7 @@ pub(crate) fn assert_every_definition_enumerates_identically(
 }
 
 /// One `enumerate` run, returning what it wrote.
-fn enumerate(judge: &Judge, index: &Path, into: &Path, name: &str) -> String {
+pub(crate) fn enumerate(judge: &Judge, index: &Path, into: &Path, name: &str) -> String {
     judge.run(
         "Corpus",
         &["enumerate", "/index", &format!("/out/{name}")],

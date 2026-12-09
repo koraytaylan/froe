@@ -438,7 +438,8 @@ impl Parser<'_> {
     /// `[`: tokens up to the end or a `"]"` string (which a `(])` also is).
     fn array(&mut self, depth: usize) -> PdfResult<Token> {
         if depth >= MAX_DEPTH {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
                 "CMap tokens nested too deeply".to_owned(),
             ));
         }
@@ -458,7 +459,8 @@ impl Parser<'_> {
         let next = self.input.read();
         if next == i32::from(b'<') {
             if depth >= MAX_DEPTH {
-                return Err(PdfError::Unsupported(
+                return Err(PdfError::Undecidable(
+                    crate::tika::Undecidable::StackDepth,
                     "CMap tokens nested too deeply".to_owned(),
                 ));
             }
@@ -632,7 +634,10 @@ fn long_cid_range(
     let end_of_mappings = mapped.wrapping_add(end).wrapping_sub(start);
     let count = i64::from(end_of_mappings) - i64::from(mapped) + 1;
     if end_of_mappings == i32::MAX || count > MAX_RANGE_MAPPINGS {
-        return Err(PdfError::Unsupported("CMap cidrange too large".to_owned()));
+        return Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
+            "CMap cidrange too large".to_owned(),
+        ));
     }
     while mapped <= end_of_mappings {
         let cid = int_from_bytes(start_code)?;
@@ -683,7 +688,10 @@ fn range_from_value(
     }
     let values = end.wrapping_sub(start).wrapping_add(1);
     if i64::from(values) > MAX_RANGE_MAPPINGS {
-        return Err(PdfError::Unsupported("CMap bfrange too large".to_owned()));
+        return Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
+            "CMap bfrange too large".to_owned(),
+        ));
     }
     range_from_count(result, start_code, values, value)
 }

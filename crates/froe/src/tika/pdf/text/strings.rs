@@ -2,10 +2,8 @@
 //! (UTF-16 with a byte-order mark, else `PDFDocEncoding`), `trim`, and the
 //! conversion to Rust text at the output boundary.
 
+use crate::java_charset::Charset;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
-
-/// The replacement Java's decoders substitute for malformed input.
-const REPLACEMENT: u16 = 0xFFFD;
 
 /// `PDFDocEncoding`'s code points for 0x18–0x1F.
 const LOW_CODES: [u16; 8] = [
@@ -43,50 +41,13 @@ fn pdf_doc_code(byte: u8) -> u16 {
     }
 }
 
-/// `new String(bytes, UTF_16BE/UTF_16LE)` as the JDK's `UnicodeDecoder`
-/// does it: U+FFFE, an unpaired low surrogate, a high surrogate not
-/// followed by a low one (both units consumed), and a trailing odd byte or
-/// lone high surrogate each become U+FFFD.
+/// `new String(bytes, UTF_16BE/UTF_16LE)`: the JDK's `UnicodeDecoder`
+/// over the whole array with `REPLACE` (`crate::java_charset`).
 fn decode_utf16(bytes: &[u8], big_endian: bool) -> Vec<u16> {
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| {
-            if big_endian {
-                u16::from_be_bytes([pair[0], pair[1]])
-            } else {
-                u16::from_le_bytes([pair[0], pair[1]])
-            }
-        })
-        .collect();
-    let mut result = Vec::with_capacity(units.len() + 1);
-    let mut index = 0;
-    let mut lone_high_at_end = false;
-    while index < units.len() {
-        let unit = units[index];
-        index += 1;
-        if unit == 0xFFFE || (0xDC00..=0xDFFF).contains(&unit) {
-            result.push(REPLACEMENT);
-        } else if (0xD800..=0xDBFF).contains(&unit) {
-            match units.get(index) {
-                Some(&low) if (0xDC00..=0xDFFF).contains(&low) => {
-                    result.push(unit);
-                    result.push(low);
-                }
-                Some(_) => result.push(REPLACEMENT),
-                None => {
-                    result.push(REPLACEMENT);
-                    lone_high_at_end = true;
-                }
-            }
-            index += 1;
-        } else {
-            result.push(unit);
-        }
-    }
-    if bytes.len() % 2 == 1 && !lone_high_at_end {
-        result.push(REPLACEMENT);
-    }
-    result
+    let name = if big_endian { "UTF-16BE" } else { "UTF-16LE" };
+    Charset::for_name(name)
+        .expect("the image's JDK has UTF-16BE and UTF-16LE")
+        .decode_complete(bytes)
 }
 
 /// `String.trim()`: drops leading and trailing units at or below U+0020.

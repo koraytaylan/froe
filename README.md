@@ -146,9 +146,10 @@ of indexed nodes.
 A Lucene index is built natively: froe makes the documents from the
 definition's own rules, analyzes them with Oak's own chain — the same
 Unicode 6.3 tokenizer Lucene 4.7.2 baked in — and writes one compound
-segment. **froe extracts no binary text**, so `--binary-text` is required
-and says what a binary contributes; `--pre-extracted-text-directory` reads
-Oak's own extracted text first. Everything froe cannot rebuild exactly — a
+segment. `--binary-text` is required and says what a binary contributes:
+`oak` extracts it as the image's Tika does, `marker` and `skip` extract
+nothing; `--pre-extracted-text-directory` reads Oak's own extracted text
+first. Everything froe cannot rebuild exactly — a
 `valuePattern` regular expression, a composite mount's index data, a
 definition whose codec verdict is not `oakCodec`, and each unported Lucene
 feature by name — is refused rather than approximated. Labelled

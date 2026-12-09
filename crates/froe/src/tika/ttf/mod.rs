@@ -20,8 +20,8 @@ use std::collections::HashMap;
 
 use super::javanum::float_to_string;
 use super::javatime::format_iso;
-use super::metadata::{Metadata, Property, TITLE};
-use super::sink::{Document, Halt, Step};
+use super::metadata::{Metadata, Property, TITLE, head_value};
+use super::sink::{Document, Step};
 use super::{ExtractionError, Options};
 use data::{Data, fail};
 use font::{Entry, Font};
@@ -133,12 +133,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
     metadata.set(&MODIFIED, &stamp(head.modified));
     metadata.set_name("DocVersion", &float_to_string(head.version));
     for name in records {
-        let string = match name.string {
-            Some(units) => Some(String::from_utf16(&units).map_err(|_| {
-                Halt::unsupported("a name with a lone surrogate, which froe's metadata cannot hold")
-            })?),
-            None => None,
-        };
+        let string = name.string.as_deref().map(head_value);
         let key = match name.id {
             1 => "FontFamilyName",
             2 => "FontSubFamilyName",

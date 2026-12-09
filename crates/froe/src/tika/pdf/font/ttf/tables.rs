@@ -331,7 +331,8 @@ pub(super) fn read_kerning(data: &mut DataStream<'_>) -> PdfResult<()> {
         _ => 0,
     };
     if subtables > MAXIMUM_KERNING_SUBTABLES {
-        return Err(PdfError::Unsupported(
+        return Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
             "a kern table with too many subtables".to_owned(),
         ));
     }

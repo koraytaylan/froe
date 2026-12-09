@@ -11,73 +11,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use froe::tika::{ExtractionError, JavaCharsets, Metadata, Options};
-
-mod jdk;
+use froe::java_charset::JdkCharsets;
+use froe::tika::{ExtractionError, Metadata, Options};
 
 /// A leaf parser's entry point: `froe::tika::<parser>::parse_<format>`.
 pub(crate) type ParseFn =
     fn(&[u8], &str, &mut Metadata, Options<'_>) -> Result<String, ExtractionError>;
-
-/// The single-byte JDK charsets `charsets.txt` records, decoding byte by
-/// byte as the JDK's REPLACE decoders do, plus the JDK's UTF-8, UTF-16,
-/// UTF-16BE, UTF-16LE and US-ASCII decoders with malformed input replaced.
-pub(crate) struct Charsets {
-    tables: BTreeMap<String, Vec<u16>>,
-}
-
-impl Charsets {
-    /// Reads `tests/fixtures/tika/charsets.txt`, then every other
-    /// single-byte JDK charset from `leaf-charsets/tables.txt`.
-    pub(crate) fn load() -> Self {
-        let text = std::fs::read_to_string(root().join("charsets.txt")).unwrap()
-            + &std::fs::read_to_string(root().join("leaf-charsets/tables.txt")).unwrap();
-        let mut tables = BTreeMap::new();
-        for (name, units) in text
-            .lines()
-            .filter_map(|line| line.strip_prefix("table "))
-            .map(|line| {
-                let mut fields = line.split(' ');
-                let name = fields.next().unwrap().to_owned();
-                let units = fields
-                    .map(|unit| u16::from_str_radix(unit, 16).unwrap())
-                    .collect();
-                (name, units)
-            })
-        {
-            // `charsets.txt` first; the full dump only adds what it lacks.
-            tables.entry(name).or_insert(units);
-        }
-        Self { tables }
-    }
-}
-
-impl JavaCharsets for Charsets {
-    fn decode(&self, name: &str, bytes: &[u8]) -> Option<Vec<u16>> {
-        match name {
-            "UTF-8" => Some(jdk::utf8(bytes)),
-            "UTF-16" => Some(jdk::utf16(bytes, None)),
-            "UTF-16BE" => Some(jdk::utf16(bytes, Some(true))),
-            "UTF-16LE" => Some(jdk::utf16(bytes, Some(false))),
-            "US-ASCII" => Some(
-                bytes
-                    .iter()
-                    .map(|&byte| {
-                        if byte.is_ascii() {
-                            u16::from(byte)
-                        } else {
-                            jdk::REPLACEMENT
-                        }
-                    })
-                    .collect(),
-            ),
-            _ => {
-                let table = self.tables.get(name)?;
-                Some(bytes.iter().map(|byte| table[usize::from(*byte)]).collect())
-            }
-        }
-    }
-}
 
 /// `tests/fixtures/tika`.
 pub(crate) fn root() -> PathBuf {
@@ -180,14 +119,14 @@ struct Case<'v> {
 /// Runs `parse` over `case` with `limit` and compares with what Oak
 /// indexes: `None` for `TextExtractionError`; a limit the recorded text
 /// exceeds stops the parse there.
-fn judge(parse: ParseFn, case: &Case<'_>, limit: Option<usize>, charsets: &Charsets) -> Verdict {
+fn judge(parse: ParseFn, case: &Case<'_>, limit: Option<usize>) -> Verdict {
     let mut metadata = Metadata::new();
     if let Some(name) = &case.encoding {
         metadata.set_name("Content-Encoding", name);
     }
     let options = Options {
         write_limit: limit,
-        charsets,
+        charsets: &JdkCharsets,
     };
     let result = parse(case.content, &case.media_type, &mut metadata, options);
     let units = &case.units;
@@ -198,6 +137,9 @@ fn judge(parse: ParseFn, case: &Case<'_>, limit: Option<usize>, charsets: &Chars
     };
     match (result, oak) {
         (Err(ExtractionError::Unsupported { reason }), _) => Verdict::Refused(reason),
+        (Err(ExtractionError::Undecidable { cause, reason }), _) => {
+            Verdict::Refused(format!("{reason} (depends on {})", cause.describe()))
+        }
         (Err(ExtractionError::Failed { .. }), None) => Verdict::Agrees,
         (Ok(text), Some(oak)) if text.encode_utf16().eq(oak.iter().copied()) => Verdict::Agrees,
         (found, oak) => Verdict::Differs(format!(
@@ -220,7 +162,6 @@ pub(crate) fn check_corpus(
     max_refused: usize,
     dispatched: bool,
 ) -> Tally {
-    let charsets = Charsets::load();
     let mut tally = Tally::default();
     let mut dispatch_differing = Vec::new();
     for vector in vectors(directory) {
@@ -247,9 +188,9 @@ pub(crate) fn check_corpus(
             Some(case.units.len().saturating_sub(1)),
         ];
         for limit in limits {
-            let verdict = judge(parse, &case, limit, &charsets);
+            let verdict = judge(parse, &case, limit);
             if dispatched {
-                let through = judge(froe::tika::parse, &case, limit, &charsets);
+                let through = judge(froe::tika::parse, &case, limit);
                 if !verdict.same_kind(&through) {
                     dispatch_differing.push(format!(
                         "{input} limit {limit:?}: {verdict:?} directly, {through:?} dispatched"

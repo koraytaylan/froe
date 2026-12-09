@@ -7,13 +7,14 @@
 mod tika_corpus;
 mod tika_vectors;
 
+use froe::java_charset::JdkCharsets;
 use froe::tika::{self, ExtractionError, Metadata, Options};
 use tika_corpus::judge;
-use tika_vectors::{Corpus, TableCharsets, Verdict};
+use tika_vectors::{Corpus, Verdict};
 
 #[test]
 fn probe_vectors_match_the_images_tika() {
-    let charsets = TableCharsets::load();
+    let charsets = JdkCharsets;
     let mut agreed = Vec::new();
     let mut differing = Vec::new();
     let corpus = Corpus::load("probe");
@@ -35,11 +36,14 @@ fn probe_vectors_match_the_images_tika() {
         }
     }
     assert!(differing.is_empty(), "{}", differing.join("\n"));
-    // Every input but the four `TextAndCSVParser` ones and the ANPA
-    // message whose format an earlier parse decides: EmptyParser,
-    // GDALParser, GeoParser, RTFParser, PDFParser, the parsers that cannot
-    // link and every ported leaf parser.
+    // Every input but the ANPA message whose format an earlier parse
+    // decides: EmptyParser, GDALParser, GeoParser, RTFParser, PDFParser,
+    // TextAndCSVParser (through `tika_text`), the parsers that cannot link
+    // and every ported leaf parser.
     for media_type in [
+        "text/plain",
+        "text/csv",
+        "text/tsv",
         "application/gzip",
         "application/aaigrid",
         "application/geotopic",
@@ -85,12 +89,12 @@ fn probe_vectors_match_the_images_tika() {
             "{media_type}: {agreed:?}"
         );
     }
-    assert_eq!(agreed.len(), 57, "{agreed:?}");
+    assert_eq!(agreed.len(), 61, "{agreed:?}");
 }
 
 fn run(content: &[u8], media_type: &str) -> Result<String, ExtractionError> {
     let mut metadata = Metadata::new();
-    let charsets = TableCharsets::load();
+    let charsets = JdkCharsets;
     let options = Options {
         write_limit: None,
         charsets: &charsets,
@@ -105,14 +109,30 @@ fn an_empty_binary_fails_before_any_parser() {
 }
 
 #[test]
-fn unported_and_unknown_types_are_refused() {
-    for media_type in ["text/plain", "application/x-unknown"] {
-        let result = run(b"hello garbage\n", media_type);
-        assert!(
-            matches!(result, Err(ExtractionError::Unsupported { .. })),
-            "{media_type}: {result:?}"
-        );
-    }
+fn unknown_types_are_refused() {
+    let result = run(b"hello garbage\n", "application/x-unknown");
+    assert!(
+        matches!(result, Err(ExtractionError::Unsupported { .. })),
+        "{result:?}"
+    );
+}
+
+/// `TextAndCSVParser` fails without a charset its detectors or the
+/// `Content-Type` name, and otherwise writes the text as one paragraph.
+#[test]
+fn plain_text_is_read_as_text_and_csv_parser_reads_it() {
+    let result = run(b"hello garbage\n", "text/plain");
+    assert!(
+        matches!(result, Err(ExtractionError::Failed { .. })),
+        "{result:?}"
+    );
+    let result = run(b"<meta charset=\"UTF-8\">h\xc3\xa9", "text/plain");
+    // `html`, `head`, `meta` for Content-Type, Content-Encoding and the four
+    // X-Parsed-By values, `title`, `/head`, then the paragraph.
+    assert_eq!(
+        result,
+        Ok("\n\n\n\n\n\n\n\n\n\n<meta charset=\"UTF-8\">h\u{e9}\n".to_owned())
+    );
 }
 
 #[test]

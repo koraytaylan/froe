@@ -41,7 +41,7 @@ deterministically (every random choice from `random.Random` seeded with a
 fixed string). The word lists it samples:
 
 * the stop sets the bundle embeds (`ar`, `fa`, `ckb`, `hi`, `el`, `tr`,
-  `ga`), from `src/index/lucene/analysis/language/data/`;
+  `ga`), from `src/index/lucene/analysis/custom/data/classpath/`;
 * `lucene-4.7.2-src.tgz`'s test data: `ckb/ckbtestdata.zip` (Sorani),
   `de/delighttestdata.zip`, and the Snowball vocabularies of
   `snowball/TestSnowballVocabData.zip` (German, Danish, Norwegian,

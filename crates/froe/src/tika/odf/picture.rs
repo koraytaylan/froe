@@ -36,7 +36,7 @@ pub(super) fn parse_picture(
     options: Options<'_>,
 ) -> Step {
     let (bytes, end) = entry.read_rest();
-    if let Err(Halt::Error(ExtractionError::Unsupported { .. })) = end {
+    if end.as_ref().is_err_and(Halt::is_refusal) {
         return end;
     }
     let is_picture = name.contains("Pictures/");
@@ -90,10 +90,7 @@ fn failing_entry(bytes: &[u8], metadata: &Metadata, end: Step) -> Step {
             missing.replace('.', "/")
         ))),
         LeafParser::Other(registry::TEXT_AND_CSV)
-            if matches!(
-                registry::text_and_csv(bytes, metadata),
-                Err(Halt::Error(ExtractionError::Failed { .. }))
-            ) =>
+            if registry::text_and_csv_finds_no_charset(bytes, metadata) =>
         {
             end
         }

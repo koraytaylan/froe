@@ -15,8 +15,8 @@ pub(super) enum Thrown {
     Eof,
     /// Anything else, which fails the parse.
     Failed(String),
-    /// A parse froe does not reproduce.
-    Refused(String),
+    /// A parse whose outcome depends on the JVM's heap.
+    HeapDependent(String),
 }
 
 /// A reader's result.

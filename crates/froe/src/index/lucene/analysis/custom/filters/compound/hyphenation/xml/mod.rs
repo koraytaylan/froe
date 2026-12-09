@@ -8,11 +8,12 @@
 //! fatal error: its message, the line and column it reports, and the
 //! system identifier it expands against the Sling process's `user.dir`.
 //! XML 1.0 and 1.1 are read, in every encoding the image's Xerces reads
-//! itself and every one it hands to the JDK that is Unicode or
-//! single-byte. External DTDs, parameter entities and parsed entities are
+//! itself and every one it hands to the JDK (`crate::java_charset`) but
+//! `x-JISAutoDetect`. External DTDs, parameter entities and parsed entities are
 //! read from the image's file system as the Sling process reads it
 //! (`custom::image`). What the port does not read is refused rather than
-//! guessed: multi-byte non-Unicode charsets, a UCS-2 odd byte paired with
+//! guessed: `x-JISAutoDetect`, whose decoder depends on where the
+//! stream's reads cut it, a UCS-2 odd byte paired with
 //! a recycled buffer's byte, a reader error past an XML 1.1 entity's first
 //! full read, files that vary between containers or past the bytes the
 //! image data carries, the bundle's `hyphenation.dtd` where its bundle URL

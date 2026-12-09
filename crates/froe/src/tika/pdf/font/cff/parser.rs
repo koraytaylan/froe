@@ -117,7 +117,8 @@ fn copy_of_range(bytes: &[u8], from: i32, to: i32) -> PdfResult<Vec<u8>> {
         })?;
     let length = usize::try_from(to.wrapping_sub(from)).unwrap_or_default();
     if length > bytes.len() - start && length > PADDED_COPY_LIMIT {
-        return Err(PdfError::Unsupported(
+        return Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
             "an OpenType CFF table far past the end of the font".to_owned(),
         ));
     }

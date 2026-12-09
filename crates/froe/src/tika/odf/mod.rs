@@ -189,9 +189,7 @@ fn parse_body(
         XmlEnd::Io(message) => return Err(Halt::failed(message)),
         // A `RuntimeException` (`NumberFormatException`) escapes at once.
         XmlEnd::Handler(halt) if runtime => return Err(halt),
-        XmlEnd::Handler(
-            halt @ (Halt::WriteLimit | Halt::Error(ExtractionError::Unsupported { .. })),
-        ) => {
+        XmlEnd::Handler(halt) if halt == Halt::WriteLimit || halt.is_refusal() => {
             return Err(halt);
         }
         // `SecureContentHandler`'s exceptions are `SAXException`s too.

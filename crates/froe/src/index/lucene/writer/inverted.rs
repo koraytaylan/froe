@@ -32,7 +32,7 @@ use crate::index::lucene::codec::field_infos::DocValuesType;
 use crate::index::lucene::codec::norms::{NormRecord, norm_byte};
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
-use crate::index::lucene::writer::codec::{AnyStoredFieldsWriter, SegmentCodec};
+use crate::index::lucene::writer::codec::{AnyStoredFieldsWriter, ReadOnlyFailure, SegmentCodec};
 use crate::index::lucene::writer::{DocValue, Document, Field, MAXIMUM_TERM_LENGTH, borrow_stored};
 
 /// How the writer's refusal of a doc-value type change begins.
@@ -379,7 +379,13 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// type is **dropped**, not refused: it keeps its number as a deleted
     /// document, as Lucene's own writer leaves it, and the call succeeds —
     /// [`LuceneIndexWriter::dropped_documents`] counts it.
+    ///
+    /// Under `Lucene41`'s read-only codec the first document fails, as
+    /// Lucene's own `StoredFieldsProcessor` does when it opens the
+    /// stored-fields writer that codec refuses
+    /// ([`crate::Error::LuceneCodecCannotWrite`]).
     pub fn add_document(&mut self, document: &Document) -> Result<()> {
+        self.codec.fail_if(ReadOnlyFailure::AtFirstDocument)?;
         let this_document = self.document_count;
         // Field numbers are assigned in **document order**, as Lucene's own
         // field infos assign them, and every field of a group reconciles —

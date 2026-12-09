@@ -17,7 +17,7 @@ These files are embedded by:
 - `filters/collation/normalizer.rs`
 - `jdk_character.rs`
 - `analyzers/legacy/lower_case.rs`, through `filters/thai/tables.rs`
-- the hyphenation XML reader and `charsets/`
+- the hyphenation XML reader (`xerces-encoding-map.txt`, `xml-chars.txt`)
 - `osgi/`
 
 | file | origin | extractor (`tests/fixtures/lucene-custom-analysis/`) | sha256 |

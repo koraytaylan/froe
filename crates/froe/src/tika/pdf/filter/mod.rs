@@ -9,7 +9,7 @@
 //! - `decode` (tests only): one filter, as `Filter.decode(in, out,
 //!   dictionary, 0)`.
 //!
-//! Ported: `FlateDecode` (an own inflater, see [`inflate`]), `LZWDecode`,
+//! Ported: `FlateDecode` (over [`crate::zlib::Inflater`]), `LZWDecode`,
 //! `ASCIIHexDecode`, `ASCII85Decode`, `RunLengthDecode`, the predictors,
 //! `Crypt` (only the identity filter, as in `PDFBox`), `CCITTFaxDecode`.
 //!
@@ -36,7 +36,6 @@
 mod ascii;
 mod ccitt;
 mod flate;
-mod inflate;
 mod lzw;
 mod predictor;
 #[cfg(test)]

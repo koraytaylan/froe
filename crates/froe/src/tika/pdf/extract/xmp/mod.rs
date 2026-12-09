@@ -144,7 +144,7 @@ fn record(metadata: &mut Metadata, error: SaxError) -> PdfResult<()> {
             add(metadata, &names::EXCEPTION_WARNING, &message)
         }
         SaxError::Other(message) => Err(PdfError::Runtime(message)),
-        SaxError::Unsupported(reason) => Err(PdfError::Unsupported(reason)),
+        SaxError::Undecidable(cause, reason) => Err(PdfError::Undecidable(cause, reason)),
         SaxError::Handler(_) => Err(PdfError::Unsupported(
             "a DOM build the handler stopped".to_owned(),
         )),

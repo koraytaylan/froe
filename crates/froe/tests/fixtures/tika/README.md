@@ -45,7 +45,8 @@ per-file zips read by `tests/tika_leaf`; they are not packs.
   with their value counts after the parse.
 - `charsets.txt` — for every charset name the RTF parser asks for, what the
   image's JDK resolves it to, and the byte → UTF-16 table of each
-  single-byte charset (the tests' stand-in for `java_charset`).
+  single-byte charset: a cross-check of `java_charset`
+  (`tika_rtf_tests.rs`).
 - `rtf-multibyte/NNNN.rtf` — 300 RTF documents in the double-byte code pages
   (`\ansicpg932/936/949/950`, `\fcharset128/129/130/134/136`): multi-byte
   text as `\'hh` escapes and raw bytes, sequences split by groups and
@@ -55,7 +56,7 @@ per-file zips read by `tests/tika_leaf`; they are not packs.
   request froe's RTF parser makes over `rtf/` and `rtf-multibyte/` for a
   charset `charsets.txt` has no single-byte table for:
   `<canonical charset> <bytes, hex> <UTF-16 units, hex>` (`-` for none).
-  `TableCharsets` consults it after the single-byte tables.
+  A cross-check of `java_charset::JdkCharsets` (`tika_rtf_tests.rs`).
 - `rtf-pict/` — 123 RTF documents whose `\pict` holds data that is not an
   image (`<data>-<description>[-object].rtf`: data RTF, PDF, XML, HTML,
   text, UTF-16 text, ZIP, gzip, OLE, PNG, WMF, random, one byte, empty;
@@ -174,15 +175,14 @@ Every step runs the image itself, offline (`podman run --network none`).
    over `property.getValue(Type.BINARIES)`.) `detect.jsp`, uploaded beside
    it and requested as `/content/<node>.detect.html?dir=/corpus/<dir>`,
    wrote `rtf-pict/detected.txt` from `rtf-pict-data/`.
-3. `charset-decodes.txt`, in two phases. First record every decode froe
-   asks for: `FROE_RECORD_CHARSETS=<requests> cargo test -p froe --test
-   tika_rtf_tests multibyte` (the recording `JavaCharsets` answers what it
-   lacks with U+FFFD and writes `<charset> <bytes>` lines). Then decode
-   them in the image's JDK exactly as Tika's RTF `TextExtractor.pushBytes`
-   does (`CodingErrorAction.REPLACE`, `decode(…, true)` into a 128-char
-   buffer, `flush`, `reset`): `java CharsetDecodes.java <requests> >
-   charset-decodes.txt`. Record again after a parser change and check the
-   table is unchanged.
+3. `charset-decodes.txt`, in two phases. First every decode froe asked
+   for was recorded (by the charset stand-in the tests used before
+   `java_charset`, since removed) as `<charset> <bytes>` lines. Then they
+   were decoded in the image's JDK exactly as Tika's RTF
+   `TextExtractor.pushBytes` does (`CodingErrorAction.REPLACE`,
+   `decode(…, true)` into a 128-char buffer, `flush`, `reset`): `java
+   CharsetDecodes.java <requests> > charset-decodes.txt`. The table is a
+   fixed set of vectors now; the tests decode with `java_charset`.
 
 The `OSGi` run matters: there the tika-parsers bundle's activator
 registers its own `DefaultParser`, so each parse records four

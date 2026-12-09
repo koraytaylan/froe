@@ -11,6 +11,7 @@
 
 use super::deserialize::{Deserializer, MAXIMUM_ENTRIES};
 use super::store::{Cursor, ExtendedGuid, Fault, Outcome, PropertyValue};
+use crate::tika::Undecidable;
 
 /// Property sets nested deeper than this are refused: Tika recurses per
 /// level, and where its thread's stack ends is not part of the input.
@@ -101,7 +102,8 @@ impl<'d, 'a> PropertyReader<'d, 'a> {
     fn hold(&mut self, entries: i64) -> Outcome {
         self.store.entries = self.store.entries.saturating_add(entries);
         if self.store.entries > MAXIMUM_ENTRIES {
-            return Err(Fault::refused(
+            return Err(Fault::undecidable(
+                Undecidable::Heap,
                 "OneNoteParser: property data past what froe holds; whether the image's heap \
                  does is not part of the input",
             ));
@@ -117,7 +119,8 @@ impl<'d, 'a> PropertyReader<'d, 'a> {
         depth: usize,
     ) -> Outcome<Vec<PropertyValue>> {
         if depth > MAXIMUM_PROPERTY_DEPTH {
-            return Err(Fault::refused(
+            return Err(Fault::undecidable(
+                Undecidable::StackDepth,
                 "OneNoteParser: property sets nest deeper than froe follows; whether the image's \
                  stack holds them is not part of the input",
             ));
@@ -223,7 +226,8 @@ impl<'d, 'a> PropertyReader<'d, 'a> {
         }
         self.hold(i64::from(limit))?;
         if depth >= MAXIMUM_PROPERTY_DEPTH {
-            return Err(Fault::refused(
+            return Err(Fault::undecidable(
+                Undecidable::StackDepth,
                 "OneNoteParser: property arrays nest deeper than froe follows; whether the \
                  image's stack holds them is not part of the input",
             ));

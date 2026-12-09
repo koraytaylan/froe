@@ -17,8 +17,9 @@
 //! `.tip` transducer (§7), `Lucene41` postings (§6), `Lucene40` live
 //! documents and stored fields (§5) — or, in a `Lucene46` segment,
 //! `Lucene41`'s compressed stored fields, with postings under the
-//! per-field `_Lucene41_0` suffix. Every length is checked against the
-//! file before anything is allocated.
+//! per-field `_Lucene41_0` suffix, and in a `compressingCodec` one its
+//! Deflate-compressed chunks. Every length is checked against the file
+//! before anything is allocated.
 
 use std::io::{Read, Seek, SeekFrom};
 
@@ -33,10 +34,6 @@ use crate::index::lucene::segments::{SegmentEntry, generation_from_commit_file_n
 use crate::index::{IndexError, IndexResult};
 
 mod compressed;
-
-/// The name `segments_N` records for `Lucene46Codec`, whose stored fields
-/// are `Lucene41`'s compressed chunks rather than `oakCodec`'s `Lucene40`.
-const LUCENE46_CODEC: &str = "Lucene46";
 
 /// `FieldNames.PATH`: the stored field every Oak document carries.
 const PATH_FIELD: &str = ":path";
@@ -267,12 +264,13 @@ impl<'provider> SegmentFiles<'provider> {
         else {
             return Ok(Vec::new());
         };
-        if segment.codec_name == LUCENE46_CODEC {
+        if let Some(chunks) = compressed::StoredChunks::of_codec(&segment.codec_name) {
             let live_documents: Vec<i32> = documents
                 .into_iter()
                 .filter(|document| live.as_ref().is_none_or(|live| is_live(live, *document)))
                 .collect();
             let texts = compressed::stored_texts(
+                chunks,
                 &mut self.open_file("fdt")?,
                 &live_documents,
                 path_number,

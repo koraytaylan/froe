@@ -38,6 +38,37 @@ impl WordBreakIterator {
     }
 }
 
+/// `BreakIterator.getWordInstance(new Locale("th"))` after `setText(text)`:
+/// the image's `DictionaryBasedBreakIterator`, the one Thai iterator of the
+/// crate. Both `ThaiWordFilter` ports — this pull-model one and
+/// `language::thai`'s stream one — split through it.
+pub(crate) struct ThaiWordBreaker {
+    breaker: ThaiBreakIterator,
+}
+
+impl ThaiWordBreaker {
+    /// `BreakIterator.DONE`.
+    pub(crate) const DONE: i32 = DONE;
+
+    /// The Thai iterator over `text`, or `None` when `DBBI_AVAILABLE` is
+    /// false — which, over the JDK data embedded here, it never is.
+    pub(crate) fn new(text: &[u16]) -> Option<Self> {
+        let mut breaker = ThaiBreakIterator::new(dbbi_available()?);
+        breaker.set_text(text);
+        Some(Self { breaker })
+    }
+
+    /// `next()`: the next boundary, or [`Self::DONE`].
+    pub(crate) fn next(&mut self) -> i32 {
+        self.breaker.next()
+    }
+
+    /// `current()`.
+    pub(crate) fn current(&self) -> i32 {
+        self.breaker.current()
+    }
+}
+
 /// `ThaiWordFilter.DBBI_AVAILABLE`: the prototype iterator, given
 /// "ภาษาไทย", reports a boundary at 4. Evaluated once, as the class's
 /// static initializer is.

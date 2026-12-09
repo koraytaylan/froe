@@ -13,6 +13,7 @@
 
 use super::definition::{AnalyzerNode, PropertyValue};
 use super::error::{AnalysisResult, JavaException};
+use crate::java_charset::{Availability, Charset, CoderResult};
 
 /// What a malformed UTF-8 sequence does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,166 +25,25 @@ pub(crate) enum MalformedInput {
 }
 
 /// Decodes `bytes` as JDK 21's `UTF_8` decoder does, through a stream
-/// reader (so a truncated sequence at the end is one malformed sequence of
-/// all its bytes).
+/// reader (`crate::java_charset`; a truncated sequence at the end is one
+/// malformed sequence of all its bytes).
 pub(crate) fn decode_utf8(bytes: &[u8], mode: MalformedInput) -> Result<Vec<u16>, JavaException> {
-    let mut units = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        match decode_one(bytes, at) {
-            Decoded::Units(count, decoded) => {
-                units.extend_from_slice(decoded.as_slice());
-                at += count;
-            }
-            Decoded::Malformed(length) => {
-                if mode == MalformedInput::Report {
-                    return Err(JavaException::new(
-                        "java.nio.charset.MalformedInputException",
-                        format!("Input length = {length}"),
-                    ));
-                }
-                units.push(0xfffd);
-                at += length;
-            }
-        }
+    let utf8 = Charset::for_name("UTF-8").expect("the image's JDK has UTF-8");
+    match mode {
+        MalformedInput::Replace => Ok(utf8.decode(bytes, Availability::Remaining)),
+        MalformedInput::Report => utf8
+            .decode_reporting(bytes, Availability::Remaining)
+            .map_err(|error| {
+                let (CoderResult::Malformed(length) | CoderResult::Unmappable(length)) = error
+                else {
+                    unreachable!("a reader throws only for an error")
+                };
+                JavaException::new(
+                    "java.nio.charset.MalformedInputException",
+                    format!("Input length = {length}"),
+                )
+            }),
     }
-    Ok(units)
-}
-
-/// One step of the decoder.
-enum Decoded {
-    /// Consumed this many bytes and produced these units.
-    Units(usize, DecodedUnits),
-    /// A malformed sequence of this many bytes.
-    Malformed(usize),
-}
-
-/// One or two UTF-16 units.
-struct DecodedUnits {
-    units: [u16; 2],
-    count: usize,
-}
-
-impl DecodedUnits {
-    fn as_slice(&self) -> &[u16] {
-        &self.units[..self.count]
-    }
-}
-
-const fn is_continuation(byte: u8) -> bool {
-    byte & 0xc0 == 0x80
-}
-
-fn decode_one(bytes: &[u8], at: usize) -> Decoded {
-    let lead = bytes[at];
-    let remaining = bytes.len() - at;
-    let one = |unit: u16| DecodedUnits {
-        units: [unit, 0],
-        count: 1,
-    };
-    match lead {
-        0x00..=0x7f => Decoded::Units(1, one(u16::from(lead))),
-        0xc2..=0xdf => {
-            if remaining < 2 {
-                return Decoded::Malformed(remaining);
-            }
-            if !is_continuation(bytes[at + 1]) {
-                return Decoded::Malformed(1);
-            }
-            let unit = (u16::from(lead & 0x1f) << 6) | u16::from(bytes[at + 1] & 0x3f);
-            Decoded::Units(2, one(unit))
-        }
-        0xe0..=0xef => decode_three(bytes, at),
-        0xf0..=0xf7 => decode_four(bytes, at),
-        _ => Decoded::Malformed(1),
-    }
-}
-
-/// `isMalformed3_2`: an overlong `E0` or a second byte that does not
-/// continue.
-const fn is_malformed_three_second(lead: u8, second: u8) -> bool {
-    (lead == 0xe0 && second & 0xe0 == 0x80) || !is_continuation(second)
-}
-
-fn decode_three(bytes: &[u8], at: usize) -> Decoded {
-    let lead = bytes[at];
-    let remaining = bytes.len() - at;
-    if remaining < 3 {
-        if remaining > 1 && is_malformed_three_second(lead, bytes[at + 1]) {
-            return Decoded::Malformed(1);
-        }
-        return Decoded::Malformed(remaining);
-    }
-    let (second, third) = (bytes[at + 1], bytes[at + 2]);
-    if is_malformed_three_second(lead, second) {
-        return Decoded::Malformed(1);
-    }
-    if !is_continuation(third) {
-        return Decoded::Malformed(2);
-    }
-    let unit =
-        (u16::from(lead & 0x0f) << 12) | (u16::from(second & 0x3f) << 6) | u16::from(third & 0x3f);
-    if (0xd800..0xe000).contains(&unit) {
-        return Decoded::Malformed(3);
-    }
-    Decoded::Units(
-        3,
-        DecodedUnits {
-            units: [unit, 0],
-            count: 1,
-        },
-    )
-}
-
-/// `isMalformed4_2`: a second byte outside what the lead allows.
-const fn is_malformed_four_second(lead: u8, second: u8) -> bool {
-    (lead == 0xf0 && (second < 0x90 || second > 0xbf))
-        || (lead == 0xf4 && second & 0xf0 != 0x80)
-        || !is_continuation(second)
-}
-
-fn decode_four(bytes: &[u8], at: usize) -> Decoded {
-    let lead = bytes[at];
-    let remaining = bytes.len() - at;
-    if remaining < 4 {
-        if lead > 0xf4 || (remaining > 1 && is_malformed_four_second(lead, bytes[at + 1])) {
-            return Decoded::Malformed(1);
-        }
-        if remaining > 2 && !is_continuation(bytes[at + 2]) {
-            return Decoded::Malformed(2);
-        }
-        return Decoded::Malformed(remaining);
-    }
-    let (second, third, fourth) = (bytes[at + 1], bytes[at + 2], bytes[at + 3]);
-    let point = (u32::from(lead & 0x07) << 18)
-        | (u32::from(second & 0x3f) << 12)
-        | (u32::from(third & 0x3f) << 6)
-        | u32::from(fourth & 0x3f);
-    let well_formed = is_continuation(second)
-        && is_continuation(third)
-        && is_continuation(fourth)
-        && (0x1_0000..=0x10_ffff).contains(&point);
-    if !well_formed {
-        // `malformedN(src, 4)`.
-        if lead > 0xf4 || is_malformed_four_second(lead, second) {
-            return Decoded::Malformed(1);
-        }
-        if !is_continuation(third) {
-            return Decoded::Malformed(2);
-        }
-        return Decoded::Malformed(3);
-    }
-    let offset = point - 0x1_0000;
-    Decoded::Units(
-        4,
-        DecodedUnits {
-            units: [
-                0xd800 + (offset >> 10) as u16,
-                0xdc00 + (offset & 0x3ff) as u16,
-            ],
-            count: 2,
-        },
-    )
 }
 
 /// `BufferedReader.readLine()` over the whole text: lines split at `\n`,

@@ -71,12 +71,21 @@ regenerates the inputs and compares every value: all match. Mutations
 (sniffer threshold 0.55, chunk 4000) fail 15 and 7 cases. A separate
 vector checks the 40 000 `Math.pow` values.
 
+Inside `crate::tika`'s parse chain, `TextAndCSVParser` reads through the
+same reader (`tika_text::text_and_csv`) and writes into the modelled
+handler chain (`tika/registry/text_and_csv.rs`), at the top level and for
+embedded documents, where only a base type of `text/plain`, `text/csv` or
+`text/tsv` is sniffed. Every single-valued case above gives the same
+value through `tika::parse_blob`.
+
 ## Limits (not reproducible here, integrator concerns)
 
 - `ExtractedTextCache`: values > 16 KiB go through an executor with a
   60 s timeout (wall-clock dependent) and results are cached by blob id
-  (a cached value skips the parse and leaves the metadata untouched —
-  skip it in `TextExtractor`).
+  (a cached value skips the parse and leaves the metadata untouched).
+  Integrated in `index/lucene/documents/extraction.rs`, which skips
+  `TextExtractor` for a cached value and assumes the timeout is not
+  reached.
 - `SecureContentHandler`'s zip-bomb check (ratio 100, threshold 1 M) is
   unreachable: decoding never yields more than 2 chars per byte.
 - `resource_name` is ignored: Oak never sets `RESOURCE_NAME`.

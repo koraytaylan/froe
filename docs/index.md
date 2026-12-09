@@ -277,7 +277,7 @@ synchronous reindex costs on a large store.
 ```
 froe index reindex REPOSITORY [--index PATH]… [--dry-run] [--yes]
                    [--work-directory DIRECTORY] [--from-head]
-                   [--binary-text marker|skip]
+                   [--binary-text oak|marker|skip]
                    [--pre-extracted-text-directory DIRECTORY]
                    [--sort-budget-mebibytes N]
 ```
@@ -395,7 +395,7 @@ reindex plan for /var/aem/segmentstore
   rebuild /oak:index/uuid from the head: 51,204 entries, 2.1 MiB to sort
   rebuild /oak:index/lucene-fulltext from lane async's checkpoint c-91f3: 4 indexing rules, 812,406 documents, 96.4 MiB stored and 1.1 GiB indexed, binary text the extraction-error marker under /var/aem/pre-extracted
   nothing to do for /oak:index/counter: it has no hidden child to remove
-  warning: /oak:index/old-lucene cannot be rebuilt natively: its codec resolves to Lucene46, and froe writes the oakCodec composition alone
+  warning: /oak:index/old-lucene cannot be rebuilt natively: it is hybrid — `async` lists `sync` beside its lane — and Oak keeps a synchronous :property-index for it that froe does not build
   work directory /var/tmp (3.6 GiB as a proxy for one definition's spill)
   the index records this run replaces stay live through every checkpoint that references them, and are reclaimed only by a later `froe compact`
 ```
@@ -463,33 +463,49 @@ and a different lookup.
 indexes a binary or not:
 
 ```console
-$ froe index reindex /var/aem/segmentstore --binary-text skip
+$ froe index reindex /var/aem/segmentstore --binary-text oak
 $ froe index reindex /var/aem/segmentstore --binary-text marker \
     --pre-extracted-text-directory /var/aem/pre-extracted
 ```
 
-froe extracts no text from a binary, so what a binary contributes is a
-decision only you can make, and `skip` is how you state that a definition
-indexes none. What Oak does, and what each choice reproduces:
+What each choice reproduces:
 
-* Oak runs Tika. For a type Tika does not support it indexes **nothing**,
-  which is what `skip` reproduces exactly. Where Tika threw it indexes the
-  marker `TextExtractionError`, which is what `marker` reproduces. Neither
-  reproduces a *successful* extraction.
-* `--pre-extracted-text-directory` is consulted first, and it does
-  reproduce one: text in Oak's own pre-extracted store is text Oak
-  extracted. `--binary-text` is then the fallback for a blob the store does
-  not cover. An **inline** segment blob is never in it — the store is keyed
-  by a blob's content identity, which an inlined value has none of.
+* `oak` extracts the text as Oak 1.90.0 does in the pinned image: its
+  Tika parsers, `maxExtractLength`, the extracted-text cache (keyed by the
+  blob's content identity, so an inline segment blob is parsed every
+  time), the `Content-Type` and charset a property's earlier values leave
+  for its later ones, and `TextExtractionError` wherever Oak's extraction
+  threw. A parse whose outcome in the image depends on the JVM rather than
+  the binary — its stack, heap, the 60 s extraction timeout, a PDFBox
+  hang, an earlier parse's static state — is refused by name
+  (`R-tika-undecidable`), as is a case froe's port does not reproduce
+  (`R-tika-gap`) and a definition with its own `tika/config.xml`
+  (`R-tika-config`). Oak's 60 s timeout is assumed not reached: froe
+  cannot tell how long the image's parse of a binary would take.
+* `skip` and `marker` extract nothing. Oak indexes **nothing** for a type
+  Tika does not support, which `skip` reproduces; where Tika threw it
+  indexes the marker `TextExtractionError`, which `marker` reproduces.
+  Neither reproduces a *successful* extraction.
+* `--pre-extracted-text-directory` is consulted first, as Oak's
+  `ExtractedTextCache` consults it: text in Oak's own pre-extracted store
+  is text Oak extracted. An **inline** segment blob is never in it — the
+  store is keyed by a blob's content identity, which an inlined value has
+  none of.
 * A binary on a node with **no `jcr:mimeType`** is never indexed whatever
   you choose, because Oak's own extraction stops there first.
 
-**What is refused, by name, before anything is written.** A definition
-whose codec verdict is not `oakCodec`: an explicit `codec` property is
-taken as Oak takes it, and without one a definition is `oakCodec` only when
-it is fulltext-enabled — a rule with a node aggregate, or with a property
-definition that is indexed and either `analyzed` or `nodeScopeIndex`.
-Anything else is `Lucene46`, which froe does not write. Then:
+**The codec is not a refusal.** An explicit `codec` property is taken as
+Oak takes it, and without one a definition is `oakCodec` only when it is
+fulltext-enabled — a rule with a node aggregate, or with a property
+definition that is indexed and either `analyzed` or `nodeScopeIndex`;
+anything else is Lucene's `Lucene46`. `oakCodec`, `Lucene46` and Oak's
+`compressingCodec` are written as Lucene writes them; `Lucene40` to
+`Lucene45`, which Lucene 4.7.2 keeps for reading, fail the run once a
+document reaches the writer, as Lucene's own writer throws; and a name
+nothing registers is refused naming `Codec.forName`'s
+`IllegalArgumentException`, as Oak fails to build the definition.
+
+**What is refused, by name, before anything is written:**
 
 * `similarityTags`, `useInSimilarity`, `dynamicBoost`, `function` — each
   writes a field this version does not produce;
@@ -515,14 +531,16 @@ Anything else is `Lucene46`, which froe does not write. Then:
   the definition belongs on first. A property-family definition parked
   there is still rebuilt, from the head: its replay is idempotent where a
   fulltext one is not;
-* any child of an `analyzers` node — froe reproduces no
-  consumer-registered analyzer.
+* an `analyzers` node that builds what froe does not reproduce
+  (`R-analysis-gap`: a Hunspell dictionary Lucene refuses to parse, a
+  Hunspell factory without `affix`). Every other `analyzers` node is
+  built as Oak builds it — by `class`, or from tokenizer, char-filter and
+  filter factories — and one Oak fails to build fails the run with Oak's
+  exception.
 
-A `tika` child is **accepted** and nothing in it is read, because froe runs
-no Tika. Nothing in the plan or the summary says so either: an operator
-whose definition configures which mime types Oak extracts is told only
-what `--binary-text` does, which is the same thing it does for a
-definition with no `tika` child at all.
+A `tika` child's `maxExtractLength` and `mimeTypes` are read as Oak reads
+them under `--binary-text oak`; with `skip` or `marker` nothing in it is
+read.
 
 One refusal lands at document time rather than at load: **a `DATE`
 property value that does not parse**. One such value anywhere in the

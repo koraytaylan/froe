@@ -41,7 +41,7 @@ fn anpa_matches_the_images_tika() {
 fn anpa_matches_the_images_tika_with_the_inherited_format() {
     use froe::tika::anpa::{WireFormat, parse_anpa_after, wire_format};
     use froe::tika::{ExtractionError, Metadata, Options};
-    let charsets = tika_leaf::Charsets::load();
+    let charsets = froe::java_charset::JdkCharsets;
     let archive = std::fs::read(tika_leaf::root().join("anpa.zip")).unwrap();
     let files: std::collections::BTreeMap<String, Vec<u8>> =
         froe::tika::zip::read_archive(&archive)
@@ -66,7 +66,7 @@ fn anpa_matches_the_images_tika_with_the_inherited_format() {
         let agrees = match result {
             Ok(text) => !failed && text.encode_utf16().eq(units.iter().copied()),
             Err(ExtractionError::Failed { .. }) => failed,
-            Err(ExtractionError::Unsupported { .. }) => false,
+            Err(ExtractionError::Unsupported { .. } | ExtractionError::Undecidable { .. }) => false,
         };
         if !agrees {
             differing.push((*input).to_owned());

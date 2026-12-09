@@ -55,17 +55,9 @@ the expected text of every vector.
 
 The port's data tables were dumped from the image's own JDK, not typed in:
 `Chars.java` prints `XMLChar.CHARS` as ranges per mask bit (`src/tika/xml/chars.rs`; the
-`NCName` bits equal the `Name` bits without `:`), `Enc.java` prints `EncodingMap`'s IANA→Java
-map with each Java name's canonical charset and whether it is single-byte
-(`src/tika/xml/encodings.rs`), and `Aliases.java` prints `Charset.availableCharsets()` with
-their aliases (`src/tika/xml/jdk_charsets.rs`):
+`NCName` bits equal the `Name` bits without `:`), and `Enc.java` prints `EncodingMap`'s
+IANA→Java map (`src/tika/xml/encodings.rs`):
 
-    run.sh tables 'javac -d /w/cls /w/Chars.java && java -cp /w/cls Chars'   # likewise Enc, Aliases
+    run.sh tables 'javac -d /w/cls /w/Chars.java && java -cp /w/cls Chars'   # likewise Enc
 
-`Decoders.java` dumps the JDK decoders' tables that the tests' JDK decoder ports read
-(`src/tika/xml/decoder_tests.rs`), into `tables/decoders.zip`: `NAME.sbcs` (256 big-endian
-`u16`s) for the single-byte charsets the corpus uses, `NAME.dbcs` (`DoubleByte` `b2min`,
-`b2max`, `b2cSB`, the lead-byte flags and rows) for Shift_JIS, windows-31j, GBK, GB2312, Big5
-and EUC-KR, and EUC-JP's JIS X 0201/0208/0212 tables (ISO-2022-JP reuses 0208):
-
-    run.sh tables 'java --add-opens java.base/sun.nio.cs=ALL-UNNAMED Decoders.java /w/decoders.zip'
+The JDK charsets themselves are `crate::java_charset`'s (`docs/analysis/java-charsets.md`).

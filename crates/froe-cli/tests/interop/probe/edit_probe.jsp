@@ -397,7 +397,15 @@ static void read(org.apache.sling.api.scripting.SlingScriptHelper sling, String 
         String[] f = line.split("\t", -1);
         org.apache.jackrabbit.oak.spi.state.NodeState node = root;
         for (String segment : text(f[0]).split("/")) if (!segment.isEmpty()) node = node.getChildNode(segment);
-        org.apache.jackrabbit.oak.api.PropertyState property = node.exists() ? node.getProperty(text(f[1])) : null;
+        /* froe names a hidden child's property relative to the node:
+           ":status/lastUpdated". */
+        String name = text(f[1]);
+        int slash = name.lastIndexOf('/');
+        if (slash > 0) {
+            for (String segment : name.substring(0, slash).split("/")) node = node.getChildNode(segment);
+            name = name.substring(slash + 1);
+        }
+        org.apache.jackrabbit.oak.api.PropertyState property = node.exists() ? node.getProperty(name) : null;
         /* froe records the hybrid unique strategy's update time at the
            definition; Oak's newest entry under :property-index holds it. */
         if (property == null && "jcr:created".equals(text(f[1])) && node.hasChildNode(":property-index")) {

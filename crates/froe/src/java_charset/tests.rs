@@ -1,8 +1,8 @@
 //! The decoders against what the image's JVM decoded
 //! (`tests/fixtures/java_charset/README.md`).
 
-use super::Charset;
 use super::stream::Availability;
+use super::{Charset, CoderResult};
 use crate::sha256::{Sha256, lower_hex};
 
 const HASHES: &str = include_str!("../../tests/fixtures/java_charset/hashes.tsv");
@@ -298,5 +298,21 @@ fn generated_inputs_decode_as_the_image_decodes_them() {
         "{} of {count} differ:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+}
+
+#[test]
+fn a_reporting_reader_throws_at_the_first_error_with_its_length() {
+    let decode =
+        |name: &str, bytes: &[u8]| charset(name).decode_reporting(bytes, Availability::Remaining);
+    assert_eq!(decode("UTF-8", b"ab\xc3\xa9"), Ok(vec![0x61, 0x62, 0xe9]));
+    assert_eq!(
+        decode("UTF-8", b"a\xe2\x82"),
+        Err(CoderResult::Malformed(2))
+    );
+    assert_eq!(decode("UTF-8", b"a\xffb"), Err(CoderResult::Malformed(1)));
+    assert_eq!(
+        decode("windows-1252", &[0x41, 0x81]),
+        Err(CoderResult::Unmappable(1))
     );
 }

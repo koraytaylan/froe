@@ -299,7 +299,8 @@ pub(super) fn decrypt(cipher: &[u8], key: u32, skip: i32) -> PdfResult<Vec<u8>> 
         )));
     }
     if i64::from(size) > DECRYPTED_LIMIT {
-        return Err(PdfError::Unsupported(
+        return Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
             "a Type 1 charstring padded beyond what the port allocates".to_owned(),
         ));
     }
@@ -578,7 +579,8 @@ impl Parser {
     fn read_subrs(&mut self, font: &mut Type1Program, length_iv: i32) -> PdfResult<()> {
         let length = self.read(Kind::Integer)?.int_value()?;
         if length > SUBRS_LIMIT {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
                 "a Subrs array larger than the port allocates".to_owned(),
             ));
         }

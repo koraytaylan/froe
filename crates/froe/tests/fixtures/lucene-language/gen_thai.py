@@ -6,7 +6,7 @@ Writes <work-dir>/in/thai/*.txt and two jobs files: <work-dir>/jobs-thai.tsv
 for LanguageJudge (thaiword factory jobs) and <work-dir>/jobs-thai-judge.tsv
 for thai/ThaiJudge.java (raw boundaries, explicit-offset streams). Outputs go
 to <work-dir>/out/thai/. Words come from the image JDK's own thai_dict, which
-froe embeds (crates/froe/src/.../language/thai/data/thai_dict), decoded here.
+froe embeds (crates/froe/src/.../custom/data/jdk/thai/thai_dict), decoded here.
 """
 
 import os
@@ -16,7 +16,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DICT = os.path.join(
-    HERE, "..", "..", "..", "src", "index", "lucene", "analysis", "language", "thai", "data", "thai_dict"
+    HERE, "..", "..", "..", "src", "index", "lucene", "analysis", "custom", "data", "jdk", "thai", "thai_dict"
 )
 
 

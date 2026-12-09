@@ -191,6 +191,30 @@ pub enum IndexError {
         /// What raised it.
         details: String,
     },
+    /// What froe refuses to index as Oak would: a binary's text whose
+    /// extraction depends on something froe cannot know, or an analysis
+    /// froe does not reproduce.
+    Refused {
+        /// The property's or the node's path.
+        path: String,
+        /// The refusal's rule.
+        rule: &'static str,
+        /// Why.
+        reason: String,
+    },
+    /// An analyzer threw while Lucene inverted a document, where Oak's
+    /// commit fails with the exception (`lucene-language-analysis.md`
+    /// §3.1).
+    AnalysisFailed {
+        /// The document's path.
+        path: String,
+        /// The field being inverted.
+        field: String,
+        /// The Java exception's class name.
+        exception: String,
+        /// `Throwable.toString()` of the exception, cause chain included.
+        details: String,
+    },
     /// A `DATE` value that Jackrabbit's own `ISO8601` refuses.
     /// `FieldFactory.dateToLong` throws an unchecked exception there and
     /// Oak's fulltext editor does not catch it, so the indexing commit
@@ -223,6 +247,7 @@ impl From<crate::Error> for IndexError {
 }
 
 impl fmt::Display for IndexError {
+    #[allow(clippy::too_many_lines, reason = "one arm per variant")]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             IndexError::Record(source) => write!(formatter, "{source}"),
@@ -305,6 +330,20 @@ impl fmt::Display for IndexError {
                 formatter,
                 "Oak's document maker throws {exception} making the document of {path}, which \
                  fails its indexing commit: {details}"
+            ),
+            IndexError::Refused { path, rule, reason } => write!(
+                formatter,
+                "{rule}: froe does not index {path} as Oak does: {reason}"
+            ),
+            IndexError::AnalysisFailed {
+                path,
+                field,
+                exception,
+                details,
+            } => write!(
+                formatter,
+                "the analyzer throws {exception} inverting {field} of {path}, which fails Oak's \
+                 indexing commit: {details}"
             ),
             IndexError::UnparseableDate { value } => write!(
                 formatter,

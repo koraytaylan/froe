@@ -1,5 +1,5 @@
 //! What the pinned image's Oak extracts from a binary on the synchronous
-//! path, where froe can say without running Tika.
+//! path: which binaries Oak extracts at all, and with what limit.
 //!
 //! `oak-search` 1.90.0 `FulltextBinaryTextExtractor.newBinary` takes the
 //! gating node's `jcr:mimeType` (`getString`, so a single `STRING`), maps it
@@ -35,9 +35,9 @@
 //!   above: one per element `XHTMLContentHandler` ends with a newline — seven,
 //!   eight when `jcr:data`'s node declares `jcr:encoding` (one more `meta`).
 //!
-//! Every other supported type needs its parser's own output, which froe
-//! decides not to reproduce rather than approximate:
-//! [`Extraction::ParserOutput`], a refusal naming the parser.
+//! Every other supported type is parsed: [`super::extraction`] runs Oak's
+//! `newBinary` over the property, through `crate::tika_text` and
+//! `crate::tika`.
 
 use std::collections::BTreeMap;
 
@@ -402,30 +402,25 @@ const NON_INDEXED: &[&str] = &[
     "image/x-psd",
 ];
 
-/// The types `TextAndCSVParser` takes.
-const DETECTED_TEXT: &[&str] = &["text/plain", "text/csv", "text/tsv"];
-
-/// How far `HtmlEncodingDetector` reads.
-const HTML_DETECTION_LIMIT: usize = 8192;
-
-/// `FulltextBinaryTextExtractor.TEXT_EXTRACTION_ERROR`.
-const TEXT_EXTRACTION_ERROR: &str = "TextExtractionError";
-
-/// What one binary yields.
+/// What `newBinary` does with one binary property.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Extraction {
-    /// No value at all.
+pub enum PropertyPlan {
+    /// No value at all: no `jcr:mimeType`, or a type the parser does not
+    /// support or the configuration excludes.
     Nothing,
-    /// This stored `:fulltext` value.
-    Text(String),
-    /// A parse froe does not reproduce yet, and why.
+    /// Parse every value with this setup.
+    Parse {
+        /// The mapped `jcr:mimeType`, as written.
+        media_type: String,
+        /// `MediaType.parse(media_type).toString()`.
+        canonical: String,
+        /// `jcr:encoding`, set only for `jcr:data`.
+        encoding: Option<String>,
+        /// The resolved `maxExtractLength`.
+        write_limit: i32,
+    },
+    /// What froe does not reproduce, and why.
     Refused(String),
-    /// The text a parser of its own would extract — `PDFBox`'s, the RTF
-    /// parser's, GDAL's — which froe decides not to reproduce: matching
-    /// Oak means reproducing that parser's output exactly, and an
-    /// approximation would index text Oak never wrote. Names the type and
-    /// the parser.
-    ParserOutput(String),
 }
 
 /// The definition's side of the extraction.
@@ -434,14 +429,6 @@ pub struct ImageTika {
     mappings: BTreeMap<String, String>,
     custom_configuration: bool,
     write_limit: i32,
-}
-
-/// One binary value, as the extraction sees it.
-pub struct Binary<'content> {
-    /// Its length, when froe knows it.
-    pub length: Option<u64>,
-    /// Its content, when froe can read it.
-    pub content: &'content dyn Fn() -> Option<Vec<u8>>,
 }
 
 impl ImageTika {
@@ -489,99 +476,52 @@ impl ImageTika {
         })
     }
 
-    /// What Oak indexes for one binary whose gating node declares `mime`
-    /// (its strict `STRING` `jcr:mimeType`); `encoded` is whether the
-    /// property is `jcr:data` and that node declares a `STRING`
-    /// `jcr:encoding`.
+    /// What `newBinary` does with the property `property_name` of a node
+    /// whose `jcr:mimeType` and `jcr:encoding` (strict single `STRING`s)
+    /// are `mime` and `encoding`.
     #[must_use]
-    pub fn extract(&self, mime: Option<&str>, encoded: bool, binary: &Binary<'_>) -> Extraction {
+    pub fn plan(
+        &self,
+        mime: Option<&str>,
+        encoding: Option<&str>,
+        property_name: &str,
+    ) -> PropertyPlan {
         let Some(mime) = mime else {
-            return Extraction::Nothing;
+            return PropertyPlan::Nothing;
         };
         if self.custom_configuration {
-            return Extraction::Refused(
+            return PropertyPlan::Refused(
                 "the definition carries its own Tika configuration (tika/config.xml)".to_owned(),
             );
         }
         let mapped = self.mappings.get(mime).map_or(mime, String::as_str);
-        let Some((kind, subtype)) = mapped.split_once('/') else {
-            return Extraction::Nothing;
+        // `isSupportedMediaType`: `MediaType.parse`, compared with the
+        // supported and the excluded types as `MediaType`s.
+        let Some(parsed) = crate::tika_text::media_type::MediaType::parse(mapped) else {
+            return PropertyPlan::Nothing;
         };
-        if !simple_name(kind) || !simple_name(subtype) {
-            return Extraction::Refused(format!(
-                "its jcr:mimeType {mapped:?} goes through MediaType.parse's full grammar"
-            ));
+        let canonical = parsed.to_string();
+        let excluded = NON_INDEXED.iter().any(|listed| {
+            crate::tika_text::media_type::MediaType::parse(listed)
+                .is_some_and(|listed| listed.to_string() == canonical)
+        });
+        if excluded || !SUPPORTED.iter().any(|(name, _)| *name == canonical) {
+            return PropertyPlan::Nothing;
         }
-        if NON_INDEXED.contains(&mapped) {
-            return Extraction::Nothing;
+        PropertyPlan::Parse {
+            media_type: mapped.to_owned(),
+            canonical,
+            encoding: encoding
+                .filter(|_| property_name == "jcr:data")
+                .map(str::to_owned),
+            write_limit: self.write_limit,
         }
-        let Some((_, parser)) = SUPPORTED.iter().find(|(name, _)| *name == mapped) else {
-            return Extraction::Nothing;
-        };
-        match binary.length {
-            Some(0) => return Extraction::Text(TEXT_EXTRACTION_ERROR.to_owned()),
-            Some(_) => {}
-            None => {
-                return Extraction::Refused(format!(
-                    "{mapped} goes to {parser}, and the binary's length is unknown"
-                ));
-            }
-        }
-        if *parser == "EmptyParser" {
-            let newlines = 7 + usize::from(encoded);
-            let written = match usize::try_from(self.write_limit) {
-                Ok(limit) => newlines.min(limit),
-                Err(_) if self.write_limit == -1 => newlines,
-                Err(_) => {
-                    return Extraction::Refused(format!(
-                        "maxExtractLength resolves to {}, which WriteOutContentHandler does not \
-                         bound as a limit",
-                        self.write_limit
-                    ));
-                }
-            };
-            return Extraction::Text("\n".repeat(written));
-        }
-        if DETECTED_TEXT.contains(&mapped) {
-            return match (binary.content)() {
-                Some(content) if !declares_charset(&content) => {
-                    Extraction::Text(TEXT_EXTRACTION_ERROR.to_owned())
-                }
-                Some(_) => Extraction::Refused(format!(
-                    "{mapped} goes to {parser}, and the binary names its charset in an HTML meta \
-                     element, which HtmlEncodingDetector reads"
-                )),
-                None => Extraction::Refused(format!(
-                    "{mapped} goes to {parser}, and froe cannot read the binary's content"
-                )),
-            };
-        }
-        Extraction::ParserOutput(format!("{mapped} goes to Tika's {parser}"))
     }
-}
-
-/// `MediaType.isSimpleName`.
-fn simple_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| matches!(byte, b'-' | b'+' | b'.' | b'_' | b'0'..=b'9' | b'a'..=b'z'))
-}
-
-/// Whether `HtmlEncodingDetector` could find a charset: a `meta` and a
-/// `charset` anywhere in the bytes it reads, ignoring case. A superset of
-/// what its patterns accept, so froe never claims a detection failure Oak
-/// would not meet.
-fn declares_charset(content: &[u8]) -> bool {
-    let head = &content[..content.len().min(HTML_DETECTION_LIMIT)];
-    let lower: Vec<u8> = head.iter().map(u8::to_ascii_lowercase).collect();
-    let contains = |needle: &[u8]| lower.windows(needle.len()).any(|window| window == needle);
-    contains(b"meta") && contains(b"charset")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Binary, Extraction, ImageTika};
+    use super::{ImageTika, PropertyPlan};
 
     fn image() -> ImageTika {
         ImageTika {
@@ -591,78 +531,47 @@ mod tests {
         }
     }
 
-    fn extract(mime: &str, encoded: bool, content: &'static [u8]) -> Extraction {
-        let read = || Some(content.to_vec());
-        image().extract(
-            Some(mime),
-            encoded,
-            &Binary {
-                length: Some(content.len() as u64),
-                content: &read,
-            },
+    fn parses(mime: &str) -> bool {
+        matches!(
+            image().plan(Some(mime), None, "jcr:data"),
+            PropertyPlan::Parse { .. }
         )
     }
 
     #[test]
-    fn the_images_tika_answers_without_parsing() {
-        let marker = Extraction::Text("TextExtractionError".to_owned());
-        assert_eq!(extract("text/plain", false, b"hello"), marker);
-        assert_eq!(extract("text/csv", true, b"a,b\nc,d"), marker);
-        assert_eq!(extract("application/pdf", false, b""), marker);
-        assert_eq!(
-            extract("text/html", false, b"<p>x</p>"),
-            Extraction::Nothing
-        );
-        assert_eq!(extract("image/png", false, b"x"), Extraction::Nothing);
-        assert_eq!(
-            extract("application/x-gzip", false, b"x"),
-            Extraction::Nothing
-        );
-        assert_eq!(
-            extract("application/gzip", false, b"xyz"),
-            Extraction::Text("\n".repeat(7))
-        );
-        assert_eq!(
-            extract("image/vnd.microsoft.icon", true, b"xyz"),
-            Extraction::Text("\n".repeat(8))
-        );
-        assert_eq!(extract("video/mpeg", false, b"x"), Extraction::Nothing);
-        assert_eq!(
-            image().extract(
-                None,
-                false,
-                &Binary {
-                    length: Some(1),
-                    content: &|| None
-                }
-            ),
-            Extraction::Nothing
-        );
+    fn only_supported_types_that_are_not_excluded_are_parsed() {
+        assert!(parses("text/plain"));
+        assert!(parses("application/pdf"));
+        assert!(parses("Application/PDF"));
+        assert!(parses("application/gzip"));
+        assert!(parses("application/onenote; format=one"));
+        assert!(!parses("text/html"));
+        assert!(!parses("image/png"));
+        assert!(!parses("IMAGE/PNG"));
+        assert!(!parses("application/x-gzip"));
+        assert!(!parses("video/mpeg"));
+        assert!(!parses("application/pdf; charset=x"));
+        assert!(!parses("not a type"));
+        assert_eq!(image().plan(None, None, "jcr:data"), PropertyPlan::Nothing);
     }
 
     #[test]
-    fn a_parser_that_would_read_the_binary_is_named() {
-        // Types only the `OSGi` wiring supports, and ones only a plain class
-        // path would: the external parsers are the image's, not Tika's jar's.
-        assert!(matches!(
-            extract("application/x-envi", false, b"ENVI"),
-            Extraction::ParserOutput(reason) if reason.contains("gdal.GDALParser")
-        ));
-        assert!(matches!(
-            extract("image/x-jbig2", false, b"x"),
-            Extraction::ParserOutput(reason) if reason.contains("image.ImageParser")
-        ));
-        assert!(matches!(
-            extract("application/pdf", false, b"%PDF"),
-            Extraction::ParserOutput(reason) if reason.contains("pdf.PDFParser")
-        ));
-        assert!(matches!(
-            extract("text/plain", false, b"<meta charset=\"UTF-8\"> hi"),
-            Extraction::Refused(_)
-        ));
-        assert!(matches!(
-            extract("Text/Plain", false, b"x"),
-            Extraction::Refused(_)
-        ));
+    fn the_encoding_is_set_for_jcr_data_alone() {
+        let PropertyPlan::Parse {
+            encoding,
+            canonical,
+            ..
+        } = image().plan(Some("Text/Plain"), Some("UTF-8"), "jcr:data")
+        else {
+            panic!("text/plain is parsed");
+        };
+        assert_eq!(encoding.as_deref(), Some("UTF-8"));
+        assert_eq!(canonical, "text/plain");
+        let PropertyPlan::Parse { encoding, .. } =
+            image().plan(Some("text/plain"), Some("UTF-8"), "other")
+        else {
+            panic!("text/plain is parsed");
+        };
+        assert_eq!(encoding, None);
     }
 }

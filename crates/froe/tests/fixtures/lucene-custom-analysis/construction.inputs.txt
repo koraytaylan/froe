@@ -201,7 +201,6 @@ end
 case	stemmer-is-part-b
 prop	tokenizer	name	String	whitespace
 node	filters/PorterStem
-expect	unsupported
 inputs	4
 end
 case	hidden-filter-child

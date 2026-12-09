@@ -160,12 +160,12 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         }
         Err(SaxError::Handler(halt)) => Err(halt),
         Err(SaxError::Parse(message) | SaxError::Other(message)) => Err(Halt::failed(message)),
-        Err(SaxError::Unsupported(reason)) => Err(Halt::unsupported(reason)),
+        Err(SaxError::Undecidable(cause, reason)) => Err(Halt::undecidable(cause, reason)),
     };
     let document = handler.body.document();
     match outcome {
         Ok(()) => document.end_document(),
-        Err(halt @ Halt::Error(ExtractionError::Unsupported { .. })) => Err(halt),
+        Err(halt) if halt.is_refusal() => Err(halt),
         Err(halt) => match document.end_document() {
             Ok(()) => Err(halt),
             Err(replacing) => Err(replacing),

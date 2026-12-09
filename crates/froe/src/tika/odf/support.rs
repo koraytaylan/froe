@@ -190,7 +190,7 @@ impl Entry<'_, '_> {
             Err(SaxError::Handler(halt)) => Ok(XmlEnd::Handler(halt)),
             Err(SaxError::Parse(message)) => Ok(XmlEnd::Parse(message)),
             Err(SaxError::Other(message)) => Ok(XmlEnd::Io(message)),
-            Err(SaxError::Unsupported(reason)) => Err(Halt::unsupported(reason)),
+            Err(SaxError::Undecidable(cause, reason)) => Err(Halt::undecidable(cause, reason)),
         }
     }
 }

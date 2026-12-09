@@ -721,7 +721,7 @@ custom `tika/config.xml`, unreadable content — stays `R-sync-lucene`, naming
 the parser (`image_tika.rs` holds the table). *Since decided:* a supported
 type whose own parser would run is `R-tika-parser`, naming the parser:
 matching Oak means reproducing PDFBox's, the RTF parser's or GDAL's text
-exactly, and an approximation would index text Oak never wrote.
+exactly, and an approximation would index text Oak never wrote. *Since built:* see the correction on binary text and analyzers below; both refusals are withdrawn.
 
 *Correction (plan 0012) — definitions on this path.* `IndexingRules::read`
 refused, for this path as for plan 0010's offline reindex, every construct
@@ -842,21 +842,55 @@ Also built since (plan 0012):
   (`lucene-oak-analysis.md`). A 1.90.0 `LuceneDocumentMaker` probe gave the
   fields `tests/lucene_documents/synchronous.rs` asserts.
 * **The `Lucene46` codec**, for a definition that is not fulltext-enabled
-  or names it (`lucene-4-7-codec.md` §3.4).
+  or names it, and **`compressingCodec`** (Deflate stored-field chunks of
+  1 KiB, `zlib-deflate.md`), for one that names it
+  (`lucene-4-7-codec.md` §3.4). A read-only 4.x codec fails the commit
+  with Lucene's `UnsupportedOperationException` once a document reaches
+  the writer, and a name nothing registers with `Codec.forName`'s
+  `IllegalArgumentException`: no codec is a refusal.
 
-Still `R-sync-lucene`: `compressingCodec` (Deflate-compressed stored
-fields: the JDK's zlib output would have to be reproduced byte for byte)
-and the read-only 4.x codecs; a consumer-registered analyzer — the image's
-`oak-lucene` registers 16 tokenizer, 85 token-filter and 4 char-filter
-factories (23 Snowball stemmers among them, JFlex grammars such as
-`UAX29URLEmailTokenizer`, `ThaiTokenizer` over the JDK's `BreakIterator`
-dictionaries, Hunspell and synonym files read from the definition), each
-with its own parameters, so a port is a whole analysis library rather
-than one feature; and a text binary naming its charset — Tika's
-`HtmlEncodingDetector` hands `TextAndCSVParser` any of the JDK's 173
-charsets (67 multi-byte, stateful ISO-2022 among them), each a decoder
-with its own malformed-input replacement. A binary another Tika parser
-would read is the decided `R-tika-parser`.
+*Correction (plan 0012) — binary text and analyzers.* Both are now built,
+and `R-sync-lucene` and `R-tika-parser` are withdrawn. A binary's text is
+`FulltextBinaryTextExtractor.newBinary` reproduced
+(`documents/extraction.rs`): `getString(jcr:mimeType)`, the `tika`
+child's `mimeTypes` mapping and `isSupportedMediaType`, one `Metadata`
+per property (raw `Content-Type`, `Content-Encoding` for `jcr:data`
+alone) reused across its values, `ExtractedTextCache` (pre-extracted
+text in reindex mode, then Guava's 20 MB, 4-segment LRU cache keyed by
+the blob id — an inline segment blob has none and is parsed every time —
+then the timeout map), `WriteOutContentHandler(maxExtractLength)` with
+Oak's `determineMaxExtractLength`, `text/plain|csv|tsv` through
+`tika_text` and every other type through `crate::tika`, and
+`TextExtractionError` for every throwable. The cache is the session's,
+empty at the batch's start: a booted Oak's cache may already hold a
+data-store blob's text from before the batch, which froe cannot know;
+its 300 s expiry is assumed not reached, as is the 60 s extraction
+timeout — froe cannot tell how long the image's parse takes. A parse
+whose outcome depends on the JVM is `R-tika-undecidable`, naming which;
+a case the port records as not reproduced, `R-tika-gap`; a custom
+`tika/config.xml`, `R-tika-config`. The `analyzers` node builds the
+default analyzer through the custom-analysis port
+(`lucene-custom-analysis.md`), wrapped as Oak wraps it
+(`PerFieldAnalyzerWrapper` for `:ancestors`, `LimitTokenCountAnalyzer`
+at `maxFieldLength`); a node Oak fails to build fails the commit with
+Oak's exception, an `IOException` mid-document as
+`OakFulltext0003`, and what the port does not build is
+`R-analysis-gap`.
+
+*Correction (plan 0012) — when the index and `:status` change.* Oak's
+`FulltextIndexEditor` computes an indexing rule only for a path its filter
+`INCLUDE`s, and deletes documents in `childNodeDeleted` for any path it
+does not `EXCLUDE`; `closeWriter` writes `:status` only when a writer was
+opened. froe rebuilt on any non-excluded change, a traversed ancestor
+included, rewriting `:data` and `:status` where Oak leaves both alone; it
+now rebuilds for an included change or a non-excluded removal only. Its
+`:status` is `FulltextIndexEditorContext`'s: `configureUniqueId` keeps an
+existing `uid` and otherwise draws one, `lastUpdated` is the commit's
+time, and `reindexCompletionTimestamp` is written on a reindex alone —
+an incremental commit keeps the one it found. Each is a generated value
+(`:status/<name>` at the definition). Still unlike Oak: an incremental
+commit's `indexedNodes` is the rebuilt index's document count, where
+Oak's counts the documents that commit's editor made.
 
 *Correction (plan 0012) — a definition without `indexRules` on this path.*
 Reproduced rather than refused, from `oak-search` 1.90.0:

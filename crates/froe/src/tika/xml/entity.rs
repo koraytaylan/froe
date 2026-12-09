@@ -4,13 +4,13 @@
 
 use super::chars;
 use super::decoder::{self, BufferedReader, StreamDecoder};
+use super::encodings;
 use super::input::{BUFFER_SIZE, JavaReader, ReadContext, Reader};
 use super::state::{
     ENTITY_EXPANSION_LIMIT, ENTITY_REPLACEMENT_LIMIT, Entity, EntityDecl, EntityHandler,
     MAX_NAME_LIMIT, NameType, PARAMETER_ENTITY_SIZE_LIMIT, Parser, TOTAL_ENTITY_SIZE_LIMIT,
 };
 use super::{Error, Result};
-use super::{encodings, jdk_charsets};
 
 /// `Entity.ScannedEntity.DEFAULT_INTERNAL_BUFFER_SIZE`.
 const INTERNAL_BUFFER_SIZE: usize = 1024;
@@ -332,9 +332,7 @@ impl Parser<'_, '_> {
                 // reads "CP037" through a `BufferedReader` around an
                 // `InputStreamReader`.
                 self.stream.reset();
-                let charset = encodings::iana_to_java("CP037")
-                    .ok_or_else(|| Error::Runtime("UnsupportedEncodingException: CP037".into()))?;
-                ("CP037", self.java_reader(charset, "CP037", true)?)
+                ("CP037", Self::java_reader("CP037", true)?)
             }
             _ => {
                 self.stream.reset();
@@ -376,7 +374,7 @@ impl Parser<'_, '_> {
                 return Ok(());
             }
         }
-        let reader = self.create_reader(encoding)?;
+        let reader = Self::create_reader(encoding)?;
         let entity = self.cur_mut()?;
         entity.reader = reader;
         entity.encoding = Some(encoding.to_owned());
@@ -384,7 +382,7 @@ impl Parser<'_, '_> {
     }
 
     /// `XMLEntityScanner.createReader(stream, encoding, null)`.
-    fn create_reader(&self, encoding: &str) -> Result<Reader> {
+    fn create_reader(encoding: &str) -> Result<Reader> {
         let upper = encoding.to_ascii_uppercase();
         match upper.as_str() {
             "UTF-8" => return Ok(Reader::utf8()),
@@ -400,34 +398,17 @@ impl Parser<'_, '_> {
         if !chars::is_valid_iana_encoding(encoding) {
             return Err(Error::Fatal("EncodingDeclInvalid".into()));
         }
-        let charset = match encodings::iana_to_java(&upper) {
-            Some(charset) => charset,
-            None => jdk_charsets::java_charset(encoding).unwrap_or(encodings::JavaCharset {
-                java: "-",
-                canonical: None,
-                single_byte: false,
-            }),
-        };
-        if charset.java == "ASCII" {
+        let java = encodings::iana_to_java(&upper).unwrap_or(encoding);
+        if java == "ASCII" {
             return Ok(Reader::Ascii);
         }
-        self.java_reader(charset, encoding, false)
+        Self::java_reader(java, false)
     }
 
     /// `new InputStreamReader(stream, javaEncoding)`, inside a
     /// `BufferedReader` when `buffered`.
-    fn java_reader(
-        &self,
-        charset: encodings::JavaCharset,
-        encoding: &str,
-        buffered: bool,
-    ) -> Result<Reader> {
-        let Some(canonical) = charset.canonical else {
-            return Err(Error::Runtime(format!(
-                "UnsupportedEncodingException: {encoding}"
-            )));
-        };
-        let decoder = decoder::jdk_decoder(canonical, charset.single_byte, self.charsets)?;
+    fn java_reader(java: &str, buffered: bool) -> Result<Reader> {
+        let decoder = decoder::jdk_decoder(java)?;
         Ok(Reader::Java(Box::new(JavaReader {
             decoder: StreamDecoder::new(decoder),
             buffered: buffered.then(BufferedReader::new),

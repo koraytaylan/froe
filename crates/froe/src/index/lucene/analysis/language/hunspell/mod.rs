@@ -30,11 +30,8 @@
 
 mod charset;
 mod dictionary;
-mod jis;
 mod stemmer;
 mod text;
-mod tries;
-mod utf;
 
 use std::sync::{Arc, Mutex};
 

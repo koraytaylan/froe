@@ -95,7 +95,7 @@ The parser writes no body.
 - **`nextTrack`.** It skips to the next `MTrk`. A short skip, a negative
   length or a short read ends the track list.
 - **Large tracks.** A track allocation over 64 MiB past the end of the input
-  depends on the heap, so froe refuses it (`Unsupported`).
+  depends on the heap, so froe refuses it (`Undecidable::Heap`).
 - **`readTrack`.** Handles running status and the sysex and meta lengths. A
   meta type of 128 or more is invalid data.
 - **Reading past the track** throws `EOFException`, and the parse fails.
@@ -234,7 +234,8 @@ froe refuses three cases:
 - a date before 1582-10-15, which `Date` prints in the Julian calendar.
 
 It also refuses nesting deeper than 1000, where the JVM's stack could
-overflow.
+overflow (`Undecidable::StackDepth`). The UTF-8 refusal is unreachable with
+the production `JdkCharsets`.
 
 ## 5. `ImageParser` for `image/x-jbig2`
 

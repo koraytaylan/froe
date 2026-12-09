@@ -3,7 +3,11 @@
 Port of Lucene 4.7.2 `org.apache.lucene.analysis.th.ThaiWordFilterFactory`
 and `ThaiWordFilter`. They sit on top of the JDK's
 `BreakIterator.getWordInstance(new Locale("th"))`, which is also ported. Code
-is in `crates/froe/src/index/lucene/analysis/custom/filters/thai/`.
+is in `crates/froe/src/index/lucene/analysis/custom/filters/thai/`. That
+iterator (`ThaiWordBreaker`) is the crate's only Thai `BreakIterator`: the
+language half's stream-model `ThaiWordFilter` (`ThaiAnalyzer`,
+[`lucene-language-thai.md`](lucene-language-thai.md)) splits through it too,
+and its 9,140 JDK boundary vectors run against it.
 
 ## Sources
 

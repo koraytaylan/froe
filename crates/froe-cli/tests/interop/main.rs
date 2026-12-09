@@ -140,6 +140,7 @@ mod content;
 mod content_edit_access;
 mod content_edit_datastore;
 mod content_edit_indexes;
+mod content_edit_lucene;
 mod content_edit_registration;
 mod content_edit_session;
 mod content_edit_users;

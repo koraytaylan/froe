@@ -15,7 +15,7 @@ pub(crate) fn outcome(result: Result<(), SaxError>) -> Step {
         Ok(()) => Ok(()),
         Err(SaxError::Handler(halt)) => Err(halt),
         Err(SaxError::Parse(message) | SaxError::Other(message)) => Err(Halt::failed(message)),
-        Err(SaxError::Unsupported(reason)) => Err(Halt::unsupported(reason)),
+        Err(SaxError::Undecidable(cause, reason)) => Err(Halt::undecidable(cause, reason)),
     }
 }
 
@@ -23,9 +23,7 @@ pub(crate) fn outcome(result: Result<(), SaxError>) -> Step {
 /// block throws replaces the body's. froe's own refusal stays.
 pub(crate) fn finally(body: Step, tail: Step) -> Step {
     match (body, tail) {
-        (Err(Halt::Error(error @ crate::tika::ExtractionError::Unsupported { .. })), _) => {
-            Err(Halt::Error(error))
-        }
+        (Err(halt), _) if halt.is_refusal() => Err(halt),
         (_, Err(halt)) => Err(halt),
         (body, Ok(())) => body,
     }
@@ -58,7 +56,10 @@ pub(crate) fn trim(units: &[u16]) -> &[u16] {
 }
 
 /// A Java string as metadata holds it; refused when it is not valid
-/// UTF-16.
+/// UTF-16. Unreachable from a document Xerces accepts (it rejects an
+/// unpaired surrogate in text and attribute values before the element
+/// ends), and kept because the handlers compare values: a lossy copy
+/// ([`crate::tika::metadata::head_value`]) would merge distinct ones.
 pub(crate) fn java_string(units: &[u16]) -> Result<String, Halt> {
     String::from_utf16(units)
         .map_err(|_| Halt::unsupported("a metadata value with a lone surrogate"))

@@ -583,8 +583,8 @@ field. The composition itself is §4 onward.
 
 *Addition (plan 0012) — `Lucene46Codec`, for the synchronous editor.* froe
 also writes Lucene's default, which Oak keeps for a definition that is not
-fulltext-enabled or names `Lucene46` (`SegmentCodec::Lucene46`; the
-offline reindex still refuses it). Against `OakCodec` it changes three
+fulltext-enabled or names `Lucene46` (`SegmentCodec::Lucene46`, on both
+the synchronous editor's and the offline reindex's path). Against `OakCodec` it changes three
 things, from Lucene 4.7.2's sources in `oak-lucene` 1.90.0:
 
 * **Stored fields** are `CompressingStoredFieldsFormat("Lucene41StoredFields",
@@ -612,11 +612,86 @@ things, from Lucene 4.7.2's sources in `oak-lucene` 1.90.0:
 on the image's JVM over 300 documents (three chunks, one sliced); froe's
 `.fnm`, `.fdt`, `.fdx`, `.pos`, `.tim` and `.tip` equal its bytes and its
 compound file holds the same names. The term lookup reads such a segment's
-stored paths by decompressing the chunks in order. `compressingCodec` —
-`HIGH_COMPRESSION`, i.e. `java.util.zip.Deflater` at level 6 over 1 KiB
-chunks — would need the JDK's bundled zlib reproduced byte for byte and
-stays refused; the read-only `Lucene40`–`Lucene45` codecs cannot write in
-4.7 at all.
+stored paths by decompressing the chunks in order.
+
+*Addition — `compressingCodec`.* Oak registers a second codec of its own,
+`org.apache.jackrabbit.oak.plugins.index.lucene.util.CompressingCodec`
+(`oak-lucene` 1.90.0), which a definition selects with `codec =
+compressingCodec` (`Codec.forName`), or every definition does when the
+consumer JVM sets `oak.lucene.compressing-codec` — a setting the pinned
+image does not make. It is a `FilterCodec` named `compressingCodec` over a
+`Lucene46Codec` that overrides all eight accessors:
+
+| Format | What `CompressingCodec` sets |
+| --- | --- |
+| postings | `PostingsFormat.forName("Lucene41")` — flat, as `oakCodec`'s |
+| doc values | `DocValuesFormat.forName("Lucene45")` — flat |
+| stored fields | `new CompressingStoredFieldsFormat("Lucene41", HIGH_COMPRESSION, 1024)` |
+| term vectors | `new CompressingTermVectorsFormat("Lucene41", "ctv", HIGH_COMPRESSION, 1024)` |
+| field infos, segment info | `Lucene46` |
+| live docs | `Lucene40` |
+| norms | `Lucene42` |
+
+So the segment is `oakCodec`'s — `_0.doc`, `_0.dvd`, no `PerField…`
+attributes — but for the stored fields and the codec name, `segments_N`
+recording `compressingCodec` (`SegmentCodec::Compressing`). The stored
+fields are the `Lucene46` writer above with three parameters changed:
+
+* the codec names are `formatName` plus `Data` and `Index` —
+  **`Lucene41Data`** and **`Lucene41Index`**, not `Lucene41StoredFields…`;
+  `.fdt` records the chunk size **1024** after its header;
+* a chunk closes at 1024 buffered bytes or 128 documents, and is sliced
+  into 1 KiB pieces once it reaches 2 KiB;
+* each compressed piece is `CompressionMode.HIGH_COMPRESSION`'s
+  `DeflateCompressor(9)` — `java.util.zip.Deflater` at **level 9**,
+  zlib-wrapped — written as a `VInt` of the compressed length and the zlib
+  stream, or the single byte `0` for an empty piece (a chunk of documents
+  that store nothing). One compressor serves the writer's lifetime
+  (`crate::zlib::LuceneHighCompressionCompressor`, specified in
+  [`zlib-deflate.md`](zlib-deflate.md)).
+
+The `.fdx` chunk index, `saveInts` and the per-field `number << 3 | type`
+records are unchanged. The term-vectors format is never opened: Lucene
+creates its writer only for a field that stores term vectors, and no field
+Oak's document maker builds does (`grep` over `oak-lucene` and
+`oak-search` 1.90.0 finds no `setStoreTermVectors`), so a segment carries
+no `.tvx`, `.tvd` or `.tvf`.
+
+`tests/fixtures/lucene-4-7-compressing-codec` is Lucene's own
+`IndexWriter` on the image's JVM with `Codec.forName("compressingCodec")`
+over 12000 documents — more than 1024 chunks, so `.fdx` writes two blocks;
+one chunk sliced; 300 documents storing nothing — and froe's compound file
+holds the same names, with `.fnm`, `.fdt`, `.fdx`, `.pos`, `.tim`, `.dvd`,
+`.dvm`, `.nvd` and `.nvm` equal to its bytes (`.doc` and `.tip` differ only
+by §10.3's alternatives). The term lookup inflates the chunks in order, the
+`VInt` 0 of an empty one included.
+
+*What every other name does.* `oak-lucene`'s
+`META-INF/services/org.apache.lucene.codecs.Codec` registers, in this order
+— which is `Codec.availableCodecs()` in the image —
+`Lucene40, Lucene41, Lucene42, Lucene45, Lucene46, oakCodec,
+compressingCodec`. No codec name is a froe refusal:
+
+* **`Lucene40`, `Lucene41`, `Lucene42`, `Lucene45`** resolve but cannot
+  write in 4.7.2: a format of each throws
+  `UnsupportedOperationException("this codec can only be used for
+  reading")`. `Lucene41Codec`'s stored-fields writer throws as the first
+  document is finished (`StoredFieldsProcessor` opens it per document); the
+  other three throw when a segment holding a document is flushed (field
+  infos, and for `Lucene40`/`Lucene42` doc values and norms before them).
+  A writer that received no document flushes nothing and commits cleanly
+  under all four. The image's JVM shows exactly that, and froe's writer
+  fails at the same points (`Error::LuceneCodecCannotWrite`), which a
+  content edit reports as Oak's `UnsupportedOperationException`.
+* **Any other name** fails `Codec.forName` while `LuceneIndexDefinition`
+  is built — after every other setting, outside the constructor's `try` —
+  with `NamedSPILoader.lookup`'s `IllegalArgumentException`: "A SPI class
+  of type org.apache.lucene.codecs.Codec with name '…' does not exist. You
+  need to add the corresponding JAR file supporting this SPI to your
+  classpath.The current classpath supports the following names: [Lucene40,
+  Lucene41, Lucene42, Lucene45, Lucene46, oakCodec, compressingCodec]"
+  (`Lucene3x`, which `lucene-core`'s own registration carries, is not in
+  `oak-lucene`'s).
 
 ---
 

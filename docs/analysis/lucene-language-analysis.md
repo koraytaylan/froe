@@ -28,9 +28,9 @@ vectors and their judge are `crates/froe/tests/fixtures/lucene-language/`.
   `a2a1e672…fc2d`, the artifact `lucene-oak-analysis.md` §0.2 pins) and
   the release's `lucene-4.7.2-src.tgz` (sha1
   `47ee3825d8c0e0c67f7e17d84c9e8f8a896ccf7b`) for its test data.
-* The class-path resources (stop files, RSLP rules) under
-  `language/data/` are byte copies of the image jar's entries, identical
-  to the sources jar's.
+* The class-path resources (stop files, RSLP rules) are the image jar's
+  entries as `custom/data/classpath/` carries them (the crate's one copy;
+  `resources::classpath` reads it), identical to the sources jar's.
 * Oak: `NodeStateAnalyzerFactory` (oak-lucene 1.90.0), which builds a
   composed chain through `TokenFilterFactory.forName(name, args)` and
   `inform(NodeStateResourceLoader)`, or an analyzer by class through its
@@ -224,7 +224,27 @@ chains is checked; before `LUCENE_31` the type column is not compared
 (the classic grammar types Thai and CJK words `<ALPHANUM>`) and inputs
 with combining marks are skipped (the classic grammar splits at them).
 
-## 6. Limits
+## 6. Integration with the custom analyzers
+
+`custom` (`lucene-custom-analysis.md`) is what Oak's `analyzers` node
+reaches. Its SPI registry builds every factory of this half's 39 names
+that the bundle registers through `custom/filters/language_filters.rs`:
+the constructor's argument checks and refusals in Lucene's order and with
+`custom`'s exact messages, `inform`'s class and resource loading through
+Oak's loader, then `build` over the bytes read, and the filter run one
+input token at a time inside the pull chain (every filter of the 39 maps a
+token to one or more tokens without looking ahead). A `TermStream::failure`
+becomes `custom`'s `AnalysisError::Java` with the class and message, so the
+integrator sees mid-stream exceptions (§3.1) as `AnalysisFailure`s.
+The `class` form uses `custom`'s recipes, which build these filters
+through the same registry, rather than `analyzers::analyzer` — they also
+carry the older versions' tokenizers. This half's own duplicates of
+filters `custom` ports (`elision`, `cjkbigram`, `cjkwidth`, `chinese`, the
+lower-casers, `englishpossessive`, `scandinavianfolding`, `thaiword`) and
+`analyzers` stay for this half's vectors; `custom`'s are the ones Oak's
+definitions reach.
+
+## 7. Limits
 
 * **Not in this half**: tokenizers and char filters other than
   `PersianCharFilter`, and the generic filters.

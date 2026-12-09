@@ -43,8 +43,8 @@ pub(crate) enum SmfError {
     Eof,
     /// Any other throwable, which no caller catches.
     Failed(String),
-    /// A parse froe does not reproduce.
-    Unsupported(String),
+    /// A parse whose outcome depends on the JVM's heap.
+    HeapDependent(String),
 }
 
 /// A MIDI message, as far as the parsers look at it.
@@ -266,7 +266,7 @@ fn next_track<'a>(input: &mut Input<'a>) -> Result<Option<&'a [u8]>, SmfError> {
     };
     if length > input.remaining() {
         if length > ALLOCATION_LIMIT {
-            return Err(SmfError::Unsupported(format!(
+            return Err(SmfError::HeapDependent(format!(
                 "a MIDI track of {length} bytes past the end, whose allocation depends on the \
                  JVM's heap"
             )));

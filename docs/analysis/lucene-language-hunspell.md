@@ -117,55 +117,35 @@ values it analyses.
 
 ## 6. Charsets and lower-casing
 
-**Decoding** (`charset.rs`, `utf.rs`, `tries.rs`). Java reads the affix
-file's rest and every dictionary through `new InputStreamReader(stream,
-decoder)` with one `Charset.forName(name).newDecoder()` — reporting
-malformed and unmappable input — that `StreamDecoder` resets at each
-stream's end and never flushes. So each stream decodes whole from a reset
-decoder, or the read throws.
+**Decoding** (`charset.rs`, over `crate::java_charset`). Java reads the
+affix file's rest and every dictionary through `new InputStreamReader(
+stream, decoder)` with one `Charset.forName(name).newDecoder()` —
+reporting malformed and unmappable input — that `StreamDecoder` resets at
+each stream's end and never flushes. So each stream decodes whole from a
+reset decoder, or the read throws. froe runs exactly that:
+`java_charset`'s `StreamDecoder` over the bytes with a `REPORT` decoder
+(`Charset::decode_reporting`, [`java-charsets.md`](java-charsets.md)),
+for all 173 charsets of the image, each decoder ported from the JDK
+sources over tables dumped from the image.
 
-* UTF-8 decodes with Rust's validation (the same rejections).
-* `UTF-16`, `UTF-16BE`, `UTF-16LE`, `x-UTF-16LE-BOM`, `UTF-32`,
-  `UTF-32BE`, `UTF-32LE`, `X-UTF-32BE-BOM` and `X-UTF-32LE-BOM` are ported
-  from `sun.nio.cs.UnicodeDecoder` and `UTF_32Coder.Decoder` as the
-  image's bytecode reads: a byte-order mark is honoured only at a stream's
-  start and only where the decoder looks for one (`UTF-16` and
-  `x-UTF-16LE-BOM` either mark; every UTF-32 decoder — even `UTF-32BE` —
-  drops a mark of its own order or, for `UTF-32`, either; the `-BOM`
-  UTF-32 charsets decode exactly as their plain counterparts); unpaired
-  surrogates are malformed in UTF-16 and decoded as units in UTF-32;
-  `U+FFFE` mid-stream is a character.
-* The other 162 decodable charsets — single-byte, stateless multi-byte
-  (Big5, GBK, GB18030, EUC-JP/KR/TW, Shift_JIS and the Microsoft and IBM
-  double-byte code pages, CESU-8) and stateful (the ISO-2022 family, the
-  EBCDIC shift-out/shift-in code pages `x-IBM930/933/935/937/939/1364`,
-  `x-ISCII91`) — decode through byte tries dumped from the decoders
-  themselves, one per decoder state, with GB18030's four-byte region as
-  runs over its linear index (`fixtures/lucene-language/hunspell/README.md`
-  has the method and the data's checksum).
-* `x-JISAutoDetect` (`jis.rs`) copies plain ASCII (below `0x80`, not
-  `ESC`) and, at the first other byte, chooses `ISO-2022-JP`, `EUC-JP` or
-  `Shift_JIS` from the bytes its `decodeLoop` call holds from there on,
-  as `sun.nio.cs.ext.JISAutoDetect.Decoder` does (`ISO-2022-JP` unless it
-  errs; the other if one errs; the one that consumed more; wait for more
-  bytes if both consumed none; else `EUC-JP` if its output has more than
-  one hiragana or more than one half-width katakana). Those bytes run to
-  the end of the `read` that brought the first one into
-  `StreamDecoder`'s 8,192-byte buffer. Every stream Oak opens for a
-  definition's resource reads in full — `SegmentStream` (inline and
-  block values alike, `min(len, left)`, from the 1.90 sources), a data
-  store record (`ByteArrayInputStream`, or `BufferedInputStream` over the
-  file — read from Oak trunk's `DataStoreBlobStore`; a local file reads
-  in full either way) — and
-  before the choice the buffer is emptied before each refill, so the reads
-  fall at multiples of 8,192 bytes from the reader's start: the byte
-  after the affix file's `SET` line (read singly by
-  `getDictionaryEncoding`), or a dictionary's first byte. If the choice
-  waits, the buffer is compacted and topped up to 8,192 bytes from that
-  first byte. `available()` (which `SegmentStream` answers 0 for block
-  values) changes when `StreamDecoder` stops reading, never these
-  windows; the choice is reset only at a stream's end, so the affix file
-  and each dictionary choose afresh.
+The reads fall where Oak's streams put them. Every stream Oak opens for a
+definition's resource reads in full — `SegmentStream` (inline and block
+values alike, `min(len, left)`, from the 1.90 sources), a data store
+record (`ByteArrayInputStream`, or `BufferedInputStream` over the file —
+read from Oak trunk's `DataStoreBlobStore`; a local file reads in full
+either way) — so `StreamDecoder` fills its 8,192-byte buffer from the
+reader's start: the byte after the affix file's `SET` line (read singly
+by `getDictionaryEncoding`), or a dictionary's first byte
+(`Availability::Remaining`). `available()` (which `SegmentStream` answers
+0 for block values) changes when `StreamDecoder` stops reading, never
+these windows. Only `x-JISAutoDetect` depends on them: it copies plain
+ASCII (below `0x80`, not `ESC`) and, at the first other byte, chooses
+`ISO-2022-JP`, `EUC-JP` or `Shift_JIS` from the bytes its `decodeLoop`
+call holds from there on — the bytes up to the end of the `read` that
+brought the first one in, or, if the choice waits, the buffer compacted
+and topped up to 8,192 bytes from that first byte. The choice is reset
+only at a stream's end, so the affix file and each dictionary choose
+afresh.
 
 **`String.toLowerCase(Locale.ROOT)`** (§3) is
 `stemmers::jvm::lower_case_with_locale`, the stemmers group's port of the
@@ -196,8 +176,9 @@ seven charsets and every flag format. A further 400 synthetic pairs
 (31,367 output tokens) were checked locally and agreed.
 
 Charsets: `charset.rs`'s unit test replays 13,840 committed decode
-vectors (80 per decodable charset); 522,000 more (3,000 per charset)
-agreed locally.
+vectors (80 per decodable charset) through `java_charset`; 522,000 more
+(3,000 per charset) agreed locally with the byte tries froe carried
+before `java_charset` replaced them.
 
 `x-JISAutoDetect`: `tests/fixtures/lucene-language/jis/` (README there).
 `JisJudge.java` reads 400 seeded streams (`gen_jis.py`) — the first
@@ -207,7 +188,8 @@ Shift_JIS or ISO-2022-JP text, raw bytes, lone lead bytes or escapes,
 and a second payload — through four streams (`ByteArrayInputStream`,
 `FileInputStream`, `BufferedInputStream`, and full reads with
 `available()` 0 as `SegmentStream` over blocks), which agree on every
-one; `jis.rs`'s unit test replays them (265 decode, 135 throw). 3,194
+one; `charset.rs`'s unit test (`tests/jis.rs`) replays them (265
+decode, 135 throw). 3,194
 more agreed locally. Five Hunspell jobs (`hunspell/jis-*.tsv`) put an
 EUC-JP word 2, 3 or 1 byte before the end of the first read, at the end
 of the second, and well inside the first: the image reads the first four

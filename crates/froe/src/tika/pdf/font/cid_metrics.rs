@@ -83,7 +83,8 @@ impl<V: Copy> RangeMap<V> {
             return Ok(());
         }
         if last == i32::MAX {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Hang,
                 "a CID range ending at Integer.MAX_VALUE (PDFBox never ends it)".to_owned(),
             ));
         }
@@ -91,7 +92,8 @@ impl<V: Copy> RangeMap<V> {
         self.puts.push((first, last));
         self.total += u64::try_from(i64::from(last) - i64::from(first) + 1).unwrap_or(u64::MAX);
         if self.total > LOAD_LIMIT && self.distinct() > LOAD_LIMIT {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
                 "CID ranges too large for the port to be sure the heap holds them".to_owned(),
             ));
         }
@@ -355,11 +357,11 @@ mod tests {
         assert_eq!(map.distinct(), 1_000_001);
         assert!(matches!(
             map.put_range(7, i32::MAX, 1.0),
-            Err(PdfError::Unsupported(_))
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Hang, _))
         ));
         assert!(matches!(
             map.put_range(i32::MIN, 0, 1.0),
-            Err(PdfError::Unsupported(_))
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
         ));
         let mut small = RangeMap::new();
         small.put_range(20, 21, 1.0).unwrap();

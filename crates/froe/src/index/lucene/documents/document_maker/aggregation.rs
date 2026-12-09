@@ -57,7 +57,7 @@ impl DocumentMaker<'_> {
             // Oak hands `indexProperty` the **document's own** node state
             // for a property include, however deep the property lives, so
             // the binary gate is the root node's `jcr:mimeType`.
-            root_has_mime_type: node.property("jcr:mimeType")?.is_some(),
+            root_gate: super::binary_text::binary_gate(node)?,
         };
         self.collect_aggregates(&walk, node, &matchers, state)
     }
@@ -198,7 +198,7 @@ impl DocumentMaker<'_> {
                 &property,
                 definition,
                 walk.rule,
-                walk.root_has_mime_type,
+                &walk.root_gate,
                 state,
             )?;
         }
@@ -233,7 +233,7 @@ impl DocumentMaker<'_> {
         let included_types = covering.map_or(&document_rule.include_property_types, |rule| {
             &rule.include_property_types
         });
-        let has_mime_type = node.property("jcr:mimeType")?.is_some();
+        let gate = super::binary_text::binary_gate(node)?;
         for property in node.properties()? {
             if property.name.starts_with(':') {
                 continue;
@@ -258,7 +258,7 @@ impl DocumentMaker<'_> {
                 continue;
             }
             if property.property_type == PropertyType::Binary {
-                self.index_binary(&property, has_mime_type, &[field], state);
+                self.index_binary(node.provider(), &property, &gate, &[field], state)?;
                 continue;
             }
             // And the rule covering the **aggregated** node, asked with
@@ -305,7 +305,7 @@ struct AggregateWalk<'rule, 'node> {
     /// Whether the **document's own** node declares `jcr:mimeType`, which
     /// is the gate a property include's binary is gated by however deep
     /// the property lives: Oak passes the root state to `indexProperty`.
-    root_has_mime_type: bool,
+    root_gate: crate::index::lucene::documents::extraction::BinaryGate,
 }
 
 /// `PropertyInclude.collectResults`: the properties one property include

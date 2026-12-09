@@ -71,16 +71,14 @@ pub(super) fn invalid_name(name: &str) -> String {
 }
 
 /// `new InputStreamReader(stream, name)`'s failure: the exception, or a
-/// refusal of a charset the port does not decode.
+/// refusal of a charset whose decoding the port cannot decide.
 pub(super) fn reader_failure(error: JavaReaderError, name: &str) -> XmlError {
     match error {
         JavaReaderError::Missing => XmlError::Handler(JavaException::new(
             "java.io.UnsupportedEncodingException",
             name,
         )),
-        JavaReaderError::NotDecoded(canonical) => {
-            Unsupported(format!("the multi-byte charset {canonical}")).into()
-        }
+        JavaReaderError::Undecidable(reason) => Unsupported(reason).into(),
     }
 }
 

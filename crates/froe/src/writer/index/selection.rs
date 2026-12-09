@@ -94,8 +94,8 @@ pub enum SelectionRefusal {
         path: String,
     },
     /// A `lucene` definition declaring something this plan does not
-    /// reproduce: a codec verdict that is not `oakCodec`, a
-    /// definition-level `valueRegex` Java cannot compile, a property definition using
+    /// reproduce: a definition-level `valueRegex` Java cannot compile, a
+    /// property definition using
     /// `function`, `dynamicBoost`, `useInSimilarity` or `similarityTags`,
     /// a `compatVersion` of 1, a `maxFieldLength` of zero, a
     /// consumer-registered analyzer, or one of the other constructs

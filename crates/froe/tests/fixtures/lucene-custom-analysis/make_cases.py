@@ -208,7 +208,7 @@ def family_construction():
     c = Case("unknown-char-filter").prop("tokenizer", "name", "whitespace").node("charFilters/NoSuch")
     cases.append(c.inputs(["x"]))
     c = Case("stemmer-is-part-b").prop("tokenizer", "name", "whitespace").node("filters/PorterStem")
-    cases.append(c.unsupported().inputs(["running"]))
+    cases.append(c.inputs(["running"]))
     c = Case("hidden-filter-child").prop("tokenizer", "name", "whitespace").node("filters/:hidden").prop("filters/:hidden", "name", "NoSuch")
     cases.append(c.inputs(["a b"]))
     c = Case("filter-name-property-wins").prop("tokenizer", "name", "whitespace").prop("filters/foo", "name", "nosuchfilter")

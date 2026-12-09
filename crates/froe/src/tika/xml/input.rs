@@ -613,7 +613,8 @@ fn read_ucs(
             if byte == -1 { 0 } else { byte as u8 },
         )?;
         if !known {
-            return Err(Error::Unsupported(
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
                 "UCSReader's odd UCS-2 byte count reads a byte the thread's recycled buffer holds"
                     .into(),
             ));

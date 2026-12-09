@@ -7,8 +7,8 @@
 //! The port follows the Java classes method by method, so the buffer
 //! arithmetic that decides where character data is split stays the same:
 //! `XMLEntityScanner` (`scanner`), `XMLEntityManager` and the readers
-//! (`entity`, `input`, with the JDK's encoding names in `encodings` and
-//! `jdk_charsets`, and `InputStreamReader`'s decoding in `decoder`), the
+//! (`entity`, `input`, with Xerces' encoding names in `encodings`, and
+//! `InputStreamReader` over `crate::java_charset` in `decoder`), the
 //! document scanners (`document`, `markup`), start and end tags
 //! (`element`), the internal DTD subset (`dtd`) and the
 //! `XMLNSDTDValidator` / `AbstractSAXParser` end of the pipeline
@@ -26,7 +26,6 @@ mod element;
 mod encodings;
 mod entity;
 mod input;
-mod jdk_charsets;
 pub(crate) mod leaf;
 mod markup;
 mod pipeline;
@@ -55,8 +54,9 @@ pub(super) enum Error {
     Handler(Halt),
     /// The stream's own failure.
     Sax(SaxError),
-    /// froe does not reproduce this input.
-    Unsupported(String),
+    /// The parse depends on what the cause names (state the thread's
+    /// pooled Xerces objects kept from an earlier parse).
+    Undecidable(crate::tika::Undecidable, String),
 }
 
 /// A Xerces step.
@@ -71,7 +71,7 @@ impl Error {
             Self::Runtime(message) => SaxError::Other(message),
             Self::Handler(halt) => SaxError::Handler(halt),
             Self::Sax(error) => error,
-            Self::Unsupported(reason) => SaxError::Unsupported(reason),
+            Self::Undecidable(cause, reason) => SaxError::Undecidable(cause, reason),
         }
     }
 }

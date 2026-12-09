@@ -209,8 +209,8 @@ differ. A unit test covers a caller-supplied `Study Identifier`.
   the mbox owner is done with it; not touched here.
 - **ISA-Tab with a `charset` parameter on `Content-Type`.** The parameter
   decides the encoding, and the study table would then be parsed with
-  commons-csv. These inputs are refused. Oak's `Content-Type` comes from
-  the type table, which has no parameters.
+  commons-csv. These inputs are refused (`Unsupported`). Oak's
+  `Content-Type` comes from the type table, which has no parameters.
 - **WordPerfect 6+ file size: an assumption about the stream.** The file
   size is read after `skip(4)`, and `BufferedInputStream.skip` skips only
   bytes that are already buffered. froe assumes that the first buffered

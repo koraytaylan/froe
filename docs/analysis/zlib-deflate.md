@@ -4,7 +4,9 @@ What `java.util.zip.Deflater` writes, byte for byte, in the pinned image —
 and what Lucene 4.7.2's `CompressionMode.HIGH_COMPRESSION` writes on top of
 it — specified closely enough that `crates/froe/src/zlib/` reproduces every
 output the image's JVM produces, for any input and any call pattern Java can
-issue. The inflate side reproduces zlib's verdicts on damaged streams.
+issue. The inflate side is zlib's own `inflate.c`, behind a port of
+`java.util.zip.Inflater`, so its call-by-call progress and its verdicts on
+damaged streams are the image's too.
 
 Deflate output is *not* determined by the format: RFC 1951 admits many
 encodings of the same data, and which one zlib picks depends on its match
@@ -179,14 +181,43 @@ flush's worth) are there. Block boundaries therefore follow the caller's
 output-buffer sizes: the same input gives different bytes through a 512-byte
 buffer than through a large one.
 
-## 3. Inflate verdicts
+## 3. Inflate
 
-`inflate()` decodes a whole input as `new Inflater(nowrap)` with
-`setInput(all)` and repeated `inflate(buffer)` does, and reports what Java
-would see: `finished()` with `getRemaining()`, `needsInput()` with all the
-data before the cut, `needsDictionary()` (with the header's dictionary id), or
-a `DataFormatException` whose message is zlib's `strm->msg`. The decoder is
-not a port of zlib's table machinery, but reproduces its decisions:
+`crates/froe/src/zlib/inflate/` is zlib 1.3.1's `inflate.c` (`mod.rs`),
+`inffast.c` (`fast.rs`) and `inftrees.c` (`tables.rs`), raw and
+zlib-wrapped, state machine for state machine: the same modes, the same
+`inflate_fast` entry bounds (6 input, 258 output bytes) and bit-accumulator
+give-back, so the input a call consumes and the output it produces match call
+for call, and a damaged stream fails at the call where zlib fails it, with
+zlib's `strm->msg`. Not ported, because `Inflater` never reaches them: the
+gzip wrapper, `Z_FINISH`, `Z_BLOCK`/`Z_TREES`, `inflateSetDictionary`,
+`inflateMark`.
+
+`Inflater` (`java_inflater.rs`) is `java.util.zip.Inflater` of JDK 21 over
+it: `inflate(byte[])` calls zlib with `Z_PARTIAL_FLUSH` and maps the result as
+`Inflater.c`'s `checkInflateStatus` does (`Z_STREAM_END` sets `finished`,
+`Z_NEED_DICT` sets `needDict`, `Z_BUF_ERROR` uses nothing, `Z_DATA_ERROR`
+throws after counting the failing call's input and output into
+`getBytesRead`/`getBytesWritten`); `setInput`, `needsInput`, `finished`,
+`needsDictionary`, `getRemaining`, `getAdler`, `hasPendingOutput` and `reset`
+(which, as in the JDK, keeps the pending-output flag). How much output a
+`DataFormatException` takes with it depends on the caller's buffer sizes, so
+every caller replays its Java caller's:
+
+* `tika::zip::ZipInputStream` — `InflaterInputStream.read` with 512-byte
+  fills (spec: `tika-zipdocs.md`);
+* `tika::pdf::filter` `FlateDecode` — `PDFBox`'s `FlateFilter.decompress`,
+  2048-byte input reads and 1024-byte `inflate` calls, keeping earlier output
+  when a later call throws (spec: `tika-parsers.md` §5);
+* the language-analysis test fixtures (`tests/lucene_language/inflate.rs`),
+  which only need a complete stream.
+
+`inflate()` decodes a whole input as `Inflater` with `setInput(all)` and
+repeated `inflate(buffer)` does, and reports what Java would see: `finished()`
+with `getRemaining()`, `needsInput()` with all the data before the cut,
+`needsDictionary()` (with the header's dictionary id), or a
+`DataFormatException` whose message is zlib's `strm->msg`. zlib's decisions on
+damaged streams that the format does not imply, all pinned by the vectors:
 
 * Header (zlib wrapper): the `% 31` check first ("incorrect header check"),
   then method 8 ("unknown compression method"), then `CINFO + 8 <= 15`
@@ -216,7 +247,7 @@ without bound.
 ```rust
 use froe::zlib::{
     compress_like_lucene_high_compression, CompressionLevel, Deflater, FlushMode,
-    LuceneHighCompressionCompressor, Strategy, Wrapper, inflate, InflateOutcome,
+    Inflater, LuceneHighCompressionCompressor, Strategy, Wrapper, inflate, InflateOutcome,
 };
 
 // Lucene HIGH_COMPRESSION, one call on a fresh compressor: the bytes
@@ -236,13 +267,27 @@ deflater.set_strategy(Strategy::Filtered);
 deflater.set_input(data);
 deflater.finish();
 let written = deflater.deflate(&mut buffer, FlushMode::None)?;
+
+// Inflater, call for call: new Inflater(nowrap), setInput, inflate(buf),
+// needsInput, finished, getRemaining, getBytesRead/Written.
+let mut inflater = Inflater::new(Wrapper::Raw);
+inflater.set_input(compressed);
+let produced = inflater.inflate(&mut buffer)?; // Err: DataFormatException
 ```
 
-For Oak's `compressingCodec`, the integrator writes, per stored-fields chunk,
-exactly what `CompressingStoredFieldsWriter.flush` writes around
-`compressor.compress(bufferedDocs.bytes, 0, bufferedDocs.length, fieldsStream)`,
-using one `LuceneHighCompressionCompressor` for the writer's lifetime; the
-term-vectors writer likewise. That file layout is outside this document.
+**Integrated.** froe's Lucene writer writes Oak's `compressingCodec`
+(`SegmentCodec::Compressing`, `index::lucene::codec::compressing_stored_fields`
+with `OAK_COMPRESSING_STORED_FIELDS`): per stored-fields chunk — or per 1 KiB
+slice of a chunk of 2 KiB or more — exactly what
+`CompressingStoredFieldsWriter.flush` writes around
+`compressor.compress(bufferedDocs.bytes, off, len, fieldsStream)`, through
+one `LuceneHighCompressionCompressor` for the writer's lifetime. Lucene's own
+`IndexWriter` with `Codec.forName("compressingCodec")` in the image's JVM
+writes the same `.fdt` and `.fdx` over 12000 documents
+(`tests/fixtures/lucene-4-7-compressing-codec`, compared by
+`lucene_writer_tests.rs`); the file layout is
+[`lucene-4-7-codec.md`](lucene-4-7-codec.md) §3.4. The term-vectors writer is
+never opened, since no field Oak builds stores term vectors.
 
 ## 5. Verification
 
@@ -264,6 +309,11 @@ fixture's `README.md`) and replayed by `crates/froe/src/zlib/vector_tests.rs`:
 * `inflate-vectors.tsv`: 3 128 `Inflater` verdicts on valid,
   truncated, bit-flipped, overwritten, extended, random and hand-crafted
   streams, raw and zlib-wrapped.
+* The `Inflater`'s call-by-call trace (every `inflate` call's output and
+  remaining input, inputs fed in varied chunk sizes, mutated streams) is
+  pinned by the `zip/` vectors of `tika-zipdocs.md` §6, replayed by
+  `crates/froe/src/tika/zip/tests.rs`; its callers' vectors (`zip/`,
+  `pdf-filter/`) pin it through them.
 
 Every vector matches. Unit tests pin the header bytes per level, the empty
 streams (`78 da 03 00 00 00 00 01`, raw `03 00`), a stored block, the

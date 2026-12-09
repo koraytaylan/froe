@@ -6,15 +6,16 @@
 //! aggregate — with a `TextExtractionError` marker from its exception
 //! branches.
 //!
-//! # The departure
+//! # Where the text comes from
 //!
-//! **froe runs no Tika and extracts no text.** A text extractor is a
-//! dependency tree, a set of parsers whose output changes between
-//! versions, and a second thing to be wrong; a reindex that guessed at
-//! extracted text would produce an index that answers fulltext queries
-//! *differently* from Oak's rather than not at all.
+//! With [`OakExtraction`] — the synchronous content-edit path, and plan
+//! 0010's reindex under `--binary-text oak` — froe runs Oak's own
+//! extraction (`extraction.rs`): the image's Tika parsers over the
+//! content, with `maxExtractLength`, the extracted-text cache and the
+//! `TextExtractionError` branches, and in reindex mode the pre-extracted
+//! text first, as Oak's `ExtractedTextCache` consults it first.
 //!
-//! What froe does instead, in order:
+//! Without it, froe extracts nothing, in order:
 //!
 //! 1. **Nothing at all without `jcr:mimeType`** on the node holding the
 //!    binary. That is the gate Oak's own extraction applies first, so a
@@ -22,12 +23,7 @@
 //!    way.
 //! 2. **The pre-extracted text** Oak's own store holds, when the blob has
 //!    an external identity and the operator points froe at that store.
-//!    This is text Oak itself extracted, so it is Oak's answer rather than
-//!    froe's.
-//! 3. **The fallback**: `TextExtractionError`, the marker Oak writes when
-//!    its own extraction failed — which is honest, since froe's extraction
-//!    did not happen — or nothing, for an operator who would rather the
-//!    field were absent.
+//! 3. **The fallback**: `TextExtractionError`, or nothing.
 //!
 //! An **inline** segment blob can never be pre-extracted: the store is
 //! keyed by the blob's content identity, which an inlined value does not
@@ -35,8 +31,161 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::content::BinaryValue;
+use crate::content::node::PropertyValues;
+use crate::content::property::PropertyValue;
+use crate::index::lucene::documents::extraction::{
+    BinaryGate, BlobSource, ExtractionRefusal, ExtractionRuntime, PropertyExtraction,
+};
+use crate::index::lucene::documents::image_tika::{ImageTika, PropertyPlan};
+
+/// How the extraction reads a binary: `Blob.length()` and its stream.
+pub trait BlobReader {
+    /// The binary's length.
+    ///
+    /// # Errors
+    ///
+    /// Why froe cannot know it.
+    fn length(
+        &self,
+        provider: &dyn crate::SegmentProvider,
+        value: &BinaryValue,
+    ) -> Result<u64, ExtractionRefusal>;
+
+    /// The binary's content.
+    ///
+    /// # Errors
+    ///
+    /// Why froe cannot read it.
+    fn content(
+        &self,
+        provider: &dyn crate::SegmentProvider,
+        value: &BinaryValue,
+    ) -> Result<Vec<u8>, ExtractionRefusal>;
+}
+
+/// Reads an external blob's content by its id.
+pub type ExternalReader = dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync;
+
+/// The blobs of a segment store, and of a `FileDataStore` directory when
+/// one is named: what `SegmentBlob` and `DataStoreBlobStore` read.
+#[derive(Clone, Default)]
+pub struct StoreBlobs {
+    /// Reads an external blob's content by its id, when froe can.
+    external: Option<Arc<ExternalReader>>,
+}
+
+impl StoreBlobs {
+    /// Blobs whose external ones are read by `read`.
+    #[must_use]
+    pub fn with_external(read: Arc<ExternalReader>) -> Self {
+        Self {
+            external: Some(read),
+        }
+    }
+
+    fn external(&self, identifier: &str) -> Result<Vec<u8>, ExtractionRefusal> {
+        let unreadable = |reason: String| ExtractionRefusal {
+            rule: "R-external-blob-store",
+            reason: format!(
+                "Oak reads the external binary {identifier} from its blob store, which froe \
+                 cannot read: {reason}"
+            ),
+        };
+        match &self.external {
+            Some(read) => read(identifier).map_err(unreadable),
+            None => Err(unreadable("no data store is named".to_owned())),
+        }
+    }
+}
+
+impl std::fmt::Debug for StoreBlobs {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StoreBlobs")
+            .field("external", &self.external.is_some())
+            .finish()
+    }
+}
+
+impl BlobReader for StoreBlobs {
+    fn length(
+        &self,
+        _provider: &dyn crate::SegmentProvider,
+        value: &BinaryValue,
+    ) -> Result<u64, ExtractionRefusal> {
+        match value {
+            BinaryValue::Inline { length, .. } => Ok(*length),
+            BinaryValue::External { blob_identifier } => blob_identifier
+                .rsplit_once('#')
+                .and_then(|(_, length)| length.parse().ok())
+                .map_or_else(
+                    || {
+                        self.external(blob_identifier)
+                            .map(|content| content.len() as u64)
+                    },
+                    Ok,
+                ),
+        }
+    }
+
+    fn content(
+        &self,
+        provider: &dyn crate::SegmentProvider,
+        value: &BinaryValue,
+    ) -> Result<Vec<u8>, ExtractionRefusal> {
+        match value {
+            BinaryValue::Inline {
+                record_identifier, ..
+            } => crate::content::value::read_binary_content(provider, *record_identifier).map_err(
+                |error| ExtractionRefusal {
+                    rule: "R-store",
+                    reason: format!("reading the binary {record_identifier}: {error}"),
+                },
+            ),
+            BinaryValue::External { blob_identifier } => self.external(blob_identifier),
+        }
+    }
+}
+
+/// Oak's own extraction, as [`super::extraction`] reproduces it: the
+/// definition's settings, the batch's shared runtime and the store's
+/// blobs.
+#[derive(Clone)]
+pub struct OakExtraction {
+    /// The definition's side; `None` until [`BinaryTextPolicy::for_definition`]
+    /// reads it.
+    pub image: Option<ImageTika>,
+    /// What every definition of the batch shares.
+    pub runtime: Arc<ExtractionRuntime>,
+    /// The store's blobs.
+    pub reader: Arc<dyn BlobReader + Send + Sync>,
+    /// Whether the extractor runs in reindex mode, which consults the
+    /// pre-extracted text store first.
+    pub reindex: bool,
+}
+
+impl std::fmt::Debug for OakExtraction {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("OakExtraction")
+            .field("image", &self.image)
+            .field("reindex", &self.reindex)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for OakExtraction {
+    fn eq(&self, other: &Self) -> bool {
+        self.image == other.image
+            && Arc::ptr_eq(&self.runtime, &other.runtime)
+            && self.reindex == other.reindex
+    }
+}
+
+impl Eq for OakExtraction {}
 
 /// The marker Oak's own extraction writes when Tika threw, and what froe
 /// writes in place of an extraction it did not perform.
@@ -68,6 +217,8 @@ pub struct BinaryTextPolicy {
     /// before the rebuild ([`super::image_tika`]).
     /// Keyed by the value's debug form, which names its record or blob.
     known: BTreeMap<String, Option<String>>,
+    /// Oak's own extraction, which answers ahead of the fallback.
+    extraction: Option<OakExtraction>,
 }
 
 impl BinaryTextPolicy {
@@ -78,7 +229,129 @@ impl BinaryTextPolicy {
             fallback,
             pre_extracted_text_directory: None,
             known: BTreeMap::new(),
+            extraction: None,
         }
+    }
+
+    /// The same, extracting every binary as Oak does.
+    #[must_use]
+    pub fn with_extraction(mut self, extraction: OakExtraction) -> Self {
+        self.extraction = Some(extraction);
+        self
+    }
+
+    /// The same, with Oak's extraction configured for the definition at
+    /// `definition_path` — a policy built for every definition of a run
+    /// before any was read.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the definition's reads.
+    pub fn for_definition(
+        &self,
+        definition: &crate::content::node::NodeState<'_>,
+        definition_path: &str,
+    ) -> crate::index::IndexResult<Self> {
+        let mut policy = self.clone();
+        if let Some(extraction) = &mut policy.extraction {
+            extraction.image = Some(ImageTika::for_definition(definition, definition_path)?);
+        }
+        Ok(policy)
+    }
+
+    /// Whether Oak's extraction is reproduced.
+    #[must_use]
+    pub const fn extracts(&self) -> bool {
+        self.extraction.is_some()
+    }
+
+    /// The text of each value of the binary `property`, gated by `gate` —
+    /// `newBinary`'s list, as UTF-16 units.
+    ///
+    /// # Errors
+    ///
+    /// [`ExtractionRefusal`] where froe does not reproduce Oak's extraction.
+    pub fn property_texts(
+        &self,
+        provider: &dyn crate::SegmentProvider,
+        property_name: &str,
+        values: &PropertyValues,
+        gate: &BinaryGate,
+    ) -> Result<Vec<Vec<u16>>, ExtractionRefusal> {
+        let binaries: Vec<&BinaryValue> = match values {
+            PropertyValues::Single(value) => vec![value],
+            PropertyValues::Multiple(values) => values.iter().collect(),
+        }
+        .into_iter()
+        .filter_map(|value| match value {
+            PropertyValue::Binary(binary) => Some(binary),
+            _ => None,
+        })
+        .collect();
+        let Some(extraction) = &self.extraction else {
+            return Ok(binaries
+                .into_iter()
+                .filter_map(|binary| self.text_of(binary, gate.declares_mime_type))
+                .map(|text| text.encode_utf16().collect())
+                .collect());
+        };
+        let Some(image) = &extraction.image else {
+            return Err(ExtractionRefusal {
+                rule: "R-tika-config",
+                reason: "the definition's Tika settings were not read".to_owned(),
+            });
+        };
+        let plan = image.plan(
+            gate.mime_type.as_deref(),
+            gate.encoding.as_deref(),
+            property_name,
+        );
+        let (media_type, canonical, encoding, write_limit) = match plan {
+            PropertyPlan::Nothing => return Ok(Vec::new()),
+            PropertyPlan::Refused(reason) => {
+                return Err(ExtractionRefusal {
+                    rule: "R-tika-config",
+                    reason,
+                });
+            }
+            PropertyPlan::Parse {
+                media_type,
+                canonical,
+                encoding,
+                write_limit,
+            } => (media_type, canonical, encoding, write_limit),
+        };
+        let mut sources = Vec::with_capacity(binaries.len());
+        let mut readers: Vec<Box<super::extraction::ContentReader<'_>>> = Vec::new();
+        for binary in &binaries {
+            let binary: &BinaryValue = binary;
+            readers.push(Box::new(move || {
+                extraction.reader.content(provider, binary)
+            }));
+        }
+        for (binary, read) in binaries.iter().zip(&readers) {
+            sources.push(BlobSource {
+                value: binary,
+                length: extraction.reader.length(provider, binary)?,
+                content: read.as_ref(),
+            });
+        }
+        let pre_extracted = |value: &BinaryValue| match value {
+            BinaryValue::External { blob_identifier } if extraction.reindex => self
+                .pre_extracted_text(blob_identifier)
+                .map(|text| text.encode_utf16().collect()),
+            _ => None,
+        };
+        extraction.runtime.extract_property(
+            &PropertyExtraction {
+                media_type: &media_type,
+                canonical: &canonical,
+                encoding: encoding.as_deref(),
+                write_limit,
+            },
+            &sources,
+            &pre_extracted,
+        )
     }
 
     /// The same, answering `text` for `value` — `None` for no field —

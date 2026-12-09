@@ -34,7 +34,8 @@ use crate::content::node::{NodeState, PropertyValues};
 use crate::content::property::PropertyType;
 use crate::index::lucene::documents::config_util::Reader;
 use crate::index::lucene::documents::rules::fold_case;
-use crate::index::{IndexResult, children_in_tree_order, strict_string};
+use crate::index::lucene::writer::{REGISTERED_CODEC_NAMES, SegmentCodec};
+use crate::index::{IndexError, IndexResult, children_in_tree_order, strict_string};
 
 /// Fails where building Oak's definition from `definition` fails.
 ///
@@ -293,13 +294,38 @@ fn lucene_level(definition: &NodeState<'_>, reader: Reader<'_>) -> IndexResult<(
     reader.boolean(definition, "saveDirectoryListing", true)?;
     reader.int(definition, "maxFieldLength", 0)?;
     if let Some(analyzers) = definition.child_node("analyzers")? {
-        if !analyzers.child_node_entries()?.is_empty() {
-            // `collectAnalyzers` builds each analyzer first, which froe
-            // refuses outright; what that factory throws is not modelled.
-            return Ok(());
+        // `collectAnalyzers` builds every child first — one that throws
+        // fails the definition — then reads `indexOriginalTerm`.
+        if let Some(node) =
+            super::custom_analyzers::read_analyzers(definition, reader.definition_path)?
+        {
+            super::custom_analyzers::build_default(&node, reader.definition_path)?;
         }
         reader.boolean(&analyzers, "indexOriginalTerm", false)?;
     }
-    reader.string(definition, "codec")?;
+    if let Some(name) = reader.string(definition, "codec")? {
+        codec_for_name(&name, reader.definition_path)?;
+    }
     Ok(())
+}
+
+/// `Codec.forName(name)`, which `createCodec` calls for an explicit `codec`
+/// (`NamedSPILoader.lookup` in Lucene 4.7.2).
+///
+/// # Errors
+///
+/// Its `IllegalArgumentException` for a name `oak-lucene`'s registration
+/// does not carry, worded as Lucene words it, with the registered names in
+/// the order the image's JVM lists them.
+pub(crate) fn codec_for_name(name: &str, definition_path: &str) -> IndexResult<SegmentCodec> {
+    SegmentCodec::registered(name).ok_or_else(|| IndexError::DefinitionRejected {
+        definition_path: definition_path.to_owned(),
+        exception: "IllegalArgumentException".to_owned(),
+        details: format!(
+            "A SPI class of type org.apache.lucene.codecs.Codec with name '{name}' does not \
+             exist. You need to add the corresponding JAR file supporting this SPI to your \
+             classpath.The current classpath supports the following names: [{}]",
+            REGISTERED_CODEC_NAMES.join(", ")
+        ),
+    })
 }

@@ -31,6 +31,7 @@ use crate::index::lucene::codec::terms::{
     FieldStatistics, TermStatistics, TermsFieldInfo, TermsWriter,
 };
 use crate::index::lucene::writer::WrittenIndex;
+use crate::index::lucene::writer::codec::ReadOnlyFailure;
 use crate::index::lucene::writer::inverted::{
     LuceneIndexWriter, MAXIMUM_SEGMENT_FILES_OPEN, ValueRecord,
 };
@@ -86,6 +87,9 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             return Ok((self.directory, written));
         }
 
+        // A read-only codec's flush throws once a document reached it; one
+        // that received none flushes nothing, and commits as above.
+        self.codec.fail_if(ReadOnlyFailure::AtFlush)?;
         let document_count = self.document_count;
         // A field has norms when some document inverted it: one met only
         // in a dropped document has none, which is what Lucene's

@@ -55,10 +55,17 @@ mod tokenizers;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use chain::{AnalysisFailure, AnalyzedToken, AnalyzedValue, AnalyzerSession, CustomAnalyzer};
+pub use chain::{
+    AnalysisFailure, AnalyzedToken, AnalyzedValue, AnalyzerSession, ComponentCache, CustomAnalyzer,
+};
 pub use definition::{AnalyzerNode, PropertyValue, build_default_analyzer, create_instance};
 pub use error::{AnalysisError, JavaException};
 pub use version::Version;
+
+/// The crate's one Thai word iterator, shared with `language::thai`.
+pub(crate) use filters::ThaiWordBreaker;
+/// The bundle's class-path files, shared with `language::resources`.
+pub(crate) use resources::classpath_resource;
 
 /// `AbstractAnalysisFactory`'s constructor taking `luceneMatchVersion` out of
 /// the arguments; Oak always supplies it.

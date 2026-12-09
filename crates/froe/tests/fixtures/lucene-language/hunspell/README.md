@@ -71,27 +71,22 @@ Three programs, each run in the image like this:
       docker.io/apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9 \
       -c 'cd /work && javac -d . <Program>.java && java <options> -cp . <Program> <arguments>'
 
-* `CharsetTables.java` writes
-  `src/index/lucene/analysis/language/hunspell/data/charsets.tsv`: every
-  charset of `Charset.availableCharsets()` (173), with its aliases.
-* `CharsetTries.java` (options `--add-opens java.base/sun.nio.cs=ALL-UNNAMED
-  --add-opens jdk.charsets/sun.nio.cs.ext=ALL-UNNAMED`) dumps how each
-  decoder turns bytes into chars, one byte trie per decoder state; its
-  header describes the method. Its arguments were every charset but
-  UTF-8, the nine UTF-16/UTF-32 ones (ported as code) and
-  `x-JISAutoDetect`, with `x-EUC-TW!`, `x-MS932_0213!` and `x-SJIS_0213!`
-  marked single-state. `pack_charsets.py` packs the output (merging states
-  that behave alike) into `data/charset-tries.bin` (1,769,657 bytes,
-  SHA-256 `6b9fc9027fde11d34dbf419f6b466f6a7d2e3dba6f47770f2debab2464e5987e`).
+* `CharsetTables.java` (every charset of `Charset.availableCharsets()`
+  with its aliases) and `CharsetTries.java` with `pack_charsets.py` (each
+  decoder as byte tries, one per state) made the tables froe decoded with
+  before `crate::java_charset` replaced them; their output is no longer
+  committed.
 * `CharsetVectors.java` decodes seeded random byte streams — mostly text
   the charset itself encoded, then mutated — the way the dictionary reads
   its files. `charset-vectors.tsv` is `CharsetVectors 2 80` over the 172
   decodable charsets plus `CharsetVectors 5 80 ISO-2022-CN=x-ISO-2022-CN-CNS`
-  (ISO-2022-CN cannot encode), replayed by `charset.rs`'s unit test.
+  (ISO-2022-CN cannot encode), replayed by `charset.rs`'s unit test
+  through `crate::java_charset`.
   Larger local runs — `CharsetVectors 1 3000` over the 156 stateless
   charsets (468,000 streams), `3 3000` over the 16 stateful ones (48,000)
   and `4 3000` for ISO-2022-CN from both of its encoders (6,000) — agreed
-  completely too (`FROE_CHARSET_VECTORS=<file>` points the test at one).
+  completely with the tries (`FROE_CHARSET_VECTORS=<file>` points the
+  test at one).
 
 ## Stress check (not committed)
 

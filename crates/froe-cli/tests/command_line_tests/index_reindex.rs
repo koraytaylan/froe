@@ -623,6 +623,46 @@ pub(crate) fn a_lucene_definition_without_the_binary_text_flag_is_refused() {
     );
 }
 
+/// `--binary-text oak` reproduces Oak's extraction: the plan names it and
+/// the summary claims no departure.
+#[test]
+pub(crate) fn the_oak_binary_text_choice_extracts_and_says_so() {
+    let (_directory, store, work) = fixture("reindex-lucene-oak", Subject::FlaggedLucene);
+    let work_directory = work.to_str().expect("path");
+    let plan = froe_reindex(
+        &store,
+        &[
+            "--dry-run",
+            "--binary-text",
+            "oak",
+            "--work-directory",
+            work_directory,
+        ],
+    );
+    assert!(plan.status.success(), "{}", plan.stderr);
+    assert!(
+        plan.stdout.contains("binary text Oak's own extraction"),
+        "{}",
+        plan.stdout
+    );
+    let run = froe_reindex(
+        &store,
+        &[
+            "--yes",
+            "--binary-text",
+            "oak",
+            "--work-directory",
+            work_directory,
+        ],
+    );
+    assert!(run.status.success(), "{}", run.stderr);
+    assert!(
+        run.stdout.contains("document") && !run.stdout.contains("was not extracted"),
+        "{}",
+        run.stdout
+    );
+}
+
 /// With the flag, the plan says what it will do and the run does it.
 #[test]
 pub(crate) fn the_binary_text_flag_reaches_the_library_and_the_run_rebuilds() {

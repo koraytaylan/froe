@@ -1,7 +1,7 @@
 //! The break iterator against the JDK's own boundaries.
 
 use super::ThaiWordFilter;
-use super::breaker::{Breaker, DONE};
+use crate::index::lucene::analysis::custom::ThaiWordBreaker;
 use crate::index::lucene::analysis::language::{
     LanguageFilter, MatchVersion, StreamEnd, Term, TermStream,
 };
@@ -9,8 +9,11 @@ use crate::index::lucene::analysis::language::{
 /// The word boundaries the JDK's Thai iterator reports for a text after
 /// `setText`: every `next()` until `DONE`, without the initial 0.
 fn word_breaks(units: &[u16]) -> Vec<i32> {
-    let mut breaker = Breaker::new(units);
-    std::iter::from_fn(|| Some(breaker.next()).filter(|&position| position != DONE)).collect()
+    let mut breaker = ThaiWordBreaker::new(units).expect("DBBI_AVAILABLE");
+    std::iter::from_fn(|| {
+        Some(breaker.next()).filter(|&position| position != ThaiWordBreaker::DONE)
+    })
+    .collect()
 }
 
 fn units(text: &str) -> Vec<u16> {

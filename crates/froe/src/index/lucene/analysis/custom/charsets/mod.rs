@@ -2,19 +2,11 @@
 //! it: what the hyphenation grammar reader needs for the encodings the
 //! image's Xerces hands to the JDK rather than decoding itself.
 //!
-//! [`JavaCharsets`] is the seam: a future `froe::java_charset` implements
-//! it for every charset; [`Jdk21Charsets`] is the implementation carried
-//! here, built from the image's JVM (`data/jdk/charsets.txt`,
-//! `data/jdk/single-byte-charsets.bin`): the Unicode decoders and every
-//! stateless single-byte charset, the multi-byte non-Unicode ones known by
-//! name but not decoded.
+//! [`JavaCharsets`] is the seam; its implementation is
+//! [`crate::java_charset::JdkCharsets`], froe's port of every charset of
+//! the image's JDK.
 
-mod unicode;
-
-use std::collections::HashMap;
-use std::sync::OnceLock;
-
-pub(crate) use unicode::{ByteOrder, UnicodeDecoder};
+use crate::java_charset::{Availability, Charset, JdkCharsets};
 
 /// A charset's decoder as `InputStreamReader` drives it.
 pub(crate) trait JavaDecoder {
@@ -30,8 +22,9 @@ pub(crate) enum CharsetLookup {
     /// No charset of the JVM has the name: `InputStreamReader` throws
     /// `UnsupportedEncodingException`.
     Missing,
-    /// The JVM has the charset, the implementation does not decode it.
-    NotDecoded(String),
+    /// The JVM has the charset, but what it decodes depends on reads the
+    /// reader does not follow: the reason.
+    Undecidable(String),
 }
 
 /// The JVM's charsets.
@@ -41,121 +34,40 @@ pub(crate) trait JavaCharsets {
     fn lookup(&self, name: &str) -> CharsetLookup;
 }
 
-/// The charsets of the image's JDK 21.
-pub(crate) struct Jdk21Charsets;
+/// `x-JISAutoDetect`, the one charset of the image whose decoder answers
+/// differently depending on where the stream's reads cut the input: it
+/// chooses among three decoders from the bytes of the read that brings the
+/// first non-ASCII byte. Every other decoder keeps its state across reads,
+/// so a whole-stream decode is what any sequence of reads gives.
+const CUT_DEPENDENT: &str = "x-JISAutoDetect";
 
-/// How the port decodes one charset.
-#[derive(Clone, Debug)]
-enum Kind {
-    /// The n-th single-byte table.
-    SingleByte(usize),
-    /// A Unicode decoder.
-    Unicode(UnicodeDecoder),
-    /// A multi-byte non-Unicode charset, not decoded.
-    MultiByte,
-}
-
-/// One charset: canonical name and decoding.
-#[derive(Debug)]
-struct Charset {
-    name: String,
-    kind: Kind,
-}
-
-/// The parsed registry: charsets and their names, lower-cased.
-struct Registry {
-    charsets: Vec<Charset>,
-    names: HashMap<String, usize>,
-    tables: Vec<[u16; 256]>,
-}
-
-const CHARSETS: &str = include_str!("../data/jdk/charsets.txt");
-const SINGLE_BYTE: &[u8] = include_bytes!("../data/jdk/single-byte-charsets.bin");
-
-fn registry() -> &'static Registry {
-    static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        let tables = SINGLE_BYTE
-            .chunks_exact(512)
-            .map(|chunk| {
-                let mut table = [0_u16; 256];
-                for (slot, pair) in table.iter_mut().zip(chunk.chunks_exact(2)) {
-                    *slot = u16::from_le_bytes([pair[0], pair[1]]);
-                }
-                table
-            })
-            .collect();
-        let mut charsets = Vec::new();
-        let mut names = HashMap::new();
-        for line in CHARSETS.lines().filter(|line| !line.starts_with('#')) {
-            let mut fields = line.split('\t');
-            let (Some(name), Some(aliases), Some(kind)) =
-                (fields.next(), fields.next(), fields.next())
-            else {
-                continue;
-            };
-            let kind = match kind.strip_prefix("single:") {
-                Some(index) => Kind::SingleByte(index.parse().unwrap_or_default()),
-                None => UnicodeDecoder::named(kind).map_or(Kind::MultiByte, Kind::Unicode),
-            };
-            let index = charsets.len();
-            names.insert(name.to_ascii_lowercase(), index);
-            for alias in aliases.split(',').filter(|alias| !alias.is_empty()) {
-                names.entry(alias.to_ascii_lowercase()).or_insert(index);
+impl JavaCharsets for JdkCharsets {
+    fn lookup(&self, name: &str) -> CharsetLookup {
+        match Charset::for_name(name) {
+            None => CharsetLookup::Missing,
+            Some(charset) if charset.name() == CUT_DEPENDENT => {
+                CharsetLookup::Undecidable(format!(
+                    "the charset {CUT_DEPENDENT}, whose choice of decoder depends on where Xerces' \
+                 reads cut the stream"
+                ))
             }
-            charsets.push(Charset {
-                name: name.to_owned(),
-                kind,
-            });
+            Some(charset) => CharsetLookup::Decoder(Box::new(charset)),
         }
-        Registry {
-            charsets,
-            names,
-            tables,
-        }
-    })
-}
-
-/// A stateless single-byte decoder.
-struct SingleByteDecoder(&'static [u16; 256]);
-
-impl JavaDecoder for SingleByteDecoder {
-    fn decode(&self, bytes: &[u8]) -> Vec<u16> {
-        bytes
-            .iter()
-            .map(|&byte| self.0[usize::from(byte)])
-            .collect()
     }
 }
 
-impl JavaCharsets for Jdk21Charsets {
-    fn lookup(&self, name: &str) -> CharsetLookup {
-        let registry = registry();
-        let Some(&index) = registry.names.get(&name.to_ascii_lowercase()) else {
-            return CharsetLookup::Missing;
-        };
-        let charset = &registry.charsets[index];
-        match &charset.kind {
-            Kind::SingleByte(table) => match registry.tables.get(*table) {
-                Some(table) => CharsetLookup::Decoder(Box::new(SingleByteDecoder(table))),
-                None => CharsetLookup::NotDecoded(charset.name.clone()),
-            },
-            Kind::Unicode(decoder) => CharsetLookup::Decoder(Box::new(*decoder)),
-            Kind::MultiByte => CharsetLookup::NotDecoded(charset.name.clone()),
-        }
+impl JavaDecoder for Charset {
+    /// `InputStreamReader` over a stream that reads in full: the cuts
+    /// never change what these decoders produce.
+    fn decode(&self, bytes: &[u8]) -> Vec<u16> {
+        Charset::decode(*self, bytes, Availability::Remaining)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CharsetLookup, JavaCharsets, Jdk21Charsets, registry};
-
-    /// The canonical name of the charset `name` resolves to.
-    fn canonical_name(name: &str) -> Option<&'static str> {
-        let registry = registry();
-        let index = *registry.names.get(&name.to_ascii_lowercase())?;
-        Some(registry.charsets[index].name.as_str())
-    }
+    use super::{CharsetLookup, JavaCharsets};
+    use crate::java_charset::JdkCharsets;
 
     fn hex_bytes(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -171,6 +83,9 @@ mod tests {
             .collect()
     }
 
+    /// `jdk-decoders.txt` (`JdkCharsets.java`: `InputStreamReader` over
+    /// seeded byte strings in the image's JVM), a cross-check of
+    /// `java_charset` through this seam.
     #[test]
     fn decoders_match_the_image() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -183,7 +98,7 @@ mod tests {
             let [name, input, output] = fields[..] else {
                 panic!("malformed vector {line}");
             };
-            let CharsetLookup::Decoder(decoder) = Jdk21Charsets.lookup(name) else {
+            let CharsetLookup::Decoder(decoder) = JdkCharsets.lookup(name) else {
                 panic!("{name} is not decoded");
             };
             count += 1;
@@ -203,15 +118,20 @@ mod tests {
 
     #[test]
     fn names_resolve_as_charset_for_name() {
-        assert_eq!(canonical_name("latin1"), Some("ISO-8859-1"));
-        assert_eq!(canonical_name("UnicodeBig"), Some("UTF-16"));
+        let decode = |name: &str, bytes: &[u8]| match JdkCharsets.lookup(name) {
+            CharsetLookup::Decoder(decoder) => decoder.decode(bytes),
+            _ => panic!("{name} is not decoded"),
+        };
+        assert_eq!(decode("latin1", &[0xe9]), [0xe9]);
+        assert_eq!(decode("UnicodeBig", &[0xfe, 0xff, 0x00, 0x41]), [0x41]);
+        assert_eq!(decode("shift_jis", &[0x82, 0xa0]), [0x3042]);
         assert!(matches!(
-            Jdk21Charsets.lookup("no-such"),
+            JdkCharsets.lookup("no-such"),
             CharsetLookup::Missing
         ));
         assert!(matches!(
-            Jdk21Charsets.lookup("shift_jis"),
-            CharsetLookup::NotDecoded(_)
+            JdkCharsets.lookup("x-jisautodetect"),
+            CharsetLookup::Undecidable(_)
         ));
     }
 }

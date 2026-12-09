@@ -34,7 +34,7 @@ use crate::index::lucene::documents::binaries::BinaryTextPolicy;
 use crate::index::lucene::documents::document_maker::DocumentMaker;
 use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
-use crate::index::lucene::writer::{LuceneIndexWriter, SegmentCodec, WrittenIndex};
+use crate::index::lucene::writer::{LuceneIndexWriter, WrittenIndex};
 use crate::index::path_filter::PathVerdict;
 use crate::progress::{ProgressObserver, Step, WorkUnit, count, observe};
 use crate::segment::record::RecordIdentifier;
@@ -340,11 +340,7 @@ fn make_and_write_documents(
         (*runs).clone(),
         (*budget).clone(),
     )
-    .with_codec(if rules.codec.is_lucene46() {
-        SegmentCodec::Lucene46
-    } else {
-        SegmentCodec::Oak
-    });
+    .with_codec(rules.codec.segment_codec());
     let maker = DocumentMaker::new(&definition.path, rules, (*policy).clone());
     let mut nodes_visited = 0u64;
     let mut documents = 0u64;

@@ -100,7 +100,8 @@ public boolean fulltextEnabled() {
 — a rule with node aggregates, or one with a property definition that is
 indexed and either `analyzed` or `nodeScopeIndex`. **`useInSuggest` and
 `useInSpellcheck` are not in it**, and a definition whose only fulltext
-intent is one of those two therefore gets `Lucene46` and is refused here.
+intent is one of those two therefore gets `Lucene46` (which froe writes,
+`lucene-4-7-codec.md` §3.4).
 The patterns count as well as the exact names: `hasAnyFullTextEnabledProperty`
 walks `propDefinitions` and then `namePatterns`.
 
@@ -1314,6 +1315,16 @@ and `maxExtractLength` are the text store's own.
 **An inline segment blob cannot be pre-extracted**: the pre-extracted store
 is keyed by the blob's content identity, which an inlined value does not
 have.
+
+*Integrated (plan 0012).* `documents/extraction.rs` reproduces
+`FulltextBinaryTextExtractor.newBinary` and `ExtractedTextCache` (see
+`write-index-lifecycle.md` §6.6), used by the synchronous content-edit
+path and by plan 0010's reindex under `--binary-text oak`; the
+`TextExtractionError` marker and the pre-extracted store remain the
+fallbacks of `marker` and `skip`. Each extracted value is analyzed as
+UTF-16 units (so a lone surrogate reaches `WordDelimiterFilter` as Lucene
+sees it) and stored as Lucene's UTF-8 conversion stores it (a lone
+surrogate as U+FFFD).
 
 ---
 

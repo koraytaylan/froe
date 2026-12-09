@@ -109,7 +109,7 @@ with the parser's `parse` method read up to its first failure:
 | `chm.ChmParser` | 3 | fails: the extractor throws, or `new HtmlParser()` throws `NoClassDefFoundError` (TagSoup) before any entry is decompressed | **exact** (Failed; `chm::parse_chm`, [`tika-docs.md`](tika-docs.md)) |
 | `wordperfect.WordPerfectParser` | 3 | text | **exact** (`wordperfect::parse_wordperfect`, [`tika-docs.md`](tika-docs.md)) |
 | `audio.AudioParser` | 3 | metadata-only head | **exact** (`audio::parse_audio`, [`tika-media.md`](tika-media.md)) |
-| `csv.TextAndCSVParser` (`text/plain`, `text/csv`, `text/tsv`) | 3 | fails ("Failed to detect the character encoding") unless an HTML `<meta charset>` is found: only the HTML encoding detector is loaded | refused; as an embedded parse, ported for an mbox message; otherwise fails where the image does (no `<meta>` and no `charset` parameter) and is refused |
+| `csv.TextAndCSVParser` (`text/plain`, `text/csv`, `text/tsv`) | 3 | fails ("Failed to detect the character encoding") unless an HTML `<meta charset>` is found or `Content-Type` names a charset: only the HTML encoding detector is loaded; a sniffed table fails (`NoClassDefFoundError`, commons-csv) | **exact** (`registry::text_and_csv` over `tika_text`'s reader, [`tika-text.md`](tika-text.md)), top level and embedded |
 | `mif.MIFParser` | 2 | text when the HTML encoding detector finds a `<meta charset>` and the version line is `<MIFFile ` + digits ≥ 8; fails otherwise | **exact** (`mif::parse_mif`, [`tika-docs.md`](tika-docs.md)) |
 | `microsoft.TNEFParser` | 2 | fails: POI `HMEFMessage` | **exact** (Failed) |
 | `audio.MidiParser` | 2 | text (meta events) | **exact** (`midi::parse_midi`, [`tika-media.md`](tika-media.md)) |
@@ -120,7 +120,7 @@ with the parser's `parse` method read up to its first failure:
 | `geo.topic.GeoParser` | 1 | nothing: no gazetteer/model | **exact** (`""`) |
 | `asm.ClassParser` | 1 | text (class outline, ASM 9.9.1) | **exact** (`class::parse_class`, [`tika-misc.md`](tika-misc.md)) |
 | `mbox.MboxParser` | 1 | text | **exact** (`mbox::parse_mbox`, [`tika-misc.md`](tika-misc.md)); its messages' `TextAndCSVParser` parse is ported (§8.3) |
-| `microsoft.onenote.OneNoteParser` | 1 | text; FSSHTTPB fails (`NoClassDefFoundError`, POI) or falls back to the string dump | **exact** (one refusal: a self-referencing cycle under a write limit; `onenote::parse_onenote`, [`tika-onenote.md`](tika-onenote.md)) |
+| `microsoft.onenote.OneNoteParser` | 1 | text; FSSHTTPB fails (`NoClassDefFoundError`, POI) or falls back to the string dump | **exact** (`onenote::parse_onenote`, [`tika-onenote.md`](tika-onenote.md)); decided refusals where the walk outgrows the stack or heap (§7) |
 | `pdf.PDFParser` | 1 | text | **exact** (§5) |
 | `rtf.RTFParser` | 1 | text | **exact** (§4) |
 | `crypto.TSDParser` | 1 | fails: Bouncy Castle | **exact** (Failed) |
@@ -144,11 +144,11 @@ with the parser's `parse` method read up to its first failure:
 | `image.ICNSParser` | 1 | fails: POI `IOUtils` | **exact** (Failed) |
 | `image.WebPParser` | 1 | fails: `com.drew` | **exact** (Failed) |
 | `image.ImageParser` (`image/x-jbig2`) | 1 | head only (metadata) | **exact** (`jbig2::parse_jbig2`, [`tika-media.md`](tika-media.md)) |
-| `iptc.IptcAnpaParser` | 1 | text | **exact** (`anpa::parse_anpa`, [`tika-misc.md`](tika-misc.md)); refuses a format-less message whose outcome depends on earlier parses |
+| `iptc.IptcAnpaParser` | 1 | text | **exact** (`anpa::parse_anpa`, [`tika-misc.md`](tika-misc.md)); a format-less message is `Undecidable::JvmHistory` unless `parse_blob` knows the singleton's format |
 | `video.FLVParser` | 1 | head only (metadata) | **exact** (`flv::parse_flv`, [`tika-media.md`](tika-media.md)) |
 
-froe reproduces 220 of the 223 types exactly through `registry`; only the
-three `TextAndCSVParser` types are refused. The parsers marked **exact**
+froe reproduces all 223 types exactly through `registry`, up to the
+refusals §7 lists. The parsers marked **exact**
 with a module name are ported as their own modules, each with a
 `parse_<format>` entry point of [`parse`](#6-integrator-api)'s signature
 and a `parse` that `registry::run` dispatches to, so both give the same
@@ -204,8 +204,7 @@ Embedded objects behave as follows:
     it has its own `SecureContentHandler` and no write limit, and its
     body events are replayed into the outer XHTML handler.
     `TikaException` is swallowed.
-  - The picture is refused only when the detected type's parser is one
-    froe does not run.
+  - Every detected type's parser runs (`TextAndCSVParser` included).
 
 **Verification** (`tests/tika_rtf_tests.rs`), each vector at four write
 limits (none, 0, half, length − 1), 0 differences in every corpus:
@@ -214,14 +213,13 @@ limits (none, 0, half, length − 1), 0 differences in every corpus:
   mutations, the JDK's `RTFEditorKit` output). 5998 comparisons agree, 2
   vectors refused (pictures detected as a type froe does not parse).
 - `rtf-multibyte/`: 300 vectors in code pages 932, 936, 949 and 950 and
-  the matching `\fcharset`s, with malformed sequences. The test's charset
-  stand-in answers every decode request from `charset-decodes.txt`, which
-  the image's JDK produced for exactly the requests froe makes (recorded
-  with `FROE_RECORD_CHARSETS`). 1200 comparisons agree, none refused.
-- `rtf-pict/`: pictures of every kind with and without descriptions. 1644
-  comparisons agree; 112 vectors refused, all of them detected as a type
-  whose parser froe does not dispatch yet (TextAndCSV 86, DcXML 20, and
-  Mp3, Audio, CHM, MIF and ISArchive).
+  the matching `\fcharset`s, with malformed sequences, decoded by
+  `JdkCharsets`; `charset-decodes.txt`, the image's JDK decodes of every
+  request froe made over `rtf/` and `rtf-multibyte/`, cross-checks it.
+  1200 comparisons agree, none refused.
+- `rtf-pict/`: pictures of every kind with and without descriptions. 2092
+  comparisons agree, none refused (the pictures detected as text now go
+  through `TextAndCSVParser`).
 - `detect/`: 3303 byte prefixes, each answered by the image's `OSGi`
   detector. All match.
 - `reuse/` (`tests/tika_reuse_tests.rs`): 40 groups, 141 values parsed
@@ -236,7 +234,7 @@ limits (none, 0, half, length − 1), 0 differences in every corpus:
 |---|---|
 | `cos.rs` | the COS object model |
 | `parser/` | `BaseParser`, `COSParser` (lenient, brute-force repairs, trailer rebuild), `PDFParser`, `XrefTrailerResolver`, xref and object streams, `PDFStreamParser` |
-| `filter/` | Flate (own inflater, zlib 1.3.1's verdicts per 2048-byte read), LZW, ASCIIHex, ASCII85, RunLength, PNG/TIFF predictors, Identity crypt |
+| `filter/` | Flate (`crate::zlib::Inflater` driven as `FlateFilter` drives `java.util.zip.Inflater`: 2048-byte reads, 1024-byte `inflate` calls, earlier output kept on a later `DataFormatException`), LZW, ASCIIHex, ASCII85, RunLength, PNG/TIFF predictors, Identity crypt |
 | `crypt/` | `StandardSecurityHandler` with the empty password: V1/2/4/5, R2–6, RC4, AES-128/256, SHA-384/512 |
 | `font_data/` | standard-14 AFMs, encodings, glyph lists, `CMapParser` and all predefined CMaps, JDK Unicode tables |
 | `font/` | `PDFontFactory`, Type1, TrueType (FontBox TTF parser), Type3, Type0 with CIDFontType0/2, and `FontMapperImpl` over the image's fixed font set (8 DejaVu fonts and PDFBox's LiberationSans, shipped as the tables PDFBox reads) |
@@ -285,17 +283,27 @@ Closed since the first port:
 What PDF still refuses:
 
 - **DCT data that does start a JPEG.** Decoding it needs libjpeg.
-- **Limits the JVM decides:**
+- **Limits the JVM decides** (`Undecidable::Heap` or `StackDepth`, through
+  `PdfError::Undecidable`):
   - outputs over 256 MiB;
   - object-stream skips between about 300 MB and the heap size;
-  - more than 4M distinct CIDs in `W`/`W2`;
-  - page trees nested deeper than 2048;
-  - xref streams over 50M rows;
-  - Type 1 subroutines nested past 500, CFF subroutines past 200, and
-    `seac` past 200 (stack overflow).
-- **Inputs on which PDFBox never returns:**
+  - more than 4M distinct CIDs in `W`/`W2`, `CMap` ranges over 2M
+    mappings, Type 1 `Subrs` over 16M entries or charstrings over 64 MiB,
+    Type 1 charstrings expanding past 4M items, CFF copies padded past
+    64 MiB, `kern` tables over 1M subtables (Heap);
+  - page trees nested deeper than 1000 (`PDPageTree`) or 2048
+    (`checkPagesDictionary`), `CMap` tokens nested past 256, Type 1
+    subroutines nested past 500, CFF subroutines past 200, and `seac`
+    past 200 (StackDepth);
+  - xref streams over 50M rows (Heap).
+- **Inputs on which PDFBox never returns** (`Undecidable::Hang`):
   - a TIFF predictor with empty rows;
-  - a `W` range ending at `Integer.MAX_VALUE`.
+  - a `W` range ending at `Integer.MAX_VALUE`;
+  - a font whose `readCode` consumes no byte (`showText` never advances).
+
+  Once `PDF2XHTML` has recorded an exception and no write limit applies, a
+  StackDepth or Heap refusal is Failed instead: either way the parse ends
+  in an exception.
 
   Oak extracts a blob of up to 16384 bytes in the committing thread with
   no timeout, so the commit would hang, and froe must refuse. A larger
@@ -320,33 +328,94 @@ pub fn froe::tika::parse(
 
 - `Ok(text)` is the string Oak indexes.
 - `Err(Failed { .. })` means Oak indexes `TextExtractionError`.
-- `Err(Unsupported { .. })` means froe must keep refusing. This replaces
-  today's `R-tika-parser` refusal for the types listed as **exact** in §3.
+- `Err(Unsupported { .. })` means froe does not reproduce the parse (§7)
+  and must keep refusing.
+- `Err(Undecidable { cause, .. })` means the image's own outcome depends on
+  `cause` — the JVM's stack or heap, the wall clock, a parse that never
+  returns, an earlier parse's state, or the deployment — a decided
+  refusal.
 - `registry::leaf_parser(media_type)` answers which parser a type reaches.
 - Each ported module's `parse_<format>` gives the same result as `parse`
   for its types; the corpus tests run both.
 
 The module is not yet wired into the document maker.
 
-`JavaCharsets` (`tika/charsets.rs`) is the only seam to `java_charset`:
+`JavaCharsets` (`tika/charsets.rs`) is the parsers' seam to
+`java_charset` (the Xerces port drives its incremental decoder directly,
+§8.5):
 
 - `decode(canonical_name, bytes) -> Option<Vec<u16>>`, with JDK
   `CodingErrorAction.REPLACE` semantics over the complete input.
-- `None` makes the parse `Unsupported`.
+- `None` (a name the image has no charset for) makes the parse
+  `Unsupported`.
 
-The tests use single-byte tables dumped from the image's JDK
-(`fixtures/tika/charsets.txt`).
+Its production implementation is `crate::java_charset::JdkCharsets`
+(§8.5); the tests use it too.
 
 ## 7. Not reproduced, and why
 
-- **The PDF refusals listed in §5.**
-- **RTF pictures detected as a type froe does not dispatch** (§4).
+Every outcome but text and Failed is one of two refusals.
+
+**Decided refusals** (`ExtractionError::Undecidable`): the image's own
+outcome depends on something froe cannot know.
+
+| Cause | Where |
+|---|---|
+| `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
+| `Heap` | PDF (§5); a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
+| `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
+| `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors) |
+
+**froe's gaps** (`ExtractionError::Unsupported`):
+
+- **PDF:** DCT data that starts a JPEG (libjpeg); `/Adobe.PubSec`; a
+  string `/Subtype (Image)`; an `/Encrypt /Filter` string outside
+  printable ASCII; embedded files and file-attachment annotations; XFA;
+  `AcroFormDefaultsProcessor` changing shared resources; a field value
+  stream's `toTextString`; `Integer.parseInt` of non-ASCII digits (button
+  values, XMP integers, `uniXXXX` glyph names); dates `DateConverter` or
+  jempbox parse outside the canonical forms, the years 1583–9999 or
+  ASCII; an octal-escaped metadata value; an XMP packet in an encoding
+  the port does not decode or whose markup scan disagrees with the parse;
+  `COSFloat`/`COSArray`/`COSDictionary` `toString`; a non-ASCII
+  `PDFDocEncoding` font string; a `HashMap` bin that becomes a tree; the
+  hash order of more than 1M CID widths; a multi-unit diacritic or one
+  without an NFKC entry; text or a Unicode mapping with an unpaired
+  surrogate; `CMap.getCodesFromUnicode`; a CJK substitute scored by
+  PANOSE or an OpenType substitute; predefined `CMap` names with `/` or a
+  mismatched declared name.
+- **ODF and zip containers:** an entry inflating past 256 MiB; ignorable
+  whitespace in a body (only a DTD makes Xerces report it); a picture
+  whose text meets `SecureContentHandler` at a point froe does not know,
+  or whose failing entry a parser reads past the detector's prefix; a
+  user-defined metadata name with an unpaired surrogate.
+- **Other parsers:** RTF `\bin` data past the memory limit or truncated
+  inside a picture (recorded as a metadata exception); an AMF map whose
+  `HashMap` bin became a tree, or an AMF value whose `toString` is not
+  reproduced; `ImageParser` translating an ImageIO name an earlier parse
+  left; `ISArchiveParser` and `MIFParser` with a `Content-Type` charset
+  parameter; `MIFParser` where the first 8192 bytes decode differently
+  alone; ASM's dynamic `ConstantValue`; the work budgets froe sets
+  instead of following loops it cannot bound cheaply (fontbox 50M steps,
+  ASM 20M, OneNote 2M walk visits).
+- **Unreachable in production:** a charset `JdkCharsets` lacks (every
+  name these parsers ask for is in the image), a metadata value with an
+  unpaired surrogate from a document Xerces accepts, and
+  `LeafParser::Other` for a parser but `TextAndCSVParser`.
+- **The `String` API:** `parse` (not `parse_units`) when the write limit
+  splits a surrogate pair.
+
+Metadata values only the head reads (TrueType names, the class title,
+XLIFF and XLZ attributes) keep an unpaired surrogate as U+FFFD
+(`metadata::head_value`), which is what `SafeContentHandler` writes for
+the title; values a handler compares stay strict.
 
 ## 8. Integration of the ported leaf parsers
 
 The parsers marked **exact** with a module name in §3 are complete,
-verified and dispatched. 8.1, 8.3 and the first bullet of 8.4 are done;
-8.2, the second bullet of 8.4, 8.5 and `TextAndCSVParser` remain open.
+verified and dispatched. 8.1, 8.3, 8.5 and the first bullet of 8.4 are
+done, and so is `TextAndCSVParser` (8.3); 8.2 and the second bullet of
+8.4 remain open.
 
 ### 8.1 Registry (`registry.rs`) — done
 
@@ -434,13 +503,18 @@ every registered type (`mime` tests); the two stay separate.
   detector's prefix is reproduced only where no parser reads it.
 - `mbox` hands each message, as `message/rfc822`, to `parse_embedded`.
   The type resolves through `text/x-tika-text-based-message` to
-  `text/plain`, so to `TextAndCSVParser`. For exactly that type,
-  `mbox::message_text` reads the message as the image does (verified on
-  every mbox vector); its charset detection is `htmlcharset`. Any other
-  embedded `TextAndCSVParser` parse goes to `registry::text_and_csv`,
-  which throws (swallowed) where `AutoDetectReader` finds no charset and
-  refuses where the image reads text.
-- Open: `TextAndCSVParser` itself (the `tika_text` port).
+  `text/plain`, so to `TextAndCSVParser`.
+- `TextAndCSVParser` (`registry/text_and_csv.rs`) reads with
+  `tika_text::text_and_csv`: `HtmlEncodingDetector`, then the
+  `Content-Type` charset; `CSVSniffer` only for a base type of
+  `text/plain`, `text/csv` or `text/tsv` (a table fails with
+  `NoClassDefFoundError`, commons-csv being absent); then one paragraph,
+  a `characters` call per `read(char[4096])`. An embedded stream answers
+  `available()` to the end (`BlobStream::Remaining`); the top-level parse
+  takes the blob's (`parse_blob`). `tika_text`'s 2538 single-valued
+  vectors agree through `parse_blob`
+  (`the_tika_parse_chain_extracts_what_the_images_oak_extracted`), and
+  every mbox, RTF-picture and ODF-picture vector agrees.
 
 ### 8.4 Sink changes (`sink.rs`)
 
@@ -455,20 +529,25 @@ every registered type (`mime` tests); the two stay separate.
   it, `parse` must return `Vec<u16>`, or the caller must index the lossy
   form exactly as Lucene 4.7.2 analyzes a lone surrogate.
 
-### 8.5 Charsets
+### 8.5 Charsets — done
 
-`JavaCharsets::decode` decodes a whole input; every parser except the
-Xerces port uses it.
+`crate::java_charset` is froe's one implementation of the image's JDK
+charsets (all 173), and every parser reaches it:
 
-Xerces reads through `InputStreamReader`, so its chunking and error
-positions depend on an incremental decoder. `xml::decoder::JavaDecoder`
-(`decode_loop` over `src`/`dst` with the JDK's buffer sizes) is that
-hook, and `xml::decoder::jdk_decoder` is the place to plug the
-`java_charset` port in.
+- `JavaCharsets::decode` decodes a whole input; its production
+  implementation is `crate::java_charset::JdkCharsets`
+  (`CharsetDecoder.decode(ByteBuffer)` with `REPLACE`: one
+  `decode(in, out, true)`, `flush`, the output grown to `2n + 1` on
+  overflow). Every parser but the Xerces port uses it.
+- Xerces reads through `InputStreamReader`, so its chunking and error
+  positions depend on an incremental decoder: `xml::decoder`'s
+  `StreamDecoder` drives `java_charset`'s `CharsetDecoder` for whatever
+  charset the name resolves to (`Charset::for_name`), multi-byte ones
+  included.
 
-The 85 remaining `xml` refusals are multi-byte charsets that only this
-hook can serve. The tests use tables dumped from the image
-(`fixtures/tika/leaf-charsets/tables.txt` and `xml/tables/`).
+The tests use `JdkCharsets` throughout. `fixtures/tika/charsets.txt` and
+`charset-decodes.txt` stay as cross-checks of it (the RTF tests), the
+image's own answers for the names and decodes the RTF parser uses.
 
 ### 8.6 Not parsers
 

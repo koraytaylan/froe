@@ -24,8 +24,8 @@ newline per metadata value present at the first element (four
 | `asm.ClassParser` | `class` | 292 | 1168 / 0 / 0 |
 | `font.TrueTypeParser` | `ttf` | 433 | 1732 / 0 / 0 |
 
-The mbox messages whose `<meta>` names ISO-8859-15 decode through the
-harness's full single-byte table dump (`leaf-charsets/tables.txt`); the
+The mbox messages whose `<meta>` names ISO-8859-15 decode through
+`crate::java_charset` (`JdkCharsets`, as every test harness uses); the
 14 ANPA refusals depend on the format a previous parse left.
 
 Every exception a parse throws reaches Oak as a failed extraction; the

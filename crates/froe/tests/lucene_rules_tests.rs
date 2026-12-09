@@ -23,6 +23,7 @@ use froe::content::PropertyType;
 use froe::index::lucene::documents::aggregate::{Included, Matcher};
 use froe::index::lucene::documents::name_pattern::ALL_PROPERTIES;
 use froe::index::lucene::documents::rules::{CodecVerdict, IndexingRules, PropertyDefinition};
+use froe::index::lucene::writer::{REGISTERED_CODEC_NAMES, SegmentCodec};
 use froe::index::{IndexError, IndexWarning};
 use froe::store::Repository;
 use support::lucene_definition_layout::{Node, TestDirectory, publish, read_rules};
@@ -87,8 +88,10 @@ fn the_default_shape_reads_as_an_oak_codec_definition() {
     );
 }
 
+/// A definition that is not fulltext-enabled and names no codec keeps
+/// Lucene's default, `Lucene46`, which plan 0012 writes.
 #[test]
-fn a_definition_that_is_not_fulltext_enabled_is_refused_by_name() {
+fn a_definition_that_is_not_fulltext_enabled_takes_lucene_s_default_codec() {
     let mut definition = default_definition();
     definition.children[0].1.children[0].1.children[0]
         .1
@@ -97,20 +100,44 @@ fn a_definition_that_is_not_fulltext_enabled_is_refused_by_name() {
         .string("name", "jcr:title")
         .boolean("propertyIndex", true);
     let (_directory, rules) = read_rules("not-fulltext", &definition, None);
-    let Err(refusal) = rules else {
-        panic!("a definition without a fulltext-enabled property is refused");
-    };
-    assert!(refusal.to_string().contains("Lucene46"), "{refusal}");
+    let rules = rules.expect("Lucene46 is written");
+    assert_eq!(rules.codec, CodecVerdict::Lucene46);
+    assert_eq!(rules.codec.segment_codec(), SegmentCodec::Lucene46);
 }
 
+/// Every name `Codec.forName` resolves in the image is a verdict, not a
+/// refusal: the writable codecs are written, and the read-only ones fail
+/// in the writer as Lucene's do.
 #[test]
-fn an_explicit_codec_is_refused_by_name() {
-    let definition = default_definition().string("codec", "Lucene46");
-    let (_directory, rules) = read_rules("explicit-codec", &definition, None);
-    let Err(refusal) = rules else {
-        panic!("an explicit codec is refused");
+fn every_registered_codec_name_is_a_verdict() {
+    for name in REGISTERED_CODEC_NAMES {
+        let definition = default_definition().string("codec", name);
+        let (_directory, rules) = read_rules("explicit-codec", &definition, None);
+        let rules = rules.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(rules.codec.segment_codec().name(), name);
+    }
+}
+
+/// A name nothing registers fails `Codec.forName` with Lucene's own
+/// `IllegalArgumentException`, listing the image's names in its order.
+#[test]
+fn an_unregistered_codec_fails_as_codec_for_name_does() {
+    let definition = default_definition().string("codec", "Lucene3x");
+    let (_directory, rules) = read_rules("unregistered-codec", &definition, None);
+    let Err(IndexError::DefinitionRejected {
+        exception, details, ..
+    }) = rules
+    else {
+        panic!("an unregistered codec fails the definition's build");
     };
-    assert!(refusal.to_string().contains("Lucene46"), "{refusal}");
+    assert_eq!(exception, "IllegalArgumentException");
+    assert_eq!(
+        details,
+        "A SPI class of type org.apache.lucene.codecs.Codec with name 'Lucene3x' does not exist. \
+         You need to add the corresponding JAR file supporting this SPI to your classpath.The \
+         current classpath supports the following names: [Lucene40, Lucene41, Lucene42, \
+         Lucene45, Lucene46, oakCodec, compressingCodec]"
+    );
 }
 
 /// An explicit `codec` naming **`oakCodec`** resolves, through
@@ -548,20 +575,18 @@ fn a_zero_maximum_field_length_is_refused_by_name() {
     assert!(refusal.to_string().contains("maxFieldLength"), "{refusal}");
 }
 
+/// An `analyzers` node is built; one Oak cannot build fails as Oak fails.
 #[test]
-fn a_consumer_registered_analyzer_is_refused_by_name() {
-    let definition = default_definition().child(
-        "analyzers",
-        Node::new().child(
-            "default",
-            Node::new().child("tokenizer", Node::new().string("name", "Standard")),
-        ),
-    );
-    let (_directory, rules) = read_rules("analyzer-child", &definition, None);
-    let Err(refusal) = rules else {
-        panic!("a consumer-registered analyzer is refused");
+fn an_analyzers_node_is_built_and_one_oak_cannot_build_is_rejected() {
+    let with = |name: &str| {
+        let tokenizer = Node::new().child("tokenizer", Node::new().string("name", name));
+        default_definition().child("analyzers", Node::new().child("default", tokenizer))
     };
-    assert!(refusal.to_string().contains("analyzers"), "{refusal}");
+    let (_directory, rules) = read_rules("analyzer-child", &with("Standard"), None);
+    assert!(rules.expect("a buildable analyzer").analyzers.is_some());
+    let (_directory, rules) = read_rules("analyzer-missing", &with("NoSuchTokenizer"), None);
+    let refusal = rules.expect_err("an analyzer Oak cannot build").to_string();
+    assert!(refusal.contains("IllegalArgumentException"), "{refusal}");
 }
 
 #[test]

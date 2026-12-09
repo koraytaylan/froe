@@ -19,7 +19,14 @@
 //!   [`LuceneHighCompressionCompressor`] are Lucene 4.7.2's
 //!   `CompressionMode.HIGH_COMPRESSION` compressor, which Oak's
 //!   `compressingCodec` uses for stored fields and term vectors.
-//! * [`inflate`] decompresses with zlib's verdicts on damaged input.
+//! * [`Inflater`] is `java.util.zip.Inflater` call for call over zlib
+//!   1.3.1's `inflate.c`, `inffast.c` and `inftrees.c`: raw or zlib-wrapped
+//!   input, `needsInput`/`finished`/`needsDictionary`, `getRemaining`, the
+//!   byte counts, and zlib's verdict (`DataFormatException` message) on
+//!   damaged input at the call where zlib meets it. froe's zip reader
+//!   (`ZipInputStream`) and `PDFBox`'s `FlateFilter` drive it with their
+//!   Java callers' buffer sizes.
+//! * [`inflate`] decompresses a whole input through an [`Inflater`].
 //!
 //! Preset dictionaries are not ported: neither `DeflateCompressor` nor any
 //! other caller here sets one.
@@ -31,6 +38,7 @@ mod adler32;
 mod deflate;
 mod inflate;
 mod java_deflater;
+mod java_inflater;
 mod lucene;
 mod trees;
 
@@ -40,6 +48,6 @@ mod vector_inputs;
 mod vector_tests;
 
 pub use deflate::Strategy;
-pub use inflate::{InflateError, InflateOutcome, inflate};
 pub use java_deflater::{CompressionLevel, DeflateStreamError, Deflater, FlushMode, Wrapper};
+pub use java_inflater::{InflateError, InflateOutcome, Inflater, inflate};
 pub use lucene::{LuceneHighCompressionCompressor, compress_like_lucene_high_compression};

@@ -309,7 +309,8 @@ fn path<R: Reader>(reader: &R, key: &R::Key, depth: usize) -> PdfResult<Shape> {
     let started = reader.glyphs().with(key, |glyph| glyph.rendered)?;
     if !started {
         if depth > SEAC_DEPTH_LIMIT {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
                 "seac nested deeper than the port follows".to_owned(),
             ));
         }

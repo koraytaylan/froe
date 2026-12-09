@@ -9,9 +9,9 @@ mod ternary;
 mod tree;
 mod xml;
 
-use super::super::super::charsets::Jdk21Charsets;
 use super::super::super::error::{AnalysisError, AnalysisResult, JavaException};
 use super::super::super::image::USER_DIRECTORY;
+use crate::java_charset::JdkCharsets;
 pub(crate) use tree::HyphenationTree;
 use xml::XmlError;
 
@@ -38,7 +38,7 @@ pub(crate) fn load(
             encoding,
             system_id,
             &user_directory,
-            &Jdk21Charsets,
+            &JdkCharsets,
             &mut handler,
         )
     };

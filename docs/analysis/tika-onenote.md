@@ -161,9 +161,9 @@ A length of 32767 is followed by a `Compact64bitInt` at byte 72, which cannot th
 
 check_corpus allows one refusal, and the corpus has exactly one:
 
-- `e007`, an object that refers to itself after writing text. The image writes about 20,000 characters, then throws `StackOverflowError`. froe fails the parse with no write limit and with limit 0. Under the two limits that cut that text, it refuses, because whether the limit or the stack comes first depends on the image's thread stack.
+- `e007`, an object that refers to itself after writing text. The image writes about 20,000 characters, then throws `StackOverflowError`. froe fails the parse with no write limit and with limit 0. Under the two limits that cut that text, it refuses with `Undecidable::StackDepth`, because whether the limit or the stack comes first depends on the image's thread stack.
 
-The other refusals never occur in the corpus. Each one covers an input whose outcome in the image depends on its heap or thread stack, not on the bytes, or on a decoder the caller lacks:
+The other refusals never occur in the corpus. Each one covers an input whose outcome in the image depends on its heap or thread stack (`Undecidable::Heap`, `StackDepth`, or `Hang` for the fragment loop), not on the bytes, or one froe does not reproduce (`Unsupported`: the walk budget, a decoder the caller lacks):
 
 - A file node list nested deeper than 64 levels.
 - A fragment chain that revisits a fragment more than three times without growing. The image would loop until its heap is exhausted. If the list does grow, the image throws `OutOfMemoryError` and froe fails the parse.

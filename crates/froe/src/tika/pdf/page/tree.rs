@@ -119,7 +119,8 @@ impl Walk<'_> {
     /// `enqueueKids(node)`.
     fn enqueue(&mut self, node: &Object, depth: usize) -> PdfResult<()> {
         if depth > MAX_TREE_DEPTH {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
                 "PDF page tree deeper than the JVM's stack is known to allow".into(),
             ));
         }

@@ -124,6 +124,13 @@ pub fn parse_anpa_from(
     })
 }
 
+/// The format the parser holds after parsing `content`, `None` while
+/// neither the message nor an earlier parse decided it.
+#[must_use]
+pub fn format_after(content: &[u8], previous: Option<WireFormat>) -> Option<WireFormat> {
+    section::scan_format(content).or(previous)
+}
+
 /// The format the parser holds after parsing `content` when it held
 /// `previous` before (`scanFormat`).
 #[must_use]
@@ -142,7 +149,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
 }
 
 /// `IptcAnpaParser.parse` with the inherited format, `None` when unknown.
-fn parse_as(
+pub(crate) fn parse_as(
     content: &[u8],
     document: &mut Document<'_>,
     previous: Option<WireFormat>,
@@ -160,7 +167,8 @@ fn parse_as(
             ]
             .map(|format| load(content, format, stream).map(|fields| fields.text_parts()));
             if outcomes.iter().any(|outcome| *outcome != outcomes[0]) {
-                return Err(Halt::unsupported(
+                return Err(Halt::undecidable(
+                    super::Undecidable::JvmHistory,
                     "an ANPA message naming no wire service, whose text depends on the format \
                      an earlier parse left in IptcAnpaParser",
                 ));

@@ -96,6 +96,7 @@ impl From<Staged> for TokenStreamResult {
                 .collect(),
             final_position_increment: staged.end.position_increment,
             final_offset: staged.end.offset,
+            offset_violation: None,
         }
     }
 }
@@ -109,6 +110,11 @@ pub struct TokenStreamResult {
     pub final_position_increment: u32,
     /// What it reports as an offset.
     pub final_offset: u32,
+    /// Offsets Lucene's inverter rejects with `IllegalArgumentException`
+    /// on a field that indexes offsets — negative, ending before they
+    /// start, or starting before the previous token — which only a custom
+    /// analyzer's filters produce.
+    pub offset_violation: Option<String>,
 }
 
 /// The fields the writer configuration gives an analyzer of their own,
@@ -141,6 +147,9 @@ pub enum Chain {
     /// What it installs for `:suggest`: a tokenizer that splits on
     /// newlines and nothing else.
     Suggest,
+    /// The definition's own `analyzers/default`, built from its node
+    /// (`NodeStateAnalyzerFactory`).
+    Custom,
     /// What it installs for the `sim:<name>` field of every
     /// `useInSimilarity` property of the definition's rules: Oak's
     /// `LSHAnalyzer`.
@@ -197,16 +206,56 @@ impl Default for AnalyzerSettings {
 pub struct Analyzer {
     settings: AnalyzerSettings,
     similarity_fields: Vec<String>,
+    /// The definition's `analyzers/default`, with the per-field components
+    /// the writer's analyzer keeps for it.
+    custom: Option<std::rc::Rc<CustomDefault>>,
+    /// The first failure an analysis met, which the caller collects.
+    failure: std::rc::Rc<std::cell::RefCell<Option<AnalysisFailed>>>,
+}
+
+/// A custom default analyzer and its component cache.
+#[derive(Debug)]
+struct CustomDefault {
+    analyzer: custom::CustomAnalyzer,
+    cache: std::cell::RefCell<custom::ComponentCache>,
+}
+
+/// What an analysis threw, and on which field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnalysisFailed {
+    /// The field being analyzed.
+    pub field: String,
+    /// What threw.
+    pub error: custom::AnalysisError,
 }
 
 impl Analyzer {
     /// The analyzer of a definition with these settings.
     #[must_use]
-    pub const fn new(settings: AnalyzerSettings) -> Self {
+    pub fn new(settings: AnalyzerSettings) -> Self {
         Self {
             settings,
             similarity_fields: Vec::new(),
+            custom: None,
+            failure: std::rc::Rc::new(std::cell::RefCell::new(None)),
         }
+    }
+
+    /// The same analyzer with the definition's `analyzers/default` in place
+    /// of Oak's own (`LuceneIndexDefinition.createAnalyzer`).
+    #[must_use]
+    pub fn with_custom_default(mut self, analyzer: custom::CustomAnalyzer) -> Self {
+        self.custom = Some(std::rc::Rc::new(CustomDefault {
+            analyzer,
+            cache: std::cell::RefCell::new(custom::ComponentCache::default()),
+        }));
+        self
+    }
+
+    /// The first failure an analysis met since the last call, taken.
+    #[must_use]
+    pub fn take_failure(&self) -> Option<AnalysisFailed> {
+        self.failure.borrow_mut().take()
     }
 
     /// The same analyzer, with `LSHAnalyzer` installed for these fields —
@@ -234,7 +283,9 @@ impl Analyzer {
         if equal(field_name, field_names::ANCESTORS) && self.settings.evaluate_path_restrictions {
             return Chain::Ancestors;
         }
-        if self.settings.index_original_term {
+        if self.custom.is_some() {
+            Chain::Custom
+        } else if self.settings.index_original_term {
             Chain::OriginalTerm
         } else {
             Chain::Default
@@ -257,8 +308,22 @@ impl Analyzer {
     /// value, so a cap of 10,000 over three values admits 30,000 tokens.
     #[must_use]
     pub fn tokens(&self, field_name: &str, text: &str) -> TokenStreamResult {
-        let chain = self.chain_of(field_name);
         let units: Vec<u16> = text.encode_utf16().collect();
+        self.tokens_units(field_name, &units)
+    }
+
+    /// [`Self::tokens`] over a Java string's UTF-16 units, which may hold a
+    /// lone surrogate.
+    ///
+    /// A custom analyzer that throws yields the tokens before the failure,
+    /// and records the failure for [`Self::take_failure`].
+    #[must_use]
+    pub fn tokens_units(&self, field_name: &str, units: &[u16]) -> TokenStreamResult {
+        let chain = self.chain_of(field_name);
+        if chain == Chain::Custom {
+            return self.custom_tokens(field_name, units);
+        }
+        let units = units.to_vec();
         let produced = match chain {
             Chain::Default | Chain::OriginalTerm => word_delimiter::filter(
                 lower_case::filter(standard_tokenizer::tokenize(&units)),
@@ -274,12 +339,120 @@ impl Analyzer {
             ),
             Chain::Suggest => suggest_tokenizer::tokenize(&units),
             Chain::Similarity => similarity::analyze(&units),
+            Chain::Custom => unreachable!("answered above"),
         };
         let capped = match self.limit_of(chain) {
             Some(limit) => token_limit::filter(produced, limit),
             None => produced,
         };
         capped.into()
+    }
+}
+
+impl Analyzer {
+    /// The custom default analyzer over one value, under the cap.
+    fn custom_tokens(&self, field_name: &str, units: &[u16]) -> TokenStreamResult {
+        let Some(custom) = &self.custom else {
+            return TokenStreamResult::default();
+        };
+        let limit = self.limit_of(Chain::Custom);
+        let outcome = custom.analyzer.analyze_capped(
+            &mut custom.cache.borrow_mut(),
+            field_name,
+            units.to_vec(),
+            limit,
+        );
+        let (tokens, end) = match outcome {
+            Ok(value) => {
+                let end = (value.final_position_increment, value.final_offset);
+                (value.tokens, end)
+            }
+            Err(failure) => {
+                let mut recorded = self.failure.borrow_mut();
+                if recorded.is_none() {
+                    *recorded = Some(AnalysisFailed {
+                        field: field_name.to_owned(),
+                        error: failure.error,
+                    });
+                }
+                (failure.tokens, (0, 0))
+            }
+        };
+        // What Lucene's inverter rejects on every field (a negative
+        // position increment, `IllegalArgumentException` in
+        // `DocInverterPerField`), and what froe's postings writer does not
+        // store (payloads). Offsets are only checked on a field indexing
+        // them: [`TokenStreamResult::offset_violation`].
+        let unwritable = tokens.iter().find_map(|token| {
+            if token.position_increment < 0 {
+                Some(format!(
+                    "a negative position increment ({}), which Lucene's inverter rejects with \
+                     IllegalArgumentException and Oak keeps as a half-inverted, deleted document",
+                    token.position_increment
+                ))
+            } else if token
+                .payload
+                .as_ref()
+                .is_some_and(|payload| !payload.is_empty())
+            {
+                Some("a token payload, which froe's postings writer does not store".to_owned())
+            } else {
+                None
+            }
+        });
+        let mut last_start = 0;
+        let offset_violation = tokens.iter().find_map(|token| {
+            let violation = (token.start_offset < 0
+                || token.end_offset < token.start_offset
+                || token.start_offset < last_start)
+                .then(|| {
+                    format!(
+                        "offsets [{}, {}) after a token starting at {last_start}, which \
+                         Lucene's inverter rejects with IllegalArgumentException on a field \
+                         indexing offsets",
+                        token.start_offset, token.end_offset
+                    )
+                });
+            last_start = token.start_offset;
+            violation
+        });
+        if let Some(reason) = unwritable {
+            let mut recorded = self.failure.borrow_mut();
+            if recorded.is_none() {
+                *recorded = Some(AnalysisFailed {
+                    field: field_name.to_owned(),
+                    error: custom::AnalysisError::Unsupported(reason),
+                });
+            }
+        }
+        let as_u32 = |value: i32| u32::try_from(value).unwrap_or(0);
+        TokenStreamResult {
+            tokens: tokens
+                .into_iter()
+                .map(|token| Token {
+                    term: String::from_utf16_lossy(&token.term),
+                    position_increment: as_u32(token.position_increment),
+                    start_offset: as_u32(token.start_offset),
+                    end_offset: as_u32(token.end_offset),
+                    token_type: token.token_type,
+                })
+                .collect(),
+            final_position_increment: as_u32(end.0),
+            final_offset: as_u32(end.1),
+            offset_violation,
+        }
+    }
+
+    /// Records that `field`'s value cannot be indexed as Lucene would,
+    /// unless an earlier failure is already recorded.
+    pub fn record_unsupported(&self, field: &str, reason: String) {
+        let mut recorded = self.failure.borrow_mut();
+        if recorded.is_none() {
+            *recorded = Some(AnalysisFailed {
+                field: field.to_owned(),
+                error: custom::AnalysisError::Unsupported(reason),
+            });
+        }
     }
 }
 

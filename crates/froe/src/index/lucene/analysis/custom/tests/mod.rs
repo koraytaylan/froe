@@ -152,10 +152,7 @@ fn legacy_analyzers_match_the_image() {
     assert_family("analyzers-legacy");
 }
 
-// Enabled after the merge, once every component the language analyzers
-// build is ported.
 #[test]
-#[ignore = "enabled after the analysis ports merge"]
 fn analyzers_language_match_the_image() {
     assert_family("analyzers-language");
 }

@@ -167,7 +167,8 @@ fn parse_into(
     let mut input = Input { bytes, position: 0 };
     while input.has_remaining() {
         if sequence.len() > SEQUENCE_LIMIT {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
                 "a Type 1 charstring whose subroutines expand beyond what the port follows"
                     .to_owned(),
             ));
@@ -203,7 +204,8 @@ fn call_subr(subrs: &Subrs, sequence: &mut Vec<Item>, depth: usize) -> PdfResult
                 ));
             };
             if depth >= SUBR_DEPTH_LIMIT {
-                return Err(PdfError::Unsupported(
+                return Err(PdfError::Undecidable(
+                    crate::tika::Undecidable::StackDepth,
                     "Type 1 subroutines nested deeper than the port follows".to_owned(),
                 ));
             }

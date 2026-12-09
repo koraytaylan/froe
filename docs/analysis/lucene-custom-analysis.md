@@ -140,9 +140,10 @@ The bundle registers 16 tokenizer, 85 token filter and 4 char filter
 factories. Stemmers and language normalizers (the `Snowball*`, `*Stem*`
 including `StemmerOverride`, `KStem` and `PorterStem`, `Hunspell`,
 `*LightStem*`, `*MinimalStem*` and the Arabic, Sorani, German, Persian,
-Hindi, Indic and Scandinavian normalization filters) are a separate part of
-the port; their registry entries carry no constructor here and report
-unsupported.
+Hindi, Indic and Scandinavian normalization filters) are ported by the
+language half ([`lucene-language-analysis.md`](lucene-language-analysis.md));
+`filters/language_filters.rs` registers its 39 factories here, and
+`StemmerOverride` is ported in `filters/stemmer_override.rs` (below).
 
 ### Tokenizers (16)
 
@@ -168,7 +169,7 @@ unsupported.
 | `persian` | U+200C becomes a space |
 | `patternreplace` | `PatternReplaceCharFilter`: at the first read, the whole input (1024-unit reads) with every match replaced through `appendReplacement`, one offset correction per shrinking match and one per extra unit of a growing one (corrections never below 0); `maxBlockChars` and `blockDelimiters` are read and ignored |
 
-### Token filters ported here (59)
+### Token filters ported here (60)
 
 Core and lists: `lowercase`, `stop` (`words`, `format` `wordset`/`snowball`,
 `ignoreCase`, `enablePositionIncrements`; English default set), `type`
@@ -186,7 +187,7 @@ Core and lists: `lowercase`, `stop` (`words`, `format` `wordset`/`snowball`,
 `commongrams`, `commongramsquery`, `synonym`, `worddelimiter`,
 `dictionarycompoundword`, `hyphenationcompoundword`, `thaiword`
 ([`lucene-thai-word-filter.md`](lucene-thai-word-filter.md)),
-`collationkey` ([`lucene-collation.md`](lucene-collation.md)), `patternreplace` and `patterncapturegroup`.
+`collationkey` ([`lucene-collation.md`](lucene-collation.md)), `stemmeroverride` (§8), `patternreplace` and `patterncapturegroup`.
 
 Behaviours worth knowing:
 
@@ -267,10 +268,11 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   US-ASCII (`ASCIIReader`) itself, with its own messages. Every other
   charset is the JDK's `InputStreamReader`, which replaces malformed input
   with U+FFFD. The port reaches those through the `JavaCharsets` trait
-  (`custom/charsets/`): the Unicode charsets are ported from the JDK's
-  coders (UTF-8, CESU-8, UTF-16 with and without marks, UTF-32), and the
-  104 single-byte charsets are tables taken from the image's JVM
-  (`data/jdk/charsets.txt`, `single-byte-charsets.bin`).
+  (`custom/charsets/`), implemented by `crate::java_charset::JdkCharsets`:
+  every one of the image's 173 charsets, decoded as `InputStreamReader`
+  decodes ([`java-charsets.md`](java-charsets.md)). A whole-stream decode
+  is what Xerces' reads give for every decoder that keeps its state across
+  reads, which is all of them but `x-JISAutoDetect` (see below).
 * **Where a reader error surfaces.** `RewindableInputStream` first returns
   the sniffed bytes (4 minus any byte order mark; 3 for UTF-8, 4 for UTF-16
   and UCS with an argument, otherwise 0), then reads 28 bytes, then one
@@ -458,11 +460,13 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   reader left there. The model tracks the bytes each read writes, so the
   pairing byte is known whenever this reader wrote that index.
 * **Still refused:**
-  * Multi-byte charsets that are not Unicode, which the JDK decodes and
-    Xerces does not: Big5(-HKSCS), EUC-JP/KR, GB2312/GBK/GB18030,
-    ISO-2022-*, Shift_JIS, windows-31j, JIS_X0212 and the `x-` multi-byte
-    charsets (58 in `charsets.txt`). They stay behind `JavaCharsets`, for
-    integration with the `java_charset` port.
+  * `x-JISAutoDetect`, whose decoder chooses among ISO-2022-JP, EUC-JP
+    and Shift_JIS from the bytes of the read that brings the first
+    non-ASCII byte: where Xerces' `RewindableInputStream` cuts the stream
+    (28 bytes, then single bytes up to the declaration's end, then
+    chunks) decides it, and the reader does not follow those reads for a
+    JDK reader. Every other charset decodes the same however the stream
+    is cut.
   * An odd-length UCS-2 stream whose pairing byte this reader never
     wrote (its odd byte in the reader's first full read). Its buffer comes
     from the thread-local `BufferAllocator`, which hands back the
@@ -611,8 +615,8 @@ Hungarian, Indonesian, Irish, Italian, Latvian, Norwegian, Persian,
 Portuguese, Romanian, Russian, Sorani, Spanish, Swedish, Turkish);
 `KeywordAnalyzer`, `ChineseAnalyzer` and the rest fail at step 4. Each
 recipe ports the class's `createComponents`/`initReader` per version and
-builds its components through the same SPI registries, so a language
-analyzer works once its stemmer or normalizer is registered. Default stop
+builds its components through the same SPI registries, the language
+half's stemmers and normalizers included (§3). Default stop
 sets are the classes' own (`LUCENE_CURRENT`, case-sensitive; the German,
 French and Russian analyzers use their hard-coded arrays before 3.1, Thai
 the English set before 3.6). Before 3.1, `FrenchAnalyzer` and
@@ -828,29 +832,70 @@ OSGi run.
 
 ## 8. Integration
 
-The module is self-contained and not wired into the document maker yet.
-The module documentation of `custom/mod.rs` describes the API. Wiring it
-in, and merging it with the parallel ports, leaves these seams:
+The module is wired into the document maker
+(`documents/custom_analyzers.rs`, `analysis/mod.rs`): a definition's
+`analyzers` node is read in node-state order (`STRING`, other types as
+their text, inline binaries as bytes, a multi-value as `<TYPE>S`) and its
+`default` built with the definition's rules; a build failure is Oak's
+exception (the definition fails), what the port refuses is
+`R-analysis-gap`. Each field's value runs through `analyze_capped` with a
+`ComponentCache` the analyzer keeps across fields (Lucene's
+`ReuseStrategy`), capped at `maxFieldLength` as `LimitTokenCountFilter`
+caps it (`consumeAllTokens` false); the `:ancestors` path hierarchy,
+`:spellcheck` and `:suggest` keep Oak's own analyzers. A mid-stream
+`IOException`-family exception fails the commit as `OakFulltext0003`, any
+other as itself; an `IllegalArgumentException`, a negative position
+increment, offsets that go backwards and a non-empty payload (froe's
+postings writer stores none) are `R-analysis-gap`. The seams:
 
-* **Stemmers and language normalizers (part B).** Their 40 SPI names
-  (`arabicnormalization` … `swedishlightstem`, `hunspellstem`,
-  `stemmeroverride`, `snowballporter`) are registered in
-  `filters/mod.rs` without a constructor. Their lookup, case rules and
-  errors are exact. Creating one reports `Unsupported` (`registry.rs`). `analyzers-language` (most language analyzers
-  build one) is `#[ignore]`d until part B registers them.
+* **Stemmers and language normalizers (part B), done.** All 85 token
+  filter entries of `filters/mod.rs` carry a constructor. The 39 SPI names
+  the language half carries (`arabicnormalization` … `swedishlightstem`,
+  `hunspellstem`, `snowballporter`) go through
+  `filters/language_filters.rs`, which keeps Lucene's two phases: the
+  constructor reads the arguments in the Java factory's order through
+  `Arguments` (so a leftover is refused in `HashMap` order and a bad
+  `recursionCap` with `Integer.parseInt`'s exception, wrapped by the SPI
+  loader), `inform` resolves Snowball's stemmer class through the bundle's
+  class loader (§7) and reads `protected` with `getWordSet` and Hunspell's
+  files through Oak's loader (so a missing or unreadable resource is
+  Oak's exception, wrapped by `init`), and `create` builds a fresh
+  `language` filter per component set and runs it one input token at a
+  time. A Hunspell dictionary or affix file Lucene refuses to parse, and a
+  Hunspell factory without `affix` (whose `inform` opens a `null` name),
+  are refused as `Unsupported`: Lucene fails the definition too, but the
+  language half does not model the exception chain it raises.
+  `stemmeroverride` is ported here: `dictionary` and `ignoreCase`; each
+  file read with `getLines(loader, file.trim())`, each line split at its
+  first tab (a line without one throws `ArrayIndexOutOfBoundsException:
+  Index 1 out of bounds for length 1`, unwrapped); the first mapping of a
+  key wins; keys and stems pass through UTF-8, so an unpaired surrogate
+  becomes U+FFFD; a matching non-keyword term is replaced and marked a
+  keyword; no entries, no filter. The `class` form builds the language
+  analyzers with the recipes of §4 over these registrations, which is why
+  `analyzers-language` (370 cases, every version branch) now runs
+  un-ignored; the language half's own `language::analyzers` (an eager
+  port without the older tokenizers) is not on this path.
+* **Mid-stream exceptions.** A component that throws while a value is
+  consumed — `elision` over a null set, `stop` and `type` over one, the
+  pattern components' bounds, a `language` filter's
+  `TermStream::failure` (mapped to its Java class and message) — ends
+  `AnalyzerSession::analyze` with an `AnalysisFailure`: the tokens before
+  it and `AnalysisError::Java` with the exception's class, message and
+  causes. Oak's lane-specific handling of such a failure
+  (`lucene-language-analysis.md` §3.1) is the caller's.
 * **Charsets (`froe::java_charset`).** The hyphenation grammar reader
   decodes, through the `JavaCharsets` trait (`custom/charsets/`), every
-  encoding the image's Xerces hands to the JDK. `Jdk21Charsets`, the
-  implementation carried here, decodes the Unicode charsets and every
-  stateless single-byte charset. It knows the JDK's 58 non-Unicode
-  multi-byte charsets only by name (`CharsetLookup::NotDecoded`, which
-  refuses): Big5(-HKSCS), EUC-JP/KR, GB2312/GBK/GB18030, ISO-2022-*,
-  Shift_JIS, windows-31j, JIS_X0212 and the `x-` multi-byte charsets, as
-  `data/jdk/charsets.txt` lists them. Integration replaces
-  `Jdk21Charsets` with `froe::java_charset`'s implementation of the trait.
-  The Unicode and single-byte tables may then be dropped, or kept to
-  cross-check that implementation. A grammar in one of the 58 charsets
-  stays refused until then.
+  encoding the image's Xerces hands to the JDK. Its only implementation
+  is `crate::java_charset::JdkCharsets`, froe's single port of the JDK's
+  charsets, so the 58 non-Unicode multi-byte charsets (Big5(-HKSCS),
+  EUC-JP/KR, GB2312/GBK/GB18030, ISO-2022-*, Shift_JIS, windows-31j,
+  JIS_X0212 and the `x-` multi-byte charsets) decode like the rest. The
+  Unicode decoders and single-byte tables carried here before are gone;
+  `tests/fixtures/lucene-custom-analysis/jdk-decoders.txt` (the image's
+  `InputStreamReader` over seeded byte strings) still cross-checks the
+  implementation through the trait. Only `x-JISAutoDetect` stays refused
+  (`CharsetLookup::Undecidable`, above).
 * **What Oak layers on top of the analyzer.** The `LimitTokenCountAnalyzer`
   cap, the `:ancestors` routing, the spellcheck and suggest analyzers, and
   the position-increment and offset gaps all stay with the caller (see the

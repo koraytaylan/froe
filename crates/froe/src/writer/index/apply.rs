@@ -560,6 +560,11 @@ fn rebuild_lucene_one<Sink: SegmentSink>(
         "{}-segment",
         sanitized_prefix(&selected.definition.path)
     ));
+    // Oak's extraction, when the run reproduces it, reads the definition's
+    // own Tika settings.
+    let policy = &policy
+        .for_definition(definition, &selected.definition.path)
+        .map_err(index_error_to_store_error)?;
     let subject = crate::writer::index::lucene_reindex::LuceneRebuildSubject {
         state_root,
         definition: &selected.definition,

@@ -1,19 +1,26 @@
-//! `Lucene46Codec`'s stored fields: `Lucene41StoredFieldsFormat`, which is
-//! `CompressingStoredFieldsFormat("Lucene41StoredFields", FAST, 1 << 14)`.
+//! `CompressingStoredFieldsFormat`'s writer, in the two configurations Oak's
+//! codecs use: `Lucene46Codec`'s `Lucene41StoredFieldsFormat` —
+//! `("Lucene41StoredFields", FAST, 1 << 14)` — and Oak's `compressingCodec`
+//! — `("Lucene41", HIGH_COMPRESSION, 1024)`.
 //!
 //! From Lucene 4.7.2's `codecs/compressing` (in `oak-lucene` 1.90.0):
-//! documents are buffered into chunks of at least 16 KiB or 128 documents,
-//! each chunk written to `.fdt` as its first document number, its document
-//! count, the per-document stored-field counts and byte lengths (`saveInts`:
-//! one vint, an all-equal zero and the value, or a bit width and packed
-//! values), then the buffered bytes LZ4-compressed — in 16 KiB slices when
-//! the chunk reached twice that. `.fdx` indexes the chunks in blocks of
-//! 1024: document bases and start pointers as zig-zag deltas from their
-//! averages, packed.
+//! documents are buffered into chunks of at least `chunkSize` bytes or 128
+//! documents, each chunk written to `.fdt` as its first document number, its
+//! document count, the per-document stored-field counts and byte lengths
+//! (`saveInts`: one vint, an all-equal zero and the value, or a bit width
+//! and packed values), then the buffered bytes compressed — in `chunkSize`
+//! slices when the chunk reached twice that. `.fdx` indexes the chunks in
+//! blocks of 1024: document bases and start pointers as zig-zag deltas from
+//! their averages, packed. The codec names are `formatName` plus `Data` and
+//! `Index`, and `.fdt` records the chunk size after its header.
 //!
-//! The LZ4 is Lucene's own `LZ4.compress` (the fast compressor): a hash
+//! `FAST` is Lucene's own `LZ4.compress` (the fast compressor): a hash
 //! table of `2^(17 − ceil(log2(bits)))` offsets, keys read **big-endian**,
 //! matches at most 64 KiB back, the last five bytes always literals.
+//! `HIGH_COMPRESSION` is `DeflateCompressor(9)`, which
+//! [`crate::zlib::LuceneHighCompressionCompressor`] reproduces: a `VInt` of
+//! the compressed length, then the zlib stream, one compressor for the
+//! writer's lifetime.
 
 use std::io::Write;
 
@@ -21,17 +28,49 @@ use crate::error::{Error, Result};
 use crate::index::lucene::codec::data_output::CodecOutput;
 use crate::index::lucene::codec::packed::{bits_required, write_packed, zig_zag_encode};
 use crate::index::lucene::codec::stored_fields::StoredValue;
+use crate::zlib::LuceneHighCompressionCompressor;
 
-/// `formatName + CODEC_SFX_DAT`.
-const CODEC_NAME_DATA: &str = "Lucene41StoredFieldsData";
-/// `formatName + CODEC_SFX_IDX`.
-const CODEC_NAME_INDEX: &str = "Lucene41StoredFieldsIndex";
+/// `CompressionMode`: how a chunk's bytes are compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompressionMode {
+    /// `CompressionMode.FAST`: Lucene's `LZ4`.
+    Fast,
+    /// `CompressionMode.HIGH_COMPRESSION`: `java.util.zip.Deflater` at
+    /// level 9, zlib-wrapped.
+    HighCompression,
+}
+
+/// One `CompressingStoredFieldsFormat(formatName, compressionMode,
+/// chunkSize)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompressingFormat {
+    /// `formatName`, which the two codec names extend.
+    pub format_name: &'static str,
+    /// `compressionMode`.
+    pub mode: CompressionMode,
+    /// `chunkSize`: the buffered bytes that close a chunk.
+    pub chunk_size: usize,
+}
+
+/// `Lucene41StoredFieldsFormat`, `Lucene46Codec`'s stored fields.
+pub const LUCENE41_STORED_FIELDS: CompressingFormat = CompressingFormat {
+    format_name: "Lucene41StoredFields",
+    mode: CompressionMode::Fast,
+    chunk_size: 1 << 14,
+};
+
+/// The stored fields of Oak's `CompressingCodec`:
+/// `new CompressingStoredFieldsFormat("Lucene41", HIGH_COMPRESSION, 1024)`.
+pub const OAK_COMPRESSING_STORED_FIELDS: CompressingFormat = CompressingFormat {
+    format_name: "Lucene41",
+    mode: CompressionMode::HighCompression,
+    chunk_size: 1024,
+};
+
 /// `CompressingStoredFieldsWriter.VERSION_BIG_CHUNKS`.
 const VERSION_CURRENT: i32 = 1;
 /// `PackedInts.VERSION_CURRENT`, which is `VERSION_BYTE_ALIGNED`.
 const PACKED_VERSION: i32 = 1;
-/// `Lucene41StoredFieldsFormat`'s chunk size.
-const CHUNK_SIZE: usize = 1 << 14;
 /// `MAX_DOCUMENTS_PER_CHUNK`.
 const MAXIMUM_DOCUMENTS_PER_CHUNK: usize = 128;
 /// `CompressingStoredFieldsIndexWriter.BLOCK_SIZE`.
@@ -43,6 +82,8 @@ const TYPE_BITS: u32 = 3;
 /// [`StoredFieldsWriter`](crate::index::lucene::codec::stored_fields::StoredFieldsWriter)
 /// is.
 pub struct CompressingStoredFieldsWriter<Sink: Write> {
+    chunk_size: usize,
+    compressor: ChunkCompressor,
     data: CodecOutput<Sink>,
     index: ChunkIndex<Sink>,
     buffered: CodecOutput<Vec<u8>>,
@@ -52,16 +93,21 @@ pub struct CompressingStoredFieldsWriter<Sink: Write> {
 }
 
 impl<Sink: Write> CompressingStoredFieldsWriter<Sink> {
-    /// Opens both files and writes their headers.
-    pub fn new(data: Sink, index: Sink) -> Result<Self> {
+    /// Opens both files in `format` and writes their headers.
+    pub fn new(format: CompressingFormat, data: Sink, index: Sink) -> Result<Self> {
         let mut data = CodecOutput::new(data);
         let mut index = CodecOutput::new(index);
-        index.write_header(CODEC_NAME_INDEX, VERSION_CURRENT)?;
-        data.write_header(CODEC_NAME_DATA, VERSION_CURRENT)?;
+        let chunk_size = i32::try_from(format.chunk_size).map_err(|_| Error::InvalidFormat {
+            details: format!("a chunk size of {} does not fit an int", format.chunk_size),
+        })?;
+        index.write_header(&format!("{}Index", format.format_name), VERSION_CURRENT)?;
+        data.write_header(&format!("{}Data", format.format_name), VERSION_CURRENT)?;
         index.write_vint(PACKED_VERSION)?;
-        data.write_vint(CHUNK_SIZE as i32)?;
+        data.write_vint(chunk_size)?;
         data.write_vint(PACKED_VERSION)?;
         Ok(Self {
+            chunk_size: format.chunk_size,
+            compressor: ChunkCompressor::new(format.mode),
             data,
             index: ChunkIndex::new(index),
             buffered: CodecOutput::new(Vec::new()),
@@ -115,7 +161,7 @@ impl<Sink: Write> CompressingStoredFieldsWriter<Sink> {
     pub fn finish_document(&mut self) -> Result<()> {
         self.end_offsets
             .push(u32::try_from(self.buffered.position()).unwrap_or(u32::MAX));
-        if self.buffered.position() >= CHUNK_SIZE as u64
+        if self.buffered.position() >= self.chunk_size as u64
             || self.field_counts.len() >= MAXIMUM_DOCUMENTS_PER_CHUNK
         {
             self.flush()?;
@@ -155,18 +201,44 @@ impl<Sink: Write> CompressingStoredFieldsWriter<Sink> {
         let buffered = std::mem::replace(&mut self.buffered, CodecOutput::new(Vec::new()));
         let bytes = buffered.into_inner();
         let mut compressed = Vec::new();
-        if bytes.len() >= 2 * CHUNK_SIZE {
-            for slice in bytes.chunks(CHUNK_SIZE) {
-                lz4_compress(slice, &mut compressed);
+        if bytes.len() >= 2 * self.chunk_size {
+            for slice in bytes.chunks(self.chunk_size) {
+                self.compressor.compress(slice, &mut compressed);
             }
         } else {
-            lz4_compress(&bytes, &mut compressed);
+            self.compressor.compress(&bytes, &mut compressed);
         }
         self.data.write_bytes(&compressed)?;
         self.document_base += documents as u32;
         self.field_counts.clear();
         self.end_offsets.clear();
         Ok(())
+    }
+}
+
+/// `compressionMode.newCompressor()`, which the writer keeps for its
+/// lifetime.
+enum ChunkCompressor {
+    /// `LZ4FastCompressor`, whose hash table is cleared per call.
+    Fast,
+    /// `DeflateCompressor(9)`.
+    HighCompression(Box<LuceneHighCompressionCompressor>),
+}
+
+impl ChunkCompressor {
+    fn new(mode: CompressionMode) -> Self {
+        match mode {
+            CompressionMode::Fast => Self::Fast,
+            CompressionMode::HighCompression => Self::HighCompression(Box::default()),
+        }
+    }
+
+    /// `compress(bytes, 0, bytes.length, out)`, appended to `output`.
+    fn compress(&mut self, bytes: &[u8], output: &mut Vec<u8>) {
+        match self {
+            Self::Fast => lz4_compress(bytes, output),
+            Self::HighCompression(compressor) => output.extend(compressor.compress(bytes)),
+        }
     }
 }
 

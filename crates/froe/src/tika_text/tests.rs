@@ -282,3 +282,84 @@ fn the_single_value_api_is_the_extractor_with_defaults() {
     assert!(extract_text(b"x", Some("text/html"), None, None).is_err());
     assert!(extract_text(b"x", None, None, None).is_err());
 }
+
+/// One single-valued case through `crate::tika`'s parse chain, which
+/// writes the XHTML document itself: the text `tika::parse_blob` gives,
+/// with Oak's marker for a failed parse; `None` for a case that is not
+/// one single text-path value, or whose limit `Options` cannot hold.
+fn run_through_tika(case: &str) -> Option<String> {
+    use crate::tika::{BlobContext, ExtractionError, Metadata, Options, oakstream::BlobStream};
+    let fields: Vec<&str> = case.split('\t').collect();
+    let optional = |field: &str| (field != "~").then(|| field.to_owned());
+    let mime = optional(fields[1]);
+    let encoding = optional(fields[2]).filter(|_| fields[4] == "jcr:data");
+    if fields[6].contains(',') {
+        return None;
+    }
+    TextExtractor::new(mime.as_deref(), encoding.as_deref(), DEFAULT_WRITE_LIMIT).ok()?;
+    let media_type = super::media_type::MediaType::parse(mime.as_deref()?)?.to_string();
+    let write_limit = match write_limit(fields[3]) {
+        -1 => None,
+        limit => Some(usize::try_from(limit).ok()?),
+    };
+    let stream = if fields[5] == "Z" {
+        BlobStream::BlockList
+    } else {
+        BlobStream::Remaining
+    };
+    let mut metadata = Metadata::new();
+    if let Some(encoding) = &encoding {
+        metadata.set_name("Content-Encoding", encoding);
+    }
+    let anpa_format = std::cell::Cell::new(None);
+    let blob = BlobContext {
+        stream,
+        anpa_format: &anpa_format,
+    };
+    let options = Options {
+        write_limit,
+        charsets: &crate::java_charset::JdkCharsets,
+    };
+    let result = crate::tika::parse_blob(
+        &expand(fields[6]),
+        &media_type,
+        &mut metadata,
+        options,
+        &blob,
+    );
+    Some(match result {
+        Ok(units) => summary(&units),
+        Err(ExtractionError::Failed { .. }) => summary(
+            &super::TEXT_EXTRACTION_ERROR
+                .encode_utf16()
+                .collect::<Vec<_>>(),
+        ),
+        Err(other) => format!("{other:?}"),
+    })
+}
+
+/// `crate::tika`'s `TextAndCSVParser` — the handler chain froe models for
+/// every parser, over this module's reader — gives what the image's Oak
+/// extracted for every single-valued case.
+#[test]
+fn the_tika_parse_chain_extracts_what_the_images_oak_extracted() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for (case, expected) in CASES.lines().zip(EXPECTED.lines()) {
+        let Some(actual) = run_through_tika(case) else {
+            continue;
+        };
+        let expected: Vec<&str> = expected.split('\t').collect();
+        count += 1;
+        if actual != expected[2] {
+            failures.push(format!("{}: {actual} != {}", expected[0], expected[2]));
+        }
+    }
+    assert!(count > 2000, "{count} cases");
+    assert!(
+        failures.is_empty(),
+        "{} of {count} differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

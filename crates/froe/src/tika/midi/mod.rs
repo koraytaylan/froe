@@ -20,7 +20,7 @@ pub(crate) mod smf;
 
 use super::metadata::Metadata;
 use super::sink::{Document, Halt, Step};
-use super::{ExtractionError, Options};
+use super::{ExtractionError, Options, Undecidable};
 use smf::{Division, Message, Skip, SmfError};
 
 /// `MidiParser`'s class name.
@@ -33,7 +33,7 @@ const CLASS: &str = "org.apache.tika.parser.audio.MidiParser";
 /// # Errors
 ///
 /// [`ExtractionError::Failed`] when the image's parse throws (see the
-/// module documentation); [`ExtractionError::Unsupported`] for a track
+/// module documentation); [`ExtractionError::Undecidable`] for a track
 /// length past the end of the input so large that the JVM's heap decides
 /// the outcome.
 pub fn parse_midi(
@@ -58,7 +58,9 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
             return Err(Halt::failed("EOFException: invalid MIDI file"));
         }
         Err(SmfError::Failed(reason)) => return Err(Halt::failed(reason)),
-        Err(SmfError::Unsupported(reason)) => return Err(Halt::unsupported(reason)),
+        Err(SmfError::HeapDependent(reason)) => {
+            return Err(Halt::undecidable(Undecidable::Heap, reason));
+        }
     };
     let metadata = &mut *document.metadata;
     metadata.set_name("tracks", &sequence.tracks.len().to_string());

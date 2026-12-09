@@ -172,18 +172,17 @@ struct Xliff<'a, 'd> {
 
 impl Xliff<'_, '_> {
     /// `metadata.add(name, value)`: a null value adds nothing the head
-    /// counts.
-    fn add(&mut self, name: &str, value: Option<&[u16]>) -> Step {
+    /// counts. Only the head reads these values.
+    fn add(&mut self, name: &str, value: Option<&[u16]>) {
         if let Some(value) = value {
-            let value = support::string(value)?;
+            let value = crate::tika::metadata::head_value(value);
             self.inner.document.metadata.add_name(name, &value);
         }
-        Ok(())
     }
 
     fn start_file(&mut self, attributes: &[Attribute]) -> Step {
         self.files = self.files.wrapping_add(1);
-        self.add("original", value_by_qname(attributes, "source-language"))?;
+        self.add("original", value_by_qname(attributes, "source-language"));
         self.inner.start("div")?;
         self.inner.start("h1")?;
         if let Some(original) = value_by_qname(attributes, "original")
@@ -195,11 +194,12 @@ impl Xliff<'_, '_> {
         self.add(
             "source-language",
             value_by_qname(attributes, "source-language"),
-        )?;
+        );
         self.add(
             "target-language",
             value_by_qname(attributes, "target-language"),
-        )
+        );
+        Ok(())
     }
 }
 

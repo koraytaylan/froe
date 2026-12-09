@@ -1,6 +1,9 @@
-//! `CompressingStoredFieldsReader` for `Lucene41StoredFieldsFormat`, the
-//! stored fields of a segment `Lucene46Codec` wrote — Lucene's default, and
-//! so what Oak writes for a definition that is not fulltext-enabled.
+//! `CompressingStoredFieldsReader`, for the two configurations of
+//! `CompressingStoredFieldsFormat` Oak's codecs write: `Lucene46Codec`'s
+//! `Lucene41StoredFieldsFormat` (LZ4 chunks of 16 KiB) — Lucene's default,
+//! and so what Oak writes for a definition that is not fulltext-enabled —
+//! and `compressingCodec`'s `("Lucene41", HIGH_COMPRESSION, 1024)`, whose
+//! chunks are each a `VInt` length and a zlib stream.
 //!
 //! The chunks are walked from the start of `.fdt` rather than located
 //! through `.fdx`: a chunk's compressed length is not recorded, only what
@@ -12,18 +15,67 @@ use std::io::{Read, Seek};
 
 use crate::index::lucene::codec_header::read_codec_header;
 use crate::index::lucene::read::{LuceneReadError, LuceneResult, Reader};
+use crate::zlib::{InflateOutcome, Wrapper, inflate};
 
-/// `CompressingStoredFieldsWriter`'s data codec for `Lucene41`.
-pub(super) const CODEC_NAME_DATA: &str = "Lucene41StoredFieldsData";
+/// The stored-fields configuration of a segment's codec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StoredChunks {
+    /// `Lucene41StoredFieldsFormat`: `FAST`, LZ4.
+    Lz4,
+    /// `compressingCodec`'s: `HIGH_COMPRESSION`, Deflate.
+    Deflate,
+}
+
+impl StoredChunks {
+    /// The compressed stored fields of the codec `segments_N` names.
+    pub(super) fn of_codec(codec_name: &str) -> Option<Self> {
+        match codec_name {
+            "Lucene46" => Some(Self::Lz4),
+            "compressingCodec" => Some(Self::Deflate),
+            _ => None,
+        }
+    }
+
+    /// `formatName + CODEC_SFX_DAT`.
+    const fn data_codec_name(self) -> &'static str {
+        match self {
+            Self::Lz4 => "Lucene41StoredFieldsData",
+            Self::Deflate => "Lucene41Data",
+        }
+    }
+
+    /// The most one compressed byte can decompress to: LZ4's 255-fold, or
+    /// Deflate's 1032-fold.
+    const fn expansion_bound(self) -> u64 {
+        match self {
+            Self::Lz4 => 255,
+            Self::Deflate => 1032,
+        }
+    }
+
+    /// `decompress`, reading exactly what one `compress` call wrote and
+    /// producing `length` bytes.
+    fn decompress<Source: Read + Seek>(
+        self,
+        data: &mut Reader<Source>,
+        length: usize,
+    ) -> LuceneResult<Vec<u8>> {
+        match self {
+            Self::Lz4 => lz4_decompress(data, length),
+            Self::Deflate => deflate_decompress(data, length),
+        }
+    }
+}
 
 /// The text of stored field `number` for each of `documents` (ascending)
 /// that holds one, read from a `.fdt` positioned at its start.
 pub(super) fn stored_texts<Source: Read + Seek>(
+    chunks: StoredChunks,
     data: &mut Reader<Source>,
     documents: &[i32],
     number: i32,
 ) -> LuceneResult<BTreeMap<i32, String>> {
-    let header = read_codec_header(data, CODEC_NAME_DATA, 0, 1)?;
+    let header = read_codec_header(data, chunks.data_codec_name(), 0, 1)?;
     let chunk_size = usize::try_from(data.read_variable_int()?).unwrap_or(0);
     let _packed_version = data.read_variable_int()?;
     let mut found = BTreeMap::new();
@@ -43,8 +95,9 @@ pub(super) fn stored_texts<Source: Read + Seek>(
         let _field_counts = read_ints(data, count)?;
         let lengths = read_ints(data, count)?;
         let total: u64 = lengths.iter().map(|length| u64::from(*length)).sum();
-        // LZ4 expands at most 255-fold; anything more is not this format.
-        if total > data.remaining()?.saturating_mul(255) {
+        // Neither compressor expands past its bound; anything more is not
+        // this format.
+        if total > data.remaining()?.saturating_mul(chunks.expansion_bound()) {
             return Err(malformed(data, "a chunk longer than its file can hold"));
         }
         let total = usize::try_from(total).unwrap_or(usize::MAX);
@@ -52,11 +105,11 @@ pub(super) fn stored_texts<Source: Read + Seek>(
             let mut bytes = Vec::with_capacity(total);
             while bytes.len() < total {
                 let slice = chunk_size.min(total - bytes.len());
-                bytes.extend(lz4_decompress(data, slice)?);
+                bytes.extend(chunks.decompress(data, slice)?);
             }
             bytes
         } else {
-            lz4_decompress(data, total)?
+            chunks.decompress(data, total)?
         };
         let mut offset = 0usize;
         for (at, length) in lengths.iter().enumerate() {
@@ -149,6 +202,33 @@ fn lz4_decompress<Source: Read + Seek>(
     Ok(out)
 }
 
+/// `DeflateDecompressor`'s input: the `VInt` length `DeflateCompressor`
+/// wrote — `0` for an empty chunk, which the walk must still step over —
+/// then that many bytes of zlib stream, inflating to exactly `length`.
+fn deflate_decompress<Source: Read + Seek>(
+    data: &mut Reader<Source>,
+    length: usize,
+) -> LuceneResult<Vec<u8>> {
+    let compressed_length = usize::try_from(data.read_variable_int()?).unwrap_or(usize::MAX);
+    if compressed_length == 0 {
+        if length != 0 {
+            return Err(malformed(data, "an empty Deflate chunk that holds bytes"));
+        }
+        return Ok(Vec::new());
+    }
+    if u64::try_from(compressed_length).unwrap_or(u64::MAX) > data.remaining()? {
+        return Err(malformed(data, "a Deflate chunk longer than its file"));
+    }
+    let compressed = data.read_exact(compressed_length)?;
+    match inflate(&compressed, Wrapper::Zlib, length) {
+        Ok(InflateOutcome::Finished { output, .. }) if output.len() == length => Ok(output),
+        _ => Err(malformed(
+            data,
+            "a Deflate chunk that does not inflate to its length",
+        )),
+    }
+}
+
 fn read_length<Source: Read + Seek>(data: &mut Reader<Source>) -> LuceneResult<usize> {
     let mut length = 0usize;
     loop {
@@ -207,7 +287,7 @@ fn malformed<Source: Read + Seek>(data: &mut Reader<Source>, details: &str) -> L
 mod tests {
     use std::io::Cursor;
 
-    use super::stored_texts;
+    use super::{StoredChunks, stored_texts};
     use crate::index::lucene::compound::read_table_of_contents;
     use crate::index::lucene::read::Reader;
 
@@ -226,8 +306,34 @@ mod tests {
         let fdt = &data[start..end];
         let mut reader = Reader::new(Cursor::new(fdt), "_0.fdt", fdt.len() as u64);
         let wanted = [0, 127, 128, 150, 151, 299];
-        let texts = stored_texts(&mut reader, &wanted, 0).unwrap();
+        let texts = stored_texts(StoredChunks::Lz4, &mut reader, &wanted, 0).unwrap();
         let expected: Vec<String> = wanted
+            .iter()
+            .map(|document| format!("/content/node/{document}"))
+            .collect();
+        assert_eq!(texts.into_values().collect::<Vec<_>>(), expected);
+    }
+
+    /// Lucene 4.7.2's own `compressingCodec` segment of 12000 documents:
+    /// Deflate chunks of 1 KiB, one sliced past 2 KiB around document 150,
+    /// and chunks of 128 documents storing nothing, whose `VInt` 0 the walk
+    /// steps over.
+    #[test]
+    fn lucene_s_deflate_chunks_read_back() {
+        let entries =
+            include_bytes!("../../../../tests/fixtures/lucene-4-7-compressing-codec/_0.cfe");
+        let data = include_bytes!("../../../../tests/fixtures/lucene-4-7-compressing-codec/_0.cfs");
+        let mut table_reader =
+            Reader::new(Cursor::new(&entries[..]), "_0.cfe", entries.len() as u64);
+        let table = read_table_of_contents(&mut table_reader, data.len() as i64).unwrap();
+        let entry = table.entry("_0.fdt").unwrap();
+        let start = usize::try_from(entry.offset).unwrap();
+        let end = start + usize::try_from(entry.length).unwrap();
+        let fdt = &data[start..end];
+        let mut reader = Reader::new(Cursor::new(fdt), "_0.fdt", fdt.len() as u64);
+        let wanted = [0, 150, 400, 999, 1000, 1299, 1300, 11_999];
+        let texts = stored_texts(StoredChunks::Deflate, &mut reader, &wanted, 0).unwrap();
+        let expected: Vec<String> = [0, 150, 400, 999, 1300, 11_999]
             .iter()
             .map(|document| format!("/content/node/{document}"))
             .collect();

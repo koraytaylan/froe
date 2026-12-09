@@ -137,7 +137,8 @@ enum Reindexing {
 }
 
 /// Asynchronous definitions the batches add, which the lane indexes.
-pub(crate) const LANE_DEFINITIONS: &[&str] = &["/oak:index/froe-edits-hybrid"];
+pub(crate) const LANE_DEFINITIONS: &[&str] =
+    &["/oak:index/froe-edits-hybrid", content_edit_lucene::HYBRID];
 
 /// Boots Sling over `store` in a fresh volume and runs `act` against it.
 fn with_booted<T>(
@@ -232,9 +233,10 @@ fn run_areas(runner: &mut Runner, target: &str, source: &str) {
     if runs("plan-0011") {
         runner.run(&Case::saved("B-0011", &edit_batch(target, source)));
     }
-    let areas: [Area; 6] = [
+    let areas: [Area; 7] = [
         ("session", content_edit_session::run),
         ("indexes", content_edit_indexes::run),
+        ("lucene", content_edit_lucene::run),
         ("registration", content_edit_registration::run),
         ("versions", content_edit_versions::run),
         ("access", content_edit_access::run),
@@ -261,6 +263,7 @@ fn setup_start(start: &Path) {
             oak_apply(port, &setup_batch());
             content_edit_session::setup(port);
             content_edit_indexes::setup(port);
+            content_edit_lucene::setup(port);
             content_edit_registration::setup(port);
             content_edit_versions::setup(port);
             content_edit_access::setup(port);
@@ -338,6 +341,9 @@ pub(crate) fn content_edit() {
         "refusals worded otherwise than expected:\n{}",
         runner.findings.join("\n")
     );
+    if runs("lucene") {
+        content_edit_lucene::report_synchronous_indexes(&froe_store, &oak_store_edited, &work);
+    }
 
     // Oak booted on froe's result: no rebuild of what froe wrote, no index
     // failure, the same answers and version histories, and the async lane

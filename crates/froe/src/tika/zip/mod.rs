@@ -1,13 +1,8 @@
 //! The image's `java.util.zip` as Tika's container parsers use it:
 //! `ZipInputStream` over the binary's bytes, inflating through the JDK's
-//! bundled zlib 1.3.1.
+//! bundled zlib 1.3.1 — [`crate::zlib::Inflater`], driven as
+//! `InflaterInputStream` drives `java.util.zip.Inflater`.
 //!
-//! * `inflate`, `inffast`, `inftrees`: zlib's `inflate.c`,
-//!   `inffast.c` and `inftrees.c`, raw and zlib-wrapped streams.
-//! * `Inflater`: `java.util.zip.Inflater` (JDK 21.0.10), reusable by any
-//!   port that inflates as Java does — `Inflater::new(nowrap)`,
-//!   `set_input`, `inflate`, `needs_input`, `finished`, `remaining`,
-//!   `bytes_read`/`bytes_written`, `reset`.
 //! * `ZipInputStream`: `java.util.zip.ZipInputStream` over a byte array:
 //!   `next_entry`, `read`, and `ZipInputStream::read_entry`, which reads
 //!   an entry to its end and says how the reads ended (`EntryEnd`).
@@ -16,19 +11,10 @@
 //! no file and no open container), so the parsers take the
 //! `ZipInputStream` branch and `ZipFile` is never reached.
 
-mod inffast;
-mod inflate;
-mod inflater;
-mod inftrees;
 mod stream;
 #[cfg(test)]
 mod tests;
 
-#[allow(
-    unused_imports,
-    reason = "the inflater is for any port that inflates as Java does"
-)]
-pub(crate) use inflater::{DataFormatError, Inflater};
 pub(crate) use stream::{EntryEnd, ZipEntry, ZipInputStream};
 
 /// Every entry of a well-formed zip archive, as `(name, bytes)` in archive

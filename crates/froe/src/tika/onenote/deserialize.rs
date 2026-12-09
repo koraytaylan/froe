@@ -17,6 +17,7 @@ use super::store::{
     ChunkReference, Cursor, ExtendedGuid, Fault, FileAccess, FileNode, FileNodeList, Guid, Outcome,
     Revision,
 };
+use crate::tika::Undecidable;
 
 /// `FileNodeListHeader.UNIT_MAGIC_CONSTANT`.
 const LIST_MAGIC: i64 = 0xA456_7AB1_F5F7_F4C4_u64 as i64;
@@ -119,7 +120,8 @@ impl<'a> Deserializer<'a> {
             ));
         }
         if self.open_lists.len() >= MAXIMUM_LIST_DEPTH {
-            return Err(Fault::refused(
+            return Err(Fault::undecidable(
+                Undecidable::StackDepth,
                 "OneNoteParser: file node lists nest deeper than froe follows; whether the \
                  image's stack holds them is not part of the input",
             ));
@@ -161,7 +163,8 @@ impl<'a> Deserializer<'a> {
                 }
                 idle_revisits += 1;
                 if idle_revisits > MAXIMUM_IDLE_REVISITS {
-                    return Err(Fault::refused(
+                    return Err(Fault::undecidable(
+                        Undecidable::Hang,
                         "OneNoteParser: a fragment chain loops without end; the image's parse \
                          never returns",
                     ));
@@ -428,7 +431,8 @@ impl<'a> Deserializer<'a> {
         let mut copied: i64 = 0;
         while i64::from(index) < entries {
             if copied >= MAXIMUM_ENTRIES {
-                return Err(Fault::refused(
+                return Err(Fault::undecidable(
+                    Undecidable::Heap,
                     "OneNoteParser: a global ID table copy grows past what froe holds; whether \
                      the image's heap does is not part of the input",
                 ));
@@ -492,7 +496,8 @@ impl<'a> Deserializer<'a> {
             let mut index: i32 = 0;
             while i64::from(index) < count {
                 if i64::from(index) >= MAXIMUM_ENTRIES {
-                    return Err(Fault::refused(
+                    return Err(Fault::undecidable(
+                        Undecidable::Heap,
                         "OneNoteParser: dependency overrides past what froe holds; whether the \
                          image's heap does is not part of the input",
                     ));

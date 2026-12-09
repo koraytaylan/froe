@@ -75,56 +75,15 @@ pub(super) fn text_string(bytes: &[u8]) -> String {
     }
 }
 
-/// `new String(bytes, UTF_16BE / UTF_16LE)` with the JDK decoder's
-/// replacements: a high surrogate not followed by a low one is malformed
-/// with its follower (one U+FFFD for both), a lone low surrogate is one
-/// U+FFFD, and whatever cannot complete at the end is one U+FFFD.
+/// `new String(bytes, UTF_16BE / UTF_16LE)`: the JDK's `UnicodeDecoder`
+/// over the whole array with `REPLACE` (`crate::java_charset`). Every
+/// unpaired surrogate is replaced, so the text holds exactly its units.
 pub(super) fn utf16(bytes: &[u8], big_endian: bool) -> String {
-    let unit = |index: usize| {
-        let pair = [bytes[index], bytes[index + 1]];
-        if big_endian {
-            u16::from_be_bytes(pair)
-        } else {
-            u16::from_le_bytes(pair)
-        }
-    };
-    let mut text = String::with_capacity(bytes.len() / 2);
-    let mut index = 0;
-    while index < bytes.len() {
-        let remaining = bytes.len() - index;
-        if remaining < 2 {
-            text.push('\u{FFFD}');
-            break;
-        }
-        let first = unit(index);
-        match first {
-            0xD800..=0xDBFF => {
-                if remaining < 4 {
-                    text.push('\u{FFFD}');
-                    break;
-                }
-                let second = unit(index + 2);
-                if (0xDC00..=0xDFFF).contains(&second) {
-                    let code_point = 0x10000
-                        + ((u32::from(first) - 0xD800) << 10)
-                        + (u32::from(second) - 0xDC00);
-                    text.push(char::from_u32(code_point).unwrap_or('\u{FFFD}'));
-                } else {
-                    text.push('\u{FFFD}');
-                }
-                index += 4;
-            }
-            0xDC00..=0xDFFF => {
-                text.push('\u{FFFD}');
-                index += 2;
-            }
-            _ => {
-                text.push(char::from_u32(u32::from(first)).unwrap_or('\u{FFFD}'));
-                index += 2;
-            }
-        }
-    }
-    text
+    let name = if big_endian { "UTF-16BE" } else { "UTF-16LE" };
+    let units = crate::java_charset::Charset::for_name(name)
+        .expect("the image's JDK has UTF-16BE and UTF-16LE")
+        .decode_complete(bytes);
+    String::from_utf16_lossy(&units)
 }
 
 /// Java's `String.trim`: strips every leading and trailing character at or

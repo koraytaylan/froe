@@ -91,46 +91,13 @@ fn pdf_doc_unit(byte: u8) -> u16 {
     }
 }
 
-/// `new String(bytes, UTF_16BE/LE)`: U+FFFE and unpaired surrogates
-/// become U+FFFD (a high surrogate takes the next unit with it), as does a
-/// trailing odd byte unless a lone high surrogate ended the text.
+/// `new String(bytes, UTF_16BE/LE)`: the JDK's `UnicodeDecoder` over the
+/// whole array with `REPLACE` (`crate::java_charset`).
 fn utf16_units(bytes: &[u8], big_endian: bool) -> Vec<u16> {
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| {
-            if big_endian {
-                u16::from_be_bytes([pair[0], pair[1]])
-            } else {
-                u16::from_le_bytes([pair[0], pair[1]])
-            }
-        })
-        .collect();
-    let mut result = Vec::with_capacity(units.len() + 1);
-    let mut index = 0;
-    let mut lone_high_at_end = false;
-    while index < units.len() {
-        let unit = units[index];
-        index += 1;
-        if unit == 0xFFFE || (0xDC00..=0xDFFF).contains(&unit) {
-            result.push(0xFFFD);
-        } else if (0xD800..=0xDBFF).contains(&unit) {
-            match units.get(index) {
-                Some(&low) if (0xDC00..=0xDFFF).contains(&low) => result.extend([unit, low]),
-                Some(_) => result.push(0xFFFD),
-                None => {
-                    result.push(0xFFFD);
-                    lone_high_at_end = true;
-                }
-            }
-            index += 1;
-        } else {
-            result.push(unit);
-        }
-    }
-    if bytes.len() % 2 == 1 && !lone_high_at_end {
-        result.push(0xFFFD);
-    }
-    result
+    let name = if big_endian { "UTF-16BE" } else { "UTF-16LE" };
+    crate::java_charset::Charset::for_name(name)
+        .expect("the image's JDK has UTF-16BE and UTF-16LE")
+        .decode_complete(bytes)
 }
 
 /// `kid.equals(element)` for the classes a kids array holds: a
@@ -282,7 +249,8 @@ impl PageCheck<'_> {
     /// `checkPagesDictionary(pagesDict, set)`: the pages counted.
     fn check_pages_dictionary(&mut self, place: DictionaryPlace, depth: usize) -> PdfResult<i32> {
         if depth > LARGEST_DEPTH {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
                 "a page tree nested deeper than the JVM stack allows".into(),
             ));
         }

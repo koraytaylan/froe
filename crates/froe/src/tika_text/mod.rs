@@ -35,7 +35,7 @@
 
 mod csv_sniffer;
 mod html_encoding;
-mod media_type;
+pub(crate) mod media_type;
 
 #[cfg(test)]
 mod tests;
@@ -253,6 +253,110 @@ impl TextExtractor {
         }
         ExtractedText { units }
     }
+}
+
+/// What `TextAndCSVParser.parse` does with a stream inside the image's Tika
+/// parse chain (`crate::tika`, which writes the XHTML document itself).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TextAndCsv {
+    /// No detector and no `charset` parameter names a charset:
+    /// `TikaException` before any metadata changes or output.
+    NoCharset,
+    /// `CSVSniffer` found a table: `Content-Type` and `Content-Encoding`
+    /// are updated, then commons-csv, absent from the image, fails the
+    /// parse with `NoClassDefFoundError`.
+    Table {
+        /// The `Content-Type` set.
+        content_type: String,
+        /// The `Content-Encoding` set.
+        encoding: &'static str,
+    },
+    /// `handleText`: the metadata is updated, then the text forms one
+    /// paragraph, written one `characters` call per `read(char[4096])`.
+    Text {
+        /// The `Content-Type` set.
+        content_type: String,
+        /// The `Content-Encoding` set.
+        encoding: &'static str,
+        /// What each `read` returned.
+        reads: Vec<Vec<u16>>,
+    },
+}
+
+/// `TextAndCSVParser.parse` of `bytes`, whose `Content-Type` is
+/// `declared_type`, over a stream that answers `available()` as
+/// `availability` says.
+///
+/// `detect` sniffs for a table only when the type's base is `text/plain`,
+/// `text/csv` or `text/tsv` (`SUPPORTED_TYPES`); any other type (one that
+/// reaches the parser as a subtype of `text/plain`, `message/rfc822`) is
+/// read as text in its own type with the charset added.
+pub(crate) fn text_and_csv(
+    bytes: &[u8],
+    declared_type: Option<&str>,
+    availability: Availability,
+) -> TextAndCsv {
+    let parsed = declared_type.and_then(MediaType::parse);
+    let Some(charset) = detect_charset(bytes, parsed.as_ref()) else {
+        return TextAndCsv::NoCharset;
+    };
+    let mut reader = BufferedReader::new(StreamDecoder::new(
+        ByteStream::new(bytes, availability),
+        charset.new_decoder(),
+    ));
+    reader.mark(1);
+    if reader.read() != Some(0xfeff) {
+        reader.reset().expect("marked one character back");
+    }
+    let sniffs = parsed.as_ref().is_none_or(|media_type| {
+        ["plain", "csv", "tsv"]
+            .iter()
+            .any(|subtype| media_type.has_base("text", subtype))
+    });
+    let encoding = charset.name();
+    let content_type = match (sniffs, parsed) {
+        (false, Some(media_type)) => media_type.with_parameter("charset", encoding).to_string(),
+        _ => match csv_sniffer::best(&mut reader) {
+            Sniffed::Text => content_type("plain", charset, None),
+            Sniffed::Delimited(delimiter) => {
+                let (subtype, name) = if delimiter == u16::from(b'\t') {
+                    ("tsv", "tab")
+                } else {
+                    ("csv", "comma")
+                };
+                return TextAndCsv::Table {
+                    content_type: content_type(subtype, charset, Some(name)),
+                    encoding,
+                };
+            }
+        },
+    };
+    let mut reads = Vec::new();
+    let mut chunk = [0_u16; CHUNK];
+    while let Some(count) = reader.read_into(&mut chunk, 0, CHUNK) {
+        reads.push(chunk[..count].to_vec());
+    }
+    TextAndCsv::Text {
+        content_type,
+        encoding,
+        reads,
+    }
+}
+
+/// `AutoDetectReader`'s charset: `HtmlEncodingDetector`'s, else the
+/// `charset` parameter of `Content-Type`.
+fn detect_charset(bytes: &[u8], content_type: Option<&MediaType>) -> Option<Charset> {
+    html_encoding::detect(bytes).or_else(|| {
+        content_type?
+            .parameter("charset")
+            .and_then(html_encoding::charset_for_name)
+    })
+}
+
+/// Whether [`text_and_csv`] answers [`TextAndCsv::NoCharset`], which it
+/// decides from the first 8 KiB and the type alone.
+pub(crate) fn text_and_csv_finds_no_charset(bytes: &[u8], content_type: Option<&str>) -> bool {
+    detect_charset(bytes, content_type.and_then(MediaType::parse).as_ref()).is_none()
 }
 
 /// `updateMetadata`'s `Content-Type`: `text/<subtype>` with the charset

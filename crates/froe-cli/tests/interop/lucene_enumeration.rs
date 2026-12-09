@@ -19,8 +19,8 @@
 //! the same postings with the same frequencies, positions and offsets, the
 //! same stored values, doc values and norms, over the same documents.
 //!
-//! It also owns the **declared binary difference**. froe extracts no text,
-//! so where Oak indexed a binary's extracted text froe indexed the
+//! It also owns the **declared binary difference**. Under `--binary-text
+//! marker` froe extracts no text, so where Oak indexed a binary's extracted text froe indexed the
 //! `TextExtractionError` marker under `--binary-text marker`. The exclusion
 //! is applied at the posting level, to both sides, before any statistic is
 //! derived: for each affected document and field the postings, the stored

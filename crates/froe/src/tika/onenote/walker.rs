@@ -28,7 +28,7 @@ use super::store::{
 use crate::tika::embedded::parse_embedded;
 use crate::tika::metadata::Metadata;
 use crate::tika::sink::{Document, Halt};
-use crate::tika::{ExtractionError, Options};
+use crate::tika::{ExtractionError, Options, Undecidable};
 
 /// The property IDs the walk branches on (`OneNotePropertyEnum`).
 mod property {
@@ -172,7 +172,8 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         if cyclic && self.options.write_limit.is_none() {
             Fault::thrown("StackOverflowError: objects refer to each other without end")
         } else {
-            Fault::refused(
+            Fault::undecidable(
+                Undecidable::StackDepth,
                 "OneNoteParser: the walk nests deeper than froe follows; where the image's stack \
                  ends is not part of the input",
             )
@@ -399,6 +400,9 @@ pub(super) fn from_halt(halt: Halt) -> Fault {
         Halt::WriteLimit => Fault::Limit,
         Halt::Error(ExtractionError::Failed { reason }) => Fault::Thrown(reason),
         Halt::Error(ExtractionError::Unsupported { reason }) => Fault::Refused(reason),
+        Halt::Error(ExtractionError::Undecidable { cause, reason }) => {
+            Fault::Undecidable(cause, reason)
+        }
     }
 }
 

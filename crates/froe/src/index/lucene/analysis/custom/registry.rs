@@ -4,10 +4,10 @@
 //! bundle's `META-INF/services` files — which is the order Java's
 //! "does not exist" message lists them in.
 //!
-//! An entry without a constructor is a factory this part of the port does
-//! not carry (the stemmers and language normalizers): looking it up still
-//! succeeds, as in Java, and constructing it is refused as unsupported
-//! until its port is registered here.
+//! Every entry carries its constructor: the stemmers and language
+//! normalizers through `language` (`filters/language_filters.rs`), the rest
+//! ported in this module. An entry without one would still be found, as in
+//! Java, and constructing it would be refused as unsupported.
 
 use super::arguments::Arguments;
 use super::error::{AnalysisError, AnalysisResult, JavaException};

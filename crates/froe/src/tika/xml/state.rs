@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use super::input::{Reader, Rewindable};
 use super::sax::ContentHandler;
 use super::{Error, Result};
-use crate::tika::JavaCharsets;
 
 /// `Entity.ScannedEntity`.
 #[allow(
@@ -52,7 +51,8 @@ impl Entity {
             ));
         }
         if index >= self.written {
-            return Err(Error::Unsupported(
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
                 "Xerces reads a pooled buffer past what this parse wrote".into(),
             ));
         }
@@ -82,7 +82,8 @@ impl Entity {
             ));
         }
         if from + length > self.written {
-            return Err(Error::Unsupported(
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
                 "Xerces copies a pooled buffer past what this parse wrote".into(),
             ));
         }
@@ -97,7 +98,8 @@ impl Entity {
             return Ok(Vec::new());
         }
         if from + length > self.written {
-            return Err(Error::Unsupported(
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
                 "Xerces reads a pooled buffer past what this parse wrote".into(),
             ));
         }
@@ -340,7 +342,6 @@ pub(super) const MAX_NAME_LIMIT: usize = 1000;
 )]
 pub(super) struct Parser<'p, 's> {
     pub(super) stream: Rewindable<'s>,
-    pub(super) charsets: &'p dyn JavaCharsets,
     pub(super) handler: &'p mut dyn ContentHandler,
     pub(super) bytes_reported: u64,
 
@@ -406,14 +407,9 @@ pub(super) struct Parser<'p, 's> {
 
 impl<'p, 's> Parser<'p, 's> {
     /// A parser over `stream`, reporting to `handler`.
-    pub(super) fn new(
-        stream: Rewindable<'s>,
-        handler: &'p mut dyn ContentHandler,
-        charsets: &'p dyn JavaCharsets,
-    ) -> Self {
+    pub(super) fn new(stream: Rewindable<'s>, handler: &'p mut dyn ContentHandler) -> Self {
         Self {
             stream,
-            charsets,
             handler,
             bytes_reported: 0,
             current: None,

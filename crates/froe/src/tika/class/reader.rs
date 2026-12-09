@@ -339,7 +339,8 @@ impl<'a> Reader<'a> {
         depth: u32,
     ) -> Step<i32> {
         if depth > 1000 {
-            return Err(Halt::unsupported(
+            return Err(Halt::undecidable(
+                crate::tika::Undecidable::StackDepth,
                 "annotation values nested more than 1000 deep, where the image's stack may \
                  overflow",
             ));

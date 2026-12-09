@@ -147,7 +147,8 @@ impl Parser<'_, '_> {
     /// element is empty.
     pub(super) fn scan_start_element11(&mut self) -> Result<bool> {
         let Some(mut element) = self.scan_qname(NameType::ElementStart)? else {
-            return Err(Error::Unsupported(
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
                 "a start tag Xerces names from a recycled QName".into(),
             ));
         };
@@ -205,7 +206,8 @@ impl Parser<'_, '_> {
     /// `XML11NSDocumentScannerImpl.scanAttribute(attributes)`.
     fn scan_attribute11(&mut self) -> Result<()> {
         let Some(mut name) = self.scan_qname(NameType::AttributeName)? else {
-            return Err(Error::Unsupported(
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
                 "an attribute Xerces names from a recycled QName".into(),
             ));
         };

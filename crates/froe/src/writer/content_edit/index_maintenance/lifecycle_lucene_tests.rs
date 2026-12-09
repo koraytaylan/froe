@@ -229,19 +229,23 @@ fn a_synchronous_lucene_definition_is_rebuilt_whole_and_its_terms_read_back() {
 }
 
 /// Lucene's own default codec — a definition naming `Lucene46`, or one
-/// that is not fulltext-enabled and names none — is written as Lucene
-/// writes it: `segments_1` records `Lucene46`, the postings sit under the
-/// per-field suffix, and the compressed stored paths read back. A codec
-/// froe does not write (`compressingCodec`'s Deflate chunks) stays refused.
+/// that is not fulltext-enabled and names none — and Oak's
+/// `compressingCodec` are written as Lucene writes them: `segments_1`
+/// records the codec, and the compressed stored paths read back (LZ4
+/// chunks, Deflate chunks).
 #[test]
-fn a_synchronous_lucene46_definition_is_written_with_lucene_s_default_codec() {
-    for codec in [Some("Lucene46"), None] {
-        let mut definition = synchronous_lucene_with("Lucene46");
-        if codec.is_none() {
-            definition = Node::typed("oak:QueryIndexDefinition")
+fn a_synchronous_definition_is_written_with_the_codec_it_names() {
+    for (codec, recorded) in [
+        (Some("Lucene46"), "Lucene46"),
+        (None, "Lucene46"),
+        (Some("compressingCodec"), "compressingCodec"),
+    ] {
+        let definition = match codec {
+            Some(codec) => synchronous_lucene_with(codec),
+            None => Node::typed("oak:QueryIndexDefinition")
                 .string("type", "lucene")
-                .child("indexRules", definition_rules(&definition));
-        }
+                .child("indexRules", definition_rules(&synchronous_lucene())),
+        };
         let (mut store, head) = repository(
             vec![("lucene", definition.boolean("reindex", true))],
             Node::typed("nt:unstructured")
@@ -278,25 +282,50 @@ fn a_synchronous_lucene46_definition_is_written_with_lucene_s_default_codec() {
         )
         .unwrap();
         assert!(
-            bytes.windows(8).any(|window| window == b"Lucene46"),
+            bytes
+                .windows(recorded.len())
+                .any(|window| window == recorded.as_bytes()),
             "{codec:?}"
         );
     }
-    let (mut store, head) = repository(
-        vec![(
-            "lucene",
-            synchronous_lucene_with("compressingCodec").boolean("reindex", true),
-        )],
-        Node::typed("nt:unstructured"),
-    );
-    let result = commit(
-        &mut store,
-        head,
-        &[&set_line("/content", "x", "String", r#""y""#)],
-    );
+}
+
+/// No codec is a refusal: a read-only 4.x codec fails the commit as
+/// Lucene's writer throws once a document reaches it — and commits an
+/// index that holds none — and a name nothing registers fails
+/// `Codec.forName` while Oak builds the definition.
+#[test]
+fn a_codec_lucene_cannot_write_with_fails_as_oak_fails() {
+    let commit_with = |codec: &str, content: Node| {
+        let (mut store, head) = repository(
+            vec![(
+                "lucene",
+                synchronous_lucene_with(codec).boolean("reindex", true),
+            )],
+            content,
+        );
+        failure(commit(
+            &mut store,
+            head,
+            &[&set_line("/content", "x", "String", r#""y""#)],
+        ))
+    };
+    for codec in ["Lucene40", "Lucene41", "Lucene42", "Lucene45"] {
+        let titled_content = Node::typed("nt:unstructured").child("a", titled("alpha"));
+        assert_eq!(
+            commit_with(codec, titled_content),
+            "IndexUpdate UnsupportedOperationException",
+            "{codec}"
+        );
+        assert_eq!(
+            commit_with(codec, Node::typed("nt:unstructured")),
+            "accepted",
+            "{codec}"
+        );
+    }
     assert_eq!(
-        failure(result),
-        "R-sync-lucene plan 0010's reindex does not reproduce this definition"
+        commit_with("Lucene3x", Node::typed("nt:unstructured")),
+        "IndexUpdate IllegalArgumentException"
     );
 }
 

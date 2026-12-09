@@ -45,7 +45,7 @@ fn a_message_resolves_to_text_and_csv() {
 }
 
 /// The embedded `TextAndCSVParser` throws (swallowed) without a charset,
-/// and is refused when it would read text.
+/// and otherwise reads the message as text.
 #[test]
 fn embedded_text_throws_or_is_refused() {
     let parse = |content: &[u8]| {
@@ -63,11 +63,13 @@ fn embedded_text_throws_or_is_refused() {
     let (step, text) = parse(b"Subject: x\n\nhello\n");
     assert_eq!(step, Ok(()));
     assert_eq!(text, Ok(String::new()));
-    let (step, _) = parse(b"<meta charset=\"UTF-8\">\n");
-    assert!(matches!(
-        step,
-        Err(Halt::Error(ExtractionError::Unsupported { .. }))
-    ));
+    let (step, text) = parse(b"<meta charset=\"UTF-8\">h\xc3\xa9\n");
+    assert_eq!(step, Ok(()));
+    assert!(
+        text.as_deref()
+            .is_ok_and(|text| text.contains("<meta charset=\"UTF-8\">h\u{e9}\n")),
+        "{text:?}"
+    );
 }
 
 /// An embedded XML document reaches a raw handler unformatted and

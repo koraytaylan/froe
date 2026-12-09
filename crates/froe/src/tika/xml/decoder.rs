@@ -3,109 +3,29 @@
 //! (and the `BufferedReader` `XMLEntityManager.createReader` wraps it in),
 //! over a JDK `CharsetDecoder` set to `CodingErrorAction.REPLACE`.
 //!
-//! The decoders themselves are the JDK charsets' `decodeLoop`s, behind
-//! [`JavaDecoder`]; [`jdk_decoder`] is where froe finds the one a charset
-//! name resolves to. How many bytes each `StreamDecoder` read asks the
-//! stream for and how many characters it hands back decide where Xerces
-//! splits character data and where it reports an error, so the reading
-//! half (`StreamDecoder.read`, `implRead`, `readBytes`, `read0` and
-//! `CharsetDecoder.decode`'s REPLACE handling) is ported to the byte.
+//! The decoder is `crate::java_charset`'s `CharsetDecoder` for the charset
+//! the name resolves to ([`jdk_decoder`]), every charset of the image's
+//! JDK. How many bytes each `StreamDecoder` read asks the stream for and
+//! how many characters it hands back decide where Xerces splits character
+//! data and where it reports an error, so the reading half
+//! (`StreamDecoder.read`, `implRead`, `readBytes` and `read0`) is ported
+//! here to the byte, over Xerces' own stream.
 
 use super::{Error, Result};
-use crate::tika::JavaCharsets;
-
-/// What a `decodeLoop` (and `CharsetDecoder.decode`) returns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CoderResult {
-    /// `UNDERFLOW`: the input ran out (perhaps mid-sequence).
-    Underflow,
-    /// `OVERFLOW`: the output is full.
-    Overflow,
-    /// `malformedForLength(n)`.
-    Malformed(usize),
-    /// `unmappableForLength(n)`: constructed by the multi-byte decoders
-    /// that plug in through [`jdk_decoder`].
-    #[cfg_attr(not(test), allow(dead_code))]
-    Unmappable(usize),
-}
-
-/// A JDK `CharsetDecoder`'s own half: `decodeLoop` and `implReset`.
-pub(crate) trait JavaDecoder {
-    /// `decodeLoop(src, dst)` over `src[*read..]` and `dst[*written..]`
-    /// (both slices end at the buffers' limits), advancing `read` and
-    /// `written` past what it consumed and produced.
-    fn decode_loop(
-        &mut self,
-        src: &[u8],
-        read: &mut usize,
-        dst: &mut [u16],
-        written: &mut usize,
-    ) -> CoderResult;
-
-    /// `implReset()`.
-    fn reset(&mut self) {}
-}
+use crate::java_charset::{ByteBuf, CharBuf, Charset, CharsetDecoder, CoderResult};
 
 /// The decoder `new InputStreamReader(in, name)` builds: the JDK charset
-/// `charset` (a canonical name; `single_byte` as `jdk_charsets` records
-/// it) with malformed and unmappable input replaced.
-///
-/// froe has the single-byte charsets through [`JavaCharsets`] (their
-/// decoders keep no state, so each byte's character is the whole
-/// decoder); the others come with froe's port of the JDK charsets.
+/// `charset` (a canonical name) with malformed and unmappable input
+/// replaced.
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for a charset froe does not have.
-pub(super) fn jdk_decoder(
-    charset: &str,
-    single_byte: bool,
-    charsets: &dyn JavaCharsets,
-) -> Result<Box<dyn JavaDecoder>> {
-    #[cfg(test)]
-    if let Some(decoder) = tests::decoder(charset) {
-        return Ok(decoder);
-    }
-    if single_byte {
-        return Ok(Box::new(ByteTable::new(charsets, charset)?));
-    }
-    Err(Error::Unsupported(format!(
-        "a document in the multi-byte JDK charset {charset}"
-    )))
-}
-
-/// `CharsetDecoder.replacement()`.
-const REPLACEMENT: u16 = 0xFFFD;
-
-/// `CharsetDecoder.decode(in, out, endOfInput)` with both actions
-/// `REPLACE`: errors become `U+FFFD` and the bad bytes are skipped.
-pub(crate) fn decode(
-    decoder: &mut dyn JavaDecoder,
-    src: &[u8],
-    read: &mut usize,
-    dst: &mut [u16],
-    written: &mut usize,
-    end_of_input: bool,
-) -> CoderResult {
-    loop {
-        let result = match decoder.decode_loop(src, read, dst, written) {
-            CoderResult::Overflow => return CoderResult::Overflow,
-            CoderResult::Underflow if end_of_input && *read < src.len() => {
-                CoderResult::Malformed(src.len() - *read)
-            }
-            CoderResult::Underflow => return CoderResult::Underflow,
-            error => error,
-        };
-        let (CoderResult::Malformed(length) | CoderResult::Unmappable(length)) = result else {
-            return result;
-        };
-        if *written >= dst.len() {
-            return CoderResult::Overflow;
-        }
-        dst[*written] = REPLACEMENT;
-        *written += 1;
-        *read += length;
-    }
+/// [`Error::Runtime`] (`UnsupportedEncodingException`) for a name no
+/// charset of the image has.
+pub(super) fn jdk_decoder(charset: &str) -> Result<CharsetDecoder> {
+    Charset::for_name(charset)
+        .map(Charset::new_decoder)
+        .ok_or_else(|| Error::Runtime(format!("UnsupportedEncodingException: {charset}")))
 }
 
 /// The byte stream under a `StreamDecoder`: Xerces' rewindable stream with
@@ -127,7 +47,7 @@ const BYTE_BUFFER_SIZE: usize = 8192;
 
 /// `sun.nio.cs.StreamDecoder` over an `InputStream`.
 pub(super) struct StreamDecoder {
-    decoder: Box<dyn JavaDecoder>,
+    decoder: CharsetDecoder,
     /// `bb`, between its `position` and `limit` (flipped for reading).
     bytes: Box<[u8]>,
     position: usize,
@@ -138,7 +58,7 @@ pub(super) struct StreamDecoder {
 
 impl StreamDecoder {
     /// `StreamDecoder(in, lock, decoder)`: an empty byte buffer.
-    pub(super) fn new(decoder: Box<dyn JavaDecoder>) -> Self {
+    pub(super) fn new(decoder: CharsetDecoder) -> Self {
         Self {
             decoder,
             bytes: vec![0; BYTE_BUFFER_SIZE].into_boxed_slice(),
@@ -244,23 +164,26 @@ impl StreamDecoder {
         off: usize,
         end: usize,
     ) -> Result<i32> {
-        let dst = &mut cbuf[off..end];
-        let mut written = 0;
+        let mut dst = CharBuf {
+            array: &mut cbuf[off..end],
+            position: 0,
+            limit: end - off,
+        };
         let mut eof = false;
         loop {
-            let result = decode(
-                &mut *self.decoder,
-                &self.bytes[..self.limit],
-                &mut self.position,
-                dst,
-                &mut written,
-                eof,
-            );
+            let mut src = ByteBuf {
+                array: &self.bytes[..],
+                position: self.position,
+                limit: self.limit,
+            };
+            let result = self.decoder.decode(&mut src, &mut dst, eof);
+            self.position = src.position;
+            let written = dst.position;
             if result != CoderResult::Underflow {
                 // `OVERFLOW` (REPLACE reports nothing else).
                 break;
             }
-            if eof || written == dst.len() {
+            if eof || written == dst.limit {
                 break;
             }
             if written > 0 && !in_ready(input) {
@@ -277,10 +200,10 @@ impl StreamDecoder {
         if eof {
             self.decoder.reset();
         }
-        if written == 0 && eof {
+        if dst.position == 0 && eof {
             return Ok(-1);
         }
-        Ok(written as i32)
+        Ok(dst.position as i32)
     }
 
     /// `implReady()`.
@@ -384,55 +307,6 @@ impl BufferedReader {
             self.next = 0;
         }
         Ok(())
-    }
-}
-
-/// A single-byte JDK charset's decoder (`sun.nio.cs.SingleByte.Decoder`):
-/// each byte's character, `U+FFFD` for the unmappable ones (which REPLACE
-/// turns into the same `U+FFFD`, one character for one byte).
-struct ByteTable {
-    table: Box<[u16; 256]>,
-}
-
-impl ByteTable {
-    /// Each byte's character, as [`JavaCharsets`] decodes it.
-    fn new(charsets: &dyn JavaCharsets, charset: &str) -> Result<Self> {
-        let mut table = Box::new([0_u16; 256]);
-        for (byte, slot) in table.iter_mut().enumerate() {
-            let decoded = charsets.decode(charset, &[byte as u8]).ok_or_else(|| {
-                Error::Unsupported(format!(
-                    "the JDK charset {charset} is not available to froe"
-                ))
-            })?;
-            let [unit] = decoded[..] else {
-                return Err(Error::Unsupported(format!(
-                    "the JDK charset {charset} does not decode one byte to one character"
-                )));
-            };
-            *slot = unit;
-        }
-        Ok(Self { table })
-    }
-}
-
-impl JavaDecoder for ByteTable {
-    fn decode_loop(
-        &mut self,
-        src: &[u8],
-        read: &mut usize,
-        dst: &mut [u16],
-        written: &mut usize,
-    ) -> CoderResult {
-        while *read < src.len() && *written < dst.len() {
-            dst[*written] = self.table[usize::from(src[*read])];
-            *read += 1;
-            *written += 1;
-        }
-        if *read < src.len() {
-            CoderResult::Overflow
-        } else {
-            CoderResult::Underflow
-        }
     }
 }
 

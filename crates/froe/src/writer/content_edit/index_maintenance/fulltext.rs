@@ -6,35 +6,39 @@
 //! whenever the commit reindexes it or changes content below its owner.
 //! The rules are read as the synchronous editor reads them
 //! ([`IndexingRules::read_for_synchronous_editor`]): `sync`, `unique` and
-//! `compatVersion` 1 are built, which plan 0010's offline reindex refuses;
-//! what neither builds stays refused, `R-sync-lucene`.
+//! `compatVersion` 1 are built, which plan 0010's offline reindex refuses.
 //!
 //! The S6 bookkeeping is Oak's: a drawn `seed` when there is none, a
 //! `:index-definition` clone when there is none or `refresh` is set, the
 //! seed copied into an existing clone, and a definition without
-//! `indexRules` rewritten by `IndexDefinition.updateDefinition`. froe
-//! runs no Tika: a binary's text is what [`ImageTika`] decides the pinned
-//! image yields without parsing, and a commit whose rebuild needs any other
-//! parse is refused naming the parser.
+//! `indexRules` rewritten by `IndexDefinition.updateDefinition`.
+//!
+//! A binary's text is what Oak's `FulltextBinaryTextExtractor` indexes
+//! (`OakExtraction`): the image's Tika parsers, `maxExtractLength`, the
+//! extracted-text cache the session keeps across the batch's commits and
+//! `TextExtractionError`. The definition's `analyzers` node builds its
+//! default analyzer. What remains refused is named: `R-tika-undecidable`
+//! and `R-tika-gap` for a parse, `R-tika-config` for a custom
+//! `tika/config.xml`, `R-analysis-gap` for an analyzer froe does not build,
+//! and Oak's own failures as Oak's exceptions.
 
-use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use crate::content::BinaryValue;
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
-use crate::content::property::{PropertyType, PropertyValue};
-use crate::content::value::read_binary_content;
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
-use crate::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
-use crate::index::lucene::documents::image_tika::{Binary, Extraction, ImageTika};
+use crate::index::lucene::documents::binaries::{
+    BinaryTextFallback, BinaryTextPolicy, OakExtraction, StoreBlobs,
+};
+use crate::index::lucene::documents::image_tika::ImageTika;
 use crate::index::lucene::documents::old_format::{
     PROPERTIES_CHILD, REMOVED_PROPERTIES, create_index_rules,
 };
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
 use crate::index::lucene::documents::rules::{IndexingRules, format_version, fresh_format_version};
 use crate::index::path_filter::PathVerdict;
-use crate::index::{converting_long, strict_boolean, strict_string, values_of};
+use crate::index::{converting_long, strict_boolean};
 use crate::progress::DiscardedProgress;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
@@ -46,7 +50,6 @@ use crate::writer::index::definition_update::{
 use crate::writer::index::lucene_reindex::{
     LuceneRebuildSubject, lucene_definition_edits, rebuild_lucene_index,
 };
-use crate::writer::index::property_collector::walk_visible;
 use crate::writer::record_writer::SegmentSink;
 
 use super::lifecycle::Judgement;
@@ -211,12 +214,82 @@ fn rules_failure(index_path: &str, error: IndexError) -> EditResult<Provided> {
             Err(refusal("R-java-stack-depth", index_path, feature.clone()))
         }
         IndexError::UnsupportedDefinition { feature, .. } => Err(refusal(
-            "R-sync-lucene",
+            "R-analysis-gap",
             index_path,
-            format!("plan 0010's reindex does not reproduce this definition: {feature}"),
+            format!("froe does not reproduce how Oak builds this definition: {feature}"),
         )),
         other => Err(index_failure(index_path, &other)),
     }
+}
+
+/// `FulltextIndexEditorContext`'s `:status` writes, over the node plan
+/// 0010's rewrite grafted: `configureUniqueId` keeps an existing `uid` and
+/// otherwise draws `Clock.SIMPLE.getTimeIncreasing()`; `closeWriter` sets
+/// `lastUpdated` to the commit's time, and `reindexCompletionTimestamp`
+/// to the same time on a reindex alone — an incremental commit keeps the
+/// one it found. Each time is a generated value the batch may pin.
+fn settle_status(
+    cycle: &mut Cycle<'_, '_>,
+    judgement: &Judgement<'_>,
+    reindex: bool,
+) -> EditResult<()> {
+    let previous = judgement.node.child_node(":status")?;
+    let previous_string = |name: &str| -> EditResult<Option<String>> {
+        Ok(match &previous {
+            Some(status) => {
+                crate::index::strict_string(status.property(name)?.as_ref()).map(str::to_owned)
+            }
+            None => None,
+        })
+    };
+    let previous_uid = previous_string("uid")?;
+    let previous_completion = match &previous {
+        Some(status) => status
+            .property("reindexCompletionTimestamp")?
+            .and_then(|property| match property.values {
+                PropertyValues::Single(crate::content::PropertyValue::Date(text)) => Some(text),
+                _ => None,
+            }),
+        None => None,
+    };
+    // Recorded at the definition under `:status/<name>`: a hidden node is
+    // no content path a `--generated` entry could name.
+    let path = ContentPath::parse(&judgement.index_path).unwrap_or_else(|_| ContentPath::root());
+    let uid = match previous_uid {
+        Some(uid) => uid,
+        None => cycle.values.epoch_time(&path, ":status/uid").to_string(),
+    };
+    let now = cycle.values.time(&path, ":status/lastUpdated");
+    let completion = if reindex {
+        Some(
+            cycle
+                .values
+                .time(&path, ":status/reindexCompletionTimestamp"),
+        )
+    } else {
+        previous_completion
+    };
+    let mut status = judgement.segments.clone();
+    status.push(":status".to_owned());
+    write_property(
+        &mut cycle.tree,
+        &status,
+        "uid",
+        Some(TypedProperty::single(TypedValue::String(uid))),
+    )?;
+    write_property(
+        &mut cycle.tree,
+        &status,
+        "lastUpdated",
+        Some(TypedProperty::single(TypedValue::Date(now))),
+    )?;
+    write_property(
+        &mut cycle.tree,
+        &status,
+        "reindexCompletionTimestamp",
+        completion.map(|time| TypedProperty::single(TypedValue::Date(time))),
+    )?;
+    Ok(())
 }
 
 /// `FulltextIndexEditorContext.createIndexDefinition`'s writes: a seed when
@@ -364,14 +437,21 @@ impl<'judged, 'provider> FulltextMaintenance<'judged, 'provider> {
         }
     }
 
-    /// A change below the owner, outside its `oak:index`, that the path
-    /// filter does not exclude.
-    pub(super) fn node_changed(&mut self, _change: &NodeChange<'_>, relative: &str) {
+    /// A change below the owner, outside its `oak:index`, that reaches
+    /// Oak's writer: a node the path filter includes (`FulltextIndexEditor`
+    /// computes an indexing rule only for `INCLUDE`, so an added or changed
+    /// node it merely traverses makes no document), or a removed one it does
+    /// not exclude (`childNodeDeleted` deletes the subtree's documents for a
+    /// traversed path too). Without either, Oak opens no writer and leaves
+    /// `:data` and `:status` as they were.
+    pub(super) fn node_changed(&mut self, change: &NodeChange<'_>, relative: &str) {
         if relative == "/oak:index" || relative.starts_with("/oak:index/") {
             return;
         }
-        if self.editor.definition.path_filter.filter(relative) != PathVerdict::Exclude {
-            self.dirty = true;
+        match self.editor.definition.path_filter.filter(relative) {
+            PathVerdict::Include => self.dirty = true,
+            PathVerdict::Traverse if change.after.is_none() => self.dirty = true,
+            PathVerdict::Traverse | PathVerdict::Exclude => {}
         }
     }
 
@@ -423,134 +503,30 @@ fn store_definition(
     Ok(())
 }
 
-/// What Oak's extraction yields for every binary the rebuild may meet —
-/// each binary below a node the path filter includes, gated by its own node
-/// or by any ancestor that declares `jcr:mimeType` (a relative property
-/// include gates by the document's node) — as [`ImageTika`] decides it;
-/// a binary it cannot decide, or whose gates disagree, refuses the commit.
+/// Oak's own extraction for the rebuild: the definition's Tika settings,
+/// the batch's shared runtime, and the store's blobs — the data store's
+/// when one is named.
 fn binary_texts(
-    provider: &dyn crate::SegmentProvider,
-    owner: &Owner<'_>,
-    editor: &FulltextEditor,
+    cycle: &Cycle<'_, '_>,
     judgement: &Judgement<'_>,
+    reindex: bool,
 ) -> EditResult<BinaryTextPolicy> {
     let index_path = judgement.index_path.as_str();
     let image = ImageTika::for_definition(&judgement.node, index_path)
         .map_err(|error| index_failure(index_path, &error))?;
-    let filter = &editor.definition.path_filter;
-    let mut gates: BTreeMap<String, (Option<String>, bool)> = BTreeMap::new();
-    let mut decided: BTreeMap<String, (BinaryValue, Extraction)> = BTreeMap::new();
-    // The rule, then the reason.
-    let mut refused: Option<(&str, String)> = None;
-    walk_visible(&owner.after, |node, path| {
-        if refused.is_some() {
-            return Ok(());
-        }
-        if let Some(mime) = node.property("jcr:mimeType")? {
-            let encoded = strict_string(node.property("jcr:encoding")?.as_ref()).is_some();
-            gates.insert(
-                path.to_owned(),
-                (strict_string(Some(&mime)).map(str::to_owned), encoded),
-            );
-        }
-        let ancestry: Vec<&str> = std::iter::once(path)
-            .chain(path.match_indices('/').map(|(at, _)| &path[..at]))
-            .collect();
-        if !ancestry
-            .iter()
-            .any(|candidate| filter.filter(candidate) == PathVerdict::Include)
-        {
-            return Ok(());
-        }
-        for property in node.properties()? {
-            if property.property_type != PropertyType::Binary {
-                continue;
-            }
-            for value in values_of(&property) {
-                let PropertyValue::Binary(binary) = value else {
-                    continue;
-                };
-                let length = declared_length(binary);
-                let read = || match &binary {
-                    BinaryValue::Inline {
-                        record_identifier, ..
-                    } => read_binary_content(provider, *record_identifier).ok(),
-                    BinaryValue::External { .. } => None,
-                };
-                let subject = Binary {
-                    length,
-                    content: &read,
-                };
-                for gate in &ancestry {
-                    let Some((mime, encoding)) = gates.get(*gate) else {
-                        continue;
-                    };
-                    let encoded = *encoding && property.name == "jcr:data";
-                    let extraction = image.extract(mime.as_deref(), encoded, &subject);
-                    let key = format!("{binary:?}");
-                    if let Some((rule, reason)) = extraction_refusal(&extraction) {
-                        refused = Some((
-                            rule,
-                            format!("the binary at {path}/{}: {reason}", property.name),
-                        ));
-                        return Ok(());
-                    }
-                    if let Some((_, earlier)) = decided.get(&key)
-                        && *earlier != extraction
-                    {
-                        refused = Some((
-                            "R-sync-lucene",
-                            format!(
-                                "the binary at {path}/{} yields different text under the \
-                                 jcr:mimeType of different nodes",
-                                property.name
-                            ),
-                        ));
-                        return Ok(());
-                    }
-                    decided.insert(key, (binary.clone(), extraction));
-                }
-            }
-        }
-        Ok(())
-    })?;
-    if let Some((rule, reason)) = refused {
-        return Err(refusal(
-            rule,
-            index_path,
-            format!("rebuilding it would extract text froe does not reproduce — {reason}"),
-        ));
-    }
-    let mut policy = BinaryTextPolicy::new(BinaryTextFallback::Skip);
-    for (value, extraction) in decided.into_values() {
-        let text = match extraction {
-            Extraction::Text(text) => Some(text),
-            Extraction::Nothing | Extraction::Refused(_) | Extraction::ParserOutput(_) => None,
-        };
-        policy = policy.with_known_text(&value, text);
-    }
-    Ok(policy)
-}
-
-/// A binary's length as its record or blob identifier states it.
-fn declared_length(binary: &BinaryValue) -> Option<u64> {
-    match binary {
-        BinaryValue::Inline { length, .. } => Some(*length),
-        BinaryValue::External { blob_identifier } => blob_identifier
-            .rsplit_once('#')
-            .and_then(|(_, length)| length.parse().ok()),
-    }
-}
-
-/// The rule an extraction froe does not reproduce is refused under, and
-/// why: a parser's own output is the decided `R-tika-parser`, anything
-/// else not yet built.
-fn extraction_refusal(extraction: &Extraction) -> Option<(&'static str, &str)> {
-    match extraction {
-        Extraction::Refused(reason) => Some(("R-sync-lucene", reason)),
-        Extraction::ParserOutput(reason) => Some(("R-tika-parser", reason)),
-        Extraction::Nothing | Extraction::Text(_) => None,
-    }
+    let data_store = cycle.values.data_store().cloned();
+    let read = move |identifier: &str| {
+        crate::writer::content_edit::tree::external_content(data_store.as_ref(), identifier)
+            .map_err(|problem| format!("{problem:?}"))
+    };
+    Ok(
+        BinaryTextPolicy::new(BinaryTextFallback::Skip).with_extraction(OakExtraction {
+            image: Some(image),
+            runtime: cycle.values.extraction(),
+            reader: Arc::new(StoreBlobs::with_external(Arc::new(read))),
+            reindex,
+        }),
+    )
 }
 
 /// Plan 0010's reindex over the owner's subtree, and the definition
@@ -565,7 +541,7 @@ fn rebuild_whole<Sink: SegmentSink>(
     reindex: bool,
 ) -> EditResult<()> {
     let index_path = &judgement.index_path;
-    let policy = binary_texts(cycle.commit.provider, owner, editor, judgement)?;
+    let policy = binary_texts(cycle, judgement, reindex)?;
     // `ReindexOperations.apply` rebuilds the definition with the version
     // `determineVersionForFreshIndex` gives, which is also the `:version`
     // it writes; an incremental commit's editor keeps the one S6 read.
@@ -643,6 +619,7 @@ fn rebuild_whole<Sink: SegmentSink>(
             )?,
         }
     }
+    settle_status(cycle, judgement, reindex)?;
     if reindex {
         write_reindex_properties(cycle, judgement, &edits, fresh_version)?;
     }
@@ -707,9 +684,29 @@ fn clone_current_state<Sink: SegmentSink>(
 /// (`index::lucene::writer::dropped`) without failing.
 fn sync_lucene_failure(index_path: &str, error: crate::Error) -> EditError {
     match error {
+        crate::Error::IndexingStopped {
+            rule: Some(rule),
+            details,
+            ..
+        } => EditError::rule(rule, index_path, details),
+        crate::Error::IndexingStopped {
+            rule: None,
+            exception,
+            details,
+        } => oak_failure(
+            index_path,
+            exception.as_deref().unwrap_or("RuntimeException"),
+            details,
+        ),
         crate::Error::InvalidFormat { details } => {
             oak_failure(index_path, "RuntimeException", details)
         }
+        // A read-only 4.x codec's writer throws out of `IndexWriter`.
+        crate::Error::LuceneCodecCannotWrite { .. } => oak_failure(
+            index_path,
+            "UnsupportedOperationException",
+            crate::index::lucene::writer::READ_ONLY_CODEC_MESSAGE,
+        ),
         other => EditError::Store(other),
     }
 }

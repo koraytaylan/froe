@@ -18,6 +18,9 @@ pub(crate) enum BinaryTextChoice {
     /// Nothing: the binary contributes no field, which is what Oak does
     /// for a type Tika does not support.
     Skip,
+    /// The text Oak's own extraction indexes: the image's Tika, reproduced
+    /// exactly, with its cache, limits and failures.
+    Oak,
 }
 
 #[derive(Debug, Subcommand)]
@@ -166,17 +169,15 @@ pub(crate) enum IndexAction {
         sort_budget_mebibytes: Option<usize>,
         /// What a binary property contributes to a Lucene index.
         ///
-        /// **Required for every Lucene definition**, binaries or not:
-        /// froe extracts no text, so this is a decision only you can make
-        /// and `skip` is how you state that a definition indexes none.
+        /// **Required for every Lucene definition**, binaries or not.
         ///
-        /// Oak runs Tika over a binary and indexes the text it gets; where
-        /// Tika does not support the type it indexes nothing, and where
-        /// Tika threw it indexes the marker `TextExtractionError`. So
-        /// `skip` reproduces Oak exactly for the unsupported types and
-        /// `marker` reproduces only the failed-extraction case — neither
-        /// reproduces a successful extraction, which is what
-        /// `--pre-extracted-text-directory` is for.
+        /// `oak` extracts the text as Oak 1.90.0 does in the pinned image —
+        /// its Tika parsers, `maxExtractLength`, the extracted-text cache
+        /// and `TextExtractionError` — and refuses, by name, the few parses
+        /// whose outcome there depends on the JVM rather than the binary.
+        /// `skip` and `marker` extract nothing: `skip` reproduces Oak only
+        /// for the types Tika does not support, `marker` only the failed
+        /// extractions.
         ///
         /// A binary on a node with no `jcr:mimeType` is never indexed
         /// whatever you choose here, because Oak's own extraction stops

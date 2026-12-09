@@ -99,7 +99,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
 }
 
 /// `MIFParser.parse` over `stream`.
-fn parse_from(
+pub(crate) fn parse_from(
     content: &[u8],
     document: &mut Document<'_>,
     options: Options<'_>,

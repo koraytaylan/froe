@@ -97,9 +97,8 @@ $ ./vectors.sh core-filters misc-filters            # any family names
 
 The test `cargo test -p froe --lib custom` replays every family; a family
 is listed in `custom/tests/mod.rs` (or next to its component).
-`analyzers-language` is ignored until the stemmers and language
-normalizers (ported separately) are registered: most language analyzers
-build one.
+`analyzers-language` runs the language analyzers, whose stemmers and
+normalizers the registry builds through the `language` module.
 `analyzers-legacy` covers `FrenchAnalyzer` and `DutchAnalyzer` at 3.0, whose
 deprecated stemmers no factory exposes, over French and Dutch suffix
 combinations and capital-sigma words.

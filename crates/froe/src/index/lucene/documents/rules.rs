@@ -26,6 +26,7 @@ pub use crate::index::lucene::documents::format_version::{format_version, fresh_
 use crate::index::lucene::documents::name_pattern::NamePattern;
 use crate::index::lucene::documents::registered_types::registered_types;
 use crate::index::lucene::documents::relative_includes::{self, RelativeInclude};
+use crate::index::lucene::writer::SegmentCodec;
 use crate::index::value_pattern::ValuePattern;
 use crate::index::{
     IndexError, IndexResult, IndexWarning, children_in_tree_order, converting_strings, strict_name,
@@ -56,13 +57,13 @@ pub const NODE_NAME_PROPERTY: &str = ":nodeName";
 /// first question froe asks of a definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CodecVerdict {
-    /// Fulltext-enabled with no explicit `codec`: the composition plan
-    /// 0009 writes, and the only one the offline reindex reproduces.
+    /// Fulltext-enabled with no explicit `codec`, or a `codec` naming
+    /// `oakCodec`: the composition plan 0009 writes.
     OakCodec,
-    /// An explicit `codec` property, resolved by registered name.
-    Named(String),
-    /// Neither: Lucene's own default, which the synchronous editor writes
-    /// as Oak does.
+    /// An explicit `codec` property naming another registered codec, which
+    /// `Codec.forName` resolved.
+    Named(SegmentCodec),
+    /// Neither: Lucene's own default.
     Lucene46,
 }
 
@@ -71,10 +72,16 @@ impl CodecVerdict {
     /// `codec` property naming it (`Codec.forName` is case-sensitive).
     #[must_use]
     pub fn is_lucene46(&self) -> bool {
+        self.segment_codec() == SegmentCodec::Lucene46
+    }
+
+    /// The codec the index writer is configured with.
+    #[must_use]
+    pub const fn segment_codec(&self) -> SegmentCodec {
         match self {
-            Self::Lucene46 => true,
-            Self::Named(name) => name == "Lucene46",
-            Self::OakCodec => false,
+            Self::OakCodec => SegmentCodec::Oak,
+            Self::Lucene46 => SegmentCodec::Lucene46,
+            Self::Named(codec) => *codec,
         }
     }
 }
@@ -332,6 +339,9 @@ pub struct IndexingRules {
     /// entered all the same, and a node covered by a rule through *type
     /// inheritance* does not inherit that rule's aggregate.
     pub aggregates: Vec<Aggregate>,
+    /// The `analyzers` node, when it declares an analyzer: every child
+    /// built when the definition was read, the `default` one indexing.
+    pub analyzers: Option<crate::index::lucene::analysis::custom::AnalyzerNode>,
     /// `codec`'s verdict.
     pub codec: CodecVerdict,
     /// `analyzers/@indexOriginalTerm`.
@@ -561,8 +571,8 @@ impl IndexingRules {
     ///
     /// # Errors
     ///
-    /// Refuses, by name, a definition this plan does not reproduce: one
-    /// whose codec verdict is not `oakCodec`, an old-format definition
+    /// Refuses, by name, a definition this plan does not reproduce: an
+    /// old-format definition
     /// with no `indexRules`, a `compatVersion` of 1, a `maxFieldLength` of
     /// zero, a consumer-registered analyzer, and every construct
     /// [`PropertyDefinition::read`] and [`IndexingRule::read`] refuse.
@@ -637,12 +647,12 @@ impl IndexingRules {
         let (rules, aggregates) =
             Self::read_rule_list(definition, definition_path, content_root, reading, warnings)?;
         let fulltext_enabled = rules.iter().any(|rule| rule.fulltext_enabled);
+        // `getOptionalValue(definition, "codec", null)`.
         let codec = codec_verdict(
-            strict_string(definition.property("codec")?.as_ref()),
+            outside.string(definition, "codec")?.as_deref(),
             fulltext_enabled,
-            reading,
-        )
-        .map_err(refuse)?;
+            definition_path,
+        )?;
         // A definition-level regular expression, applied with
         // `Matcher.find` inside the per-property fulltext loop and compiled
         // once when the definition is built: a pattern Java cannot compile
@@ -674,14 +684,7 @@ impl IndexingRules {
                     .to_owned(),
             ));
         }
-        if let Some(analyzers) = definition.child_node("analyzers")?
-            && let Some((name, _)) = analyzers.child_node_entries()?.into_iter().next()
-        {
-            return Err(refuse(format!(
-                "its analyzers node declares the child {name}, and froe reproduces no \
-                 consumer-registered analyzer"
-            )));
-        }
+        let analyzers = super::custom_analyzers::read_analyzers(definition, definition_path)?;
         let index_original_term = match definition.child_node("analyzers")? {
             None => false,
             Some(analyzers) => reader.boolean(&analyzers, "indexOriginalTerm", false)?,
@@ -697,6 +700,7 @@ impl IndexingRules {
         let rules = Self {
             rules,
             aggregates,
+            analyzers,
             codec,
             index_original_term,
             suggest_analyzed,
@@ -746,6 +750,7 @@ impl IndexingRules {
         Ok(Self {
             rules,
             aggregates,
+            analyzers: None,
             codec: CodecVerdict::Lucene46,
             index_original_term: false,
             suggest_analyzed: false,
@@ -908,37 +913,29 @@ fn similarity_default(definition: &NodeState<'_>, name: &str) -> IndexResult<boo
         && crate::index::converting_strings(Some(&setting)).contains(&index_type[0]))
 }
 
-/// `LuceneIndexDefinition.createCodec`'s choice for a `codec` property, and
-/// whether froe writes it for `reading`: the refusal's text when it does
-/// not.
+/// `LuceneIndexDefinition.createCodec`'s choice: an explicit `codec`
+/// through `Codec.forName`, else `oakCodec` for a fulltext-enabled
+/// definition, else none — Lucene's default. Every codec the image
+/// registers is either written or fails as Lucene's writer fails with it,
+/// so nothing here is a refusal.
+///
+/// # Errors
+///
+/// `Codec.forName`'s `IllegalArgumentException` for a name nothing
+/// registers, which [`definition_settings::check`] has already raised in
+/// Oak's order.
 fn codec_verdict(
     named: Option<&str>,
     fulltext_enabled: bool,
-    reading: Reading,
-) -> Result<CodecVerdict, String> {
-    let codec = match named {
-        // `Codec.forName` resolves the registered name, and the name
-        // `OakCodec` registers under is the composition froe writes — so a
-        // definition that names it outright is the one froe writes for,
-        // whether or not it is fulltext-enabled. AEM's own definitions
-        // carry it.
+    definition_path: &str,
+) -> IndexResult<CodecVerdict> {
+    Ok(match named {
+        // AEM's own definitions name `oakCodec` outright.
         Some(OAK_CODEC_NAME) => CodecVerdict::OakCodec,
-        Some(name) => CodecVerdict::Named(name.to_owned()),
+        Some(name) => {
+            CodecVerdict::Named(definition_settings::codec_for_name(name, definition_path)?)
+        }
         None if fulltext_enabled => CodecVerdict::OakCodec,
         None => CodecVerdict::Lucene46,
-    };
-    // The synchronous editor also writes Lucene's own default, which Oak
-    // keeps when it sets no codec or names `Lucene46`.
-    let writable = codec == CodecVerdict::OakCodec
-        || (reading == Reading::SynchronousEditor && codec.is_lucene46());
-    if writable {
-        return Ok(codec);
-    }
-    Err(format!(
-        "its codec resolves to {}, and froe writes the oakCodec composition alone",
-        match &codec {
-            CodecVerdict::Named(name) => name.clone(),
-            _ => "Lucene46".to_owned(),
-        }
-    ))
+    })
 }

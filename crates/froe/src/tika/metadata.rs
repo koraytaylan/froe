@@ -152,6 +152,18 @@ impl Metadata {
     }
 }
 
+/// A Java `String` stored as a metadata value, each unpaired surrogate
+/// replaced by U+FFFD.
+///
+/// Exact for every value only the head reads: the head counts values, not
+/// their content, and writes the title through `SafeContentHandler`, which
+/// replaces each unpaired surrogate — a unit at a time, as this does — with
+/// U+FFFD. A value a later step decides by (a `Content-Type`, a name) must
+/// not be stored this way.
+pub(crate) fn head_value(units: &[u16]) -> String {
+    String::from_utf16_lossy(units)
+}
+
 /// `TikaCoreProperties.TITLE`: `dc:title`, also written as `title`.
 pub(crate) const TITLE: Property =
     Property::composite(Property::text("dc:title"), &[Property::text("title")]);

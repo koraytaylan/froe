@@ -78,6 +78,12 @@
 //! Custom backends (in-memory fixtures, remote stores) implement
 //! [`SegmentProvider`] and reuse the whole content layer unchanged.
 
+// The language-analysis fixture reader (`tests/lucene_language/inflate.rs`)
+// is compiled into both the integration tests and the unit tests, and
+// reaches the crate as `froe` in both.
+#[cfg(test)]
+extern crate self as froe;
+
 pub(crate) mod cache;
 pub mod checksum;
 pub mod content;

@@ -230,8 +230,10 @@ fn root_element(
     loop {
         let mut handler = RootHandler { root: None };
         let result = sax::parse(data, &mut handler, charsets);
+        if let Some(reason) = result.as_ref().err().and_then(SaxError::refusal_reason) {
+            return Err(reason);
+        }
         match result {
-            Err(SaxError::Unsupported(reason)) => return Err(reason),
             Err(SaxError::Parse(message)) if is_char_conversion(&message) => {
                 let mut length = data.len() / 2;
                 if length % 2 == 1 {

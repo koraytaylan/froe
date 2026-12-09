@@ -9,8 +9,11 @@
 //! `docs/analysis/tika-parsers.md` says, per parser, whether it produces
 //! text in the image and what froe reproduces.
 
+mod text_and_csv;
+
+use super::oakstream::BlobStream;
 use super::sink::{Document, Halt, Step};
-use super::{ExtractionError, Metadata, Options, detect, htmlcharset, mime};
+use super::{ExtractionError, Metadata, Options, detect, mime};
 use super::{
     afm, anpa, applefile, audio, chm, class, dbf, dcxml, dif, fictionbook, flatodf, flv, idml,
     isatab, jbig2, mbox, midi, mif, mp3, msowner, odf, onenote, pdf, rtf, spreadsheetml, ttf,
@@ -263,18 +266,27 @@ pub(crate) fn run(
             "NoClassDefFoundError: {}",
             missing.replace('.', "/")
         ))),
+        LeafParser::Other(TEXT_AND_CSV) => {
+            text_and_csv::parse(content, document, BlobStream::segment(content.len() as u64))
+        }
         LeafParser::Other(class) => Err(Halt::unsupported(format!(
             "froe does not reproduce {class}"
         ))),
     }
 }
 
+/// `TextAndCSVParser.parse` of `content` read from a stream that answers
+/// `available()` as `stream` does — [`run`] assumes a segment binary's.
+pub(crate) fn parse_text_and_csv(
+    content: &[u8],
+    document: &mut Document<'_>,
+    stream: BlobStream,
+) -> Step {
+    text_and_csv::parse(content, document, stream)
+}
+
 /// `csv.TextAndCSVParser`'s class name.
 pub(crate) const TEXT_AND_CSV: &str = "org.apache.tika.parser.csv.TextAndCSVParser";
-
-/// The type `MboxParser` gives each message, whose `TextAndCSVParser`
-/// parse `mbox::message_text` reproduces.
-const MESSAGE: &str = "message/rfc822";
 
 /// `CompositeParser.getParser`: the leaf parser of `media_type` (as the
 /// registry normalizes it) or of its nearest supertype
@@ -291,20 +303,12 @@ fn is_java_error(reason: &str) -> bool {
     !thrown.contains(' ') && thrown.ends_with("Error")
 }
 
-/// `TextAndCSVParser.parse` as far as froe follows it: its
-/// `AutoDetectReader` asks the encoding detectors, of which only
-/// `HtmlEncodingDetector` answers in the image, then the `charset`
-/// parameter of `Content-Type`, and throws `TikaException` (before any
-/// output) when neither names one. Reading the text is not ported.
-pub(crate) fn text_and_csv(content: &[u8], metadata: &Metadata) -> Step {
-    if htmlcharset::detect(content).is_none() && !mif::content_type_has_charset(metadata) {
-        return Err(Halt::failed(
-            "TikaException: Failed to detect the character encoding of a document",
-        ));
-    }
-    Err(Halt::unsupported(format!(
-        "{TEXT_AND_CSV} reads text in a charset it found, which froe does not port"
-    )))
+/// Whether `TextAndCSVParser.parse` of `content` with `metadata` throws
+/// before it reads past its encoding detectors' prefix: neither
+/// `HtmlEncodingDetector` nor the `charset` parameter of `Content-Type`
+/// names a charset.
+pub(crate) fn text_and_csv_finds_no_charset(content: &[u8], metadata: &Metadata) -> bool {
+    text_and_csv::finds_no_charset(content, metadata.get("Content-Type"))
 }
 
 /// `ParsingEmbeddedDocumentExtractor.parseEmbedded(stream,
@@ -367,19 +371,16 @@ fn embedded_body(
         metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
     }
     metadata.add_name("X-Parsed-By", parser.class_name());
-    // An mbox message's `TextAndCSVParser` parse is ported; any other one
-    // throws or is refused before any output.
-    let message = media_type == MESSAGE;
-    let outcome = if parser == LeafParser::Other(TEXT_AND_CSV) && !message {
-        text_and_csv(content, metadata)
-    } else {
+    let outcome = {
         let mut embedded = Document::recording(metadata);
         let embedded_options = Options {
             write_limit: None,
             ..options
         };
-        let outcome = if message && parser == LeafParser::Other(TEXT_AND_CSV) {
-            mbox::message_text(content, &mut embedded, embedded_options)
+        // The embedded stream is a `TikaInputStream` over the container's
+        // bytes or entry, whose `available()` stays positive to the end.
+        let outcome = if parser == LeafParser::Other(TEXT_AND_CSV) {
+            text_and_csv::parse(content, &mut embedded, BlobStream::Remaining)
         } else {
             run(parser, content, &mut embedded, embedded_options)
         };
@@ -395,7 +396,7 @@ fn embedded_body(
         Err(Halt::Error(ExtractionError::Failed { reason })) if is_java_error(&reason) => {
             Err(Halt::failed(reason))
         }
-        Err(Halt::Error(ExtractionError::Unsupported { reason })) => Err(Halt::unsupported(reason)),
+        Err(halt) if halt.is_refusal() => Err(halt),
         _ => Ok(()),
     }
 }

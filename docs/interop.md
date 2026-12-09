@@ -833,8 +833,9 @@ naming the condition rather than comparing a weakened pair. The attempt it
 passed on goes into `canonical-index-lucene.txt` beside the property phase's
 own verdict, and into the run record.
 
-**One difference is declared.** froe extracts no text. Under `--binary-text
-marker` it indexes Oak's own `TextExtractionError` where Oak indexed a
+**One difference is declared.** The phase runs `--binary-text marker`,
+which extracts no text (the content_edit phase covers Oak's extraction).
+Under it froe indexes Oak's own `TextExtractionError` where Oak indexed a
 binary's extracted text, so the comparison removes that at the **posting
 level from both sides before any statistic is derived**: for each affected
 document and field the postings, the stored value and the norm go, terms
@@ -956,10 +957,11 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    Oak saves must be saved, with the same check-ins and check-outs Oak's
    sequence made and the same user-management reports. The cases cover
    session semantics (I-1a … I-10a, the java-regex constraint), the index
-   lifecycle (L1 … L22, a `valuePattern`), registration (`write-registration-
+   lifecycle (L1 … L22, a `valuePattern`), synchronous Lucene (the `LU-`
+   cases, step 6), registration (`write-registration-
    and-blobs.md` §9), versioning (V-1 … V-24), access control (A1 … A11,
    S1 … S6, P1 and nine refusals) and user management (U1 … U15 and
-   nineteen refusals) — 221 cases in all.
+   nineteen refusals) — 232 cases in all.
 3. **Digests.** Every digest line naming the edited content, version
    storage, the permission store, `/home`, the node type, namespace and
    privilege registries, new `/jcr:system` children, policies, root-level
@@ -974,7 +976,23 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    and the version API (histories, base versions, labels) as it did over
    its own commits, and its lane finds the edited title by fulltext.
 5. **Refusals** of the original plan-0011 kinds leave the head unmoved.
-6. **External blob store.** Sling is booted again with
+6. **Synchronous Lucene** (area `lucene`). Nine definitions without
+   `async`, each added in the batch that adds the content it includes:
+   binaries Oak's Tika extracts (RTF, XML, HTML, plain text with and
+   without a declared or `jcr:encoding` charset, CSV, a 20 000-byte text
+   past `SMALL_BINARY`, PDF, an OpenDocument text, a broken PDF, a PNG and
+   an unsupported type), a `maxExtractLength` that cuts a surrogate pair,
+   custom analyzers (`Standard` + `LowerCase` + `Stop` + `PorterStem`;
+   `HTMLStrip` + `Whitespace` + `ASCIIFolding` + `WordDelimiter` +
+   `LowerCase`; `Standard` + `Elision` + `LowerCase` + `FrenchLightStem`;
+   the German, Thai and CJK analyzers by `class`), and `compressingCodec`;
+   a hybrid definition with an `analyzers` node over binaries; and an
+   analyzer Oak cannot build, refused by both. A synchronous
+   definition's `:data` carries Oak's random `uniqueKey` and commit times,
+   so its files leave the digest comparison: both stores are dumped
+   (`froe index dump --index …`) and each index is enumerated by the judge
+   and compared document by document, as `lucene_reindex` compares.
+7. **External blob store.** Sling is booted again with
    `SegmentNodeStoreService` `customBlobStore` and an `OakFileDataStore`
    (an extra feature file and `-CC …=MERGE_LATEST`). Oak puts one
    20 000-byte record in the data store; then a batch of 16 511, 16 512 and
@@ -986,23 +1004,32 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    references.
 
 `FROE_INTEROP_CONTENT_EDIT_AREAS` (comma-separated: `plan-0011`, `session`,
-`indexes`, `registration`, `versions`, `access`, `users`, `datastore`) and
+`indexes`, `lucene`, `registration`, `versions`, `access`, `users`, `datastore`) and
 `FROE_INTEROP_CONTENT_EDIT_REUSE_START` exist for the debugging loop only;
 a recorded run sets neither.
 
-**Recorded run (2026-12-09, Sling 14 / Oak 1.90.0 image, Podman on macOS
-arm64):** `generate` in 162 s, then the phase in 1225 s (20 min 25 s). The
-environment checks answered `Etc/UTC` offset 0, `en_US`, Java 21.0.10,
-lowercasing and hash order equal to the Rust replay's, and a Tika table
-from `oak-lucene`'s wiring equal to froe's (223 types). 221 cases ran: 145
-saved by both, 75 refused by both and one refused by froe where its
-specification decides a refusal, with no finding; 12 078 in-scope digest lines were
-identical, Oak booted on froe's result and answered the statements and the
-version API identically, its lane found the edited text, and the refusals
-left the head unmoved. The data store variant compared 8 275 in-scope
-digest lines identical, and the two records its batch added (16 512 and
-300 000 bytes; the 16 511-byte value stays inline) are Oak's byte for
-byte.
+**Recorded run (2026-12-10, Sling 14 / Oak 1.90.0 image, Podman on macOS
+arm64):** a fresh `generate` in 159 s, then the phase in 1290 s (21 min
+30 s). The environment checks answered `Etc/UTC` offset 0, `en_US`, Java
+21.0.10, lowercasing and hash order equal to the Rust replay's, and a Tika
+table from `oak-lucene`'s wiring equal to froe's. 232 cases ran: 156 saved
+by both, 75 refused by both and one refused by froe where its
+specification decides a refusal (`R-version-op-order`), with no finding;
+12 535 in-scope digest lines were identical; the nine synchronous Lucene
+indexes enumerated identically on both sides (41 documents, 796 lines —
+the PDF, OpenDocument, RTF, XML and HTML text Oak's Tika extracted, the
+`TextExtractionError` documents, the `maxExtractLength` cut, the six
+custom analyzers and `compressingCodec`); Oak booted on froe's result and
+answered the statements and the version API identically, its lane found
+the edited text, and the refusals left the head unmoved. The data store
+variant compared 8 298 in-scope digest lines identical, and the two
+records its batch added are Oak's byte for byte. Two differences the
+first runs of the Lucene area found were fixed at the root, each with a
+unit regression: froe rebuilt a synchronous definition (and rewrote its
+`:status`) for a change its path filter only traverses, and wrote
+`:status` from the host clock with a fresh `uid` on every rebuild;
+and froe refused, as offsets going backwards, a `WordDelimiter`
+catenation on `:fulltext`, which indexes no offsets.
 
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.

@@ -1,11 +1,12 @@
-//! The zlib, `Inflater` and `ZipInputStream` ports against the vectors the
+//! The `Inflater` (`crate::zlib`) and `ZipInputStream` ports against the vectors the
 //! image's JDK wrote (`tests/fixtures/tika/zip/`, see its README).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use super::{Inflater, ZipInputStream};
+use super::ZipInputStream;
 use crate::checksum::Crc32;
+use crate::zlib::{Inflater, Wrapper};
 
 /// A vector file: from `tests/fixtures/tika/zip.zip` (read with this
 /// port, so a broken reader fails here too), else from the loose `zip/`
@@ -55,8 +56,8 @@ fn mutate(base: &[u8], spec: &str) -> Vec<u8> {
 }
 
 /// `GenInflate.run`: drives an `Inflater` with fixed chunk sizes.
-fn run(input: &[u8], nowrap: bool, in_chunk: usize, out_chunk: usize) -> String {
-    let mut inflater = Inflater::new(nowrap);
+fn run(input: &[u8], wrapper: Wrapper, in_chunk: usize, out_chunk: usize) -> String {
+    let mut inflater = Inflater::new(wrapper);
     let mut out = vec![0u8; out_chunk];
     let mut trace_crc = Crc32::new();
     let mut out_crc = Crc32::new();
@@ -146,7 +147,11 @@ fn inflater_matches_the_images_inflater() {
         let in_chunk = fields[3].parse::<usize>().unwrap().min(usize::MAX >> 1);
         let found = run(
             &input,
-            fields[2] == "1",
+            if fields[2] == "1" {
+                Wrapper::Raw
+            } else {
+                Wrapper::Zlib
+            },
             in_chunk,
             fields[4].parse().unwrap(),
         );

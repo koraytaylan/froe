@@ -22,6 +22,8 @@ pub(super) enum Fault {
     Thrown(String),
     /// froe does not reproduce the parse.
     Refused(String),
+    /// The image's outcome depends on what the cause names.
+    Undecidable(crate::tika::Undecidable, String),
     /// `WriteOutContentHandler`'s limit stopped the parse.
     Limit,
 }
@@ -35,6 +37,11 @@ impl Fault {
     /// A parse froe declines.
     pub(super) fn refused(reason: impl Into<String>) -> Self {
         Self::Refused(reason.into())
+    }
+
+    /// A parse whose outcome in the image depends on `cause`.
+    pub(super) fn undecidable(cause: crate::tika::Undecidable, reason: impl Into<String>) -> Self {
+        Self::Undecidable(cause, reason.into())
     }
 }
 

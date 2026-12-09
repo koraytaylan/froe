@@ -8,7 +8,8 @@
 //! spaces and punctuation included, since the filter keeps them all. In
 //! the pinned image (Temurin 21.0.10+7, `jdk.localedata` present) that
 //! iterator is `sun.text.DictionaryBasedBreakIterator` over
-//! `WordBreakIteratorData_th` and `thai_dict`, which `data/` embeds byte
+//! `WordBreakIteratorData_th` and `thai_dict`; the crate carries one port
+//! of it, `custom`'s `ThaiWordBreaker`, over those files embedded byte
 //! for byte (provenance in the specification), so `DBBI_AVAILABLE` is
 //! true and the filter never refuses.
 //!
@@ -23,18 +24,11 @@
 //! For the analyzers: [`ThaiWordFilter::new`] is the filter
 //! `ThaiAnalyzer` builds with its match version.
 
-mod breaker;
-mod dictionary;
-mod rules;
-mod tables;
-
-use std::sync::OnceLock;
-
 use super::{
     BuildError, FactoryArguments, LanguageFilter, MatchVersion, ResourceLoader, Term, TermStream,
 };
+use crate::index::lucene::analysis::custom::ThaiWordBreaker;
 use crate::index::lucene::analysis::unicode::to_lower_case;
-use breaker::{Breaker, DONE};
 
 /// The SPI names this group answers to.
 pub(super) const NAMES: &[&str] = &["thaiword"];
@@ -58,21 +52,6 @@ fn build_factory(arguments: FactoryArguments) -> Result<Box<dyn LanguageFilter>,
     let match_version = arguments.assure_match_version(FACTORY_CLASS)?;
     arguments.finish()?;
     Ok(Box::new(ThaiWordFilter::new(match_version)))
-}
-
-/// The JDK's two Thai word-break data files, decoded once.
-struct ThaiData {
-    rules: rules::Rules,
-    dictionary: dictionary::Dictionary,
-}
-
-/// The decoded data, shared by every filter.
-fn data() -> &'static ThaiData {
-    static DATA: OnceLock<ThaiData> = OnceLock::new();
-    DATA.get_or_init(|| ThaiData {
-        rules: rules::Rules::parse(include_bytes!("data/WordBreakIteratorData_th")),
-        dictionary: dictionary::Dictionary::parse(include_bytes!("data/thai_dict")),
-    })
 }
 
 /// `ThaiWordFilter`.
@@ -139,16 +118,19 @@ fn split(term: Term, handle_increments: bool, output: &mut Vec<Term>) -> Split {
     }
     let illegal_offsets =
         i64::from(term.end_offset) - i64::from(term.start_offset) != term.term.len() as i64;
-    let mut breaker = Breaker::new(&term.term);
+    // The embedded JDK data always decodes: a unit test of `custom` proves
+    // `DBBI_AVAILABLE`, and the data is not input.
+    let mut breaker =
+        ThaiWordBreaker::new(&term.term).expect("the embedded JDK Thai break data decodes");
     let first = breaker.next();
-    if first == DONE {
+    if first == ThaiWordBreaker::DONE {
         return Split::StreamEnded;
     }
     output.push(segment(&term, 0, first, illegal_offsets, None));
     loop {
         let start = breaker.current();
         let end = breaker.next();
-        if end == DONE {
+        if end == ThaiWordBreaker::DONE {
             return Split::Continued;
         }
         let increment = handle_increments.then_some(1);

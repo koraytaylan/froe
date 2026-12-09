@@ -20,7 +20,7 @@ WORK = sys.argv[1]
 LUCENE = sys.argv[2]
 TEST = os.path.join(LUCENE, "analysis/common/src/test/org/apache/lucene/analysis")
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "../../../src/index/lucene/analysis/language/data")
+DATA = os.path.join(HERE, "../../../src/index/lucene/analysis/custom/data/classpath/org/apache/lucene/analysis")
 
 
 def escape(text):
@@ -165,18 +165,18 @@ def alphabet(*ranges, extra=()):
 def scripts():
     """Per-filter inputs: (name, factory, params, committed sweep, fuzz alphabet, words)."""
     rng = rng_for("words")
-    arabic_words = words_from(os.path.join(DATA, "ar_stopwords.txt"))
-    persian_words = words_from(os.path.join(DATA, "fa_stopwords.txt"))
-    sorani_words = words_from(os.path.join(DATA, "ckb_stopwords.txt")) + sample(
+    arabic_words = words_from(os.path.join(DATA, "ar", "stopwords.txt"))
+    persian_words = words_from(os.path.join(DATA, "fa", "stopwords.txt"))
+    sorani_words = words_from(os.path.join(DATA, "ckb", "stopwords.txt")) + sample(
         rng, zip_words(os.path.join(TEST, "ckb/ckbtestdata.zip"), "testdata.txt"), 600)
-    hindi_words = words_from(os.path.join(DATA, "hi_stopwords.txt"))
+    hindi_words = words_from(os.path.join(DATA, "hi", "stopwords.txt"))
     german_words = sample(rng, vocab("german"), 800) + sample(
         rng, zip_words(os.path.join(TEST, "de/delighttestdata.zip"), "delight.txt"), 400)
     nordic_words = sample(rng, vocab("danish"), 300) + sample(rng, vocab("norwegian"), 300) + sample(
         rng, vocab("swedish"), 300) + sample(rng, vocab("finnish"), 100)
-    greek_words = words_from(os.path.join(DATA, "el_stopwords.txt"))
-    turkish_words = words_from(os.path.join(DATA, "tr_stopwords.txt")) + sample(rng, vocab("turkish"), 800)
-    irish_words = words_from(os.path.join(DATA, "ga_stopwords.txt")) + [
+    greek_words = words_from(os.path.join(DATA, "el", "stopwords.txt"))
+    turkish_words = words_from(os.path.join(DATA, "tr", "stopwords.txt")) + sample(rng, vocab("turkish"), 800)
+    irish_words = words_from(os.path.join(DATA, "ga", "stopwords.txt")) + [
         "nAthair", "tUisce", "nÓg", "tÉan", "nathair", "n-athair", "Na", "tAa", "NÁ"]
     french_words = sample(rng, vocab("french"), 500)
     arabic_block = [(0x0600, 0x06FF), (0x0750, 0x077F), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF)]

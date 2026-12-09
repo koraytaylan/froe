@@ -17,9 +17,10 @@ mod tika_vectors;
 
 use std::collections::BTreeMap;
 
+use froe::java_charset::JdkCharsets;
 use froe::tika::{Metadata, Options, parse};
 use tika_corpus::judge;
-use tika_vectors::{Corpus, TableCharsets, Verdict};
+use tika_vectors::{Corpus, Verdict};
 
 /// The `.meta` file's names and value counts.
 fn read_meta(content: Option<&[u8]>) -> BTreeMap<String, usize> {
@@ -31,12 +32,12 @@ fn read_meta(content: Option<&[u8]>) -> BTreeMap<String, usize> {
 }
 
 /// The names whose counts differ between froe's metadata and the image's.
-fn metadata_differences(corpus: &Corpus, input: &str, charsets: &TableCharsets) -> Vec<String> {
+fn metadata_differences(corpus: &Corpus, input: &str) -> Vec<String> {
     let content = corpus.file(input).expect("the input");
     let mut metadata = Metadata::new();
     let options = Options {
         write_limit: None,
-        charsets,
+        charsets: &JdkCharsets,
     };
     if parse(content, "application/pdf", &mut metadata, options).is_err() {
         return Vec::new();
@@ -95,7 +96,7 @@ fn xmp_packets_match_the_images_tika() {
 /// Compares every vector of `corpus` at four write limits, and its
 /// metadata counts, printing refusals by reason.
 fn check_corpus(directory: &str) {
-    let charsets = TableCharsets::load();
+    let charsets = JdkCharsets;
     let corpus = Corpus::load(directory);
     let mut refusals: BTreeMap<String, usize> = BTreeMap::new();
     let mut differing = Vec::new();
@@ -135,7 +136,7 @@ fn check_corpus(directory: &str) {
             }
         }
         if all_agree {
-            let differences = metadata_differences(&corpus, name, &charsets);
+            let differences = metadata_differences(&corpus, name);
             if differences.is_empty() {
                 vectors_agreed += 1;
             } else {

@@ -70,8 +70,10 @@ pub(super) fn root_element(
         if extractor.root.is_some() {
             return Ok(extractor.root);
         }
+        if let Some(reason) = result.as_ref().err().and_then(SaxError::refusal_reason) {
+            return Err(reason);
+        }
         match result {
-            Err(SaxError::Unsupported(reason)) => return Err(reason),
             Err(SaxError::Parse(message)) if is_malformed(&message) => {
                 length /= 2;
                 if length % 2 == 1 {

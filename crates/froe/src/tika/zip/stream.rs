@@ -10,8 +10,8 @@
 //! or CRC — each throws where `ZipInputStream` throws, and the data the
 //! reads delivered before is known (see [`EntryEnd`]).
 
-use super::inflater::Inflater;
 use crate::checksum::Crc32;
+use crate::zlib::{Inflater, Wrapper};
 
 /// An exception `ZipInputStream` throws.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,7 +195,7 @@ impl<'a> ZipInputStream<'a> {
                 pushback: [0; BUFFER],
                 pushback_pos: BUFFER,
             },
-            inf: Inflater::new(true),
+            inf: Inflater::new(Wrapper::Raw),
             buf: [0; BUFFER],
             len: 0,
             entry: None,
@@ -294,9 +294,12 @@ impl<'a> ZipInputStream<'a> {
             if self.inf.needs_input() && !self.inf.has_pending_output() {
                 self.fill()?;
             }
+            let written_before = self.inf.bytes_written();
             let count = self.inf.inflate(b).map_err(|error| {
-                self.data_error = Some(error.discarded);
-                ZipError::zip(error.message)
+                // Java counts the output the throwing call discarded.
+                let discarded = self.inf.bytes_written() - written_before;
+                self.data_error = Some(usize::try_from(discarded).unwrap_or(usize::MAX));
+                ZipError::zip(error.zlib_message())
             })?;
             if count != 0 {
                 return Ok(Some(count));

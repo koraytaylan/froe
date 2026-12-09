@@ -11,6 +11,16 @@ pub type Result<Value> = std::result::Result<Value, Error>;
 pub enum Error {
     /// An underlying input/output operation failed.
     InputOutput(std::io::Error),
+    /// Indexing stopped where Oak's own commit fails, or where froe refuses
+    /// to reproduce what Oak would index.
+    IndexingStopped {
+        /// The refusal's rule; `None` for Oak's own failure.
+        rule: Option<&'static str>,
+        /// The Java exception Oak throws, for Oak's own failure.
+        exception: Option<String>,
+        /// What happened, naming the node.
+        details: String,
+    },
     /// A file or byte sequence did not match the segment-tar storage format.
     InvalidFormat {
         /// Human-readable description of what was expected and what was found.
@@ -119,12 +129,21 @@ pub enum Error {
         /// Every content path found under it, in the order they were seen.
         paths: Vec<String>,
     },
+    /// A Lucene index was written with a codec Lucene 4.7.2 registers for
+    /// reading old segments only (`Lucene40` to `Lucene45`), whose writer
+    /// throws `UnsupportedOperationException("this codec can only be used
+    /// for reading")` — Oak's own failure when a definition names one.
+    LuceneCodecCannotWrite {
+        /// The codec's registered name.
+        codec: String,
+    },
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::InputOutput(source) => write!(formatter, "input/output error: {source}"),
+            Error::IndexingStopped { details, .. } => formatter.write_str(details),
             Error::InvalidFormat { details } => {
                 write!(formatter, "invalid segment-tar data: {details}")
             }
@@ -148,6 +167,11 @@ impl fmt::Display for Error {
                 formatter,
                 "binary value {value_identifier} is stored in an external blob store; its \
                 identifier is held in record {blob_identifier_record} and was not read"
+            ),
+            Error::LuceneCodecCannotWrite { codec } => write!(
+                formatter,
+                "UnsupportedOperationException: this codec can only be used for reading \
+                 (Lucene's {codec} codec, which Oak's index writer cannot write with)"
             ),
             budget => write_budget_refusal(formatter, budget),
         }
@@ -244,6 +268,7 @@ impl std::error::Error for Error {
         match self {
             Error::InputOutput(source) => Some(source),
             Error::InvalidFormat { .. }
+            | Error::IndexingStopped { .. }
             | Error::SegmentNotFound { .. }
             | Error::ExternalBinaryContentUnavailable { .. }
             | Error::ExternalBinaryContentUnavailableByRecord { .. }
@@ -255,7 +280,8 @@ impl std::error::Error for Error {
             | Error::TraversalChildNameBudgetExceeded { .. }
             | Error::TraversalSchedulingWorkBudgetExceeded { .. }
             | Error::TraversalPendingBudgetExceeded { .. }
-            | Error::DuplicateUniqueKey { .. } => None,
+            | Error::DuplicateUniqueKey { .. }
+            | Error::LuceneCodecCannotWrite { .. } => None,
         }
     }
 }

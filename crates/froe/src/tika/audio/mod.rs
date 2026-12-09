@@ -32,7 +32,7 @@ use super::jlang::float_to_string;
 use super::metadata::Metadata;
 use super::midi::smf::{self, Skip, SmfError};
 use super::sink::{Document, Halt, Step};
-use super::{ExtractionError, Options};
+use super::{ExtractionError, Options, Undecidable};
 use stream::{Read, Stream, Thrown};
 
 /// `AudioParser`'s class name.
@@ -84,7 +84,7 @@ const NOT_SPECIFIED: i32 = -1;
 /// # Errors
 ///
 /// [`ExtractionError::Failed`] when the image's parse throws (see the
-/// module documentation); [`ExtractionError::Unsupported`] for a MIDI track
+/// module documentation); [`ExtractionError::Undecidable`] for a MIDI track
 /// length past the end of the input so large that the JVM's heap decides
 /// the outcome.
 pub fn parse_audio(
@@ -154,7 +154,9 @@ fn audio_file_format(content: &[u8]) -> Step<Option<Format>> {
             Ok(format) => return Ok(Some(format)),
             Err(Thrown::Unsupported | Thrown::Eof) => {}
             Err(Thrown::Failed(reason)) => return Err(Halt::failed(reason)),
-            Err(Thrown::Refused(reason)) => return Err(Halt::unsupported(reason)),
+            Err(Thrown::HeapDependent(reason)) => {
+                return Err(Halt::undecidable(Undecidable::Heap, reason));
+            }
         }
     }
     Ok(None)
@@ -175,6 +177,6 @@ fn soft_midi(stream: &mut Stream<'_>) -> Read<Format> {
         Err(SmfError::Invalid) => Err(Thrown::Unsupported),
         Err(SmfError::Eof) => Err(Thrown::Eof),
         Err(SmfError::Failed(reason)) => Err(Thrown::Failed(reason)),
-        Err(SmfError::Unsupported(reason)) => Err(Thrown::Refused(reason)),
+        Err(SmfError::HeapDependent(reason)) => Err(Thrown::HeapDependent(reason)),
     }
 }

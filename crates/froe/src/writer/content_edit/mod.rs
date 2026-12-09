@@ -38,6 +38,7 @@ mod session_tests;
 mod snapshot;
 mod system;
 mod tree;
+pub(crate) use tree::external_content;
 mod users;
 mod version;
 

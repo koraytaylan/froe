@@ -2,8 +2,8 @@
 grammar's version, its line ends, names and control characters, and with every encoding name it meets —
 an input source's `encoding`, a declaration's, a byte order mark — down to the reads its errors surface in.
 
-The single-byte charsets are taken from the JVM's tables (data/jdk/charsets.txt and
-single-byte-charsets.bin, made by JdkCharsets.java), so each grammar is written in the charset it names."""
+The single-byte charsets are taken from the JVM's tables (charsets.txt and single-byte-charsets.bin,
+which JdkCharsets.java writes to gen-xml/out), so each grammar is written in the charset it names."""
 import os
 import random
 

@@ -41,6 +41,22 @@ impl Halt {
     pub(crate) fn unsupported(reason: impl Into<String>) -> Self {
         Self::Error(ExtractionError::unsupported(reason))
     }
+
+    /// A parse whose outcome depends on `cause`.
+    pub(crate) fn undecidable(cause: super::Undecidable, reason: impl Into<String>) -> Self {
+        Self::Error(ExtractionError::undecidable(cause, reason))
+    }
+
+    /// Whether the parse ends in a refusal — froe's own
+    /// ([`ExtractionError::Unsupported`]) or a decided one
+    /// ([`ExtractionError::Undecidable`]) — which no Java `catch` the port
+    /// models may swallow or replace: it reaches the caller as it is.
+    pub(crate) const fn is_refusal(&self) -> bool {
+        matches!(
+            self,
+            Self::Error(ExtractionError::Unsupported { .. } | ExtractionError::Undecidable { .. })
+        )
+    }
 }
 
 /// What a step of a parse returns.
@@ -204,15 +220,23 @@ impl<'m> Document<'m> {
         }
     }
 
-    /// What Oak indexes once the parser returned `outcome`.
+    /// What Oak indexes once the parser returned `outcome`, as a Rust
+    /// string; [`Self::finish_units`] for the UTF-16 Oak holds.
     pub(crate) fn finish(self, outcome: Step) -> Result<String, ExtractionError> {
+        String::from_utf16(&self.finish_units(outcome)?).map_err(|_| {
+            ExtractionError::unsupported(
+                "the write limit splits a surrogate pair, which Oak indexes as a lone surrogate \
+                 that a Rust string cannot hold (parse_units returns it exactly)",
+            )
+        })
+    }
+
+    /// What Oak indexes once the parser returned `outcome`: the Java
+    /// `String`'s UTF-16 units, which hold a lone high surrogate where the
+    /// write limit split a pair.
+    pub(crate) fn finish_units(self, outcome: Step) -> Result<Vec<u16>, ExtractionError> {
         match outcome {
-            Ok(()) | Err(Halt::WriteLimit) => String::from_utf16(&self.text).map_err(|_| {
-                ExtractionError::unsupported(
-                    "the write limit splits a surrogate pair, which Oak indexes as a lone \
-                     surrogate",
-                )
-            }),
+            Ok(()) | Err(Halt::WriteLimit) => Ok(self.text),
             Err(Halt::Error(error)) => Err(error),
         }
     }

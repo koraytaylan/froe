@@ -201,8 +201,20 @@ fn consume(
     attributes: &mut Attributes,
     tokens: &mut Vec<AnalyzedToken>,
 ) -> AnalysisResult<AnalyzedValue> {
+    consume_at_most(stream, attributes, tokens, None)
+}
+
+/// [`consume`] under `LimitTokenCountFilter(input, limit, false)`: once
+/// `limit` tokens came through it stops pulling, and `end()` reports where
+/// the stream below happened to stop.
+fn consume_at_most(
+    stream: &mut dyn TokenStream,
+    attributes: &mut Attributes,
+    tokens: &mut Vec<AnalyzedToken>,
+    limit: Option<usize>,
+) -> AnalysisResult<AnalyzedValue> {
     stream.reset()?;
-    while stream.increment_token(attributes)? {
+    while limit.is_none_or(|limit| tokens.len() < limit) && stream.increment_token(attributes)? {
         tokens.push(AnalyzedToken {
             term: attributes.term.to_vec(),
             position_increment: attributes.position_increment,
@@ -222,4 +234,64 @@ fn consume(
         final_offset: attributes.end_offset,
         final_position_increment: attributes.position_increment,
     })
+}
+
+/// The per-field components one `IndexWriter`'s analyzer keeps, owned
+/// apart from the analyzer so a long-lived writer can hold both.
+#[derive(Default)]
+pub struct ComponentCache {
+    components: HashMap<String, (Box<dyn TokenStream>, Attributes)>,
+}
+
+impl std::fmt::Debug for ComponentCache {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ComponentCache")
+            .field("fields", &self.components.len())
+            .finish()
+    }
+}
+
+impl CustomAnalyzer {
+    /// One value of `field` through the analyzer under Oak's
+    /// `LimitTokenCountAnalyzer` (`limit`, `None` for none), reusing the
+    /// field's components from `cache` as `PER_FIELD_REUSE_STRATEGY` does.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalysisFailure`]: what the stream threw, with the tokens before.
+    pub fn analyze_capped(
+        &self,
+        cache: &mut ComponentCache,
+        field: &str,
+        text: Vec<u16>,
+        limit: Option<usize>,
+    ) -> Result<AnalyzedValue, AnalysisFailure> {
+        let fail = |error| AnalysisFailure {
+            tokens: Vec::new(),
+            error,
+        };
+        let reader: Box<dyn CharStream> = Box::new(StringReader::new(text));
+        let components = self.components();
+        let reader = components.init_reader(reader).map_err(fail)?;
+        if !cache.components.contains_key(field) {
+            let created = components.create_components().map_err(fail)?;
+            cache
+                .components
+                .insert(field.to_owned(), (created, Attributes::default()));
+        }
+        let Some((stream, attributes)) = cache.components.get_mut(field) else {
+            return Err(fail(AnalysisError::Unsupported(
+                "lost components".to_owned(),
+            )));
+        };
+        stream.set_reader(reader).map_err(fail)?;
+        let mut tokens = Vec::new();
+        let outcome = consume_at_most(stream.as_mut(), attributes, &mut tokens, limit);
+        let closed = stream.close();
+        match (outcome, closed) {
+            (Ok(value), Ok(())) => Ok(AnalyzedValue { tokens, ..value }),
+            (Err(error), _) | (Ok(_), Err(error)) => Err(AnalysisFailure { tokens, error }),
+        }
+    }
 }

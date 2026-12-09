@@ -10,7 +10,9 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use froe::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
+use froe::index::lucene::documents::binaries::{
+    BinaryTextFallback, BinaryTextPolicy, OakExtraction, StoreBlobs,
+};
 use froe::writer::index::selection::IndexingState;
 use froe::writer::index::{
     DefinitionReport, PreparedReindex, ReindexAction, ReindexOptions, ReindexOutcome, ReindexPlan,
@@ -54,9 +56,18 @@ impl ReindexCommandLine {
         if let Some(choice) = self.binary_text {
             let fallback = match choice {
                 crate::command_line::index::BinaryTextChoice::Marker => BinaryTextFallback::Marker,
-                crate::command_line::index::BinaryTextChoice::Skip => BinaryTextFallback::Skip,
+                crate::command_line::index::BinaryTextChoice::Skip
+                | crate::command_line::index::BinaryTextChoice::Oak => BinaryTextFallback::Skip,
             };
             let mut policy = BinaryTextPolicy::new(fallback);
+            if choice == crate::command_line::index::BinaryTextChoice::Oak {
+                policy = policy.with_extraction(OakExtraction {
+                    image: None,
+                    runtime: std::sync::Arc::default(),
+                    reader: std::sync::Arc::new(StoreBlobs::default()),
+                    reindex: true,
+                });
+            }
             if let Some(directory) = &self.pre_extracted_text_directory {
                 policy = policy.with_pre_extracted_text_directory(directory.clone());
             }
@@ -132,7 +143,10 @@ pub(crate) fn run_reindex(
     let directory = prepared.plan().directory.clone();
     let outcome = prepared.apply_with_progress(&mut reporter.clone())?;
     reporter.finish();
-    print_summary(&outcome);
+    print_summary(
+        &outcome,
+        command.binary_text == Some(crate::command_line::index::BinaryTextChoice::Oak),
+    );
     if outcome.moved_the_head() {
         report_pinning_checkpoints(&directory);
     }
@@ -304,7 +318,7 @@ fn render_state(state: &IndexingState) -> String {
 }
 
 /// Prints what the run actually did.
-fn print_summary(outcome: &ReindexOutcome) {
+fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
     let mut rebuilt = 0u64;
     let mut reset = 0u64;
     let mut nothing = 0u64;
@@ -362,8 +376,8 @@ fn print_summary(outcome: &ReindexOutcome) {
         }
     }
 
-    if rebuilt_a_lucene_index {
-        // The plan line before the prompt names the policy, and under
+    if rebuilt_a_lucene_index && !extracted {
+        // Under `--binary-text oak` the text is Oak's own. The plan line before the prompt names the policy, and under
         // `--yes` in a script nobody reads it. This is the line that
         // survives in a run log, so it states the consequence rather than
         // the mechanism.

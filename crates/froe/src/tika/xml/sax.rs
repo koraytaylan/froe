@@ -35,8 +35,20 @@ pub(crate) enum SaxError {
     /// `IOException` (an encoding the JDK lacks, say) or a
     /// `RuntimeException`: its class and message.
     Other(String),
-    /// froe does not reproduce the parse of this input.
-    Unsupported(String),
+    /// The parse of this input depends on what the cause names.
+    Undecidable(crate::tika::Undecidable, String),
+}
+
+impl SaxError {
+    /// The refusal this error is, as the reason a detector reports.
+    pub(crate) fn refusal_reason(&self) -> Option<String> {
+        match self {
+            Self::Undecidable(cause, reason) => {
+                Some(format!("{reason} (depends on {})", cause.describe()))
+            }
+            Self::Handler(_) | Self::Parse(_) | Self::Other(_) => None,
+        }
+    }
 }
 
 /// `org.xml.sax.ContentHandler`, as far as Tika's handlers use it.
@@ -87,7 +99,8 @@ pub(crate) trait ContentHandler {
 /// [`SaxError::Handler`] when the handler stopped the parse,
 /// [`SaxError::Parse`] where Xerces throws a `SAXParseException`,
 /// [`SaxError::Other`] for anything else that escapes, and
-/// [`SaxError::Unsupported`] for input froe does not reproduce.
+/// [`SaxError::Undecidable`] where the parse reads state the thread's
+/// pooled Xerces objects kept from an earlier parse.
 pub(crate) fn parse(
     bytes: &[u8],
     handler: &mut dyn ContentHandler,
@@ -98,15 +111,19 @@ pub(crate) fn parse(
 
 /// [`parse`] over a stream whose reads may come back short.
 ///
+/// `_charsets` is not consulted: the readers Xerces leaves to the JDK
+/// decode through `crate::java_charset`'s incremental decoders
+/// (`super::decoder`), which serve every charset of the image.
+///
 /// # Errors
 ///
 /// As [`parse`].
 pub(crate) fn parse_stream(
     stream: &mut dyn ByteStream,
     handler: &mut dyn ContentHandler,
-    charsets: &dyn JavaCharsets,
+    _charsets: &dyn JavaCharsets,
 ) -> Result<(), SaxError> {
-    let mut parser = Parser::new(Rewindable::new(stream), handler, charsets);
+    let mut parser = Parser::new(Rewindable::new(stream), handler);
     let result = parser
         .setup_document_entity()
         .and_then(|()| parser.determine_doc_version())

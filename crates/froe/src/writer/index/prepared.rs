@@ -289,6 +289,9 @@ fn render_binary_text_policy(options: &ReindexOptions) -> String {
     let Some(policy) = options.binary_text_policy() else {
         return "none".to_owned();
     };
+    if policy.extracts() {
+        return "Oak's own extraction".to_owned();
+    }
     let fallback = match policy.fallback() {
         crate::index::lucene::documents::binaries::BinaryTextFallback::Marker => {
             "the extraction-error marker"

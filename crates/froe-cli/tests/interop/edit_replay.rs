@@ -740,6 +740,13 @@ pub(crate) fn scoped_lines(store: &Path) -> BTreeSet<String> {
         // updates on its own; and `/content`, whose child order Sling's
         // content loader rewrites on every boot.
         .filter(|line| !line.starts_with("/oak:index/counter/") && !line.starts_with("/content\t"))
+        // A synchronous Lucene definition's files, which carry Oak's random
+        // `uniqueKey` and commit times: compared by enumeration instead.
+        .filter(|line| {
+            !crate::content_edit_lucene::is_synchronous_index_data(
+                line.split('\t').next().unwrap_or_default(),
+            )
+        })
         .filter(|line| {
             line.starts_with("/\t")
                 || line.starts_with("/home\t")

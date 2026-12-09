@@ -9,21 +9,19 @@
 //! every vector it does not refuse, at the unlimited write limit and at
 //! limits that cut the text short; refusals are counted and bounded.
 //!
-//! The multi-byte decodes come from `charset-decodes.txt`, which the image's
-//! JDK wrote for every request froe makes here: with
-//! `FROE_RECORD_CHARSETS=<file>` set, the multi-byte test records those
-//! requests to `<file>` instead of judging (the first phase), and
-//! `CharsetDecodes.java` turns them into the table (the second).
+//! The charsets are `froe::java_charset`'s. `charsets.txt` and
+//! `charset-decodes.txt`, which the image's JDK wrote for the charset names
+//! the RTF parser resolves and for every decode it asked for over these
+//! corpora, cross-check them.
 
 #[path = "tika_vectors/corpus.rs"]
 mod tika_corpus;
 mod tika_vectors;
 
-use std::path::Path;
-
+use froe::java_charset::{Charset, JdkCharsets};
 use froe::tika::JavaCharsets;
 use tika_corpus::judge;
-use tika_vectors::{Corpus, RECORD_CHARSETS, RecordingCharsets, TableCharsets, Verdict};
+use tika_vectors::{Corpus, Verdict, fixture_root};
 
 /// How a corpus fared.
 #[derive(Default)]
@@ -98,8 +96,7 @@ fn assert_agrees(directory: &str, outcome: &Outcome) {
 
 #[test]
 fn rtf_text_matches_the_images_tika() {
-    let charsets = TableCharsets::load();
-    let outcome = run_corpus("rtf", &charsets);
+    let outcome = run_corpus("rtf", &JdkCharsets);
     assert_agrees("rtf", &outcome);
 }
 
@@ -108,8 +105,7 @@ fn rtf_text_matches_the_images_tika() {
 /// in and out of `\object` — the embedded parse `RTFEmbObjHandler` runs.
 #[test]
 fn picture_rtf_text_matches_the_images_tika() {
-    let charsets = TableCharsets::load();
-    let outcome = run_corpus("rtf-pict", &charsets);
+    let outcome = run_corpus("rtf-pict", &JdkCharsets);
     assert_agrees("rtf-pict", &outcome);
     // The only refusals: pictures whose detected type reaches a parser froe
     // does not run.
@@ -123,23 +119,76 @@ fn picture_rtf_text_matches_the_images_tika() {
 
 #[test]
 fn multibyte_rtf_text_matches_the_images_tika() {
-    let charsets = TableCharsets::load();
-    if let Ok(path) = std::env::var(RECORD_CHARSETS) {
-        let recording = RecordingCharsets::new(&charsets);
-        run_corpus("rtf", &recording);
-        run_corpus("rtf-multibyte", &recording);
-        recording.write(Path::new(&path));
-        return;
-    }
-    let outcome = run_corpus("rtf-multibyte", &charsets);
+    let outcome = run_corpus("rtf-multibyte", &JdkCharsets);
     assert_agrees("rtf-multibyte", &outcome);
     let missing: Vec<&String> = outcome
         .refused
         .iter()
         .filter(|line| line.contains("which froe does not have"))
         .collect();
+    assert!(missing.is_empty(), "charsets froe lacks: {missing:?}");
+}
+
+/// `charsets.txt`: each name the RTF parser resolves (`name <name>
+/// <canonical or ->`) and each single-byte charset's table (`table <name>
+/// <256 units>`), as the image's JDK answers them.
+#[test]
+fn charset_names_and_tables_agree_with_the_images_jdk() {
+    let text = std::fs::read_to_string(fixture_root().join("charsets.txt")).unwrap();
+    let mut checked = 0;
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split(' ').collect();
+        match fields[..] {
+            ["name", name, canonical] => {
+                let resolved = Charset::for_name(name).map(Charset::name);
+                assert_eq!(resolved, (canonical != "-").then_some(canonical), "{name}");
+            }
+            ["table", name, ref units @ ..] => {
+                let bytes: Vec<u8> = (0..=255).collect();
+                let expected: Vec<u16> = units
+                    .iter()
+                    .map(|unit| u16::from_str_radix(unit, 16).unwrap())
+                    .collect();
+                assert_eq!(JdkCharsets.decode(name, &bytes), Some(expected), "{name}");
+            }
+            _ => continue,
+        }
+        checked += 1;
+    }
+    assert!(checked > 90, "{checked} lines checked");
+}
+
+/// `charset-decodes.txt`: `<charset> <bytes as hex> <UTF-16 units as hex>`
+/// (`-` for none), every multi-byte decode the RTF parser asked for over
+/// `rtf/` and `rtf-multibyte/`, decoded by the image's JDK as Tika's
+/// `TextExtractor.pushBytes` decodes (`REPLACE`, `decode(…, true)`,
+/// `flush`).
+#[test]
+fn recorded_multibyte_decodes_agree_with_the_images_jdk() {
+    let text = std::fs::read_to_string(fixture_root().join("charset-decodes.txt")).unwrap();
+    let hex = |text: &str, width: usize| -> Vec<u16> {
+        (0..text.len())
+            .step_by(width)
+            .map(|at| u16::from_str_radix(&text[at..at + width], 16).unwrap())
+            .collect()
+    };
+    let mut differing = Vec::new();
+    let lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+    for line in &lines {
+        let [name, bytes, units] = line.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("malformed line {line}");
+        };
+        let bytes: Vec<u8> = hex(bytes, 2).into_iter().map(|byte| byte as u8).collect();
+        let expected = hex(units.trim_start_matches('-'), 4);
+        if JdkCharsets.decode(name, &bytes) != Some(expected) {
+            differing.push(*line);
+        }
+    }
+    assert!(lines.len() > 1000, "{} decodes", lines.len());
     assert!(
-        missing.is_empty(),
-        "charset-decodes.txt lacks decodes (record them again): {missing:?}"
+        differing.is_empty(),
+        "{} differ: {:?}",
+        differing.len(),
+        &differing[..differing.len().min(5)]
     );
 }

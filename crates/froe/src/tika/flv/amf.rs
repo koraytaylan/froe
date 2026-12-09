@@ -17,6 +17,8 @@ pub(super) enum AmfError {
     Eof,
     /// froe does not reproduce the parse.
     Unsupported(String),
+    /// Nesting deep enough that the JVM's stack decides.
+    StackDepth(String),
 }
 
 /// A value `readAMFData` returns.
@@ -119,7 +121,7 @@ impl<'a, 'o> Reader<'a, 'o> {
     /// `readAMFData(input, type)`; `kind` -1 reads the type first.
     pub(super) fn value(&mut self, kind: i32, depth: usize) -> Result<Value, AmfError> {
         if depth > MAX_DEPTH {
-            return Err(AmfError::Unsupported(format!(
+            return Err(AmfError::StackDepth(format!(
                 "AMF values nested over {MAX_DEPTH} deep, which may overflow the JVM's stack"
             )));
         }

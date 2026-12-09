@@ -17,7 +17,14 @@ use super::Unsupported;
 /// read before the declaration is read.
 const DECLARATION_CHUNK: usize = 28;
 
-pub(crate) use super::super::super::super::super::charsets::ByteOrder;
+/// A byte order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ByteOrder {
+    /// Big-endian.
+    Big,
+    /// Little-endian.
+    Little,
+}
 
 /// The reader an entity is read with.
 pub(crate) enum Reader {
@@ -344,7 +351,7 @@ pub(super) fn java_reader(
     match charsets.lookup(name) {
         CharsetLookup::Decoder(decoder) => Ok(Reader::Java(decoder)),
         CharsetLookup::Missing => Err(JavaReaderError::Missing),
-        CharsetLookup::NotDecoded(canonical) => Err(JavaReaderError::NotDecoded(canonical)),
+        CharsetLookup::Undecidable(reason) => Err(JavaReaderError::Undecidable(reason)),
     }
 }
 
@@ -352,6 +359,6 @@ pub(super) fn java_reader(
 pub(super) enum JavaReaderError {
     /// `UnsupportedEncodingException`.
     Missing,
-    /// A charset the port does not decode.
-    NotDecoded(String),
+    /// A charset whose decoding the port cannot decide: the reason.
+    Undecidable(String),
 }

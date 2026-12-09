@@ -187,6 +187,10 @@ pub(crate) struct SessionValues {
     /// The `FileDataStore` existing external binaries are read from when a
     /// conversion needs their content.
     data_store: Option<DataStore>,
+    /// Oak's text extraction state — the `ExtractedTextCache`, its
+    /// executor and the parser singletons — shared by every commit of the
+    /// batch, as one running Oak shares it.
+    extraction: std::sync::Arc<crate::index::lucene::documents::extraction::ExtractionRuntime>,
 }
 
 impl Default for SessionValues {
@@ -216,6 +220,7 @@ impl SessionValues {
             log: Vec::new(),
             pins: Arc::default(),
             data_store: None,
+            extraction: std::sync::Arc::default(),
         }
     }
 
@@ -225,7 +230,14 @@ impl SessionValues {
         self
     }
 
-    /// The data store existing external binaries are read from, if named.
+    /// Oak's extraction state for the batch.
+    pub(crate) fn extraction(
+        &self,
+    ) -> std::sync::Arc<crate::index::lucene::documents::extraction::ExtractionRuntime> {
+        std::sync::Arc::clone(&self.extraction)
+    }
+
+    /// The data store existing external binaries are read from.
     pub(crate) fn data_store(&self) -> Option<&DataStore> {
         self.data_store.as_ref()
     }

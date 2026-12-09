@@ -136,7 +136,8 @@ impl Parser<'_> {
     /// One level of `parse`.
     fn parse(&mut self, bytes: &[u8], depth: usize) -> PdfResult<()> {
         if depth > SUBR_DEPTH_LIMIT {
-            return Err(PdfError::Unsupported(
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
                 "Type 2 subroutines nested deeper than the port follows".to_owned(),
             ));
         }

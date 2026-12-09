@@ -2,8 +2,12 @@
 
 What an Oak index definition gets from the token filter factory `thaiword`
 (and from `ThaiAnalyzer`, which builds the same filter): Thai tokens split
-into words by the **running JVM's** `BreakIterator`. froe's port is
-`crates/froe/src/index/lucene/analysis/language/thai/`; the vectors are
+into words by the **running JVM's** `BreakIterator`. froe's filter is
+`crates/froe/src/index/lucene/analysis/language/thai/`; the break iterator
+it runs is the crate's one port of the JDK's,
+`crates/froe/src/index/lucene/analysis/custom/filters/thai/`
+(`ThaiWordBreaker`, shared with the pull-model `ThaiWordFilter` of
+[`lucene-thai-word-filter.md`](lucene-thai-word-filter.md)); the vectors are
 `crates/froe/tests/fixtures/lucene-language/thai/`.
 
 ## 1. Versions and sources
@@ -27,7 +31,7 @@ from the JRE adapter: for `th`, `BreakIteratorInfo_th` names the classes
 
 ## 2. Embedded data
 
-`thai/data/` holds the two files byte for byte as `jimage extract` takes
+`custom/data/jdk/thai/` holds the two files byte for byte as `jimage extract` takes
 them from the image's `/opt/java/openjdk/lib/modules` (module
 `jdk.localedata`, path `sun/text/resources/ext/`):
 
@@ -40,7 +44,13 @@ They are decoded once (`OnceLock`) exactly as `setupTables` /
 `prepareCategoryFlags` and `setupDictionary` decode them — big-endian, with
 the JDK's magic, version and length checks.
 
-## 3. The break iterator (`thai/breaker.rs`, `thai/breaker/divide.rs`)
+## 3. The break iterator (`custom/filters/thai/breaker.rs`, `tables.rs`)
+
+This half once carried its own port (`language/thai/breaker.rs`); the
+two ports were merged into `custom`'s, which also runs the base word rules
+for `isBoundary` (final sigma, `lucene-custom-analysis.md` §4). It passes
+this half's 9,140 boundary vectors (`thai/tests.rs`) and its factory and
+analyzer streams unchanged.
 
 Only `setText`, `next()` and `current()` are reached from the filter, so
 only the forward machinery is ported; the backward state table is read past

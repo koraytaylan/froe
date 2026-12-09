@@ -478,3 +478,63 @@ fn faceted_definition(name: &str) -> support::property_index_layout::Node {
         )],
     )
 }
+
+/// A definition naming Oak's `compressingCodec` is rebuilt with it: the
+/// commit records the codec, and the stored paths are Deflate chunks.
+#[test]
+fn a_compressing_codec_definition_is_rebuilt_with_that_codec() {
+    let directory = TestDirectory::new("lucene-compressing-codec");
+    let definition = support::reindex_fixtures::lucene_definition(
+        vec![(
+            "codec",
+            support::property_index_layout::Property::Text("compressingCodec".to_owned()),
+        )],
+        Vec::new(),
+    );
+    let store = write_lucene_store(&directory, definition);
+    let outcome = reindex(&store, lucene_options(&directory)).expect("reindex");
+    assert!(outcome.moved_the_head());
+    let files = dumped_bytes(&store, &directory);
+    let named = |suffix: &str| {
+        files
+            .iter()
+            .find(|(name, _)| name.ends_with(suffix))
+            .map_or_else(
+                || panic!("no {suffix} in the dump"),
+                |(_, bytes)| bytes.clone(),
+            )
+    };
+    let contains = |bytes: &[u8], text: &str| {
+        bytes
+            .windows(text.len())
+            .any(|window| window == text.as_bytes())
+    };
+    assert!(contains(&named("segments_1"), "compressingCodec"));
+    assert!(contains(&named("_0.cfs"), "Lucene41Data"));
+}
+
+/// A read-only 4.x codec fails the run where Lucene's writer throws, once
+/// a document reached it — before anything is written to the store.
+#[test]
+fn a_read_only_codec_fails_the_run_as_lucene_s_writer_does() {
+    let directory = TestDirectory::new("lucene-read-only-codec");
+    let definition = support::reindex_fixtures::lucene_definition(
+        vec![(
+            "codec",
+            support::property_index_layout::Property::Text("Lucene45".to_owned()),
+        )],
+        Vec::new(),
+    );
+    let store = write_lucene_store(&directory, definition);
+    let content_before = content_digest(&store);
+    let journal_before = journal_lines(&store);
+    let Err(error) = reindex(&store, lucene_options(&directory)) else {
+        panic!("Lucene45 cannot write");
+    };
+    assert!(
+        matches!(&error, froe::Error::LuceneCodecCannotWrite { codec } if codec == "Lucene45"),
+        "{error}"
+    );
+    assert_eq!(content_digest(&store), content_before);
+    assert_eq!(journal_lines(&store), journal_before);
+}

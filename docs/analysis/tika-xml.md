@@ -83,9 +83,10 @@ validator, SAX adapter).
   the end is malformed). EBCDIC detection (`4C 6F A7 94`) reads through a
   `BufferedReader` (8192 chars, `read1`/`fill`) over a CP037
   `InputStreamReader`; an encoding from the declaration gets a plain
-  `InputStreamReader`. Single-byte decoders are built from `JavaCharsets`;
-  multi-byte ones come from `decoder::jdk_decoder`, the hook the JDK
-  charset port plugs into (`JavaDecoder`: `decodeLoop` and `implReset`).
+  `InputStreamReader`. The decoder is `crate::java_charset`'s
+  `CharsetDecoder` for the name (`decoder::jdk_decoder`, `Charset.forName`
+  over every charset of the image's JDK), single-byte and multi-byte
+  alike.
   Encoding detection: BOMs, UCS-4 (BE/LE; the unusual octet orders are
   fatal), UTF-16 without BOM, else UTF-8.
 - **`UCSReader`**: its byte buffer is per reader and persists across
@@ -144,11 +145,9 @@ Verification: `SaxDump.java` (in the `xml` fixtures) prints every SAX event
 with exact chunk boundaries; over all 3124 generated `xml` inputs and the
 1628 inputs of the other corpora, froe's events, chunks, attribute values,
 prefix mappings and throw points matched the image's for every input it did
-not refuse. The multi-byte decoder path is verified in the unit tests with
-ports of the JDK's `UTF_8`, `UnicodeDecoder`, `UTF_32Coder`,
-`DoubleByte`, `EUC_JP` and `ISO2022_JP` decoders over tables dumped from
-the image (`tables/decoders.zip`): every `n*` vector, at the four write
-limits, agrees (1544 comparisons).
+not refuse. The `InputStreamReader` path is also checked in the unit
+tests (`decoder_tests.rs`) over `java_charset`: every `n*` vector, at the
+four write limits.
 
 ## 3. API (`tika::xml::sax`)
 
@@ -158,7 +157,9 @@ Result<(), SaxError>` and `sax::parse_stream(&mut dyn ByteStream, …)`.
 `end_element`, `characters(&[u16])` and defaulted `ignorable_whitespace`,
 `start_prefix_mapping`, `end_prefix_mapping`, `processing_instruction`,
 `end_document`, `bytes_read(total)`. `Attribute { uri, local_name, qname,
-value: Vec<u16> }`. `SaxError::{Handler(Halt), Parse, Other, Unsupported}`.
+value: Vec<u16> }`. `SaxError::{Handler(Halt), Parse, Other, Undecidable}`:
+the port refuses only where Xerces reads what its thread's pooled buffers
+or recycled `QName` kept from an earlier parse (`Undecidable::JvmHistory`).
 `xml::leaf` holds the shared pieces: the outcome mapping, Java `finally`
 semantics, raw writes, `ElementMetadataHandler`, commons-codec Base64.
 
@@ -212,11 +213,6 @@ type and always reach `EmptyParser`.
   in text written to the raw handler** (`DcXMLParser`, `FictionBookParser`,
   `DIFParser`): Oak gets them unfiltered, but `Document` has no unfiltered
   write. Refused until it gains one (`Document::characters_raw`).
-- **Multi-byte JDK charsets** (Shift_JIS, EUC-JP, GBK, Big5, UTF-16/32
-  through `InputStreamReader`, …) until a decoder plugs into
-  `decoder::jdk_decoder`; the `StreamDecoder` path around it is ported and
-  verified. Single-byte charsets `JavaCharsets` lacks are refused the same
-  way.
 - **Stale pooled buffers**: a read past this parse's data in a
   `ThreadLocal` buffer (an odd UCS-2 byte count whose stale byte an earlier
   parse wrote, some entity edge cases).
@@ -234,7 +230,7 @@ expected results from `sling.sh extract` in the running image.
 
 | Corpus | Inputs | Agreed (× 4 write limits) | Refused |
 |---|---|---|---|
-| `xml` | 2943 | 11132 | 161 |
+| `xml` | 2943 | 11756 | 6 |
 | `svg` | 124 | 496 | 0 |
 | `fictionbook` | 306 | 928 | 75 |
 | `dif` | 304 | 1212 | 1 |
@@ -242,7 +238,9 @@ expected results from `sling.sh extract` in the running image.
 | `spreadsheetml` | 296 | 1180 | 2 |
 | `xliff` | 297 | 1181 | 4 |
 
-No vector differs. The `xml` refusals: 85 documents in multi-byte JDK
-charsets, 72 C1 controls written past `XHTMLContentHandler`, 2 write limits
-splitting a surrogate pair, 2 odd UCS-2 inputs reading a recycled buffer.
-The archives together (with `tables/decoders.zip`) take about 3.9 MB.
+No vector differs. The `xml` refusals: 4 write limits splitting a
+surrogate pair (the `String` API only) and 2 odd UCS-2 inputs reading a
+recycled buffer (`Undecidable::JvmHistory`). The 85
+documents in multi-byte JDK charsets refused before `java_charset` served
+`InputStreamReader` now agree (two of them up to a write limit that
+splits a surrogate pair).

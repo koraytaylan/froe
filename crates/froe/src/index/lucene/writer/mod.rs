@@ -62,7 +62,9 @@ use crate::index::lucene::codec::field_infos::DocValuesType;
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
 
-pub use codec::SegmentCodec;
+pub use codec::{
+    COMPRESSING_CODEC, READ_ONLY_CODEC_MESSAGE, REGISTERED_CODEC_NAMES, ReadOnlyCodec, SegmentCodec,
+};
 pub use inverted::{IndexWriterStatistics, LuceneIndexWriter};
 
 /// Lucene's `IndexWriter.MAX_TERM_LENGTH`.

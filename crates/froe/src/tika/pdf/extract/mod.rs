@@ -30,11 +30,11 @@ mod utf8;
 mod values;
 mod xmp;
 
-use crate::tika::Options;
 use crate::tika::pdf::cos::{Dictionary, Objects, PdfError, PdfResult};
 use crate::tika::pdf::crypt::SecurityHandler;
 use crate::tika::pdf::parser;
 use crate::tika::sink::{Document, Halt, Step};
+use crate::tika::{Options, Undecidable};
 use lookup::Node;
 
 /// `PDFParser.parse` into `document`.
@@ -67,7 +67,14 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         Ok(()) => Err(Halt::failed("TikaException: Unable to extract PDF content")),
         // Once an exception is recorded the parse can only end in an
         // exception, unless the write limit stops it first.
+        // So does a parse whose stack or heap runs out; one that never
+        // returns does not end at all.
         Err(PdfError::Unsupported(_)) if recorded && options.write_limit.is_none() => {
+            Err(Halt::failed("TikaException: Unable to extract PDF content"))
+        }
+        Err(PdfError::Undecidable(cause, _))
+            if recorded && options.write_limit.is_none() && cause != Undecidable::Hang =>
+        {
             Err(Halt::failed("TikaException: Unable to extract PDF content"))
         }
         Err(error) => Err(halt(error)),
@@ -180,7 +187,11 @@ impl<'p, 'd, 'm> Extraction<'p, 'd, 'm> {
     fn catchable(&mut self, error: PdfError) -> PdfResult<()> {
         let message = match error {
             PdfError::Io(message) => message,
-            PdfError::Handler(Halt::Error(error)) => format!("{error:?}"),
+            PdfError::Handler(Halt::Error(error))
+                if matches!(error, crate::tika::ExtractionError::Failed { .. }) =>
+            {
+                format!("{error:?}")
+            }
             other => return Err(other),
         };
         self.document
@@ -259,6 +270,7 @@ fn halt(error: PdfError) -> Halt {
     match error {
         PdfError::Io(message) | PdfError::Runtime(message) => Halt::failed(message),
         PdfError::Unsupported(message) => Halt::unsupported(message),
+        PdfError::Undecidable(cause, message) => Halt::undecidable(cause, message),
         PdfError::Handler(halt) => halt,
     }
 }

@@ -12,10 +12,9 @@
 //! cannot read throws a `TikaException` the extractor swallows, leaving
 //! the `package-entry` div empty; one it reads becomes a paragraph of the
 //! decoded message. froe hands the message to `registry`, which resolves
-//! the type to `TextAndCSVParser` and reads it with `message_text`.
+//! the type to `TextAndCSVParser` and reads it as that parser does.
 
 use super::embedded::parse_embedded;
-use super::htmlcharset;
 use super::metadata::Metadata;
 use super::sink::{Document, Halt, Step};
 use super::{ExtractionError, Options};
@@ -117,37 +116,6 @@ fn message_entry(document: &mut Document<'_>, message: &[u8], options: Options<'
     let mut metadata = Metadata::new();
     metadata.set_name("Content-Type", "message/rfc822");
     parse_embedded(document, message, &mut metadata, true, options)
-}
-
-/// `TextAndCSVParser.parse` of an mbox message (`Content-Type`
-/// `message/rfc822`, the only input this is proven on): `AutoDetectReader`
-/// reads it in the charset `HtmlEncodingDetector` finds and throws
-/// `TikaException` without one; the text then forms one paragraph.
-pub(crate) fn message_text(
-    message: &[u8],
-    document: &mut Document<'_>,
-    options: Options<'_>,
-) -> Step {
-    let Some(name) = htmlcharset::detect(message) else {
-        return Err(Halt::failed(
-            "TikaException: Failed to detect the character encoding of a document",
-        ));
-    };
-    let Some(mut text) = options.charsets.decode(name, message) else {
-        return Err(Halt::unsupported(format!(
-            "the {name} decoder is not available"
-        )));
-    };
-    // The reader has read the whole message by the time the text is out.
-    document.bytes_read = message.len() as u64;
-    // `AutoDetectReader` drops a leading byte order mark.
-    if text.first() == Some(&0xFEFF) {
-        text.remove(0);
-    }
-    document.start("p")?;
-    document.characters(&text)?;
-    document.end("p")?;
-    document.end_document()
 }
 
 /// `BufferedReader.readLine` over the bytes (windows-1252 maps CR and LF

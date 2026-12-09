@@ -31,7 +31,7 @@ fn files() -> BTreeMap<String, Vec<u8>> {
 
 #[test]
 fn mime_detection_matches_the_images_detector() {
-    let charsets = tika_leaf::Charsets::load();
+    let charsets = froe::java_charset::JdkCharsets;
     let files = files();
     let (mut agreed, mut refused, mut differing) = (0, Vec::new(), Vec::new());
     for (name, bytes) in &files {

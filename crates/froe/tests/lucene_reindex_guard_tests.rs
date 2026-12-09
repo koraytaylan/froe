@@ -51,7 +51,9 @@ fn a_lucene_definition_without_a_binary_text_policy_is_refused_by_name() {
 }
 
 #[test]
-fn a_definition_whose_codec_is_not_oak_codec_is_refused_naming_lucene46() {
+fn a_definition_whose_codec_is_lucene46_is_planned() {
+    // Lucene's default codec — and `compressingCodec` — are written now;
+    // a codec is no longer a refusal.
     let directory = TestDirectory::new("guard-codec");
     // No analyzed and no nodeScopeIndex property: the rule is not
     // fulltext-enabled, so Oak's own codec verdict is `Lucene46`.
@@ -69,8 +71,23 @@ fn a_definition_whose_codec_is_not_oak_codec_is_refused_naming_lucene46() {
         )],
     );
     let store = write_lucene_store(&directory, definition);
+    let plan = plan_reindex(&store, &lucene_options(&directory)).expect("plan");
+    assert_eq!(plan.actions.len(), 1, "{:?}", plan.warnings);
+}
+
+#[test]
+fn a_codec_nothing_registers_is_refused_naming_oak_s_exception() {
+    let directory = TestDirectory::new("guard-codec-unregistered");
+    let definition = lucene_definition(
+        vec![("codec", Property::Text("noSuchCodec".to_owned()))],
+        Vec::new(),
+    );
+    let store = write_lucene_store(&directory, definition);
     let message = refusal(&directory, &store, true);
-    assert!(message.contains("Lucene46"), "{message}");
+    assert!(
+        message.contains("IllegalArgumentException") && message.contains("'noSuchCodec'"),
+        "{message}"
+    );
 }
 
 #[test]

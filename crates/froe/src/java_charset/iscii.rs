@@ -4,7 +4,8 @@
 //!
 //! `StreamDecoder` resets rather than flushes its decoder at the end of
 //! the stream, and this decoder has no `implReset`, so a character still
-//! held back at the end is dropped, as in Java.
+//! held back at the end is dropped, as in Java. `CharsetDecoder.decode(
+//! ByteBuffer)` flushes: `implFlush` writes the held character.
 
 use super::{ByteBuf, CharBuf, CoderResult, DecodeLoop, tables};
 
@@ -143,6 +144,18 @@ impl DecodeLoop for Iscii91 {
             }
             src.position += 1;
         }
+        CoderResult::Underflow
+    }
+
+    fn flush(&mut self, dst: &mut CharBuf<'_>) -> CoderResult {
+        if self.flushing {
+            if dst.remaining() < 1 {
+                return CoderResult::Overflow;
+            }
+            dst.put(self.context);
+        }
+        self.context = INVALID;
+        self.flushing = false;
         CoderResult::Underflow
     }
 }
