@@ -178,7 +178,7 @@ impl PathListener for Mapping<'_> {
 /// `LocalNameMapper` does without local remappings: only an expanded name
 /// `{uri}local` is looked up (`{}` and `{internal}` without the registry); any
 /// other name is its own Oak name, registered prefix or not.
-fn global_oak_name(namespaces: &NamespaceMappings, name: &str) -> Option<String> {
+pub(super) fn global_oak_name(namespaces: &NamespaceMappings, name: &str) -> Option<String> {
     let Some(expanded) = name.strip_prefix('{') else {
         return Some(name.to_owned());
     };

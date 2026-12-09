@@ -435,7 +435,7 @@ the batch has not touched in stored order, then the touched ones in Java
 | `checkout` | `path` | `VersionManager.checkout` of a checked-in versionable node |
 | `checkpoint` | `path` | `VersionManager.checkpoint`: `checkin` then `checkout` |
 | `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in |
-| `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel` on the node's history |
+| `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel` on the node's history; the label is a JCR name (an expanded `{uri}local` is stored under its prefix), judged as Oak judges it |
 | `remove-version-label` | `path`, `label` | `VersionHistory.removeVersionLabel` |
 | `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking its predecessors and successors and dropping its labels |
 | `add-ace` | `path` (or `null`), `principal`, `allow`, `privileges`, optional `restrictions` | `JackrabbitAccessControlList.addEntry` on the node's policy (merging as Oak does), then `setPolicy` |

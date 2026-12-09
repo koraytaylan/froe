@@ -4,6 +4,7 @@
 //! — check-outs before, check-ins (deepest first) after, each an Oak
 //! commit of its own inside the batch's single head move.
 
+use std::cell::RefCell;
 use std::ops::Range;
 
 use crate::error::Result;
@@ -20,11 +21,24 @@ use crate::writer::content_edit::version::operations::{self, Step};
 use crate::writer::content_edit::version::storage::VersionWrites;
 use crate::writer::content_edit::version::view::{is_versionable_state, property_of};
 use crate::writer::content_edit::version::{
-    BASE_VERSION, CheckedIn, CheckedInPolicy, IS_CHECKED_OUT, auto, boolean, single_text,
+    BASE_VERSION, CheckedIn, CheckedInPolicy, IS_CHECKED_OUT, auto, boolean, is_in_version_storage,
+    single_text,
 };
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
+use crate::writer::segment_builder::GarbageCollectionGeneration;
 
-use super::{Batch, CommitKind, SegmentCommit, net_changes, write_tree};
+use super::{
+    Batch, CommitKind, NewBinaries, SegmentCommit, StagedSegments, Versioning, net_changes,
+    write_tree,
+};
+
+/// The generation the trial's in-memory records carry, as the dry run's
+/// do: nothing reads it, as the records never reach the store.
+const TRIAL_GENERATION: GarbageCollectionGeneration = GarbageCollectionGeneration {
+    generation: 0,
+    full_generation: 0,
+    is_compacted: false,
+};
 
 impl Batch<'_> {
     /// The policy a commit's checked-in failures follow now.
@@ -68,6 +82,25 @@ impl Batch<'_> {
             .property(BASE_VERSION)?
             .map(crate::writer::content_edit::snapshot::typed_property)
             .and_then(|property| single_text(&property)))
+    }
+
+    /// The decided refusal of a `copy` out of version storage (plan 0012's
+    /// scope), checked once the copy's commit has passed every check Oak
+    /// runs, so that a copy Oak itself fails — `TreeUtil.addChild` cannot
+    /// autocreate a frozen node's, version's or history's version
+    /// properties, which the copy drops — is refused with Oak's failure.
+    pub(super) fn check_copy_source(&self, index: usize) -> EditResult<()> {
+        match self.operations.get(index) {
+            Some(Operation::Copy { from, .. }) if is_in_version_storage(from) => Err(
+                crate::writer::content_edit::problem::EditError::rule(
+                    "R-copy-version-storage",
+                    from.as_str(),
+                    "a copy out of version storage is refused by policy, though Oak accepts this one",
+                )
+                .at_operation(index),
+            ),
+            _ => Ok(()),
+        }
     }
 
     /// `VersionHook` over a commit that wrote `changes` from `base` to the
@@ -243,10 +276,10 @@ impl Batch<'_> {
     }
 
     /// The content segments over `s0`, versioned when `auto_version`
-    /// (§5.2–§5.5): a trial run decides **W**; when a member is checked in
-    /// the content is run again after checking it out; then each member
-    /// still versionable is checked in, deepest first. Returns the last
-    /// head.
+    /// (§5.2–§5.5): a trial run decides **W**; the content is then run for
+    /// real — after checking out each member that is checked in — and each
+    /// member still versionable is checked in, deepest first. Returns the
+    /// last head.
     pub(super) fn commit_content<Sink: SegmentSink>(
         &self,
         s0: RecordIdentifier,
@@ -258,51 +291,22 @@ impl Batch<'_> {
         if segments.is_empty() || !auto_version {
             return self.run_segments(s0, segments, commits, new_writer);
         }
-        let clock_mark = self.clock.mark();
-        let events_mark = self.versioning.borrow().events.len();
-        let users_mark = self.users.borrow().len();
-        self.versioning.borrow_mut().collecting = true;
-        let mut trial = Vec::new();
-        let trial_head = self.run_segments(s0, segments, &mut trial, new_writer);
-        let recorded = {
-            let mut versioning = self.versioning.borrow_mut();
-            versioning.collecting = false;
-            std::mem::take(&mut versioning.collected)
-        };
-        let s1 = trial_head?;
-        let provider = self.provider;
-        let lists: Vec<&[ContentChange]> = trial
-            .iter()
-            .map(|commit| commit.changes.as_slice())
-            .collect();
-        let changes = net_changes(provider, s0, s1, &lists)?;
-        let before = content_root(provider, s0)?;
-        let members = auto::union(
-            auto::changed_versionables(provider, before, content_root(provider, s1)?, &changes)?,
-            auto::checked_in_members(before, &recorded)?,
-        );
-        let mut head = if members.iter().all(|member| member.checked_out) {
-            commits.extend(trial);
-            s1
-        } else {
-            self.clock.reset(clock_mark);
-            self.versioning.borrow_mut().events.truncate(events_mark);
-            self.users.borrow_mut().truncate(users_mark);
-            let mut head = s0;
-            for member in members.iter().filter(|member| !member.checked_out) {
-                if let Some(commit) = self.commit_versionable_write(
-                    head,
-                    &member.path_before,
-                    IS_CHECKED_OUT,
-                    &boolean(true),
-                    new_writer,
-                )? {
-                    head = commit.head;
-                    commits.push(commit);
-                }
+        let members = self.trial_members(s0, segments)?;
+        let mut head = s0;
+        for member in members.iter().filter(|member| !member.checked_out) {
+            if let Some(commit) = self.commit_versionable_write(
+                head,
+                &member.path_before,
+                IS_CHECKED_OUT,
+                &boolean(true),
+                new_writer,
+            )? {
+                head = commit.head;
+                commits.push(commit);
             }
-            self.run_segments(head, segments, commits, new_writer)?
-        };
+        }
+        head = self.run_segments(head, segments, commits, new_writer)?;
+        let provider = self.provider;
         for (member, path) in auto::check_in_order(content_root(provider, head)?, &members)? {
             let flags: &[bool] = if member.checked_out {
                 &[false, true]
@@ -326,6 +330,55 @@ impl Batch<'_> {
             }
         }
         Ok(head)
+    }
+
+    /// **W** (§5.2): the trial run of the content segments over `s0`,
+    /// recording rather than refusing checked-in nodes. The trial writes
+    /// into memory over the batch's provider, with a data store that only
+    /// hashes, and leaves the batch's clock, events and user reports as it
+    /// found them, so nothing it wrote reaches the store: `apply` publishes
+    /// only the records of the run that follows.
+    fn trial_members(
+        &self,
+        s0: RecordIdentifier,
+        segments: &[Range<usize>],
+    ) -> EditResult<Vec<auto::Member>> {
+        let memory = StagedSegments::new(self.provider);
+        let hashing = match self.new_binaries {
+            NewBinaries::DataStore(data_store) => Some(data_store.hashing()),
+            NewBinaries::Segments | NewBinaries::Refused => None,
+        };
+        let trial = Batch {
+            provider: &memory,
+            head: self.head,
+            operations: self.operations,
+            new_binaries: match (&hashing, self.new_binaries) {
+                (Some(data_store), _) => NewBinaries::DataStore(data_store),
+                (None, other) => other,
+            },
+            session: self.session,
+            clock: self.clock.clone(),
+            versioning: RefCell::new(Versioning {
+                collecting: true,
+                ..Versioning::default()
+            }),
+            users: RefCell::new(Vec::new()),
+        };
+        let mut written = Vec::new();
+        let s1 = trial.run_segments(s0, segments, &mut written, &mut || {
+            Ok(RecordWriter::new(memory.sink(), TRIAL_GENERATION))
+        })?;
+        let recorded = std::mem::take(&mut trial.versioning.borrow_mut().collected);
+        let lists: Vec<&[ContentChange]> = written
+            .iter()
+            .map(|commit| commit.changes.as_slice())
+            .collect();
+        let changes = net_changes(&memory, s0, s1, &lists)?;
+        let before = content_root(&memory, s0)?;
+        Ok(auto::union(
+            auto::changed_versionables(&memory, before, content_root(&memory, s1)?, &changes)?,
+            auto::checked_in_members(before, &recorded)?,
+        ))
     }
 
     /// The `jcr:isCheckedOut` of the node at `path` under `head`.

@@ -742,6 +742,17 @@ the index `dest` had **before** the removal (unlike §2.4).
 Reading (`createPolicy`) keeps entries whose restrictions validate, in
 `getChildren()` order, privileges via the non-validating `getBits`.
 
+*Correction (plan 0012):* an entry **without** a `rep:restrictions` child
+has **no** restrictions — unlike §2.5's `readRestrictions`, the
+principal-based module never falls back to properties on the entry itself.
+`Utils.hasValidRestrictions` skips validation and keeps the entry when
+`Utils.hasRestrictions(entry)` (a `rep:restrictions` child exists) is false,
+and `Utils.readRestrictions` returns the empty set then, before asking the
+provider (`oak-authorization-principalbased`
+`PrincipalPolicyImpl`, `PrincipalBasedAccessControlManager`, `EntryCache`).
+A `rep:glob` stored on such an entry is ignored, and rewriting the policy
+drops it.
+
 `setPolicy(userPath, policy)` (`defines`: the path is under the filter root
 and equals the policy's):
 
@@ -887,8 +898,10 @@ followed by `remove-acl` on the same path leaves the store untouched.
 Writing on an authorizable node (an ACL on a user's home, a principal policy)
 must be exempted from **R-authorizable** for exactly these operations: the only
 validators that act (§4.5, §2.7, §4.4) are reproduced. Paths under
-`/jcr:system` stay refused by **R-system**, while froe's own hook output under
-`/jcr:system/rep:permissionStore` is exempt from it.
+`/jcr:system` follow `write-registration-and-blobs.md` §1.4 (**R-system-protected**
+for the protected subtrees, **R-permission-store** for
+`/jcr:system/rep:permissionStore`), while froe's own hook output under
+`/jcr:system/rep:permissionStore` is exempt from them.
 
 ---
 
@@ -928,14 +941,14 @@ regenerated ACE name (§2.5) moves its entries.
 | --- | --- | --- |
 | **R-ac-protected** | a generic operation in a "refused" row of §5.1 | `ConstraintViolationException` ("Item is protected." / "Node … is protected." / "Property is protected") |
 | **R-ac-validator** | the batch's final state fails §2.7 or §4.4 | `OakAccessControl0001`–`0013`, `0002`, `0030`–`0039`, `OakConstraint0021` |
-| **R-ac-store** | any operation naming a path under `/jcr:system/rep:permissionStore` (already in R-system) | `OakConstraint0041` |
+| **R-ac-store** | any operation naming a path under `/jcr:system/rep:permissionStore` (enforced as **R-permission-store**, `write-registration-and-blobs.md` §1.4) | `OakConstraint0041` |
 | **R-ac-api** | an AC operation whose JCR call throws: node missing (`PathNotFoundException`); target is AC content; policy path mismatch; no policy to remove; entry to remove/order absent; empty or unknown or abstract privilege; restriction unsupported, mistyped, multi-valued for `rep:glob`, or present at repository level | `PathNotFoundException`, `AccessControlException` |
 | **R-ac-not-controllable** | P(path) finds neither a policy nor an applicable one (a child named `rep:policy`/`rep:repoPolicy` without the mixin) | no policy to edit |
 | **R-ac-principal** | principal-based operation for a name that is not a system user at or below `/home/users/system/sling` | no policy offered (§4.2) |
 | **R-ac-root** | two or more `deleted` puts under key `""` in one batch (§3.1): any two of a changed `/rep:policy` that lost a principal, a changed `/rep:repoPolicy` that lost a principal, a deleted `/rep:repoPolicy` | Oak accepts, with the earlier editor's removals lost — order not pinned here (Q1) |
 | **R-ac-collision** | a removal (§3.5) where the matched hash node has **two or more** `c`-children, so the promoted child depends on builder enumeration order | Oak accepts — order not pinned here (Q2) |
 | **R-ac-workspace** | `/jcr:system/rep:permissionStore/default` does not exist | Oak's hook would fail writing under a missing node |
-| R-version, R-system, R-copy, R-hybrid | unchanged (WCE §3.12): AC operations on or under versionable/checked-in nodes, under `/jcr:system`, a copy after a change to its source, a hybrid definition covering the content | as there |
+| R-version, R-system-protected, R-permission-store, R-copy, R-hybrid | unchanged (WCE §3.12, `write-registration-and-blobs.md` §1.4): AC operations on or under versionable/checked-in nodes, under the protected `/jcr:system` subtrees or the permission store, a copy after a change to its source, a hybrid definition covering the content | as there |
 
 **R-access-control is withdrawn** and replaced by the rows above. Its
 name-based predicates survive only where a generic operation hits
@@ -1022,7 +1035,8 @@ batch):
    content.
 3. **R-authorizable** must not refuse the AC operations of §5.2 on
    authorizable nodes (§4.5).
-4. **R-system** must exempt froe's emulated hook output under
+4. **R-system-protected** and **R-permission-store**
+   (`write-registration-and-blobs.md` §1.4) must exempt froe's emulated hook output under
    `/jcr:system/rep:permissionStore`.
 5. **§5.7**: a `set-mixins` that removes a policy-declaring mixin is
    reproduced (the policy child is removed), not refused.

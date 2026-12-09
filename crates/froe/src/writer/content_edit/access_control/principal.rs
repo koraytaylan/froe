@@ -166,16 +166,15 @@ fn read_entries(
         };
         let effective_path = (!effective.is_empty()).then_some(effective);
         let level = level_of(effective_path.as_deref());
-        // Without a `rep:restrictions` child the entry itself is read; its
-        // `rep:effectivePath` is the entry's, not a restriction.
+        // `Utils.hasValidRestrictions` and `Utils.readRestrictions`
+        // (`oak-authorization-principalbased`): only a `rep:restrictions`
+        // child holds restrictions. Without one the entry is valid and has
+        // none — unlike the default ACL's backward-compatible reading of
+        // the entry's own properties, which would take `rep:effectivePath`
+        // for an unsupported restriction.
         let restriction_properties = match tree.item(&path.stored_child(RESTRICTIONS))? {
             Some(child) => child.properties,
-            None => entry
-                .properties
-                .iter()
-                .filter(|(name, _)| name != EFFECTIVE_PATH)
-                .cloned()
-                .collect(),
+            None => Vec::new(),
         };
         if restrictions::validate(level, &restriction_properties).is_err() {
             continue;

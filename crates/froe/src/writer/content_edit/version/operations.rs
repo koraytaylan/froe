@@ -287,11 +287,12 @@ fn label_step(
     label: &str,
 ) -> EditResult<Step> {
     let history = history_of(root, node, path)?;
-    check_label_name(path, label)?;
+    let label = &oak_label(root, path, label)?;
     let labels = node_at(root, &child_path(&history, VERSION_LABELS))?;
+    // `Tree.getProperty` and `hasProperty` see no hidden property.
     let existing = match &labels {
-        Some(labels) => labels.property(label)?,
-        None => None,
+        Some(labels) if !label.starts_with(':') => labels.property(label)?,
+        _ => None,
     };
     let identifier = if let Some((version, move_label)) = set {
         if node_at(root, &child_path(&history, version))?.is_none() {
@@ -306,6 +307,15 @@ fn label_step(
                 "LabelExistsVersionException",
                 path,
                 format!("Version label {label} already exists on this version history"),
+            ));
+        }
+        if label.starts_with(':') {
+            // `AbstractMutableTree.setProperty`'s
+            // `checkArgument(!isHidden(name))`.
+            return Err(jcr(
+                "IllegalArgumentException",
+                path,
+                format!("the version label {label} is a hidden name"),
             ));
         }
         if version == ROOT_VERSION {
@@ -334,27 +344,20 @@ fn label_step(
     })
 }
 
-/// The label is a property name of the commit, which `NameValidator`
-/// judges; froe refuses what is not a plain JCR name.
-fn check_label_name(path: &ContentPath, label: &str) -> EditResult<()> {
-    let invalid = label.is_empty()
-        || label == "."
-        || label == ".."
-        || label.starts_with(':')
-        || label.chars().any(|character| {
-            matches!(character, '/' | '[' | ']' | '|' | '*' | '{' | '}')
-                || (character.is_whitespace() && character != ' ')
-        })
-        || label.starts_with(' ')
-        || label.ends_with(' ');
-    if invalid {
-        return Err(EditError::rule(
-            "OakName",
-            path.as_str(),
-            format!("Invalid version label: {label}"),
-        ));
-    }
-    Ok(())
+/// `sessionContext.getOakName(label)`, the first thing `addVersionLabel`
+/// and `removeVersionLabel` do (`oak-jcr` `VersionHistoryImpl`): an
+/// expanded name is mapped, anything else is its own Oak name, and only an
+/// expanded name with an unregistered URI fails. The rest of the label's
+/// checks are Oak's own: a hidden name is refused by the tree, and
+/// `NameValidator` judges the label commit's new property name.
+fn oak_label(root: NodeState<'_>, path: &ContentPath, label: &str) -> EditResult<String> {
+    crate::writer::content_edit::system::session_oak_name(&root, label)?.ok_or_else(|| {
+        jcr(
+            "RepositoryException",
+            path,
+            format!("Invalid jcr name {label}"),
+        )
+    })
 }
 
 impl VersionWrites<'_, '_> {

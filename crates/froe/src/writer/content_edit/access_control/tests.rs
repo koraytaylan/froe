@@ -174,17 +174,28 @@ fn privileges() -> Node {
 /// an empty permission store for workspace `default`, `/content` with the
 /// nodes the interop setup creates, and a system user.
 pub(super) fn initial() -> (MemorySegments, RecordIdentifier) {
+    initial_with_user(system_user())
+}
+
+/// [`initial`] with `user` as the system user.
+pub(super) fn initial_with_user(user: Node) -> (MemorySegments, RecordIdentifier) {
     initial_with(
         Node::typed("rep:PermissionStore").child("default", Node::typed("rep:PermissionStore")),
+        user,
     )
+}
+
+/// The system user [`initial`] holds, without a policy.
+pub(super) fn system_user() -> Node {
+    Node::typed("rep:SystemUser").string("rep:principalName", SERVICE)
 }
 
 /// [`initial`] without the permission root of workspace `default`.
 pub(super) fn initial_without_workspace() -> (MemorySegments, RecordIdentifier) {
-    initial_with(Node::typed("rep:PermissionStore"))
+    initial_with(Node::typed("rep:PermissionStore"), system_user())
 }
 
-fn initial_with(permission_store: Node) -> (MemorySegments, RecordIdentifier) {
+fn initial_with(permission_store: Node, user: Node) -> (MemorySegments, RecordIdentifier) {
     let mut namespaces = Node::typed("rep:Unstructured");
     for (prefix, uri) in MAPPINGS {
         namespaces = namespaces.string(prefix, uri);
@@ -211,7 +222,6 @@ fn initial_with(permission_store: Node) -> (MemorySegments, RecordIdentifier) {
         .child("Aa", unstructured())
         .child("BB", unstructured())
         .ordered();
-    let user = Node::typed("rep:SystemUser").string("rep:principalName", SERVICE);
     let home = unstructured().child(
         "users",
         unstructured().child(

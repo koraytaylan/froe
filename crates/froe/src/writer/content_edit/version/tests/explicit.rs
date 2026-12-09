@@ -249,3 +249,45 @@ fn version_operations_round_trip_through_the_format() {
     assert!(print_operation(&defaulted).ends_with(r#""move":false}"#));
     assert!(parse_operation(r#"{"op":"restore","path":"/content/v"}"#).is_err());
 }
+
+/// A label is mapped as `getOakName` maps a JCR name, then judged by the
+/// tree and by `NameValidator` in the label's commit — Oak's checks, no
+/// more: an expanded name is stored under its prefix, an unregistered URI
+/// and a hidden name are refused by the session, an unregistered prefix
+/// by `NameValidator`, and a removal looks the name up and finds nothing.
+#[test]
+fn version_labels_get_oaks_name_checks() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&version_op("checkpoint", "/content/v", "")],
+    );
+    let labels = format!("{}/jcr:versionLabels", history(&staged, head, "/content/v"));
+    let label = |label: &str| {
+        version_op(
+            "add-version-label",
+            "/content/v",
+            &format!(r#","version":"1.0","label":"{label}""#),
+        )
+    };
+    let expanded = apply(&staged, head, &[&label("{http://www.jcp.org/jcr/1.0}live")]);
+    assert!(value(&staged, expanded, &labels, "jcr:live").is_some());
+    let plain = apply(&staged, head, &[&label("two words")]);
+    assert!(value(&staged, plain, &labels, "two words").is_some());
+    for (refused, expected) in [
+        ("{urn:none}live", "RepositoryException"),
+        (":live", "IllegalArgumentException"),
+        ("zz:live", "NameValidator"),
+        ("a/b", "NameValidator"),
+        ("", "NameValidator"),
+    ] {
+        let (code, details) = refusal(stage_lines(&staged, head, &[&label(refused)], true));
+        assert_eq!(code, expected, "{refused}: {details}");
+    }
+    let remove = version_op("remove-version-label", "/content/v", r#","label":"a/b""#);
+    let (code, _) = refusal(stage_lines(&staged, head, &[&remove], true));
+    assert_eq!(code, "VersionException");
+}

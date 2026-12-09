@@ -1,6 +1,7 @@
 //! Decoding the explicit version operations (`write-versioning.md` §5.7).
-//! A version name and a label are item names: a child of the history and a
-//! property of its `jcr:versionLabels`.
+//! A version name is an item name, a child of the history. A label is any
+//! string: it is a JCR name the session maps and Oak's hooks judge
+//! (`write-versioning.md` §3.7), so the operation refuses it, not the format.
 
 use super::super::json::Json;
 use super::super::{Decoded, Located};
@@ -35,11 +36,11 @@ fn decode_action(name: &str, fields: &mut Fields) -> Decoded<Operation> {
         },
         "add-version-label" => VersionAction::AddLabel {
             version: fields.item_name("version")?,
-            label: fields.item_name("label")?,
+            label: fields.string("label")?,
             move_label: move_flag(fields)?,
         },
         "remove-version-label" => VersionAction::RemoveLabel {
-            label: fields.item_name("label")?,
+            label: fields.string("label")?,
         },
         "remove-version" => VersionAction::RemoveVersion {
             version: fields.item_name("version")?,

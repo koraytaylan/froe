@@ -4,8 +4,12 @@
 use crate::writer::content_edit::pipeline::StagedSegments;
 use crate::writer::content_edit::system::tests::values;
 
+use crate::content::property::PropertyType;
+use crate::writer::content_edit::fixture::Node;
+
 use super::{
-    SERVICE, SERVICE_PATH, STORE, apply, bootstrap, children, exists, initial, refusal, run,
+    SERVICE, SERVICE_PATH, STORE, apply, bootstrap, children, exists, initial, initial_with_user,
+    refusal, run, system_user,
 };
 
 fn add_entry(principal: &str, effective_path: &str, privileges: &str) -> String {
@@ -118,4 +122,42 @@ fn principal_operations_refuse_what_oak_does_not_offer() {
         &[&add_entry(SERVICE, r#""/content""#, r#"["jcr:nonsense"]"#)],
     ));
     assert_eq!(rule, "R-ac-api");
+}
+
+/// `Utils.hasValidRestrictions` and `Utils.readRestrictions`
+/// (`oak-authorization-principalbased`): an entry without a
+/// `rep:restrictions` child has no restrictions, whatever properties it
+/// carries itself — so rewriting the policy gives it none.
+#[test]
+fn an_entry_without_a_restrictions_child_reads_no_restrictions() {
+    let entry = Node::typed("rep:PrincipalEntry")
+        .prop("rep:effectivePath", PropertyType::Path, "/content")
+        .names("rep:privileges", &["jcr:read"])
+        .string("rep:glob", "*");
+    let policy = Node::typed("rep:PrincipalPolicy")
+        .string("rep:principalName", SERVICE)
+        .child("entry0", entry)
+        .ordered();
+    let user = system_user()
+        .mixin("rep:PrincipalBasedMixin")
+        .child("rep:principalPolicy", policy);
+    let (segments, head) = initial_with_user(user);
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&add_entry(SERVICE, r#""/content""#, r#"["jcr:write"]"#)],
+    );
+    let policy = format!("{SERVICE_PATH}/rep:principalPolicy");
+    assert_eq!(
+        values(&staged, head, &policy, ":childOrder"),
+        ["entry0", "entry1"]
+    );
+    assert!(!exists(
+        &staged,
+        head,
+        &format!("{policy}/entry0/rep:restrictions")
+    ));
+    assert!(values(&staged, head, &format!("{policy}/entry0"), "rep:glob").is_empty());
 }

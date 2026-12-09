@@ -426,6 +426,22 @@ this history: …")`. Child additions/changes/removals under the labels node →
 `CONSTRAINT 100` ("Item is protected"). The label name is a property name in
 the commit, so `NameValidator` (WCE §5.3) checks it.
 
+The label's checks, exactly (`oak-jcr` `VersionHistoryImpl.addVersionLabel` /
+`removeVersionLabel`, `ReadWriteVersionManager`, `oak-core`
+`AbstractMutableTree`): first `sessionContext.getOakName(label)` —
+`GlobalNameMapper.getOakNameOrNull`: only an expanded `{uri}local` is mapped
+(`{}x` → `x`, `{internal}x` → `rep:x`, a URI with a colon → its registered
+prefix, an unregistered one → `RepositoryException("Invalid jcr name …")`);
+any other string is its own Oak name, unvalidated. Then, for an add,
+`getVersion` and the existing-label check as above; `Tree.setProperty` on a
+hidden (`:`-prefixed) name fails `checkArgument` with an
+`IllegalArgumentException`; the commit's `NameValidator.propertyAdded` judges
+the new property's name (prefix registered, `isValidLocalName`). A moved label
+is a `propertyChanged`, whose name `NameValidator` does not judge. For a
+removal there is no name check at all: `Tree.hasProperty` sees no hidden
+property, so an invalid or hidden label is simply absent
+(`VersionException`).
+
 ### 3.8 `removeVersion(versionName)`
 
 `VersionHistory.removeVersion` → on a fresh root, `VersionException` if the
@@ -590,8 +606,9 @@ changes at depth ≥ 6 (histories, versions, frozen nodes) are protected;
 deleting a node of a version-storage type above history depth, or anything
 deeper than a history's children, is protected; deleting a history child is
 §3.8; label properties are §3.7. froe never edits version storage through
-batch operations: **R-system** (WCE §3.12) stays for every operation naming a
-path under `/jcr:system`.
+batch operations: **R-system-protected** (`write-registration-and-blobs.md`
+§1.4) refuses every operation whose target is at or below
+`/jcr:system/jcr:versionStorage`; a `copy` *out of* it is §4.7.
 
 ### 4.3 `VersionableCollector` and `OrphanedVersionCleaner`
 
@@ -641,14 +658,20 @@ but they are different nodes:
   `jcr:versionHistory`/`jcr:baseVersion`/`jcr:predecessors` are accepted, no
   restore runs, but a **different `jcr:isCheckedOut` value triggers a
   check-out (old checked in, new checked out: `jcr:predecessors :=
-  [jcr:baseVersion]`) or a check-in (old checked out, new checked in: a new
-  version of the moved node is created in the save commit itself)**;
+  [jcr:baseVersion]`) or a check-in (old checked out, new checked in)**. The
+  check-in cannot succeed: `ReadWriteVersionManager.createVersion` reads the
+  moved node's `jcr:predecessors`, which its own check-in emptied, and
+  `calculateVersion` throws `IllegalStateException("Mandatory
+  jcr:predecessors property is empty on node <jcr:uuid>")` — a runtime
+  exception out of the save (a node without the property fails
+  `Validate.checkState` first, with an `IllegalStateException` too);
 * if the new node was **added** there, `jcr:versionHistory` appears as
   deleted in the session diff (the new node gets its own history in `enter`)
   and is accepted because the node has a new identifier; a differing
   `jcr:isCheckedOut` likewise triggers check-out/check-in of the new node.
 
-froe reproduces both quirks (§8 case 19).
+froe reproduces the check-out and refuses the check-in naming
+`IllegalStateException` and Oak's message (§8 case 19).
 
 ### 4.6 `jcr:copiedFrom` in a copy commit
 
@@ -665,6 +688,25 @@ calls it for every versionable node the diff enters, so `jcr:copiedFrom =
   destination (they are entered as changed), overwriting any previous value.
 
 froe reproduces all three.
+
+### 4.7 A copy out of version storage
+
+`Workspace.copy` checks only the destination's parent for protection, so a
+source in version storage is copied like any other (`WorkspaceDelegate`
+`WorkspaceCopy.copy`): `TreeUtil.addChild(dest, name, <source primary type>)`
+autocreates the type's items on the **fresh** node before the source's
+properties are written — and every `VERSION_PROPERTY_NAMES` property of the
+source is dropped. A mandatory autocreated property with neither a default
+nor a generated value (`jcr:uuid`, `jcr:created`, …) fails
+`TreeUtil.autoCreateProperties` with `RepositoryException("Unable to
+auto-create value for <dest>/<name>")`: `nt:frozenNode`'s
+`jcr:frozenPrimaryType`/`jcr:frozenUuid`, `nt:versionHistory`'s
+`jcr:versionableUuid`, `nt:versionedChild`'s `jcr:childVersionHistory`. Every
+frozen node, version, history, and storage intermediate holding a history
+fails so; froe refuses those copies with Oak's exception. What Oak accepts —
+a `jcr:versionLabels` node, an intermediate left empty by §4.3 — froe
+refuses by plan 0012's decided policy, **R-copy-version-storage**, checked
+only after the copy's commit has passed every check Oak runs.
 
 ---
 
@@ -936,7 +978,11 @@ avoid):
 | `OakVersion0001` NODE_CHECKED_IN | commit read-only rule (§4.1) | `VersionEditor` |
 | `OakVersion0000` UNEXPECTED_REPOSITORY_EXCEPTION | OPV lookup failure in the editor or in `VersionableState` (no matching definition; deleting below a read-only node) | `VersionEditor`, `VersionableState` |
 | `OakConstraint0100` "Property is protected" | a change of a `VERSION_PROPERTY_NAMES` property on a versionable (not moved over a deleted node) | `VersionEditor` |
-| `OakConstraint0100` "Item is protected" | any session change in version storage | `VersionStorageEditor`, `VersionLabelsEditor` — covered by **R-system** |
+| `OakConstraint0100` "Item is protected" | any session change in version storage | `VersionStorageEditor`, `VersionLabelsEditor` — covered by **R-system-protected** |
+| `IllegalStateException` "Mandatory jcr:predecessors property is empty on node …" | a checked-in versionable moved over a removed checked-out one (§4.5) | `ReadWriteVersionManager.calculateVersion` |
+| `RepositoryException` "Unable to auto-create value for …" | a copy out of version storage of a frozen node, version or history (§4.7) | `TreeUtil.autoCreateProperties` |
+| `RepositoryException` "Invalid jcr name …", `IllegalArgumentException`, `NameValidator` | a label Oak's name mapping, tree or `NameValidator` refuses (§3.7) | `GlobalNameMapper`, `AbstractMutableTree`, `NameValidator` |
+| `TypeEditor`, `NameValidator` codes | anything `VersionHook` writes — a restored value, a history — that the type registry or the namespaces refuse (§9 item 7) | the whiteboard editors, after `VersionHook` |
 | `OakVersion0003` OPV_ABORT_ITEM_PRESENT | check-in with an ABORT property or child in the frozen scope | `VersionableState` |
 | `OakVersion0002` NO_SUCH_VERSION | label or restore pointing at a version not in the history, or at the root version | `VersionLabelsEditor`, `ReadWriteVersionManager.restore` |
 | `OakConstraint0000` | label referencing an unknown identifier | `VersionLabelsEditor` |
@@ -951,13 +997,14 @@ avoid):
 
 | Name | Predicate |
 | --- | --- |
-| **R-version-inconsistent** | a versionable without `jcr:uuid`; a removed versionable without a history; a predecessor id that does not resolve in the `uuid` index or names no child of the history; a missing `jcr:successors`/`jcr:predecessors`; a non-numeric version-name suffix; `remove-version` of `jcr:versionLabels`; a restore whose restored versionable would lack a history |
+| **R-version-inconsistent** | a versionable without `jcr:uuid`; a removed versionable without a history; a predecessor id that does not resolve in the `uuid` index or names no child of the history; a missing `jcr:successors`; a non-numeric version-name suffix; `remove-version` of `jcr:versionLabels`; a restore whose restored versionable would lack a history |
 | **R-version-name-collision** | §3.2 step 4 names an existing version |
 | **R-version-successor-order** | a rewritten `jcr:successors` set over 48 entries (§3.3) |
 | **R-version-opv** | §1.2's determinism caveat |
 | **R-version-restore** | a restore needing a chained restore of an `nt:versionedChild` (§3.9 step 5), or `removeExisting` (not offered) |
 | **R-version-op-order** | an explicit version operation after a content operation (§5.7) |
-| **R-system** (kept) | any batch operation naming a path under `/jcr:system` |
+| **R-system-protected** | any batch operation whose target is at or below `/jcr:system/jcr:versionStorage` (`write-registration-and-blobs.md` §1.4) |
+| **R-copy-version-storage** | a `copy` out of version storage that Oak accepts (§4.7; plan 0012's decided refusal) |
 
 R-version itself (WCE §3.2, §3.12) is withdrawn; R-copy's versionable clause
 (WCE §5.6.3) is withdrawn — copies of versionables are reproduced (§4.4, §4.6).
@@ -1025,7 +1072,7 @@ and a `nodetype`/`uuid` index query over version storage.
 | 16 | explicit `checkin`, `checkout`, `checkpoint` (incl. checkpoint on a checked-in node: no version) | §3.1, §3.5, §3.6 |
 | 17 | explicit labels: add, add existing without/with `move`, on root version, remove, remove absent | §3.7 codes |
 | 18 | explicit `remove-version` of a middle version (relinking, labels dropped), of the base version, of the root | §3.8; `OakIntegrity0001`; `OakVersion0007` |
-| 19 | remove a checked-out versionable and move a checked-in one onto its path, one save | §4.5: the moved node is checked in by the save; old history kept |
+| 19 | remove a checked-out versionable and move a checked-in one onto its path, one save; and the reverse | §4.5: the reverse checks the moved node out; this way round the save's check-in throws `IllegalStateException` (empty `jcr:predecessors`), which froe names |
 | 20 | `restore` of `1.0` with `1.1` present, then an edit in the same batch (auto) | restored state, checked in; then `checkout`, save, `checkin` → `1.0.0`; `1.0`'s two successors in `HashSet` order |
 | 21 | a synchronous `property` index on a property copied into frozen nodes; a unique one | entries under version storage; `OakConstraint0030` refusal |
 | 22 | any case creating a history | `nodetype` index has no `rep:VersionablePaths` entry (§6.3) |
@@ -1051,6 +1098,27 @@ and a `nodetype`/`uuid` index query over version storage.
    name": in `auto` mode a batch also writes check-out state, versions and
    frozen copies of the versioned scopes it touches; a check-in costs a walk
    and a copy of the node's whole versioned scope (binaries shared by record).
+7. WCE §1.6, §3.4.2, §3.4.4: `VersionHook` (#2) runs before the whiteboard
+   editors (#4) in the composite hook, and `EditorHook` diffs the previous
+   hook's output, so `TypeEditor` (a `VisibleEditor`, hidden items aside)
+   and `NameValidator` see everything `VersionHook` writes — histories,
+   versions, frozen nodes, check-in state, restored content — and a version
+   history call's own commit (§3.7, §3.8). froe runs both over those writes,
+   without the session's rules, which judge the session's changes only.
+8. §4.5 and case 19: the check-in a checked-in node moved over a checked-out
+   one triggers throws `IllegalStateException` (empty `jcr:predecessors`);
+   it was described as succeeding.
+9. §3.7: a label is a JCR name mapped by `getOakName`, judged by the tree and
+   `NameValidator` only; the earlier "plain JCR name" rule was froe's own,
+   stricter for expanded names and laxer for unregistered prefixes.
+10. `write-registration-and-blobs.md` §1.4 and Question 2: a copy out of
+    version storage is accepted by the session, failed by `TreeUtil.addChild`
+    for every frozen node, version and history (§4.7), and otherwise refused
+    by policy.
+11. §5.2's trial run, which decides the members to check out first, writes
+    into memory of its own over the store — with a data store that only
+    hashes — and the batch is then run for real; `apply` publishes no record
+    the trial wrote.
 
 ## 10. Invariants
 

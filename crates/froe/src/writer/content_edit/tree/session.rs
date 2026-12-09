@@ -129,9 +129,23 @@ pub(crate) fn autocreate(
         let Some(definition) = definitions.iter().find(|definition| definition.autocreated) else {
             continue;
         };
-        if edited_property(provider, node, &name)?.is_some()
-            || supplied.properties.contains(&name.as_str())
-        {
+        if edited_property(provider, node, &name)?.is_some() {
+            continue;
+        }
+        // `TreeUtil.addChild` autocreates on the fresh node, before the
+        // operation's own items are written: a supplied item is written
+        // over the autocreated one, but an item with no value to autocreate
+        // fails the call even when the operation supplies it.
+        let supplied_here = supplied.properties.contains(&name.as_str());
+        let generated = matches!(
+            name.as_str(),
+            "jcr:uuid"
+                | "jcr:created"
+                | "jcr:lastModified"
+                | "jcr:createdBy"
+                | "jcr:lastModifiedBy"
+        );
+        if supplied_here && generated {
             continue;
         }
         let value = match name.as_str() {
@@ -163,12 +177,16 @@ pub(crate) fn autocreate(
             return Err(session_refusal(
                 path,
                 format!(
-                    "RepositoryException: unable to auto-create value for {name}, which {} \
-                     autocreates without a default",
+                    "RepositoryException: Unable to auto-create value for {} ({} autocreates \
+                     it without a default)",
+                    path.stored_child(&name),
                     node_type.name
                 ),
             ));
         };
+        if supplied_here {
+            continue;
+        }
         session.builder.update(path);
         set_property(provider, node, &name, Some(value))?;
     }

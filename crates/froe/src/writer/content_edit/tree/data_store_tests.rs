@@ -351,3 +351,68 @@ fn a_batch_writes_its_records_and_a_store_with_references_then_needs_the_data_st
     .unwrap();
     assert_eq!(files_below(&data_store).len(), 1);
 }
+
+/// `DataStoreBlobStore.updateTracker`: with the store in Oak's layout
+/// (`<home>/segmentstore`) beside a tracker directory (`<home>/blobids`)
+/// and a repository id, a batch adds its records' ids — not the in-memory
+/// `0x` ones — as one closed generation `blob-<id>.<millis>.gen`, one id
+/// per line; the dry run writes nothing.
+#[test]
+fn a_batch_appends_its_record_ids_to_the_blob_id_tracker() {
+    let scratch = Scratch::new("blob-id-tracker");
+    let home = scratch.0.join("repository");
+    let store = home.join("segmentstore");
+    let tracker = home.join("blobids");
+    let data_store = home.join("datastore");
+    std::fs::create_dir_all(&tracker).unwrap();
+    std::fs::create_dir_all(&data_store).unwrap();
+    let repository = "4c7e1d2a-0b9f-4a55-9c1e-2f6d8a3b5e70";
+    let pages = crate::writer::content_edit::fixture::Node::typed("nt:unstructured").child(
+        "page",
+        crate::writer::content_edit::fixture::Node::typed("nt:unstructured"),
+    );
+    crate::writer::content_edit::fixture::disk_store(
+        &store,
+        &crate::writer::content_edit::fixture::standard_types(),
+        vec![
+            (
+                ":clusterConfig",
+                crate::writer::content_edit::fixture::Node::default()
+                    .string(":clusterId", repository),
+            ),
+            ("content", pages),
+        ],
+    );
+    let (record, inline) = (content(30_000), content(17_000));
+    let (record_file, inline_file) = (scratch.0.join("record.bin"), scratch.0.join("inline.bin"));
+    std::fs::write(&record_file, &record).unwrap();
+    std::fs::write(&inline_file, &inline).unwrap();
+    let options = EditOptions {
+        data_store: Some(DataStoreOptions {
+            min_record_length: 20_000,
+            ..DataStoreOptions::new(&data_store)
+        }),
+        ..EditOptions::default()
+    };
+    let lines = [
+        set_binary("record", &record_file),
+        set_binary("inline", &inline_file),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    plan_edit(&store, &operations(&lines), &options).unwrap();
+    assert!(files_below(&tracker).is_empty());
+
+    apply_edit(&store, operations(&lines), options).unwrap();
+    let generations = files_below(&tracker);
+    assert_eq!(generations.len(), 1, "{generations:?}");
+    let name = generations[0].to_string_lossy().into_owned();
+    let millis = name
+        .strip_prefix(&format!("blob-{repository}."))
+        .and_then(|rest| rest.strip_suffix(".gen"))
+        .unwrap_or_else(|| panic!("{name} is not a closed generation"));
+    assert!(millis.parse::<i64>().is_ok(), "{name}");
+    assert_eq!(
+        std::fs::read_to_string(tracker.join(&generations[0])).unwrap(),
+        format!("{}#30000\n", sha256(&record))
+    );
+}

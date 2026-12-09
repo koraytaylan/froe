@@ -53,6 +53,17 @@ pub(crate) fn content_root(
         })
 }
 
+/// The Oak name a session maps the JCR name `name` to under the content
+/// root `root` — `NamePathMapperImpl.getOakName` for a session without
+/// local remappings — or `None` where it throws
+/// `RepositoryException("Invalid jcr name …")`.
+pub(crate) fn session_oak_name(root: &NodeState<'_>, name: &str) -> Result<Option<String>> {
+    Ok(jcr_path::global_oak_name(
+        &names::NamespaceMappings::read(root)?,
+        name,
+    ))
+}
+
 /// The child `name` of `/jcr:system` below the content root `root`.
 pub(crate) fn system_node<'provider>(
     root: &NodeState<'provider>,

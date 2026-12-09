@@ -258,10 +258,21 @@ owner-relative — §4):
 | `type` | Result | froe |
 | --- | --- | --- |
 | `property` (mirror) | `:index` recreated, holding exactly plan 0007's rebuild of this definition over the owner's subtree; an empty `:index` if nothing matched (`checkUniquenessConstraints` on the root editor's `leave` calls `definition.child(":index")`) | reproduce with the rebuild |
-| `property`, `unique = true` | the same with the unique strategy; a key reached twice during the traversal is caught (`getExistingKeys` sees the first insert) and the commit **fails**: `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated property <propertyNames as a Java Set> having value <key>: <first path>")` | reproduce; Oak fails on a duplicate |
+| `property`, `unique = true` | the same with the unique strategy; a key reached twice during the traversal is caught (`getExistingKeys` sees the first insert) and the commit **fails**: `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated property <propertyNames as a Java Set> having value <key>: <paths>")` | reproduce; Oak fails on a duplicate (see the note below) |
 | `reference` | `:references` / `:weakreferences` created lazily for every `REFERENCE` / `WEAKREFERENCE` value (strong ones under the owner-relative path `/jcr:system/jcr:versionStorage…` excluded); no integrity check (no removals) | reproduce (IPS §8.3) |
 | `counter` | `:index` rebuilt by `NodeCounterEditor` over the owner's subtree with this commit's seed (§2.3), resolution and bit mask (IPS §9) — possibly **no `:index` at all** (IPS §9.5) | reproduce (§6.3) |
 | `lucene`, no `async` | a full persisted Lucene index under `:data` plus `:status`, `:index-definition`, `:version` | **decision** (§6.6, Q1) |
+
+*Correction (plan 0012), the duplicate a rebuild reports*
+(`PropertyIndexEditor`, `UniqueEntryStoreStrategy`, 1.90.0): the editor
+inserts a node's keys at its `leave` — post-order, children in stored
+order, hidden names skipped — and adds a key already present to
+`keysToCheckForUniqueness`, a `HashSet`. At the root's `leave`
+`getFirstDuplicate` iterates that set and reports the first key with more
+than one entry, followed by `": "` and **every** entry of the key joined by
+`", "`; `UniqueEntryStoreStrategy.insert` prepends, so the paths come newest
+first. froe's rebuild walks in that order and orders the duplicate keys as
+the Java `HashSet` iterates them (`index_maintenance/rebuild.rs`).
 
 The output of a successful property or reference rebuild is independent of the
 traversal order: a mirror tree is a function of its `(key, path)` set, a valid

@@ -215,7 +215,7 @@ impl CheckedInPolicy {
 /// The batch's clock for `jcr:created` (§5.6): one reading `t` for every
 /// root version, and strictly increasing check-in times
 /// `t_k = max(t_{k−1} + 1, created(base version) + 1, t)`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct VersionClock {
     start: i64,
     offset_minutes: i32,
@@ -252,16 +252,6 @@ impl VersionClock {
         }
         self.last.set(time);
         time
-    }
-
-    /// The check-in counter, saved so a trial run can be undone.
-    pub(crate) fn mark(&self) -> i64 {
-        self.last.get()
-    }
-
-    /// Restores a counter [`Self::mark`] saved.
-    pub(crate) fn reset(&self, mark: i64) {
-        self.last.set(mark);
     }
 }
 

@@ -413,3 +413,30 @@ fn a_restore_then_an_edit_branches_the_version_graph() {
     expected = set.iter().map(str::to_owned).collect();
     assert_eq!(successors, expected);
 }
+
+/// The trial run that decides which nodes to check out first (§5.2)
+/// writes into memory of its own: a batch that must check its node out
+/// sends the batch's sink no more segments than the same edit on a node
+/// already checked out, so `apply` publishes none of the trial's records.
+#[test]
+fn the_trial_run_writes_nothing_into_the_batch_sink() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let checked_out = with_versionable(&staged, head);
+    let checked_in = apply(
+        &staged,
+        checked_out,
+        &[&version_op("checkin", "/content/v", "")],
+    );
+    let written = |head| {
+        let (before, _) = staged.counts();
+        let batch = run(&staged, head, &[&set("/content/v", "title", "t")]);
+        assert_eq!(events(&batch, VersionEventKind::Checkin).len(), 1);
+        staged.counts().0 - before
+    };
+    let (from_checked_in, from_checked_out) = (written(checked_in), written(checked_out));
+    assert!(
+        from_checked_in <= from_checked_out,
+        "{from_checked_in} segments after a check-out, {from_checked_out} without"
+    );
+}

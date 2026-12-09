@@ -255,6 +255,7 @@ impl Batch<'_> {
         }
         tree.set_checked_in_policy(self.checked_in_policy());
         let copied_from = self.copied_from(base, &segment)?;
+        let first = segment.start;
         for index in segment {
             tree.apply(index, &self.operations[index])?;
         }
@@ -272,14 +273,15 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        self.complete_commit(
+        let commit = self.complete_commit(
             base,
             written,
             generated,
             &CommitKind::Session { copied_from },
             new_writer,
-        )
-        .map(Some)
+        )?;
+        self.check_copy_source(first)?;
+        Ok(Some(commit))
     }
 
     /// The commits of the registration operation at `index` over `base`
@@ -358,6 +360,7 @@ impl Batch<'_> {
             }
         }
         let registry_root = root;
+        let mut hook_writes = None;
         if let Some(hooked) = self.version_hook(
             base,
             head,
@@ -368,10 +371,14 @@ impl Batch<'_> {
             new_writer,
         )? {
             (head, root) = (hooked.head, hooked.root);
+            hook_writes = Some(hooked.changes.clone());
             lists.push(hooked.changes);
         }
         let mut defaults = match kind {
-            CommitKind::History => BTreeMap::new(),
+            // A history call's write is version storage's own, completed
+            // as `VersionStorageEditor` completes it.
+            CommitKind::History => Hooks::new(provider, registry_root, written.root, false)?
+                .check_hook_writes(&written.changes)?,
             _ => Hooks::new(
                 provider,
                 registry_root,
@@ -380,6 +387,13 @@ impl Batch<'_> {
             )?
             .check(&written.changes)?,
         };
+        if let Some(hook_writes) = &hook_writes {
+            let hooked_defaults =
+                Hooks::new(provider, registry_root, root, false)?.check_hook_writes(hook_writes)?;
+            for (path, default) in hooked_defaults {
+                defaults.entry(path).or_insert(default);
+            }
+        }
         crate::writer::content_edit::access_control::validator::validate(before, after)?;
         crate::writer::content_edit::users::validators::validate(before, after)?;
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;

@@ -150,6 +150,15 @@ impl DataStore {
         }
     }
 
+    /// This data store, only hashing: what a run whose records are
+    /// discarded — automatic versioning's trial — uses.
+    pub(crate) fn hashing(&self) -> Self {
+        DataStore {
+            writes: false,
+            ..self.clone()
+        }
+    }
+
     /// The store's own ids against this configuration: some id must have
     /// the configured form (§6.8), and when the store names data-store
     /// records, the directory must hold some of them — otherwise it is not

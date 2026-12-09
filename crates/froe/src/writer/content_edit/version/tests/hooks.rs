@@ -313,7 +313,11 @@ fn a_versionable_moved_over_a_removed_one_flips_its_check_out_state() {
     );
     let moved_in = apply(&staged, head, &[&version_op("checkin", "/content/m", "")]);
     let (rule, details) = refusal(stage_lines(&staged, moved_in, &replace, true));
-    assert_eq!(rule, "R-version-inconsistent", "{details}");
+    assert_eq!(rule, "IllegalStateException", "{details}");
+    assert!(
+        details.contains("Mandatory jcr:predecessors property is empty on node"),
+        "{details}"
+    );
 }
 
 /// Case 21: a synchronous property index sees the properties frozen into
@@ -364,4 +368,92 @@ fn versionable_paths_are_never_indexed() {
         value(&staged, head, &history, "default").as_deref(),
         Some("/content/w")
     );
+}
+
+/// `VersionHook` runs before the whiteboard editors (`write-content-edits.md`
+/// §1.6), so `TypeEditor` judges what it writes: a restore bringing back a
+/// value frozen before its property gained a constraint fails the commit.
+#[test]
+fn type_editor_judges_what_a_restore_writes() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let strict = |constraint: &str, reregister: bool| {
+        let cnd = format!(
+            "<froe='http://example.com/froe/1.0'>\n[froe:strict]\n  - p (STRING){constraint}\n"
+        );
+        format!(
+            r#"{{"op":"register-node-types","cnd":{},"reregisterExisting":{reregister}}}"#,
+            crate::writer::content_edit::system::tests::quoted(&cnd)
+        )
+    };
+    // The constraint's repository scan meets the index definitions too.
+    let index_type = "<oak='http://jackrabbit.apache.org/oak/ns/1.0'>\n\
+                      [oak:QueryIndexDefinition] > nt:unstructured\n";
+    let head = apply(&staged, head, &[&cnd_line(index_type), &strict("", false)]);
+    let head = apply(
+        &staged,
+        head,
+        &[
+            r#"{"op":"add-node","path":"/content/s","primaryType":"froe:strict","mixins":["mix:versionable"]}"#,
+            &set("/content/s", "p", "x"),
+        ],
+    );
+    let head = apply(
+        &staged,
+        head,
+        &[&version_op("checkpoint", "/content/s", "")],
+    );
+    let head = stage_lines(
+        &staged,
+        head,
+        &[r#"{"op":"remove-property","path":"/content/s","property":"p"}"#],
+        false,
+    )
+    .unwrap()
+    .head_after
+    .unwrap();
+    let head = apply(&staged, head, &[&strict(" < 'y'", true)]);
+    let (rule, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[&version_op("restore", "/content/s", r#","version":"1.0""#)],
+        true,
+    ));
+    assert_eq!(rule, "TypeEditor", "{details}");
+}
+
+/// A copy out of version storage: one Oak fails — `TreeUtil.addChild`
+/// cannot autocreate the version properties the copy drops from a frozen
+/// node, a version or a history — is refused with Oak's failure; one Oak
+/// accepts (the labels node) is refused by the plan's decided policy.
+#[test]
+fn copies_out_of_version_storage_name_oaks_failure_or_the_policy() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&version_op("checkpoint", "/content/v", "")],
+    );
+    let history = history(&staged, head, "/content/v");
+    let copy = |from: &str| format!(r#"{{"op":"copy","from":"{from}","to":"/content/copied"}}"#);
+    for from in [
+        format!("{history}/1.0/jcr:frozenNode"),
+        format!("{history}/1.0"),
+        history.clone(),
+    ] {
+        let (rule, details) = refusal(stage_lines(&staged, head, &[&copy(&from)], true));
+        assert_eq!(rule, "Session", "{from}: {details}");
+        assert!(
+            details.starts_with(
+                "RepositoryException: Unable to auto-create value for /content/copied"
+            ),
+            "{from}: {details}"
+        );
+    }
+    let labels = format!("{history}/jcr:versionLabels");
+    let (rule, details) = refusal(stage_lines(&staged, head, &[&copy(&labels)], true));
+    assert_eq!(rule, "R-copy-version-storage", "{details}");
 }

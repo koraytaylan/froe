@@ -42,6 +42,16 @@ pub(crate) fn check_operation(operation: &Operation) -> EditResult<()> {
     crate::writer::content_edit::system::check_operation_paths(operation)
 }
 
+/// Who wrote the changes the hooks judge.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Writer {
+    /// The session: every check applies.
+    Session,
+    /// `VersionHook`, earlier in the same commit: only the editors that
+    /// follow it in the chain.
+    VersionHook,
+}
+
 /// The state the hooks run against.
 pub(crate) struct Hooks<'provider> {
     provider: &'provider dyn SegmentProvider,
@@ -78,6 +88,26 @@ impl<'provider> Hooks<'provider> {
     /// types `TypeEditor` writes for the reported nodes without one, by path
     /// (`write-session-semantics.md` §8.2).
     pub(crate) fn check(&self, changes: &[ContentChange]) -> EditResult<BTreeMap<String, String>> {
+        self.check_written(changes, Writer::Session)
+    }
+
+    /// Runs the whiteboard editors over what `VersionHook` wrote in the
+    /// commit — `TypeEditor` and `NameValidator`, which run after it in the
+    /// chain and so see its writes (specification §1.6): version histories
+    /// and versions, check-in and check-out state, restored content.
+    /// The session's own rules (§3.12) judge only the session's changes.
+    pub(crate) fn check_hook_writes(
+        &self,
+        changes: &[ContentChange],
+    ) -> EditResult<BTreeMap<String, String>> {
+        self.check_written(changes, Writer::VersionHook)
+    }
+
+    fn check_written(
+        &self,
+        changes: &[ContentChange],
+        writer: Writer,
+    ) -> EditResult<BTreeMap<String, String>> {
         let mut ancestors = BTreeSet::new();
         for change in changes {
             let mut parent = change.path.parent();
@@ -95,7 +125,9 @@ impl<'provider> Hooks<'provider> {
         let defaults = self.default_primary_types(changes, &ancestors)?;
         let type_editor = TypeEditor::new(&self.registry, &defaults);
         for_each_node_change(self.provider, changes, |change: NodeChange<'_>| {
-            self.check_node(&change)?;
+            if writer == Writer::Session {
+                self.check_node(&change)?;
+            }
             if !change.is_hidden() {
                 type_editor.check(&change, self.after_parent(&change.path)?.as_ref())?;
             }

@@ -32,7 +32,7 @@ use crate::writer::content_edit::pipeline::{NewBinaries, StagedBatch, StagedSegm
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::session::values::{DEFAULT_USER, SessionValues, host_now};
 use crate::writer::content_edit::tree::{
-    ChangeScope, DataStore, DataStoreOptions, uses_external_blob_store,
+    ChangeScope, DataStore, DataStoreOptions, track_blob_identifiers, uses_external_blob_store,
 };
 use crate::writer::maintenance::{
     DirectoryFingerprint, canonical_repository_directory, directory_fingerprint,
@@ -417,12 +417,24 @@ impl PreparedEdit {
             self.options.auto_version,
             &mut || Ok(store.record_writer(generation)),
         )?;
-        if staged.binaries.iter().any(|binary| {
-            binary
-                .blob_identifier
-                .as_deref()
-                .is_some_and(|identifier| !identifier.starts_with("0x"))
-        }) {
+        let records: Vec<&str> = staged
+            .binaries
+            .iter()
+            .filter_map(|binary| binary.blob_identifier.as_deref())
+            .filter(|identifier| !identifier.starts_with("0x"))
+            .collect();
+        if !records.is_empty() {
+            // `DataStoreBlobStore.updateTracker` logs a failure and carries
+            // on: the tracker is garbage collection's, not the commit's.
+            if let Ok(root) = crate::writer::content_edit::system::content_root(store, head_before)
+            {
+                let _tracked = track_blob_identifiers(
+                    &self.directory,
+                    &root,
+                    records.iter().copied(),
+                    session.instant().0,
+                );
+            }
             probe(AFTER_DATA_STORE_WRITE)?;
         }
         let Some(head_after) = staged.head_after else {

@@ -206,7 +206,7 @@ impl<'judged, 'provider> PropertyMaintenance<'judged, 'provider> {
                     &self.judgement.index_path,
                     &self.editor.definition.property.property_names,
                     key,
-                    &entries[0],
+                    &entries,
                 ));
             }
         }
@@ -218,12 +218,15 @@ impl<'judged, 'provider> PropertyMaintenance<'judged, 'provider> {
 }
 
 /// `CommitFailedException(CONSTRAINT, 30)` as `PropertyIndexEditor`
-/// words it: the property names as a Java `Set` prints them.
+/// words it: the property names as a Java `Set` prints them, and
+/// `getFirstDuplicate`'s `key + ": " + query(key)` — the key's stored
+/// `entry` values, newest first as `UniqueEntryStoreStrategy.insert`
+/// prepends them, joined by `", "`.
 pub(super) fn uniqueness_violation(
     index_path: &str,
     property_names: &[String],
     key: &str,
-    first_path: &str,
+    entries: &[String],
 ) -> EditError {
     let mut names = JavaHashSet::new();
     for name in property_names {
@@ -235,8 +238,9 @@ pub(super) fn uniqueness_violation(
         index_path,
         format!(
             "constraint 30: Uniqueness constraint violated property [{}] having value {key}: \
-             {first_path}",
-            names.join(", ")
+             {}",
+            names.join(", "),
+            entries.join(", ")
         ),
     )
 }

@@ -172,7 +172,15 @@ properties and children.
 * `SessionImpl.move` requires the source's and the destination's **parents**
   unprotected (`SessionDelegate.checkProtectedNode`); `SessionImpl.removeItem`
   requires the item unprotected; `WorkspaceImpl.copy` checks only the
-  destination's parent.
+  destination's parent. *Correction (plan 0012):* a copy **out of**
+  `jcr:versionStorage` still fails for frozen nodes, versions and histories:
+  `WorkspaceDelegate.WorkspaceCopy` creates the destination with
+  `TreeUtil.addChild`, which autocreates the type's mandatory items before
+  any source property is copied, and `jcr:frozenPrimaryType`,
+  `jcr:frozenUuid`, `jcr:versionableUuid` and `jcr:childVersionHistory`
+  have no default — `RepositoryException("Unable to auto-create value for
+  …")` (`write-versioning.md` §4.7). froe names that failure; the copies Oak
+  accepts stay refused by plan 0012's policy, **R-copy-version-storage**.
 
 ### 1.3 What the commit chain refuses under `/jcr:system`
 
@@ -918,13 +926,39 @@ before upload is lost content.
 
 ### 6.7 Blob-id tracker
 
-With a `BlobTrackingStore` the data store blob store appends each non-`0x`
-id to the local tracker (`plugins/blob/datastore/BlobIdTracker.java`,
-`blobids/` under the repository home). froe does not; the consequence is
-confined to data store garbage collection, which takes candidates from the
-tracker when it has them (`MarkSweepGarbageCollector`), so a froe-written
-record may be retained longer — never deleted while referenced. Not traced
-further here.
+*Corrected (plan 0012).* With a `BlobTrackingStore` the data store blob
+store appends each non-`0x` id to the local tracker
+(`DataStoreBlobStore.updateTracker`, after every `writeBlob`, a
+deduplicated record's included; a failure is logged, not thrown).
+
+* **Enabled when** `SegmentNodeStoreRegistrar` finds a custom blob store
+  that is a `SharedDataStore` of type `SHARED` (`OakFileDataStore` is) and
+  `BlobIdTracker.build` gets a positive `blobTrackSnapshotIntervalInSecs`
+  (default 12 h); otherwise the tracker is a no-op.
+* **Where:** `BlobIdTracker.build(getRepositoryHome(), getOrCreateId(store),
+  …)` → `<repository.home>/blobids` (created by `forceMkdir`), and
+  `SegmentNodeStoreService` puts the segment store at
+  `<repository.home>/segmentstore`. The repository id is
+  `ClusterRepositoryInfo.getOrCreateId`: `/:clusterConfig/:clusterId`.
+* **Format** (`BlobIdTracker.BlobIdStore`): UTF-8, one id per line. The
+  open tracker appends to `blob-<repositoryId>.<millis>.gen.process`,
+  renamed to `blob-<repositoryId>.<millis>.gen` on close or snapshot; at
+  the next snapshot every `blob-<id>*.gen*` file not ending in `.process`
+  is sorted and merged into `blob-<id>.refs`.
+
+froe reproduces the append (`tree/blob_id_tracker.rs`) when the store
+directory is named `segmentstore`, a sibling `blobids` directory exists, and
+the store has a `:clusterId`: after the data store's records are durable
+and before the head moves, it writes the batch's record ids as one closed
+generation `blob-<id>.<millis>.gen` (`millis` = the session's clock,
+bumped past any existing name), through a temporary name and an atomic
+link. As in Oak a failure to write is not the commit's failure. Without
+that layout froe cannot derive the repository home (`repository.home` is an
+OSGi/framework property, not in the store) and writes nothing; the
+consequence stays confined to data store garbage collection, which takes
+candidates from the tracker (`MarkSweepGarbageCollector`), so a record
+could only be retained longer, never deleted while referenced. No option to
+name another directory is added: the CLI surface is task 1209's.
 
 ### 6.8 Proposed CLI
 

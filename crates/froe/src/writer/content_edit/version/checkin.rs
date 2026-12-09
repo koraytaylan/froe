@@ -20,6 +20,10 @@ use super::{
 /// tree bins (§3.3).
 const MAXIMUM_SUCCESSORS: usize = 48;
 
+/// The runtime exception `ReadWriteVersionManager.createVersion` fails a
+/// check-in with when the versionable has no predecessors.
+const ILLEGAL_STATE_EXCEPTION: &str = "IllegalStateException";
+
 impl VersionWrites<'_, '_> {
     /// The name of the child of `history` whose `jcr:uuid` is
     /// `identifier`: the identifier manager's lookup, which within one
@@ -53,11 +57,25 @@ impl VersionWrites<'_, '_> {
     /// `versionable`, which ends checked in with it as its base version.
     pub(crate) fn checkin(&mut self, versionable: &ContentPath) -> EditResult<()> {
         let history = self.get_or_create_history(versionable, None)?;
-        let predecessors = self.required_texts(versionable, PREDECESSORS)?;
+        // `createVersion`'s `Validate.checkState(hasProperty(PREDECESSORS))`
+        // and `calculateVersion`'s "is empty" check: both throw an
+        // `IllegalStateException` out of the commit. A checked-in node
+        // moved over a checked-out one in one save (§4.5, case 19) meets
+        // the second, its check-in having cleared the list.
+        let Some(predecessors) = self.property(versionable, PREDECESSORS)? else {
+            return Err(EditError::rule(
+                ILLEGAL_STATE_EXCEPTION,
+                versionable.as_str(),
+                "IllegalStateException (createVersion: jcr:predecessors is missing)",
+            ));
+        };
+        let predecessors = texts(&predecessors);
         if predecessors.is_empty() {
-            return Err(inconsistent(
-                versionable,
-                "jcr:predecessors is empty: Oak cannot name the new version",
+            let identifier = self.versionable_identifier(versionable)?;
+            return Err(EditError::rule(
+                ILLEGAL_STATE_EXCEPTION,
+                versionable.as_str(),
+                format!("Mandatory jcr:predecessors property is empty on node {identifier}"),
             ));
         }
         let name = self.calculate_version(&history.path, &predecessors)?;

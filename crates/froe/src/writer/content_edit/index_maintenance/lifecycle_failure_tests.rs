@@ -219,3 +219,56 @@ fn f12_a_hybrid_definition_oak_cannot_build_fails() {
         "IndexUpdate PatternSyntaxException"
     );
 }
+
+/// Oak's reindex inserts each node's keys as the diff leaves it — children
+/// in stored (map record) order, each before its parent — and the
+/// uniqueness failure lists the key's stored entries, the latest inserted
+/// first: the message follows Oak's traversal, not byte order.
+#[test]
+fn f4_a_rebuild_duplicate_lists_the_paths_in_oaks_traversal_order() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let mut content = titled("same");
+    for name in names {
+        content = content.child(name, titled("same"));
+    }
+    let (mut store, head) = repository(
+        vec![(
+            "odd",
+            property_definition(&["jcr:title"])
+                .boolean("unique", true)
+                .boolean("reindex", true),
+        )],
+        content,
+    );
+    let stored: Vec<String> = {
+        let root = crate::writer::content_edit::system::content_root(&store, head).unwrap();
+        let content = child(&root, "content").unwrap();
+        content
+            .child_node_entries()
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    assert_ne!(
+        stored, names,
+        "the stored order must differ from byte order"
+    );
+    let details = match commit(&mut store, head, &[&touch()]) {
+        Err(crate::writer::content_edit::problem::EditError::Refused {
+            problem: crate::writer::content_edit::problem::EditProblem::Refused { details, .. },
+            ..
+        }) => details,
+        other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
+    };
+    let mut expected = vec!["/content".to_owned()];
+    expected.extend(stored.iter().rev().map(|name| format!("/content/{name}")));
+    assert_eq!(
+        details,
+        format!(
+            "constraint 30: Uniqueness constraint violated property [jcr:title] having value \
+             same: {}",
+            expected.join(", ")
+        )
+    );
+}
