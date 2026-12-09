@@ -1,0 +1,465 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	中文
+text	中文分词
+text	中
+text	中 文
+text	中A文
+text	abc中文def
+text	漢字かなカナ한국어
+text	ひらがな カタカナ ｶﾀｶﾅ
+text	ﾊﾝｶｸｶﾞﾎﾟﾊﾟｳﾞﾞﾟ
+text	ウﾞカﾞハﾟヒﾟアﾞﾞ
+text	ＡＢＣａｂ０１＿＋＃ ！？～
+text	･ｦｧﾝﾞﾟ｠｡
+text	\ud840\udc00\ud840\udc01\ud869\uded6 一\ud840\udc00丁
+text	C++ c# foo_bar Ｃ＋＋ 123一二三
+text	一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十
+text	가나다라마 가 ㄱㅏ
+text	the and of 中 The AND x y zz
+text	Àé АБ אב اب กข
+text	a中b文c
+text	中\{299}
+text	中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中
+text	x\{253}中y\{299}
+text	　中　文　
+text	中\ud800文\udc00中
+text	dÿıक]ก(­à한ก'ナ3าuع2ｶ \\\ud83d\ude00.*d187\u2028\u2028\ud835\udc00_اb>x
+text	w語tÿひ9A2\tÿœひ\ud835\udc001ひ5ßｶ46å 'C0אMﾞ4k\u2028ひé6/­ß　ａُ>k
+text	4０zｶらX­ら\ud840\udc006​عََ　_́ａ\u0085０WJＡİ文o語[\ud83c\udde6gａıｶカé\ud83c\udde63０̀าａבבG`*ら
+text	ı~Æ\ud83c\udde6\ud801\udc00\\6́)\u2028ひ\u2028ßﾞ0,2ا9कo \ud840\udc00e\r̀ع0한ﾞＡﾞ?本ا́\ud800한\u20280\ud840\udc009åＡא3בPıı6ら
+text	nqカFひ국０\ud83d\ude00œَ\ud83d\ude00０\ud840\udc00W2J本िａjＡ́ナ:日dع-ل文eひｶ\u0085عُ8œ่&中6ß9ل​
+text	０ａ­日uि>5ß่\u0085̀　０1ナàœ,6​>k\ud801\udc00日า̀า'23ǵ\ud840\udc00िعÿา|กि]\udc00;한6[İ
+text	ع\ud840\udc00\u0085Tåلａ$ａ本d8Aﾞ\\ａ%Q\rก
+text	_å8Ａ̀B8本̀\u0085文Xdå文ß文カ한語\ud840\udc00<Ａ 8
+text	ナก\ud83c\udde69ﾞ\ud800́
+text	\udc00ßक0å2Ａבø%8\ud801\udc00لら文文０VB]!P
+text	​İひ　語5Ａ日ل ｶI\n|่(한5&ｶ/àN3\ud801\udc00  
+text	İ\rS
+text	ａÿ\\#ل한̀àı&fらàœ2語कıı่\ud840\udc00œ2ا2カ%gعาå　̀　らr ÿ語!日pＡ3א24\u0085œœ่\ud83c\udde6文àُ[ナकø
+text	ﾞُ­ら̀क한ُ่０Ａ)ø
+text	4œW\r̀́า０V(ก\ud801\udc00국å77ÿＡ​日Ａع́B́œz~カａ\r한!\\4­ａ[اx ​\ud83c\udde6ı한ｶａ่ÆلกßकK
+text	０d0Æ8 א)]5ナÿ3,文​
+text	­لｶ\ud800 Ａ
+text	3̀œ`ع<œक2ナひＡ　한Jع한　>ا*ÿ文ع日่กกYｶå​文+
+text	+:
+text	Vاœבि3ß\udbffÆع語文,5Ａกjé\udc00ａ本ナ́2\t0中­œ8
+text	83ﾞひj[اhåُ̀Àe０า本!語\ud801\udc00　?ナœ\udbff0Ａ
+text	０Y日ＡिÆｶ+０​2ｶ?　ひ\u0085क|­éİｶıｶ6ﾞg\u0085 َE\ud840\udc00文œ^ ａÆﾞåœひa\ud801\udc00　7\té5​ﾞ０\ud83c\udde6ａvא2Æ
+text	ａ　à​å/าَ̀Oاि０œُ\udc00T\udbffiａt "̀
+text	sﾞ語่\u0085لøzَ6한]​اカ2́ﾞ\ud83d\ude00vyBıym2ﾞ"اv́\u0085#5œÆ日 ｶ7中ก　\ud83d\ude00e3Ａｶ\udbff한A ıé
+text	3َÿ?{\u0085(\udbffwｶd中ひकひב\r\ud83d\ude00#3İ́0ひKÆ-\ud840\udc00０اQıﾞ""pא\ud801\udc0049& éİ국6"らàø\ud835\udc00[０Æ
+text	3َ­0\u0085ａÿﾞ ُُﾞ­\ud83d\ude00@ひ​ｶ\ud83d\ude00å<s3ع
+text	`ｶｶcि2\r국ÿ\u0085Pａก\ud83c\udde6\ud840\udc00\r­日6\\M文[uひ9한œxßａ국İक [ב,Gعُ국０wåà
+text	/­ÿل ÿ한R}ُعאc \ud83d\ude00​2ÿ\u0085x8한日ｶ35rカ7
+text	ｶ０한İBM０g24\u2028i\ud801\udc00à­한ि한Sqع]́ＡَกＡＡ$カらナिבå­Ａßلا]文J̀
+text	０F\ud801\udc00文語\ud840\udc00​لs\ud840\udc00H.ﾞap̀ナ日_"H\ud835\udc00#92u\ud840\udc00ב_%​าａß9r4_ａ
+text	カc <ि่3ÿÆ국らj\u0085̀2 U\u0085(لÆ
+text	hß5عב4>blعÆÆع\ud840\udc00文اａÆ1ُ\udc00åَœ
+text	A"
+text	​3าナاåｶُिＡカَ本ُ1T０å­ﾞ국\u2028่ع \u2028\ud83d\ude00àعבTœ}}İिａｶｶבé61K
+text	Ａｶひ่ßａاナàåœv한qカ\u2028َK　̀5　́å０ع국ı
+text	 sｶAב文)jc국Ａａ?{ｶｶÆאåøาrtひ０عıि­ｶ8\ud835\udc00/าאå\\-́กNｶ(́ａİ\u2028Ａ０\r한０한
+text	한@日4-%İdRُＡ\udbff한46語カœn日\ud83c\udde6T<ÿi한א́\u2028\ud840\udc00`C
+text	ع6\ud801\udc00ا\u2028่אカ},ＡＡ \u2028éC%>中@ø​Æ\ud801\udc00̀]\ud83d\ude00ıُﾞ2\u0085œ <yＡ本œ3*ｶ\r- \ud83c\udde64!r ُら2œøå[N/ 
+text	０F%\r\ud83d\ude00u文 \ud83c\udde6０Mａ{y7ø3ﾞ3/4่า\ud800+SÆW \ud83c\udde6한文Rَ&\u0085語+?א\\7́Æ8​éW30국ｶàO\u0085İ
+text	カœø語ÿ中한3~
+text	국Ａ０中Y1語œ\u0085œ
+text	ßع０語\u0085Y%カ０ 9e中\n한าÿİY"OOİ8aक7é8
+text	ُ[Iİÿ\u0085국
+text	œQ>ﾞ０ı4\ud840\udc00\ud800０בÿﾞ8ÿｶﾞ​j 
+text	29œ국^０ひｶلà本ひ ı7[文Ａtらاİ$,xnאLLلıב­œß\t]ø０Ａ０#า本ıI中\ud83d\ude00００ ि10EB국8َ
+text	ि́à่ａehß5i2ﾞ­ع\udc00 ａ$\ud801\udc00é́fIÆ mﾞ7 0̀ا한Æ6ع ｶ3!０Ａ\u2028~국j０éひàeq　$
+text	>​3\ud835\udc00日­０64ıＡ\ud840\udc003ﾞひ文カ4]\t]7ि2  क\ud835\udc00\t|9국ﾞら91
+text	8ﾞuI０\u2028İ\u0085َعﾞאａ국ﾞ;MuO5øıCgａœ Iİé2ıＡà:8h̀ナ$|]œＡｶבmﾞ{\u0085０Bلtøk\ud801\udc00ANُ
+text	ナgאカ́̀5กm\ud840\udc00ﾞａ한!9カา1\ud83c\udde6Æ　œ日ibB6ककP8文่　)=(ÿ6øｶ3０İَａ\ud83d\ude00\r
+text	َOع\tา*å\rsａé́中ß8́ß０}ａ6Vh51
+text	\u2028S5#9ﾞo1ि\u0085\u2028ｶ０5ａ9?
+text	å\u2028क
+text	０אカ4 Wב6ひøı~َ\ud835\udc00中\ud83c\udde6　่ÿבل9́ｶａ한ａ국국ﾞ
+text	\ud835\udc00\ud840\udc00åعø​̀\rＡzＡoj０1c０Ａ本ÿ
+text	​6ら52Ａ日ＡtÆı Ａ語­ﾞrÿｶ1ב０=カ4qİก%０ｶ
+text	œVक\ud83c\udde6Ａら中ø\u2028s한ｶ kＡn\u0085０ع46z8Sُ6中%$本8لg中ﾞｶ]^ُｶkﾞı5א|Ａ8ø０ｶ
+text	０aカoｶナåَ\udbffÆ1​ａ한국ａ nＡ日ßＡ क\u0085 ıا中\u0085ß本 F=ａ한 ﾞ日\ud83c\udde6L日İ한
+text	ि5́>ZＡカ\ud83d\ude00ひひ­é０ß국.Kà\u0085\u0085vßø\n\ud800\ud835\udc000'ع
+text	０kuYf\ud801\udc00İnp­한̀ า6{?;​œåa \n日R/０า
+case	std-bigram-0-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-0-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-1-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-1-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-2-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-2-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-3-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-3-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-4-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-4-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-5-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-5-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-6-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-6-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-7-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-7-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	false
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-8-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-8-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-9-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-9-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-10-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-10-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-11-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-11-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	false
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-12-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-12-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-13-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-13-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	false
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-14-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-14-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	false
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-15-false
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	false
+inputs	0-103,0,104-123
+end
+case	std-bigram-15-true
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/CJKBigram_0	han	String	true
+prop	filters/CJKBigram_0	hiragana	String	true
+prop	filters/CJKBigram_0	katakana	String	true
+prop	filters/CJKBigram_0	hangul	String	true
+prop	filters/CJKBigram_0	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-width-bigram
+prop	tokenizer	name	String	standard
+prop	filters/CJKWidth_0	name	String	CJKWidth
+prop	filters/LowerCase_1	name	String	LowerCase
+prop	filters/CJKBigram_2	name	String	CJKBigram
+inputs	0-103,0,104-123
+end
+case	std-bigram-stop
+prop	tokenizer	name	String	standard
+prop	filters/Stop_0	name	String	Stop
+prop	filters/CJKBigram_1	name	String	CJKBigram
+prop	filters/CJKBigram_1	outputUnigrams	String	true
+inputs	0-103,0,104-123
+end
+case	std-bigram-typeaspayload
+prop	tokenizer	name	String	standard
+prop	filters/CJKBigram_0	name	String	CJKBigram
+prop	filters/TypeAsPayload_1	name	String	TypeAsPayload
+inputs	41-64
+end

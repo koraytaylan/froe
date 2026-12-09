@@ -87,6 +87,7 @@ pub mod gc_journal;
 pub mod hashing;
 pub mod index;
 mod java;
+pub mod java_charset;
 pub(crate) mod java_hash;
 pub mod journal;
 pub(crate) mod md5;
@@ -98,9 +99,12 @@ pub mod segment;
 pub(crate) mod sha256;
 pub mod store;
 pub mod tar_archive;
+pub mod tika;
+pub mod tika_text;
 pub mod tooling;
 pub mod units;
 pub mod writer;
+pub mod zlib;
 
 pub use content::{
     BinaryStream, BinaryValue, NodeState, PropertyState, PropertyType, PropertyValue,

@@ -210,6 +210,8 @@ pub(super) struct Program {
     pub(super) local_count: usize,
     /// The loops given a memo slot (§5.4).
     pub(super) memo_count: usize,
+    /// The named groups, in order of definition, with their numbers.
+    pub(super) named_groups: Vec<(String, usize)>,
 }
 
 impl Program {

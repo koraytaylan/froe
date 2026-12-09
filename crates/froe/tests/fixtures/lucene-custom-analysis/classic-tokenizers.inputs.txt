@@ -1,0 +1,476 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	http://www.example.com
+text	https://user:pass@sub.example.co.uk:8080/a/b.html?x=1&y=%20#top
+text	Visit www.apache.org/foundation or lucene.apache.org.
+text	ftp://ftp.example.org/pub/file.tar.gz, file:///etc/hosts
+text	mailto:someone@example.com someone@example.com
+text	first.last+tag@sub-domain.example.museum.
+text	"quoted"@example.com and o'brien@example.ie
+text	user@[192.168.0.1] user@localhost a@b.c
+text	example.com/path example.com. example.c example.toolongtld
+text	http://example.com) (http://example.com) <http://example.com>
+text	http://example.com/a_(b)_c http://example.com/x?y=[z]
+text	http://例え.テスト/ http://xn--r8jz45g.xn--zckzah/
+text	https://www.example.com/été?q=café
+text	192.168.1.1 10.0.0.255:80 [2001:db8::1]
+text	www.example.com.au, Example.COM, EXAMPLE.org!
+text	bad@ bad@. @bad.com bad@bad bad.@x.com .bad@x.com
+text	a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.com
+text	http://example.com/a\{299}
+text	x\{249}@example.com
+text	http://a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.museum/
+text	e.g. i.e. U.S.A. N.A.S.A I.B.M. a.b
+text	AT&T Excite@Home R&D M&M's O'Reilly's JOHN'S rock'n'roll
+text	3.14159 1,234,567.89 192.168 1.2.3 v1.2.3-beta 2024-01-01T12:00
+text	foo.bar.baz foo_bar foo-bar foo:bar foo/bar
+text	http//example.com http:/example.com http:example.com
+text	news.bbc.co.uk/sport.html?x=y wikipedia.org/wiki/Lucene_(software)
+text	www.example.com:8080/index.php?a=1;b=2
+text	https://example.com/#!/hash-bang/route
+text	user%40example.com user@example.com%20 user.name@example.com.
+text	ｗｗｗ.example.com ＠example.com
+text	x\{4089} http://www.example.com/path y\{9}
+text	a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a someone@example.com end
+text	w\{4096}.example.org
+text	http://example.com/p\{8999}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word x\{4999} tail
+text	中\{4199}
+text	ภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษาภาษา
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00 end
+text	 \{4094}ab
+text	a\{254} b\{255} c\{253}
+text	x\ud801\udc00 d\ud801\udc00اÿב \ud835\udc009ナCø)[_a6국０h>àhLp ﾞvßß　9本S่本語å่̀1­ßå
+text	 !語3Ａİ48İ  בＡj9ら語本5ÿİiÆ
+text	m]ıv文İ
+text	5V\ud83c\udde6ि%[文EｶＡ０œ b 국,^Ａy文ि(<́=Dらｶ 本
+text	국ﾞ日ع1́­ｶ本œ국İら­ กकl日.A­T!}R่่\u0085\ud83d\ude00Ａ\u2028ひاﾞلｶ̀한[　
+text	*한 #าå0<%한カåｶEÿ한3ｶÆø０ßQिÿ&Lr　9ß24  #اQZ4ع\r\ud83c\udde65\udc00中0­\r\ud83d\ude00(िらK국\u0085　6ら語
+text	\nsıカv語\u0085ｶａ90ナD\u20283\ud835\udc00ＡกMＡ5א0 ら>\ud801\udc00ＡｶKב\ud835\udc007\u20283à
+text	́ﾞカカ3@ع\udbff​}\ud801\udc00
+text	ﾞاาｶひ語0
+text	ｶ０カ\rＡ本عGカ\u0085日日カาひ?éıُﾞà~Ａẁ​ ̀ﾞ\ud840\udc00ｶاا\u0085B̀\ud83c\udde6　8한;*f%1W/한
+text	Z\ud83d\ude00​ａİＡ่क\ud840\udc00\u2028̀ナ日́2\u0085０ُﾞﾞعカ\ud83c\udde6ﾞ28à
+text	$4œeａ[日ב\\̀\ud835\udc008@　
+text	َÿ語@~́\ud840\udc00ひıالåひَُ­\ud83d\ude00
+text	g+-œ}０ÿ국5å"z)عÆS å1,İＡ국中 ÿ^\u2028å<ｶ한1ﾞ 3ก\ud800語é\u20289本\u2028文\ud840\udc00943らt1Ａ9\u2028İ　ı6
+text	日語عpिกＡナａ5ａ中０xÿfカ:4İُ\ud835\udc00Hひ국­ gø\t3าｶ\u0085אÿ ｶ6らا​
+text	　ZY​7 g43O\ud83c\udde64ｶ０ａrｶ­국ßカ 한عÿﾞeﾞ\udbffø;\ud83c\udde6ｶ語文한ßक1　０カ カカ文文ﾞａ̀ع
+text	ｶ\ud83d\ude00é́İ^\\ÆiQéıl文ｶבD\udc00한~̀İy\ud83c\udde6xA０ßａﾞ\udbfféひ́اｶAカ​&f\u0085tَÆ\ud83c\udde6
+text	<*ُ­اَu7ａJאُ_中àÆ\u0085า5mカé0\t,.ﾞ 3
+text	\ud801\udc00\u20287g\ud840\udc001A\\ひ่~œُ０< ?4ﾞtＡ.ナ\u2028ı한7é2\ud835\udc00ÿＡ\ud801\udc00한!בｶ̀)ل1 &กُｶB
+text	4\u0085日 DÆｶ̀8語ÆXา9* \ud801\udc00*$øQ한ßａ\u2028*語ÿ\ud83c\udde6ａ中GÆ0　
+text	ß\u2028لZａ０　語\u2028\u2028한E한7กُ\ud840\udc00ก1​ÿُ​\ud83c\udde6​-$9̀ ̀ß`
+text	ａ"6文　é中J{5ב2́=​́\ud801\udc00日 ø\t
+text	าع}#ａÿ̀า\ud840\udc00å中.กPd\udc002Æ ​7ÿX국œिﾞ2لُ\ud835\udc00œ한０^ُカ語\r\ud83d\ude00Æिf4\ud83d\ude00é文
+text	َｶı語ا5اａ\udbff1à0\ud83d\ude00,}o ひ46لａＡ3
+text	אＡàら66ｶN한İ０ß@ُ\ud83c\udde6ａİYà
+text	80­9}ÿعéا4中 Ａ中ひिאｶ614א
+text	é1i{語่9-日 ﾞ­ｶｶ
+text	Lﾞ่Må Ａ\udbffａı日ﾞ́한<ﾞナt文s　éNœ​０
+text	́̀ｶ6P5ÿÆａ０i2０\ud800 ﾞ­>qıﾞÆＡＡا_àVاNWら국本\ud83c\udde6　ﾞ­!å\u0085ＡStक7Ａ$
+text	}ﾞﾞ文\udc00ßàבtา\u0085
+text	Æ'3\ud83c\udde6ひÿ\ud83d\ude00
+text	ｶُナßا\ud801\udc00ｶ日Rœﾞnａ ̀文ÿナ2าｶ ̀Z
+text	 Qø­8Påe4กø中
+text	\ud83c\udde6Z.\ud840\udc00å\ud840\udc00kœ̀{ａ́İ0­文한
+text	Uø@\ud835\udc00Ａß\ud801\udc00$่Ａ'
+text	่Ks#Yａａ語\u0085국ﾞ語eא}​?1`o Wﾞ1\ud801\udc00​[\\่Ａ文56é
+text	øﾞ　ｶ\ud83c\udde6ُカTひ6!`­한文\u0085\rก=０า"İé한>文ßåb０　İ,57Hב\u2028า*ｶAB０p\udbff​日
+text	لU U０5本3{́œ-à8(éُﾞ\ud801\udc00­ナ０ａéُß8!ع6dﾞ3ｶıa\ud840\udc00*Æhカ００ß́א\ud835\udc007日א7０عPwı7ひ1
+text	국ａَÿ5ก中ُ่wَß­ナ่ån ａmÿＡéعåà­\u0085\nPQ　
+text	국6कｶœ7f%ナ한rİ\ud801\udc00åL8َ7åلﾞœב6日3ก[\udbff+\ud835\udc00َ０אB文本f5%กéカ\ud840\udc00\udbff
+text	http://
+text	.museum;http://8080!é'':($,%20http://+.\ta+? .xn--p1ai:localhostwww.é#1- 
+text	example'https://?mailto:é.museumhttps://localhost;'[?\ud83d\ude00[8080.xn--p1ai.co.uk)éuser.comexample .org=@
+text	www.www.&user
+text	https://;_!.192.168.0.1localhost*userhttp://~
+text	8080http://%20localhost:*)/mailto:.orgZhttp://'Z.museum ..\t;192.168.0.1https://*.orgZ
+text	 \t\ud83d\ude00http://$.:@@42.\t192.168.0.1.co.ukmailto:
+text	42-_https://example!exampleftp://.co.ukftp://-, _.co.uk'ftp://
+text	\t.xn--p1ai)
+text	\ud83d\ude00\t$.comZ@@example$.org1(:,192.168.0.1/?localhostexample%20\ta&Z.192.168.0.1
+text	.xn--p1aihttp://_.org@@a#中'%20
+text	+Z\ud83d\ude00中www.http://:+Z@@localhost808042+%20example)@
+text	(mailto: mailto:\n=@@#$.,ftp://\n;中https://ftp://(localhostwww.https://.com(https://*localhost
+text	=,192.168.0.1 +.\ud83d\ude00-https://\thttps://&/a&.museumftp://.museum192.168.0.1_??$example][@@@
+text	user&\n%20$ ~8080mailto:192.168.0.1-example42*www.-[:Zé=/Zlocalhost\t\t
+text	:(mailto:+&.xn--p1ailocalhost(\n
+text	https://?é\n\ud83d\ude00$,/
+text	+..'$%20.co.ukhttp://.museumhttps://!/localhost192.168.0.1;
+text	=+192.168.0.1!$*-#.museum1example~~$;;]ftp://http://)192.168.0.1-.com.co.uk@.museum()localhost-
+text	1.com42
+text	)中+\ud83d\ude00[=@@中example\n.museum8080=,..)www.mailto:8080.museum/_
+text	é.comZ
+text	8080+ /a..]~*-$[?8080http://exampleexample8080@.com
+text	~~8080....#-(*.org!*])examplemailto:!.com.com-[....[#
+text	[mailto:],@@=))_.orgZ)examplehttps://*mailto:;;www.\t,@'example\t
+text	)\t192.168.0.1.com!+
+text	.orgZ中www._!
+text	@http://.....com
+text	.museumftp://./8080ftp://mailto:\t.com中&'1@&@
+text	\n@~;;.co.uk_#(%20%20example\t_! Z..&
+text	Z.xn--p1ai\n.xn--p1aiftp://*@@user,,/localhost[/www.\ud83d\ude00localhost8080
+text	é@@..localhost.xn--p1ai?]42.xn--p1ai%20@;@$ .com'*.com/localhost.coma.co.uk.:..
+text	@@userftp://?example)*..#8080+#,42
+text	Z/;.com&@a example/,1.
+text	mailto:;.co.uk_@!*42a@@,user?mailto:中.org*\ud83d\ude00
+text	42:192.168.0.1%20..==!'\t!mailto:!?ftp://-*Z
+text	中]@-mailto:é..
+text	 .xn--p1ai,$=)[192.168.0.1..\ud83d\ude00_-] mailto:中mailto: http://$;.org/http://
+text	/+.exampleéuser]@@_.com  ?+192.168.0.1a,Z..+1.co.uk,,1www.
+text	~+a.mailto:http://
+text	a ab abc abcd abcde abcdef
+text	x\{253} y\{254} z\{255} end
+text	short l\{4095} after m\{4096} done
+text	http://www.example.com/q\{299} ok@example.com
+text	I.B.M. U.S.A. O'Reilly's AT&T www.example.com 3.14
+text	\ud83d\ude00\ud83d\ude00 \ud835\udc00\ud835\udc01\ud835\udc02 中文
+text	toolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolongtoolong fine x\{8999}
+text	x
+text	O'Reilly's JOHN'S it's 's ' I.B.M. U.S.A. a.b. X.'S
+case	classic-3.0
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	0-160
+end
+case	classic-3.6
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.6
+inputs	0-160
+end
+case	classic-4.7
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0-160
+end
+case	classic-3.0-max-0
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	0
+inputs	0,161-167
+end
+case	classic-3.0-max-1
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	1
+inputs	0,161-167
+end
+case	classic-3.0-max-2
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	2
+inputs	0,161-167
+end
+case	classic-3.0-max-3
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	3
+inputs	0,161-167
+end
+case	classic-3.0-max-4
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	4
+inputs	0,161-167
+end
+case	classic-3.0-max-5
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	5
+inputs	0,161-167
+end
+case	classic-3.0-max-6
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	6
+inputs	0,161-167
+end
+case	classic-3.0-max-10
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	10
+inputs	0,161-167
+end
+case	classic-3.0-max-254
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	254
+inputs	0,161-167
+end
+case	classic-3.0-max-255
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	255
+inputs	0,161-167
+end
+case	classic-3.0-max-256
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	256
+inputs	0,161-167
+end
+case	classic-3.0-max--1
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	-1
+inputs	0,161-167
+end
+case	classic-3.0-max-4096
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	4096
+inputs	0,161-167
+end
+case	classic-3.0-max-4097
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	4097
+inputs	0,161-167
+end
+case	classic-3.0-max-2147483647
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	tokenizer	maxTokenLength	String	2147483647
+inputs	0,161-167
+end
+case	classic-4.7-max-0
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	0
+inputs	0,161-167
+end
+case	classic-4.7-max-1
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	1
+inputs	0,161-167
+end
+case	classic-4.7-max-2
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	2
+inputs	0,161-167
+end
+case	classic-4.7-max-3
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	3
+inputs	0,161-167
+end
+case	classic-4.7-max-4
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	4
+inputs	0,161-167
+end
+case	classic-4.7-max-5
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	5
+inputs	0,161-167
+end
+case	classic-4.7-max-6
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	6
+inputs	0,161-167
+end
+case	classic-4.7-max-10
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	10
+inputs	0,161-167
+end
+case	classic-4.7-max-254
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	254
+inputs	0,161-167
+end
+case	classic-4.7-max-255
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	255
+inputs	0,161-167
+end
+case	classic-4.7-max-256
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	256
+inputs	0,161-167
+end
+case	classic-4.7-max--1
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	-1
+inputs	0,161-167
+end
+case	classic-4.7-max-4096
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	4096
+inputs	0,161-167
+end
+case	classic-4.7-max-4097
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	4097
+inputs	0,161-167
+end
+case	classic-4.7-max-2147483647
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	maxTokenLength	String	2147483647
+inputs	0,161-167
+end
+case	classic-max-bad-abc
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	abc
+inputs	168
+end
+case	classic-max-bad-
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	
+inputs	168
+end
+case	classic-max-bad-_3
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	 3
+inputs	168
+end
+case	classic-max-bad-+3
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	+3
+inputs	168
+end
+case	classic-max-bad-0x10
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	0x10
+inputs	168
+end
+case	classic-max-bad-3.5
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	3.5
+inputs	168
+end
+case	classic-max-bad-99999999999
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLength	String	9\{10}
+inputs	168
+end
+case	classic-unknown-param
+prop	tokenizer	name	String	classic
+prop	tokenizer	maxTokenLen	String	5
+inputs	168
+end
+case	classic-filter
+prop	tokenizer	name	String	classic
+prop	filters/Classic_0	name	String	Classic
+inputs	0-31,41-70,81-100,169
+end
+case	classic-filter-on-standard-30
+prop	tokenizer	name	String	standard
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	filters/Classic_0	name	String	Classic
+inputs	0-31,41-70,81-100,169
+end
+case	classic-filter-on-standard-47
+prop	tokenizer	name	String	standard
+prop	filters/Classic_0	name	String	Classic
+inputs	0-31,41-70,81-100,169
+end
+case	standard-filter-30-on-classic
+prop	tokenizer	name	String	classic
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	filters/Standard_0	name	String	Standard
+prop	filters/Standard_0	luceneMatchVersion	String	3.0
+inputs	0-31,41-70,81-100,169
+end
+case	standard-filter-31-on-classic
+prop	tokenizer	name	String	classic
+prop	filters/Standard_0	name	String	Standard
+prop	filters/Standard_0	luceneMatchVersion	String	3.1
+inputs	0-31,41-70,81-100,169
+end
+case	standard-filter-47-on-classic
+prop	tokenizer	name	String	classic
+prop	filters/Standard_0	name	String	Standard
+inputs	0-31,41-70,81-100,169
+end
+case	standard-filter-30-on-standard-30
+prop	tokenizer	name	String	standard
+prop	tokenizer	luceneMatchVersion	String	3.0
+prop	filters/Standard_0	name	String	Standard
+prop	filters/Standard_0	luceneMatchVersion	String	3.0
+inputs	0-31,41-70,81-100,169
+end
+case	standard-filter-30-on-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/Standard_0	name	String	Standard
+prop	filters/Standard_0	luceneMatchVersion	String	3.0
+inputs	0-31,41-70,81-100,169
+end
+case	classic-filter-on-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/Classic_0	name	String	Classic
+inputs	0-31,41-70,81-100,169
+end
+case	classic-filter-then-lowercase
+prop	tokenizer	name	String	classic
+prop	filters/Classic_0	name	String	Classic
+prop	filters/LowerCase_1	name	String	LowerCase
+inputs	0-31,41-70,81-100,169
+end
+case	classic-filter-unknown-param
+prop	tokenizer	name	String	classic
+prop	filters/Classic_0	name	String	Classic
+prop	filters/Classic_0	foo	String	1
+inputs	0-31,41-70,81-100,169
+end
+case	standard-filter-unknown-param
+prop	tokenizer	name	String	classic
+prop	filters/Standard_0	name	String	Standard
+prop	filters/Standard_0	foo	String	1
+inputs	0-31,41-70,81-100,169
+end

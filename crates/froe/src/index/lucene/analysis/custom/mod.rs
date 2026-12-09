@@ -1,0 +1,75 @@
+//! Custom analyzers: what a definition's `analyzers` node configures, built
+//! and run exactly as Oak 1.90.0 and Lucene 4.7.2 build and run it.
+//!
+//! `docs/analysis/lucene-custom-analysis.md` is the specification. Oak's
+//! `NodeStateAnalyzerFactory` turns each child of `analyzers` into an
+//! `Analyzer`: either a Lucene `Analyzer` class named by `class`, or a
+//! `TokenizerChain` of char filters, a tokenizer and token filters looked
+//! up by their SPI names, each configured by its node's properties and
+//! resource child nodes. This module ports that construction (with the
+//! exceptions it raises) and the components themselves.
+//!
+//! # Using it
+//!
+//! * [`AnalyzerNode`] carries the node data: properties as Oak's
+//!   `NodeState` types them, children in node-state order.
+//! * [`build_default_analyzer`] does what `LuceneIndexDefinition` does with
+//!   the `analyzers` node: it builds **every** child (one failure fails the
+//!   definition) and returns the `default` one; [`create_instance`] builds
+//!   one.
+//! * [`CustomAnalyzer::session`] opens the per-field reuse cache an
+//!   `IndexWriter`'s analyzer has, and [`AnalyzerSession::analyze`] runs one
+//!   value through it to an [`AnalyzedValue`]: every token's term, position
+//!   increment and length, offsets, type, flags, keyword flag and payload,
+//!   and the end state.
+//!
+//! What Oak layers on top — the `LimitTokenCountAnalyzer` cap, the
+//! `:ancestors` routing, the spellcheck and suggest analyzers, the
+//! position-increment and offset gaps — stays with the caller.
+
+mod arguments;
+mod chain;
+mod char_array_set;
+mod charsets;
+mod definition;
+mod error;
+mod factory;
+mod image;
+mod image_files;
+mod java;
+mod jdk_character;
+mod jflex;
+mod osgi;
+mod reader;
+mod registry;
+mod resources;
+mod stream;
+mod version;
+mod word_lists;
+
+mod analyzers;
+mod char_filters;
+mod filters;
+mod tokenizers;
+
+#[cfg(test)]
+pub(crate) mod tests;
+
+pub use chain::{AnalysisFailure, AnalyzedToken, AnalyzedValue, AnalyzerSession, CustomAnalyzer};
+pub use definition::{AnalyzerNode, PropertyValue, build_default_analyzer, create_instance};
+pub use error::{AnalysisError, JavaException};
+pub use version::Version;
+
+/// `AbstractAnalysisFactory`'s constructor taking `luceneMatchVersion` out of
+/// the arguments; Oak always supplies it.
+fn version_argument(
+    arguments: &mut arguments::Arguments,
+    class_name: &str,
+) -> Result<Version, JavaException> {
+    match arguments.get(definition::LUCENE_MATCH_VERSION) {
+        Some(text) => Version::parse_leniently(&text),
+        None => Err(JavaException::illegal_argument(format!(
+            "Configuration Error: Factory '{class_name}' needs a 'luceneMatchVersion' parameter"
+        ))),
+    }
+}

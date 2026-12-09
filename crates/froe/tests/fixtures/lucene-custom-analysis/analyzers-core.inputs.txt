@@ -1,0 +1,465 @@
+# Written by compact.py from the full files; see README.md.
+text	x
+text	the fox
+text	the fox a
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	ab\ud83d
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	)̀ßp​1iل​P2　א​6 
+text	œาﾞø中œก/9́ﾞr국uَ日\udbffß<한OlُＡ(3Æ０̀カナ\ud83c\udde6;Ａ
+text	+2Æe0ｶœàَカَ:בKd\\øßｶｶ)mcWאÆ０่1Ａp​́ا.０Æ
+text	6本\ud83c\udde6文V|ع=０\ud83c\udde6Ａבéœ>ııÿَら~\udc00́}語- ıナ(\ud840\udc00０U%कå1ひ\u0085 :s한́Ａnø\ud83d\ude00<-่カ​한4İ
+text	らا5"日O6ﾞq5̀\u0085å\u0085Ａก6ßK2S０̀국à ßnבकב*7َ
+text	5àカُ 6
+text	?่>ｶ̀ららก\u0085̀لاَ9œ1０ﾞﾞq>\u2028 t̀J\ud800０q่０r日0カ́?ａि　ﾞﾞL中M7ב한~ÿक０Æ０中ﾞ語U
+text	َø​ Cıå{ı;0ÿ่한
+text	^
+text	０कAg本\ud83c\udde6,U1=ら+ø6０ø\ud801\udc00=Vकَ국　カjع中عİ5าُFא2\ud83d\ude00文ａ-日­\u2028 ̀\u0085국ａVカَG０́ß!ｶ
+text	(6ｶ\ud83c\udde6àिßひ2ıİＡø中Tａि\u2028\ud83c\udde6語0ُéåàiक\ud835\udc00文ｶ中ﾞ０אナｶ
+text	่ｶé6ﾞåS)*ÿ1０6
+text	اﾞ中3à０\u2028א本中ُ ﾞ5B​ُ~\ud83d\ude008Ａ\ud800Ａ́[ｶ국中่ Æ０0ل cé3اå6Ａ8&لG日カHİ)文
+text	~Æ　\udbff"İ文าａבＡo\ud83d\ude00\n-ß\ud83c\udde62국àå\ud801\udc00& àÿا7\u0085ａא^0​日i[Æひx3%\ud840\udc00İL
+text	َœ日̀\u20285øqาاzßאｶ̀s국
+text	2ひwà日­7y?कà"İ\u2028ａßｶらعà*6r
+text	ｶلل̀5\u2028국O =\u0085 ﾞ6=0!œy文ا文#2कナ本̀Féि\ud801\udc00Æ_اø\\ｶ1P\ud835\udc00Tg日本é&́カ　
+text	Z0åَאひİ文ひ̀_6p語ＡœÆıİœSกİ　\u00858َ\ud83d\ude00'4文\u00858ل\udbffAＡ่}ÿ\ud83c\udde68 中[่]
+text	8ل　국3ÿ å4[本０कカ6à\ud835\udc00
+text	The quick THE fox
+text	the
+text	Straße straße ÉTÉ été
+case	no-constructor-SuggestHelper$1
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.util.SuggestHelper$1
+inputs	0
+end
+case	no-constructor-stopwords-SuggestHelper$1
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.util.SuggestHelper$1
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-TokenizerChain
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.util.TokenizerChain
+inputs	0
+end
+case	no-constructor-stopwords-TokenizerChain
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.util.TokenizerChain
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-LSHAnalyzer
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.util.fv.LSHAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-LSHAnalyzer
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.util.fv.LSHAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-Analyzer
+prop	.	class	String	org.apache.lucene.analysis.Analyzer
+inputs	0
+end
+case	no-constructor-stopwords-Analyzer
+prop	.	class	String	org.apache.lucene.analysis.Analyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-AnalyzerWrapper
+prop	.	class	String	org.apache.lucene.analysis.AnalyzerWrapper
+inputs	0
+end
+case	no-constructor-stopwords-AnalyzerWrapper
+prop	.	class	String	org.apache.lucene.analysis.AnalyzerWrapper
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-StopwordAnalyzerBase
+prop	.	class	String	org.apache.lucene.analysis.util.StopwordAnalyzerBase
+inputs	0
+end
+case	no-constructor-stopwords-StopwordAnalyzerBase
+prop	.	class	String	org.apache.lucene.analysis.util.StopwordAnalyzerBase
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-ChineseAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.cn.ChineseAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-ChineseAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.cn.ChineseAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-KeywordAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.core.KeywordAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-KeywordAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.core.KeywordAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-LimitTokenCountAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.miscellaneous.LimitTokenCountAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-LimitTokenCountAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.miscellaneous.LimitTokenCountAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-PatternAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.miscellaneous.PatternAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-PatternAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.miscellaneous.PatternAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-PerFieldAnalyzerWrapper
+prop	.	class	String	org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper
+inputs	0
+end
+case	no-constructor-stopwords-PerFieldAnalyzerWrapper
+prop	.	class	String	org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-QueryAutoStopWordAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.query.QueryAutoStopWordAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-QueryAutoStopWordAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.query.QueryAutoStopWordAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-SnowballAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.snowball.SnowballAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-SnowballAnalyzer
+prop	.	class	String	org.apache.lucene.analysis.snowball.SnowballAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-FSTSynonymFilterFactory$1
+prop	.	class	String	org.apache.lucene.analysis.synonym.FSTSynonymFilterFactory$1
+inputs	0
+end
+case	no-constructor-stopwords-FSTSynonymFilterFactory$1
+prop	.	class	String	org.apache.lucene.analysis.synonym.FSTSynonymFilterFactory$1
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-CollationKeyAnalyzer
+prop	.	class	String	org.apache.lucene.collation.CollationKeyAnalyzer
+inputs	0
+end
+case	no-constructor-stopwords-CollationKeyAnalyzer
+prop	.	class	String	org.apache.lucene.collation.CollationKeyAnalyzer
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-AnalyzingInfixSuggester$1
+prop	.	class	String	org.apache.lucene.search.suggest.analyzing.AnalyzingInfixSuggester$1
+inputs	0
+end
+case	no-constructor-stopwords-AnalyzingInfixSuggester$1
+prop	.	class	String	org.apache.lucene.search.suggest.analyzing.AnalyzingInfixSuggester$1
+packed	stopwords	a\x0a
+inputs	0
+end
+case	no-constructor-FreeTextSuggester$1
+prop	.	class	String	org.apache.lucene.search.suggest.analyzing.FreeTextSuggester$1
+inputs	0
+end
+case	no-constructor-stopwords-FreeTextSuggester$1
+prop	.	class	String	org.apache.lucene.search.suggest.analyzing.FreeTextSuggester$1
+packed	stopwords	a\x0a
+inputs	0
+end
+case	class-not-string
+prop	.	class	Name	org.apache.lucene.analysis.core.SimpleAnalyzer
+inputs	0
+end
+case	class-empty
+prop	.	class	String	
+inputs	0
+end
+case	class-no-package
+prop	.	class	String	SimpleAnalyzer
+inputs	0
+end
+case	class-other-package
+prop	.	class	String	org.example.NoSuchAnalyzer
+inputs	0
+end
+case	class-not-analyzer
+prop	.	class	String	java.lang.String
+inputs	0
+end
+case	class-lucene-missing
+prop	.	class	String	org.apache.lucene.analysis.core.NoSuchAnalyzer
+inputs	0
+end
+case	class-wrong-case
+prop	.	class	String	org.apache.lucene.analysis.core.simpleanalyzer
+inputs	0
+end
+case	stopwords-no-content
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+node	stopwords
+inputs	1
+end
+case	stopwords-no-data
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+node	stopwords/jcr:content
+inputs	1
+end
+case	stopwords-string-data
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	stopwords/jcr:content	jcr:data	String	fox\nthe
+inputs	2
+end
+case	stopwords-ignored-non-stop-base
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+node	stopwords
+inputs	1
+end
+case	version-not-string
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	Long	47
+inputs	0
+end
+case	version-bad
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	5.0
+inputs	0
+end
+case	version-before-stopwords
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	nope
+node	stopwords
+inputs	0
+end
+case	class-before-version
+prop	.	class	String	
+prop	.	luceneMatchVersion	String	nope
+inputs	0
+end
+case	SimpleAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+inputs	3-52,3,53-61
+end
+case	SimpleAnalyzer-LUCENE_CURRENT
+prop	.	class	String	org.apache.lucene.analysis.core.SimpleAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+inputs	3-52,3,53-61
+end
+case	StopAnalyzer-LUCENE_CURRENT
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+inputs	3-52,3,53-61
+end
+case	WhitespaceAnalyzer-LUCENE_CURRENT
+prop	.	class	String	org.apache.lucene.analysis.core.WhitespaceAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-plain-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	the\x0a quick \x0a\x0a# not a comment\x0aFox\x0astra\xc3\x9fe\x0a\xc3\xa9t\xc3\xa9\x0a
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-malformed-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	the\x0a\xc3(\x0afox\xff\x0a\xe2\x82
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-crlf-bom-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\xef\xbb\xbfthe\x0d\x0afox\x0d\x0a\x0d\x0a
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-empty-3.0
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-plain-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c76,47;
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-malformed-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c76,14;
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-crlf-bom-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c76,15;
+inputs	3-52,3,53-61
+end
+case	stop-stopwords-empty-4.7
+prop	.	class	String	org.apache.lucene.analysis.core.StopAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	
+inputs	3-52,3,53-61
+end

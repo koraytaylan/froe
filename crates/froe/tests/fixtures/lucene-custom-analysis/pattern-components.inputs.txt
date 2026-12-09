@@ -1,0 +1,3756 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	ab\ud83d
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	'quoted' 'words' here
+text	CamelCaseWordsHere and XMLHttpRequest
+text	john.doe@example.com, a@b.co
+text	a,b;;c , d;
+text	aaa
+text	abab
+text	ab\ud83d\ude00cd\ud83d\ude00
+text	\ud83d\ude00\ud83d
+text	\udc00\ud83d x \ud800
+text	x1-23 456-7 89-
+text	straße STRASSE Straße
+text	line1\r\nline2\nline3\r
+text	İIıi
+text	é́ 각
+text	  
+text	a  b
+text	1999-12-31 2024-02-29
+text	key=value; k2=v2
+text	 (İ"국語øＡ2 øก０5\\9カÿ日r
+text	"ａ\u0085'عﾞ5e
+text	øZ̀ÿ2ナe文ｶ1ﾞ|
+text	8ि'
+text	ｶ́øבلカ:]ø~　İ`Ａ
+text	7ａｶ%่0tǼ한gَひ한œF 中Dd่]ﾞıß9ﾞ785文日لา0
+text	tひ;LN่\udc00０m日ÿjﾞ\ud835\udc00­8אｶ\ud801\udc00\u0085ב<า
+text	éع[ﾞら本/BＡSिُ\t中ızn\ud801\udc00िら\ud800éEX
+text	/א iナら
+text	$!่０|ａİH(éı;ｶ4
+text	 　=$Eﾞ中9Ａ中œ 국à\ud800[​\u2028لR7 İ　y5ل7V日0 Ǽ*한.
+text	\u0085Y8ナา<3ि　ıÆＡבＡåاาà26่2ل\ud835\udc00ÿ+\ud835\udc00文­국\u0085ｶ_*
+text	\ud835\udc00ﾞعà\u0085한#øבＡ่الﾞ8\ud840\udc00０ 6Æ
+text	­\ud835\udc00́x"œ０́9a ­2لא­
+text	\r2\ud801\udc00ａZ352œ<\ud801\udc009ß中ｶا;́|ｶ9\n7|-Æ　`#1{
+text	5İ \u0085ıg0ひｶ文ि국語øカ_E　ひＡq2ُ　Ａ\ud83d\ude00 #é
+text	​ا$국\ud83c\udde6中ُø 　า
+text	\ud801\udc001`０\ud801\udc00\ud83d\ude00ُà한กक=عE本)ナ한
+text	ı本ﾞُ C 4ｶLB^ﾞ\u0085َﾞ5日
+text	０W"\nﾞ국4ÿ] カ]
+text	ُＡา2語ı#ｶ０Oב日`w`7pW日å9中}日 İ語ﾞA\ud835\udc00\u0085
+text	t5\ud83d\ude00 ÿ8\u0085)क\u2028é
+text	語\ud801\udc00dO%ｶ日$中
+text	8ナı０4\ud83c\udde6 한าＡgﾞ/　|\udc00Æxø\ud800ｶ국63Ａ/ひक́Æéカ}å
+text	d\ud840\udc009국iÆ本3文4`０Ａ"ُ\ud83c\udde6İ
+text	Ａ­y7_O本­ا5eﾞ\ud83d\ude00=ød
+text	ａQ*らmナLOﾞナ ナらİ}ÿcøV83文א​3CPカ4
+text	０ａC\ud83d\ude00à74ａَ8
+text	vKİ|ﾞwİCE'H,T=\u0085 ｶ*3\ud83c\udde6\ud83c\udde6
+text	\u0085D5語}ｶà\u0085َาK8_9中　　ß０本カ中
+text	ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab 
+text	\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x\ud83d\ude00x
+text	a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,
+case	tok-split-space
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\s+
+inputs	0-84
+end
+case	tok-split-punct
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	[,;]\\s*
+inputs	0-84
+end
+case	tok-split-nonword
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\W+
+inputs	0-84
+end
+case	tok-split-empty
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	
+inputs	0-84
+end
+case	tok-split-star
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a*
+inputs	0-84
+end
+case	tok-split-lookbehind
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?<=a)
+inputs	0-84
+end
+case	tok-split-boundary
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b
+inputs	0-84
+end
+case	tok-split-grapheme
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}
+inputs	0-84
+end
+case	tok-split-group-minus-two
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\s
+prop	tokenizer	group	String	-2
+inputs	0-84
+end
+case	tok-split-surrogate-escape
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\uD83D
+inputs	0-84
+end
+case	tok-split-lone-low
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	[\\uDC00-\\uDFFF]
+inputs	0-84
+end
+case	tok-split-line
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\R
+inputs	0-84
+end
+case	tok-split-multiline
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?m)^
+inputs	0-84
+end
+case	tok-split-dollar
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	$
+inputs	0-84
+end
+case	tok-split-caseless
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?iu)straße|ss
+inputs	0-84
+end
+case	tok-split-G
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\G\\w
+inputs	0-84
+end
+case	tok-group0-word
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\w+
+prop	tokenizer	group	String	0
+inputs	0-84
+end
+case	tok-group0-letters
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\p{L}+
+prop	tokenizer	group	String	0
+inputs	0-84
+end
+case	tok-group0-empty-matches
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	x*
+prop	tokenizer	group	String	0
+inputs	0-84
+end
+case	tok-group0-codepoints
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	.
+prop	tokenizer	group	String	0
+inputs	0-84
+end
+case	tok-group1-quoted
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	'([^']+)'
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group1-camel
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	([A-Z])([a-z]+)
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group2-camel
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	([A-Z])([a-z]+)
+prop	tokenizer	group	String	2
+inputs	0-84
+end
+case	tok-group1-alternative
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(\\p{L}+)|(\\d+)
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group2-alternative
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(\\p{L}+)|(\\d+)
+prop	tokenizer	group	String	2
+inputs	0-84
+end
+case	tok-group1-optional
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(a)?b
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group1-loop
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(\\w)+
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group1-lookahead
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=(\\w\\w))
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group1-named
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?<key>\\w+)=(?<value>\\w+)
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group2-named
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?<key>\\w+)=(?<value>\\w+)
+prop	tokenizer	group	String	2
+inputs	0-84
+end
+case	tok-group-too-big
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(a)
+prop	tokenizer	group	String	2
+inputs	0-84
+end
+case	tok-group-too-big-none
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a
+prop	tokenizer	group	String	1
+inputs	0-84
+end
+case	tok-group-zero-no-groups
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\d+
+prop	tokenizer	group	String	0
+inputs	0-84
+end
+case	tok-long
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\s+|,
+inputs	85-87
+end
+case	tok-long-group
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(\\w)
+prop	tokenizer	group	String	1
+inputs	85-87
+end
+case	tok-after-mapping
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	-+
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	m.txt
+packed	charFilters/Mapping_0/m.txt	"a" => "--"\x0a"bc" => ""\x0a
+inputs	0-84
+end
+case	tok-after-pattern-char
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	_
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	__
+inputs	0-84
+end
+case	tok-filtered
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\W+
+prop	filters/LowerCase_0	name	String	LowerCase
+inputs	0-84
+end
+case	replace-a-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-a-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-a-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-a-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-a-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-a-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-a-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-a-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-a-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-a-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-a-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-a-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-a-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-a-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-a-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-a-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-a-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-a-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-a-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-vowels-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-vowels-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-vowels-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-vowels-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-vowels-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-vowels-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-vowels-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-vowels-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-vowels-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-vowels-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-vowels-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-vowels-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-vowels-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-vowels-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-vowels-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-vowels-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-vowels-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-vowels-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-vowels-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-word-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-word-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-word-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-word-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-word-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-word-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-word-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-word-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-word-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-word-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-word-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-word-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-word-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-word-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-word-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-word-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-word-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-word-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-word-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w+
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-empty-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-empty-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-empty-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-empty-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-empty-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-empty-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-empty-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-empty-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-empty-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-empty-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-empty-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-empty-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-empty-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-empty-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-empty-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-empty-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-empty-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-empty-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-empty-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-star-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-star-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-star-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-star-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-star-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-star-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-star-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-star-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-star-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-star-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-star-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-star-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-star-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-star-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-star-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-star-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-star-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-star-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-star-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	x*
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-group-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-group-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-group-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-group-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-group-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-group-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-group-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-group-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-group-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-group-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-group-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-group-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-group-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-group-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-group-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-group-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-group-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-group-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-group-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-named-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-named-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-named-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-named-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-named-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-named-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-named-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-named-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-named-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-named-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-named-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-named-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-named-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-named-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-named-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-named-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-named-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-named-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-named-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>[a-z])
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-digits-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-digits-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-digits-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-digits-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-digits-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-digits-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-digits-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-digits-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-digits-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-digits-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-digits-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-digits-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-digits-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-digits-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-digits-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-digits-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-digits-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-digits-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-digits-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\d)+
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-surrogate-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-surrogate-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-surrogate-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-surrogate-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-surrogate-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-surrogate-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-surrogate-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-surrogate-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-surrogate-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-surrogate-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-surrogate-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-surrogate-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-surrogate-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-surrogate-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-surrogate-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-surrogate-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-surrogate-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-surrogate-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-surrogate-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\uD83D
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-caseless-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-caseless-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-caseless-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-caseless-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-caseless-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-caseless-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-caseless-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-caseless-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-caseless-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-caseless-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-caseless-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-caseless-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-caseless-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-caseless-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-caseless-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-caseless-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-caseless-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-caseless-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-caseless-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?iu)ß
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-anchored-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-anchored-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-anchored-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-anchored-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-anchored-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-anchored-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-anchored-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-anchored-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-anchored-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-anchored-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-anchored-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-anchored-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-anchored-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-anchored-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-anchored-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-anchored-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-anchored-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-anchored-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-anchored-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	^.
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-end-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-end-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-end-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-end-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-end-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-end-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-end-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-end-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-end-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-end-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-end-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-end-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-end-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-end-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-end-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-end-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-end-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-end-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-end-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	.$
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-boundary-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-boundary-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-boundary-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-boundary-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-boundary-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-boundary-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-boundary-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-boundary-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-boundary-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-boundary-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-boundary-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-boundary-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-boundary-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-boundary-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-boundary-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-boundary-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-boundary-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-boundary-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-boundary-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-eleven-0
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	replace-eleven-1
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	x
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-eleven-2
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	replace-eleven-3
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	replace-eleven-4
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$1
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-eleven-5
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	[$1|$2]
+inputs	37-54,0-19
+end
+case	replace-eleven-6
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	replace-eleven-7
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$10
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-eleven-8
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	replace-eleven-9
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	\\
+inputs	37-54,0-19
+end
+case	replace-eleven-10
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	\\$
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-eleven-11
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$x
+inputs	37-54,0-19
+end
+case	replace-eleven-12
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	${
+inputs	37-54,0-19
+end
+case	replace-eleven-13
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	${n}
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-eleven-14
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	${missing}
+inputs	37-54,0-19
+end
+case	replace-eleven-15
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	\\\\$0\\\\
+inputs	37-54,0-19
+end
+case	replace-eleven-16
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	\ud83d\ude00
+prop	filters/PatternReplace_0	replace	String	first
+inputs	37-54,0-19
+end
+case	replace-eleven-17
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	$0$0$0
+inputs	37-54,0-19
+end
+case	replace-eleven-18
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)?
+prop	filters/PatternReplace_0	replacement	String	longer replacement text
+inputs	37-54,0-19
+end
+case	replace-no-replacement
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[aeiou]
+inputs	0-84
+end
+case	replace-first-default
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(.)\\1
+prop	filters/PatternReplace_0	replacement	String	<$1>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-84
+end
+case	replace-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\s+
+prop	filters/PatternReplace_0	replacement	String	 
+inputs	0-87
+end
+case	replace-chain
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(\\w)(\\w*)
+prop	filters/PatternReplace_0	replacement	String	$2$1
+prop	filters/PatternReplace_1	name	String	PatternReplace
+prop	filters/PatternReplace_1	pattern	String	^$
+prop	filters/PatternReplace_1	replacement	String	EMPTY
+prop	filters/PatternReplace_2	name	String	PatternReplace
+prop	filters/PatternReplace_2	pattern	String	a
+prop	filters/PatternReplace_2	replacement	String	
+inputs	0-84
+end
+case	capture-two-letters-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\w)(\\w)
+inputs	37-54,0-24
+end
+case	capture-two-letters-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-two-letters-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-two-letters-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-two-letters-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\w)(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-letters-digits-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([a-z]+)(\\d+)?
+inputs	37-54,0-24
+end
+case	capture-letters-digits-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([a-z]+)(\\d+)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-letters-digits-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([a-z]+)(\\d+)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-letters-digits-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([a-z]+)(\\d+)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-letters-digits-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([a-z]+)(\\d+)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-alternation-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:(a)|(b))+
+inputs	37-54,0-24
+end
+case	capture-alternation-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:(a)|(b))+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-alternation-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:(a)|(b))+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-alternation-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:(a)|(b))+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-alternation-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:(a)|(b))+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-each-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.)
+inputs	37-54,0-24
+end
+case	capture-each-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-each-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-each-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-each-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-upper-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\p{Lu})
+inputs	37-54,0-24
+end
+case	capture-upper-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\p{Lu})
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-upper-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\p{Lu})
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-upper-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\p{Lu})
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-upper-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\p{Lu})
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-nested-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	((a)(b))
+inputs	37-54,0-24
+end
+case	capture-nested-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	((a)(b))
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-nested-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	((a)(b))
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-nested-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	((a)(b))
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-nested-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	((a)(b))
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-optional-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?
+inputs	37-54,0-24
+end
+case	capture-optional-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-optional-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-optional-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-optional-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-empty-group-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	()
+inputs	37-54,0-24
+end
+case	capture-empty-group-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	()
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-empty-group-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	()
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-empty-group-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	()
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-empty-group-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	()
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-email-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<user>[\\w.]+)@(?<host>[\\w.]+)
+inputs	37-54,0-24
+end
+case	capture-email-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<user>[\\w.]+)@(?<host>[\\w.]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-email-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<user>[\\w.]+)@(?<host>[\\w.]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-email-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<user>[\\w.]+)@(?<host>[\\w.]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-email-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<user>[\\w.]+)@(?<host>[\\w.]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-no-groups-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w+
+inputs	37-54,0-24
+end
+case	capture-no-groups-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-no-groups-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-no-groups-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-no-groups-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w+
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-star-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a*)
+inputs	37-54,0-24
+end
+case	capture-star-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a*)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-star-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a*)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-star-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a*)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-star-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a*)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-camel-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([A-Z]?[a-z]+)
+inputs	37-54,0-24
+end
+case	capture-camel-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([A-Z]?[a-z]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-camel-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([A-Z]?[a-z]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-camel-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([A-Z]?[a-z]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-camel-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([A-Z]?[a-z]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-whole-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.+)
+inputs	37-54,0-24
+end
+case	capture-whole-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-whole-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-whole-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-whole-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(.+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-prefix-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	^(\\w)
+inputs	37-54,0-24
+end
+case	capture-prefix-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	^(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-prefix-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	^(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-prefix-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	^(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-prefix-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	^(\\w)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-surrogates-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([\\uD800-\\uDFFF])
+inputs	37-54,0-24
+end
+case	capture-surrogates-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([\\uD800-\\uDFFF])
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-surrogates-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([\\uD800-\\uDFFF])
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-surrogates-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([\\uD800-\\uDFFF])
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-surrogates-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([\\uD800-\\uDFFF])
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-overlap-None
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)|(ab)
+inputs	37-54,0-24
+end
+case	capture-overlap-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)|(ab)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	37-54,0-24
+end
+case	capture-overlap-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)|(ab)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	37-54,0-24
+end
+case	capture-overlap-TRUE
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)|(ab)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	TRUE
+inputs	37-54,0-24
+end
+case	capture-overlap-yes
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)|(ab)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	yes
+inputs	37-54,0-24
+end
+case	capture-then-lower
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	([A-Z][a-z]+)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+prop	filters/LowerCase_1	name	String	LowerCase
+inputs	0-84
+end
+case	capture-keyword-long
+prop	tokenizer	name	String	keyword
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(\\w)\\w
+inputs	85
+end
+case	char-space-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-space-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-space-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-space-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-space-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-space-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-space-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-space-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-space-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-space-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-space-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-space-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-space-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-vowel-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-vowel-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-vowel-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-vowel-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-vowel-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-vowel-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-vowel-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-vowel-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-vowel-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-vowel-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-vowel-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-vowel-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-vowel-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[aeiou]
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-group-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-group-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-group-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-group-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-group-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-group-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-group-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-group-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-group-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-group-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-group-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-group-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-group-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\w)(\\w)
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-empty-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-empty-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-empty-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-empty-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-empty-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-empty-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-empty-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-empty-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-empty-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-empty-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-empty-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-empty-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-empty-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-star-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-star-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-star-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-star-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-star-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-star-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-star-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-star-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-star-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-star-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-star-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-star-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-star-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	x*
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-surrogate-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-surrogate-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-surrogate-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-surrogate-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-surrogate-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-surrogate-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-surrogate-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-surrogate-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-surrogate-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-surrogate-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-surrogate-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-surrogate-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-surrogate-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	[\\uD800-\\uDFFF]
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-tag-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-tag-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-tag-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-tag-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-tag-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-tag-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-tag-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-tag-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-tag-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-tag-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-tag-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-tag-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-tag-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	<[^>]*>
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-digits-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-digits-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-digits-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-digits-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-digits-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-digits-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-digits-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-digits-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-digits-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-digits-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-digits-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-digits-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-digits-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(\\d+)
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-line-0
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	37-54,0-19
+end
+case	char-line-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	_
+inputs	37-54,0-19
+end
+case	char-line-2
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	$0
+inputs	37-54,0-19
+end
+case	char-line-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	<$0>
+inputs	37-54,0-19
+end
+case	char-line-4
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	$1
+inputs	37-54,0-19
+end
+case	char-line-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	[$1]$1
+inputs	37-54,0-19
+end
+case	char-line-6
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	$2
+inputs	37-54,0-19
+end
+case	char-line-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	\\$
+inputs	37-54,0-19
+end
+case	char-line-8
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	$
+inputs	37-54,0-19
+end
+case	char-line-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	${x}
+inputs	37-54,0-19
+end
+case	char-line-10
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	long-replacement
+inputs	37-54,0-19
+end
+case	char-line-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	\ud83d\ude00
+inputs	37-54,0-19
+end
+case	char-line-12
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\R
+prop	charFilters/PatternReplace_0	replacement	String	$0$0
+inputs	37-54,0-19
+end
+case	char-default-replacement
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a
+inputs	0-84
+end
+case	char-block-params
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a
+prop	charFilters/PatternReplace_0	replacement	String	bb
+prop	charFilters/PatternReplace_0	maxBlockChars	String	2
+prop	charFilters/PatternReplace_0	blockDelimiters	String	|
+inputs	0-84
+end
+case	char-long
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	b 
+prop	charFilters/PatternReplace_0	replacement	String	XYZ
+inputs	85-87
+end
+case	char-after-html
+prop	tokenizer	name	String	standard
+prop	charFilters/HTMLStrip_0	name	String	HTMLStrip
+prop	charFilters/PatternReplace_1	name	String	PatternReplace
+prop	charFilters/PatternReplace_1	pattern	String	(\\w+)
+prop	charFilters/PatternReplace_1	replacement	String	[$1]
+inputs	0-84
+end
+case	char-twice
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	ab
+prop	charFilters/PatternReplace_0	replacement	String	a
+prop	charFilters/PatternReplace_1	name	String	PatternReplace
+prop	charFilters/PatternReplace_1	pattern	String	a
+prop	charFilters/PatternReplace_1	replacement	String	ccc
+inputs	0-84
+end
+case	char-then-ngram
+prop	tokenizer	name	String	NGram
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(.)
+prop	charFilters/PatternReplace_0	replacement	String	$1$1
+inputs	37-46
+end
+case	marker-lone-high
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\uD83D
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-84
+end
+case	marker-any-surrogate
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	.*[\\uD800-\\uDFFF].*
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-84
+end
+case	marker-dot
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	.
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-84
+end
+case	marker-dots
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	..
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-84
+end
+case	marker-caseless
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	straße|\ud83d\ude00.*
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-84
+end

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.3.0" name="org.apache.jackrabbit.oak.plugins.index.lucene.IndexAugmentorFactory" deactivate="deactivate">
+  <service>
+    <provide interface="org.apache.jackrabbit.oak.plugins.index.lucene.IndexAugmentorFactory"/>
+  </service>
+  <reference name="FulltextQueryTermsProvider" cardinality="0..n" policy="dynamic" interface="org.apache.jackrabbit.oak.plugins.index.lucene.spi.FulltextQueryTermsProvider" bind="bindFulltextQueryTermsProvider" unbind="unbindFulltextQueryTermsProvider"/>
+  <reference name="IndexFieldProvider" cardinality="0..n" policy="dynamic" interface="org.apache.jackrabbit.oak.plugins.index.lucene.spi.IndexFieldProvider" bind="bindIndexFieldProvider" unbind="unbindIndexFieldProvider"/>
+  <implementation class="org.apache.jackrabbit.oak.plugins.index.lucene.IndexAugmentorFactory"/>
+</scr:component>

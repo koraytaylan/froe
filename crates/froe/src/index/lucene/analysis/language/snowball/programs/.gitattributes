@@ -1,0 +1,3 @@
+# Verbatim copies of the generated Lucene 4.7.2 Snowball sources: their
+# whitespace is data, so `git diff --check` must not judge it.
+* -whitespace

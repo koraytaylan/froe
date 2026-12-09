@@ -1,0 +1,677 @@
+# Written by compact.py from the full files; see README.md.
+text	Donaudampfschiff Donaudampfschifffahrtskapitän Rindfleischetikettierung
+text	Hauptbahnhof Haushof Aufgabe Überwachung Autoversicherung Lastkraftwagenfahrer
+text	fietsbel rijwielbanden plakwinkel ziekenhuis schoendoos huisarts
+text	sjukhusläkare bilförsäkringsbolag järnvägsstation kök
+text	short a ab abc abcd abcde DONAUDAMPF donaudampf
+text	haus-bahn hof.bahn ..hausbahn hausbahn.. 3hausbahn haus3bahn
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	= 6/عａSà1­\u0085İİGａV8ａ\udc00한本َ́Ａﾞ ｶF.\ud83c\udde6à­한لÿｶ \ud800\r$\u0085̀ß
+text	lひÆ/ａ\\\u2028ÆｶU\u2028กﾞj9s6'ßÆＡナาC9]א8\ud83c\udde6ひœﾞ​ﾞp\u0085\ud83d\ude00ُ\ud835\udc00
+text	\ud801\udc002\udbff26$ß한^Ａａ\ud83d\ude002０5́ａ\ud800ÿ$1בُ3B:<าÿก\ud800ıา'Ａ\u2028日7日\udbffבב語Dａå2Æ 한Æ\udc00Nら\ud83d\ude00
+text	#|ひ０ı*กa%कل%０
+text	Q1
+text	ل 本ﾞ\ud83c\udde6
+text	tVaø本ıａbbع\udbff?̀า ́لع[ａ\nＡ\ud83c\udde6한å9ﾞａœ
+text	4^カz\ud835\udc00ÿ국"َàﾞZ국)ﾞकＡ\u0085*å中ل"ﾞnＡM9qà­ß̀!6ａＡ本ﾞﾞKＡ文3\nÿاａ' ก
+text	ø6
+text	Ａ6  !<文 éÿD#日कナıら\ud840\udc00N)ß~œ่カＡา \ud83c\udde6å\udbffナÿm국ı\ud83d\ude00\u2028 38N F$52
+text	Kﾞ{G1œ　本́Gİàا０5\ud83c\udde6^p?ि0ｶก語中ßבI\ud801\udc00​ßåא\u0085ａ한́ÆéAw(ก국\ud83d\ude00S é่10\u0085ａ7\r\u2028w
+text	Gq\u2028$कﾞ7\u0085Ａ\ud83c\udde6한\u2028국\ud8004בp~าلａ\ud83c\udde62Ràا­ａ­ُﾞ7ひ7０ß45ُÿ3ら
+text	ﾞ本عøक​J8*ÿｶ*\\한
+text	ａQ]2œ\u2028ßH َ_ら/Æp3日\u2028Hﾞिａ,7कC　I4i한　jَà̀402́#Ａ{０क9\ni0َ่่
+text	本ａ
+text	ab abab ababab abcabc abcdabcd bababa abcd aaaa
+text	Haus Hausbahnhof HAUSBAHNHOF hausbahn
+text	auto autover xaautover x-ab
+text	ab abc abcd abcde bababa cdcd ddd
+text	xxxxxyyyyy xxxxx yyyyy
+text	abcd abab
+text	abcd äaäa
+text	äaäa
+text	x
+case	grammar-minimal
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<?xml version="1.0" encoding="utf-8"?>\x0a<!DOCTYPE hyphenation-info SYSTEM "\c25,11;.dtd">\x0a<\c44,16;\c19,9;-min before="2" after="2"/>\x0a<classes>\x0aa b c d e\x0a</\c21,9;<patterns>\x0aa1b b1c c1d\x0a</\c24,10;</\c121,18;
+inputs	0-6,6-35
+end
+case	grammar-minimal-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c232,232;
+inputs	36
+end
+case	grammar-no-doctype
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c232,40;\c179,64;A bB cC dD eE fF gG hH iI jJ kK lL mM nN oO pP qQ rR sS tT uU vV wW xX yY zZ \xc3\xa4\xc3\x84 \xc3\xb6\xc3\x96 \xc3\xbc\xc3\x9c \xc3\x9f \xc3\xa5\xc3\x85 \xc3\xa9\xc3\x89\c275,23;.ab1 .an1 .auf1 .aus1 .be1 .ein1 .ge1 .ver1 .vor1 .zu1\x0a1ba 1be 1bi 1bo 1bu 1ca 1ce 1da 1de 1di 1do 1du 1fa 1fe 1fi 1fo 1fu 1ga 1ge 1gi 1go\x0a1gu 1ha 1he 1hi 1ho 1hu 1ka 1ke 1ki 1ko 1ku 1la 1le 1li 1lo 1lu 1ma 1me 1mi 1mo 1mu\x0a1na 1ne 1ni 1no 1nu 1pa 1pe 1pi 1po 1pu 1ra 1re 1ri 1ro 1ru 1sa 1se 1si 1so 1su\x0a1ta 1te 1ti 1to 1tu 1wa 1we 1wi 1wo 1wu 1za 1ze 1zi 1zo 1zu 1sch 1st 2ch 2ck c2k\x0an1g n1d n1k n1t r1b r1d r1g r1k r1m r1n r1s r1t l1b l1d l1g l1k l1m l1t s1s t1t\x0af1f m1m n1n l1l r1r p1p 1\xc3\xa4 1\xc3\xb6 1\xc3\xbc a1u e1i i1e 4b. 4d. 4g. 4k. 4t. 4n.\x0ahaus1 bahn1 hof1 schiff1 fahrt1 kapit\xc3\xa4n1 dampf1 ge2s 3ung. 2keit 2heit 7lich 8bar 9sam e8r i9g\c895,33;
+inputs	0-6,6-35
+end
+case	grammar-no-doctype-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c895,895;
+inputs	36
+end
+case	grammar-classes-equivalent
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c2022,157;A\xc3\xa1\xc3\xa0\c952,12;\xc3\xa9\xc3\xa8\c956,13;lL nN oO\c941,12;\c898,23;1ba 1ca a1n e1r 1te 1la i2t\c294,33;
+inputs	0-6,6-35
+end
+case	grammar-classes-equivalent-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c294,294;
+inputs	36
+end
+case	grammar-odd-digits
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c294,158;\c1536,126;a7b a8c a9d e1f 1g7 h9i 3j4k5l6 .m7 n8. 0o1p2q3\c364,33;
+inputs	0-6,6-35
+end
+case	grammar-odd-digits-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c364,364;
+inputs	36
+end
+case	grammar-digits-adjacent
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c364,285;12b c345d 9e9 .1a1. 77x 88y99\c347,33;
+inputs	0-6,6-35
+end
+case	grammar-digits-adjacent-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c347,347;
+inputs	36
+end
+case	grammar-unicode-digits
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c347,285;\xd9\xa3b c\xd9\xa1d e\xef\xbc\x95f g\xe0\xb9\x93h\c338,33;
+inputs	0-6,6-35
+end
+case	grammar-unicode-digits-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c338,338;
+inputs	36
+end
+case	grammar-exceptions-only
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c338,274;exceptions>\x0ahaus-bahn-hof auto-ver-si-che-rung --dop-pel-- a-b\x0a</\c65,12;\c416,11;\c395,33;
+inputs	0-6,6-35
+end
+case	grammar-exceptions-only-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c395,395;
+inputs	36
+end
+case	grammar-exceptions-hyphen-char
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c395,119;char value="+"/\c420,181;+bahn+\c420,8;=ver\c392,26;1ba\c395,33;
+inputs	0-6,6-35
+end
+case	grammar-exceptions-hyphen-char-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c395,395;
+inputs	36
+end
+case	grammar-exceptions-hyphen-char-long
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c395,131;ab\c396,183;\c1211,9;\c387,62;
+inputs	0-6,6-35
+end
+case	grammar-exceptions-hyphen-char-long-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c387,387;
+inputs	36
+end
+case	grammar-exceptions-hyphen-element
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1959,290;<hyphen/>bahn<hyphen pre="-"/>\c1168,8;\c25,8;no="xy"/>ver \c59,9;lead trail\c19,9; mid\c13,10;dle\c456,62;
+inputs	0-6,6-35
+end
+case	grammar-exceptions-hyphen-element-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c456,456;
+inputs	36
+end
+case	grammar-exceptions-mapped
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c456,233;\c428,25;Haus-Bahn-Hof \c1259,9; hAUS-x\c2823,59;
+inputs	0-6,6-35
+end
+case	grammar-exceptions-mapped-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c347,347;
+inputs	36
+end
+case	grammar-classes-twice
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1150,274;\c1014,27;\c37,8;\xc3\xb8\xc3\x98 \xc3\xa6\xc3\x86\c56,12;\c349,19;
+inputs	0-6,6-35
+end
+case	grammar-classes-twice-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c349,349;
+inputs	36
+end
+case	grammar-patterns-twice
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c349,301;\c11,9;1ha 1fe\c1047,32;
+inputs	0-6,6-35
+end
+case	grammar-patterns-twice-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c349,349;
+inputs	36
+end
+case	grammar-pattern-repeated
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c349,287; 3ba 1ba b1a 2\c2426,35;
+inputs	0-6,6-35
+end
+case	grammar-pattern-repeated-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c336,336;
+inputs	36
+end
+case	grammar-whitespace-kinds
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c336,157;\xe2\x80\x83b\xe3\x80\x80c\xc2\x85d e\xc2\xa0f\c248,23;a1b\xe2\x80\xa8b1c\xe2\x80\xa9c1d\x09d1e\x0de1f\c252,33;
+inputs	0-6,6-35
+end
+case	grammar-whitespace-kinds-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c252,252;
+inputs	36
+end
+case	grammar-cdata
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c840,284;<![CDATA[1ba 1be]]> 1bi\c23,9; 1bo]]>1bu\c19,9;]]>\c371,33;
+inputs	0-6,6-35
+end
+case	grammar-cdata-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c371,371;
+inputs	36
+end
+case	grammar-comments-pis
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1582,287;<!-- c -->1be <?pi x?>1bi 1b<!--x-->o\c357,33;
+inputs	0-6,6-35
+end
+case	grammar-comments-pis-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c357,357;
+inputs	36
+end
+case	grammar-entities
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c357,157;\c12696,8; f g h i &#x6A; k l m n o p q r s t u v w x y z\c308,25;&#97; 1b&amp;e &lt;1ba &#x31;bi 1b&#111;\c310,33;
+inputs	0-6,6-35
+end
+case	grammar-entities-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c310,310;
+inputs	36
+end
+case	grammar-internal-entity
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c310,19;\c293,30;[\x0a<!ENTITY pats "\c11969,11;">\c29,10;cls "a b e i">\x0a<!ATTLIST \c5608,10; CDATA "+">\x0a]\c357,20;\c321,9;&cls;\c268,10;\c4931,12;ab\c5703,11;\c4912,13;\c305,10;&pats; 1ab\c271,11;\c270,20;
+inputs	0-6,6-35
+end
+case	grammar-internal-entity-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c270,270;
+inputs	36
+end
+case	grammar-namespaces
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c270,23;h:\c263,17;xmlns:h="urn:x" xmlns="urn:y"><h:\c172,8;a b c</\c17,10;\c151,10;a1b b1c\c148,12;x:\c193,10; xmlns:x="urn:z">a-b-c</\c36,12;></\c157,18;>\x0a
+inputs	0-6,6-35
+end
+case	grammar-namespaces-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c200,200;
+inputs	36
+end
+case	grammar-no-xml-decl
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c531,27;a b c\c531,11;\c142,28;\c490,18;
+inputs	0-6,6-35
+end
+case	grammar-no-xml-decl-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c89,89;
+inputs	36
+end
+case	grammar-unknown-elements
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c2095,287;\c1438,14;foo>1be bar</foo\c365,11;1bi<x>1bo</x> 1bu\c1495,32;
+inputs	0-6,6-35
+end
+case	grammar-unknown-elements-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c377,377;
+inputs	36
+end
+case	grammar-nested-in-classes
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c843,30;<x/>c d\c848,23;<y>c1d</y>\c857,33;
+inputs	0-6,6-35
+end
+case	grammar-nested-in-classes-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c103,103;
+inputs	36
+end
+case	grammar-empty
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c103,17;/>
+inputs	0-6,6-35
+end
+case	grammar-empty-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c19,19;
+inputs	36
+end
+case	grammar-bom-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\xef\xbb\xbf\c2429,163;\c526,23;a1b\c15429,37;
+inputs	0-6,6-35
+end
+case	grammar-bom-utf8-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c229,229;
+inputs	36
+end
+case	grammar-large
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1079,284;o0h9t rsbnn4r tr7n0tso pm1cmt3k3 k6iboa6t a sdsf fu1f9m6tp0 k b nc0mi9o9 gf6 bd7 f6r4 l5 h5l8 n fe1t mfn1prt er lbf u a2 emi0h l1or2 a8ub ua6si5t cg3g ai bs mcua4 o8r1h2r2 pdc5u rllns5g ddids sba6p2u nms3oi mio3cm9 sg3i h8na3 f gf2osth4 mm9o4 hk4k7ae k r0ah7eo kln3ri2 a empc1 nsub7bi0 ol3r8t2i6u uf1ff k7 n4lk3tsn r3 rt8bpu4o mu o3t8 b3iccf ake5 pn4r9s1s d kt9bte4 d1k6 bts3se7e6 cr b6t3f7g7p9 u3asd nh4ggs c0 f iaak6 afo2bp e7tt4t0 eci0i6 kp7me7k rur1hk4 d1io ko0 k5 rt2 lk4ls ab9 bu1 p6t6a2b1f u2d7r g6p1kd0e do ocpd5 t8b r6ea roi3l9d c2hgrr7 on9b7r gn7d3nrt d0cus nbt6dm7 k3 f7p7f3m o5lhlbr t2m l rf0 du1n0l9n6p ip e3pa ch3 b a2 d9nt5tlg6 l5lrlu9 t7 pk0k4it3 k8 f3fl9p t9d2t9b g9 r4 k7f ibb2 b9km5b5t8r r5 su9k3 u f2o0 t9l4egab1 sm9l2c2hk l3td1m k8di7bk m h5o0d td3 r b7l4o5a e r1gid3t mmp m t p0 i mr9 r7l6mnl0e uugm2ff o9h anb nt7n2uk3 opk8 gbke9 p b6o8 naio2p gr5 l7k7uco2p l rdm8i h2e7 g2m k s3 bbt2d uu5b e0h9fico m7drm8 d otrd h6a2 f f4r1i8 n4b6 dhthk7p b h2o7d1nf itb4 ktg4d0 gtn7a0u6 b1s f6 sc3cadc i9sn3 r4k cfks5cb pkh1mkc f pn r2hko8i0 o2pb1u2g m3o1s6a8 kl9 lurs7 l6 a0nr3 f5tcb f4n3b5 u5 kef2 e3m8a5f a1hlie3r b3 kkmr2u2r l5tsduh p4l loc8o9tu4 il2rr9 sb1i mo2 u5k0t1on eu3d5 lpdheh8 ai2f1d l2 nkaos1k8 i t crn a3ts9hf d7ta9 tgoi u7bg5l ur m1bsh u1h e6l8aop3p6 l eem7t0to5 fo8mgae9 o4uc m7eomr8 fg3lhgu e3o6e8s udbug4 lnbs9e m7 in9nfc6n aaa s4 ncuh9ib n4ub3r0ru0 d o0 p5dts2sg6 mh ansp0 tp ccudu6s lg0o i eb8f1nc9f h1po6 ep3 nm4un9 ioa5h h3d1ibp9e1 e0o d n7ke fsh5 m5p3ref k3b0 ci5ior4 p8c2csn n7bb h6 e7rnhmr tue6b rm4i oi4fso rds6a7 d s i2oth dc c3o7k u7ie uo1ar0om to9mn0r s6o4m kk bm5k5 d ptel i3db am3 a7noi0fa ubcroh uon6tp h s h6rnle u9f6sc d1oi5hkf iu2d2ho eph1 fs2h c s6 tlpo2si3 a1bdms b1rk tihmr5 k0ubo o1l daaa3b4b t4 bph7fg gnp2 s5gc trag dc5n9 g6bmn de5am h6f7lp5ma o1pf1o3l g2n0hmnn8 a od1e8 gfnmuk9 rtg0t4 gfi8fuk5 le6adm4 dk6 eo9k ntet pr anp9m6fp m d6an0 t5iuo pf0 s5e1p3u timan0s5 mp c8f pf4 g6ueo8l mh4 telr6 nk0gi0l2o4 nkrc c3c k9gkud n8i7 ie9l tmh4t4 fl5r3gt1e mar2pd0 s7o9mc mdg5olb4 aft4 cl oh aksdig c9g2d t rk3tcc6 ktun9f9 go8h5g9tb ka4 moilm nc6d0fo uc5ct6dc5 o9c0ru cgpr3 su5k ih0pk6l6a u2 ll1 lmp b6p1b ro9h8 nlis5sb8 td3gns7 dct t ldnti l3 i4 am1 p8rgf6ul t n8 g6p7fo7 t5neeb l1c2s c9essk hs9 lu1lmm3 sc5th8kf b5m1f hdl6cs5 lf2i h5cc i7r1 k7 t0tgb u5dab2 sffa9 flsh hs n1slo2 l0p h6 r8me8t3 u4c0i0nkt d nk8g t2apf5on rgsaih9 bo5 t oukm b in2a o4odn s3o5s g u3ih a uc hh7uk h8f3g9oen thld1i a6h3h5l1mh9 cn0g1hn n4e4i9mm fekr4h2 n0kn4b6 t8phbh l0eeu5 a8 o nm6mhk6b1 g p o t5r uiuf6eu2 kk7k4a mad9r8r6 upc cn8h4ah1 ibf tpt1o t8 e5f7e4f8t b9c8u m6hk3 la ig6kk8 def9 ms3rm9g8 k2r mr9p3fc2n to1 fs8o4b0af uu6ikor6 bn rta5ko3b gfmdn g6gm bi2k9t6 als7ehi pm ao6e c7f7 k4od0l3rt d3g3s7t b0nflp h1fp2dm ir1kk2 b4 c2fhiip9 t4i1af8 e4 u8l f8tbe8 p4 gc1ti7sk a6hat7 ck1h s8fc0cgi hmull7a4 nf3r bt6m6 k2to p u6i9c4l1d5g0 l6pp2e4 n1s ep0s9c cf ki7sl9 pksn4 m2k lnp8l8mn5 b6bb4do pb8f3 u4ab3dp amr4g d9or6r a4si skp et s3e5ne1b5u g6rsn hm3 cu5p6c rpk2s ld1 thu c8s3oo m0ha6fs rf6 l9uika nb ua4 f5uk nf3b4m s1p ucn4c p2r1i3m9l4n8 hn8fmk3e0 uu4 e9mg7 tl s e3 l1 hfc2kn5 c6 alc8 l9 iigk0r9n5 unl7lri9 c0et2 n6fai o5 s2h5 uhr8o s1d2 h f5 u5gm6a oglk4r n1h6t ueg1cdi1 t9u5d fiht sph0n hf2 irbml m4sbuc go u3ep8l5 s r3sfru0 gdk7 kl2g8sur5 ud3fd u m7nk d8p9 p2fe5tmi6 cchct2 a7cm7e a tf3p2k n6mf b5eu7o a1en0 m7b1l2h3bf hurg2 s b i4hl3 hcd1kb i9th9k9k ob3mc pk5n6e4l e2g4bg9o r9m7rmm l3s6bu3k hp4i ti r1h a8 nd2t eri2 ogc2l7k2a8 bnt6r eb9 fsbp4h9n a8r2p1e9b co1s0 r0nklpp g8n3cm d f6s5 n ps eat4rdk bom e4k2 tn di7 f6 s7d9k5h u8l sn6iu2gu1 r knss6 fc6k2c6r3r3 s8 m0sclpt r0cu3 us9ng0 m7k7p6 ns p4ufb tua2 ha6snc0s ad7f6k hel s5m1 ibeoth sna sre4n8e pi4uig cc3m c6h2i tk9l5ug7 cutel r7ukr dl6pi1t0i3 udk6cn1h lu p3os5 t4f9o6 i plepkk m1l9hi mn8n7p6t3 fuoau t1sfto kg5 db h3ncf1n5 u7o7 fd4u1a r4usa9 k6 a2gg1a5e o6 ghd g5ghh b a9n4k4d4dd4 o2g6pn6nf2 lu r7hub1k p4 f4p4u9e7 u hn3rh as7r3i2s7r g4o sc c e2ad i ihb2a1 l2a8ab cmp0o buc1n3 r5no d f6e5ob2fi4 k5bh tfa lrbra3b h8gl5m2e kmla l3i o1f9 f6r6o p5sl7e2d6s fc9k1 t ci4rl b7che2a5n0 gdsgc tie0ts cfn0ks9r7 oh9bcg g8g he8p tf9o3k i4eg a1sn kp2 h d pd7t6p8f4p ilnsr o8ut9a id8g4gss7 u3eik s5g4c s5 c7f5m f8l o6 ouecim mtlo sc r5k2ko a3i m2m7bk0sk2 de8l2m e5nbi1 c4eus elf9dm6a o7p hapeb5 at k5hid1u3f2 b8 i b dl e4sng5s u4ndut5 d4b1h9 pt ck7rko6r7 noh7fa i3c4 hiuaf9u ad p6p flc3e7d skk a9lk psl0i2m0 b8u0h stbef3 iuhu cso m8es4mla m ii4 b9f3t1n3 rmd4rn uc ndscbc gdeid6 n4 ig8k4 el2ti3p4 af b3 a8 p4b0 m4ag2 trb u8bfs6 s5ufa7ip tc7h4t9a5c a3trp sht6t0ll e0nicf0c eo9fsbt hpapts3 t4 gc7m9ggl dpb6g2u5 pi6m0 h9e1b2 k dpu1 c s2t7 u8a9f7a0 e4gl7l ot9nns ta4u1eu2 lf3lrm3 e6h2h0ch dc tgsg n1mla d0mrug iessi9r t9 s4a3rb4 fh5 d2i7 h6en4a2l1 agl pmml6u6 l2pirb c7 u1stln6t2 sbudmm7 sdpf8f dh5dds r9s3p7di o5o9o8bce ig3g2 n fm1 ib mu3 o3dcr1 n lom np d eutki u0md2ef8o4 t8m2c7m c5n0cl2m5 hnfho1 ml h9tgf h6ce7ooh t d1mc0kk n4s5u2nb3k bmd2a8ac5 pra6 n2u0u3c0dd u en1t5s1 k m3 a7iu3r1 g1gtk1 kgr9rs4 hs0n h4e2k k9k8hmf8b8 hdki2e6b9 shp5o o6a5 rltb7ah3 httbm1 ld7gum0 m2s2 bia2sf lk u9k7 mt4c h2ec ra1a7 dlm3mmk fu6 d8o ot2 a9nb9 fo5t9 reblp2g0 l3 g t5 k7 mf4u m8b6u0 c1r2ld7 g3h8k r2dd5 a4r5em pl2t6i i se2nb mfdfs4e t9no rtp9lk3 k7 dk8s7 e9idbo aunk nd1 emk7 gfo5pg e6po1coo7 d4o eau nh3u2 lf0ks9n f9 d7tdi5 d7f2mdcs dd a2gr9mss up7e8g1 pe0co1h4f bb4 r1p2 gm4l3 p8kl3 adtm skp9rp5 e0h9ms n3l7u3c9l u1o4neh2 rgh4f3pm dcl6n3 b5gh5foa l8n5 r1 r1o tp n1er n edo k u2m3dp6e5 h lehl8 ts1ktah lt6aug5k5 h2r1ein0b h0g1gtt m3m5sko g6u8bn ob2ft6 nn4m8 bal7l3l sr3i8a2h6d7 m5s0ag1l9p hsn beu2 k1afb4f5i n7r ig5ni9aa pl grmd1 i5gb1di2 opllma op8e5bd2 r5 lhm g7efm2bb cpt8c2 nskn7 o0m7a cl cl2ue8r fg ds7on gh8m s8n9f ap3p oh p7b3sglk ro7hne pi0 tgut8d2 hi7s0ai hmt6u5 skt1d6t ur8p4 t7lm8phs oo0g1k4g9l d9sk2b m4h6oro h7ckuco krpkgh rmml0h hrn8u b0ookm8f6 cp9khd p s7sht7 u obs8g6 u3s7n7kkm3 e7ou4u4gt b5pmi agk i5gr8bt1c8 e4bbb0a u9f4p f5s uu7 m4d1uc2 r6p5ok t7fm7u6 rf6nki8 t5 lp1c g4nbim t0h l0k7r8 lg7rh ud1 gh6o b icco puk4h2u1b5 h3gg6c6 h0a2s3bo3e1 s9u8u7uf u8mti pn3b7k9u mgek m5f2n9m mr1 rfa p0cr0c1k7n nbe0c5 gi5 rl8 a6sp6p0n raob od8rdu4n g3b5 lr6 rtnd peu4r r k6m8s le2g tmbb gh2fd la9c8ch7f2 tkpsd6 t7s2 ko8ns0a oo k8tlh tt ig7i g8k ec2ci p8l7lf8 uk mikbt ksa0n9gc d hta0l a e3c3 hma8 shp se9i ega7gi5g gs es em ekiu n1mc3a0 ce6 m4nf6 i3n4 eni2s2 lpn7 n0mmg9g gf1 a0ska p2mam o7d7 m eh7prcm9 m3 g ed7i0cf s bf1 aui7mte ahk8o td6mmem3 c3nndc slutf4e8 kh2t5nlf2 p odr2e h hu7 cunbu1s ppa9 l3hml9e rr1i8f6m u c5s3ttoo og0 er3sl4u mo2 ccpd smbsi kc5g ll4mb5 nb6f5s0r lt6cgm4e3 blb ng uale6i1e8 p1p nu2e3k7n rik uh ptf4l6om e2o0e3 k1er r c0f2k0up ku9boh rkusf3 k1dc1u u ab7b6k g5h0po1ce ke7tg9i u0p6ihcm6 tkde rp mne4 s6f7d1haa5 shul7c2c uu1 on l9shh scis eln2 di4ts pr2ci4 m4fg1ul0o1 r8u0 c9p2 t2cte gs5f7bs a o nd7e7sh9 ar3sh9 lknmpd9 nn0rc go6ru7n7 intae3 o8crdt0e t0fui6n7n dfumb5 m ss0l sl1 be8ms e2m8 p6hp3 gf e7g3oeli f numme1k i5f6u h0kpi6r5g1 rbf6a2a7t0 u i b b0h7dd oc2a7k5tf ucgsr hs1ad3 os1tt4 a n1at f9r0k1b s m c2d6i9d8m naa kft4m8t8s bnad9 f4mmmdg lc2 d6 kohgb b l4f pt6ugg5e9 op1s5o3 mf0u9o6s aahm7l ro1 r8lu ki0ul9hl rsp s3 r9 fc1c3no0c1 g t4mdrb5 aca7 if6h8 ate4 lbmfu shipn9d c6g4np4bh d7kl8bb u0l3uu6bm6 ga8b1p ibn3kho6 rsb m5fc8 r4 c1hch9k3 fpcdrc fd kbm3ah aa7tt7s ec3i gsee f9iursr5 ksmm5 f3 op0efm e9d of4r0 laacb3d9 lp2i9ip s3c3f u7 tr8b2fmn o3n l lr1tgm8 u4n7h9 a9hbkop gh8i6m9 oh6i ibp5mp7 s1 ps7ns2 p3f6psug0 re an7 a3s4a5k4 uhm u6kkits4 tng5b h5tur9 eu9mr btcsl4f u7tdu9 ai6 oi4d9dr6 ua3t1r1ot7 d9n6nc9dk ba8mfp5l he sahb3 m2fanc nh6flc2d ea0 b4lor dp5og6 d7br8lsf dc hf5o4s2g4 alr0f mp8pic npb9tao sdmo7b3 m0u9 np rf kg3 a2s2e d7r5tgt0n m b5i2h8o9 ou guk0td i4f lo1n7f0 s0o2um1n pep2tg3 boi7d3u7h2 s0rs1d2b kct4r f5 m o2sp2 r4oh eisnn h9t3n1 h5s ifatk gc7r p7m5ha2u chdh9c kg0 t4asli ed4euut1 ron1s6m oa8r2bn1 ag un8 kooogf a1ko dms8h goo7i b2n6b7 n1ho9kst mp6hl i2 cir3 el6g a5f1i9tp o c8oc r6h6i1s9nk m4 l6s4fkbs u2klpe1 r3ng rag t5 bc3 e1 ehnnm n u6ab8k n4kg7i b7cp2rf hdi e6isg8g h9b h1l3g5ts t5pe4g8 lcc1 dtl2km3 k1nhc8 d4ir m5 b1nn pfe o9h0fe5o4 e5bk9l9t7 r6k e8l fgk7km f7bse3r4u p0iac8l2 rbs1p t1n3 m uit md6benc8 mf3 b0oumlp rah3gr7p a9k f6oo8c1mc5 c6 g1nn5 pf f1c6fo5 iul9 eg6 ohbkn ugd9c9 o1k mmsan1 k0p3 m6ntnh ir2da7k s0f9 to7uh9o7f f5b1n9 he8ea p3a2r re0h3f8 f9iualu ou8 k0k7su8dt e tt fb8s4l hn0e4o6a4 c7t2 m5 sorpgh r7d2 u7o2 alr7mt ld k1ual3dh eksc3 i5rod d3l0ab3 bafkr h a5ahfdb t mt9h4plb g pcl7 ul9on4f ieku5cf9 g8 dr1chm6n5 e o1f g2m9b oe a0k8 ps6 fi mi bii2p2g8k a7giuk1 kfs1 ndike8g3 k ee3m6t6gp3 umc2dp4h m2o0al o9ni4i h4dhs a db m9 k5c tk6uboe3 ikdsf7 pa s0d8cg pgd2 om8 gsk1d5 kabdo r4k2h9o l4gi8f0fm k4gip e0i9tmr ms3o e3d mer k e5lmg4c1 iah1dnk nd1 ip1kr h7f gg l8rbp9 c e4i4o ed na2b7a i0fmr f e2f5fon0 f t7ilel n eu0nml4 md3bt nufe2o bh2lm4e8h1 u6klan6f man un l0ml0 es kofl8up7 ucukce c3k3l6u4 dml8 g8n2f8t3d gsrcc usis d9f9s4k8 k lun5sa7 s9i3d6n b7n8ba6fk np5fu ct1u bpm u0 l4dt ctf0t7f8f5 d3 e6hdl7n pt5rbm6b c6 gf4m oe a oub d6n5ra8p2o g1mi2ctd l7h5r3d8 o5tf d4f6 dg7kinm hdm fi2cb7 u h0gb3hc u l be cami3er pu k0p7o1sp i1sr a5oh3 oi or0 tfann8 buf2 d8 lm6au9r m6i7tn2 i5b6f2bda n3bor0ur2 e7 a2ddckp ibe9e ia3po as4k f6eg4 m4nbl sh4t3on4 s3pa2h sn1u6 g5ctc br k7cp6gdk s ao6umap1 hu n elr2n6hg c1r6kn0t6 f7hbn r2b2g1 fda id f5hmo0 f i1k n3u7hf3 tmeg1 gu0rpal7 l5s g ah m7d o5du7 ta9 pg4nc0p kea kst d7hlb1 fo o b hilsi1 b bp2 p7k k9afef6l hu m9u7 s tis4ng f m9icpm rsf dh4tum tgi p th8e1nuo l s1k1soh8o4 n rsb nga8dc m8 d1b g7 iggoe msbro ku0 o0g l3a5nuii ir9h7 g7i1tb6f1g0 d9 h6gre9u m4 kb6 cc lle6 e a t8 p9r4 c4pp3o3ip1 s9nt hh7irm gkto kirkk3 p2mfa6cr nrcl7 o pi3r1 bp0 b7s8 oc5 i uk a7l5 e0a km9n u4u5 u kbbhdm0 u5cg2s fic8f5 m7g pu kc3 t8 tf2fu t5fab f5 pm0 dh h1hck8s1 ktbr8bh p1 i0 sltk8 ha6a6rog8 ien6 d4ai9n4of e7nipa0 sk6i3 p7frdlh cl6rne3 i i8mp e5n8n tdfs ps1s9h oi9fh4 api2mgt1 fueic oa9mh bus di abo l omghen kp aoul3o8l ua7d8h5 gh2 u d3f1 necp7 dott4k8 l3g2h8sgf8 us9e9 h0mt4 tuc o5 tf2bk9du8 peiksm k cu u8i6k9f eib0u2 lffr3n9 gmo t nfsb9 ha1n5i1b1 s6u4ahn no0idi7 i7m5nb4d s s5fsto1b5 bcc clumm3 h1h kd7ik9oc8 e6mp9fk8h k8e8ufl2o0 k5nl1ur5g8 opakfr m2t9a1t8pc6 sedr m6ru1e8p4 ce7tahi kns7o6ne rh0 os5fd cs6 s3 fhh1tf cuu n0p6 b9d4 uo re4r8u5m h gcia2 s7t2l4ko ud8c0rg6 l7icf0kt rk0map9 andk7ie p4h0s t9k4o3b on4b7 h4bheh4d d6 ido7a n3pl9bh ancd3 r1e4ol9d krg8l s4o oos de8 p9tm6db5 llpn4 m9dh p7r5c en1l m7ifa3g6 k7e2c4a5gr idrsn8 s rmuf cbk4o7l gig1am1 mb9ru9l2 n0hs1c s8e2d1l6 tc6a is tn0 llbk5 us ara ld k9r2em8 bg6h bhtb9i1 p7f6uf irk9k t2drhi4 u2 k3cn bfp5g4p5 i9pp4 i1ld t9ir2 i bdb1 feir n4p7p9a8ml2 cps6ccm g2gkpe5r3 occcfs5 h a5 pc3d7dcp kgs r p dilf6 ao4bih7t pn6 i7rf d9d8ea0s1 fl7 p2 tl8 ih of bhs s2f il7aa1co mrnf4h3f7 ik2 el7s f0k1a1mpl k3 d1b8f4e7pa2 a1 g6 re7im ape3d kon7da btu4dr6 ogr1h2 iu5s4k5 o tsl dfd4nnf7 n3 nms0a0m tl6e d3sls so5 c9ba8r3 d4 d1op9mb1 o0m0c l p6rdph5m mdomk7 pa9 ab5d8gn po1 opdc u9h3ku7l7h6 l1h2 i6r9mb6k tdc u6 f6thnc beh0b8gb2 p3h7h5rh7 rbk8oco lmkk7 bd6 te3s5ikr t brs fsn4nof o n kf1o1 gnek u b6f8s2f ig p5cu6df crkd9 tsm2dh9l5 om ec1 g i6b3hr6tu o4u mf0rn dfc7gl7k pco8l4 haom gcc1e8 i9 eg4b3 l7ik0h a5g0 t hktcu t9g r7o8r lpa6 bu0ts1no i6 tt8s2ca r5t2 aif7e3c tgu9r3o0 ue d2i5si o2ttk4h p8 m1u ks3gc cp8sp n9e0b2d lhg ga2ki5pa0 nf2br o5b0gcr df7karf t3 fd7 np1t m9g8f5 ld o4ahkpp k g g0hfu3 r fok1dik e6nt ntat8af2 m2m5l8 paeta ia llgcp6e ekc9ri flb4m3p6 a0ghp8us2 ht9c6p kak tr9 bt0pmo6 t r2a tk3pl0l7n6 capho5 rr m6a4e hn5 to rmu1ri rpc3hrc ao1ftk n fl5t3sap3 spb7pu ek3ion0 m2 f sr b7rg m f mhd fcop gh mgea5t hl h0 cgs a5ft be4bu8d eip8et8 c9m4 skr2 e5p4rf1uk m7p ud1 o8u ra1ru7mr au5d2mu i ag1grg3g gpn8f u l4k1oh7o2n5 o9pb8t1n fr2r1lga h5i8ane5p t3 r7kht oc lmdri2d t9eaed olho2al5 lr6d u2fhdef srppm6 og sht3du7 ha1u4uc6f d0tp li0u0n6 fmd1ro p5sstg1 mn7 f4s1s1t8f7 t7l id6d o4 l5f3sk5f8 e2 c1au d4uu3 id pblh1p ut id i9ugi1t9k fb aokhh0e di3 p5m9fr5o op2a9f3h usk4h3 n i3n9 pr0g6rn d8hnmt see6i0tk9 c4aa7e8 o9dl b2c8d1uge8 sdb l3t8e1p6t o6muet3 ppr m us p5u5bu7td3 nluh9b eu3 ceef8l hg8g0e1g l3bt h6pt0tbm po5kr1 hdal8p4b t8l4 sk9p b l9cti pr8 n0k9 a i8n8 m gnd4n3 aergpf0 hpd s7bpe ft5etkr nfb i8h0f0o3s5 d5hu6fa apr nko9r7pk8 a4kb0s7k m2pmc1i sd2 l1 nmt6ma b5te4t2f5 m5gi ame2c7ol u l6pu ip3s u8ds b apc u4p u4b1ti9m a k a7r f4lss o7ab9 mmp2i h tck5g1 tn ir3 f6 ba0ie3h r3gc1 a0k0 h3h c1iutc5a n9g8s1d4 fc ne8a h o2c4sh1 s3 bdu g4rphbo6 hi tk0fdi3 ghb pa5sb5 fhf nlutpp c8m2k5dp6 b6ob p1gh0bh llfo9 d0algu8 r3kah3l7 cc2pf1c0u1 iu drdka m1nkth7g ke3do4 t p3i uhs8 e7lge l7r5bee4 pf cu dt5sc5rh u7m1imt6 d6s2h1r6u0 kbutut l s1k2cco1i f4i2u c u2r m9mng dn0 eca d2n2cf7e i3eksc7 e1 p i5l0gcr f5p c f3i8a9 g5u9hffc dgb oag1up sk0th7fm p1c7bn1 k0f mg3ff8d e8ln9o8a d4eiu sg9gcr6t7 o5 o is9 r7lcl2 mh0hh6 t n6 du3 pb8b0e8i i9s9r8k1a ph eot pcec3r pu e2ab5c9d1 r8o0fnne8 asmlp8 r6u oll apg2og4 i1p2 tkcd i6 km3ucs n6rl un8 kn4ls m mgs1 gb4tu doi1m5g0 b1u2t9 bds2amt s aua8 k6adl6cc ot5ablr e2s1e2 dl5ppg2n pap9rt0s f5lc5r4 k7 m at3i2db4 o7 b4lg se ik8c s6 lu p erp7 u3lp4rh c oi3s4d k1ko2h9d dmtc7n7 bi6c pt7drr d8um cfb3ha outi3 o ni c a7 ecaluu2 t6r k0o0s1 mgdrd2 d alru s7f2 e dldtn lmk7r l1k8k5dts dc9tbgt ik u2h5f4s e4blo1rn d k3l ko4sgkk hl8e1e0r o0b n i gkrg cc1n4nrl u8o8 k9i4d f0no6t i3fi tic5tk0 s0l0t1pg6 ris4t0p gpp6p1d s6o1k tomb1 i9t skci5 p1p7dife espff4 hhab4 k3 g5bid9 o7 d7mfhl3m on ssff0t1p7 o3s2i0p5 o7 t o6s0i dka3g9o pbfu pc0mb2k6 l1k4 eo2p idf4ue a1en6nb7 ilb3m6 n3a5bni4h3 f9osa5 mnkt d9 fn0d lu7 oa6kgu4o3 hd7t0ue2 l2d te lpcic9 ni7a3g ts8blo8d c5n6s6gd5t iph4sgf s1h2 maob6k9 nrpe8mm4 hh o7 e5ofm6m u5blakt1 m8s0 t rbce5h0i c6m6bkf d1uru1o7 a4cacn s i6a fo6oidd0 m5 mg4at0 gais u0cn3r p0mla3m6 r6f8e ui s9b3gule0 u3il7sf7r3 cl7a0i4k6 hkak e7lt ban9g2r7u faate b d6 g5pm6 aec4hbg5 kl2kg s6ul hlk0omm6 b oe5p dn p4 g4fp9dg4 d4l3c pko0 uhn dlf1iuh t4p1ds m8chcs7 m4h7bb kn2g7p7 pt9gak dklom0k aueof u3l2 d2lp8l ia1ri1n kpbm7a1p7 d ads1r he2 bik t3m5 be3h kl5br7 o a irni dk k9ara1 ec8n i5d0if0 rff po rao4i6gi9 porgi7b ao3b6t0si b0t rcg i pmgirp a3dd3dg2 riii7kc g3mu4 n5d agt2elh6 kr7 o a0k md a1 soao fe7oib e2g uce e2nl4f7 g2 sl1 mtuu6p3h4 n h ric9ad8m2 ps5u0m kt1fnen k5bu dkar4 br6fr sh bom6cf6 m9k7iatp9 ps4m fu e3 kcl9h0a6e0 t5s3 i3r2nme7 c8fms0b n i5ai2t4kn6 fobcp4f d6cc6s2 h mgsl mo nr8efd1c1 r3o0ak1 sstb3t1s c1r6c idop5l m4i8di6e5a9 r6c6f7m5 p1b t ac0ae5b k n5tn4c4a u p timk6s4i ka sn k ee0c0bil s7ksf3 g6u o0a u8g2ali3 u3fe9fp4s n1gkh2 t cp8sa4pf cf1cuk ub3e0cc s8a f7 b9 pb t2s0 hs g2ildb u hm3 efak a2 ooed4g4e2 u9lth3 u e1and1or cipfu1 t1sbtp1 o ngmk h k cg5r9 ek1 c3tfco8c ep kpm o5gg2 icg1mi oidk8s3d7 be5l8i8hr u mk8i7i l9u7atm b0t bo7 u5udot8 pddk8 nte8tpa prb2lh7a bhuntk u6fb7d l0dom7s1u ne7a9p5k7 c7r5e6cd0n fm1 h6u ug7g8r g fh uki i1guk5 f3l8ks fu fa0l5s1 t0um0fk i4e6tk4a7 do4l7o enitnn l1u1c g u8ama0u3t bhr9dmb2 iog6h3 m6 hrotp4a o4 rtdf0u1p6 lmlun5i6 e6c3h nb6pi6ek s4nd6 s3 fm1if feicle5 r6d9i nn1lmd5f6 o8c6m8i op8ps1 t3o5f ind3c u4kf3e lp fem0 o1hg8o8 te8i7e1 o5ppo1 trbk i c m5kn n gi1h o4eep ung9sk fp8r4l4 ao ghuo9e nrtrs2 l4agiuc g d6 t3itgc hp7eu7k ube9ru lcb ct4d ng rg1n3 dss8gn ef5l4k3a3i one7rl cg7de3 aa2d lfoaf t2o0i3hb6b9 pk9ei7 tbkk6ag f4 f0 f4 o5 lri7 d4d6le3 pb7bs8f n c1sgs4 h3 rbk3f7da ai8h be c7pbip c4 taeht fa s4l6ll5ua n2 i9p4m e2f0 c1p5ts0 dkho6t4c1 a g8sc l o6h7 mc3gndi ip6in6 f7 bur9fh u5k0k3ht3 l8cpc8aa bn t3pfp9 f tfb1d4pa mci r2drc7o r3f1uc9u1 ot p9 p9d9 a l deut6 s snhro k t8 r8m1dfb c7e1t9 pn9c5 sh5g6 pon3g b mg7o6ip fm rlt0d8d8i te4 ancf9 opc7 c1bs4d4cm6 m4 s4g bguoo2l eee5 sdm n c0 mofh g lh7pc2s i k0rc1obp a2h1l7m d mga1tas2 be0f9re mad3uc e0m7gsh0s i7c3cn n4 p0 ni3m1lg n7gb h5c2i0opu gal t nu6pid8n6 s3r5fn dce0uo ksmo0 o3 p0edbu gd km8kdb8r tmi4ic4n7 scpe5b mce6f kifh7sm6 elk3 hfkhbh itk u1 n5u mucfrc k5e6e9mp u4 dl sd6g2 c a8sfle1r f5aagr d8tkb9so l9f8s5 rd1t h4d0 cc2o8mn1d c3hlfgt1 k5kr0p7 g1cod sil h5i4h0pet ek6ngaf r0c a9ie4ru3n8 fksh9s1 g5p3e t1cg5t3 l7i6nb5i s2fg7 d4lk2a i a4k sh9midr4 ihaak c f8kuo3fo kl2b9i f5t r0is l pb9 ls0 c3p psn m0c1 ld4r1uo3 d lhi2aab2 r4dul m6 k r5kmn8c9 hg uo2ua r6ut1o9 amn6n d km u9m4io5 n2ne3ln0 ck4n4 sua9d3 d9s0p p9fkp2n1m r7 g hfh5 c1 hf5s krgao i6lktnn d8pl3k8l1 uoee e7dus1te3 l1gp8s9 om1ba5 ol o gi2n2nts4 codam cgf bisok r3is5 u6fld c3 ps7eas6f d g4a4p1n5m durp0o8 go8c n5pid2dr3 i0 hkr0b5 b0p3 mt3s mntsu6 o1 gl o6 ld gpm8 ce3cb4f n8 c0 f g5sb ro8ai8n3 ie3hb o6ait eedru lb3mupa e e6d4c5l1 ik g1l7an0sp eg s4pu r s6s9fp2 b eo3n7l0g8k u5o3n2h5f5h4 a2it8 g1t2hb6d u9hu7 pdf3ucd kr6ob kl6c4gu i0kp g b1 n0 ac4 f9f7gp5 its1ug9o0 duipp hd2rd9h n2 dirk7n7 da9snf nm0nria h6sr4 n kii3i7h ln3ml ao nf p8 r2 it1db2rc3 d t0 r4 r5ia4 in i c3 b0 lab tti2ph l4id e6g mnmk mg8k2ag p6h6m2ee9 t3 dhepr7e gohup9d6 oh4kc5 rn6 mo maas3f epm1b n3koap he2i2 p9o0b4h1st3 uah udea f6m0s7a iu7h0br efk1o i4fa6pk9 au bfn3 k8e ih7t gkm8 l8k3ideo lo4 st hg4heom4 uem5mnd f3du5lr7f bfg a2iu9s eek9r8o igb2uc na2cm4m9 m1af8tm1e b7sl g o rei0k tf8e8p9 nk8l9hd dkb2u6b e me0ak8e h4m0al rlc8gig5 u8pau0f3n l mc1c0 ec5ffi0m d gof ib6r s gh1m tp9or9 cfen2r1 d0s7psr6 o0 d o h aka i7 r4ib8trp rh0t7u4eb u9fetnk8 lakrr2f8 a8sl5u4 f4r4rs6 ul gf3e3 kh0h3mm9p5 h u3i1 hccpm fnefr uef hel2 n1s ue3g0md0e8 p1d4 p2e8s9tf7 ktbf s1g7c6i1 fs5ulg9 e h c0a6do6f2 s5r kr8uir2 o7g8t2e ago6 fon tp1o1p1cn0 rf4o4 ie7 kf5t6fg1 g8tl3f ocl1 ca naf7l g2o p7 t uoh9u uoakmh aubf4m1b6 cb8l eo9pt2d3 ibkn2pm8 kc3re6 sf3 ro uo0mpul1 ins9al8l7 k4t4 o sof7lcl6 e l1bs5agh1 h5f1h6lo2n t5r8m1s mgm4 o4sff nhl7a3f0g t7b5fb6bi e2r7orel n6c3p2h f9uf it6gbp uamcp lf s6h r1a6 i7mhd7m5 k5 icd9rf9l rkt7 te8kh9 c u7n0 uoua5 s0 de2drs fkn8 r0ncli3 n4s9e8eb dp5ah7dk nb6f f oh3cs4 bf1l n2r4n8u p4o9 k9 r sogfe4p ia1e5b e2 oa pr1oued sp2p3ler f0gamg rt3te3 dungge osm4o4 h2d l6slc emo4be gcb6fm1 pph5hl9 ufng4 k8e3o ors b d ocus m1c4 rntaf3 rd6rgr2l lnsdla u7p4o0 s d se1 mt9k eoau7 g4h8cl eh p0pl g6 r9mt3i cl4ebr5 i3bs t e5 m m6ku lu h5rbg6h6a u9l9 b hcg0 n4 h4hphha mk5i9rr b5kg5e c6l9ms2p6 bfitd1s6 ld3hf us ks1h6c oo7 u9 un6 i b p5m i0h1 t6f2 k5el1hm3p fc0rd4 gc h4ie4e6rk3 paae1k1u4 chs4r6r is d7 b ail8 n5h3 uol4 h7 ig4e6ht e0ho pue6e2p6 tf icoel9 d3c1sob3k tt0lk4f8f u8oh2hg3n6 nia nb bm b0n4 a2soo d8 sfsu h9lknd2t mep2o3d9 fohce r3n4kf3 lel9u d1m7e2 u2eo5l2 s7htth b1n7smd0a bu0 e ct0uii mkl r nu1o gr8g2 bt0op4mc8 sh5g3 p9ob g kk ih3n3o3c d5n4g1ou8l2 tkf3 n g s6dtl8 soddo cpr6 bar bp fsa7m1e ptm3a8m ik7s4pdp cocc7go p7hp1h8t1n okgou ro tuh2m h5amf0 h6ikmdg ms s6po tks5i9as3 gtdiap r5 e r6 n0c0fra pom8lp6n ga8b2b bcr1u tit2kic1 p f bmm4 heesg6 a s mud ehbcm s8 o3p6io9h8u7 c7talbh og0m ks4e4cs0m u6g9eie6 afkb7e5 amc nc1 ftn7gii rel5fc1e7 ltb2a8kc lo0k4 p8 nu3 p9lrnd leo7lh a0mie5m5p4 f3ia4d glecch p0gmk1o5a i ppsom h3anm6 eb3n9 dmr ioth hh lnptu1 r8sk3f7m h4dch d0h3 m ach5ot8k u5eugpf2 op h5 oaco bfd6h1md1 e4 cp1o f9ae5s6e7o1 d7k n6 lo8m n g5a6ecb8 i6a4aeg9o fa4i2l7 ouh8pr fm8ca5sf4 eis8 b6kf1c6m3 bl1i7e4i8 k5o3r7ke olf0lss p7d t0onp muc0 kmcs8 ft6tch9r cmr3f u kg2 e2irmb o0gsmeo4 s1f6m tig2 b8uu4op u7r9fg5r pl5abo6c4 i9ekof phtm5s9 e om4hnmi b c5 s0r4uln8h m7fr i2t3on2hm anb4mf3n7 gsigt2b fa5hrd8 a3g5n4ub btf7e nouueg0 k6e6 gp7 hu6ud1o n7g gf3e0h7t hltbuf dofc5 shut7hh2 ao8i1 gn8s okcln4 i8 sa0n8h0d3f as iukm1f1 o4gt en8mfl1h ed3mb5g6 b7d5u soui he0ou a6gfh abgf9dn k9bsm hu ulr aabfcd guubkt2 eo psn6hg8 i6ped fk5okm k4 hhh7utn ndpnd6 o3rikh ab6hll8 ah1s u8is fbp6pi ibd rp2l1 f8kt0 i1n2d9 i3rt2an7c9 eiom5 p r3po2 km1 oocdo4a nbb7ecs0 r7glo h8p1 gci n4u3t ug7d5f2 l0 f6h2nrsk c e4e1n3lo rkga9 m6h9gi m2ip t u1 e2 sbpon p8rm1 le o3e2o1cr cr e7 mu5 e6u6m8mh3l8 a0 suh1n i0n9e8k ailb5ku7 g2b8k2b7g m2er b mr9g7hts5 ipr8t2gh1 m7ht6ta mtr8 s0c0ae fr7pg9f8 bh7l9abi rr2l7hm t8um1l6 p0n9n8n o5 cr5c5tt3 rh2r4ee hm6c brps t7s2k4 iinb4 bb4a0h8h pd mdet obf6cgi5 u6cth nhlh ss s0sr0ap9m k onb p o2ah pgl8r4 e9mffe0 o2i5ae f nfb4t ig7d g6 k6mdo oh1n1g tin1 ra7 em4l rkkuf p1p h2s3olm5i8 f0t gk m7dgrfa6 re1 sir6amb4 kt1 do6re p3mc4k ctr4 trl4m3 ack8e k ps7gf ko8u5t9 f4 e6h1n0u5 l5ee6b dfk2f pd6 r6tkc2 e4t8 fkfmcd frs7h8 pi7h oriu2u mg o7n4kk9i kd0 lgs f1h p3k2irm8 b si4 rlbh7 o h e9sgbah l4 otb2o1pk2 s6n9fu6 e4d4h ne5tc7k1 a9ce4k7 ee2 ta8n emi9b5fm k3ba cbu3k7 o4i4r8h9le3 h1io g2h3 p8hfn0p0o l4r7ke0 umu2c3 n9p8u u6hi imd9cn o1ug3 tbiu icgl1eh og lni0rr0 ith9e pt2uutk0 che5 e1r6t1tm mup cn1 tfp9s7 fub apppf cun9 sc0f1io2p8 msns3 emruns5 u3 g1l8rlu9r r4 ucgi4 ulo l m1 b2t nb3 s4a1itln a2m i4adl6g a0ua9f3u9i pmeb3m8 ump5d2b9e4 fae u6eo8igc mui0hb7 a2n8k7s0 dfh7t5 s7od c7u7bcbo5 o2mor2rd2 hl8k1m2 d0moap5 mbm6 og gk5ga a1be f8nec8m sh i5t3t6o7pt b0 t4 tb2e1dg8u nan2 km3u0f lda7o4 glu6epm c tm l1d5l3b1dm u6e4 n0 li3s9t5to mk4o6r8st7 tcsu5r8 a oa7i8asg3 ihuf7 p7i9so4 t chi7 od3e rc7 dc5p9fcr7 m3lr4cb a8 iob4d5c pat sdhr1i4 ib8n0 d8 i6ihds2u0 oi f3c8s9r6n k2fb m9nd6 h r hfd gf3msl7a umru e3r3s0oph d2o5f3d4l4g nn4d f5e ne utn lmud1i8g u2k9it3 tl habe9ca a4 g3m3h b ab0c0 tg8a am4hsf g1gk3u cs1eb6 he m8p2 la7n9e s4 tau h b2c nrn5t7l g3ntk0a kbl5gm6g t5aai1 ep5ta5f3g9 p1k5l hl r4cr9 n5s7h6i7 t p daf4p m0g2ei8 e0 b4 pcdde h igd c3n0una7o9 p4s8smu8 fb9t nl ka7i6dl1 p c0m0s h4 rp dmrlak o5c3 s uedtf7m umoa4 bt1t4hh0k kr8r4ctp e2t sf il2kbl t7 inku4 c1 io h2bkn m8oeahl3 blh n6de1 m3 gtt5 im9b0 ba5n1c1po4 hg3bcn l7i1u7n8bd4 cmp0pk fl o ol uh fdb mnts0dm sfsk4r8 o9 nuke5 rk9ou g2 h mes6 rs1m8re ogph fg1 l g3 f7u9 b4hiht nng2 bp1k6er bf9d8t a8 n glb t ut4eh0sn7 nu s teh3tg r r6 eo5n t7et be0f bi2n lc r6hc2b5g hbc2 ba2 i8 t0bph7 op9s aa r1 rf7rps fcb4c dp r h8noc b1n5 tlr h2ik3p o2sfpme8 a7 kdkt2b7 cg5l m6a0n0ml2 dgtb7 n9a6opi9r hf1n hu7h7 c0dfi7n2 dpil6f0 p8hdmp e o2gb mdr3 gknts1 b5e5s t5b2beu9 s9ed7 g1n6s5 ot9m0g2d8t g hg u9 psomfr d1e0upg5 g9 ftk fc0r0ci5 sl3gsu3 bh9lhcp oma5et5r k6aifb d9 e c3r8rmgr3 rp0d0 e9c4i f2f4f2c r9sn9ha ulb hm6rts3 d9 h6oi4sim ldt9 c r8 ngb1 sn0g9t9ab mo5n nga sng3on is3pine pfgmi tc h0f o0l7h p7m6r4l0 tc nd8o bs2l7 r4f8tok9 tb glp ff kn0 u6 p9pt r1f edcog2 fgk5o2 m8t0al1k4o5 sb1 m0h7hu1p9 cp7k6prb0 s kdk le3l b6abfps t5e8ss5 b9feus bg2bf7 c3s7is ou3 no d0u5h1fg ufu ro9nh a5o6f bi6 le2td hkpt9 tsh6 l3l4g i8s8 gd u2b0c tfuuh5k3 p3g sb7 p0umh2a6d9 ch6r5 kn iu5e0bal g6 t seop7g2l h6omcst pa7kl o5i3dd ti1e0f9 skh beg0ce5 g9s9fs9ld b4 u8 bdl o1 od4dt0 ss9u1 ki1s8s k1 tii6lf m4ag4 eda rsum9rg8 p2ecd0c6 e9kntu5e gurplc o rudr e tnllbp fregu4s k5s l3i9 ugk d0t4a f s0ih9ae bit0 ln4 o ea3ln4g9 t9lab up0c1b0k mbtrrp6 b0u8s mkegk4 smh7b h h0s akf2 hitd i6m9gi7 p d9n1lo0 sicm7 dgb7f2e4 igspc f2p tnk2se6o r9hl orp5bl6f8 mfh2fs9 upt0sl u3s5d0pm5n0 didt t9af1k1r9m amr4 od7t8 b9noe3 la4k9d4t e2 ebgdss h6d6t4kbt am4rnnt7 o b4 g5bb6n6t n0tgd dtdai cne7i5ra3 p7c8bo6 mil i4 d ag0 s4sr7l9p t6s3onk gsl blum4r0k btmef b2 fl4t8hb3n b3c2 t8 b el3ua6u9h t s4n9ksmp4 k8nh6r2 nf4 g7nlfu ltn0i9t a0hca9o4 f0 h2f g7s7u gos6k c5ls6a3el a8i1l8 bpk8 ks4 ba9 te pnstss knnkc6k4 a9lod f6 r gun2o em7o b5a8g5ou p8 bon5s6c7u5 i0 ud0 uth2naf m0 hbpflm7 g4t unue0 cc5kf4 a1 pt5o kg4 r7mcslp ag2ddl8k2 o8r8d0o7c lp3 m1t4ck oe4ge9ig7 oa8tb1p4m muo3o9h mdf1rh sh6c kf4emd b6r r5rc iib m1r4tr4lg m3hdgdo7 mrp4f b n3n flhpeo t8 u df l7rb5mlb0 l4e2am b adb2ah g1 k3ca9o5 ui2b c g3fs3mrb mom m3g7f3 se9f5ltr3 do1i3 fp f7ea1um3 pcido h iu3mp gmlu1s f9p6h l5o1c4 g9se4f0 decue8 g3b5s5op1 arg2nn hh2 ba0d6af u7a0 l7 h0r4 o0i3m3 o8esca6a7 a9mg g9c fheref an u4m9go3d ffb n k7iu6f6i3 g6tsn6o s3o o2sl4n om6uh pd c7to3oc r6l8rk k5hn0u sem akd rdp7 ug e2c2og7e r b h bei nrii7 sa5l1 sg3ocif m9 o9ud k6pc lp h7fmb su5hm k0o4f5pm g l2 on p0ren2n h1m cd r8hhg9a up9d8 i4mk0er9f2 f1c8dbde2 d bc2i2i7 ikm7la c0t5 o7s1a8o5a4 g0 rg9c4efs7 sf5bn9 clp m rm l7e9nkc sbb6l ll5t4l d8ld fe0ahum7 f2 dt4 m3f rta3 n2b di7al uh0hm4 b7ke4o7 fus u8r6 o ber5c6p a5rr3de s9 hi7tfs4 fc0heda8 rieh pio8 hgn6d id5 b2iaub uodop t4hrt p5li4rc4 an4b1l1a9 i4s6le8 f1l s h0d5bn rmla u1c3codu2 i4sf4m4 p fs1ill4l p7 rouurn a tu0r suo ki3ihnm4 fl5fh3l d7p9lmai9 k0cpn4\c24045,33;
+inputs	0-6,6-35
+end
+case	grammar-large-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c24045,24045;
+inputs	36
+end
+case	grammar-long-pattern
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c48316,161;\c48314,26;\c3,2397;\c2617,33;
+inputs	0-6,6-35
+end
+case	grammar-long-pattern-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c2617,2617;
+inputs	36
+end
+case	grammar-hyphen-in-patterns
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c2617,184;1\c55620,9; pre="x"/>c1\c58718,34;
+inputs	0-6,6-35
+end
+case	grammar-hyphen-in-patterns-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c240,240;
+inputs	36
+end
+case	grammar-standalone
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c240,30;UTF-8" standalone="yes"?\c54458,32;\c163,9;\c162,10;a1\c55977,31;
+inputs	0-6,6-35
+end
+case	grammar-standalone-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c138,138;
+inputs	36
+end
+case	grammar-xml11
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c138,17;1\c104,86;
+inputs	0-6,6-35
+end
+case	grammar-xml11-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c104,104;
+inputs	36
+end
+case	grammar-public-id
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c346,19;?>\c706,27;PUBLIC\c706,13;-info" "whatever.dtd"\c172,84;
+inputs	0-6,6-35
+end
+case	grammar-public-id-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c172,172;
+inputs	36
+end
+case	grammar-dtd-uppercase
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c172,48;\c1050,8;dir/HYPHENATION.DTD\c160,85;
+inputs	0-6,6-35
+end
+case	grammar-dtd-uppercase-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c160,160;
+inputs	36
+end
+case	grammar-dtd-url
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c160,56;http://example.invalid\c96,12;X\c499,88;
+inputs	0-6,6-35
+end
+case	grammar-dtd-url-small
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c179,179;
+inputs	36
+end
+case	grammar-ignorable-0
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c83,18;\c1619,10;x y\c84,11;\c57019,11;xxxxx\c57466,13; \c63406,8;>yyyyy\c105,8;\c1622,21;
+inputs	37
+end
+case	grammar-ignorable-52
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1822,52;\c167,115;
+inputs	37
+end
+case	grammar-ignorable-68
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c167,27;[<!ELEMEN\c57820,8;\c28,11;(#PCDATA)*>]\c183,116;
+inputs	37
+end
+case	grammar-ignorable-86
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	1
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c183,56;classes|\c119,10;|hyphen\c201,120;
+inputs	37
+end
+case	grammar-utf16-bom
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00U\x00T\x00F\x00-\x001\x006\x00"\x00?\x00>\x00\x0a\x00<\x00!\x00D\x00O\x00C\x00T\x00Y\x00P\x00E\x00 \x00h\x00y\x00p\x00h\x00e\x00n\x00a\x00t\x00i\x00o\x00n\x00-\x00i\x00n\x00f\x00o\x00 \x00S\x00Y\x00S\x00T\x00E\x00M\x00 \x00"\c50,23;.\x00d\x00t\x00d\x00"\x00>\x00\x0a\x00<\c88,33;\c38,18;-\x00m\x00i\x00n\x00 \x00b\x00e\x00f\x00o\x00r\x00e\x00=\x00"\x002\x00"\x00 \x00a\x00f\x00t\x00e\x00r\c20,9;/\x00>\x00\x0a\x00<\x00c\x00l\x00a\x00s\x00s\x00e\x00s\x00>\x00\x0a\x00a\x00 \x00b\x00 \x00c\x00 \x00d\x00\x0a\x00<\x00/\c38,19;<\x00p\x00a\x00t\x00t\x00e\x00r\x00n\c60,9;1\x00b\x00 \x00c\x001\c60,9;\c40,20;<\x00/\c230,37;
+inputs	38
+end
+case	grammar-utf16be-bom
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\xfe\xff\x00\c457,453;
+inputs	38
+end
+case	grammar-latin1
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1757,19;\c2946,11;ISO-8859-1\c57119,128; \xe4\c57121,30; \xe4\c3321,35;
+inputs	39
+end
+case	grammar-latin1-param
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	encoding	String	ISO-8859-1
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c237,30;\c3561,130;\c228,24;\c220,36;
+inputs	40
+end
+case	grammar-utf8-param-on-latin1
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	encoding	String	UTF-8
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c457,237;
+inputs	41
+end

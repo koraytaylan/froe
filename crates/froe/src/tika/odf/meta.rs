@@ -1,0 +1,594 @@
+//! `OpenDocumentMetaParser.getContentHandler`: the handlers that read
+//! `meta.xml` (or a flat document's `office:meta`) into the `Metadata`.
+//!
+//! Their only effect on the text is the head `XHTMLContentHandler` writes:
+//! how many values the metadata holds when the body starts, and the
+//! title. Kept as Tika has them: `ElementMetadataHandler` for the Dublin
+//! Core elements (trimmed, deduplicated, `rdf:Bag`/`rdf:li` aware),
+//! `MetadataHandler` behind a `MatchingContentHandler` for `meta:*`
+//! elements (untrimmed, joined with `", "`), the user-defined fields as
+//! `custom:<meta:name>` (the name persisting from one field to the next),
+//! and the document statistics from their attributes — whose namespace
+//! `NSNormalizerContentHandler` leaves unmapped.
+
+use std::rc::Rc;
+
+use super::matcher::{self, Matcher, Matching, Passed};
+use super::support::{java_trim, string};
+use crate::tika::metadata::{Metadata, Property, PropertyTypeError, TITLE};
+use crate::tika::sink::{Halt, Step};
+use crate::tika::xml::sax::{Attribute, ContentHandler};
+
+const META_NS: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
+const DC_NS: &str = "http://purl.org/dc/elements/1.1/";
+const RDF_NS: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+
+const fn composite(primary: Property, secondaries: &'static [Property]) -> Property {
+    Property::composite(primary, secondaries)
+}
+
+/// `TikaCoreProperties.CREATOR`.
+const CREATOR: Property = composite(
+    Property::bag("dc:creator"),
+    &[
+        Property::bag("meta:author"),
+        Property::bag("creator"),
+        Property::bag("Author"),
+    ],
+);
+/// `TikaCoreProperties.DESCRIPTION`.
+pub(crate) const DESCRIPTION: Property = composite(
+    Property::text("dc:description"),
+    &[Property::text("description")],
+);
+const fn dublin_core(name: &'static str, secondary: &'static [Property]) -> Property {
+    composite(Property::text(name), secondary)
+}
+const CREATED: Property = composite(
+    Property::text("dcterms:created"),
+    &[
+        Property::text("meta:creation-date"),
+        Property::text("Creation-Date"),
+    ],
+);
+const MODIFIED: Property = composite(
+    Property::text("dcterms:modified"),
+    &[
+        Property::text("date"),
+        Property::text("meta:save-date"),
+        Property::text("Last-Save-Date"),
+        Property::text("modified"),
+        Property::text("Last-Modified"),
+    ],
+);
+const SUBJECT: Property = composite(Property::text("cp:subject"), &[Property::text("subject")]);
+const KEYWORDS: Property = composite(Property::bag("dc:subject"), &[Property::bag("Keywords")]);
+const INITIAL_AUTHOR: Property = composite(
+    Property::text("meta:initial-author"),
+    &[Property::text("initial-creator")],
+);
+
+/// The Dublin Core elements, in `getContentHandler`'s order.
+const DUBLIN_CORE: [(&str, Property); 10] = [
+    ("title", TITLE),
+    ("creator", CREATOR),
+    ("description", DESCRIPTION),
+    (
+        "publisher",
+        dublin_core("dc:publisher", &[Property::text("publisher")]),
+    ),
+    (
+        "contributor",
+        composite(
+            Property::bag("dc:contributor"),
+            &[Property::text("contributor")],
+        ),
+    ),
+    ("type", dublin_core("dc:type", &[Property::text("type")])),
+    (
+        "format",
+        dublin_core("dc:format", &[Property::text("format")]),
+    ),
+    (
+        "identifier",
+        dublin_core("dc:identifier", &[Property::text("identifier")]),
+    ),
+    (
+        "language",
+        dublin_core("dc:language", &[Property::text("language")]),
+    ),
+    (
+        "rights",
+        dublin_core("dc:rights", &[Property::text("rights")]),
+    ),
+];
+
+/// The `meta:*` elements `getMeta` reads, after `creation-date` (which
+/// precedes `dc:date` and `dc:subject`).
+const METAS: [(&str, Property); 5] = [
+    ("keyword", KEYWORDS),
+    ("editing-duration", Property::text("Edit-Time")),
+    ("editing-cycles", Property::text("editing-cycles")),
+    ("initial-creator", INITIAL_AUTHOR),
+    ("generator", Property::text("generator")),
+];
+
+/// `getStatistic`'s targets: a property, or a plain name (`add(String)`).
+#[derive(Clone, Copy)]
+enum Target {
+    Property(Property),
+    Name(&'static str),
+}
+
+const STATISTICS: [(Target, &str); 22] = [
+    (
+        Target::Property(Property::text("meta:object-count")),
+        "object-count",
+    ),
+    (
+        Target::Property(Property::text("meta:image-count")),
+        "image-count",
+    ),
+    (
+        Target::Property(Property::text("meta:page-count")),
+        "page-count",
+    ),
+    (
+        Target::Property(Property::text("xmpTPg:NPages")),
+        "page-count",
+    ),
+    (
+        Target::Property(Property::text("meta:table-count")),
+        "table-count",
+    ),
+    (
+        Target::Property(Property::text("meta:paragraph-count")),
+        "paragraph-count",
+    ),
+    (
+        Target::Property(Property::text("meta:word-count")),
+        "word-count",
+    ),
+    (
+        Target::Property(Property::text("meta:character-count")),
+        "character-count",
+    ),
+    (
+        Target::Property(Property::text("Object-Count")),
+        "object-count",
+    ),
+    (
+        Target::Property(Property::text("Image-Count")),
+        "image-count",
+    ),
+    (Target::Property(Property::text("Page-Count")), "page-count"),
+    (
+        Target::Property(Property::text("Table-Count")),
+        "table-count",
+    ),
+    (
+        Target::Property(Property::text("Paragraph-Count")),
+        "paragraph-count",
+    ),
+    (Target::Property(Property::text("Word-Count")), "word-count"),
+    (
+        Target::Property(Property::text("Character Count")),
+        "character-count",
+    ),
+    (Target::Name("nbPage"), "page-count"),
+    (Target::Name("nbPara"), "paragraph-count"),
+    (Target::Name("nbWord"), "word-count"),
+    (Target::Name("nbCharacter"), "character-count"),
+    (Target::Name("nbTab"), "table-count"),
+    (Target::Name("nbObject"), "object-count"),
+    (Target::Name("nbImg"), "image-count"),
+];
+
+fn property_type(error: &PropertyTypeError) -> Halt {
+    Halt::failed(format!(
+        "org.apache.tika.metadata.PropertyTypeException: {} : SIMPLE",
+        error.name
+    ))
+}
+
+/// `AbstractMetadataHandler.addMetadata`.
+fn add_abstract(metadata: &mut Metadata, target: Target, value: &str) -> Step {
+    if value.is_empty() {
+        return Ok(());
+    }
+    let name = match target {
+        Target::Property(property) => property.name,
+        Target::Name(name) => name,
+    };
+    let values = metadata.values(name);
+    if values.len() > 1 {
+        if !values.iter().any(|previous| previous == value) {
+            match target {
+                Target::Property(property) => metadata
+                    .add(&property, value)
+                    .map_err(|error| property_type(&error))?,
+                Target::Name(name) => metadata.add_name(name, value),
+            }
+        }
+        return Ok(());
+    }
+    match metadata.get(name).filter(|previous| !previous.is_empty()) {
+        Some(previous) if previous == value => {}
+        Some(_) => {
+            match target {
+                Target::Property(property) if property.multi_valued => metadata
+                    .add(&property, value)
+                    .map_err(|error| property_type(&error))?,
+                Target::Property(property) => metadata.set(&property, value),
+                Target::Name(name) => metadata.add_name(name, value),
+            }
+        }
+        None => match target {
+            Target::Property(property) => metadata.set(&property, value),
+            Target::Name(name) => metadata.set_name(name, value),
+        },
+    }
+    Ok(())
+}
+
+/// `ElementMetadataHandler` for a Dublin Core element.
+struct ElementHandler {
+    local_name: &'static str,
+    property: Property,
+    bagged: Vec<u16>,
+    bagless: Vec<u16>,
+    is_bagless: bool,
+    match_level: i32,
+    parent_match_level: i32,
+}
+
+impl ElementHandler {
+    fn new(local_name: &'static str, property: Property) -> Self {
+        Self {
+            local_name,
+            property,
+            bagged: Vec::new(),
+            bagless: Vec::new(),
+            is_bagless: true,
+            match_level: 0,
+            parent_match_level: 0,
+        }
+    }
+
+    fn is_parent(&self, uri: &str, local_name: &str) -> bool {
+        uri == DC_NS && local_name == self.local_name
+    }
+
+    fn is_matching(&self, uri: &str, local_name: &str) -> bool {
+        self.is_parent(uri, local_name)
+            || (self.parent_match_level > 0
+                && uri == RDF_NS
+                && (local_name == "Bag" || local_name == "li"))
+    }
+
+    fn start(&mut self, uri: &str, local_name: &str) {
+        if self.is_matching(uri, local_name) {
+            self.match_level += 1;
+        }
+        if self.is_parent(uri, local_name) {
+            self.parent_match_level += 1;
+        }
+    }
+
+    fn end(&mut self, metadata: &mut Metadata, uri: &str, local_name: &str) -> Step {
+        if self.is_parent(uri, local_name) {
+            self.parent_match_level -= 1;
+        }
+        if self.is_matching(uri, local_name) {
+            self.match_level -= 1;
+            if self.match_level == 2 {
+                let value = string(&self.bagged)?;
+                self.add(metadata, java_trim(&value))?;
+                self.bagged.clear();
+                self.is_bagless = false;
+            }
+            if self.match_level == 0 && self.is_bagless {
+                let value = string(&self.bagless)?;
+                if !value.is_empty() && !value.contains("Bag") {
+                    self.add(metadata, java_trim(&value))?;
+                    self.bagless.clear();
+                }
+                self.is_bagless = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn characters(&mut self, units: &[u16]) {
+        if self.parent_match_level > 0 && self.match_level > 2 {
+            self.bagged.extend_from_slice(units);
+        }
+        if self.parent_match_level > 0 && self.match_level > 0 {
+            self.bagless.extend_from_slice(units);
+        }
+    }
+
+    /// `ElementMetadataHandler.addMetadata`.
+    fn add(&self, metadata: &mut Metadata, value: &str) -> Step {
+        if self.property.multi_valued {
+            if !value.is_empty()
+                && !metadata
+                    .values(self.property.name)
+                    .iter()
+                    .any(|v| v == value)
+            {
+                metadata
+                    .add(&self.property, value)
+                    .map_err(|error| property_type(&error))?;
+            }
+            return Ok(());
+        }
+        add_abstract(metadata, Target::Property(self.property), value)
+    }
+}
+
+/// What a `MatchingContentHandler` branch hands its matches to.
+enum Delegate {
+    /// `MetadataHandler`.
+    Meta(Property),
+    /// `AttributeDependantMetadataHandler(metadata, "meta:name", "custom:")`.
+    UserDefined(Option<String>),
+    /// `AttributeMetadataHandler(META_NS, attribute, …)`.
+    Statistic(Target, &'static str),
+}
+
+struct Branch {
+    matching: Matching,
+    delegate: Delegate,
+    buffer: Vec<u16>,
+}
+
+/// `MetadataHandler.addMetadata` and its user-defined twin: joins a
+/// non-empty value to a non-empty previous one.
+fn add_joined(metadata: &mut Metadata, name: &str, value: &str) -> String {
+    match metadata.get(name).filter(|previous| !previous.is_empty()) {
+        Some(previous) => format!("{previous}, {value}"),
+        None => value.to_owned(),
+    }
+}
+
+impl Branch {
+    fn new(matcher: Rc<Matcher>, delegate: Delegate) -> Self {
+        Self {
+            matching: Matching::new(matcher),
+            delegate,
+            buffer: Vec::new(),
+        }
+    }
+
+    fn start(
+        &mut self,
+        metadata: &mut Metadata,
+        uri: &str,
+        local_name: &str,
+        attributes: &[Attribute],
+    ) -> Step {
+        let Passed::Start(matches) = self.matching.start(uri, local_name, attributes) else {
+            return Ok(());
+        };
+        match &mut self.delegate {
+            Delegate::Meta(property) => {
+                for attribute in matches {
+                    let value = string(&attribute.value)?;
+                    if !value.is_empty() {
+                        let joined = add_joined(metadata, property.name, &value);
+                        metadata.set(property, &joined);
+                    }
+                }
+            }
+            Delegate::UserDefined(name) => {
+                if let Some(raw) = matches
+                    .iter()
+                    .find(|attribute| attribute.qname == "meta:name")
+                {
+                    *name = Some(format!("custom:{}", string(&raw.value)?));
+                }
+            }
+            Delegate::Statistic(target, local) => {
+                for attribute in matches {
+                    if attribute.uri == META_NS && attribute.local_name == *local {
+                        let value = string(&attribute.value)?;
+                        add_abstract(metadata, *target, java_trim(&value))?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, metadata: &mut Metadata) -> Step {
+        if !matches!(self.matching.end(), Passed::End) {
+            return Ok(());
+        }
+        let value = string(&self.buffer)?;
+        self.buffer.clear();
+        match &self.delegate {
+            Delegate::Meta(property) if !value.is_empty() => {
+                let joined = add_joined(metadata, property.name, &value);
+                metadata.set(property, &joined);
+            }
+            Delegate::UserDefined(Some(name)) if !name.is_empty() && !value.is_empty() => {
+                let joined = add_joined(metadata, name, &value);
+                metadata.set_name(name, &joined);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn characters(&mut self, units: &[u16]) {
+        if self.matching.text() && !matches!(self.delegate, Delegate::Statistic(..)) {
+            self.buffer.extend_from_slice(units);
+        }
+    }
+}
+
+/// The state of `getContentHandler`'s handlers, behind
+/// `NSNormalizerContentHandler`; each event takes the `Metadata` they
+/// write.
+pub(crate) struct MetaState {
+    dublin_core: Vec<ElementHandler>,
+    /// `dc:date` and `dc:subject`, which follow `meta:creation-date`.
+    dated: [ElementHandler; 2],
+    branches: Vec<Branch>,
+}
+
+impl MetaState {
+    /// Fresh handlers.
+    pub(crate) fn new() -> Self {
+        let meta = |element: &'static str, property: Property| {
+            Branch::new(
+                matcher::composite(
+                    matcher::element(META_NS, element),
+                    matcher::element_text(META_NS, element),
+                ),
+                Delegate::Meta(property),
+            )
+        };
+        let mut branches = vec![meta("creation-date", CREATED)];
+        branches.extend(
+            METAS
+                .iter()
+                .map(|&(element, property)| meta(element, property)),
+        );
+        branches.push(Branch::new(
+            matcher::composite(
+                matcher::element_attribute(META_NS, "user-defined", "name"),
+                matcher::element_text(META_NS, "user-defined"),
+            ),
+            Delegate::UserDefined(None),
+        ));
+        branches.extend(STATISTICS.iter().map(|&(target, attribute)| {
+            Branch::new(
+                matcher::element_attribute(META_NS, "document-statistic", attribute),
+                Delegate::Statistic(target, attribute),
+            )
+        }));
+        Self {
+            dublin_core: DUBLIN_CORE
+                .iter()
+                .map(|&(element, property)| ElementHandler::new(element, property))
+                .collect(),
+            dated: [
+                ElementHandler::new("date", MODIFIED),
+                ElementHandler::new("subject", SUBJECT),
+            ],
+            branches,
+        }
+    }
+
+    /// The handlers in `TeeContentHandler` order: the Dublin Core ones,
+    /// `meta:creation-date`, `dc:date`, `dc:subject`, then the rest.
+    fn each(
+        &mut self,
+        metadata: &mut Metadata,
+        mut element: impl FnMut(&mut ElementHandler, &mut Metadata) -> Step,
+        mut branch: impl FnMut(&mut Branch, &mut Metadata) -> Step,
+    ) -> Step {
+        for handler in &mut self.dublin_core {
+            element(handler, metadata)?;
+        }
+        branch(&mut self.branches[0], metadata)?;
+        for handler in &mut self.dated {
+            element(handler, metadata)?;
+        }
+        for handler in &mut self.branches[1..] {
+            branch(handler, metadata)?;
+        }
+        Ok(())
+    }
+
+    /// `startElement`.
+    pub(crate) fn start(
+        &mut self,
+        metadata: &mut Metadata,
+        uri: &str,
+        local_name: &str,
+        attributes: &[Attribute],
+    ) -> Step {
+        let uri = super::body::map_old_ns(uri);
+        self.each(
+            metadata,
+            |handler, _| {
+                handler.start(&uri, local_name);
+                Ok(())
+            },
+            |branch, metadata| branch.start(metadata, &uri, local_name, attributes),
+        )
+    }
+
+    /// `endElement`.
+    pub(crate) fn end(&mut self, metadata: &mut Metadata, uri: &str, local_name: &str) -> Step {
+        let uri = super::body::map_old_ns(uri);
+        self.each(
+            metadata,
+            |handler, metadata| handler.end(metadata, &uri, local_name),
+            Branch::end,
+        )
+    }
+
+    /// `characters`.
+    pub(crate) fn characters(&mut self, units: &[u16]) {
+        for handler in self.dublin_core.iter_mut().chain(self.dated.iter_mut()) {
+            handler.characters(units);
+        }
+        for branch in &mut self.branches {
+            branch.characters(units);
+        }
+    }
+
+    /// `ignorableWhitespace`: `ElementMetadataHandler` takes it as
+    /// characters; the `MatchingContentHandler` delegates ignore it.
+    pub(crate) fn ignorable_whitespace(&mut self, units: &[u16]) {
+        for handler in self.dublin_core.iter_mut().chain(self.dated.iter_mut()) {
+            handler.characters(units);
+        }
+    }
+}
+
+/// [`MetaState`] over its `Metadata`, as a SAX handler.
+pub(crate) struct MetaHandler<'m> {
+    metadata: &'m mut Metadata,
+    state: MetaState,
+}
+
+impl<'m> MetaHandler<'m> {
+    /// Handlers writing to `metadata`.
+    pub(crate) fn new(metadata: &'m mut Metadata) -> Self {
+        Self {
+            metadata,
+            state: MetaState::new(),
+        }
+    }
+}
+
+impl ContentHandler for MetaHandler<'_> {
+    fn start_element(
+        &mut self,
+        uri: &str,
+        local_name: &str,
+        _qname: &str,
+        attributes: &[Attribute],
+    ) -> Step {
+        self.state.start(self.metadata, uri, local_name, attributes)
+    }
+
+    fn end_element(&mut self, uri: &str, local_name: &str, _qname: &str) -> Step {
+        self.state.end(self.metadata, uri, local_name)
+    }
+
+    fn characters(&mut self, units: &[u16]) -> Step {
+        self.state.characters(units);
+        Ok(())
+    }
+
+    fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+        self.state.ignorable_whitespace(units);
+        Ok(())
+    }
+}

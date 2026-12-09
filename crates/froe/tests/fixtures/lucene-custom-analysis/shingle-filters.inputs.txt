@@ -1,0 +1,979 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	Ａp5Mﾞ文6=らÿ0िＡ̀>ıÆ本P:ııａ̀:ﾞkß０าà한­Ａo5ل]ＡU中า8่xI>+
+text	D​Ａｶ語à8ﾞع3語Æひع\ud835\udc00@क=국िａＡひ่9​ß\\　่è@Iø7ُعİy
+text	กø中;{6#Æ中ก`/1̀\\2らナı\u2028!ａrA \u2028ÿ​らåا? øｶ&1/語à\u0085ا　０4̀\u20280́\ud83d\ude00
+text	4ＡİgN+
+text	０[국éß\u2028ﾞ่#ナｶ4mａ6V.7Eَ　Æ語8ı9å̀ıع 日​A
+text	​"#ａÿ'क lَ語่ｶカ9िm국　
+text	א4\u2028عＡ4:ａ3Aﾞ}@Ａ9０カ　ﾞ"\udc00"語
+text	０ :กİ\t̀０2ßß中０ב6文َ
+text	"3\rｶا日\ud840\udc00D9\u0085\u0085\u2028,\ud800Rﾞ̀कø中
+text	　中xåİ4ａİ^語カ,本4\u008568i
+text	 àカ<ﾞuבक81­åａ日F8œ~­ב\ud83c\udde6hｶ/\udc00àÆå8-Ａ E $Ａ
+text	åNnｶل\ud800ُ/ﾞ&viqعナ語/0　\ud83d\ude00İ\ud83c\udde6日<j語\ud835\udc00.क1̀́日­"5िıＡ4\u2028ナ̀́œ中０mJ}éÿ>gıs+Æ8
+text	9å},らaﾞeC zﾞå N\t中vａ İ̀文3 'ُ　ßßW4文C80 า0ا​ﾞعＡßﾞÆａø中０
+text	*øà０語０1ßS&\u0085００Æ０wاy\u0085PＡ한)İÆ
+text	عKUøकNｶıا\nｶら本åİ\ud83c\udde6
+text	end b\tlazy
+text	red
+text	Lazy tv
+text	d b york
+text	brown the c forest c  FOX  e wi gib\tny dog and
+text	brown\twood , bar b b wood
+text	z\tThe e tv  end fox , york\tThe wood ny
+text	gib\tb\tz wi , a x86_64\nnew , hello fi\tof
+text	end dog x86_64 wi hi fox hi\nhello\nx The
+text	Quick , woods , hi
+text	the\nof\ntv quick
+text	GB o'reilly\nbar red  quick , z  new , d fox\nthe\thi
+text	Lazy  fi\tred jumps fox
+text	a , bar  new y
+text	york , and
+text	the
+text	hello a foo , new\to'reilly of  end
+text	a\nlazy  wi
+text	speedy foo end  bar red , fox , d  hello b
+text	woods , jumps x86_64 new end fox tv forest fox
+text	fi\nd  GB c wi  brown\no'reilly\no'reilly , speedy\nend , The d
+text	d  tv , z the bar\thi\tny , hi
+text	wi  wi gib\nTV\nthe dog  gib ny\tnew\nwi
+text	b\nnew lazy  quick\tQuick\tred , end
+text	foo\tx86_64 Lazy\nspeedy  fi
+text	speedy\nof  tv bar , y\njumps\tbar brown , tv\tfi
+text	a
+text	a b
+text	a b c
+text	the a
+text	a the
+text	the the the
+text	a the b the the c
+text	x the the the the y
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	is ny
+text	is\thello\td\nof
+text	of brown a\ta , and brown\tis , is brown\tbrown , c
+text	a , fox\tquick y and  hi  and , red , bar
+text	fast\nis , is e\tand\nfox\nis\nb
+text	and
+text	brown\nof and of , quick and\nof x
+text	the , x , red  hi x\tquick , b is  hello , foo\nof
+text	a , the , hi\tis , york\ta , york of
+text	foo e\tfast of\ta , is\nand , fast , a a  of , d
+text	x wi a and , red  and  is , a\nis
+text	a\ta and and new\ta\nand foo new ny
+text	the a\nred\nthe e  of , new and a  y  fox the
+text	c  of\nis , is and\tand y
+text	of a  fast a  is , is  ny , hi
+text	new\na the red is e york  quick the\tc  of  a
+text	and , brown the  is a a , wi  hi bar is hello\nhello
+text	is\nbrown\tand\nb
+case	shingle-2-2-ut-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	2
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-2-ut-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	2
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-2-uf-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	2
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-2-uf-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	2
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-3-ut-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-3-ut-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-3-uf-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-3-uf-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-3-ut-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-3-ut-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-3-uf-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-3-uf-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-4-ut-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-4-ut-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-4-uf-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-2-4-uf-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-5-ut-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-5-ut-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-5-uf-nf
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-3-5-uf-nt
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-default
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+inputs	0-31,88-89,32-38
+end
+case	shingle-separator-empty
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	tokenSeparator	String	
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-separator-long
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	tokenSeparator	String	_-_
+prop	filters/Shingle_1	maxShingleSize	String	3
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-filler-empty
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	fillerToken	String	
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-filler-word
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	fillerToken	String	FILL
+prop	filters/Shingle_1	maxShingleSize	String	4
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-filler-word-no-unigrams
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	fillerToken	String	FILL
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-filler-separator
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	fillerToken	String	
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	maxShingleSize	String	3
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-after-synonym
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	m.txt
+packed	filters/Synonym_0/m.txt	new york => ny, nyc\x0any => \c26,8;\x0awi fi => wifi\x0alazy dog => sleepy hound\x0athe quick brown => tqb\x0a\c19,12;fox => qbf\x0a\c17,9;, red fox\x0aa b c => x y z w\x0ajumps => leaps over\x0aend => the very end\x0a
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	maxShingleSize	String	3
+inputs	0-69,0,70-72,0,73,0,74-77,0,78-84,69,85-87
+end
+case	shingle-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/Shingle_0	name	String	Shingle
+inputs	0-38
+end
+case	shingle-random-00
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	the\x0aof\x0aand\x0aa\x0ais\x0a
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-01
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-02
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-03
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	 
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-04
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-05
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-06
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	 
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-07
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-08
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-09
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-10
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-11
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-12
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-13
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	 
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-14
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-15
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-16
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-17
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	6
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-18
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-19
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-20
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	6
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-21
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	2
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-22
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-23
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	2
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-24
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	6
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-25
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	 
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-26
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	2
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-27
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-28
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-29
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-30
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-31
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	6
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-32
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	6
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-33
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-34
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	true
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-35
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	5
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	 
+prop	filters/Shingle_1	fillerToken	String	<>
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-36
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-37
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	4
+prop	filters/Shingle_1	maxShingleSize	String	7
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	·
+prop	filters/Shingle_1	fillerToken	String	
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-38
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	4
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	false
+prop	filters/Shingle_1	tokenSeparator	String	 
+prop	filters/Shingle_1	fillerToken	String	_
+inputs	90-100,0,69,101-107
+end
+case	shingle-random-39
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	\c16,16;
+prop	filters/Shingle_1	name	String	Shingle
+prop	filters/Shingle_1	minShingleSize	String	3
+prop	filters/Shingle_1	maxShingleSize	String	3
+prop	filters/Shingle_1	outputUnigrams	String	false
+prop	filters/Shingle_1	outputUnigramsIfNoShingles	String	true
+prop	filters/Shingle_1	tokenSeparator	String	+
+prop	filters/Shingle_1	fillerToken	String	\ud83d\ude00
+inputs	90-100,0,69,101-107
+end
+case	shingle-max-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	maxShingleSize	String	1
+inputs	82
+end
+case	shingle-min-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	minShingleSize	String	1
+inputs	82
+end
+case	shingle-min-over-max
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	minShingleSize	String	4
+prop	filters/Shingle_0	maxShingleSize	String	3
+inputs	82
+end
+case	shingle-max-nan
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	maxShingleSize	String	two
+inputs	82
+end
+case	shingle-min-nan
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	minShingleSize	String	 2
+inputs	82
+end
+case	shingle-unknown
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	foo	String	bar
+inputs	82
+end
+case	shingle-negative
+prop	tokenizer	name	String	whitespace
+prop	filters/Shingle_0	name	String	Shingle
+prop	filters/Shingle_0	maxShingleSize	String	-3
+inputs	82
+end

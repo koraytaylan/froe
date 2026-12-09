@@ -1,0 +1,2143 @@
+# Written by compact.py from the full files; see README.md.
+text	The children's books are running on the tables at John’s houses
+text	Die Kinder spielen im Gärten und die Bücher liegen auf dem Tisch daß häuser Straße
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	X\u2028;اaR2
+text	5139@０4ＡE|ナr本%^?한\udc00ｶı*p らاع\u2028é{ﾞבœกُ4０َ
+text	ひ\u008526ﾞ中א\ud83d\ude00 中;ｶ52àａナＡＡａÿX œｶœB9é1
+text	Ａ7i9Vาकَ日 Xカ́국̀文
+text	à한2０(Ａ#İ3\ud83c\udde6​ａُカ\udbffßø本0０@" \ud83c\udde6&̀\u2028M\\h6\udc00271
+text	ａि:n \ud83c\udde6าgœ8?İナ3́ıב86\ud83d\ude00ُ
+text	الكتاب في المكتبة والأولاد يلعبون من على
+text	-Q3\ud801\udc00ｶก
+text	F­０\ud840\udc00국 /­Æé'm
+text	-2אxß語ｶ 本\ud801\udc00\ud83c\udde6語k)
+text	\u2028कｶلœ2ı​ø "ｶلひİ한ら語Æ \ud83c\udde6
+text	국ﾞｶ)à60åﾞœıא\ud801\udc00\u20282 中́中
+text	\ud840\udc00ıُา.Ａاøà語<İ}０ ÿ?̀א7|j\u00857
+text	Книгите са на масата и децата четат
+text	AlWßNzDَ­ｶ"œX
+text	39 \ud801\udc009pÿ-Ａא\nナ국́０국文ナUา่िàiKÆＡ­̀\ud835\udc00اZَ^é ­　ﾞ
+text	कＡ
+text	O27​9\u0085ि\\>\u0085\udbff　ı عﾞ 
+text	́日本語　ｶ่ﾞ本5"Æ０
+text	Os meninos estão brincando com as bolas na praça
+text	カ語日本|~\\\u2028aœtि국
+text	ａà!０g
+text	œ 8Tÿ4éก कsàא46k-^한ÿÆàéVلsａÿ3ÿ̀
+text	́é ع7iａaD　
+text	่H한|ａ０2Æ\n\ud835\udc00Q8語0Zn
+text	N\u0085\ud83d\ude00B0àिら０カﾞ\ud835\udc00ÿİ10]é]5\ud800ひ한2\ud83c\udde6!3０
+text	L'home d'aquell poble i l'escola dels nens s'han tancat
+text	ナ국$œ\u2028T6ＡQ|Æ 文dl文ａ6ｶｶİ8~اÿ́=​本　Æ\ud83c\udde6ら\ud83c\udde61ららgＡナ
+text	fَ ̀ กひل̀FWß　́日4اَn\u0085:8ا`
+text	कカ中日่िกs ßｶกＡn\udc00`ıu中|ı­
+text	\ud840\udc00日　(́ل\u0085語øひSgÆ文ﾞَ&َل1L\ud801\udc00\udc00 
+text	2\u2028ل U\u2028　אL$84İＡａａ語4ø本#5é日O
+text	ﾞ　\u2028­ﾞ
+text	中文分词 日本語のテキスト 한국어 문장 ＡＢＣ ｶﾞﾎﾟ and the
+text	J1本ก\u20286ナà_`क1日2ÿ7ｶ2אב7U่N( œE{3
+text	ǿmo\u0085語ع　\u0085中̀​ａ\u0085åひ한T\rk) t　uB@åナ中０
+text	4ｶｶ*
+text	Ａå3ﾞ'語œ$|d́
+text	中ナ542文ÆＡ
+text	ُاＡx8GｶＡ語कU\ud83d\ude00(\tｶå
+text	ئەم كتێبانە لە سلێمانی چاپکراون
+text	3ع́ｶ\u2028œ[０N0
+text	Æ9א5中่#_6本ａÆW>qक>َナ　i!ﾞVİ J8ａ_g\t\u0085ａ한
+text	ひ5\ud835\udc00å 文9カａ０K1０5*文é>éı่語'
+text	 ​eｶع국本9ב국4<らｶ\ud800ひ\udc004å文f국tC­Lا5éａ語​Vø
+text	\n!"Æก\\b국ıÆｶ=JL語א
+text	&\ud840\udc00ا̀́कİ中
+text	Děti si hrají na zahradě a knihy jsou na stole
+text	<3ÿ文.​กAﾞ+œİ­らि\nßि０v０　ि\t1;ａ한7ع )=İ０uُ ,\\
+text	בａل7\u2028@N่Ａ
+text	ÿ)\ud801\udc00ا
+text	ａａ5ＡéＡلก
+text	9ıß０6\ud83c\udde6T ﾞिカ3R　:àक\u0085œらø­à\ud83c\udde6åｶÆ日ि{0文اZ日​語
+text	Børnene leger i haven og bøgerne ligger på bordet
+text	à\ud840\udc00ıา4ａ9f日\u0085ُ０่ナ \u0085क本9０َらナらÆø4V本ｶ
+text	5Oａ語2\ud83d\ude00̀6日qकَT{\ud83d\ude00̀Zı\ud835\udc00文[8o/ひ/3ら
+text	Ａ0<\ud835\udc00ُ|å０ ` nि​\ud840\udc00  øक
+text	ａfİع文ﾞﾞ­h^िक本H4\ud800اａİ#2ÿP3 국語(8SÆिבひœœø\udbff
+text	^5Æ​าב̀Ａ­
+text	̀ﾞN8ら'ａＡ9"ﾞÆ­4à\ud800éら中
+text	_̀ナ\u0085文ل中한าÆَُs5０ב​ａ \u0085!Sב
+text	ع­ カÆ7MＡG­ﾞ7語(\ud801\udc00　​lœ\ud840\udc00ב1h-e\ud835\udc00İ０カ9\u0085\udc00า;Ａาａ
+text	k\u2028\ud835\udc00\t2らｶ０5\ud83d\ude00ع=\\ İＡَ\ud83d\ude00
+text	​ナ０ُ^０\ud835\udc00０本عא\ud800００\ud83c\udde6V+_ａ่M'\ud801\udc00ひœÆﾞ​
+text	̀국\u2028{\\å\ud840\udc00@m71R1)
+text	C\ud801\udc005
+text	Τα παιδιά παίζουν στον ΚΉΠΟ και οδυσσεύς
+text	َ7
+text	عカ\ud835\udc00 カX\ud83c\udde6ﾞ
+text	8０
+text	6é%ナ\u0085 K7０ｶÆ`W０øyｶ\ud835\udc00
+text	​Ａ̀​０\ud840\udc00œَ
+text	C3日œ 本한Ａ\ud835\udc00\ud83d\ude00בøﾞ7Cı０́ıकıＡ語éＡ}>َ日9
+text	7
+text	\u00855ﾞาา０
+text	\u0085<\ud835\udc00İُ"らひ] 9ﾞ\u0085#à{5YK_عérａａ­"Fy日국
+text	　\nİ 3Ａ(本らาאا%ナ日j@6
+text	 ａिकกาב文　\ud835\udc00\ud840\udc00.ß\ud800אF)​０ĆÆ
+text	ﾞé́X국4אａ898िà\u0085xøà
+text	Los niños están jugando en los jardines con las pelotas
+text	日カéｶｶकå語\u0085\udbff\ud840\udc00$76اعُ\t日カéœา\udc00ら
+text	Ａא
+text	ıひ　ａカ​l\ud840\udc007本
+text	lıà5\u2028\nกéａ3Z\u2028j%øå8\ud840\udc00j3 ｶ5&+कาَ
+text	בX日א\ud83c\udde668K04本日ａ5국ا6́U　2y\ud83d\ude00A*\ud83d\ude00å̀ı8​/wUُàIＡ[ 
+text	Haurrak lorategian jolasten ari dira eta liburuak mahai gainean daude
+text	Q"\n|ı́Hａاå\ud835\udc000­\u2028S̀لD한/本ع\u2028\ud835\udc00らカt語
+text	ि한\u0085\u2028ら̀Ａ\ud83d\ude00]­å43َé8\ud835\udc00َ\ud83c\udde6中K%78/X
+text	ａ 57*6
+text	*ら่لÆ3
+text	å`ａａｶａ4ßカ \u0085 ナ文　า
+text	کتاب‌ها روی میز هستند و بچه‌ها بازی می‌کنند ي ك
+text	?\u0085éعि} 9
+text	ｶ​ａqلßก1文77\ud800Ａ̀Bø̀
+text	ก́カ5ُ語​　Wà3 ÿｶ\\{ひُ9\ud801\udc00%Æ語>ل ナi
+text	ع​ｶ̀文カ~ｶａàｶ　#ひُカ̀àC`Pｶُ­
+text	中本ا日œｶœ\udbffｶב,Zカ\ud801\udc00`­日０ÿａ?bา́Z中א\u0085\ud835\udc00ﾞﾞé|5िﾞ\ud801\udc00ｶ6국
+text	ا́ｶıﾞ한éı$ا\ud835\udc00ı9한4กS한3ｶｶ​øz4
+text	Lapset leikkivät puutarhassa ja kirjat ovat pöydällä
+text	ÿ1Lلœdａ日*א2ａÿ?1Æ|øカ2ﾞعกø4ßि
+text	０َh}0कＡ9０ع語０\u0085文\ud83c\udde6ि中語> ̀%6\udbff_​文A e０l
+text	|5ﾞåÆＡ\udbffａ;　TＡａﾞ
+text	\ud800
+text	1Æ ナ1
+text	 ﾞ
+text	L'enfant d'aujourd'hui jusqu'à l'école les chevaux mangérent qu'il
+text	本
+text	本０­å3 \ud801\udc001\ud835\udc00한ﾞבｶａå文ß2~語א
+text	文日 ,8@ﾞ\ud83d\ude00xø29カ­̀文本กَL０7０ßİ'Kfｶ\u0085\u0085>5\ud835\udc00́文
+text	7,\u0085ａ中f\ud840\udc00\ud840\udc00ُ中8\t|"ÿ\ud840\udc005V\u2028０6Wا0本`ａ０Ａ
+text	\ud840\udc00ｶ&:ｶ ßاrøøナÆひ\ud840\udc00कİ\udc00​中;\u0085ｶé국N0ｶć!า
+text	̀œ
+text	n-athair nAthair t-sláinte tUisce h-áit d'fhág m'athair b'fhéidir na hUiscí
+text	k　\ud835\udc00à$ا한\u0085­ı}5ら2~カ０7\ud835\udc00Sナ０7
+text	 AＡ32[َאﾞ​ø日א０}ا\ud840\udc008ｶل국文xﾞ3\ud83d\ude00\u2028ع　8ø$اy\ud83c\udde6­\ud801\udc00
+text	בﾞå​\ud83d\ude00
+text	G่OカœéÆ>=\ud83c\udde6\ud801\udc00文\ud800Vב́　3ｶ>
+text	)िı­p gﾞœ
+text	ُ 7ẁَُ<œ語2ナ한Æ ?\u0085(本6\udc00)국\u2028ב
+text	Os nenos están xogando nos xardins coas pelotas
+text	בsàُø4Z\ud801\udc00า@Nhिلａ́本(０5en文本\ud83c\udde6ﾞُ
+text	ａ국8文̀ل語​국_Iﾞ­́\udc00
+text	(Æéב2日０\ud840\udc00０!'­G\ud83c\udde6ﾞ語p9ُ​ُｶO日
+text	Ａ​0K文국2０
+text	ø ل­กmyｶpｶ­@า０日̀本@ａａ한^าåひ6C̀中é0
+text	f% 8ｶ]ｶａ3\ud83d\ude00ُ̀ｶcv,０국َ\u2028ナ한ａ0​ıि637ａع5_å\ud83d\ude00　\u20289M
+text	बच्चे बगीचे में खेल रहे हैं और किताबें मेज़ पर हैं
+text	ナ (ﾞ文1ａ\ud800ıｶ\u0085Xｶ> åmÆøÆàｶ̀\ud835\udc00İ本ﾞＡTナ0\ud835\udc000
+text	\u0085\u0085本Uक
+text	Ａｶİ\u0085̀8
+text	ら7文\u2028ＡÆกُ\ud835\udc00국文œ文øI日０y한א국本لि3Ａ2ａD
+text	국　कก)語ُıåא*本\ud83c\udde6yา\ud835\udc00[\u2028Ａ국*ُ­~าÿา日2ُिก̀\u0085\ud83c\udde6
+text	\ud83d\ude00ع{<ら3ｶｶ́7اら́Ａmक文0ि文­ｶİ́K文1ら68कُ2ａ7
+text	A gyerekek a kertben játszanak és a könyvek az asztalon vannak
+text	ナs　=ｶ́ 語0é\u0085r74åَıلß\u0085Q_|4̀jُNVCกœà8&ÿक\ud840\udc00
+text	>국ａ-nｶعK​\ud83d\ude00\t^語Ａ­\ud801\udc00jｶV 1０Nﾞ|　
+text	한\u2028らक"ב\r!０9ﾞV한　1\u0085\ud840\udc00中 ا\u0085́한ａ
+text	 7#\ud835\udc00َ́UＡُ@אＡéلSａ4ａ1ナﾞœ
+text	[\ud835\udc00ａعａらTُ한ひ8لا\udc00　xRﾞひÿلjﾞ(　=
+text	Xoｶ3\u00852åå​88%\\1日`０語\ud83c\udde6
+text	Երեխաները խաղում են այգում
+text	263ＡT０中D​ａEßلｶ文א3ＡC０+i\ud840\udc00ב8 ひ%कＡｶ
+text	9本\ud835\udc00Ａé\ud83c\udde6%h̀국 *ıQ​日\ud801\udc00\ud835\udc00اm　<カבｶＡＡ
+text	>0;文22０7ل k
+text	ひ\udc00=\ud835\udc00\u0085ßع)文àœ @語日िr­
+text	ナกéœß　
+text	\ud835\udc005i7
+text	Anak-anak bermain di taman dan buku-buku ada di atas meja kebersihan
+text	5ﾞm
+text	å%क本ａ1œyｶ2oａ]?ı่tg\udc00vａÿå文 語ßאא3v-8̀0
+text	ら12าN\u0085#76\u2028語#ナ}\nلcिı
+text	\ud835\udc00\r
+text	{s​œßoıกاÆ कﾞ\nक4å ﾞ̀ｶ_d 　ａ̀\udc00
+text	\ud840\udc00Ａا​ａ1ि4ナßbI*rœｶå38日
+text	L'uomo dell'anno e gl'italiani nell'autunno all'aperto c'era un'altra
+text	ก\n` M\ud83d\ude006０Æｶａ\u0085Æ​iひ;g:\ud840\udc00
+text	@אø\udbff1­　.\ud835\udc003\u00855
+text	K
+text	­ıُ \udbffI68日िÆ국\tßｶ3\ud83d\ude00Uf9０カX\u00855ﾞﾞnא
+text	Bērni spēlējas dārzā un grāmatas ir uz galda
+text	́é０日å０ｶａ語s;カ.\ud835\udc00 
+text	̀​ﾞ%%　3らَ한^िåＡ\u0085
+text	1\r0ב$D\u0085本０é1̀국\u0085h­B0日\u2028f44א­åعא:=文20ि
+text	46Jﾞ
+text	R,０\u2028İ7X,ı9_\u20281日\ud83c\udde6,Y;øl\nकB5ا\udc00\ud801\udc00 
+text	-)åZt0/Ａひ
+text	De kinderen spelen in de tuinen met fietsen en eieren bromfiets kind
+text	Æ%gａG０ａ\u0085ב86ก​Æ국　*
+text	3ｶﾞ่̀ｶø א1
+text	　ひ]jＡＡ\u2028@ב　İg
+text	ａ[1َÆÆ日1한4कａ}Æｶ\ud83c\udde6ＡاＡ中
+text	\n&文 กH\ud840\udc00า.[Gv́6øि9Iåà\ud801\udc005عøE０らp ​­ﾞ 
+text	Barna leker i hagen og bøkene ligger på bordet
+text	ﾞिｶａひ̀ＡאV한%ａœひＡß한
+text	mिＡＡj*­
+text	국िO2ｶœ\u2028İé국İ ̀ひ　่\ud835\udc00à́}-ÿבひøø\u0085Ａİ文$َS本カ
+text	Ａ́_ナَ\ud83c\udde6\ud801\udc00ß>ßøक\u0085
+text	z日àà5　\ud801\udc00ﾞｶ M-pàَ่０่F文אàßｶ한
+text	́ﾞกsÿ6ｶ \ud801\udc00ÿ่éåَา한 [ナ*ÿ­ﾞßTｶm\ud83d\ude00ｶß\ud83d\ude00\u0085(_文wå
+text	As crianças estão brincando nos jardins com as bolas
+text	ع1\ud840\udc00ı\ud83c\udde6ａＡ\ud801\udc00　8​０Ａ=&lＡKاF6!18　
+text	Cا97ﾞカ=$\t3Ａ-V０한\ud83c\udde6^28文ع\ud83c\udde6Sら中
+text	5ÆＡिひ́0fि０ａら­14w
+text	中­Æ<[İht1ggÆ​Ａב,
+text	ａİｶ
+text	Copiii se joacă în grădină și cărțile sunt pe masă
+text	Pבﾞàกk-œ$øاœ０Z한4ل\ud835\udc00\udc00ナ C$
+text	kvœß;語2ÿıø\ud83d\ude00ב\ud83d\ude004;4o+​
+text	ø̀ａàَ\ud83d\ude00ａ?ｶ1ﾞ０​)Ａ{1ُａmﾞא~ø่7국ﾞﾞ:C43Æ日
+text	ÿ0.Z０́tıُ​한Y9ع0ø­عﾞ\u0085ÿ \ud835\udc00 é7ıב
+text	Дети играют в саду и книги лежат на столе была 123
+text	่ﾞ9ßกב日1 3\tकＡÿø\ud801\udc00
+text	­ａ​ナ|"tA本िक9０عø\r한ि&4한ı! 
+text	C０
+text	3\u2028İ\ud800\ud83d\ude00CَＡ,ÿå한日０6ｶ\u0085O_à
+text	3\u2028​\u0085ก\ud800åבُZא文ıh~a اカ\ud840\udc00\udc00ß0בカב'*국4ßø7ｶ
+text	कøَカ)ﾞﾞา\ud835\udc00d̀)2&8:H:\ud801\udc00कİ文h\u0085　>
+text	~０ `4\ud835\udc00H́cW าåבø\\ !
+text	ﾞ文\ud840\udc00pُا8カｶ日­~ß7̀ıÿ.文1Ａ7ב
+text	カا*Ａœy０u日ﾞ
+text	:文​ＡAİＡاǼﾞ文국\u2028ナ
+text	中０rœÆİ\ud840\udc00\ud83d\ude00gßå[ａà6D\ud801\udc00\\่ａ　ナ3ａ\udc00o한u{าع
+text	;文ǼU文7V\ud83c\udde6\ud801\udc009́éकİُ한文İn่א-
+text	０\udc00
+text	า　\r 6́ｶ9국ﾞ31 ﾞSYａع０\ud83d\ude00L่語 7　文국j6ｶ\u0085\ud840\udc005=] 
+text	ひ
+text	uａ<\udbff文6z本:ｶﾞœ8ｶ語z\ud801\udc00 ら!+\n０`D한한ひ9g̀文4
+text	ב8Ａ6u　่̀3ｶ̀7é\u2028İİＡ한่2[
+text	 M\ud801\udc00​عYc2​عuœ中\ud83c\udde6ﾞ9Iå1Z\ud83c\udde64jひ91)H9\u2028Z\u2028０<ก
+text	\ud83d\ude00\ud83c\udde6​+5u\ud83d\ude00　\u0085َבع5aבＡ 9́~Dナก日בב́カｶİ­　\ud83c\udde6?Ａ
+text	　Ａ31Æא َ́０:בà5&Ａก̀å5אé?ｶ
+text	ل\ud801\udc00語7ُœÿבå
+text	ß4ａ中
+text	Zｶعà&日gि{\ud801\udc007'>
+text	9　Ａ\nｶعø０"́İ\ud801\udc00ßאＡÆMａ\ud83d\ude00
+text	국
+text	Æक\r​ \ud840\udc00０Æé０ｶع\u2028;َひ Ａ5語I \ud801\udc006­กDｶ7ع本­ıＡ8ﾞée ع
+text	@กR日yａﾞｶø3語\udbffＡ9\ud840\udc00XａＡø文ひMq'2́øøG００yُ­|
+text	ら=\ud83d\ude000\ud83c\udde6œß3　0Pａ
+text	Barnen leker i trädgården och böckerna ligger på bordet
+text	ก̀ひ０ナﾞא9İ\ud83c\udde6０7#65à́
+text	Ａก38bا\ud8004å8 tُCø\ud801\udc00ら中Nÿا#5국6Æבà~ａ3\udc00ि1本8n
+text	\ud835\udc00ａカ０Qナvåｶboאœि|ａ2
+text	qＡÿ​8\ud840\udc00N
+text	­ﾞ8\t 　ع0ُ語กＡGאtＡ่่6\ud835\udc00\udc00I\ud83d\ude00V9らﾞ ;Nａ本62ｶａH
+text	?3ａ"7語[ا~​カ\u2028한Æ[\ud83d\ude002らُ|ُ&０̀àO8本^中\ud83c\udde6　nß\u20280中日à
+text	การที่ได้ต้องแสดงว่างานดี and the
+text	ßา­０ (００­ÿ9ｶø本ｶＡカ2 œ０­​\u0085uع)2क+ÿ5!'dA5ox
+text	Æ０لｶÆلßक`　０é語क\ud801\udc00าå\ud801\udc0067T\ud801\udc00ナ0?ａｶ국QNr1ב　éå
+text	lक中日本عNAİ́क０1ก اÿx8
+text	ß０bN本 aÆ1\ud83d\ude00 8PøSh\ud840\udc00!(œZ
+text	क
+text	4ａI9.-@한ひع
+text	Çocuklar bahçede oynuyorlar ve KİTAPLAR masanın üstünde ISPARTA
+text	4ı한\ud83d\ude00*LYナ.h1０\ud835\udc00Ａ8wＡr文́ßjひD文ÿ́1ﾞbVéＡiら́Æา0
+text	Jß6(b　\u0085å국II17日\u2028?ÆＡｶ"œ7\ud840\udc00\u2028G\ud840\udc00é­9語àv
+text	J０l語िＡéひ#̀कナナ0&語İא\ud835\udc00ナ1́ß 
+text	Æ8\ud840\udc00בı­~ع本　本\ud835\udc00\ud835\udc004T Æि क\ud801\udc00\u0085
+text	%่
+case	OakAnalyzer-3.0
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	0,0-21
+end
+case	OakAnalyzer-3.1
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	0,0-21
+end
+case	OakAnalyzer-3.5
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	0,0-21
+end
+case	OakAnalyzer-3.6
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	0,0-21
+end
+case	OakAnalyzer-4.0
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	0,0-21
+end
+case	OakAnalyzer-4.3
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	0,0-21
+end
+case	OakAnalyzer-4.7
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	0,0-21
+end
+case	OakAnalyzer-None
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+inputs	0,0-21
+end
+case	OakAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	the\x0a quick \x0a\x0a# not a comment\x0aFox\x0astra\xc3\x9fe\x0a\xc3\xa9t\xc3\xa9\x0a
+inputs	0,0-21
+end
+case	OakAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.jackrabbit.oak.plugins.index.lucene.OakAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	0,0-21
+end
+case	ArabicAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	22,0-15,23-28
+end
+case	ArabicAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.ar.ArabicAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	22,0-15,23-28
+end
+case	BulgarianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	29,0-15,30-31,2,32-34
+end
+case	BulgarianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.bg.BulgarianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	29,0-15,30-31,2,32-34
+end
+case	BrazilianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	35,0-15,36-41
+end
+case	BrazilianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.br.BrazilianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	35,0-15,36-41
+end
+case	CatalanAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	42,0-15,43-48
+end
+case	CatalanAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.ca.CatalanAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	42,0-15,43-48
+end
+case	CJKAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	49,0-15,50-55
+end
+case	CJKAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.cjk.CJKAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	49,0-15,50-55
+end
+case	SoraniAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	56,0-15,57-62
+end
+case	SoraniAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.ckb.SoraniAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	56,0-15,57-62
+end
+case	CzechAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	63,0-15,64-66,2,67-68
+end
+case	CzechAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.cz.CzechAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	63,0-15,64-66,2,67-68
+end
+case	DanishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	69,0-15,70-75
+end
+case	DanishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.da.DanishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	69,0-15,70-75
+end
+case	GermanAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	1,0-15,76-81
+end
+case	GermanAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.de.GermanAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	1,0-15,76-81
+end
+case	GreekAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	82,0-15,83-88
+end
+case	GreekAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.el.GreekAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	82,0-15,83-88
+end
+case	EnglishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	0,0-15,89-94
+end
+case	EnglishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.en.EnglishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	0,0-15,89-94
+end
+case	SpanishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	95,0-15,96-97,2,98-100
+end
+case	SpanishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.es.SpanishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	95,0-15,96-97,2,98-100
+end
+case	BasqueAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	101,0-15,102-105,2,106
+end
+case	BasqueAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.eu.BasqueAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	101,0-15,102-105,2,106
+end
+case	PersianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	107,0-15,108-113
+end
+case	PersianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.fa.PersianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	107,0-15,108-113
+end
+case	FinnishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	114,0-15,115-120
+end
+case	FinnishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.fi.FinnishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	114,0-15,115-120
+end
+case	FrenchAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	121,0-15,122-127
+end
+case	FrenchAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	121,0-15,122-127
+end
+case	IrishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	128,0-15,129-134
+end
+case	IrishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.ga.IrishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	128,0-15,129-134
+end
+case	GalicianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	135,0-15,136-141
+end
+case	GalicianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.gl.GalicianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	135,0-15,136-141
+end
+case	HindiAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	142,0-15,143-148
+end
+case	HindiAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.hi.HindiAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	142,0-15,143-148
+end
+case	HungarianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	149,0-15,150-155
+end
+case	HungarianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.hu.HungarianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	149,0-15,150-155
+end
+case	ArmenianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	156,0-15,157-162
+end
+case	ArmenianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.hy.ArmenianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	156,0-15,157-162
+end
+case	IndonesianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	163,0-15,164-169
+end
+case	IndonesianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.id.IndonesianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	163,0-15,164-169
+end
+case	ItalianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	170,0-15,171,2,2,172-174
+end
+case	ItalianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.it.ItalianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	170,0-15,171,2,2,172-174
+end
+case	LatvianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	175,0-15,176-181
+end
+case	LatvianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.lv.LatvianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	175,0-15,176-181
+end
+case	DutchAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	182,0-15,183-187,2
+end
+case	DutchAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	182,0-15,183-187,2
+end
+case	NorwegianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	188,0-15,189-194
+end
+case	NorwegianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.no.NorwegianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	188,0-15,189-194
+end
+case	PortugueseAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	195,0-15,196-198,2,199-200
+end
+case	PortugueseAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.pt.PortugueseAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	195,0-15,196-198,2,199-200
+end
+case	RomanianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RomanianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.ro.RomanianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	201,0-15,202,2,203-204,2,205
+end
+case	RussianAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	206,0-15,207-212
+end
+case	RussianAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.ru.RussianAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	206,0-15,207-212
+end
+case	ShingleAnalyzerWrapper-3.0
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	3.0
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-3.1
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	3.1
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-3.5
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	3.5
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-3.6
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	3.6
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-4.0
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	4.0
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-4.3
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	4.3
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-4.7
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	4.7
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-None
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	0,0-15,213-218
+end
+case	ShingleAnalyzerWrapper-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.shingle.ShingleAnalyzerWrapper
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	0,0-15,213-218
+end
+case	ClassicAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	ClassicAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.standard.ClassicAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	0,0-15,219,2,220,2,221-222
+end
+case	StandardAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	0,0-15,223-228
+end
+case	StandardAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.standard.StandardAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	0,0-15,223-228
+end
+case	UAX29URLEmailAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	0,0-15,229-234
+end
+case	UAX29URLEmailAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.standard.UAX29URLEmailAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	0,0-15,229-234
+end
+case	SwedishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	235,0-15,236-241
+end
+case	SwedishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.sv.SwedishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	235,0-15,236-241
+end
+case	ThaiAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	242,0-15,243-248
+end
+case	ThaiAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.th.ThaiAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	242,0-15,243-248
+end
+case	TurkishAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-3.1
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	3.1
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-3.5
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	3.5
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-3.6
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	3.6
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-4.0
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	4.0
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-4.3
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	4.3
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-4.7
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-None
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c47,47;
+inputs	249,0-15,250-254,2
+end
+case	TurkishAnalyzer-stopwords-4.7
+prop	.	class	String	org.apache.lucene.analysis.tr.TurkishAnalyzer
+prop	.	luceneMatchVersion	String	4.7
+packed	stopwords	\c47,47;
+inputs	249,0-15,250-254,2
+end

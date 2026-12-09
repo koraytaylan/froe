@@ -1,0 +1,1620 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	\ud835\udc00œ​\ud835\udc00Få\ud801\udc00א4ａ한ＡＡ한０^​　İø, \udbffqａひ\ud800ل́אａａ０िıCا\u0085A @ø\\é่2ก
+text	 اَ;78́ａا่０2a:9าＡ 文ıカu-らB̀99Y8​０語(ｶnら文कａw０* ก:\ud83c\udde6 +本ع
+text	ａ\udbffا\ud835\udc00中ひ<pナ국Ａ'\ud835\udc00０Vp本T\ud840\udc00,\ud840\udc00\ud801\udc005̀6
+text	Ａら　 本عَ̀\udc00İà\u0085IＡｶ 中\ud840\udc00
+text	&́"
+text	าİ< 本å0
+text	ａ​０?\nｶ!\ud83d\ude00p\ud83c\udde6ﾞ21nｶYå\u2028 j
+text	[?한nàc​;ıS6\ud800ि288à­Gaｶ　ل%_Y&åıﾞひＡ\ud801\udc00 
+text	ａｶÿ한C^gàا|ُ文ﾞिＡ"語h47Ａา0ıİ ­e9า9\u2028~­­ｶı6
+text	กß\udbff
+text	B\u0085,\ud83c\udde6\ud83c\udde6Rｶ\ud835\udc00אिb17\ud840\udc00ก"­　$क０ﾞy０\udc00Wａ
+text	Ａı3日कì語\u0085ａ9­ｶ
+text	h pP\ud801\udc00\ud801\udc00ÿ日文ａ1é국@ﾞ6|\ud83d\ude00İ71ÿ4X"\udc00ßבナ?َ\ud800ı^3ﾞ&ﾞ`中कÿ­า9\ud801\udc00
+text	@7ﾞ'국ل０­​:क
+text	quick and y\tx86_64
+text	new fast speedy\tand foo , z end fast , york\nspeedy
+text	y d
+text	new  FOX  red FOX  Lazy  wood\ty\tforest\nspeedy o'reilly\nny\tfox
+text	red new\tlazy , e wi\tLazy wood dog
+text	york , fi , woods Lazy , FOX  a , hello
+text	o'reilly , e\to'reilly
+text	x  fast york end e\nfast\twood , Lazy c FOX woods jumps
+text	brown\nand , woods wood , a b x speedy
+text	red
+text	b\ty\nd
+text	o'reilly\tjumps\ndog\nfast jumps new  Quick d\nspeedy\nfast GB
+text	GB gib\nfast\nyork\tc  hi TV y\tquick
+text	of d gib , bar dog\ta\tfast\tfast , jumps\tbar
+text	woods , Lazy gib brown\ttv  is\nspeedy , the o'reilly
+text	x86_64 hi x dog
+text	fox  forest forest\tred wi
+text	fi\tny  b , hi lazy
+text	gib  forest
+text	york\nof of d\twoods  speedy fast b york and foo
+text	hello\tgib
+text	is gib wood of
+text	york a\tThe\nand\nand wood  and\nLazy new of\nyork  jumps
+text	end tv\tlazy  z  y wi o'reilly
+text	TV\tand o'reilly  FOX , FOX\nGB TV
+text	x\tc\twoods  red , d d\nx86_64 , ny  york jumps and
+text	x86_64 GB , york x86_64\nend hi wi
+text	the the z  brown\tLazy lazy\njumps  quick
+text	FOX GB\nof wood  Quick\tFOX z\nfi
+text	b quick , x86_64 woods\ndog
+text	z c z
+text	x\nb foo
+text	hi  hi\nGB c hello  The fox  TV FOX foo
+text	and\nwi
+text	york Lazy  TV\nwood\nz\nx fast , dog
+text	quick TV , fast york\nlazy , gib\nc
+text	d  the , c speedy\twoods y\tlazy The
+text	new dog
+text	z , ny jumps Quick
+text	new york new york ny
+text	a b c d e
+text	a b c
+text	a b
+text	a
+text	c b a
+text	b c d e a b c
+text	the quick brown fox jumps over the lazy dog end
+text	quick brown fox
+text	wi fi wi fi
+text	x y yy y
+text	jumps
+text	end
+text	a b
+text	Straße STRASSE strasse İstanbul ISTANBUL \ud835\udc00
+text	foo fox
+text	The\ny
+text	Quick  wi  b the bar fast  lazy new
+text	york  wi\nend , jumps  york\tthe york\nbrown end wi , GB dog
+text	GB red york  a foo york
+text	dog d\te b  c  GB d\tred  x
+text	end b dog red dog
+text	e , FOX ny , y quick x c foo
+text	york d  york , the new y\ndog the\ndog hi\tnew\na
+text	x  Quick d , lazy
+text	quick end the\nbrown\tfoo  d d
+text	GB bar\tnew fox ny jumps hello , brown dog , fast dog e
+text	hi  lazy hi x\tfi x\nhi
+text	Quick Quick\nbar y  e e new jumps  FOX
+text	foo x , Quick
+text	bar fox\nnew hello
+text	end\nfast fox brown
+text	b\twi new Quick
+text	b jumps  a\tend\tx bar , red fast york foo new  fi
+text	new york new york
+text	the quick brown fox
+case	solr-basic
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	basic.txt
+packed	filters/Synonym_0/basic.txt	# a comment line\x0a\x0afoo => bar\x0ahello, hi, howdy\x0aquick,fast\x0aGB,gib,gigabyte\c9,9;s\x0aTelevision, \c12,10;s, TV, TVs\x0adog => hound, canine\x0a#ignored => never\x0a  lazy  =>  idle , slothful  \x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-basic-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	basic.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/basic.txt	\c185,185;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-basic-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	basic.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/basic.txt	\c185,185;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-basic-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	basic.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/basic.txt	\c185,185;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-multi
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+packed	filters/Synonym_0/multi.txt	new york => ny, nyc\x0any => \c26,8;\x0awi fi => wifi\x0alazy dog => sleepy hound\x0athe quick brown => tqb\x0a\c19,12;fox => qbf\x0a\c17,9;, red fox\x0aa b c => x y z w\x0ajumps => leaps over\x0aend => the very end\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-multi-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-multi-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-multi-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-overlap
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	overlap.txt
+packed	filters/Synonym_0/overlap.txt	a b => ab\c67,10;abc\x0ab c => bc\x0ac => cc\x0aa => aa\x0ab c d e => bcde\x0ad e, e d\x0ax => x\x0ay => y, yy\c51,9;\c100,9;, ba\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-overlap-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	overlap.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/overlap.txt	\c114,114;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-overlap-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	overlap.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/overlap.txt	\c114,114;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-overlap-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	overlap.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/overlap.txt	\c114,114;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-escapes
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	escapes.txt
+packed	filters/Synonym_0/escapes.txt	a\\,b => comma\x0afoo\\=>bar => arrow\x0a\\#not\c1459,8;=> hash\x0ax\\ y => xspace\x0aback\\\\slash => bs\x0atab\\tq => t\x0atrailing\\\x0a  spaced , padded  \x0a=> , =>\x0aa =>\x0a=>b\x0a,,quick,,,fast,,\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-escapes-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	escapes.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/escapes.txt	\c163,163;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-escapes-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	escapes.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/escapes.txt	\c163,163;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-escapes-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	escapes.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/escapes.txt	\c163,163;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-unicode
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	unicode.txt
+packed	filters/Synonym_0/unicode.txt	\xef\xbb\xbfstart => begin\x0aStra\xc3\x9fe, strasse, STRASSE\x0a\xc4\xb0stanbul => istanbul\x0acaf\xc3\xa9 => coffee\x0a\xf0\x9d\x90\x80 => bold\x0a\xce\x9f\xce\x94\xce\xa5\xce\xa3\xce\xa3\xce\x95\xce\xa5\xce\xa3 => odysseus\x0a\xe4\xb8\xad\xe6\x96\x87 => chinese\x0aM\xc3\xbcller => miller, mueller\x0a\xef\xbc\xa1\xef\xbc\xa2\xef\xbc\xa3\c929,8;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-unicode-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	unicode.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/unicode.txt	\c186,186;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-unicode-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	unicode.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/unicode.txt	\c186,186;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-unicode-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	unicode.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/unicode.txt	\c186,186;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-corpus
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	corpus.txt
+packed	filters/Synonym_0/corpus.txt	The, A, An\x0aquick, fast, speedy\x0afox, vixen\x0aWorld => Earth, globe\x0aHello \c28,9;greeting\x0aover the => above\c2105,18;er\x0aleading and \c946,8; => edges\x0aword => term, token\x0aword \c25,8;pair\x0ax86_64 => amd64\x0a123 456.789 => numbers\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-corpus-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	corpus.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/corpus.txt	\c233,233;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-corpus-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	corpus.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/corpus.txt	\c233,233;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-corpus-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	corpus.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/corpus.txt	\c233,233;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-dup
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	dup.txt
+packed	filters/Synonym_0/dup.txt	a => b\c7,13;c, b\x0ab, a\x0ac => c\x0aa, a, a\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-dup-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	dup.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/dup.txt	\c44,44;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-dup-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	dup.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/dup.txt	\c44,44;
+inputs	0-43,0,44-61,0,62-106
+end
+case	solr-dup-ignorecase-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	dup.txt
+prop	filters/Synonym_0	ignoreCase	String	TRUE
+prop	filters/Synonym_0	expand	String	no
+packed	filters/Synonym_0/dup.txt	\c44,44;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	whitespace
+packed	filters/Synonym_0/multi.txt	\c3156,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-whitespace-cased
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	WhiteSpace
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-keyword
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	keyword
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-keyword-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	keyword
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-letter
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	letter
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-lowercase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	lowercase
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-nosuch
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	nosuch
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-unknown-arg
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	whitespace
+prop	filters/Synonym_0	foo	String	bar
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-prefixed-arg
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	whitespace
+prop	filters/Synonym_0	tokenizerFactory.foo	String	bar
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-prefixed-version
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	letter
+prop	filters/Synonym_0	tokenizerFactory.luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-bad-version
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	letter
+prop	filters/Synonym_0	tokenizerFactory.luceneMatchVersion	String	9.9
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-keyword-buffer
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	keyword
+prop	filters/Synonym_0	tokenizerFactory.bufferSize	String	10
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-unported
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	multi.txt
+prop	filters/Synonym_0	tokenizerFactory	String	cjk
+packed	filters/Synonym_0/multi.txt	\c196,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-keyword-whole-values
+prop	tokenizer	name	String	keyword
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	k.txt
+prop	filters/Synonym_0	tokenizerFactory	String	keyword
+packed	filters/Synonym_0/k.txt	\c2893,24;\c146,16;\c127,11;, x\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-keyword-empty-side
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	e.txt
+prop	filters/Synonym_0	tokenizerFactory	String	keyword
+packed	filters/Synonym_0/e.txt	a =>  \\ \x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	tf-letter-eliminated
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	e.txt
+prop	filters/Synonym_0	tokenizerFactory	String	letter
+packed	filters/Synonym_0/e.txt	abc\x0a123 => x\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	s(100000001,1,'woods',n,1,0).\c30,13;2,'wood\c29,22;3,'forest\c31,20;2,1,'fox\c28,20;3,1,'quick',a\c30,19;2,'fast\c29,22;3,'speedy\c31,20;4,1,'o''reilly\c124,20;4,2,'o\c32,26;5,1,'\c536,8;\c33,22;2,'n\c60,21;3,4,'rapid\c156,20;6,1,'Laz\c185,21;6,2,'idle\c29,10;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/wn.txt	\c29,10;\c422,412;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/wn.txt	\c29,10;\c422,412;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-class-name
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	org.apache.lucene.analysis.synonym.WordnetSynonymParser
+packed	filters/Synonym_0/wn.txt	\c29,10;\c422,412;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-short-line
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c29,10;\c422,23;).\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-empty-line
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c36,30;\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-no-quotes
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c31,14;woods\c29,9;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-one-quote
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c59,20;\c29,9;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-empty-word
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c29,15;\c237,20;1,2,'\c479,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-blank-word
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c175,33;\c56,12;  \c27,10;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-single-members
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c57,40;\c594,18;
+inputs	0-43,0,44-61,0,62-106
+end
+case	wordnet-solr-text
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	wn.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/wn.txt	\c8514,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	missing-synonyms
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+inputs	0-43,0,44-61,0,62-106
+end
+case	unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	foo	String	bar
+packed	filters/Synonym_0/s.txt	\c11,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	nope.txt
+inputs	0-43,0,44-61,0,62-106
+end
+case	classpath-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	org/apache/lucene/analysis/nope.txt
+inputs	0-43,0,44-61,0,62-106
+end
+case	two-files
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt,m.txt
+packed	filters/Synonym_0/s.txt	\c8554,185;
+packed	filters/Synonym_0/m.txt	\c2458,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	two-files-space
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt, m.txt
+packed	filters/Synonym_0/s.txt	\c381,185;
+packed	filters/Synonym_0/m.txt	\c381,196;
+inputs	0-43,0,44-61,0,62-106
+end
+case	escaped-comma-name
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	a\\,b.txt
+packed	filters/Synonym_0/a,b.txt	\c363,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	comma-only
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	,
+inputs	0-43,0,44-61,0,62-106
+end
+case	empty-file
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	
+inputs	0-43,0,44-61,0,62-106
+end
+case	comments-only
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	# x\x0a\x0a#y\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	two-arrows
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	ok => fine\x0aa => b => c\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	empty-item
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	a, b\x0afirst\x0aa,  ,b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	empty-explicit-side
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	a => \\ \x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	bad-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	\c68,11;\xc3(\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	bad-utf8-after-error
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	\c52,12;\xff\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	truncated-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	\c28,8;\xe2\x82
+inputs	0-43,0,44-61,0,62-106
+end
+case	crlf-lines
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	\c38,10;\x0d\c5903,12;\x0dx => y\x0d\c56,12;\x0d\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	bom-not-stripped
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+packed	filters/Synonym_0/s.txt	\xef\xbb\xbf\c86,11;quick => fast\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	format-solr
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	format	String	solr
+packed	filters/Synonym_0/s.txt	\c25,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	format-solr-class
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	format	String	org.apache.lucene.analysis.synonym.SolrSynonymParser
+packed	filters/Synonym_0/s.txt	\c11,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	bad-boolean
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	ignoreCase	String	yes
+prop	filters/Synonym_0	expand	String	TRUE
+packed	filters/Synonym_0/s.txt	F\c11,10;a, b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	format-unknown
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	format	String	xml
+packed	filters/Synonym_0/s.txt	\c27,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	format-cased
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	format	String	WordNet
+packed	filters/Synonym_0/s.txt	\c11,11;
+inputs	0-43,0,44-61,0,62-106
+end
+case	after-stop
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	m.txt
+packed	filters/Synonym_1/m.txt	\c435,196;\c8440,114;
+inputs	0-43,0,44-61,0,62-106
+end
+case	after-lowercase
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	m.txt
+packed	filters/Synonym_1/m.txt	\c310,310;
+inputs	0-43,0,44-61,0,62-106
+end
+case	before-stop
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	m.txt
+packed	filters/Synonym_0/m.txt	\c310,310;
+prop	filters/Stop_1	name	String	Stop
+inputs	0-43,0,44-61,0,62-106
+end
+case	twice
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	m.txt
+packed	filters/Synonym_0/m.txt	\c310,310;
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	m2.txt
+packed	filters/Synonym_1/m2.txt	x => a b\x0aab => q\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	letter-tokens
+prop	tokenizer	name	String	letter
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	m.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/m.txt	\c327,310;
+inputs	0-43,0,44-61,0,62-106
+end
+case	keyword-tokens
+prop	tokenizer	name	String	keyword
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	k.txt
+packed	filters/Synonym_0/k.txt	\c4645,11;, hw\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	#\c2201,8;\c2195,29;\c168,23;\c99,10;=> x y\c185,10;, cb\c418,15;\c413,16;Q\c1779,12;\c7731,9;esc\\,aped\\\c7592,9;escaped\x0atab\\t\c7638,9;\x0ax => \c469,25;, dozy mutt\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-3.0-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/s.txt	\c228,228;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-3.0-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/s.txt	\c228,228;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-LUCENE_33
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	LUCENE_33
+packed	filters/Synonym_0/s.txt	\c228,228;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-LUCENE_33-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	LUCENE_33
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/s.txt	\c228,228;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-LUCENE_33-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	LUCENE_33
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/s.txt	\c228,228;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-format-solr
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	format	String	solr
+packed	filters/Synonym_0/s.txt	a => b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-format-wordnet
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/s.txt	a => b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-two-arrows
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	\c3122,12;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-arrow-only
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	=>\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-comma-noexpand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/s.txt	,\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-comma-expand
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	,\c26,8;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-empty-side
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	\c3170,8;b => c\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-tf-keyword
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	tokenizerFactory	String	keyword
+packed	filters/Synonym_0/s.txt	\c191,15;foo\\,bar, x\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-tf-whitespace-format
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	tokenizerFactory	String	whitespace
+prop	filters/Synonym_0	format	String	solr
+packed	filters/Synonym_0/s.txt	a => b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-tf-nosuch
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	tokenizerFactory	String	nosuch
+packed	filters/Synonym_0/s.txt	a => b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-two-files
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt, t.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	a => b\x0a
+packed	filters/Synonym_0/t.txt	b => c\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-merge
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/s.txt	\c269,8; z\x0aa => p\x0aa => q r\c327,8;m\c36,12;
+inputs	0-43,0,44-61,0,62-106
+end
+case	slow-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	s.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+prop	filters/Synonym_0	foo	String	1
+packed	filters/Synonym_0/s.txt	a => b\x0a
+inputs	0-43,0,44-61,0,62-106
+end
+case	random-00
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	end, x b\x0ay bar quick, x => brown, x a\x0ahi, brown FOX fox,\c252,8;c wi wi, e\c60,8;fox\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-01
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+packed	filters/Synonym_1/r.txt	e the, dog jumps brown\x0ahello => foo, the\x0ad, The The\x0afi FOX, Quick fox end, b fi lazy, jumps d\x0afi\c12,9;og\x0afi => york fast, hi the\c3454,8;wi\c83,8;end => The\x0a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-02
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	ignoreCase	String	true
+packed	filters/Synonym_1/r.txt	GB c, hi GB, red e => d\c43,8;wi fi\x0aQuick, jumps, y wi\c388,9;ny new, new, hi\x0athe, the b, lazy b\c289,8;hello, end, FOX GB\x0afoo, Quick, hi => x \c65,8;\c218,8;red wi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-03
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\x0ay\c127,8;ny e,\c404,8;FOX brown\x0abrown hi, lazy\x0adog foo, a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-04
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/r.txt	\c4640,10;0,1,'lazy e\c4671,20;0,2,'bar FOX\c32,22;3,'en\c5356,21;0,4,'the\c5141,25;2,1,'e re\c5419,23;2,'new fa\c5421,12;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-05
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	# c\x0aFOX, FOX b\c601,8;end\x0a\x0a#\c560,10;ast, x, fast bar\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-06
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\c298,8;ew, \c3917,9;wi c fast\c706,8;c b\x0ad, b\x0a\c392,13;e jumps\x0afoo, wi the c\x0ayork c\c2533,10;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-07
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	Quick dog\c553,8;=> d lazy, york, red fast\x0any, b, fox fox fast, x\c442,11;ny, d, lazy\c918,8;lazy, the, FOX\c72,11;rown foo, x\x0any, a c, GB end, jumps\x0any => a, a, y\x0a\c403,8;, c york, \c892,9;the\c1385,8;\c378,8; => the, wi GB\x0ac foo, fast e y => bar the, e\x0awi, wi lazy GB => lazy\x0awi hi ny, foo fi => b fast\x0aend, fi, e, ny\x0abrown, d end e, y b, wi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-08
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	wi => a b\c446,8;y ny, lazy q\c1045,8;\x0any e, x\c859,11;quick\x0afoo, fi bar, new GB c => fi\c114,8;red the lazy\x0aFOX, the dog, ny\x0a\x0ayor\c10429,9;fast\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-09
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	format	String	wordnet
+prop	filters/Synonym_1	ignoreCase	String	true
+packed	filters/Synonym_1/r.txt	\c834,15;GB\c830,26;\c1308,8;\c832,25;hi\c27,10;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-10
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	c, ny, d new c\x0ae =>\c998,8;hi end\c1146,8;dog\c268,8;e fox\x0afi e, lazy e\x0ahello the, end, b, the\x0a\x0aend new\c674,10;b york, \c3300,10;a, fi\x0ad => hi brown ny, e b, b a the\x0a\c1400,9;fi fox\c851,10;x GB, york hi new, fast quick GB\c607,8;jumps wi, red The\c1449,9;dog, fox\x0ahi, \c684,10;york Quick the\x0abrown the\c3451,8;end hi wi, hi foo\c1618,13; new\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-11
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	the e, c wi e, y \c3463,9;fast end, the d\x0a# end\x0ax hi\c767,9;hi york, dog Quick\x0any\c827,11;new\x0anew, FOX bar, FOX =>\c139,10;, end FOX\c54,8;fox\x0ared d d, the e, red\x0ab FOX, wi\x0afox c\c1745,11;\c1794,10;o\x0athe, fi q\c1144,10;FOX, GB\x0aGB, x =>\c1310,8;hello, GB The\x0anew => y fi GB,\c566,9;\c2020,9;\c611,8;\c1128,9;fi,\c359,8;c\c1639,8;ny wi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-12
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	# a ny\x0a\x0ac\c1747,8;GB, fast\x0abar, The new\x0a\c931,8;o, b, new fi, a d\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-13
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c1123,8;wi\x0aGB, lazy w\c374,8;\c959,8;i => a, x\c1835,9;\x0aFOX, d =>\c1837,9;ello lazy\x0ab\c818,8;fast\c253,8;\c4027,9;ny york\x0aa, fox\c24,10;\c1326,8; The ny\x0awi\c11362,8;FOX ny, d jumps c\x0ae, d\c115,8;the, a d\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-14
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c1043,42;\c7138,23;0,3,'Th\c1929,21;1\c1960,9;brown\c1841,25;\c63,25;\c1960,26;1,4,'c\c26,20;2,1\c6830,23;3,2,'t\c108,22;2,3\c7307,8;\c29,20;4,'foo new\c89,22;1,'laz\c7211,11;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-15
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	y, ny\c1953,8;\c374,8;wi\c891,10;d, The fi FOX\x0aend c red\c1339,11;ny,\c3141,10; wi\c1483,9;oo c\c483,8;dog, foo b The\c933,9;i\x0aFOX, b\x0ab, GB\c1258,10;bar The hello\x0a\x0ahi, b new\x0a#\c58,8;ast\x0ae GB, The lazy fox, GB e FOX\x0awi b, x, fi => The\c1714,8;\c2667,9;e => x, end brown bar\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-16
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	# wi wi ny\c872,10;laz\c1446,8;dog\x0aend wi,\c1371,8;\c121,8;york, b c\x0afoo, new\c1064,11;the y\x0a\c105,8;=> c, foo dog\x0ac\c1381,8;ny quick\x0aend b, red, hi a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-17
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c3225,11;y dog\c3081,9;a\c1856,11; lazy\c949,8;york\c2718,13;x => dog\c382,8;The\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-18
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	ignoreCase	String	true
+prop	filters/Synonym_1	luceneMatchVersion	String	3.0
+packed	filters/Synonym_1/r.txt	lazy, bar\x0aw\c1654,8;wi fox, end red\x0ac\c2568,9;\c2856,11;\c332,8;\c2555,10;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-19
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/r.txt	\c616,10;0,1,'Quic\c2714,21;1,2,'jump\c7565,23;1,'fi \c820,21;1\c2036,10;\c2008,12;\c770,12;1,'\c825,23;2,'bar\c792,22;3\c87,8;\c152,25;3,1,'a b\c28,20;4,1,'e\c28,22;5,2\c1199,24;5,1,'dog \c1084,23;6\c1032,27;6\c8213,8;\c60,23;7,2\c2300,14;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-20
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	jumps, brown\x0ared, fox bar => wi a, Quick\x0aFOX GB, fi\c1626,8;i,\c684,11;\c1850,8;The \c3742,9;\c1822,9; fi\x0ae GB\c2983,11;jumps y\x0ax \c1015,9;ny\x0ared hi, new c\x0ah\c3673,8;, fi\x0any a\c2018,9;jumps hi hi, y\x0ax => red hi x\x0ay fox FOX, fox, fi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-21
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	# hello\c1853,8;The, GB, fox, york\x0abar\c856,8;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-22
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	y, hi, y => red, bar\x0a\c885,8;fast\c179,8;quick, b\x0aa, FOX foo, wi, lazy hello\x0aThe b\c160,8;fi foo, y\c3821,8;dog e\x0afast a\c311,9;GB ny => e\x0aFOX => hi, wi bar\x0abar\c1175,8;, c\c1099,11;dog dog, d new\x0a\x0ad, the\c84,8;\c1467,9;e fast\x0anew T\c2032,8;, x fi, new\c4109,9; fox\x0afast, FOX c\x0awi, a dog d\c4046,8;e ny, FOX\c2060,12;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-23
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	hello hi, red bar, e\x0anew fox\c2033,8;\c1131,9; => end, red ny\x0ac, c\c3904,9;\c6216,8;dog fi\x0ay\c3709,10;\c3652,8;d\c684,8;end\c4122,9;\x0a\c3158,8;, fast\x0aFOX, red\x0ared, lazy\c6,8;d hi\c1226,8;\c70,8;york\x0aGB, bar d d, \c2677,9;\x0abar FOX new\c4378,11;, w\c4497,9;ny\x0abar GB, a The, \c4848,9;, hi fox foo\c3722,8;o\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-24
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	format	String	wordnet
+packed	filters/Synonym_1/r.txt	\c925,10;0,1,'wi \c8876,26;q\c1341,24;\c9413,33;hello\c30,22;2\c2045,16;\c29,12;3,'c \c1460,25;3,4,'\c3431,23;4,1\c2195,26;4\c9372,26;6,1,'The fo\c177,21;5,2,'fi \c62,22;5\c2421,17;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-25
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\x0aGB, x, new\c2994,9;\x0alazy, x\x0aw\c975,8;FOX bar\c2746,8;\c637,8;b end\x0a\c1948,9;a\c1766,13; red b, GB hi\x0ad\c2032,9;\c1077,8;\c4073,12;the\x0a\x0anew\c550,8;ew\c1962,9;end, \c2017,8;ny a a, f\c770,13; fo\c3929,8; d\x0ac the, foo, hi FOX, dog\x0aa\c797,8;york a\c3984,13;\c911,9;FOX\c1525,8;The\c4023,11;wi, foo brown red\x0ajumps y => d\c2110,14;foo\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-26
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+packed	filters/Synonym_1/r.txt	lazy\c2267,9;quic\c5104,8;x\x0adog, GB\c3531,12;b y, wi new quick\x0aa, \c3688,8;dog new\x0afast\c5173,10;wi new, ny GB\x0afox a hi,\c229,8;fox\c3567,10;x, y, fast fox\x0awi\c8632,9;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-27
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	york\c1060,8;jumps e GB, y\c5865,8;d, c\c3837,8;\c268,8;the c,\c4417,9;i\c3709,11;quick, red\x0any, \c5383,8;\c450,10;lazy x => ny\c3717,8;the\c4477,8;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-28
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	y red\c4760,11;fi\c662,9;\c1663,9;\c3867,8; y, wi hi, d\x0ay a, dog \c4027,9;hi\c3807,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-29
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c770,10;0,1\c859,24;2,1,'dog\c971,22;\c1090,26;2,2\c999,25;3,3,'\c939,23;2,4,'y \c86,13;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-30
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	FOX, c => wi\x0a#\c4681,10; quick\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-31
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	#\c696,8; brown\x0aquick york \c2900,8; fi, wi, a\c5705,10;\x0ared\c5630,9;\c1771,10;fast, red\x0afi a\c519,8;bar FOX, y b york\x0aThe\c737,8;The y a\c2836,9;foo\c1775,8;\c4278,9;\c871,14;fox\x0a\c2119,9;, GB d\x0a\c728,9;, a\c115,8;\c2411,12;\c4923,8;a wi, e, d\c4304,8;y, c\c6126,9;\x0ay e, end d => hi\x0aend, b d\c5832,11; => dog b,\c799,10;\x0aend, en\c277,8;Th\c3326,8;\c1786,8;bar, GB a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-32
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	t\c3331,9; =>\c756,8;\c3991,9;\x0alazy\c5275,11;\c4450,10;, lazy\c8083,12;, hi fi, c \c1898,9;\x0aThe, d b\c35,8;wi GB \c5564,8;bar\c827,9;,\c8007,8;fi b\x0aThe fi, bar a wi\c2281,11;e d\x0afox, c\c4432,8;york a\c6438,11;\c948,9;GB\c1058,9;t\c486,8;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-33
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\c5738,10; hi \c255,9;hi re\c1519,8;FOX\c5453,8;, the\c3779,9;\c329,9;\c292,10;a the, x, b\x0ax,\c4529,8; T\c5119,8;wi, GB the, d, \c5933,8;the GB\c3723,8;fox york\c1380,9;x, y\x0afast The\c2097,9;, end\c2287,10;\c661,9;dog\c5241,8;rown hello\x0ad \c522,8; the, york\x0ad york, new\c50,12;jumps\c4586,8; ny\c255,10;y b\c2579,10;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-34
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/r.txt	\c1131,15;\c930,10;\c1027,20;0\c3542,9;\c1031,14;\c1173,15;bar\c2150,26;2,1,'\c3279,21;2,2,'x \c2239,24;2\c3521,9;\c1210,22;\c4458,29;new\c6439,24;4\c2386,9; a\c32,22;\c11801,9;\c29,20;3\c1440,24;5\c4521,8;\c3609,27;end\c4552,24;5,2,'dog\c272,25;6,3\c3969,27;6,1\c302,27;6,2\c1512,25;7,3,'\c5399,8;\c61,22;4\c91,17;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-35
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	hi, a\c857,9;d, fast\x0aQ\c2121,9;\c2024,9;ast\x0a# y\x0ajumps\c4299,13;fi,\c6231,10;ast\c3756,8;dog\c4745,11;fox\c788,13;\c105,12;jumps\c6799,13;new\c2002,9;\c5893,10;x hi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-36
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	d\c4688,8;o, GB, the \c1190,8;quick\x0ahello b, e wi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-37
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	luceneMatchVersion	String	3.0
+packed	filters/Synonym_1/r.txt	\x0anew, fox GB\c1123,8;FOX, new\x0alazy fast\c205,8;quick\c2624,8;the new\c81,8;rown, a ny, c\c2762,10;york\x0any, y Q\c4471,12;fi Th\c6550,8;GB bar\c2696,8;y new, the\x0ay y\c285,8;\x0a\x0aa new, e bar\c1242,8;\c396,11;=> \c1340,8;a\c171,9;e => GB the x\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-38
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\c165,10;ew\c3694,11;d, the\x0a# ny\c6838,8;\x0ay ny red, a FOX\c6059,12;red => fi\x0aa, y\x0aa c\c7094,8;red => e, FOX, \c2097,8;end, fi re\c2724,9;b, GB red lazy\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-39
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	luceneMatchVersion	String	3.0
+packed	filters/Synonym_1/r.txt	end\c2587,8;ast\c3812,9;\x0ax, x hi, e ny\x0a\c1874,9;new\x0afi y, GB\c5037,9;foo\x0aQ\c3060,9;=> e\c2821,11;e the, The\c2771,8;\c5903,10;\c368,11;# e\x0afox\c5841,8; => h\c6219,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-40
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	ignoreCase	String	true
+packed	filters/Synonym_1/r.txt	\c4170,8;\c6344,13;ny end\x0adog d, d, e,\c539,8; a\x0aq\c5297,8;\c6972,8;, x => fox\x0a# The red\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-41
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	expand	String	false
+packed	filters/Synonym_1/r.txt	\c2221,11;, \c6337,13;\x0aa,\c4576,9;\c1817,8;ast, dog,\c394,9;ox The\c6150,10;end, d\c495,8;jumps\x0ay bar, york\c541,8;FOX => dog\x0a\c8005,9;d\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-42
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\c3283,8;wi brown\x0aGB\c4009,11;, dog\c5617,9;\c2556,8;, FOX,\c8579,9;red\c4500,9; b\x0awi GB, x\c5353,11;\c3188,8;end\x0alazy y\c6516,13;\c7117,8;\x0aa, bar fi fi, wi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-43
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	fox\c3573,9; d, fi\x0a\c2020,9;\c1011,10;=> e, b, york b c\x0ay,\c2651,8;dog The foo, fi\x0ax new\c7628,8;, wi\c4717,8;, y, FOX d, x\c2796,13;re\c1937,9;\c851,9;hello\x0afoo, FOX end The\x0aGB\c7215,9;\c882,8;GB\x0a\c8760,11;hell\c2282,9;\c2095,9;\c4961,8;b, dog\x0ax, fi\c351,9;\c670,8;red, c e\c68,8;GB\x0afi, bar, c hi\x0adog, hi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-44
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c1510,10;0,1,'c\c8405,27;dog \c3199,23;0,3,'a \c4263,25;2\c4174,8;\c1637,26;2,2,'\c1970,23;2,3\c28,27;4\c5661,23;3\c4291,28;2,2\c1869,27;2,3,'f\c5773,21;4,1,'FOX\c5804,23;\c2173,8;\c28,20;5,1\c5627,25;5,2,'\c2191,23;\c2162,30;\c197,15;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-45
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/r.txt	FOX y, dog, fi\c6528,13;\c7256,9;, d\c994,8;quick\x0a\c3058,11; => c\c5622,8;laz\c8520,8;y,\c7540,8;quick T\c7763,12;, end hi\x0ared, The\c3551,10;\c661,8;\x0a\c5074,11;a\c5009,9;\c5430,9; => red\x0ayork\c1277,8;, wi GB\c1878,8;The\x0any\c9189,8;jumps\x0a\c6576,11;\c5108,8;\c6824,10;GB red\x0ac, bar\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-46
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	hi, h\c9407,9;\c847,9;FOX\x0are\c2959,12;\c5370,8;rown x\x0a\c7644,8;\c1956,13;GB foo =>\c9552,8;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-47
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	Quick\c5272,8;og, fi, d b\x0afi\c162,8;T\c8285,9;\c8756,10;y\c9692,9;\x0aFOX, hi y => a y,\c8997,10;, T\c5643,10;the\c1698,10;FOX\x0afi c d, bar, b => b\x0ajumps\c3736,10;FOX, b\c6692,12;\x0ay new, a york red\x0afoo\c8122,8;\x0aQuic\c1550,9;ny, a\c424,10;a\c3495,9;ox\x0af\c3416,8;fox\c1134,8;hi end\c2153,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-48
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\c1927,8;i\c4746,10;GB\c6326,12;red e, e\c238,8;new y\x0alazy GB, \c8014,8;\c4040,13;\c2486,8;\c7310,8;, FOX\c2614,9;\c146,8;ny\x0a\c1792,9;c\c1747,8;\c2325,8;\c7710,10;\x0a\c5030,8;c\c622,8;wi end\x0ae FOX, fi\x0afi y fi\c7487,10;\c6183,13;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-49
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c917,10;0\c3312,25;0\c1052,27;1\c1197,33;\c1026,21;1,3,'\c2199,9;\c60,22;\c1060,8;\c1202,25;\c1174,16;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-50
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	th\c10012,8;\x0ayork, \c3845,8;x, The w\c6725,8;y d\c2285,10;\c2838,8;\c8846,8;\c8632,12;dog bar,\c9519,10;\c541,8;y c ny\c4091,9; d fox\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-51
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\c2145,8; FOX,\c3873,9;\c9425,9;ny y, new red\x0athe x, foo\x0aend,\c612,8;\c882,9;The\c6518,10;,\c4238,9;fox b\c9899,10;re\c8476,12;c\c7721,9;x\c3127,11;foo, Th\c6531,8;y, y\x0ared, y, foo\c7795,11;=> fi e new,\c65,12;ast\x0a#\c2684,9;\c1066,8;oo y The, red\c9094,10;red GB\x0ae, new e\x0ab\c161,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-52
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+packed	filters/Synonym_1/r.txt	wi \c10021,9;fox\x0a# end\x0ay, The\x0aa,\c3251,11;=>\c9303,9;\c2184,11;hi\c5864,9;a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-53
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	red, foo hi, c dog, y\x0at\c144,8;\c747,10;\c4491,8;fox dog\c9852,9;\c498,8;\c1616,8;\c3581,9;\c10155,9;lazy\x0a\c2372,8;brown\x0a\c8062,8;e\c2622,8;bar wi\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-54
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c788,15;\c2097,25;1\c5335,27;0,3\c817,13;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-55
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\x0aend lazy\c3368,13;FOX a, fast\x0a\c2432,8;, \c1780,9; => ny a ny\x0ax\c165,8;c\c9651,10;new, GB dog ny\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-56
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	ignoreCase	String	true
+prop	filters/Synonym_1	expand	String	false
+packed	filters/Synonym_1/r.txt	\c6745,9;\c6052,11;y\x0awi Quick\c4497,11;\x0ahi\c3748,12;\c7243,8;ny\c862,9;The => c\c5123,9; x\x0a\c8505,9;\c10597,9;The, fast\x0a\c8358,9;lazy\x0anew\c1805,8;\x0a\x0aen\c2027,9;x FOX c\x0ac d, end\x0an\c232,10;\c7463,9;\c2989,13;jumps end\x0aThe, dog, bar dog d\c6269,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-57
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	wi x, \c1520,9;x, e\c6546,8;\x0ac\c7654,8;foo\c2770,9;c\x0a#\c11490,8;\x0awi, new\x0ayork, hi\c1989,10;\c1442,9;wi a, x y, e a ny\x0a# b n\c15320,8; \c1200,10;\c61,10;\c2159,11; new\c1625,8;h\c8464,8;dog, x\c6063,8;, a, GB a\c2006,8;\c4921,8;end en\c8024,8;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-58
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	red\c285,9;bar GB The\c10048,8;, x\x0ad dog\c11424,10;ny\c6374,11;\x0anew\c11497,9; => c\c11047,8;i fox, n\c1030,10;\c9059,8;\c2336,8;\x0aa\c6505,9; fi\x0afoo hello c => bar\c7501,8;FOX\c8694,13;\c3148,14;\c3902,8;bar\c10863,11;, red, dog\x0ab, x\c507,10;\c1464,9;bar c, bar c\c11788,10; y\c2383,8;\c10200,9;e ny\x0ax wi\c6945,9;brown\x0a\c7675,9;wi\c5656,9;GB, The\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-59
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	format	String	wordnet
+prop	filters/Synonym_1	expand	String	false
+packed	filters/Synonym_1/r.txt	\c1798,16;\c1703,21;1,2,'\c5656,8;\c33,22;1\c9621,23;1\c9595,29;\c6512,25;3,2,'e\c7632,22;2,3\c7544,28;4\c7631,30;\c5153,22;3\c5028,27;4\c5388,29;\c3220,9;\c227,21;4\c2110,25;4,3,'GB \c370,22;\c3247,8;\c86,22;5\c10135,27;6,3\c28,15;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-60
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\c7179,8;foo, b x\c8020,9;\c5107,10;\c4163,10;\c8322,10;\c6955,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-61
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	foo c, hi\x0af\c8864,10;dog, c\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-62
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	y => \c4805,11;\c8675,12;b\x0afi e, GB, ny y\c4382,10;c\x0afi, y\x0ab =>\c4995,9;\c953,9;fo\c11123,8;\x0ab, ny, b d\c1170,9;Quick fi\x0a\c10086,8;fi,\c92,8;x\c845,10;fi a dog, e\x0ahi end, d, x\c4655,10;fast\c4448,8;\c7629,10;ny dog quick\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-63
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	bar\c11286,10;\c7951,8;e, FOX\c6958,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-64
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\c380,10;1\c2687,30;\c692,24;1\c3939,27;\c2716,34;end\c11696,24;1,3\c6246,8;\c95,25;\c8327,26;2,1\c7356,27;1,'wi\c6333,15;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-65
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	b The a, ny\x0anew, e, The\c12377,9;wi dog the\c8180,8;\c9201,9;\c2491,9;\c3206,8;y hi, GB\x0ab \c390,9;FOX\x0a# lazy\x0a\x0aend\c7372,8;=> end\c5832,12;\c1307,8;\c6636,9;\x0afoo, y\x0ax GB\c48,8;a \c2914,10;c\c3790,9;d, fox, hi\x0a\c15126,8;, c\c154,9;\c2399,9;i, dog\x0a# red\c7874,9;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-66
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/r.txt	d fox\c2481,10;y\c10423,13;\c8410,11;end\c5511,9;york, e,\c7482,9;\c650,8;x end\x0athe FOX\c3589,9;, hi,\c13268,11;\c8102,8;\c2964,10;jumps\c258,8;brown lazy, a\x0ae\c13204,10;, \c268,8;red\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-67
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\c5248,10; red, b h\c2985,10;rown fast\x0a\c8646,9;fox dog GB, d\x0ax\c995,8;\c8092,8;, y c\x0ac, c\c3186,12; \c5327,8;\x0a\c2249,8;\c4944,9;\c4132,11;\c12586,8;\x0anew, fi, c d bar, a x\x0a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-68
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	red, fi\c13345,10;y, h\c4072,12; fast\c366,12;b fast\c1996,8; \c11115,12;GB y\x0afi => hi y fox, x, fi\x0a\c12946,10;\c8669,10;\x0ac e\c3858,9;\c10146,8;a => y\c7265,9;\x0a\c6147,11;\c4269,8;\c13605,12;\c8555,9;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-69
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/r.txt	\c997,15;\c13401,28;\c1576,25;2,1,'d\c10420,24;1,2\c8374,25;1,3\c1971,25;4\c4879,23;2\c10887,9;\c10830,22;2\c11732,27;2\c8430,17;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-70
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\x0aa, york\c13359,9;\c5533,8;wi\c1539,11;, lazy x\x0a\c5759,9;x fi\c13881,11;\c9117,9; dog\x0a# the\x0aFOX GB c\c6846,9;\c4791,11;\c14338,10;\c2887,10; jumps\c113,8;\c5032,8;\x0aGB,\c5611,8;fox, d \c2556,9;\c5715,10;a\c988,9;ny\x0a\c9260,8;\c10328,10;, The\x0ac e => d foo e\c3440,8;\c9533,9;\x0any bar, d, foo, york\x0a\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-71
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c1101,10;\c4722,10;\c12940,9;\x0aThe\c8065,9;\c8032,10;\c5864,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-72
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Synonym_1	name	String	Synonym
+prop	filters/Synonym_1	synonyms	String	r.txt
+prop	filters/Synonym_1	luceneMatchVersion	String	3.0
+packed	filters/Synonym_1/r.txt	\x0ajumps\c2628,9;\x0af\c8671,8;\c6615,10;\c814,8;, y FOX e\x0afoo \c9581,9;, c\c2002,8;e\c6678,10;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-73
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	\c1857,9;y\c2861,8;lazy wi, e foo\x0afoo, red\c6136,12;\c6437,12;\c4267,10;hello, foo y\c4102,8;\c5137,9;, a new laz\c7363,8;a => b\c8198,9;The, d\c3681,9;, b ny => c a\c4025,8;a, y\x0ahi, foo fox, bar foo The\x0ay c, y\x0aGB x, wi\c1511,10;\c3283,8; ny lazy\x0abar,\c4968,10; red\c689,9; d => \c1274,8;red e, GB c\x0aa\c1090,8;\c8756,8;\c1791,8;\c8466,9;=>\c10969,9;\c13604,12;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-74
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	format	String	wordnet
+packed	filters/Synonym_0/r.txt	\c911,12;1\c11385,14;\c992,15;\c4821,28;\c11797,27;\c8040,27;\c12671,28;2,4\c2996,14;
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-75
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\x0aquick d\c1878,8;red\c7097,9;\c2574,13;c\x0afo\c14564,8;The\c7207,8;york\x0ae, d, y \c3556,13;\c5352,8;o, dog b\x0awi The\c12112,10;hi wi, the\x0a\x0a\c4046,8;wi, \c8467,9; y\c5280,9;fast the\x0abar fox\c1440,11;\c4442,12;brown wi\x0a\c5977,9;=> the x\c3459,8;hello\c7009,13;\x0any,\c14060,12;FOX\c6870,9;ny\x0ax, e => c\c1918,8;, FOX\c537,8;\c4569,8;\c8933,9;\c2955,9;\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-76
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	expand	String	false
+packed	filters/Synonym_0/r.txt	\c1730,9;\c7895,12;ny, end y\c11112,8;\c1304,8;\c8012,10;, e\c6923,11;\x0af\c13835,8;a c d, hi\x0a\c8072,9;The dog b\c9251,11;\c7923,10;\x0aa\c1862,10; ny e, GB\x0a\c1814,9;GB, h\c4876,9;\c15530,10;\c11188,10;ello d\c5763,8;\c2120,10;, e, dog\x0awi, e\c4467,8;ny GB\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-77
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+packed	filters/Synonym_0/r.txt	\c11487,10;fox\c2246,8;FOX\x0afox \c7235,8;york\c1118,9;\c12048,8;\c2599,9;\c7521,12;\c2068,8;\c1130,8;i, bar\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-78
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+packed	filters/Synonym_0/r.txt	end, \c11468,9;fi\x0any GB\c2270,9;ast\c5063,10;\x0ad\c1451,8;\c1615,11;hi\c7928,8; c => e y, en\c9968,8;foo => y, fi\x0ayork, \c1506,8;\c12847,10;brown\x0aend, e\c6270,10;c\c3200,11;\c5906,9;b bar, x\x0a\c4369,8;\x0ac FOX, n\c511,8;=> hi \c12928,9;\c2551,11;\c579,8;\c6426,9;c\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end
+case	random-79
+prop	tokenizer	name	String	whitespace
+prop	filters/Synonym_0	name	String	Synonym
+prop	filters/Synonym_0	synonyms	String	r.txt
+prop	filters/Synonym_0	ignoreCase	String	true
+prop	filters/Synonym_0	luceneMatchVersion	String	3.0
+packed	filters/Synonym_0/r.txt	c a bar, foo\c11908,11;\c105,10;wi, a\x0athe d\c4144,10;jumps\c13946,9;\x0ab d, x y \c8408,8;\c6115,8;The\c11251,13;ny\x0a\c5227,12;\c14019,9;og, wi fast\x0a\x0aa, new\c2860,8;e FOX, c\x0aa red\c15302,11;=>\c7513,8; GB\c6506,8;,\c8136,9;\c888,8;hello\x0afast, end c, dog\x0a
+inputs	107-111,0,112-115,0,116-120,0,121-122,0,0,123-125,0,93,126-127
+end

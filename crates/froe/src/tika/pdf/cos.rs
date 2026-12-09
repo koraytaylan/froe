@@ -1,0 +1,445 @@
+//! `PDFBox`'s COS object model (`org.apache.pdfbox.cos`), as the PDF port
+//! shares it between the parser, the font code and the text engine.
+//!
+//! Objects are held as the parser produced them, references unresolved;
+//! [`Objects::resolve`] follows a reference the way `COSObject.getObject`
+//! does, so a dangling reference is `null`. A stream's bytes are the
+//! encoded (filtered) bytes, already decrypted.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::tika::sink::Halt;
+
+/// `COSObjectKey`: object number and generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct ObjectKey {
+    /// The object number.
+    pub(crate) number: u64,
+    /// The generation number.
+    pub(crate) generation: u32,
+}
+
+/// The generation of a bare `R`'s key: `-1`, which only an array's
+/// `n -1 R` also gives.
+const BARE_GENERATION: u32 = u32::MAX;
+/// The high bits of a bare `R`'s key number: a negative object number no
+/// file is expected to spell (`n -1 R` with `n` in this band would read as
+/// a bare `R`).
+const BARE_NUMBER: u64 = 0xB0B0_0000_0000_0000;
+/// The bits below [`BARE_NUMBER`] that number the bare `R`s.
+const BARE_INDEX: u64 = (1 << 48) - 1;
+
+impl ObjectKey {
+    /// A key of its own for a bare `R` parsed as a value
+    /// (`new COSObject(null)`): no parsed object has it, so it resolves to
+    /// `null` unless the parser gives it an object (`parseDictObjects`
+    /// sets one on the `COSObject` it reaches).
+    pub(crate) fn bare() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self {
+            number: BARE_NUMBER | (index & BARE_INDEX),
+            generation: BARE_GENERATION,
+        }
+    }
+
+    /// Whether this is a bare `R`'s key.
+    pub(crate) fn is_bare(self) -> bool {
+        self.generation == BARE_GENERATION && self.number & !BARE_INDEX == BARE_NUMBER
+    }
+
+    /// `new COSObjectKey(cosObject)`: the object number and generation
+    /// the `COSObject` reports, `0 0` for a bare `R`.
+    pub(crate) fn java_key(self) -> Self {
+        if self.is_bare() {
+            Self {
+                number: 0,
+                generation: 0,
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// A COS object.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Object {
+    /// `COSNull`.
+    Null,
+    /// `COSBoolean`.
+    Boolean(bool),
+    /// `COSInteger` (a Java `long`).
+    Integer(i64),
+    /// `COSFloat`: its `BigDecimal`'s values.
+    Real(Real),
+    /// `COSName`: the name as `PDFBox` decodes its bytes.
+    Name(Rc<str>),
+    /// `COSString`: its bytes.
+    String(Rc<[u8]>),
+    /// `COSArray`.
+    Array(Rc<Vec<Object>>),
+    /// `COSDictionary`.
+    Dictionary(Rc<Dictionary>),
+    /// `COSStream`.
+    Stream(Rc<Stream>),
+    /// An indirect reference, `n g R` (a `COSObject`; a bare `R` has a
+    /// key of its own, see [`ObjectKey::bare`]).
+    Reference(ObjectKey),
+}
+
+impl Object {
+    /// `COSNumber.floatValue`, for an integer or a real.
+    pub(crate) fn as_f32(&self) -> Option<f32> {
+        match self {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "COSInteger.floatValue is Java's (float) long"
+            )]
+            Self::Integer(value) => Some(*value as f32),
+            Self::Real(real) => Some(real.value),
+            _ => None,
+        }
+    }
+
+    /// `COSNumber.intValue`: `(int) longValue` for an integer,
+    /// `BigDecimal.intValue` (the low 32 bits of the truncated value) for a
+    /// real.
+    pub(crate) fn as_i32(&self) -> Option<i32> {
+        self.as_i64().map(|value| value as i32)
+    }
+
+    /// `COSNumber.longValue`: an integer's value, a real's
+    /// `BigDecimal.longValue`.
+    pub(crate) fn as_i64(&self) -> Option<i64> {
+        match self {
+            Self::Integer(value) => Some(*value),
+            Self::Real(real) => Some(real.long),
+            _ => None,
+        }
+    }
+
+    /// The name, if this is one.
+    pub(crate) fn as_name(&self) -> Option<&str> {
+        match self {
+            Self::Name(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The dictionary, if this is one — a stream's included.
+    pub(crate) fn as_dictionary(&self) -> Option<&Dictionary> {
+        match self {
+            Self::Dictionary(dictionary) => Some(dictionary),
+            Self::Stream(stream) => Some(&stream.dictionary),
+            _ => None,
+        }
+    }
+}
+
+/// A `COSFloat`'s `BigDecimal`, as the values `PDFBox` reads from it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Real {
+    /// `floatValue()`, after `checkMinMaxValues`.
+    pub(crate) value: f32,
+    /// `doubleValue()`.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "COSFloat.doubleValue: kept with the BigDecimal's other values; no ported path reads it yet"
+        )
+    )]
+    pub(crate) double: f64,
+    /// `longValue()`: the low 64 bits of the truncated value (`intValue()`
+    /// is its low 32 bits).
+    pub(crate) long: i64,
+}
+
+impl PartialEq for Real {
+    /// `COSFloat.equals`: the `floatToIntBits` of the float values.
+    fn eq(&self, other: &Self) -> bool {
+        self.value.to_bits() == other.value.to_bits()
+    }
+}
+
+/// The unscaled digits of `Float.MAX_VALUE` as `BigDecimal.valueOf(double)`
+/// holds it after `checkMinMaxValues` (`3.4028234663852886E38`).
+const MAXIMUM_DIGITS: &str = "34028234663852886";
+
+impl Real {
+    /// `BigDecimal.ZERO`'s values.
+    const ZERO: Self = Self {
+        value: 0.0,
+        double: 0.0,
+        long: 0,
+    };
+
+    /// `new BigDecimal(text)` then `checkMinMaxValues`, `None` where the
+    /// constructor throws `NumberFormatException`: an optional sign, digits
+    /// with at most one `.`, an optional `e`/`E` exponent of at most ten
+    /// significant digits, and a scale within `int`.
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let decimal = Decimal::parse(text)?;
+        if decimal.is_zero() {
+            return Some(Self::ZERO);
+        }
+        let parsed: f32 = text.parse().ok()?;
+        let double: f64 = text.parse().ok()?;
+        if parsed.is_infinite() && double.abs() > f64::from(f32::MAX) {
+            let maximum = Decimal {
+                negative: parsed < 0.0,
+                digits: MAXIMUM_DIGITS.as_bytes().to_vec(),
+                exponent: 22,
+            };
+            let sign = if parsed < 0.0 { -1.0 } else { 1.0 };
+            return Some(Self {
+                value: sign * f32::MAX,
+                double: f64::from(sign * f32::MAX),
+                long: maximum.truncated_low_bits(),
+            });
+        }
+        if parsed == 0.0 && double != 0.0 && double.abs() < f64::from(f32::MIN_POSITIVE) {
+            return Some(Self::ZERO);
+        }
+        Some(Self {
+            value: parsed,
+            double,
+            long: decimal.truncated_low_bits(),
+        })
+    }
+
+    /// `new COSFloat(float)`: the `BigDecimal` of `String.valueOf(value)`
+    /// (the shortest decimal that reads back as the float). A non-finite
+    /// float (where `PDFBox` throws `NumberFormatException`) keeps the
+    /// float and a zero `long`.
+    pub(crate) fn from_f32(value: f32) -> Self {
+        Self::parse(&format!("{value:e}")).unwrap_or(Self {
+            value,
+            double: f64::from(value),
+            long: 0,
+        })
+    }
+}
+
+/// A decimal as `BigDecimal` holds it: `digits × 10^exponent`.
+struct Decimal {
+    /// The sign.
+    negative: bool,
+    /// The unscaled value's ASCII digits.
+    digits: Vec<u8>,
+    /// The negated scale.
+    exponent: i64,
+}
+
+impl Decimal {
+    /// `BigDecimal(String)`'s grammar and its `int` scale.
+    fn parse(text: &str) -> Option<Self> {
+        let bytes = text.as_bytes();
+        let negative = bytes.first() == Some(&b'-');
+        let mut index = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+        let (mut digits, mut fraction, mut dot) = (Vec::new(), 0_i64, false);
+        while let Some(&byte) = bytes.get(index) {
+            if byte.is_ascii_digit() {
+                digits.push(byte);
+                fraction += i64::from(dot);
+            } else if byte == b'.' && !dot {
+                dot = true;
+            } else {
+                break;
+            }
+            index += 1;
+        }
+        if digits.is_empty() {
+            return None;
+        }
+        let exponent = match bytes.get(index) {
+            None => 0,
+            Some(b'e' | b'E') => Self::parse_exponent(&text[index + 1..])?,
+            Some(_) => return None,
+        };
+        let scale = fraction - exponent;
+        i32::try_from(scale).ok()?;
+        Some(Self {
+            negative,
+            digits,
+            exponent: -scale,
+        })
+    }
+
+    /// `BigDecimal.parseExp`: a sign, then at most ten digits once leading
+    /// zeros beyond that are skipped.
+    fn parse_exponent(text: &str) -> Option<i64> {
+        let negative = text.starts_with('-');
+        let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let zeros = digits.len() - digits.trim_start_matches('0').len();
+        let significant = &digits[zeros.min(digits.len().saturating_sub(10))..];
+        if significant.len() > 10 {
+            return None;
+        }
+        let value: i64 = significant.parse().ok()?;
+        Some(if negative { -value } else { value })
+    }
+
+    /// Whether the unscaled value is zero (`BigDecimal` has no `-0`).
+    fn is_zero(&self) -> bool {
+        self.digits.iter().all(|&digit| digit == b'0')
+    }
+
+    /// `toBigInteger().longValue()`: the value truncated toward zero, its
+    /// low 64 bits. Past 64 trailing zeros the low bits are all zero
+    /// (`10^64` is a multiple of `2^64`).
+    fn truncated_low_bits(&self) -> i64 {
+        let kept = if self.exponent < 0 {
+            let dropped = usize::try_from(-self.exponent).unwrap_or(usize::MAX);
+            &self.digits[..self.digits.len().saturating_sub(dropped)]
+        } else {
+            &self.digits[..]
+        };
+        let mut value = kept.iter().fold(0_u64, |value, &digit| {
+            value.wrapping_mul(10).wrapping_add(u64::from(digit - b'0'))
+        });
+        for _ in 0..self.exponent.clamp(0, 64) {
+            value = value.wrapping_mul(10);
+        }
+        let value = value as i64;
+        if self.negative {
+            value.wrapping_neg()
+        } else {
+            value
+        }
+    }
+}
+
+/// `COSDictionary`: entries in insertion order, as `SmallMap` and
+/// `LinkedHashMap` keep them; setting an existing key keeps its place.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Dictionary {
+    entries: Vec<(Rc<str>, Object)>,
+}
+
+impl Dictionary {
+    /// An empty dictionary.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// `setItem`: replaces in place or appends. `PDFBox` drops a key set to
+    /// `null` (`setItem(key, null)` removes), but a parsed `/Key null`
+    /// entry is kept as `COSNull`; callers pass [`Object::Null`] for that.
+    pub(crate) fn set(&mut self, key: &str, value: Object) {
+        if let Some(entry) = self.entries.iter_mut().find(|(name, _)| &**name == key) {
+            entry.1 = value;
+        } else {
+            self.entries.push((Rc::from(key), value));
+        }
+    }
+
+    /// `getItem`: the value as stored, references unresolved.
+    pub(crate) fn get(&self, key: &str) -> Option<&Object> {
+        self.entries
+            .iter()
+            .find(|(name, _)| &**name == key)
+            .map(|(_, value)| value)
+    }
+
+    /// The value as stored, to change in place.
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut Object> {
+        self.entries
+            .iter_mut()
+            .find(|(name, _)| &**name == key)
+            .map(|(_, value)| value)
+    }
+
+    /// `containsKey`.
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// The entries in order.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, &Object)> {
+        self.entries.iter().map(|(name, value)| (&**name, value))
+    }
+
+    /// Whether there are no entries.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// `COSStream`: its dictionary and its encoded bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Stream {
+    /// The stream dictionary.
+    pub(crate) dictionary: Dictionary,
+    /// The bytes between `stream` and `endstream`, decrypted, still
+    /// filtered.
+    pub(crate) data: Rc<[u8]>,
+}
+
+/// Why `PDFBox` stops: an exception the port reproduces, or a path the
+/// port does not have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PdfError {
+    /// An `IOException` (or subclass) with its message, as `PDFBox`
+    /// throws it.
+    Io(String),
+    /// Anything else `PDFBox` would throw that is not an `IOException`
+    /// (`RuntimeException`s, `Error`s): Tika wraps it, Oak fails.
+    Runtime(String),
+    /// A path froe does not reproduce: the caller refuses.
+    Unsupported(String),
+    /// The content handler threw (`SAXException`): the write limit, or a
+    /// `SecureContentHandler` or `SafeContentHandler` verdict. `PDFBox` and
+    /// Tika wrap and sometimes defer it, but Oak's verdict follows the
+    /// [`Halt`] itself.
+    Handler(Halt),
+}
+
+impl From<Halt> for PdfError {
+    fn from(halt: Halt) -> Self {
+        Self::Handler(halt)
+    }
+}
+
+/// The result type of the PDF port.
+pub(crate) type PdfResult<T> = Result<T, PdfError>;
+
+/// The document's objects: every object the parser has loaded, by key.
+/// An entry is an error when `PDFBox` would throw on dereferencing it.
+#[derive(Debug, Default)]
+pub(crate) struct Objects {
+    /// The objects, by key.
+    pub(crate) table: HashMap<ObjectKey, PdfResult<Object>>,
+}
+
+impl Objects {
+    /// `COSObject.getObject`: a reference's target (`null` when absent),
+    /// any other object itself.
+    pub(crate) fn resolve(&self, object: &Object) -> PdfResult<Object> {
+        match object {
+            Object::Reference(key) => match self.table.get(key) {
+                Some(Ok(target)) => Ok(target.clone()),
+                Some(Err(error)) => Err(error.clone()),
+                None => Ok(Object::Null),
+            },
+            other => Ok(other.clone()),
+        }
+    }
+
+    /// `COSDictionary.getDictionaryObject(key)`: the resolved value, with
+    /// `COSNull` answered as absent.
+    pub(crate) fn lookup(&self, dictionary: &Dictionary, key: &str) -> PdfResult<Option<Object>> {
+        let Some(value) = dictionary.get(key) else {
+            return Ok(None);
+        };
+        Ok(match self.resolve(value)? {
+            Object::Null => None,
+            resolved => Some(resolved),
+        })
+    }
+}

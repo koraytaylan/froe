@@ -1,0 +1,400 @@
+# Written by compact.py from the full files; see README.md.
+text	a|1 b|2.5 c|x d| |e f|g|h plain
+text	n|-7 m|2147483647 o|2147483648 p|-2147483648 q|-2147483649 r|- s|+5 t|١٢ u|１
+text	f|1e10 g|NaN h|-Infinity i|0x1p3 j|1f k|.5 l|5. m| 7 n|1d o|abc
+text	x;1 y;2;3 z;
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	t0hعFا}ﾞ9­่語한-่|\u0085中בナ\ud801\udc00\ud801\udc00=ﾞ語́語한X
+text	ﾞلकل\nلa ,;ıé5̀אひ0­0​本　Cカ\u0085i9ı%ａา5本4\ud83c\udde6 ıل\\7Ａİﾞ7ıナ　İ　\u0085국­zøक
+text	국øb　文5ｶNｶ한ø`[ﾞع
+text	\nカ7Aﾞ\ud801\udc00øo\ud835\udc00ß2ひr​\ud83d\ude00|~9
+text	28０ 5ｶı０ﾞ \ud835\udc00ａ　ｶא
+text	d\ud801\udc00à6åل中ＡT1語œEカاV日าُÿａ2日א­中ا1ﾞtßÆ]ل\u20284H文า|́h.xｶ本e่\ud83d\ude00)[ｶ中́​日ا;
+text	ｶ?́
+text	ก\ud840\udc003K9क ｶGpS4Ａ)ﾞ́.ÿａ\ud83c\udde6\ud801\udc00é_語ÿ\ud840\udc00cÿı\ud83c\udde6pＡ่אßßא1\ud801\udc00ﾞिＡＡ
+text	`０4à=
+text	éﾞ5ÆßﾞıナW6　8א中０ｶ$à０한Ａ éｶकＡÿR]à \ud840\udc003ａ8국
+text	øａ3ｶ1àَ9Y\rdj００カå​́ב　語　\t68لR\ud83c\udde6ａ0ａ\ud835\udc00pß(3?ø
+text	İSلÆÿ\ud83d\ude00​ａナבq่mœ̀1لＡ1ひ 9ﾞ{e9 文ナzxُI\n7ُ한
+text	̀Ａक5\ud835\udc00ﾞE\u0085İøDひ94\\ａFi+cİ3qา<9;ß
+text	ก ０* *O3%Y'YＡ中ÿａà中̀ｶ:０å\u0085#\ud835\udc00œ6
+text	­한\ud835\udc00`\ud840\udc00İ`ａ1ひら?̀5k국าG本าＡ本2َﾞ\ud83d\ude00عœ.̀
+text	P: カ̀ｶعßＡ本å1\\０عב́T่ >\u2028?̀\ud83d\ude00 Oา本cב#œ​ひ日ａﾞ96F語İ\ud801\udc00文­#ø０­０@０9ß3aﾞَ
+text	　ZＡב­7G ｶａ０\u2028ek\ud801\udc00ב{\r\u0085日
+text	ら\ud801\udc00,ａ8)ﾞ9y{　3０\nﾞひİ文ら- /ÿا　{\u2028
+text	<אaａ한06àا文日本
+text	日6Tı(S 7Ａ中*本าaéUﾞİc
+text	=Oَक,ﾞ\ud840\udc00ǼPُกلａf­ｶ{ÿ
+text	_3Lﾞﾞﾞ̀中8ａعבİひé8{００nàÿａ\ud801\udc00ｶZ<\u2028ａ8\ud83c\udde6ع\u2028N2​'らn \ud83c\udde6}　\nœבＡ文لらÆ9َ'ナナ\n
+text	 7ﾞ1AｶÆ中6ُåعhｶ\ud83c\udde6０5
+text	語ﾞカ]:ßuT語कÿo\ud835\udc00０́­!​िﾞ\u0085\ud840\udc00H`　`ナ日.ि\ud83d\ude00ُd\ud840\udc007_øFİع}İ­าＡ?カø０KV
+text	2é\ud83c\udde6œ&9[H中文B่́X̀０
+text	4éَ中ナJＡ=िàナナ한\u2028 日åm語日Eา>8\ud835\udc00 q1ÿİาßि文İひ０œ5,カY
+text	1 !b\u2028
+text	{5ÆY한b63لひ日本ひO本א@ﾞ­ﾞ０ｶ=Mع#0ｶｶ文*
+text	ि\ud840\udc00
+text	>่9日å
+text	JåéาıvÆ่00zéY
+text	Ch\u2028ｶB6øＡ\u0085ﾞÆ̀-カ́ｶ! m9ひ\ud840\udc00ÆCナø日\ud83d\ude00\ud83d\ude00क'M０\ud83d\ude00(ナﾞIa0ÿjナNV( ~  ø
+text	id|é中\ud83d\ude00 lone|\ud800x hi|\udc00
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	اe(\ud800Gｶ~่$ا*א8 日7̀本ＡＡcßﾞ
+text	　%\ud840\udc00?ﾞ́2f국語åy\u2028'कy+%5า０ı文ié０本ｶ語カ̀g한'０́E文=́０O日Æﾞà\u0085œİvk\ud800ナ3ב本.
+text	å\udc00ら?בา'éَ̀ 
+text	่øلｶ \rﾞ^０\rＡ\u0085-\udbffA(­0文ع37Ａ3َ&İ
+text	Uﾞ]ｶ日ا日ßiÆV{한"カ\udc002ａ\ud840\udc00å文
+text	कœع 1らلı_̀ Ａ국tひกøx%ﾞ\udbff048dK~3*œ́œﾞﾞ4\ud83d\ude00０日RÆDｶ vE­'ら本\ud801\udc001İ​ﾞकا
+text	'ا 국ﾞ \ud800َ０C&lOل tﾞœ9中]4] 
+text	"́[t０\udc00　ÿ\u2028ａ\u2028ｶåéıÿ
+text	a|1
+text	a中b 中中 x
+text	中文
+text	中文分词
+text	中
+text	中 文
+text	中A文
+text	abc中文def
+text	漢字かなカナ한국어
+text	ひらがな カタカナ ｶﾀｶﾅ
+text	ﾊﾝｶｸｶﾞﾎﾟﾊﾟｳﾞﾞﾟ
+text	ウﾞカﾞハﾟヒﾟアﾞﾞ
+text	ＡＢＣａｂ０１＿＋＃ ！？～
+text	･ｦｧﾝﾞﾟ｠｡
+text	\ud840\udc00\ud840\udc01\ud869\uded6 一\ud840\udc00丁
+text	C++ c# foo_bar Ｃ＋＋ 123一二三
+text	一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十
+text	가나다라마 가 ㄱㅏ
+text	the and of 中 The AND x y zz
+text	Àé АБ אב اب กข
+text	a中b文c
+text	中\{299}
+text	中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中
+text	x\{253}中y\{299}
+text	　中　文　
+text	中\ud800文\udc00中
+text	a
+text	abc ab a abcd aab aaaa aaaaa a\{8} abcabc
+text	phone foo book été Straße 中文
+text	x xx xxx "q" \t tab
+text	the cat ate the hat
+text	\ud83d\ude00\ud83d\ude00 \ud83d
+text	a\{4999}
+text	abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab
+text	abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc 
+text	e\{4096} end
+case	delimited-float
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	float
+inputs	0-75
+end
+case	delimited-float-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	float
+prop	filters/DelimitedPayload_0	delimiter	String	;
+inputs	0-75
+end
+case	delimited-integer
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	integer
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-integer-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	integer
+prop	filters/DelimitedPayload_0	delimiter	String	;
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-identity
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	identity
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-identity-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	identity
+prop	filters/DelimitedPayload_0	delimiter	String	;
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-floatencoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.FloatEncoder
+inputs	0-75
+end
+case	delimited-floatencoder-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.FloatEncoder
+prop	filters/DelimitedPayload_0	delimiter	String	;
+inputs	0-75
+end
+case	delimited-integerencoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.IntegerEncoder
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-integerencoder-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.IntegerEncoder
+prop	filters/DelimitedPayload_0	delimiter	String	;
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-identityencoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.IdentityEncoder
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-identityencoder-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.IdentityEncoder
+prop	filters/DelimitedPayload_0	delimiter	String	;
+inputs	0-2,76,3-26,77,27-46,78,47-49,79,50-51,80,52-53,81,54-65,82,66-74,83-84,75,85
+end
+case	delimited-class-Float
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	Float
+inputs	86
+end
+case	delimited-class-FLOAT
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	FLOAT
+inputs	86
+end
+case	delimited-class-nosuch
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	nosuch
+inputs	86
+end
+case	delimited-class-PayloadEncoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.PayloadEncoder
+inputs	86
+end
+case	delimited-class-AbstractEncoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.AbstractEncoder
+inputs	86
+end
+case	delimited-class-PayloadHelper
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.PayloadHelper
+inputs	86
+end
+case	delimited-class-NoSuchEncoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.NoSuchEncoder
+inputs	86
+end
+case	delimited-class-TypeAsPayloadTokenFilter
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	org.apache.lucene.analysis.payloads.TypeAsPayloadTokenFilter
+inputs	86
+end
+case	delimited-no-encoder
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+inputs	86
+end
+case	delimited-long-delimiter
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	float
+prop	filters/DelimitedPayload_0	delimiter	String	||
+inputs	86
+end
+case	delimited-empty-delimiter
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	float
+prop	filters/DelimitedPayload_0	delimiter	String	
+inputs	86
+end
+case	delimited-param
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	float
+prop	filters/DelimitedPayload_0	x	String	1
+inputs	86
+end
+case	delimited-unicode-delimiter
+prop	tokenizer	name	String	whitespace
+prop	filters/DelimitedPayload_0	name	String	DelimitedPayload
+prop	filters/DelimitedPayload_0	encoder	String	identity
+prop	filters/DelimitedPayload_0	delimiter	String	中
+inputs	87
+end
+case	numeric-1-word
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	1
+prop	filters/NumericPayload_0	typeMatch	String	word
+inputs	88-111,4-15
+end
+case	numeric-0.5-double
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	0.5
+prop	filters/NumericPayload_0	typeMatch	String	double
+inputs	88-111,4-15
+end
+case	numeric--3e4-single
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	-3e4
+prop	filters/NumericPayload_0	typeMatch	String	single
+inputs	88-111,4-15
+end
+case	numeric-NaN-word
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	NaN
+prop	filters/NumericPayload_0	typeMatch	String	word
+inputs	88-111,4-15
+end
+case	numeric-abc-word
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	abc
+prop	filters/NumericPayload_0	typeMatch	String	word
+inputs	88-111,4-15
+end
+case	numeric-empty-word
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	
+prop	filters/NumericPayload_0	typeMatch	String	word
+inputs	88-111,4-15
+end
+case	numeric-2-word
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	 2 
+prop	filters/NumericPayload_0	typeMatch	String	word
+inputs	88-111,4-15
+end
+case	numeric-1-none
+prop	tokenizer	name	String	cjk
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	1
+prop	filters/NumericPayload_0	typeMatch	String	
+inputs	88-111,4-15
+end
+case	numeric-missing-type
+prop	tokenizer	name	String	whitespace
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	payload	String	1
+inputs	112
+end
+case	numeric-missing-payload
+prop	tokenizer	name	String	whitespace
+prop	filters/NumericPayload_0	name	String	NumericPayload
+prop	filters/NumericPayload_0	typeMatch	String	word
+inputs	112
+end
+case	tokenoffset-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/TokenOffsetPayload_0	name	String	TokenOffsetPayload
+inputs	4-26,77,27-43,88-111
+end
+case	typeas-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/TypeAsPayload_0	name	String	TypeAsPayload
+inputs	4-26,77,27-43,88-111
+end
+case	tokenoffset-cjk
+prop	tokenizer	name	String	cjk
+prop	filters/TokenOffsetPayload_0	name	String	TokenOffsetPayload
+inputs	4-26,77,27-43,88-111
+end
+case	typeas-cjk
+prop	tokenizer	name	String	cjk
+prop	filters/TypeAsPayload_0	name	String	TypeAsPayload
+inputs	4-26,77,27-43,88-111
+end
+case	tokenoffset-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/TokenOffsetPayload_0	name	String	TokenOffsetPayload
+inputs	4-26,77,27-43,88-111
+end
+case	typeas-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/TypeAsPayload_0	name	String	TypeAsPayload
+inputs	4-26,77,27-43,88-111
+end
+case	tokenoffset-mapping
+prop	tokenizer	name	String	whitespace
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	m.txt
+packed	charFilters/Mapping_0/m.txt	# comment\x0a"a" => "A"\x0a"ab" => "X"\x0a"abc" => ""\x0a"\xc3\xa9" => "e"\x0a"\xc3\x9f" => "ss"\x0a"\\u4e2d" => "zhong"\x0a"ph" => "f"\x0a"oo" => "o"\x0a"\\t" => " "\x0a"\\"q\\"" => "Q"\x0a"x" => "\\u0041\\u0042\\u0043\\u0044"\x0a"\xf0\x9f\x98\x80" => "smile"\x0a"  \c79,9;
+prop	filters/TokenOffsetPayload_0	name	String	TokenOffsetPayload
+inputs	4-26,77,27-43,113-121
+end
+case	typeas-param
+prop	tokenizer	name	String	whitespace
+prop	filters/TypeAsPayload_0	name	String	TypeAsPayload
+prop	filters/TypeAsPayload_0	x	String	y
+inputs	112
+end
+case	tokenoffset-param
+prop	tokenizer	name	String	whitespace
+prop	filters/TokenOffsetPayload_0	name	String	TokenOffsetPayload
+prop	filters/TokenOffsetPayload_0	x	String	y
+inputs	112
+end

@@ -1,0 +1,6 @@
+java.runtime.version=21.0.10+7-LTS
+java.vendor.version=Temurin-21.0.10+7
+os.arch=amd64
+lucene.main.version=4.7
+lucene.jre.is.64bit=true
+lucene.oversize(65,1)=80

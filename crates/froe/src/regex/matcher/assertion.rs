@@ -342,7 +342,7 @@ impl Matcher<'_> {
     /// point at `offset == length` throws, as Java's does.
     pub(super) fn next_boundary(&mut self, offset: i32, limit: i32) -> Result<i32, RegexError> {
         if offset < 0 || offset > limit || limit > self.length() {
-            return Err(RegexError::IndexOutOfBounds);
+            return Err(RegexError::IndexOutOfBounds(self.read_past(offset)));
         }
         let first = self.code_point_at(offset)?;
         let mut boundary = offset + char_count(first);

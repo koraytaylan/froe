@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metatype:MetaData xmlns:metatype="http://www.osgi.org/xmlns/metatype/v1.2.0" localization="OSGI-INF/l10n/org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService$Configuration">
+  <OCD id="org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService" name="Apache Jackrabbit Oak LuceneIndexProvider" description="">
+    <AD id="disabled" type="Boolean" name="Disable this component" description="If true, this component is disabled." default="false"/>
+    <AD id="debug" type="Boolean" name="Enable Debug Logging" description="Enables debug logging in Lucene. After enabling this actual logging can be controlled via changing log level for category 'oak.lucene' to debug" default="false"/>
+    <AD id="localIndexDir" type="String" name="Local index storage path" description="Local file system path where Lucene indexes would be copied when CopyOnRead is enabled. If not specified then indexes would be stored under 'index' dir under Repository Home"/>
+    <AD id="enableOpenIndexAsync" type="Boolean" name="Open index asynchronously" description="Enable opening of indexes in asynchronous mode" default="true"/>
+    <AD id="threadPoolSize" type="Integer" name="Thread pool size" description="Thread pool size used to perform various asynchronous task in Oak Lucene" default="5"/>
+    <AD id="prefetchIndexFiles" type="Boolean" name="Prefetch Index Files" description="Prefetch the index files when CopyOnRead is enabled. When enabled all new Lucene index files would be copied locally before the index is made available to QueryEngine" default="true"/>
+    <AD id="extractedTextCacheSizeInMB" type="Integer" name="Extracted text cache size (MB)" description="Cache size in MB for caching extracted text for some time. When set to 0 then cache would be disabled" default="20"/>
+    <AD id="extractedTextCacheExpiryInSecs" type="Integer" name="Extracted text cache expiry (secs)" description="Time in seconds for which the extracted text would be cached in memory" default="300"/>
+    <AD id="alwaysUsePreExtractedCache" type="Boolean" name="Always use pre-extracted text cache" description="By default pre extracted text cache would only be used for reindex case. If this setting is enabled then it would also be used in normal incremental indexing" default="false"/>
+    <AD id="booleanClauseLimit" type="Integer" name="Boolean Clause Limit" description="Limit for number of boolean clauses generated for handling of OR query" default="1024"/>
+    <AD id="enableHybridIndexing" type="Boolean" name="Hybrid Indexing" description="When enabled Lucene NRT Indexing mode would be enabled" default="true"/>
+    <AD id="hybridQueueSize" type="Integer" name="Queue size" description="Size of in memory queue used for storing Lucene Documents which need to be added to local index" default="10000"/>
+    <AD id="hybridQueueTimeout" type="Long" name="Queue timeout" description="Maximum time to wait for adding entries to the queue used for storing Lucene Documents which need to be added to local index" default="100"/>
+    <AD id="disableStoredIndexDefinition" type="Boolean" name="Disable index definition storage" description="By default index definitions would be stored at time of reindexing to ensure that future modifications to it are not effective untill index is reindex. Set this to true would disable this feature" default="false"/>
+    <AD id="deletedBlobsCollectionEnabled" type="Boolean" name="Enable actively removing deleted index blobs from blob store" description="Index blobs are explicitly unique and don't require mark-sweep type collection.This is used to enable the feature. Cleanup implies purging index blobs marked as deleted earlier during some indexing cycle." default="true"/>
+    <AD id="luceneIndexStatsUpdateInterval" type="Integer" name="Lucene index stats update interval (seconds)" description="Delay in seconds after which Lucene stats are updated in async index update cycle." default="300"/>
+    <AD id="propIndexCleanerIntervalInSecs" type="Integer" name="Property Index Cleaner Interval (seconds)" description="Cleaner interval time (in seconds) for synchronous property indexes configured as part of lucene indexes" default="600"/>
+    <AD id="enableSingleBlobIndexFiles" type="Boolean" name="With CoW enabled, should index files by written as single blobs" description="Index files can be written as single blobs as chunked into smaller blobs. Enable this to write single blob per index file. This would reduce number of blobs in the data store." default="true"/>
+    <AD id="propIndexFSStatsIntervalInSecs" type="Long" name="Lucene Index File System Stats Interval (seconds)" description="Interval (in seconds) for calculation of File System metrics for Lucene Index such as Local Index Directory Size" default="300"/>
+    <AD id="enableCopyOnReadSupport" type="Boolean" name="Enable copy on read support" default="true"/>
+    <AD id="enableCopyOnWriteSupport" type="Boolean" name="Enable copy on write support" default="true"/>
+  </OCD>
+  <Designate pid="org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService">
+    <Object ocdref="org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService"/>
+  </Designate>
+</metatype:MetaData>

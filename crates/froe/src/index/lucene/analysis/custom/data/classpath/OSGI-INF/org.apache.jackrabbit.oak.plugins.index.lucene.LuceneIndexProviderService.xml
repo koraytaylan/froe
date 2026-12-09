@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.3.0" name="org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService" activate="activate" deactivate="deactivate">
+  <property name="disabled" type="Boolean" value="false"/>
+  <property name="debug" type="Boolean" value="false"/>
+  <property name="enableOpenIndexAsync" type="Boolean" value="true"/>
+  <property name="threadPoolSize" type="Integer" value="5"/>
+  <property name="prefetchIndexFiles" type="Boolean" value="true"/>
+  <property name="extractedTextCacheSizeInMB" type="Integer" value="20"/>
+  <property name="extractedTextCacheExpiryInSecs" type="Integer" value="300"/>
+  <property name="alwaysUsePreExtractedCache" type="Boolean" value="false"/>
+  <property name="booleanClauseLimit" type="Integer" value="1024"/>
+  <property name="enableHybridIndexing" type="Boolean" value="true"/>
+  <property name="hybridQueueSize" type="Integer" value="10000"/>
+  <property name="hybridQueueTimeout" type="Long" value="100"/>
+  <property name="disableStoredIndexDefinition" type="Boolean" value="false"/>
+  <property name="deletedBlobsCollectionEnabled" type="Boolean" value="true"/>
+  <property name="luceneIndexStatsUpdateInterval" type="Integer" value="300"/>
+  <property name="propIndexCleanerIntervalInSecs" type="Integer" value="600"/>
+  <property name="enableSingleBlobIndexFiles" type="Boolean" value="true"/>
+  <property name="propIndexFSStatsIntervalInSecs" type="Long" value="300"/>
+  <property name="enableCopyOnReadSupport" type="Boolean" value="true"/>
+  <property name="enableCopyOnWriteSupport" type="Boolean" value="true"/>
+  <reference name="asyncIndexInfoService" interface="org.apache.jackrabbit.oak.plugins.index.AsyncIndexInfoService" field="asyncIndexInfoService"/>
+  <reference name="augmentorFactory" interface="org.apache.jackrabbit.oak.plugins.index.lucene.IndexAugmentorFactory" field="augmentorFactory"/>
+  <reference name="blobStore" cardinality="0..1" policy="static" interface="org.apache.jackrabbit.oak.spi.blob.GarbageCollectableBlobStore" target="(&amp;(!(split.blobstore=old))(!(split.blobstore=new)))" policy-option="greedy" field="blobStore"/>
+  <reference name="checkpointMBean" interface="org.apache.jackrabbit.oak.api.jmx.CheckpointMBean" field="checkpointMBean"/>
+  <reference name="extractedTextProvider" cardinality="0..1" policy="dynamic" interface="org.apache.jackrabbit.oak.plugins.index.fulltext.PreExtractedTextProvider" policy-option="greedy" field="extractedTextProvider"/>
+  <reference name="indexPathService" interface="org.apache.jackrabbit.oak.plugins.index.IndexPathService" field="indexPathService"/>
+  <reference name="mountInfoProvider" interface="org.apache.jackrabbit.oak.spi.mount.MountInfoProvider" field="mountInfoProvider"/>
+  <reference name="nodeAggregator" cardinality="0..1" policy="dynamic" interface="org.apache.jackrabbit.oak.spi.query.QueryIndex$NodeAggregator" bind="bindNodeAggregator" unbind="unbindNodeAggregator" policy-option="greedy" field="nodeAggregator"/>
+  <reference name="nodeStore" interface="org.apache.jackrabbit.oak.spi.state.NodeStore" field="nodeStore"/>
+  <reference name="statisticsProvider" interface="org.apache.jackrabbit.oak.stats.StatisticsProvider" field="statisticsProvider"/>
+  <implementation class="org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService"/>
+</scr:component>

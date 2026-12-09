@@ -1,0 +1,1337 @@
+0 / d 555 0 0 75
+1 opt d 755 0 0 19
+4 /java d 755 0 0 21
+9 /openjdk d 755 0 0 121
+17 /NOTICE f 644 0 0 2400 2400
+18 bin d 755 0 0 4096
+21 /jar f 755 0 0 12392 68
+25 signer f 755 0 0 12392 68
+24 va f 755 0 0 12328 68
+26 c f 755 0 0 12424 68
+26 doc f 755 0 0 12424 68
+26 p f 755 0 0 12392 68
+23 cmd f 755 0 0 12392 68
+24 onsole f 755 0 0 12456 68
+23 db f 755 0 0 12392 68
+24 eprscan f 755 0 0 12392 68
+26 s f 755 0 0 12392 68
+23 fr f 755 0 0 12392 68
+23 hsdb f 755 0 0 12392 68
+23 image f 755 0 0 12392 68
+24 nfo f 755 0 0 12424 68
+23 link f 755 0 0 12424 68
+23 map f 755 0 0 12424 68
+24 od f 755 0 0 12392 68
+23 package f 755 0 0 12392 68
+24 s f 755 0 0 12392 68
+23 runscript f 755 0 0 12432 68
+23 shell f 755 0 0 12392 68
+24 tack f 755 0 0 12424 68
+26 t f 755 0 0 12392 68
+27 d f 755 0 0 12392 68
+23 webserver f 755 0 0 12400 68
+22 keytool f 755 0 0 12392 68
+22 rmiregistry f 755 0 0 12424 68
+22 serialver f 755 0 0 12392 68
+18 conf d 755 0 0 146
+22 /jaxp.properties f 644 0 0 7302 7302
+23 logging.properties f 644 0 0 2732 2732
+23 management d 755 0 0 94
+33 /jmxremote.access f 644 0 0 3997 3997
+44 password.template f 644 0 0 5690 5690
+34 management.properties f 644 0 0 14988 14988
+23 net.properties f 644 0 0 7441 7441
+23 sdp d 755 0 0 31
+26 /sdp.conf.template f 644 0 0 1455 1455
+24 ecurity d 755 0 0 60
+31 /java.policy f 644 0 0 2294 2294
+37 security f 644 0 0 68320 68320
+32 policy d 755 0 0 56
+38 /README.txt f 644 0 0 2390 2390
+39 limited d 755 0 0 93
+46 /default_US_export.policy f 644 0 0 146 146
+55 local.policy f 644 0 0 647 647
+47 exempt_local.policy f 644 0 0 566 566
+39 unlimited d 755 0 0 66
+48 /default_US_export.policy f 644 0 0 146 146
+57 local.policy f 644 0 0 193 193
+24 ound.properties f 644 0 0 1210 1210
+18 include d 755 0 0 132
+25 /classfile_constants.h f 644 0 0 22155 22155
+26 jawt.h f 644 0 0 12458 12458
+27 dwpTransport.h f 644 0 0 8166 8166
+27 ni.h f 644 0 0 76018 76018
+27 vmti.h f 644 0 0 83067 83067
+31 cmlr.h f 644 0 0 4771 4771
+26 linux d 755 0 0 39
+31 /jawt_md.h f 644 0 0 1965 1965
+33 ni_md.h f 644 0 0 2208 2208
+18 jmods d 755 0 0 4096
+23 /java.base.jmod f 644 0 0 24475157 2295
+29 compiler.jmod f 644 0 0 132035 14718
+29 datatransfer.jmod f 644 0 0 59306 804
+30 esktop.jmod f 644 0 0 14138752 3766
+29 instrument.jmod f 644 0 0 50942 1667
+29 logging.jmod f 644 0 0 129983 1917
+29 management.jmod f 644 0 0 900320 406
+40 rmi.jmod f 644 0 0 98811 21108
+29 naming.jmod f 644 0 0 482844 16211
+30 et.http.jmod f 644 0 0 787346 2205
+29 prefs.jmod f 644 0 0 70313 5052
+29 rmi.jmod f 644 0 0 273251 3559
+29 scripting.jmod f 644 0 0 48221 756
+30 e.jmod f 644 0 0 9869 2191
+31 curity.jgss.jmod f 644 0 0 598665 2561
+38 sasl.jmod f 644 0 0 89344 11126
+30 martcardio.jmod f 644 0 0 63586 2235
+30 ql.jmod f 644 0 0 83900 3798
+33 rowset.jmod f 644 0 0 221367 561
+29 transaction.xa.jmod f 644 0 0 11681 3736
+29 xml.crypto.jmod f 644 0 0 707297 3820
+33 jmod f 644 0 0 5228454 14070
+25 dk.accessibility.jmod f 644 0 0 57679 6935
+29 ttach.jmod f 644 0 0 38928 3842
+28 charsets.jmod f 644 0 0 1248674 282
+29 ompiler.jmod f 644 0 0 10902492 5816
+29 rypto.cryptoki.jmod f 644 0 0 421059 3214
+35 ec.jmod f 644 0 0 146481 7204
+28 dynalink.jmod f 644 0 0 163990 333
+28 editpad.jmod f 644 0 0 15304 590
+28 hotspot.agent.jmod f 644 0 0 2314101 3843
+29 ttpserver.jmod f 644 0 0 166474 4050
+28 incubator.vector.jmod f 644 0 0 1167737 4733
+30 ternal.ed.jmod f 644 0 0 15167 4588
+37 jvmstat.jmod f 644 0 0 96060 644
+37 le.jmod f 644 0 0 534584 23238
+37 opt.jmod f 644 0 0 95611 1335
+37 vm.ci.jmod f 644 0 0 501977 132
+41 ompiler.jmod f 644 0 0 9655 1977
+49 management.jmod f 644 0 0 9660 1982
+28 jartool.jmod f 644 0 0 283521 6018
+30 vadoc.jmod f 644 0 0 1584580 7409
+29 cmd.jmod f 644 0 0 140533 2505
+30 onsole.jmod f 644 0 0 484958 2109
+29 deps.jmod f 644 0 0 761159 2488
+30 i.jmod f 644 0 0 877235 5616
+30 wp.agent.jmod f 644 0 0 154198 4411
+29 fr.jmod f 644 0 0 881087 2884
+29 link.jmod f 644 0 0 456753 5035
+29 package.jmod f 644 0 0 771358 13978
+29 shell.jmod f 644 0 0 768330 1283
+30 object.jmod f 644 0 0 10749 2892
+30 tatd.jmod f 644 0 0 37634 553
+28 localedata.jmod f 644 0 0 11949324 5391
+28 management.agent.jmod f 644 0 0 96592 3366
+39 jfr.jmod f 644 0 0 62161 5892
+40 mod f 644 0 0 80653 3764
+28 naming.dns.jmod f 644 0 0 72508 751
+35 rmi.jmod f 644 0 0 31007 1250
+29 et.jmod f 644 0 0 32401 17290
+29 io.mapmode.jmod f 644 0 0 10221 2452
+28 random.jmod f 644 0 0 29475 4012
+28 sctp.jmod f 644 0 0 93454 6427
+29 ecurity.auth.jmod f 644 0 0 75096 2391
+37 jgss.jmod f 644 0 0 32879 7902
+28 unsupported.desktop.jmod f 644 0 0 21751 928
+40 jmod f 644 0 0 25230 3416
+28 xml.dom.jmod f 644 0 0 49964 668
+28 zipfs.jmod f 644 0 0 112490 10010
+18 legal d 755 0 0 4096
+23 /java.base d 755 0 0 4096
+33 /ADDITIONAL_LICENSE_INFO f 444 0 0 2114 2114
+35 SSEMBLY_EXCEPTION f 444 0 0 1514 1514
+34 LICENSE f 444 0 0 19274 19274
+34 aes.md f 444 0 0 1444 1444
+35 sm.md f 444 0 0 1582 1582
+34 c-libutl.md f 444 0 0 1556 1556
+35 ldr.md f 444 0 0 9601 9601
+34 icu.md f 444 0 0 30197 30197
+34 public_suffix.md f 444 0 0 17783 17783
+34 siphash.md f 444 0 0 8256 8256
+34 unicode.md f 444 0 0 9078 9078
+34 zlib.md f 444 0 0 1010 1010
+29 compiler d 755 0 0 78
+37 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+39 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+38 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 datatransfer d 755 0 0 78
+41 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+43 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+42 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 esktop d 755 0 0 4096
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+37 colorimaging.md f 444 0 0 167 167
+37 freetype.md f 444 0 0 30422 11530
+37 giflib.md f 444 0 0 1646 1646
+37 harfbuzz.md f 444 0 0 3628 3628
+37 jpeg.md f 444 0 0 3474 3474
+37 lcms.md f 444 0 0 2641 2641
+38 ibpng.md f 444 0 0 7311 7311
+37 mesa3d.md f 444 0 0 5732 5732
+37 pipewire.md f 444 0 0 1479 1479
+37 xwd.md f 444 0 0 1348 1348
+29 instrument d 755 0 0 78
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 logging d 755 0 0 78
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 management d 755 0 0 78
+39 .rmi d 755 0 0 78
+43 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+45 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+44 LICENSE l 777 0 0 -> ../java.base/LICENSE
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 naming d 755 0 0 78
+35 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+37 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+36 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 et.http d 755 0 0 78
+37 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+39 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+38 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 prefs d 755 0 0 78
+34 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+36 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+35 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 rmi d 755 0 0 78
+32 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+34 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+33 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 scripting d 755 0 0 78
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 e d 755 0 0 78
+31 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+33 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+32 LICENSE l 777 0 0 -> ../java.base/LICENSE
+31 curity.jgss d 755 0 0 78
+42 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+44 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+43 LICENSE l 777 0 0 -> ../java.base/LICENSE
+38 sasl d 755 0 0 78
+42 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+44 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+43 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 martcardio d 755 0 0 97
+40 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+42 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+41 LICENSE l 777 0 0 -> ../java.base/LICENSE
+41 pcsclite.md f 444 0 0 2155 2155
+30 ql d 755 0 0 78
+32 .rowset d 755 0 0 78
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+32 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+34 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+33 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 transaction.xa d 755 0 0 78
+43 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+45 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+44 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 xml d 755 0 0 155
+32 .crypto d 755 0 0 98
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+40 santuario.md f 444 0 0 11505 11505
+32 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+34 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+33 LICENSE l 777 0 0 -> ../java.base/LICENSE
+33 bcel.md f 444 0 0 11195 11195
+33 dom.md f 444 0 0 3761 3761
+33 jcup.md f 444 0 0 1448 1448
+33 xalan.md f 444 0 0 13477 13477
+34 erces.md f 444 0 0 11848 11848
+25 dk.accessibility d 755 0 0 78
+41 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+43 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+42 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 ttach d 755 0 0 78
+34 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+36 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+35 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 charsets d 755 0 0 78
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 ompiler d 755 0 0 78
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 rypto.cryptoki d 755 0 0 130
+43 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+45 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+44 LICENSE l 777 0 0 -> ../java.base/LICENSE
+44 pkcs11cryptotoken.md f 444 0 0 4095 4095
+50 wrapper.md f 444 0 0 2131 2131
+35 ec d 755 0 0 78
+37 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+39 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+38 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 dynalink d 755 0 0 97
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+37 dynalink.md f 444 0 0 1502 1502
+28 editpad d 755 0 0 78
+35 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+37 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+36 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 hotspot.agent d 755 0 0 78
+41 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+43 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+42 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 ttpserver d 755 0 0 78
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 incubator.vector d 755 0 0 78
+44 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+46 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+45 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 ternal.ed d 755 0 0 78
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+37 jvmstat d 755 0 0 78
+44 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+46 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+45 LICENSE l 777 0 0 -> ../java.base/LICENSE
+37 le d 755 0 0 94
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+40 jline.md f 444 0 0 1579 1579
+37 opt d 755 0 0 100
+40 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+42 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+41 LICENSE l 777 0 0 -> ../java.base/LICENSE
+41 jopt-simple.md f 444 0 0 1122 1122
+37 vm.ci d 755 0 0 78
+42 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+44 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+43 LICENSE l 777 0 0 -> ../java.base/LICENSE
+41 ompiler d 755 0 0 78
+48 .management d 755 0 0 78
+59 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+61 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+60 LICENSE l 777 0 0 -> ../java.base/LICENSE
+48 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+50 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+49 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 jartool d 755 0 0 78
+35 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+37 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+36 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 vadoc d 755 0 0 114
+35 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+37 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+36 LICENSE l 777 0 0 -> ../java.base/LICENSE
+36 jquery.md f 444 0 0 1157 1157
+42 UI.md f 444 0 0 1871 1871
+29 cmd d 755 0 0 78
+32 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+34 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+33 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 onsole d 755 0 0 78
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 deps d 755 0 0 78
+33 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+35 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+34 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 i d 755 0 0 78
+31 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+33 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+32 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 wp.agent d 755 0 0 78
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 fr d 755 0 0 78
+31 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+33 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+32 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 link d 755 0 0 78
+33 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+35 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+34 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 package d 755 0 0 78
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 shell d 755 0 0 78
+34 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+36 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+35 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 object d 755 0 0 78
+36 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+37 LICENSE l 777 0 0 -> ../java.base/LICENSE
+30 tatd d 755 0 0 78
+34 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+36 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+35 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 localedata d 755 0 0 112
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+39 cldr.md l 777 0 0 -> ../java.base/cldr.md
+39 thaidict.md f 444 0 0 1346 1346
+28 management d 755 0 0 78
+38 .agent d 755 0 0 78
+44 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+46 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+45 LICENSE l 777 0 0 -> ../java.base/LICENSE
+39 jfr d 755 0 0 78
+42 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+44 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+43 LICENSE l 777 0 0 -> ../java.base/LICENSE
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 naming.dns d 755 0 0 78
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+35 rmi d 755 0 0 78
+38 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+40 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+39 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 et d 755 0 0 78
+31 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+33 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+32 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 io.mapmode d 755 0 0 78
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 random d 755 0 0 78
+34 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+36 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+35 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 sctp d 755 0 0 78
+32 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+34 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+33 LICENSE l 777 0 0 -> ../java.base/LICENSE
+29 ecurity.auth d 755 0 0 78
+41 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+43 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+42 LICENSE l 777 0 0 -> ../java.base/LICENSE
+37 jgss d 755 0 0 78
+41 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+43 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+42 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 unsupported d 755 0 0 78
+39 .desktop d 755 0 0 78
+47 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+49 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+48 LICENSE l 777 0 0 -> ../java.base/LICENSE
+39 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+41 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+40 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 xml.dom d 755 0 0 78
+35 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+37 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+36 LICENSE l 777 0 0 -> ../java.base/LICENSE
+28 zipfs d 755 0 0 78
+33 /ADDITIONAL_LICENSE_INFO l 777 0 0 -> ../java.base/ADDITIONAL_LICENSE_INFO
+35 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
+34 LICENSE l 777 0 0 -> ../java.base/LICENSE
+19 ib d 755 0 0 4096
+21 /classlist f 644 0 0 77360 77360
+23 t.sym f 644 0 0 10715134 21453
+22 jexec f 755 0 0 12488 68
+23 fr d 755 0 0 44
+25 /default.jfc f 644 0 0 37449 37449
+26 profile.jfc f 644 0 0 37401 37401
+23 rt-fs.jar f 644 0 0 110122 509
+23 spawnhelper f 755 0 0 17888 68
+23 vm.cfg f 644 0 0 29 29
+22 libattach.so f 644 0 0 12808 68
+26 wt.so f 644 0 0 813688 68
+28 _headless.so f 644 0 0 38488 68
+29 xawt.so f 644 0 0 595000 68
+25 dt_socket.so f 644 0 0 27576 68
+25 extnet.so f 644 0 0 12976 68
+25 fontmanager.so f 644 0 0 1849032 68
+26 reetype.so f 644 0 0 738760 11065
+25 instrument.so f 644 0 0 54600 68
+25 j2gss.so f 644 0 0 47080 68
+27 pcsc.so f 644 0 0 17480 68
+28 kcs11.so f 644 0 0 96728 68
+26 aas.so f 644 0 0 11832 68
+27 va.so f 644 0 0 174056 29923
+29 jpeg.so f 644 0 0 239968 68
+27 wt.so f 644 0 0 7736 68
+26 dwp.so f 644 0 0 298080 68
+26 image.so f 644 0 0 145536 68
+26 li.so f 644 0 0 115712 68
+26 sig.so f 644 0 0 12728 68
+27 ound.so f 644 0 0 80336 68
+27 vml.so f 644 0 0 866488 68
+25 lcms.so f 644 0 0 606648 68
+26 e.so f 644 0 0 127784 68
+25 management.so f 644 0 0 25432 68
+35 _agent.so f 644 0 0 7760 68
+36 ext.so f 644 0 0 32984 68
+26 lib_image.so f 644 0 0 607208 68
+25 net.so f 644 0 0 61344 68
+26 io.so f 644 0 0 104704 68
+25 prefs.so f 644 0 0 11968 68
+25 rmi.so f 644 0 0 7480 68
+25 saproc.so f 644 0 0 180064 68
+26 ctp.so f 644 0 0 27984 68
+26 plashscreen.so f 644 0 0 366240 17887
+26 yslookup.so f 644 0 0 7472 68
+25 verify.so f 644 0 0 64008 23774
+25 zip.so f 644 0 0 124256 68
+22 modules f 644 0 0 142166917 64
+22 psfont.properties.ja f 644 0 0 3793 3793
+28 j2d.properties f 644 0 0 11390 11390
+22 security d 755 0 0 94
+30 /blocked.certs f 644 0 0 2488 2488
+31 cacerts f 644 0 0 187607 5071
+31 default.policy f 644 0 0 10657 10657
+31 public_suffix_list.dat f 644 0 0 228507 7711
+24 rver d 755 0 0 87
+28 /classes.jsa f 444 0 0 14589952 64
+36 _nocoops.jsa f 444 0 0 14979072 64
+29 libjsig.so f 644 0 0 12728 68
+33 vm.so f 644 0 0 26843656 68
+22 tzdb.dat f 644 0 0 102492 64
+18 man d 755 0 0 18
+21 /man1 d 755 0 0 4096
+26 /jar.1 f 644 0 0 12165 12165
+30 signer.1 f 644 0 0 52927 52927
+29 va.1 f 644 0 0 188390 188390
+31 c.1 f 644 0 0 86013 86013
+31 doc.1 f 644 0 0 57348 57348
+31 p.1 f 644 0 0 7269 7269
+28 cmd.1 f 644 0 0 36229 36229
+29 onsole.1 f 644 0 0 3797 3797
+28 db.1 f 644 0 0 10459 10459
+29 eprscan.1 f 644 0 0 8105 8105
+31 s.1 f 644 0 0 11525 11525
+28 fr.1 f 644 0 0 13965 13965
+28 hsdb.1 f 644 0 0 7086 7086
+28 info.1 f 644 0 0 3612 3612
+28 link.1 f 644 0 0 11837 11837
+28 map.1 f 644 0 0 3641 3641
+29 od.1 f 644 0 0 12373 12373
+28 package.1 f 644 0 0 22751 22751
+29 s.1 f 644 0 0 8534 8534
+28 runscript.1 f 644 0 0 5306 5306
+28 shell.1 f 644 0 0 42746 42746
+29 tack.1 f 644 0 0 3226 3226
+31 t.1 f 644 0 0 23070 23070
+32 d.1 f 644 0 0 7514 7514
+28 webserver.1 f 644 0 0 6281 6281
+27 keytool.1 f 644 0 0 109892 109892
+27 rmiregistry.1 f 644 0 0 3452 3452
+27 serialver.1 f 644 0 0 3088 3088
+18 release f 644 0 0 1616 1616
+5 sling d 755 0 0 23
+10 /artifacts d 755 0 0 143
+20 /com d 755 0 0 57
+24 /composum d 755 0 0 19
+33 /nodes d 755 0 0 155
+39 /composum-nodes-commons d 755 0 0 19
+62 /4.3.5 d 755 0 0 46
+68 /composum-nodes-commons-4.3.5.jar f 644 0 0 2522527 2298
+57 nsole d 755 0 0 19
+62 /4.3.5 d 755 0 0 46
+68 /composum-nodes-console-4.3.5.jar f 644 0 0 1574076 16131
+55 jslibs d 755 0 0 19
+61 /4.3.5 d 755 0 0 45
+67 /composum-nodes-jslibs-4.3.5.jar f 644 0 0 14426041 3769
+55 pckgmgr d 755 0 0 19
+62 /4.3.5 d 755 0 0 46
+68 /composum-nodes-pckgmgr-4.3.5.jar f 644 0 0 929306 8458
+55 usermgr d 755 0 0 19
+62 /4.3.5 d 755 0 0 46
+68 /composum-nodes-usermgr-4.3.5.jar f 644 0 0 612110 8499
+25 fasterxml d 755 0 0 37
+34 /jackson d 755 0 0 36
+42 /core d 755 0 0 77
+47 /jackson-annotations d 755 0 0 18
+67 /2.21 d 755 0 0 42
+72 /jackson-annotations-2.21.jar f 644 0 0 82104 7488
+56 core d 755 0 0 20
+60 /2.21.1 d 755 0 0 37
+67 /jackson-core-2.21.1.jar f 644 0 0 594806 754
+56 databind d 755 0 0 20
+64 /2.21.1 d 755 0 0 41
+71 /jackson-databind-2.21.1.jar f 644 0 0 1701769 1518
+43 dataformat d 755 0 0 36
+53 /jackson-dataformat-xml d 755 0 0 20
+76 /2.21.1 d 755 0 0 47
+83 /jackson-dataformat-xml-2.21.1.jar f 644 0 0 135586 6546
+35 woodstox d 755 0 0 27
+43 /woodstox-core d 755 0 0 19
+57 /7.1.1 d 755 0 0 37
+63 /woodstox-core-7.1.1.jar f 644 0 0 1612256 14580
+25 h2database d 755 0 0 24
+35 /h2-mvstore d 755 0 0 21
+46 /2.4.240 d 755 0 0 36
+54 /h2-mvstore-2.4.240.jar f 644 0 0 362303 1138
+24 mons-codec d 755 0 0 27
+34 /commons-codec d 755 0 0 20
+48 /1.21.0 d 755 0 0 38
+55 /commons-codec-1.21.0.jar f 644 0 0 402494 15505
+31 llections d 755 0 0 33
+40 /commons-collections d 755 0 0 19
+60 /3.2.2 d 755 0 0 43
+66 /commons-collections-3.2.2.jar f 644 0 0 588337 22588
+29 fileupload d 755 0 0 32
+39 /commons-fileupload d 755 0 0 19
+58 /1.6.0 d 755 0 0 42
+64 /commons-fileupload-1.6.0.jar f 644 0 0 76956 6975
+29 io d 755 0 0 24
+31 /commons-io d 755 0 0 20
+42 /2.21.0 d 755 0 0 35
+49 /commons-io-2.21.0.jar f 644 0 0 585274 11650
+21 io d 755 0 0 24
+23 /dropwizard d 755 0 0 21
+34 /metrics d 755 0 0 26
+42 /metrics-core d 755 0 0 19
+55 /3.2.6 d 755 0 0 36
+61 /metrics-core-3.2.6.jar f 644 0 0 136454 3398
+21 javax d 755 0 0 18
+26 /mail d 755 0 0 18
+31 /mail d 755 0 0 23
+36 /1.5.0-b01 d 755 0 0 32
+46 /mail-1.5.0-b01.jar f 644 0 0 519087 21121
+21 org d 755 0 0 4096
+24 /antlr d 755 0 0 28
+30 /antlr4-runtime d 755 0 0 19
+45 /4.7.1 d 755 0 0 38
+51 /antlr4-runtime-4.7.1.jar f 644 0 0 336803 6652
+26 pache d 755 0 0 174
+31 /aries d 755 0 0 60
+37 /jmx d 755 0 0 159
+41 /org.apache.aries.jmx.api d 755 0 0 19
+66 /1.1.5 d 755 0 0 48
+72 /org.apache.aries.jmx.api-1.1.5.jar f 644 0 0 31552 110
+63 core d 755 0 0 19
+67 /1.1.8 d 755 0 0 49
+73 /org.apache.aries.jmx.core-1.1.8.jar f 644 0 0 127403 13127
+63 mbeanserver-platform d 755 0 0 19
+83 /0.0.1 d 755 0 0 65
+89 /org.apache.aries.jmx.mbeanserver-platform-0.0.1.jar f 644 0 0 10440 66
+63 whiteboard d 755 0 0 19
+73 /1.2.0 d 755 0 0 55
+79 /org.apache.aries.jmx.whiteboard-1.2.0.jar f 644 0 0 21175 66
+38 org.apache.aries.util d 755 0 0 19
+59 /1.1.3 d 755 0 0 45
+65 /org.apache.aries.util-1.1.3.jar f 644 0 0 115595 11140
+38 spifly d 755 0 0 52
+44 /org.apache.aries.spifly.dynamic.bundle d 755 0 0 19
+83 /1.3.7 d 755 0 0 62
+89 /org.apache.aries.spifly.dynamic.bundle-1.3.7.jar f 644 0 0 153960 489
+32 commons d 755 0 0 96
+39 /commons-collections4 d 755 0 0 19
+60 /4.5.0 d 755 0 0 44
+66 /commons-collections4-4.5.0.jar f 644 0 0 898652 14085
+48 lang3 d 755 0 0 20
+53 /3.20.0 d 755 0 0 38
+60 /commons-lang3-3.20.0.jar f 644 0 0 713862 14193
+48 math3 d 755 0 0 19
+53 /3.6.1 d 755 0 0 37
+59 /commons-math3-3.6.1.jar f 644 0 0 2213560 8013
+48 text d 755 0 0 20
+52 /1.15.0 d 755 0 0 37
+59 /commons-text-1.15.0.jar f 644 0 0 264873 12982
+32 felix d 755 0 0 4096
+37 /org.apache.felix.bundlerepository d 755 0 0 20
+71 /2.0.10 d 755 0 0 58
+78 /org.apache.felix.bundlerepository-2.0.10.jar f 644 0 0 237308 5382
+55 cm.json d 755 0 0 19
+62 /2.0.6 d 755 0 0 48
+68 /org.apache.felix.cm.json-2.0.6.jar f 644 0 0 48380 476
+56 onfigadmin d 755 0 0 20
+66 .plugin.interpolation d 755 0 0 19
+87 /1.2.8 d 755 0 0 73
+93 /org.apache.felix.configadmin.plugin.interpolation-1.2.8.jar f 644 0 0 22880 6410
+66 /1.9.26 d 755 0 0 53
+73 /org.apache.felix.configadmin-1.9.26.jar f 644 0 0 162700 19826
+55 eventadmin d 755 0 0 19
+65 /1.6.4 d 755 0 0 51
+71 /org.apache.felix.eventadmin-1.6.4.jar f 644 0 0 83710 10242
+55 framework d 755 0 0 19
+64 /7.0.5 d 755 0 0 50
+70 /org.apache.felix.framework-7.0.5.jar f 644 0 0 778428 5579
+55 healthcheck.api d 755 0 0 19
+70 /2.0.4 d 755 0 0 56
+76 /org.apache.felix.healthcheck.api-2.0.4.jar f 644 0 0 26404 3310
+67 core d 755 0 0 19
+71 /2.3.0 d 755 0 0 57
+77 /org.apache.felix.healthcheck.core-2.3.0.jar f 644 0 0 206215 8950
+67 generalchecks d 755 0 0 19
+80 /3.0.8 d 755 0 0 66
+86 /org.apache.felix.healthcheck.generalchecks-3.0.8.jar f 644 0 0 170044 22111
+67 webconsoleplugin d 755 0 0 19
+83 /2.2.0 d 755 0 0 69
+89 /org.apache.felix.healthcheck.webconsoleplugin-2.2.0.jar f 644 0 0 19784 10380
+56 ttp.inventoryprinter d 755 0 0 19
+76 /1.0.2 d 755 0 0 62
+82 /org.apache.felix.http.inventoryprinter-1.0.2.jar f 644 0 0 20379 8279
+60 jetty12 d 755 0 0 19
+67 /1.1.8 d 755 0 0 53
+73 /org.apache.felix.http.jetty12-1.1.8.jar f 644 0 0 3630676 4293
+60 servlet-api d 755 0 0 19
+71 /6.1.0 d 755 0 0 57
+77 /org.apache.felix.http.servlet-api-6.1.0.jar f 644 0 0 686865 666
+61 slfilter d 755 0 0 19
+69 /2.0.2 d 755 0 0 55
+75 /org.apache.felix.http.sslfilter-2.0.2.jar f 644 0 0 19010 66
+60 webconsoleplugin d 755 0 0 19
+76 /1.2.2 d 755 0 0 62
+82 /org.apache.felix.http.webconsoleplugin-1.2.2.jar f 644 0 0 23520 12476
+61 hiteboard d 755 0 0 19
+70 /4.0.0 d 755 0 0 56
+76 /org.apache.felix.http.whiteboard-4.0.0.jar f 644 0 0 34584 21617
+55 inventory d 755 0 0 19
+64 /2.0.0 d 755 0 0 50
+70 /org.apache.felix.inventory-2.0.0.jar f 644 0 0 53567 15127
+55 jaas d 755 0 0 19
+59 /1.0.2 d 755 0 0 45
+65 /org.apache.felix.jaas-1.0.2.jar f 644 0 0 59804 8036
+55 log d 755 0 0 19
+58 /1.3.0 d 755 0 0 44
+64 /org.apache.felix.log-1.3.0.jar f 644 0 0 53199 11843
+55 metatype d 755 0 0 19
+63 /1.2.4 d 755 0 0 49
+69 /org.apache.felix.metatype-1.2.4.jar f 644 0 0 77017 4550
+55 prefs d 755 0 0 19
+60 /1.1.0 d 755 0 0 46
+66 /org.apache.felix.prefs-1.1.0.jar f 644 0 0 66240 14671
+55 scr d 755 0 0 20
+58 /2.2.14 d 755 0 0 45
+65 /org.apache.felix.scr-2.2.14.jar f 644 0 0 408490 2754
+55 webconsole d 755 0 0 20
+65 .plugins.ds d 755 0 0 19
+76 /2.3.0 d 755 0 0 62
+82 /org.apache.felix.webconsole.plugins.ds-2.3.0.jar f 644 0 0 50692 7609
+74 event d 755 0 0 19
+79 /1.2.0 d 755 0 0 65
+85 /org.apache.felix.webconsole.plugins.event-1.2.0.jar f 644 0 0 53440 15362
+74 memoryusage d 755 0 0 19
+85 /1.1.0 d 755 0 0 71
+91 /org.apache.felix.webconsole.plugins.memoryusage-1.1.0.jar f 644 0 0 52985 20330
+74 obr d 755 0 0 19
+77 /1.1.0 d 755 0 0 63
+83 /org.apache.felix.webconsole.plugins.obr-1.1.0.jar f 644 0 0 47333 14236
+74 packageadmin d 755 0 0 19
+86 /1.1.0 d 755 0 0 72
+92 /org.apache.felix.webconsole.plugins.packageadmin-1.1.0.jar f 644 0 0 37025 12860
+65 /5.0.18 d 755 0 0 52
+72 /org.apache.felix.webconsole-5.0.18.jar f 644 0 0 572218 1966
+32 geronimo d 755 0 0 34
+40 /bundles d 755 0 0 18
+48 /jstl d 755 0 0 19
+53 /1.2_1 d 755 0 0 28
+59 /jstl-1.2_1.jar f 644 0 0 441042 1234
+41 specs d 755 0 0 113
+46 /geronimo-annotation_1.3_spec d 755 0 0 17
+75 /1.3 d 755 0 0 50
+79 /geronimo-annotation_1.3_spec-1.3.jar f 644 0 0 16205 12688
+57 tinject_1.0_spec d 755 0 0 17
+73 /1.2 d 755 0 0 48
+77 /geronimo-atinject_1.0_spec-1.2.jar f 644 0 0 10490 722
+56 ws-metadata_2.0_spec d 755 0 0 19
+76 /1.1.3 d 755 0 0 53
+82 /geronimo-ws-metadata_2.0_spec-1.1.3.jar f 644 0 0 15572 10104
+33 roovy d 755 0 0 4096
+38 /groovy d 755 0 0 20
+45 -ant d 755 0 0 20
+49 /4.0.10 d 755 0 0 35
+56 /groovy-ant-4.0.10.jar f 644 0 0 71253 5143
+47 stbuilder d 755 0 0 20
+56 /4.0.10 d 755 0 0 42
+63 /groovy-astbuilder-4.0.10.jar f 644 0 0 6228 66
+46 cli-picocli d 755 0 0 20
+57 /4.0.10 d 755 0 0 43
+64 /groovy-cli-picocli-4.0.10.jar f 644 0 0 52459 15383
+47 onsole d 755 0 0 20
+53 /4.0.10 d 755 0 0 39
+60 /groovy-console-4.0.10.jar f 644 0 0 797578 3848
+46 datetime d 755 0 0 20
+54 /4.0.10 d 755 0 0 40
+61 /groovy-datetime-4.0.10.jar f 644 0 0 15581 9795
+47 ocgenerator d 755 0 0 20
+58 /4.0.10 d 755 0 0 44
+65 /groovy-docgenerator-4.0.10.jar f 644 0 0 113625 423
+46 groovydoc d 755 0 0 20
+55 /4.0.10 d 755 0 0 41
+62 /groovy-groovydoc-4.0.10.jar f 644 0 0 144037 15028
+52 sh d 755 0 0 20
+54 /4.0.10 d 755 0 0 40
+61 /groovy-groovysh-4.0.10.jar f 644 0 0 422031 3063
+46 jmx d 755 0 0 20
+49 /4.0.10 d 755 0 0 35
+56 /groovy-jmx-4.0.10.jar f 644 0 0 112262 6851
+47 son d 755 0 0 20
+50 /4.0.10 d 755 0 0 36
+57 /groovy-json-4.0.10.jar f 644 0 0 129776 204
+48 r223 d 755 0 0 20
+52 /4.0.10 d 755 0 0 38
+59 /groovy-jsr223-4.0.10.jar f 644 0 0 16924 1750
+46 nio d 755 0 0 20
+49 /4.0.10 d 755 0 0 35
+56 /groovy-nio-4.0.10.jar f 644 0 0 16100 192
+46 servlet d 755 0 0 20
+53 /4.0.10 d 755 0 0 39
+60 /groovy-servlet-4.0.10.jar f 644 0 0 22932 1784
+47 ql d 755 0 0 20
+49 /4.0.10 d 755 0 0 35
+56 /groovy-sql-4.0.10.jar f 644 0 0 79398 3019
+47 wing d 755 0 0 20
+51 /4.0.10 d 755 0 0 37
+58 /groovy-swing-4.0.10.jar f 644 0 0 336952 66
+46 templates d 755 0 0 20
+55 /4.0.10 d 755 0 0 41
+62 /groovy-templates-4.0.10.jar f 644 0 0 92212 7586
+48 st d 755 0 0 20
+50 -junit5 d 755 0 0 20
+57 /4.0.10 d 755 0 0 43
+64 /groovy-test-junit5-4.0.10.jar f 644 0 0 8663 2678
+50 /4.0.10 d 755 0 0 36
+57 /groovy-test-4.0.10.jar f 644 0 0 69714 3306
+50 ng d 755 0 0 20
+52 /4.0.10 d 755 0 0 38
+59 /groovy-testng-4.0.10.jar f 644 0 0 4663 66
+46 xml d 755 0 0 20
+49 /4.0.10 d 755 0 0 35
+56 /groovy-xml-4.0.10.jar f 644 0 0 212575 395
+45 /4.0.10 d 755 0 0 31
+52 /groovy-4.0.10.jar f 644 0 0 7579132 2711
+32 httpcomponents d 755 0 0 50
+46 /httpclient-osgi d 755 0 0 20
+62 /4.5.14 d 755 0 0 40
+69 /httpclient-osgi-4.5.14.jar f 644 0 0 1375939 1398
+52 ore-osgi d 755 0 0 20
+60 /4.4.16 d 755 0 0 38
+67 /httpcore-osgi-4.4.16.jar f 644 0 0 695131 7768
+32 jackrabbit d 755 0 0 4096
+42 /jackrabbit-data d 755 0 0 20
+58 /2.22.3 d 755 0 0 40
+65 /jackrabbit-data-2.22.3.jar f 644 0 0 174879 9563
+54 jcr-commons d 755 0 0 20
+65 /2.22.3 d 755 0 0 47
+72 /jackrabbit-jcr-commons-2.22.3.jar f 644 0 0 413330 1127
+54 spi d 755 0 0 20
+57 -commons d 755 0 0 20
+65 /2.22.3 d 755 0 0 47
+72 /jackrabbit-spi-commons-2.22.3.jar f 644 0 0 811414 1665
+57 /2.22.3 d 755 0 0 39
+64 /jackrabbit-spi-2.22.3.jar f 644 0 0 28617 13140
+54 webdav d 755 0 0 20
+60 /2.22.3 d 755 0 0 42
+67 /jackrabbit-webdav-2.22.3.jar f 644 0 0 337464 18083
+43 oak-api d 755 0 0 20
+50 /1.90.0 d 755 0 0 32
+57 /oak-api-1.90.0.jar f 644 0 0 46012 17089
+48 uth-external d 755 0 0 20
+60 /1.90.0 d 755 0 0 42
+67 /oak-auth-external-1.90.0.jar f 644 0 0 201603 184
+51 orization-principalbased d 755 0 0 20
+75 /1.90.0 d 755 0 0 57
+82 /oak-authorization-principalbased-1.90.0.jar f 644 0 0 100665 10141
+47 blob d 755 0 0 20
+51 -plugins d 755 0 0 20
+59 /1.90.0 d 755 0 0 41
+66 /oak-blob-plugins-1.90.0.jar f 644 0 0 238812 1159
+51 /1.90.0 d 755 0 0 33
+58 /oak-blob-1.90.0.jar f 644 0 0 57475 2126
+47 commons d 755 0 0 20
+54 /1.90.0 d 755 0 0 36
+61 /oak-commons-1.90.0.jar f 644 0 0 196087 8071
+49 re d 755 0 0 20
+51 -spi d 755 0 0 20
+55 /1.90.0 d 755 0 0 37
+62 /oak-core-spi-1.90.0.jar f 644 0 0 163222 8202
+51 /1.90.0 d 755 0 0 33
+58 /oak-core-1.90.0.jar f 644 0 0 1776568 1187
+47 jackrabbit-api d 755 0 0 20
+61 /1.90.0 d 755 0 0 43
+68 /oak-jackrabbit-api-1.90.0.jar f 644 0 0 61376 14601
+48 cr d 755 0 0 20
+50 /1.90.0 d 755 0 0 32
+57 /oak-jcr-1.90.0.jar f 644 0 0 593640 1563
+47 lucene d 755 0 0 20
+53 /1.90.0 d 755 0 0 35
+60 /oak-lucene-1.90.0.jar f 644 0 0 6024377 1148
+47 query-spi d 755 0 0 20
+56 /1.90.0 d 755 0 0 38
+63 /oak-query-spi-1.90.0.jar f 644 0 0 59266 10937
+47 security-spi d 755 0 0 20
+59 /1.90.0 d 755 0 0 41
+66 /oak-security-spi-1.90.0.jar f 644 0 0 259548 316
+49 gment-tar d 755 0 0 20
+58 /1.90.0 d 755 0 0 40
+65 /oak-segment-tar-1.90.0.jar f 644 0 0 3277664 8310
+48 haded-guava d 755 0 0 20
+59 /1.90.0 d 755 0 0 41
+66 /oak-shaded-guava-1.90.0.jar f 644 0 0 2768633 23285
+48 tore-composite d 755 0 0 20
+62 /1.90.0 d 755 0 0 44
+69 /oak-store-composite-1.90.0.jar f 644 0 0 128883 771
+53 document d 755 0 0 20
+61 /1.90.0 d 755 0 0 43
+68 /oak-store-document-1.90.0.jar f 644 0 0 1258420 8472
+53 spi d 755 0 0 20
+56 /1.90.0 d 755 0 0 38
+63 /oak-store-spi-1.90.0.jar f 644 0 0 248275 1963
+43 vault d 755 0 0 41
+48 /org.apache.jackrabbit.vault d 755 0 0 19
+76 /4.2.0 d 755 0 0 51
+82 /org.apache.jackrabbit.vault-4.2.0.jar f 644 0 0 3009661 21606
+32 pdfbox d 755 0 0 50
+38 /fontbox d 755 0 0 20
+46 /2.0.35 d 755 0 0 32
+53 /fontbox-2.0.35.jar f 644 0 0 1576809 372
+39 jempbox d 755 0 0 20
+46 /1.8.17 d 755 0 0 32
+53 /jempbox-1.8.17.jar f 644 0 0 51818 3896
+39 pdfbox d 755 0 0 20
+45 /2.0.35 d 755 0 0 31
+52 /pdfbox-2.0.35.jar f 644 0 0 2817067 7119
+32 servicemix d 755 0 0 34
+42 /bundles d 755 0 0 4096
+50 /org.apache.servicemix.bundles.jaxb-runtime d 755 0 0 21
+93 /2.3.2_3 d 755 0 0 68
+101 /org.apache.servicemix.bundles.jaxb-runtime-2.3.2_3.jar f 644 0 0 1817405 22585
+81 ognl d 755 0 0 21
+85 /3.3.4_1 d 755 0 0 60
+93 /org.apache.servicemix.bundles.ognl-3.3.4_1.jar f 644 0 0 538342 10003
+81 rhino d 755 0 0 22
+86 /1.7.15_1 d 755 0 0 62
+95 /org.apache.servicemix.bundles.rhino-1.7.15_1.jar f 644 0 0 2433179 13212
+81 saaj-impl d 755 0 0 21
+90 /1.5.1_1 d 755 0 0 65
+98 /org.apache.servicemix.bundles.saaj-impl-1.5.1_1.jar f 644 0 0 2927520 1407
+81 thymeleaf d 755 0 0 29
+90 /3.1.2.RELEASE_1 d 755 0 0 73
+106 /org.apache.servicemix.bundles.thymeleaf-3.1.2.RELEASE_1.jar f 644 0 0 1818198 20451
+43 specs d 755 0 0 151
+48 /org.apache.servicemix.specs.jaxb-api-2.3 d 755 0 0 19
+89 /2.3_3 d 755 0 0 64
+95 /org.apache.servicemix.specs.jaxb-api-2.3-2.3_3.jar f 644 0 0 145525 12633
+80 ws-api-2.2 d 755 0 0 19
+90 /2.9.0 d 755 0 0 65
+96 /org.apache.servicemix.specs.jaxws-api-2.2-2.9.0.jar f 644 0 0 73842 1220
+77 saaj-api-1.3 d 755 0 0 19
+89 /2.9.0 d 755 0 0 64
+95 /org.apache.servicemix.specs.saaj-api-1.3-2.9.0.jar f 644 0 0 49355 5692
+33 ling d 755 0 0 8192
+37 /org.apache.sling.adapter d 755 0 0 19
+62 /2.3.0 d 755 0 0 48
+68 /org.apache.sling.adapter-2.3.0.jar f 644 0 0 32702 12998
+56 pi d 755 0 0 19
+58 /3.0.2 d 755 0 0 44
+64 /org.apache.sling.api-3.0.2.jar f 644 0 0 257773 7583
+56 uth.core d 755 0 0 19
+64 /2.0.2 d 755 0 0 50
+70 /org.apache.sling.auth.core-2.0.2.jar f 644 0 0 119526 7895
+60 form d 755 0 0 19
+64 /2.0.0 d 755 0 0 50
+70 /org.apache.sling.auth.form-2.0.0.jar f 644 0 0 67619 259
+55 bundleresource.impl d 755 0 0 19
+74 /2.4.0 d 755 0 0 60
+80 /org.apache.sling.bundleresource.impl-2.4.0.jar f 644 0 0 35411 8910
+55 caconfig.api d 755 0 0 19
+67 /1.3.0 d 755 0 0 53
+73 /org.apache.sling.caconfig.api-1.3.0.jar f 644 0 0 12792 5458
+64 impl d 755 0 0 19
+68 /1.7.2 d 755 0 0 54
+74 /org.apache.sling.caconfig.impl-1.7.2.jar f 644 0 0 186328 11270
+64 spi d 755 0 0 19
+67 /1.4.0 d 755 0 0 53
+73 /org.apache.sling.caconfig.spi-1.4.0.jar f 644 0 0 26666 66
+56 ommons.classloader d 755 0 0 19
+74 /1.4.4 d 755 0 0 60
+80 /org.apache.sling.commons.classloader-1.4.4.jar f 644 0 0 26671 11067
+64 ompiler d 755 0 0 19
+71 /2.4.0 d 755 0 0 57
+77 /org.apache.sling.commons.compiler-2.4.0.jar f 644 0 0 2514041 16988
+63 fsclassloader d 755 0 0 20
+76 /1.0.16 d 755 0 0 63
+83 /org.apache.sling.commons.fsclassloader-1.0.16.jar f 644 0 0 39323 6942
+63 johnzon d 755 0 0 19
+70 /2.0.0 d 755 0 0 56
+76 /org.apache.sling.commons.johnzon-2.0.0.jar f 644 0 0 188621 20500
+63 log d 755 0 0 19
+66 .webconsole d 755 0 0 19
+77 /2.0.0 d 755 0 0 63
+83 /org.apache.sling.commons.log.webconsole-2.0.0.jar f 644 0 0 38651 6948
+66 /6.0.4 d 755 0 0 56
+72 /org.apache.sling.commons.log-6.0.4-all.jar f 644 0 0 1158128 13432
+66 service d 755 0 0 19
+73 /1.1.2 d 755 0 0 59
+79 /org.apache.sling.commons.logservice-1.1.2.jar f 644 0 0 14890 66
+63 metrics d 755 0 0 20
+70 /1.2.14 d 755 0 0 57
+77 /org.apache.sling.commons.metrics-1.2.14.jar f 644 0 0 74592 10112
+64 ime d 755 0 0 19
+67 /2.3.0 d 755 0 0 53
+73 /org.apache.sling.commons.mime-2.3.0.jar f 644 0 0 41917 6404
+63 osgi d 755 0 0 19
+67 /2.4.2 d 755 0 0 53
+73 /org.apache.sling.commons.osgi-2.4.2.jar f 644 0 0 33127 7369
+63 scheduler d 755 0 0 20
+72 /2.7.14 d 755 0 0 59
+79 /org.apache.sling.commons.scheduler-2.7.14.jar f 644 0 0 763183 9869
+63 threads d 755 0 0 19
+70 /3.3.0 d 755 0 0 56
+76 /org.apache.sling.commons.threads-3.3.0.jar f 644 0 0 55453 10657
+55 discovery.api d 755 0 0 19
+68 /1.0.6 d 755 0 0 54
+74 /org.apache.sling.discovery.api-1.0.6.jar f 644 0 0 13217 548
+65 base d 755 0 0 19
+69 /2.1.0 d 755 0 0 55
+75 /org.apache.sling.discovery.base-2.1.0.jar f 644 0 0 83475 21813
+65 commons d 755 0 0 19
+72 /1.1.0 d 755 0 0 58
+78 /org.apache.sling.discovery.commons-1.1.0.jar f 644 0 0 97440 6992
+65 oak d 755 0 0 20
+68 /1.2.48 d 755 0 0 55
+75 /org.apache.sling.discovery.oak-1.2.48.jar f 644 0 0 99071 2817
+65 support d 755 0 0 19
+72 /1.0.8 d 755 0 0 58
+78 /org.apache.sling.discovery.support-1.0.8.jar f 644 0 0 18816 6637
+55 engine d 755 0 0 19
+61 /3.0.2 d 755 0 0 47
+67 /org.apache.sling.engine-3.0.2.jar f 644 0 0 246532 1904
+56 vent d 755 0 0 19
+60 .api d 755 0 0 19
+64 /1.0.4 d 755 0 0 50
+70 /org.apache.sling.event.api-1.0.4.jar f 644 0 0 25402 7745
+61 dea d 755 0 0 19
+64 /1.1.6 d 755 0 0 50
+70 /org.apache.sling.event.dea-1.1.6.jar f 644 0 0 29780 9098
+60 /4.4.0 d 755 0 0 46
+66 /org.apache.sling.event-4.4.0.jar f 644 0 0 314691 876
+56 xtensions.threaddump d 755 0 0 19
+76 /0.2.2 d 755 0 0 62
+82 /org.apache.sling.extensions.threaddump-0.2.2.jar f 644 0 0 16582 9368
+66 webconsolebranding d 755 0 0 19
+84 /1.0.4 d 755 0 0 70
+90 /org.apache.sling.extensions.webconsolebranding-1.0.4.jar f 644 0 0 13793 5481
+76 securityprovider d 755 0 0 19
+92 /1.2.8 d 755 0 0 78
+98 /org.apache.sling.extensions.webconsolesecurityprovider-1.2.8.jar f 644 0 0 25397 6730
+55 fsresource d 755 0 0 19
+65 /2.3.0 d 755 0 0 51
+71 /org.apache.sling.fsresource-2.3.0.jar f 644 0 0 124923 9043
+55 hc.api d 755 0 0 19
+61 /1.0.4 d 755 0 0 47
+67 /org.apache.sling.hc.api-1.0.4.jar f 644 0 0 27202 11971
+58 support d 755 0 0 20
+65 /1.0.10 d 755 0 0 52
+72 /org.apache.sling.hc.support-1.0.10.jar f 644 0 0 30006 12393
+55 i18n d 755 0 0 19
+59 /3.0.0 d 755 0 0 45
+65 /org.apache.sling.i18n-3.0.0.jar f 644 0 0 104663 2601
+56 nstaller.console d 755 0 0 19
+72 /1.1.2 d 755 0 0 58
+78 /org.apache.sling.installer.console-1.1.2.jar f 644 0 0 17185 10554
+67 re d 755 0 0 20
+69 /3.14.4 d 755 0 0 56
+76 /org.apache.sling.installer.core-3.14.4.jar f 644 0 0 165984 1061
+65 factory.configuration d 755 0 0 20
+86 /1.4.10 d 755 0 0 73
+93 /org.apache.sling.installer.factory.configuration-1.4.10.jar f 644 0 0 53863 9162
+73 packages d 755 0 0 19
+81 /1.0.4 d 755 0 0 67
+87 /org.apache.sling.installer.factory.packages-1.0.4.jar f 644 0 0 26327 11263
+65 hc d 755 0 0 19
+67 /2.1.0 d 755 0 0 53
+73 /org.apache.sling.installer.hc-2.1.0.jar f 644 0 0 17097 6377
+65 provider.file d 755 0 0 19
+78 /1.3.4 d 755 0 0 64
+84 /org.apache.sling.installer.provider.file-1.3.4.jar f 644 0 0 30193 9223
+74 jcr d 755 0 0 19
+77 /3.3.0 d 755 0 0 63
+83 /org.apache.sling.installer.provider.jcr-3.3.0.jar f 644 0 0 49624 547
+55 javax.activation d 755 0 0 19
+71 /0.3.0 d 755 0 0 57
+77 /org.apache.sling.javax.activation-0.3.0.jar f 644 0 0 85820 6177
+57 xp-configurator d 755 0 0 19
+72 /1.0.0 d 755 0 0 58
+78 /org.apache.sling.jaxp-configurator-1.0.0.jar f 644 0 0 9208 66
+56 cr.api d 755 0 0 19
+62 /2.4.2 d 755 0 0 48
+68 /org.apache.sling.jcr.api-2.4.2.jar f 644 0 0 13500 2138
+59 base d 755 0 0 19
+63 /3.2.0 d 755 0 0 49
+69 /org.apache.sling.jcr.base-3.2.0.jar f 644 0 0 115535 23633
+59 contentloader d 755 0 0 19
+72 /2.6.0 d 755 0 0 58
+78 /org.apache.sling.jcr.contentloader-2.6.0.jar f 644 0 0 168537 9864
+59 davex d 755 0 0 20
+64 /1.3.12 d 755 0 0 51
+71 /org.apache.sling.jcr.davex-1.3.12.jar f 644 0 0 269181 12770
+59 jackrabbit.accessmanager d 755 0 0 19
+83 /5.0.0 d 755 0 0 69
+89 /org.apache.sling.jcr.jackrabbit.accessmanager-5.0.0.jar f 644 0 0 114596 11876
+70 usermanager d 755 0 0 19
+81 /3.0.0 d 755 0 0 67
+87 /org.apache.sling.jcr.jackrabbit.usermanager-3.0.0.jar f 644 0 0 137251 1285
+60 cr-wrapper d 755 0 0 19
+70 /2.0.0 d 755 0 0 56
+76 /org.apache.sling.jcr.jcr-wrapper-2.0.0.jar f 644 0 0 74462 386
+59 maintenance d 755 0 0 19
+70 /1.1.0 d 755 0 0 56
+76 /org.apache.sling.jcr.maintenance-1.1.0.jar f 644 0 0 32903 1083
+59 oak.server d 755 0 0 19
+69 /1.4.4 d 755 0 0 55
+75 /org.apache.sling.jcr.oak.server-1.4.4.jar f 644 0 0 35612 6659
+59 registration d 755 0 0 20
+71 /1.0.10 d 755 0 0 58
+78 /org.apache.sling.jcr.registration-1.0.10.jar f 644 0 0 31767 2004
+61 poinit d 755 0 0 20
+67 /1.1.54 d 755 0 0 54
+74 /org.apache.sling.jcr.repoinit-1.1.54.jar f 644 0 0 83575 7393
+61 source d 755 0 0 19
+67 /3.3.6 d 755 0 0 53
+73 /org.apache.sling.jcr.resource-3.3.6.jar f 644 0 0 164241 1039
+59 webconsole d 755 0 0 19
+69 /1.1.0 d 755 0 0 55
+75 /org.apache.sling.jcr.webconsole-1.1.0.jar f 644 0 0 20798 12064
+62 dav d 755 0 0 20
+65 /2.3.10 d 755 0 0 52
+72 /org.apache.sling.jcr.webdav-2.3.10.jar f 644 0 0 164808 11022
+55 models.api d 755 0 0 19
+65 /2.0.0 d 755 0 0 51
+71 /org.apache.sling.models.api-2.0.0.jar f 644 0 0 47803 7783
+62 caconfig d 755 0 0 19
+70 /1.0.2 d 755 0 0 56
+76 /org.apache.sling.models.caconfig-1.0.2.jar f 644 0 0 15372 7419
+62 impl d 755 0 0 19
+66 /2.0.2 d 755 0 0 52
+72 /org.apache.sling.models.impl-2.0.2.jar f 644 0 0 150831 15701
+62 jacksonexporter d 755 0 0 19
+77 /2.0.0 d 755 0 0 63
+83 /org.apache.sling.models.jacksonexporter-2.0.0.jar f 644 0 0 36268 20865
+62 validation-impl d 755 0 0 19
+77 /1.1.0 d 755 0 0 63
+83 /org.apache.sling.models.validation-impl-1.1.0.jar f 644 0 0 15930 6107
+55 provisioning.model d 755 0 0 19
+73 /1.8.6 d 755 0 0 59
+79 /org.apache.sling.provisioning.model-1.8.6.jar f 644 0 0 75647 15886
+55 repoinit.parser d 755 0 0 19
+70 /1.9.2 d 755 0 0 56
+76 /org.apache.sling.repoinit.parser-1.9.2.jar f 644 0 0 143045 9765
+57 source.filter d 755 0 0 19
+70 /1.0.2 d 755 0 0 56
+76 /org.apache.sling.resource.filter-1.0.2.jar f 644 0 0 63534 13341
+63 resolver d 755 0 0 19
+71 /2.0.2 d 755 0 0 57
+77 /org.apache.sling.resourceresolver-2.0.2.jar f 644 0 0 295695 16628
+55 sample.slingshot d 755 0 0 19
+71 /0.9.0 d 755 0 0 57
+77 /org.apache.sling.sample.slingshot-0.9.0.jar f 644 0 0 5070430 458
+56 cripting.api d 755 0 0 19
+68 /2.2.2 d 755 0 0 54
+74 /org.apache.sling.scripting.api-2.2.2.jar f 644 0 0 14447 6347
+65 core d 755 0 0 19
+69 /3.0.2 d 755 0 0 55
+75 /org.apache.sling.scripting.core-3.0.2.jar f 644 0 0 156180 614
+65 el-api d 755 0 0 19
+71 /1.0.4 d 755 0 0 57
+77 /org.apache.sling.scripting.el-api-1.0.4.jar f 644 0 0 37404 19154
+65 freemarker d 755 0 0 19
+75 /1.0.4 d 755 0 0 61
+81 /org.apache.sling.scripting.freemarker-1.0.4.jar f 644 0 0 24952 6360
+65 javascript d 755 0 0 19
+75 /3.1.4 d 755 0 0 61
+81 /org.apache.sling.scripting.javascript-3.1.4.jar f 644 0 0 69212 9394
+66 sp d 755 0 0 19
+68 -api d 755 0 0 19
+72 /1.0.2 d 755 0 0 58
+78 /org.apache.sling.scripting.jsp-api-1.0.2.jar f 644 0 0 88059 3781
+68 .taglib d 755 0 0 19
+75 /2.4.2 d 755 0 0 61
+81 /org.apache.sling.scripting.jsp.taglib-2.4.2.jar f 644 0 0 66075 2424
+68 /2.6.2 d 755 0 0 54
+74 /org.apache.sling.scripting.jsp-2.6.2.jar f 644 0 0 719318 5934
+65 sightly d 755 0 0 25
+72 .compiler d 755 0 0 26
+81 .java d 755 0 0 25
+86 /1.2.2-1.4.0 d 755 0 0 78
+98 /org.apache.sling.scripting.sightly.compiler.java-1.2.2-1.4.0.jar f 644 0 0 69712 28904
+81 /1.2.14-1.4.0 d 755 0 0 74
+94 /org.apache.sling.scripting.sightly.compiler-1.2.14-1.4.0.jar f 644 0 0 293657 15310
+73 js.provider d 755 0 0 20
+84 /1.2.14 d 755 0 0 71
+91 /org.apache.sling.scripting.sightly.js.provider-1.2.14.jar f 644 0 0 77938 10820
+73 repl d 755 0 0 20
+77 /1.0.10 d 755 0 0 64
+84 /org.apache.sling.scripting.sightly.repl-1.0.10.jar f 644 0 0 199075 2824
+74 untime d 755 0 0 25
+80 /1.2.6-1.4.0 d 755 0 0 72
+92 /org.apache.sling.scripting.sightly.runtime-1.2.6-1.4.0.jar f 644 0 0 29781 9608
+72 /2.0.0-1.4.0 d 755 0 0 64
+84 /org.apache.sling.scripting.sightly-2.0.0-1.4.0.jar f 644 0 0 131224 1987
+66 pi d 755 0 0 19
+68 /2.0.0 d 755 0 0 54
+74 /org.apache.sling.scripting.spi-2.0.0.jar f 644 0 0 14948 66
+65 thymeleaf d 755 0 0 19
+74 /2.0.2 d 755 0 0 60
+80 /org.apache.sling.scripting.thymeleaf-2.0.2.jar f 644 0 0 47965 8828
+56 erviceuser.webconsole d 755 0 0 19
+77 /1.0.4 d 755 0 0 63
+83 /org.apache.sling.serviceuser.webconsole-1.0.4.jar f 644 0 0 29379 9313
+66 mapper d 755 0 0 19
+72 /1.5.8 d 755 0 0 58
+78 /org.apache.sling.serviceusermapper-1.5.8.jar f 644 0 0 44204 18242
+59 lets.get d 755 0 0 19
+67 /3.0.0 d 755 0 0 53
+73 /org.apache.sling.servlets.get-3.0.0.jar f 644 0 0 71155 565
+64 post d 755 0 0 19
+68 /3.0.2 d 755 0 0 54
+74 /org.apache.sling.servlets.post-3.0.2.jar f 644 0 0 213202 10453
+64 resolver d 755 0 0 19
+72 /3.0.6 d 755 0 0 58
+78 /org.apache.sling.servlets.resolver-3.0.6.jar f 644 0 0 167690 1002
+57 ttings d 755 0 0 19
+63 /1.5.0 d 755 0 0 49
+69 /org.apache.sling.settings-1.5.0.jar f 644 0 0 25832 16435
+56 tarter d 755 0 0 16
+62 .content d 755 0 0 19
+70 /2.0.2 d 755 0 0 56
+76 /org.apache.sling.starter.content-2.0.2.jar f 644 0 0 217104 23274
+62 /14 d 755 0 0 4096
+65 /org.apache.sling.starter-14-base.slingosgifeature f 644 0 0 15561 15561
+95 oot.slingosgifeature f 644 0 0 7588 7588
+94 caconfig.slingosgifeature f 644 0 0 1914 1914
+95 omposum.slingosgifeature f 644 0 0 1516 1516
+94 discovery.slingosgifeature f 644 0 0 2418 2418
+95 ocker.slingosgifeature f 644 0 0 372 372
+94 event.slingosgifeature f 644 0 0 2258 2258
+94 groovy.slingosgifeature f 644 0 0 2687 2687
+94 healthcheck.slingosgifeature f 644 0 0 2778 2778
+95 tl_repl.slingosgifeature f 644 0 0 377 377
+94 maintenance.slingosgifeature f 644 0 0 341 341
+95 odels-jacksonexporter.slingosgifeature f 644 0 0 390 390
+94 oak_base.slingosgifeature f 644 0 0 7138 7138
+98 mongo.slingosgifeature f 644 0 0 102942 102942
+98 persistence_mongods.slingosgifeature f 644 0 0 865 865
+110 sns.slingosgifeature f 644 0 0 506 506
+98 tar.slingosgifeature f 644 0 0 102071 102071
+94 scripting.slingosgifeature f 644 0 0 3347 3347
+95 lingshot.slingosgifeature f 644 0 0 2393 2393
+95 tarter.slingosgifeature f 644 0 0 1076 1076
+94 validation.slingosgifeature f 644 0 0 822 822
+94 webconsole.slingosgifeature f 644 0 0 2350 2350
+55 validation.api d 755 0 0 19
+69 /1.0.2 d 755 0 0 55
+75 /org.apache.sling.validation.api-1.0.2.jar f 644 0 0 20421 407
+66 core d 755 0 0 19
+70 /1.0.4 d 755 0 0 56
+76 /org.apache.sling.validation.core-1.0.4.jar f 644 0 0 68288 223
+55 xss d 755 0 0 19
+58 /2.4.8 d 755 0 0 44
+64 /org.apache.sling.xss-2.4.8.jar f 644 0 0 1921486 7864
+32 tika d 755 0 0 43
+36 /tika-core d 755 0 0 20
+46 /1.28.5 d 755 0 0 34
+53 /tika-core-1.28.5.jar f 644 0 0 736051 2560
+42 parsers d 755 0 0 20
+49 /1.28.5 d 755 0 0 37
+56 /tika-parsers-1.28.5.jar f 644 0 0 1588025 2798
+26 ttoparser d 755 0 0 24
+35 /attoparser d 755 0 0 27
+46 /2.0.7.RELEASE d 755 0 0 42
+60 /attoparser-2.0.7.RELEASE.jar f 644 0 0 246451 2463
+25 codehaus d 755 0 0 22
+33 /woodstox d 755 0 0 23
+42 /stax2-api d 755 0 0 19
+52 /4.2.2 d 755 0 0 33
+58 /stax2-api-4.2.2.jar f 644 0 0 195922 10901
+25 freemarker d 755 0 0 24
+35 /freemarker d 755 0 0 20
+46 /2.3.34 d 755 0 0 35
+53 /freemarker-2.3.34.jar f 644 0 0 1886604 5229
+25 javassist d 755 0 0 23
+34 /javassist d 755 0 0 23
+44 /3.30.2-GA d 755 0 0 37
+54 /javassist-3.30.2-GA.jar f 644 0 0 794714 4705
+26 vnet d 755 0 0 20
+30 /staxex d 755 0 0 21
+37 /stax-ex d 755 0 0 19
+45 /1.8.3 d 755 0 0 31
+51 /stax-ex-1.8.3.jar f 644 0 0 38537 1123
+25 mongodb d 755 0 0 72
+32 /bson d 755 0 0 19
+37 /5.2.1 d 755 0 0 28
+43 /bson-5.2.1.jar f 644 0 0 508591 7806
+33 mongodb-driver-core d 755 0 0 19
+52 /5.2.1 d 755 0 0 43
+58 /mongodb-driver-core-5.2.1.jar f 644 0 0 1753212 10346
+48 sync d 755 0 0 19
+52 /5.2.1 d 755 0 0 43
+58 /mongodb-driver-sync-5.2.1.jar f 644 0 0 168633 7184
+25 osgi d 755 0 0 190
+29 /org.osgi.service.component d 755 0 0 19
+56 /1.5.1 d 755 0 0 50
+62 /org.osgi.service.component-1.5.1.jar f 644 0 0 66447 22689
+47 log d 755 0 0 19
+50 /1.5.0 d 755 0 0 44
+56 /org.osgi.service.log-1.5.0.jar f 644 0 0 34225 25365
+39 util.converter d 755 0 0 19
+53 /1.0.9 d 755 0 0 47
+59 /org.osgi.util.converter-1.0.9.jar f 644 0 0 169828 8983
+44 function d 755 0 0 19
+52 /1.2.0 d 755 0 0 46
+58 /org.osgi.util.function-1.2.0.jar f 644 0 0 23641 6479
+44 promise d 755 0 0 19
+51 /1.3.0 d 755 0 0 45
+57 /org.osgi.util.promise-1.3.0.jar f 644 0 0 85659 23134
+45 ushstream d 755 0 0 19
+54 /1.1.0 d 755 0 0 48
+60 /org.osgi.util.pushstream-1.1.0.jar f 644 0 0 137098 12462
+26 w2 d 755 0 0 17
+28 /asm d 755 0 0 88
+32 /asm d 755 0 0 19
+36 -analysis d 755 0 0 19
+45 /9.9.1 d 755 0 0 36
+51 /asm-analysis-9.9.1.jar f 644 0 0 35170 3482
+37 commons d 755 0 0 19
+44 /9.9.1 d 755 0 0 35
+50 /asm-commons-9.9.1.jar f 644 0 0 75010 1818
+37 tree d 755 0 0 19
+41 /9.9.1 d 755 0 0 32
+47 /asm-tree-9.9.1.jar f 644 0 0 51963 2938
+37 util d 755 0 0 19
+41 /9.9.1 d 755 0 0 32
+47 /asm-util-9.9.1.jar f 644 0 0 94643 5193
+36 /9.9.1 d 755 0 0 27
+42 /asm-9.9.1.jar f 644 0 0 126252 5203
+27 asp d 755 0 0 21
+30 /encoder d 755 0 0 21
+38 /encoder d 755 0 0 19
+46 /1.4.0 d 755 0 0 31
+52 /encoder-1.4.0.jar f 644 0 0 41710 11350
+25 slf4j d 755 0 0 52
+30 /jcl-over-slf4j d 755 0 0 20
+45 /2.0.17 d 755 0 0 39
+52 /jcl-over-slf4j-2.0.17.jar f 644 0 0 18423 1781
+31 log4j-over-slf4j d 755 0 0 20
+47 /2.0.17 d 755 0 0 41
+54 /log4j-over-slf4j-2.0.17.jar f 644 0 0 26532 1803
+25 unbescape d 755 0 0 23
+34 /unbescape d 755 0 0 27
+44 /1.1.6.RELEASE d 755 0 0 41
+58 /unbescape-1.1.6.RELEASE.jar f 644 0 0 173935 7478

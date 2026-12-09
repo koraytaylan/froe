@@ -1,0 +1,1147 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	æøå ÆØÅ aa äö ü y z þ ð á é í
+text	č ć š ž đ dž lj nj ł ń ś ź ż ą ę ő ű
+text	ch cz dz ll rr ñ ç cs gy ny sz ty zs ı İ ğ ş
+text	ā ē ī ū ķ ļ ņ ģ ė į ų ū
+text	côté coté côte cote â ă î ș ț š ť ľ ň
+text	ж ё е й и ї і ґ є ў ѓ ќ љ њ ѕ џ
+text	ά α έ ε ϊ ΐ ι ς σ
+text	เก กเ แขง ไม้ ເກ ກເ
+text	あ ア ぁ ァ ー ゙ が ガ 一 丁 七
+text	ᄀ 가 각 ᅡ ᆨ 힣 ㄱ
+text	张 張 王 汉 漢 啊 阿 中 國 国
+text	ا آ ب پ س ش א ב ת क क़ क़
+text	việt nam ư ơ đ ạ ả
+text	Y\ud840\udc00ßａmı
+text	oD4ﾞاœ \ud83d\ude00 ｶı　語ﾞ\ud840\udc00a日\ud83c\udde6ａ%İ?ø#ａａ$
+text	０/กกİَi
+text	1한ا':ÿａ\ud840\udc00่ｶİａ
+text	M 中/\ud835\udc00é
+text	B\nらｶzひ\udbff日０اＡ국Rक\u0085w한０ｶ;;ﾞकひ日
+text	åYＡ76า>82क\\ｶひd語 4َ\u2028ß .̀"f
+text	7"7 a ａéåWＡ­Sé\ud83d\ude00 らl1िœ4าİﾞﾞ
+text	ﾞİ日 >​h\n่
+text	\u0085\u00855̀\u20283&(9å\ud800̀\u2028ａåकﾞ한å4L=]8ナ
+text	aｶאＡ{ııß
+text	َœＡ1œ　文\u2028ع０ＡÆ&mع0\ud83c\udde6!øßnOﾞ
+text	=ｶ1$́iกh\ud840\udc00בَq"กıJ　
+text	\udbffZ ~ø０ﾞらıل０n０A'4̀בj\ud83c\udde6
+text	0̀[ل0국
+text	\\่G่​0
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+case	locale-ar
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ar
+inputs	0-57
+end
+case	locale-be
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	be
+inputs	0-57
+end
+case	locale-bg
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	bg
+inputs	0-57
+end
+case	locale-ca
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ca
+inputs	0-57
+end
+case	locale-cs
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	cs
+inputs	0-57
+end
+case	locale-da
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+inputs	0-57
+end
+case	locale-el
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+inputs	0-57
+end
+case	locale-es
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	es
+inputs	0-57
+end
+case	locale-et
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	et
+inputs	0-57
+end
+case	locale-fi
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fi
+inputs	0-57
+end
+case	locale-fr
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+inputs	0-57
+end
+case	locale-he
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	he
+inputs	0-57
+end
+case	locale-hi
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	hi
+inputs	0-57
+end
+case	locale-hr
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	hr
+inputs	0-57
+end
+case	locale-hu
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	hu
+inputs	0-57
+end
+case	locale-is
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	is
+inputs	0-57
+end
+case	locale-ja
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+inputs	0-57
+end
+case	locale-ko
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ko
+inputs	0-57
+end
+case	locale-lt
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	lt
+inputs	0-57
+end
+case	locale-lv
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	lv
+inputs	0-57
+end
+case	locale-mk
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	mk
+inputs	0-57
+end
+case	locale-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	no
+inputs	0-57
+end
+case	locale-pl
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	pl
+inputs	0-57
+end
+case	locale-ro
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ro
+inputs	0-57
+end
+case	locale-ru
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ru
+inputs	0-57
+end
+case	locale-sk
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	sk
+inputs	0-57
+end
+case	locale-sl
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	sl
+inputs	0-57
+end
+case	locale-sq
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	sq
+inputs	0-57
+end
+case	locale-sr
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	sr
+inputs	0-57
+end
+case	locale-sv
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	sv
+inputs	0-57
+end
+case	locale-th
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+inputs	0-57
+end
+case	locale-tr
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	tr
+inputs	0-57
+end
+case	locale-uk
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	uk
+inputs	0-57
+end
+case	locale-vi
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+inputs	0-57
+end
+case	locale-zh
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+inputs	0-57
+end
+case	locale-zh-HK
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	country	String	HK
+inputs	0-57
+end
+case	locale-zh-TW
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	country	String	TW
+inputs	0-57
+end
+case	locale-en
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+inputs	0-57
+end
+case	locale-de-DE
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	de
+prop	filters/CollationKey_0	country	String	DE
+inputs	0-57
+end
+case	locale-en-US-POSIX
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	country	String	US
+prop	filters/CollationKey_0	variant	String	POSIX
+inputs	0-57
+end
+case	locale-ja-JP-JP
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	country	String	JP
+prop	filters/CollationKey_0	variant	String	JP
+inputs	0-57
+end
+case	locale-th-TH-TH
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	country	String	TH
+prop	filters/CollationKey_0	variant	String	TH
+inputs	0-57
+end
+case	locale-no-NO-NY
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	no
+prop	filters/CollationKey_0	country	String	NO
+prop	filters/CollationKey_0	variant	String	NY
+inputs	0-57
+end
+case	locale-sr-RS-Latn
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	sr
+prop	filters/CollationKey_0	country	String	RS
+prop	filters/CollationKey_0	variant	String	Latn
+inputs	0-57
+end
+case	locale-fr-CA
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	country	String	CA
+inputs	0-57
+end
+case	locale-xx
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	xx
+inputs	0-57
+end
+case	grid-en-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-en-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-en-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-en-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-en-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-en-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-en-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-en-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-en-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-en-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-en-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-en-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-fr-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	fr
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-th-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-th-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-th-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-th-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-th-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-th-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-th-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-th-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-th-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-th-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-th-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-th-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	th
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-da-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-da-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-da-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-da-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-da-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-da-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-da-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-da-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-da-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-da-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-da-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-da-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-ja-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	ja
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-zh-TW-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+prop	filters/CollationKey_0	country	String	TW
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-vi-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	vi
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-el-primary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-el-primary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-el-primary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-el-secondary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-el-secondary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-el-secondary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-el-tertiary-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-el-tertiary-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-el-tertiary-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	grid-el-identical-no
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+inputs	39-51,9-29,58-67
+end
+case	grid-el-identical-canonical
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+inputs	39-51,9-29,58-67
+end
+case	grid-el-identical-full
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	el
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+inputs	39-51,9-29,58-67
+end
+case	locale-en-large
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+inputs	0-31,68-69,32-38
+end

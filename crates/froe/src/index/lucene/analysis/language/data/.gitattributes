@@ -1,0 +1,3 @@
+# Byte-exact copies of upstream resources and judge inputs: their
+# whitespace is data, so `git diff --check` must not judge it.
+* -whitespace

@@ -1,0 +1,363 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	{ُ한v2ก　İिbø\ud83d\ude00
+text	Ａøn語gבå4\ud801\udc00d\ud801\udc00文らUXक本カx1ก6­oก 文中3ｶ\ud801\udc00ｶ­​​ナａ45noि8ａg\ud835\udc00אع
+text	>Æ่カNﾞ6한\r3\ud801\udc00ß8่œ,(
+text	ُ44?ｶİَ\udc00ßṔy8W\ud83d\ude00mX文０कfVi\u0085
+text	​éV0œिَل%ß}ב0à;ナ"å本文Æב́\udc00ナà０らİ\ud835\udc00\u0085`語\t\rａ日ع
+text	\u20289#Kj\u00850่ÿß\ud835\udc00b\u0085ُ국らåTT\u2028ع\u0085ا 8カ]9０(Gÿ
+text	œา​H日中ａａ)+\\
+text	اbZ1한اﾞœ̀SÆ#่pعp\ud835\udc00ÿà`5&אFَナø5ｶナøＡＡナา\ud801\udc00　ﾞกＡ　9่語क่ｶ­Ａ한+ａ­
+text	　ｶ#93̀.０Sナก8א
+text	=ひ한ﾞ０​中ひ>\ud835\udc00ａらＡא\u2028\u0085 %6ｶ本ら5لＡ/ｶ{カَ่İ่
+text	​ナ́\u2028ひ\u2028àاE\ud83c\udde62+6)ﾞา\u2028:Ａﾞ\ud83d\ude00Ａ2\ud83c\udde6^日\rånل
+text	Æ \u0085文ａÿ5åSａcø /\ud801\udc00่ｶ-́文éQàＡﾞ0\\中8\ud83d\ude00+\ud835\udc00한à\u2028å\n­
+text	é}9א2
+text	5Ａ ُL%85Æ국İ53\u2028'ﾞＡ\u20288~X4าn7sÆ;0َ\ud835\udc00中7<ı2eéİå9 3Æﾞ<\ńבא
+text	9่\ud840\udc005àＡ語عıｶ국'า한
+text	àj|Ａ\ud83c\udde6E\ud840\udc005่
+text	\ud83c\udde6本L6$
+text	M本'2uﾞH­54　ﾞ3\ud800Ａ4국ø/한中कｶ{xYc4́İ&ﾞＡＡ_k7\u0085בVาßＡx中　eिN\udbff5à０า8ع
+text	q文Æœ\rا!(カ7ナà̀y\ud835\udc00øאل;İ０ ｶ'5한ב\udbff/­ xａ­9ﾞÿ8ａP
+text	å ıאา8-e 9]c한)Vก０אक่ｶaｶُאَ\ud83c\udde6'åَ];\ud835\udc00qà­ａhDå\ud83d\ude00日\ud83d\ude00क
+text	 文​`n~œ\ud801\udc00ßナ̀Æक０ل
+text	6ı%!عﾞ6åاà2\u2028０*Xwカعَø語œिq​[­à　０o73g日ع2éEQ\\ß\n日-̀文ßK
+text	日בø0'^ａÿ.ß\ud83d\ude00​:2@ıら28*Q\ud801\udc00ひａ\u0085文́אلक０本å０ａ
+text	\u2028\u2028カ@文क~|2ßカǹ8?本​\u00851국Ａt.ａ^$!-Æé０ﾞ18０\ud83c\udde6@
+text	:,日[9åع~2ﾞａ\ud83d\ude00
+text	nquひ­क9İ3&ב0ＡéU語ひvら6０
+text	\u0085'œａ/y​ß\ud800œらُＡ{０ع4한　T국4p\\39ß>\ud83d\ude00­กらI日
+text	\u2028 h-่　ａIàﾞ6́u#Q@^ｶ국5\u0085لé,اﾞé{אM　̀B０\ud835\udc00Ａ
+text	่́　3​mلlع8ßi5øﾞَ"
+text	x
+text	the The THE and AND a A of Of straße STRASSE \ud835\udc00 i̇ İ
+text	the
+text	the the quick the
+text	fox the
+text	the quick fox
+case	keyword
+prop	tokenizer	name	String	keyword
+inputs	0-59,0,60-69
+end
+case	keyword-param
+prop	tokenizer	name	String	keyword
+prop	tokenizer	bufferSize	String	10
+inputs	70
+end
+case	lowercase-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/LowerCase_0	luceneMatchVersion	String	3.0
+inputs	0-59,0,60-69
+end
+case	lowercase-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/LowerCase_0	luceneMatchVersion	String	LUCENE_31
+inputs	0-59,0,60-69
+end
+case	lowercase-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/LowerCase_0	luceneMatchVersion	String	4.0
+inputs	0-59,0,60-69
+end
+case	lowercase-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/LowerCase_0	luceneMatchVersion	String	LUCENE_44
+inputs	0-59,0,60-69
+end
+case	lowercase-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/LowerCase_0	luceneMatchVersion	String	4.7
+inputs	0-59,0,60-69
+end
+case	lowercase-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/LowerCase_0	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-59,0,60-69
+end
+case	stop-default
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+inputs	0-59,0,60-69,71-74
+end
+case	stop-default-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	ignoreCase	String	true
+inputs	0-59,0,60-69,71-74
+end
+case	stop-file
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	stop.txt
+packed	filters/Stop_0/stop.txt	# comment\x0a\xef\xbb\xbfthe\x0aAnd\x0a  a  \x0a\x0aof\xc2\xa0\x0a#x\x0aStra\xc3\x9fe\x0a\xf0\x9d\x90\x80\x0aI\xcc\x87\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-file-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	stop.txt
+prop	filters/Stop_0	ignoreCase	String	TRUE
+packed	filters/Stop_0/stop.txt	\c53,53;
+inputs	0-59,0,60-69,71-74
+end
+case	stop-two-files
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	stop.txt, more.txt
+packed	filters/Stop_0/stop.txt	\c53,53;
+packed	filters/Stop_0/more.txt	quick\x0afox\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-escaped-comma
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	a\\,b.txt
+packed	filters/Stop_0/a,b.txt	quick\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-snowball
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+prop	filters/Stop_0	format	String	snowball
+packed	filters/Stop_0/s.txt	 |\c70,8; line\x0athe and  a | trailing\c105,9;of\x09the\x0a\c87,8;\xe3\x80\x80x\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-snowball-cased
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+prop	filters/Stop_0	format	String	SnowBall
+prop	filters/Stop_0	ignoreCase	String	true
+packed	filters/Stop_0/s.txt	\c66,66;
+inputs	0-59,0,60-69,71-74
+end
+case	stop-bad-format
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+prop	filters/Stop_0	format	String	xml
+packed	filters/Stop_0/s.txt	x\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-format-without-words
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	format	String	wordset
+inputs	0-59,0,60-69,71-74
+end
+case	stop-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	missing.txt
+inputs	0-59,0,60-69,71-74
+end
+case	stop-classpath-file
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	org/apache/lucene/analysis/snowball/english_stop.txt
+prop	filters/Stop_0	format	String	snowball
+inputs	0-59,0,60-69,71-74
+end
+case	stop-classpath-plain
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	org/apache/lucene/analysis/fa/stopwords.txt
+inputs	0-59,0,60-69,71-74
+end
+case	stop-classpath-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	org/apache/lucene/analysis/nope.txt
+inputs	0-59,0,60-69,71-74
+end
+case	stop-no-slash-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	nope.txt
+inputs	0-59,0,60-69,71-74
+end
+case	stop-empty-words
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	
+inputs	0-59,0,60-69,71-74
+end
+case	stop-comma-words
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	,
+inputs	0-59,0,60-69,71-74
+end
+case	stop-malformed-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	bad.txt
+packed	filters/Stop_0/bad.txt	the\x0a\xc3(\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-truncated-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	bad.txt
+packed	filters/Stop_0/bad.txt	the\x0aab\xe2\x82
+inputs	0-59,0,60-69,71-74
+end
+case	stop-surrogate-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	bad.txt
+packed	filters/Stop_0/bad.txt	the\x0a\xed\xa0\x80\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-snowball-malformed
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	bad.txt
+prop	filters/Stop_0	format	String	snowball
+packed	filters/Stop_0/bad.txt	the \xff\x0a
+inputs	0-59,0,60-69,71-74
+end
+case	stop-positions-off-44
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	enablePositionIncrements	String	false
+inputs	0-59,0,60-69,71-74
+end
+case	stop-positions-off-36
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	enablePositionIncrements	String	false
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+inputs	0-59,0,60-69,71-74
+end
+case	stop-version-30-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	ignoreCase	String	true
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_30
+prop	filters/Stop_0	words	String	stop.txt
+packed	filters/Stop_0/stop.txt	\c232,53;
+inputs	0-59,0,60-69,71-74
+end
+case	stop-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	foo	String	1
+inputs	0-59,0,60-69,71-74
+end
+case	stop-after-lowercase
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/Stop_1	name	String	Stop
+inputs	0-59,0,60-69,71-74
+end
+case	stop-jcr-data-string
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop	words	String	w.txt
+prop	filters/Stop/w.txt/jcr:content	jcr:data	String	quick\nfox
+inputs	75
+end
+case	stop-no-jcr-content
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop	words	String	w.txt
+node	filters/Stop/w.txt
+inputs	75
+end
+case	stop-no-jcr-data
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop	words	String	w.txt
+node	filters/Stop/w.txt/jcr:content
+inputs	75
+end
+case	type-blacklist
+prop	tokenizer	name	String	whitespace
+prop	filters/Type_0	name	String	Type
+prop	filters/Type_0	types	String	types.txt
+packed	filters/Type_0/types.txt	<NUM>\x0a<ALPHANUM>\x0a# c\x0aword\x0a
+inputs	0-59,0,60-69
+end
+case	type-whitelist
+prop	tokenizer	name	String	whitespace
+prop	filters/Type_0	name	String	Type
+prop	filters/Type_0	types	String	types.txt
+prop	filters/Type_0	useWhitelist	String	true
+packed	filters/Type_0/types.txt	\c26,26;
+inputs	0-59,0,60-69
+end
+case	type-positions-off
+prop	tokenizer	name	String	whitespace
+prop	filters/Type_0	name	String	Type
+prop	filters/Type_0	types	String	types.txt
+prop	filters/Type_0	enablePositionIncrements	String	false
+packed	filters/Type_0/types.txt	\c26,26;
+inputs	0-59,0,60-69
+end
+case	type-positions-off-40
+prop	tokenizer	name	String	whitespace
+prop	filters/Type_0	name	String	Type
+prop	filters/Type_0	types	String	types.txt
+prop	filters/Type_0	enablePositionIncrements	String	false
+prop	filters/Type_0	luceneMatchVersion	String	4.0
+packed	filters/Type_0/types.txt	\c26,26;
+inputs	0-59,0,60-69
+end
+case	type-no-types
+prop	tokenizer	name	String	whitespace
+prop	filters/Type_0	name	String	Type
+packed	filters/Type_0/types.txt	\c26,26;
+inputs	0-59,0,60-69
+end
+case	type-empty-types
+prop	tokenizer	name	String	whitespace
+prop	filters/Type_0	name	String	Type
+prop	filters/Type_0	types	String	,
+packed	filters/Type_0/types.txt	\c26,26;
+inputs	0-59,0,60-69
+end

@@ -1,0 +1,1088 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	/
+text	//
+text	a
+text	/a
+text	a/
+text	/a/b/c
+text	/a/b/c/
+text	a/b/c
+text	//a//b//
+text	/usr/local/bin/../x
+text	\\\\server\\share\\dir\\file.txt
+text	C:\\Windows\\System32
+text	www.example.com
+text	a.b.c.d
+text	/\ud83d\ude00/中文/x
+text	a|b|c
+text	  /lead/space 
+text	/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/seg/end
+text	/x\{1099}/y
+text	/content/dam/we.retail/en/activities/hiking.jpg
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	4\u0085œ52\ud801\udc00S िPＡ​​6Tｶl０7w０אœ;9̀5\\1\u2028
+text	　ø­한H>,ｶß中　à|\ud835\udc00\ud801\udc00 בａา \u2028ａ국​่क@\ud801\udc00ø5ａ­\ud801\udc00Z
+text	%文Æf(]8\ud83d\ude00sj(wBا3!中w5İ4ﾞ
+text	カ\ud83d\ude00ÿ3\ud800中å中
+text	\\　KFカ０Æl\udbff　ก\u2028ก̀k_3ｶ\u0085中Æ\ud840\udc00ｶ­8Ａَकひ０ Æ̀ナi3é日\ud8008​1&é​ｶøå\ud801\udc00ि
+text	ÿ中sｶ1日\u0085p語0कا\udc00ａ9\n4hÆ4า́\tT語­Kक`4국9)ı０é?ひ3ｶら　ﾞ\u00854​ا日\u0085Æ(らひ한œَ-
+text	[é่ｶא\u0085่­PZ!한ﾞｶ3ก97 \ud83d\ude00 한
+text	Ａ́'́­０ُøÿ語gœُ0日 N­ıَß국​[ﾞ>?{éå ^
+text	Ａİら1ｶ5عＡ05Oُ23Ａ中 øf\ud835\udc00İ­Æà0àि\ud83d\ude00Ａאœﾞﾞ|œＡＡ
+text	０;\udc00 ﾞéG
+text	(0０-ら한ﾞ\ud801\udc00א한אナ\ud835\udc00akｶzİ한\u202827\ud840\udc00N\udc00０\u0085ıø­
+text	åuُ\ud83c\udde6ُıא本2|n\ud840\udc00ø/9\ud83d\ude00uV
+text	̀7่Oカœาع=te​ُİ ̀dา­カひカ5]8\u0085 à85\u2028ि０\r4éﾞ한{ﾞ=Kａ本Ａَｶœ̀"EC０ßE1
+text	6̀éÆ่8ø2Æbｶœَıwzَœ한S]3ا̀øﾞら่0اا?\ud835\udc00;øàZ1ב5ＡB 
+text	ａ0­한1$9่.İ2øÆ\u2028語|4０z\u0085０(らbらひQ\ud835\udc00́ｶि\ud835\udc00า7ら=\\X中\\ 
+text	0عｶ日ع\r8한Uिカ０\ud835\udc00่\ud83d\ude00å\u0085 ｶ\ud801\udc00\ud801\udc00​\u2028i
+text	4  ひ55kา　اK語3œ\tﾞÿ\u2028カﾞَ\ud83c\udde6f 　한74­่\udbff1\ud801\udc00ａक#%é=０ı\u2028
+text	é０1اﾞ#b
+text	َבÆåxı文ÿひ+K'\ud835\udc00́Ａกﾞعａｶ"03中\ud840\udc00\ud83d\ude00국０,لﾞﾞひ)カב語่:Y_­Ａら1Pא3\u2028M2Ａ\ud801\udc00
+text	ab
+text	abc
+text	abcdef
+text	  padded  
+text	\tx\ty\n
+text	a b
+text	\ud83d\ude00
+text	a\ud83d\ude00b
+text	\ud83d\ude00\ud83d\ude01\ud83d\ude02
+text	ab\ud83d
+text	\udc00x
+text	中文日本語
+text	hello world foo
+text	Straße café
+text	ナDらAก
+text	ÿ[7Iﾞ\ud840\udc00\t́œ5^å
+text	B̀Fœ­,ら26́าら語̀E
+text	8าP　}\u0085لａら０ก​]sلナ文1า\ud840\udc00 
+text	pàQא​カu語ひ4َａ`\r​่\ud835\udc00
+text	ﾞ6ÿø語1\ud840\udc00Ａ[ａø4øｶ
+text	18Ａ44ﾞ­０1Xि\ud840\udc00\u0085本9ÿ9ナ1ａ0\u2028 า
+text	한 lı?:!@0\ud83c\udde604ｶœÆ語
+text	4ﾞａＡ국'5
+text	ב5ﾞ=Ǽ​́%　文&6ßａVcu­
+text	́Æ,ａİE　­7Wh
+text	\u0085ב０אå7ß文ا4בก本/ि\u2028ø\u0085
+text	ßבａ
+text	~ع ｶ́ 
+text	ُ055­nœﾞ3
+text	x\{1022}\ud83d\ude00yz
+text	y\{1029}
+text	z\{2099}
+text	q\{1021}\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	  w\{1020}  tail
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+case	path-default
+prop	tokenizer	name	String	PathHierarchy
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-delimiter
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	delimiter	String	\\
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-replace
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	replace	String	|
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-dot-replace
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	delimiter	String	.
+prop	tokenizer	replace	String	/
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-skip1
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	skip	String	1
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-skip3
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	skip	String	3
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-skip-negative
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	skip	String	-1
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-reverse
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	reverse	String	true
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-reverse-skip1
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	reverse	String	true
+prop	tokenizer	skip	String	1
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-reverse-skip2
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	reverse	String	TRUE
+prop	tokenizer	skip	String	2
+prop	tokenizer	delimiter	String	.
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-reverse-replace
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	reverse	String	true
+prop	tokenizer	replace	String	_
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-bad-delimiter
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	delimiter	String	ab
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-empty-delimiter
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	delimiter	String	
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-surrogate-delimiter
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	delimiter	String	\ud83d\ude00
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-bad-skip
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	skip	String	one
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-reverse-negative
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	reverse	String	true
+prop	tokenizer	skip	String	-2
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-unknown
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	bufferSize	String	10
+inputs	0-20,0,21-49,0,50-58
+end
+case	path-then-lowercase
+prop	tokenizer	name	String	PathHierarchy
+prop	tokenizer	skip	String	1
+prop	filters/LowerCase_0	name	String	LowerCase
+inputs	0-20,0,21-49,0,50-58
+end
+case	ngram-tok-LUCENE_43-default
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-1-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-3-5
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-1-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-4-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-2-6
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-0-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43-3-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_43--1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-default
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-1-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-3-5
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-1-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-4-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-2-6
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-0-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4-3-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.4--1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-default
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-1-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-3-5
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-1-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-4-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-2-6
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-0-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7-3-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-4.7--1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-default
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-1-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-3-5
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-1-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-4-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-2-6
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-0-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6-3-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-3.6--1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-default
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-1-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-3-5
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-1-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-4-4
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-2-6
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-0-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT-3-2
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-LUCENE_CURRENT--1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-default
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-1-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-3-5
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-1-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-4-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-2-6
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-0-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43-3-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_43--1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_43
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-default
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-1-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-3-5
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-1-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-4-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-2-6
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-0-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4-3-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.4--1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.4
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-default
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-1-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-3-5
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-1-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-4-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-2-6
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-0-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7-3-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-4.7--1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-default
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-1-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-3-5
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-1-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-4-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-2-6
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-0-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6-3-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-3.6--1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	3.6
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-default
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-1-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-3-5
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	5
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-1-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-4-4
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	4
+prop	tokenizer	maxGramSize	String	4
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-2-6
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	6
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-0-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	0
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT-3-2
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	3
+prop	tokenizer	maxGramSize	String	2
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-LUCENE_CURRENT--1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+prop	tokenizer	minGramSize	String	-1
+prop	tokenizer	maxGramSize	String	1
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-long-4.3-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	88-93
+end
+case	edgengram-tok-long-4.3-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	88-93
+end
+case	ngram-tok-long-4.3-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	88-93
+end
+case	edgengram-tok-long-4.3-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	88-93
+end
+case	edgengram-tok-long-4.3-1020-1030
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	minGramSize	String	1020
+prop	tokenizer	maxGramSize	String	1030
+inputs	88-93
+end
+case	ngram-tok-long-4.7-1-1
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	88-93
+end
+case	edgengram-tok-long-4.7-1-1
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1
+prop	tokenizer	maxGramSize	String	1
+inputs	88-93
+end
+case	ngram-tok-long-4.7-2-3
+prop	tokenizer	name	String	NGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	88-93
+end
+case	edgengram-tok-long-4.7-2-3
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	2
+prop	tokenizer	maxGramSize	String	3
+inputs	88-93
+end
+case	edgengram-tok-long-4.7-1020-1030
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	minGramSize	String	1020
+prop	tokenizer	maxGramSize	String	1030
+inputs	88-93
+end
+case	edgengram-tok-side-4.3-front
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	side	String	front
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.3-back
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	side	String	back
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.3-Front
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	side	String	Front
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.3-empty
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.3
+prop	tokenizer	side	String	
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.7-front
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	side	String	front
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.7-back
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	side	String	back
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.7-Front
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	side	String	Front
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	edgengram-tok-side-4.7-empty
+prop	tokenizer	name	String	EdgeNGram
+prop	tokenizer	luceneMatchVersion	String	4.7
+prop	tokenizer	side	String	
+prop	tokenizer	maxGramSize	String	3
+inputs	0,21,3,59-72,0,21-34,73-87
+end
+case	ngram-tok-bad-int
+prop	tokenizer	name	String	NGram
+prop	tokenizer	minGramSize	String	x
+inputs	3
+end
+case	ngram-tok-huge
+prop	tokenizer	name	String	NGram
+prop	tokenizer	maxGramSize	String	1500000000
+inputs	3
+expect	unsupported
+end
+case	ngram-tok-overflow
+prop	tokenizer	name	String	NGram
+prop	tokenizer	maxGramSize	String	2147483000
+inputs	3
+end
+case	ngram-tok-unknown
+prop	tokenizer	name	String	NGram
+prop	tokenizer	side	String	front
+inputs	3
+end

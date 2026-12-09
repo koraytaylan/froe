@@ -40,7 +40,7 @@ fn verdict(pattern: &str, input: &[u16], operation: Operation) -> String {
     };
     match run(&compiled.program, input, operation, Limits::DEFAULT) {
         Ok(matched) => matched.to_string(),
-        Err(RegexError::IndexOutOfBounds) => "exception".to_owned(),
+        Err(RegexError::IndexOutOfBounds(_)) => "exception".to_owned(),
         Err(other) => format!("match failed: {other}"),
     }
 }

@@ -1,0 +1,225 @@
+//! A built custom analyzer, and the per-field reuse Oak's indexing gives it.
+//!
+//! Oak never runs the definition's analyzer bare: `IndexWriterUtils` puts
+//! it under a `PerFieldAnalyzerWrapper`, whose `PER_FIELD_REUSE_STRATEGY`
+//! keeps one set of components per field name for as long as that writer's
+//! analyzer lives (per thread). The components — tokenizer and filters —
+//! keep whatever state their `reset()` does not clear from one value to the
+//! next; the char filters are new for every value, because
+//! `Analyzer.tokenStream` calls `initReader` each time.
+//! [`AnalyzerSession`] is that cache: one per writer.
+
+use std::collections::HashMap;
+
+use super::error::{AnalysisError, AnalysisResult};
+use super::factory::{CharFilterFactory, TokenFilterFactory, TokenizerFactory};
+use super::reader::{CharStream, StringReader};
+use super::stream::{Attributes, TokenStream};
+
+/// What an analyzer is made of.
+pub(crate) trait AnalyzerComponents {
+    /// `Analyzer.initReader`: the char filters over a value's reader.
+    fn init_reader(&self, reader: Box<dyn CharStream>) -> AnalysisResult<Box<dyn CharStream>>;
+
+    /// `Analyzer.createComponents`: the tokenizer under its filters, without
+    /// a reader yet.
+    fn create_components(&self) -> AnalysisResult<Box<dyn TokenStream>>;
+}
+
+/// Oak's `TokenizerChain`.
+pub(crate) struct TokenizerChain {
+    /// The char filter factories, applied in order.
+    pub(crate) char_filters: Vec<Box<dyn CharFilterFactory>>,
+    /// The tokenizer factory.
+    pub(crate) tokenizer: Box<dyn TokenizerFactory>,
+    /// The token filter factories, applied in order.
+    pub(crate) filters: Vec<Box<dyn TokenFilterFactory>>,
+}
+
+impl AnalyzerComponents for TokenizerChain {
+    fn init_reader(&self, reader: Box<dyn CharStream>) -> AnalysisResult<Box<dyn CharStream>> {
+        let mut reader = reader;
+        for factory in &self.char_filters {
+            reader = factory.create(reader)?;
+        }
+        Ok(reader)
+    }
+
+    fn create_components(&self) -> AnalysisResult<Box<dyn TokenStream>> {
+        let mut stream = self.tokenizer.create()?;
+        for factory in &self.filters {
+            stream = factory.create(stream)?;
+        }
+        Ok(stream)
+    }
+}
+
+/// Which of `createInstance`'s two forms built the analyzer.
+pub(crate) enum AnalyzerKind {
+    /// Factories by name.
+    Chain(TokenizerChain),
+    /// An `Analyzer` class instantiated by name.
+    Class(Box<dyn AnalyzerComponents>),
+}
+
+/// One analyzer of a definition's `analyzers` node, as
+/// `NodeStateAnalyzerFactory.createInstance` built it.
+pub struct CustomAnalyzer {
+    pub(crate) kind: AnalyzerKind,
+}
+
+impl CustomAnalyzer {
+    fn components(&self) -> &dyn AnalyzerComponents {
+        match &self.kind {
+            AnalyzerKind::Chain(chain) => chain,
+            AnalyzerKind::Class(components) => components.as_ref(),
+        }
+    }
+
+    /// A fresh reuse cache, which is what a new `IndexWriter` starts with.
+    #[must_use]
+    pub fn session(&self) -> AnalyzerSession<'_> {
+        AnalyzerSession {
+            analyzer: self,
+            components: HashMap::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for CustomAnalyzer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CustomAnalyzer")
+    }
+}
+
+/// One token, with every attribute Lucene's consumer can read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnalyzedToken {
+    /// The term, in UTF-16 code units — possibly with an unpaired
+    /// surrogate, which Lucene indexes as U+FFFD.
+    pub term: Vec<u16>,
+    /// The position increment.
+    pub position_increment: i32,
+    /// The position length.
+    pub position_length: i32,
+    /// The start offset, in UTF-16 units of the original value.
+    pub start_offset: i32,
+    /// The end offset.
+    pub end_offset: i32,
+    /// The type attribute.
+    pub token_type: String,
+    /// The flags attribute.
+    pub flags: i32,
+    /// The keyword attribute.
+    pub keyword: bool,
+    /// The payload, `None` for Java's `null`.
+    pub payload: Option<Vec<u8>>,
+}
+
+impl AnalyzedToken {
+    /// The term as Lucene indexes it: an unpaired surrogate becomes U+FFFD.
+    #[must_use]
+    pub fn term_text(&self) -> String {
+        String::from_utf16_lossy(&self.term)
+    }
+}
+
+/// A value's whole token stream: its tokens and what `end()` left.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct AnalyzedValue {
+    /// The tokens, in order.
+    pub tokens: Vec<AnalyzedToken>,
+    /// `startOffset()` after `end()`.
+    pub final_start_offset: i32,
+    /// `endOffset()` after `end()` — the final offset the indexer adds.
+    pub final_offset: i32,
+    /// `getPositionIncrement()` after `end()`.
+    pub final_position_increment: i32,
+}
+
+/// The tokens produced before a failure, and the failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnalysisFailure {
+    /// What the stream produced before it threw.
+    pub tokens: Vec<AnalyzedToken>,
+    /// What it threw.
+    pub error: AnalysisError,
+}
+
+/// An analyzer with its per-field components, as one `IndexWriter` holds it.
+pub struct AnalyzerSession<'analyzer> {
+    analyzer: &'analyzer CustomAnalyzer,
+    components: HashMap<String, (Box<dyn TokenStream>, Attributes)>,
+}
+
+impl AnalyzerSession<'_> {
+    /// `analyzer.tokenStream(field, text)` consumed as the indexer consumes
+    /// it: `reset()`, every `incrementToken()`, `end()`, and `close()`
+    /// whatever happens.
+    pub fn analyze(&mut self, field: &str, text: &str) -> Result<AnalyzedValue, AnalysisFailure> {
+        self.analyze_units(field, text.encode_utf16().collect())
+    }
+
+    /// [`Self::analyze`] over a Java string's UTF-16 units, which may hold
+    /// an unpaired surrogate (text an extractor produced, for one).
+    pub fn analyze_units(
+        &mut self,
+        field: &str,
+        text: Vec<u16>,
+    ) -> Result<AnalyzedValue, AnalysisFailure> {
+        let fail = |error| AnalysisFailure {
+            tokens: Vec::new(),
+            error,
+        };
+        let reader: Box<dyn CharStream> = Box::new(StringReader::new(text));
+        let components = self.analyzer.components();
+        let reader = components.init_reader(reader).map_err(fail)?;
+        if !self.components.contains_key(field) {
+            let created = components.create_components().map_err(fail)?;
+            self.components
+                .insert(field.to_owned(), (created, Attributes::default()));
+        }
+        let Some((stream, attributes)) = self.components.get_mut(field) else {
+            return Err(fail(AnalysisError::Unsupported(
+                "lost components".to_owned(),
+            )));
+        };
+        stream.set_reader(reader).map_err(fail)?;
+        let mut tokens = Vec::new();
+        let outcome = consume(stream.as_mut(), attributes, &mut tokens);
+        let closed = stream.close();
+        match (outcome, closed) {
+            (Ok(value), Ok(())) => Ok(AnalyzedValue { tokens, ..value }),
+            (Err(error), _) | (Ok(_), Err(error)) => Err(AnalysisFailure { tokens, error }),
+        }
+    }
+}
+
+/// The consuming loop, up to and including `end()`.
+fn consume(
+    stream: &mut dyn TokenStream,
+    attributes: &mut Attributes,
+    tokens: &mut Vec<AnalyzedToken>,
+) -> AnalysisResult<AnalyzedValue> {
+    stream.reset()?;
+    while stream.increment_token(attributes)? {
+        tokens.push(AnalyzedToken {
+            term: attributes.term.to_vec(),
+            position_increment: attributes.position_increment,
+            position_length: attributes.position_length,
+            start_offset: attributes.start_offset,
+            end_offset: attributes.end_offset,
+            token_type: attributes.token_type.clone(),
+            flags: attributes.flags,
+            keyword: attributes.keyword,
+            payload: attributes.payload.clone(),
+        });
+    }
+    stream.end(attributes)?;
+    Ok(AnalyzedValue {
+        tokens: Vec::new(),
+        final_start_offset: attributes.start_offset,
+        final_offset: attributes.end_offset,
+        final_position_increment: attributes.position_increment,
+    })
+}

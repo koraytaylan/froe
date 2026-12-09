@@ -1,0 +1,168 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	中文
+text	中文分词
+text	中
+text	中 文
+text	中A文
+text	abc中文def
+text	漢字かなカナ한국어
+text	ひらがな カタカナ ｶﾀｶﾅ
+text	ﾊﾝｶｸｶﾞﾎﾟﾊﾟｳﾞﾞﾟ
+text	ウﾞカﾞハﾟヒﾟアﾞﾞ
+text	ＡＢＣａｂ０１＿＋＃ ！？～
+text	･ｦｧﾝﾞﾟ｠｡
+text	\ud840\udc00\ud840\udc01\ud869\uded6 一\ud840\udc00丁
+text	C++ c# foo_bar Ｃ＋＋ 123一二三
+text	一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十
+text	가나다라마 가 ㄱㅏ
+text	the and of 中 The AND x y zz
+text	Àé АБ אב اب กข
+text	a中b文c
+text	中\{299}
+text	中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中
+text	x\{253}中y\{299}
+text	　中　文　
+text	中\ud800文\udc00中
+text	9T
+text	ُ8ÿ\u0085%­日6SF中لÆ語ら́åY(œ@̀-ß/\ud801\udc00ßi1=َｶœø8œø]Ａ국ि1
+text	ø%ב́8カDع文ﾞT
+text	1 中İ\ud801\udc00
+text	œP日\u0085\ud840\udc00̀\u0085­ก국­7אナ中Ａก1ﾞ*\u0085İ+4\udc00\ud83d\ude00ﾞdÆıُHकİאक​عｶ
+text	ل　uœİ​K
+text	ａカ\u0085ि#́한3日T5\ud801\udc00!6\ud835\udc00\udc00่０
+text	ßבُカÿCàD０Ａ０\udbffらُ語45０iu7าひ국　)０5ÿﾞ­å Qि　َßœ０ก5ＡＡœuﾞœå่
+text	Xk7​ÿカ7̀23국. ि<\ud840\udc00\ud835\udc00日{
+text	!าWGTक~=c@ø\ud801\udc00
+text	İ국ひら%ก3ａら/ǹå０لåａ3א\ud835\udc00B/%ａÆａ\r­ n6ُßQבF18é０
+text	ら0!\u2028=
+text	한\u2028ａx­8Sا9s本̀اก"Gि中D­ひﾞ 文­ナُُ\u20281국 ら本 8국C
+text	ナ1)ב ａ\nｶُ
+text	ÿ\ud801\udc00らａ中F０\ud840\udc00]01̀6ナ+ａ25\ud801\udc0042t\ud840\udc00.ŹＡ:2Ａक`/ａ００8̀
+text	\\!ＡR6ُａ$;ａDاااＡåא}1"本\ud840\udc00sُひ3'らकé<6語ก\ud801\udc00אาG|PgNÿ
+text	# 文\u20288\udbffＡ\ud83d\ude00０øｶrı本ا\ud801\udc00İ̀\u2028\ud840\udc00
+text	ßıาらp̀ｶ\u2028ａø่　s
+text	عpＡ\ud835\udc00日{ａeع2ıา ０\u0085œø０s한　한ø/ナﾞ71　ｶ3
+text	vﾞÿQﾞｶカ(İ中語;０0øา́\ud801\udc007本O8\udbff<​œ\udc00\ud800한I
+text	語œ \ud801\udc00#語"X̀;ı­ÿ 
+text	ひ０Y\ud83d\ude00カ9\\\u0085่3َ8ａﾞ本ก8０בO\u2028å日^​ก;#åg​̀vａ9Wאı́ａ|่å'　øＡＡَカ\u0085ُ한6[
+text	8ÿ\udc00j　\u2028z
+text	ُ06\ud840\udc00982d:7 בéJ27å8กœ語าWG　_าナَ'̀*０%9ａ文 ﾞａ０日　P\ud83c\udde6א6ナéı̀ｶ$
+text	b,àカPבø่01øÿａﾞﾞTU=कag2
+text	中０語 *ßqａ464ら０ 국1wÆ\ud83d\ude00UGאCاら>x^̀ﾞ­​่\\V
+text	>ع\ud835\udc00ُב@​\ud83d\ude00ُ　Ａ8 ÿ　　ひA­한́ｶ@2àａz8g\u0085àナåﾞ\ud801\udc00
+text	\udc00=4\u2028̀\u2028文ﾞz=|;ع　ß\ud801\udc00\ud83c\udde6à日ﾞ557\ud800'ＡZ\t .8ก à->[ 3Kา5\rÆ中9ａＡ71\udc00ａا@:
+text	rひø​日 {Æ ０中　qgœ790W1
+text	ナعÆ7\u20284０\ud83c\udde6　​3vिاｶø０​?０64　\ud83c\udde6Ａกœि０à
+text	̀'pw0­f:UＡ　국œａZv̀!4\ud83c\udde6本ا\udc00́ß8　E\nœاא
+text	​ａ่187िg<ل　z80g­า本(０ÿ=ひL<4+\ud83d\ude00क\u0085 uIø中\ud801\udc00本カÿ U\u2028א5,Mo０中b4\\f
+text	̀6่Ａﾞ국０, 
+text	ÆS@4กらÆ中ก​i=ｶﾞｶ\u2028カ
+text	ﾞ\ud83c\udde6}­{0a0à2
+text	本Ａา ก\ud801\udc00  ０4aａK０ｶ­
+text	İ9ﾞナ>œل０0า\nxَ`;7क０\ud835\udc00:０ａل29א\u2028[6ÿ\ud840\udc00"5カ日文ÿ่Ａw한1ｶdナz \u2028\u0085िｶ０̀$9\u20289
+text	ُi[日3̀本\ud801\udc00\u2028TاＡ中­\u2028語
+text	?IMRå2œÿ7カา０­ل@­^ı本nœß\ud840\udc00*\ud800<o
+text	ﾞ่à\u2028本Lاﾞ­ ０^ａििı\\ก本０ 6　า Æُìｶı  ่İعل０ａｶ6กב";0ｶ,9국Æaُｶ​àل０א
+text	क０8０국I*اÆ文ø6,;ａא
+text	 4İ\ud83d\ude00\u2028­าİ3#dＡ}2́325à０\ud83c\udde6ع>א̀０ひ:\ud801\udc004िC3ｶاEｶาı̀8ُＡø­\u0085Ａw93(ع
+text	ナعb0국)*ｶgAらo　\ud835\udc00ナ
+text	Ａéy \ud840\udc00.لاH국&Ａ\ud83c\udde6عàO\ud835\udc00;  \ud801\udc00\u0085カ０­ 4ﾞาy
+text	_ ０4\ud83c\udde6０oا5\u0085　́T93Ａ­ﾞב\rि ｶı\u2028Aé9́ﾞj3า０า０่jDＡَक\udbff 국０​aｶ０カéé
+text	בEक3　̀ ｶdｶHＡ語qらF
+text	ÿ\udc00$ＡﾞH]åาàカé̀\ud83c\udde6459ら\udc00カא8ß0ÿＡEナ\ud801\udc00.6한74ø\ud801\udc00ि \u2028d국
+text	ｶ 7한本Æ　/À X\ud840\udc008Ａ<कｶ่œ́ｶÿｶZ42\u20287ø ̀@TıI6\rカøœ8국한ß국국-31ｶ\u0085İ7​v
+text	\udbffL̀ก本]à한ُ^ع1\ud801\udc00éoDß(ل\ud835\udc00-​\udc00
+text	ナCａ9̀-9ナ국ß;)​x　øﾞd ​Ａ\ud83c\udde62{$
+text	कא=Ａカﾞ\ud801\udc00本าÆ1àกRdひ่1า　\ud840\udc00éİ]_า@œu;カ9한０ل่à3　本 ı국لqﾞVﾞُُ　é
+text	\u2028aلב\u0085ａ​ÿ4àtि語
+text	क1
+text	6%àåÿｶ5中ב국à9vǿ\ud83d\ude00674\ud835\udc008å\ud83c\udde6İ\ud83d\ude00 ​&
+text	n3 åqr文yＡｶ語ل\u2028Eé6 lİらｶh中 ่\u202809​qå日
+text	ि０=à らQ X­א^าœ\t่
+text	\nå한3ı8t-7​å한2ひ
+text	wｶ-]k7ع０rQ日Æà2\ud840\udc00\ud83d\ude00)jＡİ국s ก)ا5
+text	fUZ文yａا3Ａ文한bÆQＡ̀i3S42ナ!َ​̀क ב　कら;한q0Æ̀국,ع5ع\u20287\u0085ｶ ُक6İÆב ​l/0
+text	x
+case	cjk-plain
+prop	tokenizer	name	String	cjk
+inputs	0-92,0,93-123
+end
+case	cjk-param
+prop	tokenizer	name	String	cjk
+prop	tokenizer	foo	String	bar
+inputs	124
+end
+case	cjk-mapping
+prop	tokenizer	name	String	cjk
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	m.txt
+packed	charFilters/Mapping_0/m.txt	# comment\x0a"a" => "A"\x0a"ab" => "X"\x0a"abc" => ""\x0a"\xc3\xa9" => "e"\x0a"\xc3\x9f" => "ss"\x0a"\\u4e2d" => "zhong"\x0a"ph" => "f"\x0a"oo" => "o"\x0a"\\t" => " "\x0a"\\"q\\"" => "Q"\x0a"x" => "\\u0041\\u0042\\u0043\\u0044"\x0a"\xf0\x9f\x98\x80" => "smile"\x0a"  \c79,9;
+inputs	0-92,0,93-123
+end
+case	cjk-lower
+prop	tokenizer	name	String	cjk
+prop	filters/LowerCase_0	name	String	LowerCase
+inputs	41-64
+end
+case	chinese-plain
+prop	tokenizer	name	String	chinese
+inputs	0-92,0,93-123
+end
+case	chinese-param
+prop	tokenizer	name	String	chinese
+prop	tokenizer	foo	String	bar
+inputs	124
+end
+case	chinese-mapping
+prop	tokenizer	name	String	chinese
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	m.txt
+packed	charFilters/Mapping_0/m.txt	\c205,205;
+inputs	0-92,0,93-123
+end
+case	chinese-lower
+prop	tokenizer	name	String	chinese
+prop	filters/LowerCase_0	name	String	LowerCase
+inputs	41-64
+end

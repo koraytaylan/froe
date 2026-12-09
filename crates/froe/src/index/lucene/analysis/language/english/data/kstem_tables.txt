@@ -1,0 +1,499 @@
+exception aide
+exception bathe
+exception caste
+exception cute
+exception dame
+exception dime
+exception doge
+exception done
+exception dune
+exception envelope
+exception gage
+exception grille
+exception grippe
+exception lobe
+exception mane
+exception mare
+exception nape
+exception node
+exception pane
+exception pate
+exception plane
+exception pope
+exception programme
+exception quite
+exception ripe
+exception rote
+exception rune
+exception sage
+exception severe
+exception shoppe
+exception sine
+exception slime
+exception snipe
+exception steppe
+exception suite
+exception swinge
+exception tare
+exception tine
+exception tope
+exception tripe
+exception twine
+supplement aids
+supplement applicator
+supplement capacitor
+supplement digitize
+supplement electromagnet
+supplement ellipsoid
+supplement exosphere
+supplement extensible
+supplement ferromagnet
+supplement graphics
+supplement hydromagnet
+supplement polygraph
+supplement toroid
+supplement superconduct
+supplement backscatter
+supplement connectionism
+proper abrams
+proper achilles
+proper acropolis
+proper adams
+proper agnes
+proper aires
+proper alexander
+proper alexis
+proper alfred
+proper algiers
+proper alps
+proper amadeus
+proper ames
+proper amos
+proper andes
+proper angeles
+proper annapolis
+proper antilles
+proper aquarius
+proper archimedes
+proper arkansas
+proper asher
+proper ashly
+proper athens
+proper atkins
+proper atlantis
+proper avis
+proper bahamas
+proper bangor
+proper barbados
+proper barger
+proper bering
+proper brahms
+proper brandeis
+proper brussels
+proper bruxelles
+proper cairns
+proper camoros
+proper camus
+proper carlos
+proper celts
+proper chalker
+proper charles
+proper cheops
+proper ching
+proper christmas
+proper cocos
+proper collins
+proper columbus
+proper confucius
+proper conners
+proper connolly
+proper copernicus
+proper cramer
+proper cyclops
+proper cygnus
+proper cyprus
+proper dallas
+proper damascus
+proper daniels
+proper davies
+proper davis
+proper decker
+proper denning
+proper dennis
+proper descartes
+proper dickens
+proper doris
+proper douglas
+proper downs
+proper dreyfus
+proper dukakis
+proper dulles
+proper dumfries
+proper ecclesiastes
+proper edwards
+proper emily
+proper erasmus
+proper euphrates
+proper evans
+proper everglades
+proper fairbanks
+proper federales
+proper fisher
+proper fitzsimmons
+proper fleming
+proper forbes
+proper fowler
+proper france
+proper francis
+proper goering
+proper goodling
+proper goths
+proper grenadines
+proper guiness
+proper hades
+proper harding
+proper harris
+proper hastings
+proper hawkes
+proper hawking
+proper hayes
+proper heights
+proper hercules
+proper himalayas
+proper hippocrates
+proper hobbs
+proper holmes
+proper honduras
+proper hopkins
+proper hughes
+proper humphreys
+proper illinois
+proper indianapolis
+proper inverness
+proper iris
+proper iroquois
+proper irving
+proper isaacs
+proper italy
+proper james
+proper jarvis
+proper jeffreys
+proper jesus
+proper jones
+proper josephus
+proper judas
+proper julius
+proper kansas
+proper keynes
+proper kipling
+proper kiwanis
+proper lansing
+proper laos
+proper leeds
+proper levis
+proper leviticus
+proper lewis
+proper louis
+proper maccabees
+proper madras
+proper maimonides
+proper maldive
+proper massachusetts
+proper matthews
+proper mauritius
+proper memphis
+proper mercedes
+proper midas
+proper mingus
+proper minneapolis
+proper mohammed
+proper moines
+proper morris
+proper moses
+proper myers
+proper myknos
+proper nablus
+proper nanjing
+proper nantes
+proper naples
+proper neal
+proper netherlands
+proper nevis
+proper nostradamus
+proper oedipus
+proper olympus
+proper orleans
+proper orly
+proper papas
+proper paris
+proper parker
+proper pauling
+proper peking
+proper pershing
+proper peter
+proper peters
+proper philippines
+proper phineas
+proper pisces
+proper pryor
+proper pythagoras
+proper queens
+proper rabelais
+proper ramses
+proper reynolds
+proper rhesus
+proper rhodes
+proper richards
+proper robins
+proper rodgers
+proper rogers
+proper rubens
+proper sagittarius
+proper seychelles
+proper socrates
+proper texas
+proper thames
+proper thomas
+proper tiberias
+proper tunis
+proper venus
+proper vilnius
+proper wales
+proper warner
+proper wilkins
+proper williams
+proper wyoming
+proper xmas
+proper yonkers
+proper zeus
+proper frances
+proper aarhus
+proper adonis
+proper andrews
+proper angus
+proper antares
+proper aquinas
+proper arcturus
+proper ares
+proper artemis
+proper augustus
+proper ayers
+proper barnabas
+proper barnes
+proper becker
+proper bejing
+proper biggs
+proper billings
+proper boeing
+proper boris
+proper borroughs
+proper briggs
+proper buenos
+proper calais
+proper caracas
+proper cassius
+proper cerberus
+proper ceres
+proper cervantes
+proper chantilly
+proper chartres
+proper chester
+proper connally
+proper conner
+proper coors
+proper cummings
+proper curtis
+proper daedalus
+proper dionysus
+proper dobbs
+proper dolores
+proper edmonds
+conflation aging age
+conflation going go
+conflation goes go
+conflation lying lie
+conflation using use
+conflation owing owe
+conflation suing sue
+conflation dying die
+conflation tying tie
+conflation vying vie
+conflation aged age
+conflation used use
+conflation vied vie
+conflation cued cue
+conflation died die
+conflation eyed eye
+conflation hued hue
+conflation iced ice
+conflation lied lie
+conflation owed owe
+conflation sued sue
+conflation toed toe
+conflation tied tie
+conflation does do
+conflation doing do
+conflation aeronautical aeronautics
+conflation mathematical mathematics
+conflation political politics
+conflation metaphysical metaphysics
+conflation cylindrical cylinder
+conflation nazism nazi
+conflation ambiguity ambiguous
+conflation barbarity barbarous
+conflation credulity credulous
+conflation generosity generous
+conflation spontaneity spontaneous
+conflation unanimity unanimous
+conflation voracity voracious
+conflation fled flee
+conflation miscarriage miscarry
+nationality afghan afghanistan
+nationality african africa
+nationality albanian albania
+nationality algerian algeria
+nationality american america
+nationality andorran andorra
+nationality angolan angola
+nationality arabian arabia
+nationality argentine argentina
+nationality armenian armenia
+nationality asian asia
+nationality australian australia
+nationality austrian austria
+nationality azerbaijani azerbaijan
+nationality azeri azerbaijan
+nationality bangladeshi bangladesh
+nationality belgian belgium
+nationality bermudan bermuda
+nationality bolivian bolivia
+nationality bosnian bosnia
+nationality botswanan botswana
+nationality brazilian brazil
+nationality british britain
+nationality bulgarian bulgaria
+nationality burmese burma
+nationality californian california
+nationality cambodian cambodia
+nationality canadian canada
+nationality chadian chad
+nationality chilean chile
+nationality chinese china
+nationality colombian colombia
+nationality croat croatia
+nationality croatian croatia
+nationality cuban cuba
+nationality cypriot cyprus
+nationality czechoslovakian czechoslovakia
+nationality danish denmark
+nationality egyptian egypt
+nationality equadorian equador
+nationality eritrean eritrea
+nationality estonian estonia
+nationality ethiopian ethiopia
+nationality european europe
+nationality fijian fiji
+nationality filipino philippines
+nationality finnish finland
+nationality french france
+nationality gambian gambia
+nationality georgian georgia
+nationality german germany
+nationality ghanian ghana
+nationality greek greece
+nationality grenadan grenada
+nationality guamian guam
+nationality guatemalan guatemala
+nationality guinean guinea
+nationality guyanan guyana
+nationality haitian haiti
+nationality hawaiian hawaii
+nationality holland dutch
+nationality honduran honduras
+nationality hungarian hungary
+nationality icelandic iceland
+nationality indonesian indonesia
+nationality iranian iran
+nationality iraqi iraq
+nationality iraqui iraq
+nationality irish ireland
+nationality israeli israel
+nationality italian italy
+nationality jamaican jamaica
+nationality japanese japan
+nationality jordanian jordan
+nationality kampuchean cambodia
+nationality kenyan kenya
+nationality korean korea
+nationality kuwaiti kuwait
+nationality lankan lanka
+nationality laotian laos
+nationality latvian latvia
+nationality lebanese lebanon
+nationality liberian liberia
+nationality libyan libya
+nationality lithuanian lithuania
+nationality macedonian macedonia
+nationality madagascan madagascar
+nationality malaysian malaysia
+nationality maltese malta
+nationality mauritanian mauritania
+nationality mexican mexico
+nationality micronesian micronesia
+nationality moldovan moldova
+nationality monacan monaco
+nationality mongolian mongolia
+nationality montenegran montenegro
+nationality moroccan morocco
+nationality myanmar burma
+nationality namibian namibia
+nationality nepalese nepal
+nationality nicaraguan nicaragua
+nationality nigerian nigeria
+nationality norwegian norway
+nationality omani oman
+nationality pakistani pakistan
+nationality panamanian panama
+nationality papuan papua
+nationality paraguayan paraguay
+nationality peruvian peru
+nationality portuguese portugal
+nationality romanian romania
+nationality rumania romania
+nationality rumanian romania
+nationality russian russia
+nationality rwandan rwanda
+nationality samoan samoa
+nationality scottish scotland
+nationality serb serbia
+nationality serbian serbia
+nationality siam thailand
+nationality siamese thailand
+nationality slovakia slovak
+nationality slovakian slovak
+nationality slovenian slovenia
+nationality somali somalia
+nationality somalian somalia
+nationality spanish spain
+nationality swedish sweden
+nationality swiss switzerland
+nationality syrian syria
+nationality taiwanese taiwan
+nationality tanzanian tanzania
+nationality texan texas
+nationality thai thailand
+nationality tunisian tunisia
+nationality turkish turkey
+nationality ugandan uganda
+nationality ukrainian ukraine
+nationality uruguayan uruguay
+nationality uzbek uzbekistan
+nationality venezuelan venezuela
+nationality vietnamese viet
+nationality virginian virginia
+nationality yemeni yemen
+nationality yugoslav yugoslavia
+nationality yugoslavian yugoslavia
+nationality zambian zambia
+nationality zealander zealand
+nationality zimbabwean zimbabwe

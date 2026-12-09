@@ -1,0 +1,2108 @@
+# Written by compact.py from the full files; see README.md.
+text	PowerShot Power-Shot power_shot j2se SD500 500-42 wi-fi-4 wi-fi-4000 O'Neil's O'Neil's-s
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	--foo-- ''s 's s' ab's AB'S a's- ab'sx ab's's Hello'S x's.y 1's ab'
+text	aBc ABc abC ABC AbC aB1c2D 12ab34 a1 1a LoL IPv6Address HTTPServer XMLHttpRequest
+text	Été-à naïve_café StraßeẞMüller İstanbulı
+text	Москва-2024 العربية١٢ हिन्दी१ 中文abc
+text	\ud83d\ude00x\ud83d\ude00 a\ud835\udc00b \ud800x ab\ud83d ⅠⅡabc ½1 ＡＢ-１
+text	- -- ... a b 1 2 _ ' 's
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	9\u2028\u0085œ{\ud840\udc00;ก'­7　\u2028ｶבｶn\ud835\udc00０8é̀語\ud83c\udde6Ａ4%عQา0ع\ud83d\ude00̀I\ud835\udc00ि­BＡ​3文\u2028;́àﾞ­/本­
+text	\u2028\ud83d\ude00日िqﾞ6\ud83d\ude00ナ7ÿא\r\u2028\ud83d\ude009w日\u00852İ
+text	ａ6́\u0085Æ\ud840\udc00ı本א$​à한072ßœב (ẁＡ０日k4０ａ́n　한à\udc001İาＡ ่בÆ語\u2028:ﾞら日00اlz5
+text	국kカ０ﾞ IPÿ3َé\u0085ıVعh\ud835\udc00本́ﾞא국ﾞ.5語 本ﾞ7,é4ﾞُ471ｶａœ
+text	\ud801\udc00０า 43øナÆナMB語\u0085'า語ø|ि 40;ב9لב ÿナ­9कＡ­ｶn 文َY%=ÿ本?kｶ中\ud840\udc00ｶ{
+text	}o/
+text	　vİ2ก한QिﾞकRｶ​​\u2028ＡBﾞ語R０́^ナ!à​
+text	​ａ́v(中­;#'9,\ud840\udc00\u2028Ａ\u2028
+text	d文ع０Aćカع*\ud840\udc00ｶœýक%日ナ< 日6 7àＡ.İら̀9ａُ국
+text	カﾞ０ل　\udc00\ud835\udc00ｶ \u0085กZ국5T
+text	-2Q̀Dnœgل中\u2028F?ｶv́لُ０ع .語ｶ Ré่(Z'}8국ل
+text	ｶｶD국àÆ本Ａ語ａ́Ａ語ａُｶ\ud840\udc00́\tＡ\u2028̀{j58０;́０d@ 한7,\ud840\udc00E
+text	e\ud801\udc00-กع\ud801\udc00日àåé2าก/zACø=ａ­zıا\u0085ａ\udc008,ÿ่Ａ&\rø Wﾞjｶ
+text	​y　Æา48]اひُ4é語́:yिＡナｶａ5日c本ﾞ
+text	`Æ v
+text	́Vาİf{０ﾞ~ \tGב文ع9ﾞ\u0085R4å"\u2028UOy\ud801\udc00\u0085Ａ０­\ud83d\ude00ı\ud83c\udde6{िａａＡ א語İＡ\ud835\udc003\ud835\udc00u한`60ก_1
+text	5क \ud83d\ude00Ａ0œ
+text	　Ａ\ud83d\ude00本5文ｶُ日ก０œา日qåb6\u0085
+text	àİक4ß66ｶﾞ#g]$-àｶ本m@cａَJก5らdｶｶา­ｶIwW-\tก́ｶｶS­０ı
+text	Àבَ?=ø中ि\u20280한^2ﾞ;กßａि文語\ud801\udc00Ａ０­Ａกı らا\ud801\udc0083ｶDDב
+text	ÉXn日_8בらا中ひK+^p­ø\u0085̀8０בבבé ナ-า
+text	ａ0中らא０ナ中Ａwv　̀ﾞ]@\u2028h\u2028่́ل0\ud840\udc00\ud83c\udde6कｶ­ａｶéo:\u2028.1국אQ13\ud835\udc00WKＡ０ｶ
+text	\ud83d\ude00０日ก\u0085Ａ]ａらら2ａ5ŚÆａＡÆ0[2ａि
+text	ǻａ่:ß\ud83d\ude00?日0ｶåא.Bل:8ُTَ\ud835\udc00ل 
+text	 ０
+text	YW4ع4カ\ud8005­ａ[\ud83d\ude00ｶ\u0085\udbff~ُ本​́Ａj1Ａ​
+text	Dعひ א　ि่̀:\u2028L\u2028:ナà\ud801\udc00中カ@
+text	kg9Qｶ2àिà30ａW국ﾞ́ S한7\ud83c\udde6​Ａ,ｶひﾞàＡ8_่j76文q\ud83d\ude00日ع|\ud8001  \udc00J́ k]本ß
+text	０\udbff\\ßก \udbffि X語่ıŔ3ＡُN　8œＡ2
+text	ら\u20288\ud840\udc00"åカ0한本œ@　
+text	ا中6]́
+text	Æ　65?Ａ!क́اdि66øÆ5
+text	\u2028ﾞ5é
+text	ﾞिÿ \udc00Oﾞ\u0085文　اカıकß\t中ﾞ|ع2　​\u0085;ُ​1­่\ud801\udc00Ａàｶا>Ａאَı4œW2̀ısا\ud83d\ude00)\ud83c\udde6
+text	0sａ}\ud83d\ude00́０ａ０n국éｶב9\udbff국ａカ2ع\ud801\udc00語Ａकı@文َ{øœカ０
+text	ÿİ7I\\בziｶ́ß\ud835\udc00カà% \\~語éらÆ̀\ud83d\ude00ＡＡ\u0085\ud83c\udde6Æ่̀０Kå93\u2028ら­å​­6Ａß́क\tｶ０ｶ.$\udc00َ​
+text	本$ ßב8­ÆdＡ2à่́nœ０​文َİ\t​국ｶàナ中０-​กカก\u0085ｶı\u2028 าａひ.7Æ\tａひ ?8
+text	่­​øل}5語ら!ａ2क่０́らＡ\udc00日ُÆาकُＡåिि\ud800øH667한ककَ\u0085
+text	/日ﾞらk\u2028文ａ(한6ßא@x\tナIß本ｶก!A2>ıعｶבَ日Mل
+text	x
+case	wdf-defaults
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-generateWordParts
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-generateNumberParts
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-catenateWords
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateWords	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-catenateNumbers
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-catenateAll
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-splitOnCaseChange
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-preserveOriginal
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-splitOnNumerics
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-flip-stemEnglishPossessive
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-grid-02f
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0a2
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1a6
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0e7
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-11b
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0bd
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1cb
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-18d
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-03f
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1a3
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-076
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0b8
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-001
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-19e
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-084
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1e9
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-07a
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-15c
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-141
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-004
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-067
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-125
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0d6
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0b1
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-074
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0a0
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-177
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1a4
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-118
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0bc
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-064
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1fa
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1d9
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-122
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-186
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0c7
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-14b
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1cc
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1e6
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-073
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1b7
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-13a
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-107
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0c2
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1e5
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-08e
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1e4
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-159
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-17d
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-050
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-16e
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-078
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1f9
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0e0
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-05e
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1da
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0d9
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-19f
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1d0
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0f2
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-034
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-099
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-015
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-185
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-113
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-100
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-182
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-023
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0e5
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-014
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-170
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1d7
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-08d
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-146
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-024
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0ee
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-08b
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-128
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0fe
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-022
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-140
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-11a
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0aa
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0fc
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-105
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-075
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-15f
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-01b
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1f6
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1dc
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-032
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-135
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0d5
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1e3
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-15b
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-04a
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1cf
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-0b7
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1fd
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1ff
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1a1
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-019
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-1d6
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-05b
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-136
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-083
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0f3
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-14d
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-10e
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-08a
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-082
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-0ef
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-089
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-179
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-036
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,48-62
+end
+case	wdf-grid-120
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-1ca
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-14c
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-158
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-grid-15e
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,48-62
+end
+case	wdf-all-on
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	1
+prop	filters/WordDelimiter_0	generateNumberParts	String	1
+prop	filters/WordDelimiter_0	catenateWords	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	splitOnNumerics	String	1
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-all-off
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	generateWordParts	String	0
+prop	filters/WordDelimiter_0	generateNumberParts	String	0
+prop	filters/WordDelimiter_0	catenateWords	String	0
+prop	filters/WordDelimiter_0	catenateNumbers	String	0
+prop	filters/WordDelimiter_0	catenateAll	String	0
+prop	filters/WordDelimiter_0	splitOnCaseChange	String	0
+prop	filters/WordDelimiter_0	preserveOriginal	String	0
+prop	filters/WordDelimiter_0	splitOnNumerics	String	0
+prop	filters/WordDelimiter_0	stemEnglishPossessive	String	0
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-int-values
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	-7
+prop	filters/WordDelimiter_0	generateWordParts	String	00
+prop	filters/WordDelimiter_0	preserveOriginal	String	+2
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-bad-int
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	true
+inputs	87
+end
+case	wdf-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	foo	String	1
+inputs	87
+end
+case	wdf-protected
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	protected	String	prot.txt
+packed	filters/WordDelimiter_0/prot.txt	PowerShot\x0awi-fi\x0a# comment\x0aO'Reilly's\x0a\x0aC++\x0a
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-protected-catenate
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	protected	String	prot.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+packed	filters/WordDelimiter_0/prot.txt	\c42,42;
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-protected-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	protected	String	missing.txt
+packed	filters/WordDelimiter_0/prot.txt	\c42,42;
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-protected-empty-names
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	protected	String	,
+packed	filters/WordDelimiter_0/prot.txt	\c42,42;
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-types-basic
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\c26,10;\\u002C => DIGIT\x0a$\c11,10;%\c11,10;.\c11,10;\\u0027 => ALPHA\x0a_ => SUBWORD_DELIM\x0a-\c30,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-escapes
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\\\\\c12,11;t\c12,11;n => LOWER\x0a\\r => UPPER\x0a\\b\c36,9;NUM\x0a\\f\c121,11;x\c63,11;u00e9\c55,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-high
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\\u4e2d\c138,18;\\u0400\c189,14;ff\c56,10;a\c27,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-spaces
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	  +   =>   ALPHA   \x0a=>=>DIGIT\x0a# x\x0a
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-bad-rule
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	abc\x0a
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-bad-lhs
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	a\c160,10;\x0a
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-bad-type
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	a => LETTER\x0a
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-empty-lhs
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\c22,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-bad-escape
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\c241,11;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-short-unicode
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\\u12\c14,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-bad-hex
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\\uzzzz\c16,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-lower-case-type
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	a => alpha\x0a
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-two-arrows
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	a => \c90,11;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-trailing-escape
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	x\c69,11;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-high-surrogate
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\\ud800\c16,11;U0001\c184,10;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-max
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	t.txt
+prop	filters/WordDelimiter_0	catenateAll	String	1
+packed	filters/WordDelimiter_0/t.txt	\\ufff\c295,11;
+inputs	0-8,8-14,1,15-18
+end
+case	wdf-types-two-files
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	a.txt, b.txt
+packed	filters/WordDelimiter_0/a.txt	\c449,11;
+packed	filters/WordDelimiter_0/b.txt	$\c54,10;\c460,11;
+inputs	0-8
+end
+case	wdf-types-empty-file
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	e.txt
+packed	filters/WordDelimiter_0/e.txt	# only\x0a
+inputs	87
+end
+case	wdf-types-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	missing.txt
+inputs	87
+end
+case	wdf-types-empty-names
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	types	String	,
+inputs	0-8
+end
+case	wdf-after-stop
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/WordDelimiter_1	name	String	WordDelimiter
+prop	filters/WordDelimiter_1	catenateAll	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-after-stop-preserve
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/WordDelimiter_1	name	String	WordDelimiter
+prop	filters/WordDelimiter_1	preserveOriginal	String	1
+prop	filters/WordDelimiter_1	catenateWords	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-after-dict
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	d.txt
+prop	filters/DictionaryCompoundWord_0	minSubwordSize	String	1
+packed	filters/DictionaryCompoundWord_0/d.txt	Power\x0aShot\x0awi\x0afi\x0a
+prop	filters/WordDelimiter_1	name	String	WordDelimiter
+prop	filters/WordDelimiter_1	catenateAll	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-twice
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_1	name	String	WordDelimiter
+prop	filters/WordDelimiter_1	catenateWords	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end
+case	wdf-keyword-preserve
+prop	tokenizer	name	String	keyword
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/WordDelimiter_0	catenateNumbers	String	1
+inputs	0-8,8-14,1,15-67,8,68-86
+end

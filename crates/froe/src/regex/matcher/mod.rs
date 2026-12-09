@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use super::node::{Kind, NodeId, Program, Reading, ReferenceCase, SliceCase};
 use super::predicate::ascii_lower;
 use super::unicode::{to_lower_case, to_upper_case};
-use super::{Limit, Limits, RegexError};
+use super::{Limit, Limits, OutOfBounds, RegexError};
 
 /// Which operation runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,16 +40,65 @@ pub(super) fn run(
     operation: Operation,
     limits: Limits,
 ) -> Result<bool, RegexError> {
+    let mut carried = Carried::fresh(program);
+    search(program, text, operation, 0, &mut carried, limits)
+}
+
+/// What a `java.util.regex.Matcher` keeps from one search to the next
+/// (`docs/analysis/java-regex.md` §12): the group spans, the bounds of the
+/// last match and the `\G` position.
+#[derive(Clone, Debug)]
+pub(super) struct Carried {
+    /// `groups[2n]`, `groups[2n+1]`: group *n*'s span, `-1` when unset.
+    pub(super) groups: Vec<i32>,
+    /// `first`: where the last match started, `-1` when there is none.
+    pub(super) first: i32,
+    /// `last`: where the last match ended — or, after a failed search,
+    /// what an inner accept last wrote.
+    pub(super) last: i32,
+    /// `oldLast`: the `\G` position, `-1` until the first search.
+    pub(super) old_last: i32,
+}
+
+impl Carried {
+    /// The state after `reset()`.
+    pub(super) fn fresh(program: &Program) -> Self {
+        Self {
+            groups: vec![-1; program.group_count.max(10) * 2],
+            first: -1,
+            last: 0,
+            old_last: -1,
+        }
+    }
+}
+
+/// One search (`find`, from `root`) or whole-input match (`matches`, from
+/// `matchRoot`) starting at `from`, on a matcher in the state `carried`,
+/// which it updates as Java's does (§12.2).
+pub(super) fn search(
+    program: &Program,
+    text: &[u16],
+    operation: Operation,
+    from: i32,
+    carried: &mut Carried,
+    limits: Limits,
+) -> Result<bool, RegexError> {
     let to = i32::try_from(text.len()).map_err(|_| RegexError::TooComplex(Limit::Length))?;
+    let from = from.max(0);
+    if carried.old_last < 0 {
+        carried.old_last = from;
+    }
+    carried.groups.fill(-1);
     let mut matcher = Matcher {
         program,
         text,
         to,
-        groups: vec![-1; program.group_count.max(10) * 2],
+        groups: std::mem::take(&mut carried.groups),
         locals: vec![-1; program.local_count],
         memo: vec![HashSet::new(); program.memo_count],
-        last: 0,
-        old_last: 0,
+        first: from,
+        last: carried.last,
+        old_last: carried.old_last,
         lookbehind_to: 0,
         operation,
         depth: 0,
@@ -60,11 +109,23 @@ pub(super) fn run(
         Operation::Matches => program.match_root,
         Operation::Find => program.find_root,
     };
-    matcher.match_at(root, 0)
+    let result = matcher.match_at(root, from);
+    carried.groups = std::mem::take(&mut matcher.groups);
+    carried.last = matcher.last;
+    let found = result?;
+    if found {
+        carried.first = matcher.first;
+        carried.groups[0] = matcher.first;
+        carried.groups[1] = matcher.last;
+    } else {
+        carried.first = -1;
+    }
+    carried.old_last = carried.last;
+    Ok(found)
 }
 
-/// A fresh matcher's state (§5): the region is the whole input, every
-/// group and local is unset, `last` and the `\G` position are 0.
+/// A matcher's state during one search (§5): the region is the whole
+/// input, every local is unset.
 struct Matcher<'a> {
     program: &'a Program,
     text: &'a [u16],
@@ -73,6 +134,8 @@ struct Matcher<'a> {
     locals: Vec<i32>,
     /// The failed positions of each memoised loop (§5.4).
     memo: Vec<HashSet<i32>>,
+    /// Where the match being tried starts (`Start` moves it).
+    first: i32,
     last: i32,
     old_last: i32,
     lookbehind_to: i32,
@@ -108,7 +171,13 @@ impl Matcher<'_> {
         usize::try_from(index)
             .ok()
             .and_then(|index| self.text.get(index).copied())
-            .ok_or(RegexError::IndexOutOfBounds)
+            .ok_or_else(|| RegexError::IndexOutOfBounds(self.read_past(index)))
+    }
+
+    /// The failed `charAt(index)`: the input's whole length, not the
+    /// region's, is what the `CharSequence` checks against.
+    pub(super) fn read_past(&self, index: i32) -> OutOfBounds {
+        OutOfBounds::new(index, i32::try_from(self.text.len()).unwrap_or(i32::MAX))
     }
 
     /// `Character.codePointAt(seq, index)`: combines with the next unit
@@ -230,6 +299,7 @@ impl Matcher<'_> {
         let mut position = from;
         while position <= guard {
             if self.match_at(next, position)? {
+                self.first = position;
                 return Ok(true);
             }
             if reading == Reading::CodePoint {

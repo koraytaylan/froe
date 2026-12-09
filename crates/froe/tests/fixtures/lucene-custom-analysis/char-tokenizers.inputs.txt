@@ -1,0 +1,250 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	\ud801\udc00Rｶ́日ＡPS　中}　ｶＡ本`कع
+text	ﾞd0tỳœकבבَ́ﾞ !à本中０한aａﾞａ6̀́한ÆıWQﾞ語\ud83d\ude00文œि87ら#4本HBœ
+text	 Ａ０ａéナ한Ａl5\u0085中ก4åُ̀ら!1日文
+text	Ａ\nsY­่\ud835\udc00ع\udbff
+text	中文０\ud800́3中กकR9​́ａ한\ud800i日　\udc00ひカ
+text	َ\r6àWב[1à0̀vø０{99åCs한Ａ2 ひ t'p^่０らRøｶœ국­3
+text	Tａَj​̀\u2028ﾞœカａａ่Æ9\\İا́
+text	한本中่中ß̀à2 !ａ한7-국L한ﾞ́1̀กُ4]åｶk4|ET6#ُÿ (y０>\udc00\u0085:İُ本本لｶ̀2
+text	ﾞ9́F7Ａ\ud840\udc00　
+text	-िב)​́àב$?ａا8０$Qﾞİı０Ａ０0 ́1ｶ\ud83c\udde6\\Lาا1​2~　ｶ̀2\ud801\udc00
+text	­ｶａﾞﾞ#2 ａא7क2o44FＡ)ı\t6Ａéﾞe8f　6ａB2่03aา\udbff2\ud835\udc00f@&D4בøिÆ\ud83c\udde6œ9語àVU국6中
+text	Ａo
+text	\ud83c\udde6́　​日ßＡ!ａ\ud801\udc00Ａב95Æ국­ב4่œİक
+text	9
+text	bﾞאلＡاRà０wกَ\r０Æÿ5,日à@1Ａ1́œ\ud83d\ude00I\ud835\udc00\u0085\u20285\nø　
+text	7-98​7&िÿカé13q\u2028국f
+text	ُoา;\ud840\udc00ﾞ#œ3ら}0œ(ａß{|文3Ａ3َ3\ud801\udc00Yßßก̀7Ａ ﾞk08่qｶ
+text	=ß7}́ßœกﾞَ,%\u0085ａＡ2\u2028~\ud835\udc00\ud83c\udde6\u2028Fאلَ9 ナL#2
+text	'ｶ<اéﾞ국กבｶ าａ中Uﾞ０ａ #ﾞœ5Ａ -éb<éœk ع_­ıナ: ÿ(ａ́Y6Æ
+text	2œ\u2028́3ב文क국
+text	7ב5!imａ}​)ก\ud800>\ud840\udc006ﾞ9
+text	בéَ!ßİ
+text	1_\ud83d\ude003０-국Qａ4\ud83d\ude006àُœａ本Ａ )
+text	J̀w
+text	,İ-ａ０Cuﾞ6́中่中ナ8א3*中ُÿåhL\nבَå+
+text	ıｶ日&6文ُา5ı語'　한عカ+\tı​ 50ב\ud840\udc00{;'文Qﾞि\u2028>่ｶøW한क́\u0085Yナ中\ud83c\udde65　D日-\u0085Eｶ
+text	Nq\udc00ø;
+text	ÿ국ａ#\u0085ナcàz่カ　ｶ{่０語文0Q\nُ\ud83c\udde6ø1\u20281한{ 8ก.?Æ국R 
+text	Ａı`ก\ud83d\ude00d０ ا
+text	E語œq.中ก日\ud801\udc00한א&1語gาé本０本0^本­S０*Gr \ud800한\u2028า̀\u00858\\ナéWq0œ語กَdらø
+text	8 2̀า7　kÆ한,ｶ\u2028\t한Rﾞ̀ß\ud83d\ude00wİａ本​3ع  
+text	gRİÿ">　中=０ı中า2m\n0ｶカ[אב่ 1ﾞo本中한\rr5語ǻ$\ud801\udc00
+text	ナÆßœ日日\u0085Iカก​ﾞ日בh\ud840\udc00­कoُก8\ud835\udc00n­à　ａ́œ本ìُ日
+text	ìﾞ́カक文Là語}à\\ُＡ2M\ud83c\udde653क่̀
+text	文らاmFבé 58ナ­ら[ı日 ひ,ａ\\Pt\n\ud8003語กａ한 ø\u0085ב
+text	َ中ｶ̀文ひIœＡrCｶ9ÿ7　\ud835\udc00ﾞzàاａ1本œ&œ\u2028ひ%éàｶ­\ud835\udc00ﾞ9ａ\udbff่Ａาع,िQﾞُ2. 本"z
+text	]क กَ한　한ÿ אw文à한​c@語øøs+ßi\ud83c\udde6\u0085本\ud83c\udde6ひ\n\ud840\udc00ナａع3g.\ud83c\udde6Ａ中­\u2028ｶœFİ6~3
+text	ا^å한yｶﾞｶ０1​m\u20283่​　ÿ日０*­本 ÆナQ5０Hİİ­ａａאक
+text	ﾞＡgmｶａعＡ8İ\ud83d\ude00ÿJａ87^ı.日́jａaeＡ8َ$ב한iWﾞ7AS@า4=̀ａXı́ 3ב)ａ́<2W8jカ
+text	r​9０\u0085\ud83c\udde6ｶक　בナक9\n#0َ9ＡÆ\udbffTａÿُ่m3ßıナ文
+text	a\{253}
+text	a\{254}
+text	a\{255}
+text	a\{256}
+text	a\{509}
+text	a\{510}
+text	a\{4094}
+text	a\{4095}
+text	a\{4096}
+text	a\{8192}
+text	a\{253}\ud835\udc00b
+text	a\{4094}\ud835\udc00b\{299}
+text	 \{4094}\ud835\udc00
+text	\ud800\{4096}
+case	letter-3.0
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	0-80
+end
+case	letter-LUCENE_31
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_31
+inputs	0-80
+end
+case	letter-4.0
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	4.0
+inputs	0-80
+end
+case	letter-LUCENE_44
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_44
+inputs	0-80
+end
+case	letter-4.7
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0-80
+end
+case	letter-LUCENE_CURRENT
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-80
+end
+case	lowercase-3.0
+prop	tokenizer	name	String	lowercase
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	0-80
+end
+case	lowercase-LUCENE_31
+prop	tokenizer	name	String	lowercase
+prop	tokenizer	luceneMatchVersion	String	LUCENE_31
+inputs	0-80
+end
+case	lowercase-4.0
+prop	tokenizer	name	String	lowercase
+prop	tokenizer	luceneMatchVersion	String	4.0
+inputs	0-80
+end
+case	lowercase-LUCENE_44
+prop	tokenizer	name	String	lowercase
+prop	tokenizer	luceneMatchVersion	String	LUCENE_44
+inputs	0-80
+end
+case	lowercase-4.7
+prop	tokenizer	name	String	lowercase
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0-80
+end
+case	lowercase-LUCENE_CURRENT
+prop	tokenizer	name	String	lowercase
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-80
+end
+case	whitespace-3.0
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	0-80
+end
+case	whitespace-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	luceneMatchVersion	String	LUCENE_31
+inputs	0-80
+end
+case	whitespace-4.0
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	luceneMatchVersion	String	4.0
+inputs	0-80
+end
+case	whitespace-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	luceneMatchVersion	String	LUCENE_44
+inputs	0-80
+end
+case	whitespace-4.7
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0-80
+end
+case	whitespace-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-80
+end
+case	arabicletter-3.0
+prop	tokenizer	name	String	arabicletter
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	0-80
+end
+case	arabicletter-LUCENE_31
+prop	tokenizer	name	String	arabicletter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_31
+inputs	0-80
+end
+case	arabicletter-4.0
+prop	tokenizer	name	String	arabicletter
+prop	tokenizer	luceneMatchVersion	String	4.0
+inputs	0-80
+end
+case	arabicletter-LUCENE_44
+prop	tokenizer	name	String	arabicletter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_44
+inputs	0-80
+end
+case	arabicletter-4.7
+prop	tokenizer	name	String	arabicletter
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0-80
+end
+case	arabicletter-LUCENE_CURRENT
+prop	tokenizer	name	String	arabicletter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-80
+end
+case	russianletter-3.0
+prop	tokenizer	name	String	russianletter
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	0-80
+end
+case	russianletter-LUCENE_31
+prop	tokenizer	name	String	russianletter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_31
+inputs	0-80
+end
+case	russianletter-4.0
+prop	tokenizer	name	String	russianletter
+prop	tokenizer	luceneMatchVersion	String	4.0
+inputs	0-80
+end
+case	russianletter-LUCENE_44
+prop	tokenizer	name	String	russianletter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_44
+inputs	0-80
+end
+case	russianletter-4.7
+prop	tokenizer	name	String	russianletter
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	0-80
+end
+case	russianletter-LUCENE_CURRENT
+prop	tokenizer	name	String	russianletter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-80
+end
+case	letter-long-runs
+prop	tokenizer	name	String	letter
+inputs	81-94
+end

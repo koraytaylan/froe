@@ -94,7 +94,7 @@ impl StringPattern {
         match self {
             StringPattern::Valid(pattern) => match pattern.matches(value) {
                 Ok(matched) => Ok(matched),
-                Err(crate::regex::RegexError::IndexOutOfBounds) => {
+                Err(crate::regex::RegexError::IndexOutOfBounds(_)) => {
                     Err(ConstraintError::Oak(format!(
                         "IndexOutOfBoundsException matching the constraint {:?}",
                         pattern.as_str()

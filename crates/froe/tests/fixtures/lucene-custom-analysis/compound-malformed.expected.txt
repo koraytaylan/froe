@@ -1,0 +1,272 @@
+# Written by compact.py from the full files; see README.md.
+case	xml-empty-file
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 1; Premature end of file. | org.xml.sax.SAXParseException: Premature end of file.
+end
+case	xml-only-whitespace
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 2; columnNumber: 3; Premature end of file. | org.xml.sax.SAXParseException: Premature end of file.
+end
+case	xml-text-before-root
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 1; Content is not allowed in prolog. | org.xml.sax.SAXParseException: Content is not allowed in prolog.
+end
+case	xml-unclosed-root
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 41; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-mismatched-end
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 33; The element type "classes" must be terminated by the matching end-tag "</classes>". | org.xml.sax.SAXParseException: The element type "classes" must be terminated by the matching end-tag "</classes>".
+end
+case	xml-two-roots
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 6; The markup in the document following the root element must be well-formed. | org.xml.sax.SAXParseException: The markup in the document following the root element must be well-formed.
+end
+case	xml-text-after-root
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 5; Content is not allowed in trailing section. | org.xml.sax.SAXParseException: Content is not allowed in trailing section.
+end
+case	xml-bad-attribute
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 38; Open quote is expected for attribute "value" associated with an  element type  "hyphen-char". | org.xml.sax.SAXParseException: Open quote is expected for attribute "value" associated with an  element type  "hyphen-char".
+end
+case	xml-duplicate-attribute
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 53; Attribute "value" was already specified for element "hyphen-char". | org.xml.sax.SAXParseException: Attribute "value" was already specified for element "hyphen-char".
+end
+case	xml-attribute-lt
+digest	025a51c0595e979a
+end
+case	xml-undeclared-entity
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 33; The entity "foo" was referenced, but not declared. | org.xml.sax.SAXParseException: The entity "foo" was referenced, but not declared.
+end
+case	xml-bad-char-ref
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 36; Character reference "&#xD800" is an invalid XML character. | org.xml.sax.SAXParseException: Character reference "&#xD800" is an invalid XML character.
+end
+case	xml-bad-char-ref-zero
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 32; Character reference "&#0" is an invalid XML character. | org.xml.sax.SAXParseException: Character reference "&#0" is an invalid XML character.
+end
+case	xml-bare-ampersand
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 31; The entity name must immediately follow the '&' in the entity reference. | org.xml.sax.SAXParseException: The entity name must immediately follow the '&' in the entity reference.
+end
+case	xml-unbound-prefix
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 22; The prefix "x" for element "x:hyphenation-info" is not bound. | org.xml.sax.SAXParseException: The prefix "x" for element "x:hyphenation-info" is not bound.
+end
+case	xml-unbound-attr-prefix
+digest	070127dd46bb3aa1
+end
+case	xml-comment-double-dash
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 28; The string "--" is not permitted within comments. | org.xml.sax.SAXParseException: The string "--" is not permitted within comments.
+end
+case	xml-unterminated-comment
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 26; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-illegal-char
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 29; An invalid XML character (Unicode: 0x1) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the element content of the document.
+end
+case	xml-xml-decl-late
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; The processing instruction target matching "[xX][mM][lL]" is not allowed. | org.xml.sax.SAXParseException: The processing instruction target matching "[xX][mM][lL]" is not allowed.
+end
+case	xml-bad-version
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 20; XML version "2.0" is not supported, only XML 1.0 is supported. | org.xml.sax.SAXParseException: XML version "2.0" is not supported, only XML 1.0 is supported.
+end
+case	xml-bad-encoding-decl
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.UnsupportedEncodingException: no-such-enc
+end
+case	xml-cdata-end-in-text
+digest	295ae5d5135a7378
+end
+case	xml-lt-in-text
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; The content of elements must consist of well-formed character data or markup. | org.xml.sax.SAXParseException: The content of elements must consist of well-formed character data or markup.
+end
+case	xml-end-tag-only
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 2; The markup in the document preceding the root element must be well-formed. | org.xml.sax.SAXParseException: The markup in the document preceding the root element must be well-formed.
+end
+case	xml-doctype-after-root
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; Comment must start with "<!--". | org.xml.sax.SAXParseException: Comment must start with "<!--".
+end
+case	xml-unterminated-cdata
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 15; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-tag-name-digit
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 2; The markup in the document preceding the root element must be well-formed. | org.xml.sax.SAXParseException: The markup in the document preceding the root element must be well-formed.
+end
+case	xml-unclosed-start-tag
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 3; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-pi-target-xml
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 9; The processing instruction target matching "[xX][mM][lL]" is not allowed. | org.xml.sax.SAXParseException: The processing instruction target matching "[xX][mM][lL]" is not allowed.
+end
+case	xml-entity-recursion
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 4; Recursive entity reference "e". (Reference path: e -> e -> e), | org.xml.sax.SAXParseException: Recursive entity reference "e". (Reference path: e -> e -> e),
+end
+case	xml-nested-lt-in-entity
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 4; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-multiline-error
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 7; columnNumber: 3; The element type "patterns" must be terminated by the matching end-tag "</patterns>". | org.xml.sax.SAXParseException: The element type "patterns" must be terminated by the matching end-tag "</patterns>".
+end
+case	xml-invalid-utf8
+digest	e891c11cae3d514e
+end
+case	xml-invalid-utf8-later
+digest	f88702fa23bb06bc
+end
+case	xml-truncated-utf8
+digest	a24931cce52b4a6a
+end
+case	xml-latin1-undeclared
+digest	c5982b708ac33557
+end
+case	xml-nul-byte
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 4; An invalid XML character (Unicode: 0x0) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x0) was found in the element content of the document.
+end
+case	xml-eq-missing
+digest	07062d98b00a0301
+end
+case	xml-element-unterminated
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 9; Element type "a" must be followed by either attribute specifications, ">" or "/>". | org.xml.sax.SAXParseException: Element type "a" must be followed by either attribute specifications, ">" or "/>".
+end
+case	xml-etag-unterminated
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 8; The end-tag for element type "a" must end with a '>' delimiter. | org.xml.sax.SAXParseException: The end-tag for element type "a" must end with a '>' delimiter.
+end
+case	xml-etag-longer
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; The end-tag for element type "a" must end with a '>' delimiter. | org.xml.sax.SAXParseException: The end-tag for element type "a" must end with a '>' delimiter.
+end
+case	xml-etag-shorter
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; The element type "ab" must be terminated by the matching end-tag "</ab>". | org.xml.sax.SAXParseException: The element type "ab" must be terminated by the matching end-tag "</ab>".
+end
+case	xml-entity-semicolon
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 8; The reference to entity "amp" must end with the ';' delimiter. | org.xml.sax.SAXParseException: The reference to entity "amp" must end with the ';' delimiter.
+end
+case	xml-char-ref-no-number
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 6; A decimal representation must immediately follow the "&#" in a character reference. | org.xml.sax.SAXParseException: A decimal representation must immediately follow the "&#" in a character reference.
+end
+case	xml-char-ref-no-hex
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; A hexadecimal representation must immediately follow the "&#x" in a character reference. | org.xml.sax.SAXParseException: A hexadecimal representation must immediately follow the "&#x" in a character reference.
+end
+case	xml-char-ref-semicolon
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 8; The character reference must end with the ';' delimiter. | org.xml.sax.SAXParseException: The character reference must end with the ';' delimiter.
+end
+case	xml-char-ref-overflow
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 18; Character reference "&#99999999999" is an invalid XML character. | org.xml.sax.SAXParseException: Character reference "&#99999999999" is an invalid XML character.
+end
+case	xml-char-ref-hex-overflow
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 14; Character reference "&#x110000" is an invalid XML character. | org.xml.sax.SAXParseException: Character reference "&#x110000" is an invalid XML character.
+end
+case	xml-decl-no-version
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 23; The version is required in the XML declaration. | org.xml.sax.SAXParseException: The version is required in the XML declaration.
+end
+case	xml-decl-standalone-maybe
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 39; The standalone document declaration value must be "yes" or "no", not "maybe". | org.xml.sax.SAXParseException: The standalone document declaration value must be "yes" or "no", not "maybe".
+end
+case	xml-decl-unterminated
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 20; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-decl-then-space
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 2; columnNumber: 2; Premature end of file. | org.xml.sax.SAXParseException: Premature end of file.
+end
+case	xml-decl-no-space
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 36; White space is required before the encoding pseudo attribute in the XML declaration. | org.xml.sax.SAXParseException: White space is required before the encoding pseudo attribute in the XML declaration.
+end
+case	xml-decl-order
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 53; No more pseudo attributes are allowed. | org.xml.sax.SAXParseException: No more pseudo attributes are allowed.
+end
+case	xml-pi-no-target
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 6; The processing instruction must begin with the name of the target. | org.xml.sax.SAXParseException: The processing instruction must begin with the name of the target.
+end
+case	xml-pi-no-space
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; White space is required between the processing instruction target and data. | org.xml.sax.SAXParseException: White space is required between the processing instruction target and data.
+end
+case	xml-invalid-prolog
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 1; Content is not allowed in prolog. | org.xml.sax.SAXParseException: Content is not allowed in prolog.
+end
+case	xml-invalid-misc
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 5; Content is not allowed in trailing section. | org.xml.sax.SAXParseException: Content is not allowed in trailing section.
+end
+case	xml-invalid-attribute
+digest	c8626fb10a31752d
+end
+case	xml-invalid-comment
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 9; An invalid XML character (Unicode: 0x1) was found in the comment. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the comment.
+end
+case	xml-invalid-cdata
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 13; An invalid XML character (Unicode: 0x1) was found in the CDATA section. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the CDATA section.
+end
+case	xml-invalid-pi
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 8; An invalid XML character (Unicode: 0x1) was found in the processing instruction. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the processing instruction.
+end
+case	xml-prolog-reference
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 2; Reference is not allowed in prolog. | org.xml.sax.SAXParseException: Reference is not allowed in prolog.
+end
+case	xml-lone-high-surrogate
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 5; An invalid XML character (Unicode: 0xd800) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0xd800) was found in the element content of the document.
+end
+case	xml-lone-low-surrogate
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 4; An invalid XML character (Unicode: 0xdc00) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0xdc00) was found in the element content of the document.
+end
+case	xml-utf8-surrogate-bits
+digest	f1bcf39ecdf59003
+end
+case	xml-utf8-deep
+digest	8507b73172027637
+end
+case	xml-utf8-in-name
+digest	0656fe1f5ab91716
+end
+case	xml-attribute-ns-duplicate
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 45; Attribute "x" bound to namespace "u" was already specified for element "a". | org.xml.sax.SAXParseException: Attribute "x" bound to namespace "u" was already specified for element "a".
+end
+case	xml-attribute-open-quote
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 6; Open quote is expected for attribute "b" associated with an  element type  "a". | org.xml.sax.SAXParseException: Open quote is expected for attribute "b" associated with an  element type  "a".
+end
+case	xml-markup-in-content
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 6; The content of elements must consist of well-formed character data or markup. | org.xml.sax.SAXParseException: The content of elements must consist of well-formed character data or markup.
+end
+case	xml-comment-start
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 7; Comment must start with "<!--". | org.xml.sax.SAXParseException: Comment must start with "<!--".
+end
+case	xml-entity-name-missing
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 5; The entity name must immediately follow the '&' in the entity reference. | org.xml.sax.SAXParseException: The entity name must immediately follow the '&' in the entity reference.
+end
+case	xml-doctype-twice
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 22; Already seen doctype. | org.xml.sax.SAXParseException: Already seen doctype.
+end
+case	xml-standalone-undeclared
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 84; The entity "foo" was referenced, but not declared. | org.xml.sax.SAXParseException: The entity "foo" was referenced, but not declared.
+end
+case	xml-internal-undeclared
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 40; The entity "foo" was referenced, but not declared. | org.xml.sax.SAXParseException: The entity "foo" was referenced, but not declared.
+end
+case	xml-external-undeclared
+014948b2d7df69ea
+end
+case	xml-entity-unbalanced
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 5; XML document structures must start and end within the same entity. | org.xml.sax.SAXParseException: XML document structures must start and end within the same entity.
+end
+case	xml-entity-recursion-deep
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 4; Recursive entity reference "e". (Reference path: e -> f -> g -> e), | org.xml.sax.SAXParseException: Recursive entity reference "e". (Reference path: e -> f -> g -> e),
+end
+case	xml-crlf-positions
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 4; columnNumber: 2; The element type "b" must be terminated by the matching end-tag "</b>". | org.xml.sax.SAXParseException: The element type "b" must be terminated by the matching end-tag "</b>".
+end
+case	xml-crlf-double
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 3; columnNumber: 1; The element type "a" must be terminated by the matching end-tag "</a>". | org.xml.sax.SAXParseException: The element type "a" must be terminated by the matching end-tag "</a>".
+end
+case	xml-crlf-mixed
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 5; columnNumber: 2; The element type "a" must be terminated by the matching end-tag "</a>". | org.xml.sax.SAXParseException: The element type "a" must be terminated by the matching end-tag "</a>".
+end
+case	xml-crlf-comment
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 2; columnNumber: 4; The string "--" is not permitted within comments. | org.xml.sax.SAXParseException: The string "--" is not permitted within comments.
+end
+case	xml-crlf-attribute
+digest	5bc36474afd2ecc9
+end
+case	xml-crlf-cdata
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 2; columnNumber: 3; An invalid XML character (Unicode: 0x1) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the element content of the document.
+end
+case	xml-crlf-pi
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 2; columnNumber: 3; An invalid XML character (Unicode: 0x1) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the element content of the document.
+end
+case	xml-crlf-prolog
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 3; columnNumber: 4; An invalid XML character (Unicode: 0x1) was found in the element content of the document. | org.xml.sax.SAXParseException: An invalid XML character (Unicode: 0x1) was found in the element content of the document.
+end
+case	xml-bad-encoding-param
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.UnsupportedEncodingException: NO-SUCH-ENC
+end
+case	xml-utf16-param-on-utf8
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.compound.HyphenationCompoundWordTokenFilterFactory | java.io.IOException: org.xml.sax.SAXParseException; systemId: file:///opt/sling/hyph.xml; lineNumber: 1; columnNumber: 1; Content is not allowed in prolog. | org.xml.sax.SAXParseException: Content is not allowed in prolog.
+end
+

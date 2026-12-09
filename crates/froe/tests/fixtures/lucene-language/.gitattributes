@@ -1,0 +1,4 @@
+# Judge inputs and outputs are byte-exact data: their whitespace is part
+# of what is tested, so `git diff --check` must not judge it.
+* -whitespace
+*.z binary

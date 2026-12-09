@@ -106,7 +106,8 @@ sites A–D) and **`find()` from index 0** on a fresh matcher (site E). Never
 `pattern.matcher(s)` on a fresh `Matcher`, so the region is the whole input,
 bounds are anchoring and opaque (`anchoringBounds = true`,
 `transparentBounds = false`), every group is unset, `last = 0`, and the `\G`
-position is 0.
+position is 0. (Lucene's pattern analysis components, which an index
+definition can also configure, reuse a matcher and read its groups: §12.)
 
 ### 1.1 The input is a Java `String`: UTF-16 code units
 
@@ -946,6 +947,19 @@ Oak that exception fails the commit exactly as §1.2 describes. This is a JDK
 defect (`pred-111`, `pred-113`, `pred-115`), but it is deterministic: an exact engine reproduces it by tracking
 `last` precisely (every accept terminal and every group-tail in "−1" mode
 sets it).
+
+The exception is the input's own: the failing read is `charAt(n)` on the
+matched `CharSequence`, with `n` its length (observed on the image's JVM
+for every case: index and length are always equal, whatever the region
+start, `find(from)` offset or surrogates before the end). `String`,
+`StringBuilder` and `StringBuffer` throw
+`java.lang.StringIndexOutOfBoundsException: Index n out of bounds for
+length n`; another `CharSequence` throws what its `charAt` does (Lucene's
+`CharTermAttributeImpl` and `CharsRef` throw a bare
+`IndexOutOfBoundsException` without a message). froe reports the read as
+`RegexError::IndexOutOfBounds(OutOfBounds)` (`index()`, `length()`,
+`string_message()`) and the caller raises the exception of the text it
+matched.
 
 ### 5.10 What does not matter
 
@@ -1853,3 +1867,151 @@ public final class JavaRegexCorpus {
     }
 }
 ```
+
+## 12. The reused `Matcher`: Lucene's pattern components
+
+Oak's own call sites (§1) only ever ask a fresh matcher for one verdict.
+Lucene's `analysis/pattern/` components, which an Oak index definition can
+configure (`lucene-custom-analysis.md`), drive a **reused** `Matcher`
+instead: successive `find()` calls, group spans, `replaceAll` /
+`replaceFirst` and `appendReplacement` / `appendTail`. This section
+specifies that surface as the pinned image's JVM behaves; like the rest of
+this document it describes observed behaviour, checked against the JVM by
+the corpus of §12.6, and is not JDK source text. froe's
+`crate::regex::Matcher` implements it.
+
+### 12.1 What the Lucene components use
+
+| Component (Lucene 4.7.2) | Input `CharSequence` | Calls |
+|---|---|---|
+| `PatternTokenizer` | the whole reader, in a `StringBuilder` | `reset(sb)`, `find()` until false, `start(g)`, `end(g)`, `groupCount()` |
+| `PatternReplaceFilter` | the term attribute | `reset()`, `find()`, then `replaceAll(r)` or `replaceFirst(r)` |
+| `PatternCaptureGroupTokenFilter` | a copy of the term | `reset(cs)`, `find()`, `start(g)`, `end(g)`, `groupCount()` |
+| `PatternReplaceCharFilter` | the whole reader | a fresh `matcher(cs)`, `find()`, `start()`, `end()`, `appendReplacement(sb, r)`, `appendTail(sb)` |
+| `PatternKeywordMarkerFilter` | the term attribute | `reset(cs)`, `matches()` |
+
+None sets a region or changes the bounds, so the region is always the whole
+input with anchoring, opaque bounds: `Begin`, `Caret` and lookbehind
+windows see position 0 as the start, exactly as in §5. The inputs are
+arbitrary UTF-16 (a term can hold an unpaired surrogate), so the matcher
+takes code units, never a Rust `str`.
+
+### 12.2 State and the two searches
+
+A matcher holds: the input; `first` (start of the current match, −1 when
+there is none); `last` (end of the current match); `oldLast` (the `\G`
+position); the group array (§4.2); and `appendPosition`.
+
+* **`reset()`** (also what `matcher(cs)` and `reset(cs)` end with):
+  `first = −1`, `last = 0`, `oldLast = −1`, every group −1,
+  `appendPosition = 0`.
+* **A search from `s`** (`find`), and **a whole-input match**
+  (`matches()`, `s = 0`): `first = s`; if `oldLast < 0` then `oldLast = s`;
+  every group −1; then `root` (search) or `matchRoot` (whole input) runs at
+  `s` with `last` **as the previous call left it** — so on a reused matcher
+  `\b{g}` (§5.9) tests the boundary after the previous match's end, and
+  `\G` matches at the previous match's end. On success, `first` is the
+  position the match started at (`Start` records it; without a `Start`
+  node, `s`), and group 0 is `(first, last)`. On failure `first = −1`
+  (`last` keeps whatever an inner accept wrote). Either way
+  `oldLast = last` afterwards.
+* **`find()`**: the search starts at `last`, plus one **code unit** if the
+  previous match was empty (`last == first`) — it may land between the
+  halves of a surrogate pair, from where `StartS` scans on. If that is
+  past the end of the input, `find()` answers false without searching and
+  sets every group to −1 (leaving `first` and `last` as they were). After
+  a `reset()`, `find()` starts at 0. After a failed `find()`, a further
+  `find()` searches again from `last` (`first` is −1, so no increment).
+* **`find(k)`**: `k` outside `0..=length` throws
+  `IndexOutOfBoundsException("Illegal start index")` without changing the
+  matcher; otherwise `reset()`, then a search from `k`.
+* **`matches()`**: a whole-input match from 0, without a reset.
+
+### 12.3 Reading the match
+
+`start(g)`, `end(g)`, `group(g)`: with no current match (`first < 0`)
+`IllegalStateException("No match found")`; `g` outside `0..=groupCount()`
+`IndexOutOfBoundsException("No group " + g)`; otherwise the span from the
+group array — −1 / `null` for a group that did not take part (a group's
+span is its **last** capture; captures made inside a lookahead that
+succeeded persist, §5). `groupCount()` counts capturing groups, group 0
+excluded. The named forms `start(name)`, `end(name)`, `group(name)`: no
+current match `IllegalStateException("No match found")`; an undefined name
+`IllegalArgumentException("No group with name <" + name + ">")`.
+
+### 12.4 The replacement string
+
+`appendReplacement(sb, r)`: with no current match
+`IllegalStateException("No match found")`. Otherwise `r` is expanded
+first, into a separate buffer, reading UTF-16 units left to right:
+
+* `\` — the next unit is copied literally; `\` as the last unit throws
+  `IllegalArgumentException("character to be escaped is missing")`.
+* `$` as the last unit — `IllegalArgumentException("Illegal group
+  reference: group index is missing")`.
+* `${` — the longest run of ASCII letters and digits is the name. An empty
+  run: `IllegalArgumentException("named capturing group has 0 length
+  name")`; the run not followed by `}`: `"named capturing group is missing
+  trailing '}'"`; a name starting with a digit: `"capturing group name {"
+  + name + "} starts with digit character"`; an undefined name: `"No
+  group with name {" + name + "}"` (all `IllegalArgumentException`).
+* `$` followed by anything else — that unit must be an ASCII digit
+  (`IllegalArgumentException("Illegal group reference")` otherwise: `$-1`,
+  `$x`, `$ `). The digit is the group number; further digits are appended
+  while the longer number is still `≤ groupCount()` (`$11` with ten groups
+  is group 1 then `1`; `$01` is group 0 then `1`). The first digit is
+  taken even when it exceeds `groupCount()`, and reading its span then
+  throws `IndexOutOfBoundsException("No group " + n)`.
+* Any other unit is copied.
+
+A reference to a group that did not take part inserts nothing. Only when
+the whole replacement has expanded does `sb` receive the input from
+`appendPosition` to `first`, then the expansion; `appendPosition = last`.
+An exception therefore leaves `sb` and `appendPosition` untouched.
+`appendTail(sb)` appends the input from `appendPosition` to the end.
+
+`replaceAll(r)`: `reset()`; if `find()` fails, the input unchanged;
+otherwise `appendReplacement` for that match and each further successful
+`find()`, then `appendTail`. `replaceFirst(r)`: `reset()`; the input
+unchanged without a match, else one `appendReplacement` and `appendTail`.
+An invalid replacement therefore throws only when the input has a match.
+
+### 12.5 Failures in froe
+
+A refusal (§9) or the §5.9 index exception during any search is reported
+as for Oak's call sites; the exceptions of §12.2–§12.4 are
+`RegexError::Exception`, carrying Java's class and message, which the
+Lucene components surface as that Java exception. The §5.9 read is
+`RegexError::IndexOutOfBounds(OutOfBounds)`; each Lucene component raises
+the exception of the `CharSequence` it matched (§5.9): the pattern
+tokenizer and char filter match a `StringBuilder`, the replace filter and
+`keywordmarker` the term attribute, the capture-group filter a `CharsRef`.
+
+A search that throws leaves Java's matcher in a half-updated state: on the
+image's JVM `start()` then answers the search's start, `end()` the input's
+length, `group()` the attempt's partial span, the group accessors the
+attempt's partial captures, `appendReplacement` succeeds, and
+`toMatchResult()` says no match. froe does not model that state; its
+matcher answers as if no match were available. No caller reads it: Oak's
+call sites use a fresh matcher per value, and every Lucene component
+resets its matcher (or makes a new one) before the next value.
+
+### 12.6 Corpus
+
+`crates/froe/tests/fixtures/java-regex-matcher/java-regex-matcher.tsv` is
+written by `MatcherVectors.java` (same directory; `run.sh` compiles and
+runs it on the pinned image's JVM, offline) and replayed by
+`crate::regex::matcher_tests`. It holds 117 patterns (groups in loops,
+alternations and lookarounds, optional and named groups, eleven groups for
+multi-digit references, `\G`, `\b{g}`, empty matches, escaped lone
+surrogates) over 24 inputs (supplementary characters, unpaired surrogates,
+line terminators). Per pattern and input it records the successive
+`find()` spans of every group up to the second false, `matches()`,
+`find(k)` followed by `find()`, the named-group accessors, and
+`replaceAll` / `replaceFirst` — with all 43 replacement strings (every
+exception above) on two inputs and two strings on the others. Per pattern
+it also records the accessors' exceptions before a match and `find(k)` out
+of range. Eight further patterns make `\b{g}` read past the end (§5.9),
+so every search kind above records the `StringIndexOutOfBoundsException`;
+a per-pattern row ends at a search that throws (the state after it is not
+modelled, §12.5). 41 886 comparisons, all equal.

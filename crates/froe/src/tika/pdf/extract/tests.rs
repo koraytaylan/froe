@@ -1,0 +1,222 @@
+//! The Tika layer over hand-built documents: metadata counts, bookmarks,
+//! form fields, annotations and the deferred exceptions.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use super::{Extraction, Pdf, form, information};
+use crate::tika::JavaCharsets;
+use crate::tika::metadata::Metadata;
+use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfError};
+use crate::tika::sink::Document;
+
+/// No charsets beyond the ones the XML parser knows itself.
+struct NoCharsets;
+
+impl JavaCharsets for NoCharsets {
+    fn decode(&self, _: &str, _: &[u8]) -> Option<Vec<u16>> {
+        None
+    }
+}
+
+/// A dictionary of `entries`.
+fn dictionary(entries: &[(&str, Object)]) -> Object {
+    let mut dictionary = Dictionary::new();
+    for (key, value) in entries {
+        dictionary.set(key, value.clone());
+    }
+    Object::Dictionary(Rc::new(dictionary))
+}
+
+/// A literal string.
+fn string(text: &str) -> Object {
+    Object::String(Rc::from(text.as_bytes()))
+}
+
+/// A name.
+fn name(text: &str) -> Object {
+    Object::Name(Rc::from(text))
+}
+
+/// `n 0 R`.
+fn reference(number: u64) -> Object {
+    Object::Reference(ObjectKey {
+        number,
+        generation: 0,
+    })
+}
+
+/// The objects `numbered` holds, by object number.
+fn objects(numbered: Vec<(u64, Object)>) -> Objects {
+    let table: HashMap<ObjectKey, _> = numbered
+        .into_iter()
+        .map(|(number, object)| {
+            (
+                ObjectKey {
+                    number,
+                    generation: 0,
+                },
+                Ok(object),
+            )
+        })
+        .collect();
+    Objects { table }
+}
+
+/// The trailer of a document whose catalog is object 1.
+fn trailer(information: Option<u64>) -> Dictionary {
+    let mut trailer = Dictionary::new();
+    trailer.set("Root", reference(1));
+    if let Some(number) = information {
+        trailer.set("Info", reference(number));
+    }
+    trailer
+}
+
+/// The catalog `entries` with a one-page tree at object 2.
+fn catalog(entries: &[(&str, Object)]) -> Vec<(u64, Object)> {
+    let mut all = vec![("Pages", reference(2))];
+    all.extend(entries.iter().cloned());
+    vec![
+        (1, dictionary(&all)),
+        (
+            2,
+            dictionary(&[("Type", name("Pages")), ("Count", Object::Integer(1))]),
+        ),
+    ]
+}
+
+#[test]
+fn document_information_sets_tikas_names() {
+    let mut numbered = catalog(&[]);
+    numbered.push((
+        9,
+        dictionary(&[
+            ("Title", string("A title")),
+            ("Author", string("Someone")),
+            ("Keywords", string("a, b")),
+            ("Subject", string("Subject")),
+            ("Trapped", name("False")),
+            ("CreationDate", string("D:20010920125919+00'00'")),
+            ("Custom0", string("value")),
+        ]),
+    ));
+    let objects = objects(numbered);
+    let trailer = trailer(Some(9));
+    let pdf = Pdf::new(&objects, &trailer, 1.4, None).unwrap();
+    let mut metadata = Metadata::new();
+    information::extract(&pdf, None, &mut metadata, &NoCharsets).unwrap();
+    let counts = [
+        ("dc:title", 1),
+        ("title", 1),
+        ("pdf:docinfo:title", 1),
+        ("dc:creator", 1),
+        ("Author", 1),
+        ("subject", 1),
+        ("cp:subject", 1),
+        ("dc:subject", 1),
+        ("trapped", 1),
+        ("created", 1),
+        ("Creation-Date", 1),
+        ("Custom0", 1),
+        ("pdf:docinfo:custom:Custom0", 1),
+        ("access_permission:can_print", 1),
+        ("xmpTPg:NPages", 1),
+        ("dc:format", 1),
+        ("pdf:PDFVersion", 1),
+        ("pdf:hasXMP", 1),
+        ("pdf:hasXFA", 1),
+        ("pdf:hasMarkedContent", 1),
+        ("pdf:encrypted", 1),
+    ];
+    for (name, count) in counts {
+        assert_eq!(metadata.values(name).len(), count, "{name}");
+    }
+    assert_eq!(metadata.get("subject"), Some("Subject"));
+    assert_eq!(metadata.get("pdf:PDFVersion"), Some("1.4"));
+    assert_eq!(
+        metadata.get("dcterms:created"),
+        Some("2001-09-20T12:59:19Z")
+    );
+    assert_eq!(metadata.head_value_count(), 39);
+}
+
+#[test]
+fn a_missing_page_tree_fails_the_parse() {
+    let objects = objects(vec![(1, dictionary(&[]))]);
+    let trailer = trailer(None);
+    let pdf = Pdf::new(&objects, &trailer, 1.4, None).unwrap();
+    let mut metadata = Metadata::new();
+    let result = information::extract(&pdf, None, &mut metadata, &NoCharsets);
+    assert!(matches!(result, Err(PdfError::Runtime(_))));
+}
+
+/// The text written for `catalog_entries` by `endDocument` alone.
+fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
+    let objects = objects(numbered);
+    let trailer = trailer(None);
+    let pdf = Pdf::new(&objects, &trailer, 1.4, None).unwrap();
+    let acro_form = form::acro_form(&pdf).unwrap();
+    let mut metadata = Metadata::new();
+    let mut document = Document::new(&mut metadata, None);
+    let mut extraction = Extraction::new(&pdf, &mut document, acro_form);
+    extraction.end_document().unwrap();
+    assert!(extraction.exceptions.is_empty());
+    document.finish(Ok(())).unwrap()
+}
+
+#[test]
+fn bookmarks_become_nested_lists() {
+    let mut numbered = catalog(&[("Outlines", reference(3))]);
+    numbered.extend([
+        (3, dictionary(&[("First", reference(4))])),
+        (
+            4,
+            dictionary(&[
+                ("Title", string("One")),
+                ("First", reference(6)),
+                ("Next", reference(5)),
+            ]),
+        ),
+        (
+            5,
+            dictionary(&[("Title", string("Two")), ("Next", reference(4))]),
+        ),
+        (6, dictionary(&[("Title", string("Child"))])),
+    ]);
+    // html, head, title, head: four newlines before the body.
+    assert_eq!(
+        end_document_text(numbered),
+        "\n\n\n\n\tOne\n\tChild\n\n\tTwo\n\n"
+    );
+}
+
+#[test]
+fn form_fields_become_list_items() {
+    let mut numbered = catalog(&[("AcroForm", reference(3))]);
+    numbered.extend([
+        (
+            3,
+            dictionary(&[(
+                "Fields",
+                Object::Array(Rc::new(vec![reference(4), reference(5)])),
+            )]),
+        ),
+        (
+            4,
+            dictionary(&[
+                ("FT", name("Tx")),
+                ("T", string("field0")),
+                ("V", string("value one")),
+            ]),
+        ),
+        (
+            5,
+            dictionary(&[("FT", name("Tx")), ("T", string("field1"))]),
+        ),
+    ]);
+    assert_eq!(
+        end_document_text(numbered),
+        "\n\n\n\n\tfield0: value one\n\tfield1: \n\n\n"
+    );
+}

@@ -1,0 +1,938 @@
+# Written by compact.py from the full files; see README.md.
+text	a b c
+text	abc cba bca
+text	ch c h cha chb hc
+text	ae æ Æ aE AE
+text	é é É É è́ é̀
+text	A a ᾂ ᾲ ᾳ̈́ ᾂ
+text	\ud835\udc00 \ud835\udc01 b\ud835\udc00 \ud840\udc00
+text	unmapped ☃ \u0000 ü x\u0000y
+text	เก กเ ເກ เ
+text	- -a a- ' '' @
+text	≠ = ; ; ` `
+text	
+text	lone\ud800 \udc00x
+text	ßœ​\ud835\udc00Få\ud801\udc00א4ａ한ＡＡ한０^​　İø, \udbffqａひ\ud800ل́א
+text	å０िıCا\u0085A @ø\\é่2ก­8Wَ;78
+text	ｶａ
+text	xå2a:9าＡ 文ıカu-らB̀99Y
+text	8​０語(ｶnら文कａw０* ก:\ud83c\udde6 +本عａ\udbffا\ud835\udc00中ひ<p
+text	ナ국Ａ'\ud835\udc00０Vp本T\ud840\udc00,\ud840\udc00
+text	Ａ̀6D０　 本عَ
+case	no-params
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+inputs	0-5
+end
+case	custom-and-language
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	language	String	en
+inputs	0-5
+end
+case	custom-and-country
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	country	String	US
+inputs	0-5
+end
+case	custom-and-variant
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	variant	String	x
+inputs	0-5
+end
+case	unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	foo	String	1
+inputs	0-5
+end
+case	variant-without-country
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	variant	String	x
+inputs	0-5
+end
+case	invalid-strength
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	quaternary
+inputs	0-5
+end
+case	invalid-decomposition
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	decomposition	String	nfd
+inputs	0-5
+end
+case	invalid-both
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	x
+prop	filters/CollationKey_0	decomposition	String	y
+inputs	0-5
+end
+case	strength-upper
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	PRIMARY
+inputs	0-5
+end
+case	strength-long-s
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	ſecondary
+inputs	0-5
+end
+case	strength-dotted-i
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	tertİary
+inputs	0-5
+end
+case	strength-identical-mixed
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	strength	String	Identical
+prop	filters/CollationKey_0	decomposition	String	Full
+inputs	0-5
+end
+case	decomposition-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	decomposition	String	No
+inputs	0-5
+end
+case	decomposition-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	en
+prop	filters/CollationKey_0	decomposition	String	CANONICAL
+inputs	0-5
+end
+case	language-empty
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	
+inputs	0-5
+end
+case	language-empty-country
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	
+prop	filters/CollationKey_0	country	String	DK
+inputs	0-5
+end
+case	country-empty-variant
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	da
+prop	filters/CollationKey_0	country	String	
+prop	filters/CollationKey_0	variant	String	x
+inputs	0-5
+end
+case	language-upper
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	DA
+prop	filters/CollationKey_0	country	String	dk
+inputs	0-5
+end
+case	language-old-hebrew
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	iw
+inputs	0-5
+end
+case	language-nynorsk
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	nn
+prop	filters/CollationKey_0	country	String	NO
+inputs	0-5
+end
+case	language-zh-macau
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	zh
+prop	filters/CollationKey_0	country	String	MO
+inputs	0-5
+end
+case	language-unknown
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	language	String	xx
+prop	filters/CollationKey_0	country	String	YY
+prop	filters/CollationKey_0	variant	String	ZZ
+inputs	0-5
+end
+case	custom-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	nope.txt
+inputs	0-2
+end
+case	custom-classpath-file
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	org/apache/lucene/analysis/snowball/english_stop.txt
+inputs	0-2
+end
+case	custom-malformed-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xc3(
+inputs	0-2
+end
+case	custom-truncated-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < b\xe2\x82
+inputs	0-2
+end
+case	invalid-empty
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	
+inputs	0-1
+end
+case	invalid-only-spaces
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	   
+inputs	0-1
+end
+case	invalid-missing-strength
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	a < b
+inputs	0-1
+end
+case	invalid-missing-chars
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a <
+inputs	0-1
+end
+case	invalid-missing-chars-middle
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < < b
+inputs	0-1
+end
+case	invalid-unquoted-punctuation
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < b < :
+inputs	0-1
+end
+case	invalid-unquoted-dash
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a - b
+inputs	0-1
+end
+case	invalid-trailing-quote
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < b'
+inputs	0-1
+end
+case	invalid-unequal-to-itself
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a , a
+inputs	0-1
+end
+case	invalid-reset-first
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	& a < b
+inputs	0-1
+end
+case	invalid-reset-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a & x < b
+inputs	0-1
+end
+case	invalid-supplementary-odd
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xf0\x9d\x90\x80b
+inputs	0-1
+end
+case	invalid-supplementary-odd-long
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< x < \xf0\x9d\x90\x80abc
+inputs	0-1
+end
+case	invalid-bom
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\xef\xbb\xbf< a < b
+inputs	0-1
+end
+case	invalid-slash-only
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a / 
+inputs	0-1
+end
+case	custom-alphabet
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c91,10;c < d < e < f < g < h < i < j < k < l < m < n < o < p < q < r < s < t < u < v < w < x < y < z
+inputs	0-18,11,19
+end
+case	custom-cased
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a, A < b, B < c, C < d ; \xc3\xa9 , \xc3\x89 < e , E
+inputs	0-18,11,19
+end
+case	custom-contraction
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c145,14;ch < d < h
+inputs	0-18,11,19
+end
+case	custom-contraction-long
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c24,16;a < chb\c36,8;h
+inputs	0-18,11,19
+end
+case	custom-expansion
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < e < \xc3\xa6 / e < z
+inputs	0-18,11,19
+end
+case	custom-reset-excess
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c20,10;z & ae ; \xc3\xa6 , \xc3\x86
+inputs	0-18,11,19
+end
+case	custom-reset-middle
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c78,12;& a < x & b < y
+inputs	0-18,11,19
+end
+case	custom-readd
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c105,14;a
+inputs	0-18,11,19
+end
+case	custom-identical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a = b < c = '\xcc\x81'
+inputs	0-18,11,19
+end
+case	custom-ignorables-first
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	; '\xcc\x81' ; '\xcc\x80' , '\xcc\x82'\c328,8;
+inputs	0-18,11,19
+end
+case	custom-french
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a ; \xc3\xa0 < e ; \xc3\xa9 ; \xc3\xa8 < z @
+inputs	0-18,11,19
+end
+case	custom-french-alone
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a ; b@ < c
+inputs	0-18,11,19
+end
+case	custom-thai-swap
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< \xe0\xb8\x81 < \xe0\xb8\x82 < \xe0\xb9\x80 < \xe0\xb9\x81 < \xe0\xba\x81 < \xe0\xbb\x80 < a!
+inputs	0-18,11,19
+end
+case	custom-quoting
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< '-' < ' ' < '''\c106,8;'@' < b
+inputs	0-18,11,19
+end
+case	custom-quote-extension
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c173,10;x / '-' < y / a'b'
+inputs	0-18,11,19
+end
+case	custom-decomposable
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xc3\xa9 < \xe2\x89\xa0 < \xcd\xbe < \xe1\xbf\xaf < z
+inputs	0-18,11,19
+end
+case	custom-reorder-insert
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xe1\xbe\xb3\xcd\x80 < b
+inputs	0-18,11,19
+end
+case	custom-reorder-merge
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c15,10;\x84 < b
+inputs	0-18,11,19
+end
+case	custom-hangul
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xea\xb0\x80 < \xe1\x84\x80\xe1\x85\xa1 < b
+inputs	0-18,11,19
+end
+case	custom-supplementary
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c596,10; < b < \xf0\x9d\x90\x81 / a
+inputs	0-18,11,19
+end
+case	custom-supplementary-even
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c621,11;c
+inputs	0-18,11,19
+end
+case	custom-supplementary-plane14
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xf0\xa0\x81\x81 < b
+inputs	0-18,11,19
+end
+case	custom-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\x09<\x0aa\x0d<\x0cb   < c
+inputs	0-18,11,19
+end
+case	custom-contraction-expansion
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c347,11;h / b < h
+inputs	0-18,11,19
+end
+case	custom-tertiary-before-primary
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	, x , y ; z\c325,8;
+inputs	0-18,11,19
+end
+case	custom-many-orders
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< \xe4\xb8\x80 < \xe4\xb8\x81 < \xe4\xb8\x82 < \xe4\xb8\x83 < \xe4\xb8\x84 < \xe4\xb8\x85 < \xe4\xb8\x86 < \xe4\xb8\x87 < \xe4\xb8\x88 < \xe4\xb8\x89 < \xe4\xb8\x8a < \xe4\xb8\x8b < \xe4\xb8\x8c < \xe4\xb8\x8d < \xe4\xb8\x8e < \xe4\xb8\x8f < \xe4\xb8\x90 < \xe4\xb8\x91 < \xe4\xb8\x92 < \xe4\xb8\x93 < \xe4\xb8\x94 < \xe4\xb8\x95 < \xe4\xb8\x96 < \xe4\xb8\x97 < \xe4\xb8\x98 < \xe4\xb8\x99 < \xe4\xb8\x9a < \xe4\xb8\x9b < \xe4\xb8\x9c < \xe4\xb8\x9d < \xe4\xb8\x9e < \xe4\xb8\x9f < \xe4\xb8\xa0 < \xe4\xb8\xa1 < \xe4\xb8\xa2 < \xe4\xb8\xa3 < \xe4\xb8\xa4 < \xe4\xb8\xa5 < \xe4\xb8\xa6 < \xe4\xb8\xa7 < \xe4\xb8\xa8 < \xe4\xb8\xa9 < \xe4\xb8\xaa < \xe4\xb8\xab < \xe4\xb8\xac < \xe4\xb8\xad < \xe4\xb8\xae < \xe4\xb8\xaf < \xe4\xb8\xb0 < \xe4\xb8\xb1 < \xe4\xb8\xb2 < \xe4\xb8\xb3 < \xe4\xb8\xb4 < \xe4\xb8\xb5 < \xe4\xb8\xb6 < \xe4\xb8\xb7 < \xe4\xb8\xb8 < \xe4\xb8\xb9 < \xe4\xb8\xba < \xe4\xb8\xbb < \xe4\xb8\xbc < \xe4\xb8\xbd < \xe4\xb8\xbe < \xe4\xb8\xbf < \xe4\xb9\x80 < \xe4\xb9\x81 < \xe4\xb9\x82 < \xe4\xb9\x83 < \xe4\xb9\x84 < \xe4\xb9\x85 < \xe4\xb9\x86 < \xe4\xb9\x87 < \xe4\xb9\x88 < \xe4\xb9\x89 < \xe4\xb9\x8a < \xe4\xb9\x8b < \xe4\xb9\x8c < \xe4\xb9\x8d < \xe4\xb9\x8e < \xe4\xb9\x8f < \xe4\xb9\x90 < \xe4\xb9\x91 < \xe4\xb9\x92 < \xe4\xb9\x93 < \xe4\xb9\x94 < \xe4\xb9\x95 < \xe4\xb9\x96 < \xe4\xb9\x97 < \xe4\xb9\x98 < \xe4\xb9\x99 < \xe4\xb9\x9a < \xe4\xb9\x9b < \xe4\xb9\x9c < \xe4\xb9\x9d < \xe4\xb9\x9e < \xe4\xb9\x9f < \xe4\xb9\xa0 < \xe4\xb9\xa1 < \xe4\xb9\xa2 < \xe4\xb9\xa3 < \xe4\xb9\xa4 < \xe4\xb9\xa5 < \xe4\xb9\xa6 < \xe4\xb9\xa7 < \xe4\xb9\xa8 < \xe4\xb9\xa9 < \xe4\xb9\xaa < \xe4\xb9\xab < \xe4\xb9\xac < \xe4\xb9\xad < \xe4\xb9\xae < \xe4\xb9\xaf < \xe4\xb9\xb0 < \xe4\xb9\xb1 < \xe4\xb9\xb2 < \xe4\xb9\xb3 < \xe4\xb9\xb4 < \xe4\xb9\xb5 < \xe4\xb9\xb6 < \xe4\xb9\xb7 < \xe4\xb9\xb8 < \xe4\xb9\xb9 < \xe4\xb9\xba < \xe4\xb9\xbb < \xe4\xb9\xbc < \xe4\xb9\xbd < \xe4\xb9\xbe < \xe4\xb9\xbf < \xe4\xba\x80 < \xe4\xba\x81 < \xe4\xba\x82 < \xe4\xba\x83 < \xe4\xba\x84 < \xe4\xba\x85 < \xe4\xba\x86 < \xe4\xba\x87 < \xe4\xba\x88 < \xe4\xba\x89 < \xe4\xba\x8a < \xe4\xba\x8b < \xe4\xba\x8c < \xe4\xba\x8d < \xe4\xba\x8e < \xe4\xba\x8f < \xe4\xba\x90 < \xe4\xba\x91 < \xe4\xba\x92 < \xe4\xba\x93 < \xe4\xba\x94 < \xe4\xba\x95 < \xe4\xba\x96 < \xe4\xba\x97 < \xe4\xba\x98 < \xe4\xba\x99 < \xe4\xba\x9a < \xe4\xba\x9b < \xe4\xba\x9c < \xe4\xba\x9d < \xe4\xba\x9e < \xe4\xba\x9f < \xe4\xba\xa0 < \xe4\xba\xa1 < \xe4\xba\xa2 < \xe4\xba\xa3 < \xe4\xba\xa4 < \xe4\xba\xa5 < \xe4\xba\xa6 < \xe4\xba\xa7 < \xe4\xba\xa8 < \xe4\xba\xa9 < \xe4\xba\xaa < \xe4\xba\xab < \xe4\xba\xac < \xe4\xba\xad < \xe4\xba\xae < \xe4\xba\xaf < \xe4\xba\xb0 < \xe4\xba\xb1 < \xe4\xba\xb2 < \xe4\xba\xb3 < \xe4\xba\xb4 < \xe4\xba\xb5 < \xe4\xba\xb6 < \xe4\xba\xb7 < \xe4\xba\xb8 < \xe4\xba\xb9 < \xe4\xba\xba < \xe4\xba\xbb < \xe4\xba\xbc < \xe4\xba\xbd < \xe4\xba\xbe < \xe4\xba\xbf < \xe4\xbb\x80 < \xe4\xbb\x81 < \xe4\xbb\x82 < \xe4\xbb\x83 < \xe4\xbb\x84 < \xe4\xbb\x85 < \xe4\xbb\x86 < \xe4\xbb\x87 < \xe4\xbb\x88 < \xe4\xbb\x89 < \xe4\xbb\x8a < \xe4\xbb\x8b < \xe4\xbb\x8c < \xe4\xbb\x8d < \xe4\xbb\x8e < \xe4\xbb\x8f < \xe4\xbb\x90 < \xe4\xbb\x91 < \xe4\xbb\x92 < \xe4\xbb\x93 < \xe4\xbb\x94 < \xe4\xbb\x95 < \xe4\xbb\x96 < \xe4\xbb\x97 < \xe4\xbb\x98 < \xe4\xbb\x99 < \xe4\xbb\x9a < \xe4\xbb\x9b < \xe4\xbb\x9c < \xe4\xbb\x9d < \xe4\xbb\x9e < \xe4\xbb\x9f < \xe4\xbb\xa0 < \xe4\xbb\xa1 < \xe4\xbb\xa2 < \xe4\xbb\xa3 < \xe4\xbb\xa4 < \xe4\xbb\xa5 < \xe4\xbb\xa6 < \xe4\xbb\xa7 < \xe4\xbb\xa8 < \xe4\xbb\xa9 < \xe4\xbb\xaa < \xe4\xbb\xab < \xe4\xbb\xac < \xe4\xbb\xad < \xe4\xbb\xae < \xe4\xbb\xaf < \xe4\xbb\xb0 < \xe4\xbb\xb1 < \xe4\xbb\xb2 < \xe4\xbb\xb3 < \xe4\xbb\xb4 < \xe4\xbb\xb5 < \xe4\xbb\xb6 < \xe4\xbb\xb7 < \xe4\xbb\xb8 < \xe4\xbb\xb9 < \xe4\xbb\xba < \xe4\xbb\xbb < \xe4\xbb\xbc < \xe4\xbb\xbd < \xe4\xbb\xbe < \xe4\xbb\xbf < \xe4\xbc\x80 < \xe4\xbc\x81 < \xe4\xbc\x82 < \xe4\xbc\x83 < \xe4\xbc\x84 < \xe4\xbc\x85 < \xe4\xbc\x86 < \xe4\xbc\x87 < \xe4\xbc\x88 < \xe4\xbc\x89 < \xe4\xbc\x8a < \xe4\xbc\x8b < \xe4\xbc\x8c < \xe4\xbc\x8d < \xe4\xbc\x8e < \xe4\xbc\x8f < \xe4\xbc\x90 < \xe4\xbc\x91 < \xe4\xbc\x92 < \xe4\xbc\x93 < \xe4\xbc\x94 < \xe4\xbc\x95 < \xe4\xbc\x96 < \xe4\xbc\x97 < \xe4\xbc\x98 < \xe4\xbc\x99 < \xe4\xbc\x9a < \xe4\xbc\x9b < \xe4\xbc\x9c < \xe4\xbc\x9d < \xe4\xbc\x9e < \xe4\xbc\x9f < \xe4\xbc\xa0 < \xe4\xbc\xa1 < \xe4\xbc\xa2 < \xe4\xbc\xa3 < \xe4\xbc\xa4 < \xe4\xbc\xa5 < \xe4\xbc\xa6 < \xe4\xbc\xa7 < \xe4\xbc\xa8 < \xe4\xbc\xa9 < \xe4\xbc\xaa < \xe4\xbc\xab
+inputs	0-18,11,19
+end
+case	custom-unquoted-at
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < @b < c
+inputs	0-18,11,19
+end
+case	custom-compat-decomp
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	< a < \xef\xac\x81 < \xe2\x84\xa6 < z
+inputs	0-18,11,19
+end
+case	custom-overflow-21-10
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c1971,8;\x82\c3,60;b\c1,9;
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-21-10
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c79,79;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-overflow-30-20
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c81,69;\c3,27;\c108,10;\c1,10;
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-30-20
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c116,116;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-overflow-8-9
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c118,30;\c41,9;
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-8-9
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c39,39;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-overflow-40-3
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c198,96;\c3,30;bbb
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-40-3
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c129,129;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-overflow-33-10
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c131,105;\c457,10;
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-33-10
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c115,115;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-overflow-38-12
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c363,120;\c132,10;bb
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-38-12
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c132,132;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-overflow-36-10
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c134,114;\c126,10;
+inputs	0-18,11,19
+end
+case	custom-overflow-then-decompose-36-10
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c124,124;\xc3\xa9
+inputs	0-18,11,19
+end
+case	custom-cased-primary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c3869,42;
+inputs	0-18,11,19
+end
+case	custom-french-primary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c3679,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-primary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c3667,40;
+inputs	0-18,11,19
+end
+case	custom-cased-primary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-primary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-primary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-primary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-primary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-primary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	primary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-secondary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-secondary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-secondary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-secondary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-secondary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-secondary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-secondary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-secondary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-secondary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	secondary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-tertiary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-tertiary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-tertiary-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-tertiary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-tertiary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-tertiary-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-tertiary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-tertiary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-tertiary-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	tertiary
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-identical-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-identical-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-identical-no
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	no
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-identical-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-identical-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-identical-canonical
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	canonical
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-cased-identical-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end
+case	custom-french-identical-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,28;
+inputs	0-18,11,19
+end
+case	custom-thai-swap-identical-full
+prop	tokenizer	name	String	whitespace
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+prop	filters/CollationKey_0	strength	String	identical
+prop	filters/CollationKey_0	decomposition	String	full
+packed	filters/CollationKey_0/r.txt	\c110,40;
+inputs	0-18,11,19
+end
+case	custom-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/CollationKey_0	name	String	CollationKey
+prop	filters/CollationKey_0	custom	String	r.txt
+packed	filters/CollationKey_0/r.txt	\c110,42;
+inputs	0-18,11,19
+end

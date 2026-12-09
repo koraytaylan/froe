@@ -1,0 +1,399 @@
+# Written by compact.py from the full files; see README.md.
+text	L'enfant d'aujourd'hui jusqu'à l'école les chevaux mangèrent qu'il
+text	Les Nations Unies réaffirment leur foi dans les droits fondamentaux de l'homme, la dignité et la valeur
+text	AUJOURD'HUI C'EST L'ÉTÉ. Elle a dit: «Bonjour!» puis elle est partie vers Paris-Nord à 10h30.
+text	jusqu'au M. Dupont-Durand, S.N.C.F. et l'O.N.U. (www.exemple.fr, x@y.fr) 3,14 1.000.000 AT&T
+text	Quelques yeux, quoique tranquilles, guérissent; aiguë, ambiguë, Noël, naïveté, cède, élève.
+text	aaa ee y yy Yeux YEUX Ya qU qu QUE Que uu ii IIi oïo aïe ouïe ïa
+text	projive aimès envoyissait Chevatrice nationissantes FALLÈRT envoyais beli consciira annissant Réalâmes raiseront PROJIRAS positutions envoyants paiiez abative Belant activutions AIMMENT envoyaux ouissons évallogie iées Faiités
+text	jouissais BOULANGMENTS guance envoyation raisutions créâtes Guateurs jouateur NAÏAIT eaabilité linguatrices consciable heurasse Ambiguivement voyeille CRÉISTES mangicatif tranquissais ouâtes fleura Fleurantes positusions POSITÉD obéer belable
+text	absassions cèdeusement Payive consciâtes FINÉE bony annable naïicité évalances Absissants bonication YEUIRAIS jouissirais payerions jouissions mangys Paieîtes croyirent BELIRONT parlées raise quaences finisme Faieux noëassions
+text	ACTIVITÉ obéé voyivité finaient projements Yeuë ouvrative EAATIONS rapiderais abirait annîtes créiqUes Heurit créeraient HEURENCES bonier envoytion fleurit jouant Réalicatif naïé CHEVISSAIENT portier paieriez jouissira
+text	abirai Créeras ouvrirai PARLATIONS ambigueuse absativement portion ouvrissements Finer naïatrice NOËISSIEZ belaux marchaient tranquirait aiguéd Quauë yai POSITIRAIT guaît jouiraient naïès yeuivement Élèvissez croyèt BOULANGEUX
+text	paierez raisirez iances paiances Quaus chevée TRANQUUS fallée iable aigument payable Ierez noëus AMBIGUEMENTS ouution projis nationantes jouys Noëerons boulangas EAIQUES réalîtes naïeuses parlasse ouvrais
+text	Obéirais positif FLEURASSENT finusion eaonne portances élèvirez Bonissent positerais FALLÉD guis consciirons paiees yismes Métit eaerions ANNQUE positaient chevants ouions envoyabilité Ouisses absif ACTIVERONS abus
+text	jouatrice raisassions ambigusion Faius eaissez AMBIGUÉ belassions tranquais projai finatrices Yeuèrent naïif EAAIENT ouvronne paieissaient créée conscieront Falliraient aiguèrent VOYISSAIS ambigui bonqu linguement positys Aimamment
+text	raistion CHEVATEURS tranqueriez rapidemment créissais activication Finé voyait MANGÎT ambiguants fallie annira finis Yeuiriez raisissez QUAISSIONS parliraient belives fleuristes créion Élèvissaient aiguissement FAIIRONT paieirai absion
+text	créeuses yeuissements Jouit fleurirons AIGUATRICES payion créos belèrt boulangissons Réaltion paie FINISSEZ finissait naïance métis fleurissantes Obéabilité faiirions CROYASSIEZ bonables fleurèrt parlirions yeuis Paylogie payus
+text	YSION linguissants eaissais paieais métées Jouîmes heuremment OUVRANCE yiques manglogies yances portirais Projités évaly OUVRISSEZ cèdassiez fleurer paieâmes fallissement Positë activion HEUREUSEMENT nationâmes obéis belion
+text	noëis Métatrices ouvrir OBÉLOGIES évalelle jouissment parlissantes yeuais Fallas linguivité ÉVALÉS raisirions envoyeraient élèvirais ouvrutions Naïonne eaier FALLICATEUR nationisme boulangir mangences réalissons Rapidante qualogie IMENT
+text	créies créissait raisissent croyenne Créutions chevissements YMENTS tranquiras rapidifs paiiqUes paieonne Faiies croyîmes BOULANGIRAS heuricatif eaiste créerez obéirent Paiière voyisses LINGU quaamment conscië créit yeuations
+text	Bonis cèdence CROYÉE envoyisses faiiste parlière métiras Cèdeaux paieant AMBIGUUS méteusement créisse paieions obéelle Réaleras parler CRÉIÈRE paieelle heurment ouvrât heurations Croyabilité aimments NAÏÉS heurissions
+text	fleurissait réalque ambiguissez Croyablement parlaient CÈDÎT boulangasses aimé marchonne linguas Conscie marcheux AIMASSIONS ouvricateur ambiguerais évaliquement évalé Guique fallaît POSITEUSEMENT quaerait eairons fleureuses payirent Élèvence
+text	portissais IANCE envoyir envoyance méttion ouvrassiez Chevutions croyais PAIERAIT faiissions quaateurs marchivement créif Gusion marchât PAIEAIENT nationiqUes payemment positiques jouissai Rapidations eaassent CHEVIRA ambiguque paieissantes
+text	obéissiez positassions Bones nationë OUIT nationirons heureux mangie faiablement Mangicateur naïîmes YEUÉD croyait yç parlîtes ouvrs Métuë ambiguations PROJENCE créiront ambiguabilité parlos voyée Faiy méterai
+text	GUION chevissantes tranquière nationerais paiables Métateur naïissions NOËEAUX boulangissant créys joument porterions Abutions annissent OUVRIQUE payissante conscierions faiusions consciissait Obéée abation PROJÉS élèviriez bonerions noëerait
+text	nationeuse Cèdeux posite CRÉERAS yeuassiez parlaît métance activirais Linguateur jouissités PAIISMES aimivité mangisse guâmes jouisselle Créier beleras BELERAIS finerions projer ouvriras boulangemment Paiatrices faiemment FINAS
+text	activière positements créqu belassiez Obée obéations HEURATEURS belit boulangera abismes projeront Ouvrîmes iir NATIONIE jouissativement obéaient ii élèvée Jouisseriez bonence BELAIT bonie absives marchés projement
+text	Envoyç yions YEULOGIE cèd métantes boulangèt eaation Paiité métif ANNUË faierait projusion aima jouissassent Créirai marcheusement ABIRENT ouvrâtes boulangissement abant guir Créence ionne OBÉIRAS consciai
+text	métîmes évalissants nationés Activès réalaient ANN réalisse envoyera projiraient marchicité Mangsion parlication ÉVALATION évalateurs bonque ouirait ouateur Payaient ambiguerez ENVOYÎTES boneux payissez obéiraient rapidiriez Iît
+text	fallir FINANTE mangissants tranquicateur noëèrt réalateurs Activiez créance HEURABILITÉ raisée projirais belsion quairent Anns heureraient MARCHASSE faiivement élèvement élèviques obéeuses Réalç fallences CROYERAIS projif bonante
+text	linguassent cèda Paieives noëicatif AIMANTS finissions paieeraient élèvatrices mangiras Gues projlogie YISSEMENTS obéant ambiguière jouion aiguez Évalique jouissant HEURÎT cheviquement aimivement jouissication chevirent Faierez portifs
+text	FINEMMENT payie voyissants évalç ieille Consciissante tranquiez PAIEUSIONS projeille annss portos consciiras Activâtes rapidiez ÉVALÈS iissants finiront croyication ambiguiez Ouèrt évalirions VOYISSANTES consciance yissent consciait
+text	yeuativement Naïirons tranquir MARCHISSE ouvrations mangai conscius linguirons Paiirait abséd ENVOYASSIEZ anny lingueraient consciique noëer Cheveront naïerait RAISË conscielle linguateurs paieeuses tranquette Naïassent finutions EAABLES
+text	belisses activit yâmes aimèrent Cheveuses obéassiez FLEURIQUES cèdisme raisance ouvrlogies conscièrt Heureuse cèdis YEUE finéd rapidissaient créements positemment Belèt cèdy BELYS réalante naïative iiront tranquis
+text	Méts aiguai POSITEUX cèdions aiguèt créis chevissent Consciis positants ANNTION yeuissaient finèrent guas envoyifs Projissons payicateur CRÉSION élèvatrice quairiez créions eaiquement Linguassiez ouis AIGUUTIONS rapidsion
+text	heurissons voyative créeaux Faiette quaiste ACTIVENCES faiicité eaaît yeuissement raisis Croyerons obéablement OBÉIER linguités abis fallâtes joueuse Payaît métissante FAIISSENT bonât projissions métivement métassiez Tranquativement
+text	activeuses HEURIEZ paiez ouvrution créissants ouç Métier guabilité ÉLÈVEREZ gument voyantes obéirons mangemment Jouissante créss BELANCES cèdissements eaismes ouissants parlisses Yera voyment ABSATION paiissent rapiderait
+text	projisse fallance Cèdeille jouies CONSCIISSANTS méterais annants créable abamment Heurassions ouque OUVRIRIONS projeras obéissait fallèt linguerons Obéerons mangives PARLÎMES raisasse pailogies ouasses ieriez Projir paiabilité
+text	ÉLÈVETTE iais ambiguâtes nationisse créèt Envoyment nationira CRÉOS yerait y croyiques raisiquement Obé métis RAPIDIQUES activivement obéissement naïités parlissez Raisements positeuse PAYÂTES marcheuses parlique portèrt
+text	fleurissez Rapidatrices iivité FINASSIEZ cèdir chevité évalque paiiras Finirent tranququ CRÉABILITÉ abissant annèt annances finirai Positiras croyez OUVRÈS portissante faiera boulangée méticatif Raisicatif voyiste MANGMENT
+text	aiguicité créé croyateurs croyette Abèrent noëeille TRANQUASSES naïion boneuses croyque heurablement Projès envoyâmes AIMUSION yives mangants ambiguiques finelle YeuiqUes parléd MANGERIEZ heurer aiguicatif crélogies réalivité
+text	Faiation fallassiez BONATEUR mangtion quaements payement boulangions Projives mangivité BONAI chevlogie boulangerons ambiguier belira Créisse belants FLEURONNE rapidë finateur réalicateur fini Marchivité yeuasses BOULANGIE fallos
+text	portss paieiriez posites Ealogie bonement PAYICITÉ guira aimion paia iirez Lingua heurions JOUË tranquira paieissement guier ouvry Parlerais chevassions BONERONS élèvs cèdette ambiguicité chever Heurassiez
+text	annives ACTIVISSIONS faiait annissons noëai boulangez Raisiez naïtion NATIONISSAIS mangif métismes portissaient paiequ Bonives nationir CONSCIANTS linguys ouvramment payence projira Naïss belelle PROJISSAIT réalîmes positences
+text	rapidi raiserions Naïassiez finisse QUAABLES jouissaît belier linguèrt cèdismes Rapideront nationirent ABATEUR évalir créerai annisses créerai Fleurissions heurèt AIMÎMES envoyque voyicateur ouement évalemment Abirions évalant
+text	AIGUISSE boulangsion abez fleureusement ouvreriez Ouvrusions créusions ABIF nationités bonions yeuaux iés Fallivité réaleux OUIES voyante noëit absirai falluë Évalment fleuri RAISAUX envoyicateur paieissons yeuirait
+text	eaâmes Raisante abicité ANNIREZ quaîmes aimences finamment bonaient Fallation tranquique PAIEISSIONS heurerais bonerais yiez nationistes Yeuasse boulangassions MANGISSAIENT mangière eaéd ouvrsion aigué Boneille obéë NAÏE
+text	paiit réalissante eaisme tranqués Ouvrerions boulangât MÉTMENT consciissons mangisme naïives marchissaient Yîmes voyerions MANGETTE abistes ouissait quaement quaait Élèverait aimeux PROJEUX paielle eauë naïisses chevi
+text	Mangées voyique ÉVALSION évaleusement créie ouvrière raisiraient Jouiques tranquiquement NATIONICITÉ joui faierions quausion consciassiez Cèdira consciateurs FALLATIVEMENT finives boulangités élèvë faiif Marchemment fineusement PAYEILLE ouvrissait
+text	créeriez yeuât guuë Paièrt aimiquement PORTEREZ créissants consciirais croyatrice voyâmes Marchées élèvissais TRANQUIS croyît ouir positée heuriques Ouvrtion raisativement OUÈT beleaux parlerait tranquables cèdque Mangiques
+text	métirez CROYÉD nationatrices eation portç faiâmes Créé aiguissait ÉLÈV yeuerez projie paieras eaira Jouisserais chevif MARCHASSENT méteille paiions marchasses créirai Heuras tranquît FALLANTE faierais bonamment
+text	linguirent fleurusion Naïiste projiquement BONEMMENT élèvissant eament boulangutions croyismes Gu ouité PROJY créateur raisution iismes créments Raisèt absité ÉVALQU envoyeuses cèdments positiquement eairez Noëirez noëité
+text	GUISSANTE jouais obéité ouas consciette Payaux bonez POSITÂMES guera ouvrirait ouiqUes finière Rapidasse paieances PARLISMES faiès faios voyissez créassent Chevys métutions POSITATRICE iissions évalissaient faiassions
+text	marchs Nationité parlicateur FALLATEUR annasse ablogies portiqUes yistes Finies réalys FALLUSION quaiez posits quaissait ouvriront Raisusions élèvemment RAPIDISTE yèrent noëateur guiront projière Obééd tranquivité ACTIVICATEUR
+text	iissiez aimateurs naïiras obéissements Portité mangier ENVOYIRIONS ios tranquier bel chevos Guasse parlance YEUIONS mangante gueux jouissive yerions Annifs tranquemment ENVOYELLE raisées raiserait jouissîtes eaatrices
+text	Anniste eaique PROJATRICE métir guirent crétion guée Faision faiuë MARCHANTE marcheuse rapidss créies faiissement Mangir payasse CRÉÈRENT croyât nationement parly aimaît Absicatif absés FINABLE ealogies
+text	finissants aiguusion guerais Belissez abiqUes HEURERA consciations voyirais fallèrent réalie Boulanger envoyas JOUITÉS obéâtes payies linguabilité iassiez Croyis fleurissements MARCHIT ouîmes voyativement guirions noëiste Boulangît
+text	bonissant NATIONÈS aimusions yeuence créissent linguable Élèvlogies noëât PAYÉS yeuez élèvifs paieatrice belç Naïité voyités CHEVERA abstion envoyités obéera quaissez Croyisse portations ACTIVISME ouvrées activtion
+text	faiication abserais Consciment cèderais OUVRUË fleurette jouss nationissez payasses Consciences voyie BONISSAIS aiguable boulangissantes activ tranquiront Croyç évalette ABASSIEZ marchaux bonassiez mangables tranquité Positîtes crément
+text	FALLIS marchenne paiissant réalerais métique Cèderons croyeuses CONSCIENNE boulangements positès fallier paiives Paieirez finables ABAIS réalis noëaux heuririez paiie Faiirai payuë YÉ croyy activât yissante
+text	linguus Mangë nations EAIES aiguaît ouvrissantes élèvences payiront Créemment rapidable MANGIQUEMENT cèdas positèrt parlît paiisse Raisaît jouicateur VOYQUE paieis aimativement oueuses rapidaux Eausions naïissent PAIEISME
+text	payissement noëation envoyives chevé Heurlogie abives PAIATIVE ouais créy créités boulangonne Conscierai fallerais BONIRAIENT ierions yicatif fleurment aimier Projemment yeuive ACTIVAUX ambiguy paiâtes mangirai annerez
+text	Activeuse paieés NAÏELLE quaassions activusions tranquos boulangiste Portiraient eaisse FLEURIQUES iis créeux activèt paiés Envoyisse créirait YEUABILITÉ jouississais jouéd oument naïions Yette heurirai ENVOYMENTS croyation
+text	croyution aiguaient yeuqu Yirions ambiguîtes ABSISSENT noëence faie parlative linguissiez Fallirions créiste AIGUERAS belâmes naïie projations créisses Croyifs lingument PAYATRICES payissements raisité anniriez nationirez Paieerai
+text	absès CONSCIIER conscilogie bonissiez linguions ouvrences Voyss portativement MÉTES créements parllogie aiguie évalif Noëissais noëives VOYÎTES voyiront tranquée payai iablement Ouvririez élèvablement GUIONS lingueras rapiderons
+text	jouait belateurs Abment envoyiques FLEURABLES croyements nationqu cèdences quairait Activiriez yir OULOGIE beluë abette paiutions eaé Voyifs rapidera PAYÂMES jouisserons jouissations guiraient belité Envoyasse heurèrt
+text	ENVOYÉES boulangiquement portasse finance jouissité Fleuririez quaasse CÈDEZ guence noëirions activissantes créi Chevences annaît MANGATIVE évalait croyai marchifs consciys Métez heurassent TRANQUIVE fallasse paieicatif croyissez
+text	absas Raisir envoyements ACTIVISSIEZ rapideraient boner chevirais portelle Ouables parlis OUVRABLES belance créeaux positissante chevassiez Créité belis VOYÉS croyence belèrent cèdé évaliez Aberons fleurée FLEURS
+text	iissements oueille boulangateurs faiateur Annabilité portisses ENVOYIVE ouvreux jouissées voyismes naïatrices Créement tranquîtes GUAMMENT rapidance mangisses consciis jouissants Falles faiai PROJEUSEMENT jouèt marchiront envoyière voyamment
+text	Parlences voyement CÈDATIONS linguif créonne portique rapidances Yirai rapidç BELASSENT fais yeuiste jouasses réalablement Parlisse réalirent AMBIGUITÉS obéât chevations ouissaient réalerons Linguera eaative PAIEATIONS aberais
+text	cèdqu porteaux payamment Fleurismes raisations HEURAI bonera portissant eaante paieiras Tranquantes réalissants ABERAS jouication cheviras voyissant élèviras Parlette jouissantes CÈDÈS pai finiques créiriez abution Ambiguera
+text	ouante PAIEUS guités ambiguerait absissant envoyativement Métque finion CÈDIÈRE linguance tranquances noëeusement croyeraient Nationismes créus ACTIVANTES faiasse ouvrèt positement jouante Nationissement tranqueuses FINATIONS aiguive fallable
+text	heuricateur projâmes Marchais aimaient ACTIVISSAIS aiguissais ouvrements nationirais bonissaient EnvoyiqUes rapidies MANGISTE naïirais positiste paiités jouistes Payèt ouvris ÉLÈVISME envoyuë aimiraient obésion payait Créera guès
+text	PAYISSE annistes ouvriques obéassions boulangences Heurais évalaît PAYERONT belière aimismes évalables aiguirez Ouvrateur obéative FINIER boulangiront ouie évalis rapidissait Ambigueuses positées NATIONANTE jouissatrices absivement croyirions
+text	naïivement Parlqu marchus MARCHISSENT jouississaient métas rapids jouississements Rapidiraient jouississes MARCHISSAIT absablement heurisse linguative consciissez Linguasse tranquatrices PAYERIEZ paiement absismes activeront yeusion Obéissants obéistes ÉLÈVÈRT
+text	absier voyirait tranquenne projées Voyes linguiez NAÏIVITÉ années cèdation heuration évalasses Finèt linguë YEUÎT annèrt obéèrt réalicité yation Faiissantes yeriez JOUIR créassent finissais fleurement tranquissements
+text	Aimenne évaleux OUANCE absables conscieuse payutions jouissusion Abiquement nationeille IIRIEZ noëiraient réalence marchirez positives Consciissiez ouismes OUATEURS paieière nationive noëerions métives Finissaient raiseuse PAIEMMENT boulangées
+text	yi croyissant envoyiriez Yeueuses cèdtion PORTEILLE bonaux activë aimirons aimai Marchâmes aiguissants CONSCIÉE oueront consciez obéable noëances Consciabilité bonivement TRANQUIFS jouissys rapidîtes mangeaux eait Activives
+text	croyusion POSITISSES fallivement bonusions élèvassions mangissant Ouissante ouvrît EAUS portités portque aimç réalerions Quairaient positivement PORTATRICE activissent envoyutions élèvisses annera Boneront paieç PARLES activier voyasse
+text	ambigueront conscis Croyss falleraient ANNISSEMENTS chevlogies eaées tranquives naïements Paieie chevissait POSITITÉ finiriez heurira marchiquement rapidirai Iasse abserez JOUISSIREZ marchait belifs obéiste paielogies Ouvrerai yeuissez
+text	POSITIVITÉ paiier mangirons obétion linguque Eaion voyèrt FLEURISSE ambiguis élèveille nationas chevasse Abit finicateur NATIONAI créifs quaeusement créion voyeraient Fleureux belables CONSCIÎT guqu boulangais ambiguiquement
+text	paiissais Eaeille boneras ANNATRICES élèvisse faias naïèt créateurs Aimicatif guation RÉALABLE fleuriez raisances rapidéd ouatrices Activativement envoyaient LINGUISSES projité bonution évalivité joueras Paieeille rapidissant CHEVÇ
+text	linguutions croyaient positaît consciière Consciîtes voy PAIEENCES rapidiras tranqution jouissît ouerais Élèva bonatrice PARLIF bonasses nationassent évalirai cèdîmes Aimâtes jouissatrice PAYË fleurenne naïisme ouicité portateurs
+text	Jouissy paiais AIMÉES ouifs fleurivité aimissant ouvreront Heuriront activissait PROJIRIONS naïiez jousion voye paye Yeuissant créusion BOULANGIRAIS payissantes créis activeille guasses Créette obéissaient JOUIRONS quaments
+text	créeront ouvrasse mangirais Ambiguissiez obéaux FALLENNE ambiguir métement absira créirez Boulangerait jouative PARLANTS envoyissants créissons cèdèt bonements Yât chevss FALLSS naïis marchirons paies cheveusement Eaelle
+text	évali CÈDISSEMENT jouiras paiication eaâtes activie Joue jouissais OBÉATION évalera ambiguateur projique parlante Eaissaient ambiguives CRÉEUX croyis réal consciissant finution Noëez ambiguativement PORTANCE linguissante guissent
+text	eairaient joueuses Créuë marchion NAÏEUSEMENT réalette jouenne iissement absantes Failogie cèdirent AIGUANT ouvrirais élèvamment ouutions porté Absée guît YANCE projivité cèdaux noëative linguations Réallogies jouusion
+text	ΟΔΟΣ ΟΔΟΣ1 Σ ΣΑ ΑΣ ΑΣΑ Σ1 1Σ ΑΣ'Β Α.Σ. ΑΣ-Β ΑΣ&Β ΑΣ@Β ΑΣ_Β ΑΣ.Β ΑΣ/2
+text	ΑΣ́ Σ́Α ΑΣΣ ΣΣ ΑΣͅ ʰΣ Σʰ ⅠΣ ΑΣⅠ ΑΣ中 中Σ ΑΣก ΑΣカ ΣΑΣ ΑΣβ
+text	İ İSTANBUL İzmir aİ ǅemal ǄEMAL ǆemal ᾈθ ΣΤΑΣΙΣ Σοφία
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	\ud801\udc00Rｶ́日ＡPS　中}　ｶＡ本`कع
+text	ﾞd0tỳœकבבَ́ﾞ !à本中０한aａﾞａ6̀́한ÆıWQﾞ語\ud83d\ude00文œि87ら#4本HBœ
+text	 Ａ０ａéナ한Ａl5\u0085中ก4åُ̀ら!1日文
+text	Ａ\nsY­่\ud835\udc00ع\udbff
+text	中文０\ud800́3中กकR9​́ａ한\ud800i日　\udc00ひカ
+text	َ\r6àWב[1à0̀vø０{99åCs한Ａ2 ひ t'p^่０らRøｶœ국­3
+text	Tａَj​̀\u2028ﾞœカａａ่Æ9\\İا́
+text	本中่中ß̀à2 !ａ한7-국L한ﾞ́1̀
+text	​.ａ]åｶk4|ET6#ُÿ (y０>\udc00\u0085:İُ本本لｶ̀2カ9
+text	́F7Ａ\ud840\udc00　-िב)​́àב$?ａا8０$Qﾞİı０Ａ０0 ́1ｶ\ud83c\udde6\\Lาا1​2~　ｶ̀2\ud801\udc00­
+text	ｶａﾞﾞ#2 
+text	ａא7क2o44FＡ
+text	)ı\t6Ａéﾞe8f　6ａB2่03aา\udbff2\ud835\udc00f@&D4בøिÆ\ud83c\udde6œ9語
+text	àVU국6中\udc00oÿ́　​日ßＡ!ａ\ud801\udc00Ａ
+text	\u008595Æ국­ב4่œİक
+text	9
+text	bﾞאلＡاRà０wกَ\r０Æÿ5,日à@1Ａ1́œ\ud83d\ude00I\ud835\udc00\u0085\u20285\nø　
+text	7-98​7&िÿカé13q\u2028국f
+text	ُoา;\ud840\udc00ﾞ#œ3ら}0œ(ａß{|文3Ａ3َ3\ud801\udc00Yßßก̀7Ａ ﾞk08่qｶ
+text	=ß7}́ßœกﾞَ,%\u0085ａＡ2\u2028~\ud835\udc00\ud83c\udde6\u2028Fאلَ9 ナL#2
+text	'ｶ<اéﾞ국กבｶ าａ中Uﾞ０ａ #ﾞœ5Ａ -éb<éœk ع_­ıナ: ÿ(ａ́Y6Æ
+text	2œ\u2028́3ב文क국
+text	7ב5!imａ}​)ก\ud800>\ud840\udc006ﾞ9
+text	בéَ!ßİ
+text	1_\ud83d\ude003０-국Qａ4\ud83d\ude006àُœａ本Ａ )
+text	J̀w
+text	,İ-ａ０Cuﾞ6́中่中ナ8א3*中ُÿåhL\nבَå+
+text	ıｶ日&6文ُา5ı語'　한عカ+\tı​ 50ב\ud840\udc00{;'文Qﾞि\u2028>่
+text	ｶøW한क́\u0085Yナ中\ud83c\udde65　D日-\u0085Eｶ
+text	Nq\udc00ø;
+text	De kinderen spelen in de tuinen met fietsen en eieren bromfiets kind
+text	Alle mensen worden vrij en gelijk in waardigheid en rechten geboren. Zij zijn begiftigd met verstand
+text	HET HUIS VAN DE BURGEMEESTER. Kinderen's fietsen, café's en ruïnes; naïeve ideeën, België.
+text	Fiets FIETS fiets Kind KIND kind Ei EI ei Bromfiets bromfietsen kinderen eieren
+text	j.a.n. NS.nl info@ns.nl 3,14 Rijksmuseum-Amsterdam A&O 's-Hertogenbosch
+text	yoyo Yoyo ij IJ ija yi iy aia aya ëë öö äää heden hedenheden gem gemen agemen
+text	ëeen kammheden lèr Übergisch loope RUÏNEJSE yische aäig úr aäjes Katerij draaiers MAANHEDEN lèrerij stafse krabpje lèrffen Staftjes ïeië NAÏEFENDE aardende kammbar kooiste vrijeing Loopene
+text	bedigheid NAÏEFERE bromfietsdden lèrtjes handse caféken Kathedenen krab LÈRIË boomdden naïefiging letters yste Werkerij kennlijk WERKKKEN kooiigend ëejse ëeies katye Íktten boomnnen ËEDDEN yogaische eilijkheid
+text	kindses mantten Ëelijkheid broodjse FIETSDDEN kennerij gemmmen zegies kateren Aardiging handchheid YOGAEEND stafjes ïelijke booms bedjse Übergheid zuslijkheid WERKBAAR broodeing baaiers úrheid ópken Handende mooiste
+text	STAFERE kooijen boomyen ruïnelijke werkligheid Eider gemheid LOOPYE dingder übergnnen yende ruïneeren Baaiene y KAMMYEN lèrigend huisye álchheid gemigend Maneing handnnen LÈRLIJKE huisdden kooiie handen
+text	yies Ïebare íkpje HANDS lamie zegië fietsigheid gemffen Ruïnebaarheid aädden IJKKEN loopyen vliegingig loopmmen übergelijk Óp dingende KOOIMMEN aäs werkjen yken áltje Kennpje áleing KRABEEND
+text	stafye kennnnen broodlijke íkende Lamse draaiken AARDING krabhedenen boomtjes ál áljes Eieend kindheidend AÄLIGHEID lèrste liefies draai óppje Maanheidend aäie MAANHEDENEN mooietje ruïneetje fietseend zegigheid
+text	Ëeing úrbare ËEKKEN ík krabkken kindig ijye Gemken katische LAMISCH überging übergigheid lieftje álendig Áliën lamdden DINGTTEN ychheid dingetje aäbare lameren Aardingig ruïneie LOOPS vrijie
+text	fietsbare ëebar übergetje Manpje fietsheidend ÁLDDEN vrijbare úrende ïee kooiing Kindhedenen eijen STAFKEN kindbaar bromfietsiën íkje werkiging Kennchheid katffen BAAIJEN naïefkken íkers yses úrheidend Úreren
+text	broodje OÖLEREN álkken broodigheid ymmen maanerij Ruïneendig naïefses ÜBERGIË katnnen werklijk lèreing lettheden Mooiiën íkiging DINGPJE zusingig liefië huislijk álpje Íkelijk óplijk CAFÉPJE zènnen zèere
+text	ylijke manene Krabische liefses KATBAARHEID lèrjse bedyen beding zusende Dingtjes ályen MANSTE ïeiging katjse aardheidend yogabare Mensbaar eibaarheid GEMBAR álingig baaises ijene brooddden Kammies zusbare
+text	HANDINGEN krabbaarheid ëeene krabelijk boomend Cafélijk fiets AARDKKEN lamlijke vlieghedenen úrigend beddden Eiie kenntten YOGAIE draaiste baainnen gemlijk zusder Álmmen kindigend HANDELIJK broodchheid loopelijk bedbar
+text	ëejes Ei lampje VLIEG baaiste manigend oölingig íkbaar Bedse lèrlijkheid ÍKS lèrheden kammses aard liefendig Kooiheidend caféene OÖLLIJKE bede dingend mooipje liefs Katbar eiene HUISIE
+text	bromfietsingen huislijke naïefe krabies Cafébar dingbaarheid BROODERIJ lamene letts lèrder krabnnen Lettye katje ÏEBAAR letttten maaneend ópbaarheid úrffen Kindeing aäbar HUISSTE manses vliegjes baaibar draaietje
+text	Úrlijke huiskken IJEING ïese baailigheid manlijkheid ruïnebaar Ëetten zusffen KENNBAAR naïefend oöltje ópbar manheden Liefheidend kammkken OÖLFFEN draaiye boomste kooien aardere Ytjes oöls RUÏNEDER bedhedenen
+text	lèrheidend caféië handend Mooiies huisendig BAAIFFEN handbare caféeren kooise kooiye Gemlijke yogaigheid LOOPENDIG caféerij loopiging kraberij krabffen Aäies álder VRIJDDEN lettlijke loopje naïefpje ye Bedië
+text	úrheden AARDINGEN eiigheid katheden krabbar boomene Bedheid kindjes LÈRIGHEID zegses kooiendig kooipje ópye Ijffen mensste ÍKIË letting draaiffen werkies dingste Úrste álen DRAAIENDIG fietsffen zusje
+text	manlijk ijendig Mensffen maanlijke BROMFIETSFFEN huisiën vrijheidend ëeheidend kooiigheid Werkigend kennies IJJEN boombare zusers handisch aarderij Boomye ruïneffen KENNDDEN bedjen dingheid dingyen mooiische Maanigend looplijke
+text	ÚRISCHE fietslijk úrend lettyen aardken Yogadden kattjes HUISBAAR maneend werkisch boomlijke ruïneelijk Oölig ëemmen WERKINGIG baaiisch mensers kennmmen aardpje Baaiyen katigend KINDENDE loopië vliegers lettse
+text	bromfietstje Ëeig ópkken MOOIBAARHEID stafbaarheid kammere mensye vliegië Ïe ópste HANDTJES zuseend áljse draailijk ïetje Kennbar maanelijk NAÏEFJES ijnnen vrijtje vrijlijk ijheden Mooi naïefse EIERS
+text	bromfietsder baaien manligheid handheden Staflijke zegend EIIGING huisen vrijene eiken zusigend Broodpje katiën DINGJE íkses óps zèligheid broodjen Bromfietslijke yheidend AARDBAR draaijen katies ëeisch liefpje
+text	Zusig loopende ËEENDE úrelijk ijlijkheid loop kindeend Úrie cafénnen AARDSTE baaitjes vrijeren lettelijk aälijke Kennig yeend ËEIGHEID íkbare draaitten úrigheid loopjen Bedye werke MAANJSE ópnnen
+text	lamies bedingen álheden Gemië gemies CAFÉELIJK eiende úrnnen bedies ïeig Zèen draaie KINDJEN mensken íke maan liefheid Mensnnen bedheden BOOMEREN aardder huistjes aäen zeglijkheid Íkkken
+text	liefende KOOIERIJ kenniën fietstje kindetje kammse Oöllijkheid ys MENSLIJKE ruïnejen ijjse ijere bedkken Naïefnnen vrijiging LAMLIJKHEID kammnnen boomlijkheid caféetje caféies Mooikken lèrkken BAAIEND kammie zegjse
+text	draaiigend werkheid Mensligheid baaibare ZÈSES ópiën vliegpje zèmmen oölië Krabbare zusies IJIGING áleend yogaen kindere naïefendig Zegye übergingig MENSTJE zèigend ïeder maantten übergjse Übergeren ijtten
+text	YOGA zuss lettheid bederen yogaje Ijtjes cafébaar CAFÉIGING broodingen ïeste lief lamend Vliege ïedden NAÏEFS yogaken mooimmen yig kooije Lettende lèrse ZUSTJES staftten ijdden lambar
+text	ruïnennen Lettdden zusses KAMMISCH loopen mooise übergjes stafië Lèrelijk zusene LOOPISCH dingies krabchheid mensse oölere Vrijere álies ÏEJE katere bromfietsbar loopie zushedenen Manye stafisch ZÈLIJKE
+text	aardlijke lamende kooibar ijeend Dingelijk óperen EIJSE ijeren krabbaar maanene ópmmen Baaiie zusere DRAAIBAAR caféigheid ëeffen zèyen aäend Ïeheidend fietsisch KAMMLIGHEID werkië mooiie ïeene handdden
+text	Übergbare zegbar BAAIDER huisbaarheid bromfietsingig übergene yogaligheid Caféeing brooden KAMMDDEN kennste ópische caféische werkse Eibare cafétjes ËEERE maander vliegnnen zegpje kammigend Katligheid vrijligheid LÈRJEN oöltten
+text	lamnnen dings mooilijk Katchheid überge BEDIE kenne dingbaar bedses krabere Zèjes íkische OÖLSTE óptje úrtje broodder staftje Lameend mensische LÈRISCHE kammendig krabheid katene vliegische Íkchheid
+text	liefers STAFFFEN broodiging übergye mensigend loopische Lèrhedenen liefste MENSJEN mander fietse zèingen lettses Kenniging naïeflijkheid MAANBAARHEID mensendig aardisch ïeisch mooieing Lam handste EIJE kennere zèdden
+text	zegffen huisingen Álligheid naïeferen ZUSPJE vrijische vrijmmen zèje áligend Kraberen ruïneken MOOIERIJ vrijste huisse gembare gemere Ópend lettchheid YOGAKKEN zèder aardjen broode zegene Fietsyen moois
+text	HUISEND boome eiiën lamigheid yelijk Fietspje vrijiën KAMMING lamheidend lamere álië aäene Aardnnen íkisch AÄTTEN fietsig oöleend ëennen gemende Baaiies lammmen KOOIEND mensingen brooding handpje
+text	gemjse Zèpje bromfietsers YBARE lamiën lettisch lèrtten íkere Maanken kateing KATDDEN aähedenen ópjes oöleing naïefffen Ïeeend katheidend FIETSBAR vrijder ëepje stafmmen ïeere Werknnen yingig YOGAYEN
+text	íkjse úrkken krabisch maanig Brooderen staflijkheid EILIGHEID stafder yingen broodye ybaarheid Kammische broodheid LÈRYEN huising handmmen dingken oölingen Vrijerij looptje KAMMLIJK zustten werks vliegjse ëeken
+text	Handiging zegisch ÓPFFEN áligheid dingigheid handbaarheid bromfietse Mooider zegeren CAFÉEEND boomligheid mensbar kooiische fietskken Baaietje draaielijk DRAAIBAR zuskken stafing bromfietserij yogaend Caféses lèrken STAFNNEN vrijers
+text	úreend maanische vrijpje Lette baaikken OÖLEND mense yogaheden ijbare úrlijk Kooises ëeses DINGERS letttjes oölheidend áliging gemtje Ding zusheidend BEDBAAR ijies dingië liefligheid lieflijk Übergder
+text	lèrjes BROMFIETSHEIDEND íkligheid oölerij mantje kenningig Handlijkheid mooinnen MAANEN íkigend stafetje lettische baaiheden Bromfietsen katendig YOGADER bedlijk kennische vlieglijk krablijk Naïefiën werkigheid LOOPLIJKHEID menspje kammtjes
+text	handken kammheid Lame gemjen STAFEING naïeftten yeren ïejse ïeerij Aäeing eijes VRIJE handbar kennheidend bromfietsing lambare Lams cafés LIEFJSE mooiingen vrijjes loopend huisken Kooiingig lettpje
+text	DINGSE maanje zegchheid werkelijk bedigend Zegdden handyen ÚRENE stafheid katse zèische lèrbare Úrje naïefingen ÚRERIJ boomigend zusing liefmmen zèhedenen Stafjen lamlijk HUISBARE ruïnelijk boomeing álers
+text	ruïnedden Vrijeend zèbaarheid ZÈIË baaiere íkffen zètjes letten Zèers gembaar ZÈENDIG handing maanlijkheid caféjse zusbaar Vrij bromfietsjen YOGAIË broodies aardie gemie naïefies Kammeend úrhedenen KRABLIJKHEID
+text	zèelijk ëeie aäendig lametje Vrijtjes zegingig NAÏEFDDEN ópyen aäere kammigheid kindiging Maanmmen ije ZUSIË kindlijke gemye draaieren ëeelijk Handers ïebaarheid WERKLIJKE kat kindingig vliegjen loopeing
+text	Werkie broodligheid LETTLIGHEID lettië ópbaar yië vliegeren Liefiging ïejes LIEFJE caféjen boomchheid boomjen ruïneende Ïeses ïeelijk WERKTJES loopchheid vrijen übergiën boomtje Lèrheid krabder ÜBERGENDIG kindend
+text	yers loopder draaierij Menslijkheid stafene IJSES broodend zegische werkendig aämmen Kindffen aäe KAMMLIJKE eiig vrijkken aardigend ruïnepje Mooielijk yiën KRABEND vrijigheid kammiën úring yogaerij Draaidden
+text	kindlijkheid MAANLIGHEID kenneing baaielijk yendig manig Stafjse aäkken BEDS manjse zusie gemiging huisder Lettbaarheid úrdden MENSSES maningig übergtjes álie draaiiën Fietsische oölelijk LAMHEDEN vliegene hand
+text	ópeend naïefder Mooiere óplijkheid GEMTJES handbaar bromfietseren yerij huisjse Werktje loopses GEMPJE mooiyen lèrendig baaieend liefing Ydden maners ÓPTTEN cafée gemlijkheid maankken kattje Bromfietsigheid mooiigend
+text	HUISJEN kindbar dingere huisisch eipje Lettigend kindlijk MANKKEN fietsheden kating kammken fietsbaar Fietslijke ruïneiging MOOILIJKHEID werkingen zèend yogatten zèbar Mooiend ruïnemmen MAANBAAR yogaeren zèende lettig
+text	huisies Úriën ijhedenen ËEYEN ópendig eichheid zuse aardyen Übergffen dingjse KOOIJSE álingen zegende mooibar úreing Lèrers manies LIEFHEDENEN manhedenen naïefisch boomtten draaiie Yogase lettnnen ZUSIËN
+text	kindje draaiende übergig gemeend Lèring cafétje ZUSLIJKE zusmmen gemeren huispje zegje Lamjes katlijk KINDYE liefeend ijste dingie ïeingig Draailijkheid katjes ÍKEING úrig naïefelijk kooie bedisch
+text	Looppje kennjse HANDEEND gemyen zuslijk ijse draaiheden Eiisch dinge FIETSENE oölje lamjen lamligheid mooitje Manetje broodeend VRIJHEDEN mooiffen lamtje yligheid kindtjes Krabigend fietsen LETTEEND vrijingig
+text	vliegiën úrder übergere Bromfietsetje huisligheid NAÏEFTJES aäigheid handtje kennkken zèingig Broodse vliegen DINGBAR zèiën boomffen vliegbare zèeing Handheidend ëeingen BROMFIETSSTE gemisch zèken bromfietsend yogajse Lèrmmen
+text	dinglijke VLIEGDER baaiië kennetje manigheid broodtten Ijmmen lettbare OÖLETJE bromfietslijkheid yogaies gembaarheid manere Aardend mensingig EIERE oölmmen boomigheid aäische dingig Bromfietsbare fietserij BOOMHEIDEND kooiheid úrbaar
+text	mensen kooiligheid Draaiheidend bederij MENSHEIDEND yogaingig kindiën yogaheid álheid Zè boomkken LAMHEDENEN krabjes werkjes kooijes bromfietstten Huise kooiisch HANDDER krabers vliegheidend bromfietsig kindtje Kooilijk yogabaarheid
+text	DINGFFEN bromfietschheid lamtten ïehedenen naïefene Ruïneere yogases VRIJIGEND draaiische maanbar draaihedenen boomig Ijigheid werkste EIFFEN úrses zegbaarheid zèing gemendig Ruïneig ëeerij KOOIFFEN aardlijk handje ijerij
+text	lèrje Yjes lettffen KENNYEN kindjse werkheden kammjse kamms Kennheid baaihedenen VRIJSE manen vliegye aätjes ïeische Oöliging aäheden VRIJHEID ijing ijtje katingen ruïnetten Kennigheid íkendig DRAAIKKEN
+text	aäses kindelijk úrjse zèig Kooibaarheid bedbare FIETSIGING kindbaarheid menskken dingkken eitje Bedheidend liefkken GEMEING maning naïefie werkffen zegtjes Ëetjes álene KRABSES manbaarheid yene ijigend bromfietsse
+text	Yogatje krabe ÓPSE bedder aäjen bedtje manchheid Bedste fietsend RUÏNECHHEID café huiseing ïekken dingye Bedffen menslijk STAFIES katelijk vrijyen huisigend ëeeend Íkheid mensmmen ZEGBAAR huisetje
+text	handië yhedenen fietsiën Huiseend íkheidend LETTIGING übergerij ópses menstten íkjen Aäheid naïeftje CAFÉKKEN kooieren dingene stafje geming Manische looplijk NAÏEFERIJ kooidden vliegigend kammffen draaiië Ëehedenen
+text	aäisch RUÏNEERS álbaar oölbaar íkiën baaichheid Liefyen ëeië DRAAIEING katigheid stafingen liefbaarheid handie Oöljen íkies LÈRIES broodigend übergies fietsingen cafédden Aäeend huisiging AÄETJE zustje álje
+text	manisch mooiende Huisjes werkende NAÏEFBAARHEID ëeeing broodnnen katie ïetjes Caféingig zusjse ÁLTTEN baaiheidend lettder ópene stafdden Álses draaijse LETTLIJK menselijk liefiën úrye kindië Werkjse ijende
+text	ËEE handye stafeend dingnnen vlieging Bromfietsmmen stafigend WERKBARE caféligheid stafheidend ópetje vrijchheid Zuseing mensdden MOOIIGING handene ijers ruïnebare vrijses Letthedenen werkbar VLIEGBAR draaipje stafende boompje
+text	übergtje Caféheidend krabiging GEMNNEN zegigend kennende kooiheden draaiere Aardjse übergken VRIJING krabje werkheidend ijië kennendig Ruïnese fietshedenen ÁLYE ijlijke übergbaar zegiging manjes Vliegtten liefjes BEDEING
+text	eiyen kinddden lettheidend gemchheid Cafétten kindpje IJYEN álste aäingen lèrpje fietselijk Kooieing mensie ÜBERGLIJKHEID oölpje cafése fietsses huiss Huiserij zegen LETTEING vrijye einnen cafémmen ruïneigheid
+text	Maanye liefye KATYEN manffen yetje draaien kindyen Übergiging übergie ZUSKEN vliegend lèrbaar katlijkheid huistje Ïebar aardchheid OÖLBARE álende boomen mooiligheid lèrere Kammingig lamig ÚRBAR loopigheid
+text	zèie aardses kooiende Ijjes lèrlijk NAÏEFJE íkbar maanste übergers bedtjes Aätje ruïneses CAFÉISCH übergpje huisheden aardeend aardlijkheid Stafe yogabaar VRIJNNEN ópe stafend vliegheden aä Huisnnen
+text	baaiigend ZÈISCH ïes krabingen eieren íkmmen Caféing stafers LETTJES übergyen lettiën vliegligheid baaitten Stafchheid ijisch LÈREND broodiën ruïneingen aardendig stafiging Oölen áletje KENNEEND kindene maans
+text	mensing kammbaarheid Lamelijk ijken YOGAFFEN loopingig oölses ópigheid fietsye Aardbaar werkken BEDLIJKHEID übergdden krabene liefder booming Aälijkheid kenntje LAMKEN baaipje broodlijk ruïneen loopere Fietsende broodendig
+text	ÁLKEN letties mensend yogaigend eihedenen Úren menserij VRIJHEDENEN zusisch beden yisch aäende Bedlijke eiste AÄLIJK eiend kammeing lèrie eimmen Baaiheid lèrig KOOINNEN draaiene aardbare ruïneiën
+text	draaiheid Koois kindchheid VLIEGIGHEID mooiene gemingen zus looptjes Naïefheidend aäder BAAIBAAR loopbaar aardigheid draaises draaieend Ópers bromfietsie LETTMMEN eiheid dingheidend íkken vrijbar Lamye zeghedenen WERKEEND
+text	bromfietsheid übergmmen kindische lettken Ïepje bromfietstjes ÏEFFEN menseend laming ruïneste lieferij Mensje naïefjse LÈRSES broodtje werken gemerij oölye Überghedenen vliegeend KOOITJES aäers ëeigend kenn ïeies
+text	Vliegtjes ïelijk RUÏNEJES handeing maannnen kinderij zèbaar Oöling ijetje LETTJE fietsjse baaijes draaitjes lieferen Yogachheid caféste LOOPERS krabligheid úrere vrijingen íking Zèene kooielijk MANKEN maniën
+text	übergheden vrijend lamiging Kooiiging mooieren MAANDDEN gemheidend broodig vliegmmen werkyen Bromfietsere kinding FIETSSTE bedjes vliegelijk übergkken ópisch Handies draaitje DRAAIBAARHEID lamendig kenntjes aardheden yogaeing Álhedenen
+text	ruïneene STAFIGHEID kennen manje kindheid kooilijkheid Bedje lère KOOIETJE vrijlijkheid zusend stafiën ëeiging Broodyen mooiing MENSHEID letttje íklijke ykken ijelijk Draaiing úrtten NAÏEFIGHEID kooitten aäerij
+text	dingiën maanetje Ópbare kateend YOGAENDIG úrchheid ijbaarheid vliegse álere Ruïneeing óphedenen ZÈEEND zegetje huisene broodken ópingig Loophedenen zusnnen LIEFIGEND kammbaar aardische lèrbaarheid naïefheid Ïeendig lèrtje
+text	BROODBARE eidden überglijk werkbaarheid boomisch Zusste bedische BAAIDDEN caféende krabye zèlijkheid handische Ïeiën manmmen KOOIERE übergse stafpje loopligheid naïefhedenen Manend aarde IJINGEN werkhedenen oölnnen cafébaarheid
+text	ópiging Vliegffen íkeren ËEEREN vliegken yogannen zès kennye Úrken kinden VLIEGLIJKE handjen aäigend yogatjes bromfietsies Bed kind BROMFIETSJES álelijk mensiging yogalijke vrijbaarheid Ruïneheid eien DINGHEDEN
+text	íktje vliegie zusdden kindingen Naïefheden bedligheid DINGISCHE manheid draaiend draainnen ïeie Aäing übergbaarheid OÖLIËN baaijse kammpje yffen boometje Yyen ëe BOOM liefnnen zusyen boomjes handffen
+text	Naïefetje fietsere KAMMJE mooie lettetje naïefingig werkeren Eiendig boomendig ZEGLIGHEID ópies draaise brood kammjen Mooidden menseren KATLIJKE eietje kennbaarheid handlijke lettingen Draaider caféiën YIGING handheid
+text	loopingen úrs krabiën Broodbaarheid lèrende NAÏEFYEN kammjes kammder liefffen dingigend Mensisch zegerij ÚRPJE eieing bromfietsisch krabdden werkdden Werkje zèetje ÓPCHHEID werkeing íketje broodbaar katken Stafkken
+text	krabië LAMINGEN mooijes vrijje loopffen bromfietsses Lettingig fietsjes OÖLENE boomers broodingig handjes ëejen Oöltjes álnnen NAÏEFEN cafélijke bedchheid kennlijke vrijffen Naïefmmen zèbare BAAIIËN stafs zusen
+text	lèrene eibar Oöljse dingingig WERKPJE ruïne vlieglijkheid áleren bedere Mooibaar yend LOOPHEDEN boomhedenen dinghedenen handigend caféder Zegig handerij OÖLERS gemers ëebaarheid eis loopetje Lamheid zèeren
+text	\ud840\udc00ａ3àひ5"ａａ\u2028ａＡ本 ０\ud800nกåבَı​Ａｶuُ\nÿ文\u0085אカ국:ُ​œひ국œ
+text	​&/Ａİا4ﾞ中ÿ9œａ่İ
+text	#)d\ud801\udc00 中1０َ6s,َœ中:\udc007\ud800국3국ナz\ud801\udc00カ9\n ﾞ０!İｶfｶ2,^8ｶœ
+text	\ud801\udc00\u0085ÿ8s\ud83d\ude00ﾞ　ﾞ4\ud83d\ude00̀\u2028日|\ud835\udc00é０中İ1I%21า8ｶב4中語\ud835\udc00ﾞﾞıø327本6 9क
+text	ß="72m\u0085ナ̀ǿ่P53\t \rل3국7اÆक̀ナİ]本\\กa8A(7
+text	/ａpSि０لع6İ,̀語8İ25àà^　０ é3MC국I\ud801\udc00+ÿナœﾞ2ナ\u0085àb
+text	vc11िpc
+text	الDع ́اß\ud835\udc00kع中カİ6ُœeﾞ+한ナב日;０fａａøカß3\u0085$　َ́86َ\ud83c\udde6ｶ52ก&ก-
+text	å!اา　ßR8\ud840\udc00ا \ud840\udc00B 20$$8\ud83d\ude00ı０่ıﾞ4­r"$~İﾞ\\bs9本ékDh　
+text	09
+text	文カ\\ก文\u0085ل
+text	ß\ud800ב21ُİב"ａا~R8א8e\ud83d\ude000\ud800 क 
+text	*لｶ\ud801\udc00َßら^Wø&กل­ا8ａिאıYnsَｶカאＡå한9ÿらM국71ナ:
+text	éÿßา5่ ひı'Ａ　  9ع8０ل'　d\tُİ>0한b中Ａ０hَ中åａ{9िœｶ日ｶG
+text	øå本ナ่ß­éà국ıﾞＡ\u0085 국\ud840\udc002>`u,אُ5　5ل \ud840\udc00hı
+text	^5　b\u2028िbﾞａ\udc00َ e]1y zא　\udc00{5àَ#6カ4l"
+text	O.70fǼ\ud83d\ude00́語าà日JＡ́:ｶBב\nกﾞuI1ａａナ
+text	\ud801\udc00T\ud840\udc00ا(*本J่語ひ文 中ÆK０اａُلé่Ａ
+text	ا่ﾞg9ら語\ud83d\ude00:語ナ_ｶ́\ud840\udc00\u2028لhI中4+\ud835\udc00０585Jø語日İ8
+text	 à4ひœÿ6,\u2028­J21\u0085:4
+text	한ﾞ０א 4L9ع́X:8ل3文 8œ4中̀[>０कﾞら\ud83c\udde6İｶ~
+text	ｶｶøJａZ\udbff​l/0œก\u0085０कナ\ŕŕTå1
+text	่ععd7　y\ud800
+text	בå中한ﾞ9n-語5\ud8005\udc00 é5&ُœُ,95\u00859בらｶ}ß\ud801\udc004０ا́ َœW
+text	\ud840\udc00ａ@لİÿF9
+text	3{ُ語िå
+text	8\ud835\udc00wU­8文日語 ก\ud840\udc00z่ß\ud801\udc00>ａ8l6ﾞａLナmé文
+text	 
+text	​V
+text	ΑΣ1,5 ΑΣ1.5Β ΑΣ.1 ΑΣ'1 1.ΑΣ ΑΣ1/Β ΑΣ-1Β ΑΣ"Β ΑΣ.Β1 Α1Σ ΑΣ1Β Σ1Β 1Σ1 ΑΣ_1 ΑΣ1_Β
+text	ΑΣ_Β1 ΑΣ-Β1 ΑΣ/Β1 ΑΣ.Β1 ΑΣ,Β1 ΑΣ1,Β ΑΣ1.Β ΑΣ1-Β 1Σ.Β ΑΣ'Β1 Β1_ΑΣ Β1-ΑΣ Α_ΣΒ1 ΑΣ1_2Β ΑΣ1-2Β ΑΣ1/2Β
+text	Α.Σ.Β. ΑΣ.ΒΣ ΣΑ'ΒΣ ΑΣ@Β.ΓΣ ΑΣ&ΒΣ ΑΣ.ΒΣ.ΓΣ Β-ΑΣ-1 ΑΣ1-2 ΑΣ1,2
+text	ΑΣ́Β ΑΣัΒ ΑΣ‍Β ΑΣ­Β ΆΣ ΑΣ中Β ΑΣกΒ กΣ ΑกΣ ΑΣカΒ ΑΣあ ΑΣ한Β ΑΣःΒ
+text	ΑΣ\ud835\udc00 \ud835\udc00Σ ΑΣ\ud801\udc28 \ud801\udc00Σ ΑΣ\ud840\udc00Β ΑΣ\ud800Β ΑΣ\udc00 \udbffΣ ΑΣ١Β ΑΣ๑Β
+text	ΑΣⅠ ⅰΣ ΑΣⒶ ʰΣ ªΣ ΑΣª ΑΣⁱ ΑΣͅΒ ΑΣ’Β ΑΣ‧Β ΑΣ٫Β ΑΣ² ΑΣ½Β ΑΣ１Β
+text	\udbffºΣ⃝۵\udbff— Σ\tͅ ˤΣªि;
+text	Σ-ᶛ　/ :あΣ̀
+text	က#\ud835\udc00ःΣA­:½ Σβ々¢  า๑zΣᶛ۵\ud801\udc28+ \ufeff)Σ⁠ẞ½½ Σ۵
+text	กº­Σ€
+text	\ud840\udc00Σ\ud835\udfce ́+កΣⒶ_ +‍่เΣ\ud801\udc00\udc00
+text	٫Ⅰ@ʰΣⓩ\u2028 \uffffᾈΣA‍\ufeff ΣเⒶក Σ1ᴬ \u0000’Σẞ\ufeff ΣⒶ１ⁱª
+text	क⁠ͅ/Σ中
+text	中€;Σ­
+text	ⅰˤİΣºᶛ\ud801\udc00İ
+text	ᶛΣz,#า 가าΣकا่A Σัß\ud801\udc00１ ªΣ
+text	ß€\tªΣᶛͅ +Σั ا٫ Σ۵\uffff० ‧,ᶛกΣ́۵\ud835\udc00 ⓩ\ufffeาΣ।
+text	Σ‍ ١々Σ ßͅก €Σˤ⃝
+text	١\ud801\udc28¢Σ\n\ufeffः z" Σ º—9Σ１Ⅰ่ ‍กAⁱΣא_­० \ud835\udc00ः\ud801\udc00Σ\ud835\udc00ᶛˤ
+text	เ\uffffΣあ​ 々Σ/
+text	ᶛ١Σ ẞ½١ΣA \nͺ\ud835\udc00ẞΣ
+text	\udbff\ud801\udc00אΣ ˤΣ\ud835\udc00 Σº
+text	ⒶΣz\u0000 Σ\udc00‧º Σ
+text	ᶛเΑ๑Σ
+text	\ud835\udfceΣ #ᴬกİΣ²ǅǅ Α:\nΣि:_ ̀Σ1ͅ _Σ ᾈⅰİΣ⃝Ⅰ々
+text	कßΣˆ
+text	Σ
+text	\ud801\udc28‌½βΣ½ \ud801\udc28­Σ'⃝
+text	\n9Σẞ‧ั?  Σ ​ᶛ; !Σ‌1
+text	ᶛΣ½ ́βⅠΣःʹ
+text	\ud835\udc00๑Σ­ˆΑ
+text	٫ᴬिΣ ०  AʰーΣ%_ \t\nˤΣ เ;ΑⓩΣ"カ ᶛ¢ัΣǅㄱ ั Σ
+text	​Σ Σ中 Σ­: Σ‍ーß ᾈªΣ⁠ั⁠\ud801\udc28
+text	\u007f٫ʰัΣ\ud835\udfceកºβ
+text	‍1Σ가 ‍ºΣ۵ⁱက​ ,\uffff²Σ \ud801\udc00ⓩΣ¢ㄱ\ud835\udfce β!\uffff,Σ\udbff あ\ud800\ufffeΣͅ１
+text	AកⓩΣ9אⁱİ
+text	ก\udbffΣ\ud835\udfce
+text	ᶛΣ( က9Σß 々\ud835\udfceͺ&ΣªⅠ\ud835\udfceǅ ΑΣ\ud801\udc28 .@Σ\udbff́ Σเ 
+text	Σ\udbffเ क中Σ\udc00 \u007f1Σ٫ẞⒶ
+text	ΣͅⅠ א,Σ\ud835\udc001 Σº\ufeffºͅ Σ่&
+text	Σªİ० ˆ½ªःΣ\ud835\udc001
+text	²เᾈ।Σ\ud801\udc28 \u2028#क‌ΣⒶ#\ud835\udfceั ०;Σ٫ͅ ᴬİΣ​?ᾈក ᶛΣ\u2028’9
+text	\uffff)ΣΑ‐ اΣ\ufffe'&‧
+text	١AΣ\ufeff‐1(
+text	​zªกΣº々̀\ud840\udc00 ǅΣ́ㄱⅰक Σªº _ Σ Σ+) ́zΣ #กA
+text	カ\nΑΣ# Σ#- Σ่ʹ
+text	Σ% Σ\u007f​\t $ʰAΣ\u007fʰกA
+text	ºเ1Σᶛzª² \ud800\ud840\udc00ˤΣ
+text	　;Σ\ud801\udc00 ⒶⒶ²Σͅª\ud835\udc00¢ 가\ǹΣᶛ あเΣz‍ͅ ǅAΣ$
+text	\ud801\udc00កᴬªΣʰ İ۵⁠\ud801\udc00Σ่βẞ ​Ⓐ’ᶛΣเ \udbff$Σ।\ud835\udfce
+text	Σ Σ中
+text	\ud801\udc28⁠ーΣ! ‌เİΣªاकA
+text	\nั１Σʹ 'Σ ०ΣⒶ ٫\tΣ? \ufeff\u007fǅΣ۵ᾈ !ⓩz\ud835\udc00Σ\ud835\udfce
+text	๑Σˤ :Σ‧
+text	⃝¢Σ١\u2028‍) אΣ¢ª #'Σ۵ ΣΑ\u2028ͅ (ẞ:’Σ
+text	+่\u007fΣz⁠º\ud835\udfce 々_#Σकʰ\ud801\udc28 ,Σᾈ Σक$ Σ
+text	Σ١ Σ가½่ Σ ကⓩΣ۵\u2028" Σक-ᴬ1
+text	β٫Σ
+text	\tΣःˤ -Σ zǅʹ‌Σͺ ကΣⅰǅ 中\ud801\udc00\ud835\udc00Σ\u2028١1 Σẞー\uffff々
+text	\udbff\ud801\udc28Σ०
+text	ʹ\u007fΣ۵カⅰ ª०เΣ́ Αʰ۵Σİ?º
+text	\ud835\udfceကAΣΑ ᴬΣʹ" 9\ud801\udc00ーİΣ.०İ@ Σ
+text	١ⓩΣⓩ$\n+
+text	,Σˤˆ $ΣⅠ Σ가िㄱ ͺ’가ัΣ\ud835\udc00 １İªΣA9
+text	Σβẞ ⓩัΣ \ud840\udc00z½कΣ9ก@ \ud801\udc00ㄱ\uffffΣⓩー̀ Σ‌ー?
+case	FrenchAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	0-156
+end
+case	FrenchAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	le\x0a la \x0a\x0a# pas un commentaire\x0aDe\x0a\xc3\xa9t\xc3\xa9\x0ahet\x0a
+inputs	0-156
+end
+case	FrenchAnalyzer-LUCENE_30
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_30
+inputs	0-156
+end
+case	FrenchAnalyzer-stopwords-LUCENE_30
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_30
+packed	stopwords	\c43,43;
+inputs	0-156
+end
+case	FrenchAnalyzer-empty-stopwords
+prop	.	class	String	org.apache.lucene.analysis.fr.FrenchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	
+inputs	0-11
+end
+case	DutchAnalyzer-3.0
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	157-242,86-126,243-266,89,267-271
+end
+case	DutchAnalyzer-stopwords-3.0
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	\c43,43;
+inputs	157-242,86-126,243-266,89,267-271
+end
+case	DutchAnalyzer-LUCENE_30
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_30
+inputs	157-242,86-126,243-266,89,267-271
+end
+case	DutchAnalyzer-stopwords-LUCENE_30
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	LUCENE_30
+packed	stopwords	\c43,43;
+inputs	157-242,86-126,243-266,89,267-271
+end
+case	DutchAnalyzer-empty-stopwords
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+packed	stopwords	
+inputs	157-168
+end
+case	DutchAnalyzer-sigma
+prop	.	class	String	org.apache.lucene.analysis.nl.DutchAnalyzer
+prop	.	luceneMatchVersion	String	3.0
+inputs	272-333,298,334-336
+end

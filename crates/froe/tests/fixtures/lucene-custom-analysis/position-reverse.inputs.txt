@@ -1,0 +1,529 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	中文
+text	中文分词
+text	中
+text	中 文
+text	中A文
+text	abc中文def
+text	漢字かなカナ한국어
+text	ひらがな カタカナ ｶﾀｶﾅ
+text	ﾊﾝｶｸｶﾞﾎﾟﾊﾟｳﾞﾞﾟ
+text	ウﾞカﾞハﾟヒﾟアﾞﾞ
+text	ＡＢＣａｂ０１＿＋＃ ！？～
+text	･ｦｧﾝﾞﾟ｠｡
+text	\ud840\udc00\ud840\udc01\ud869\uded6 一\ud840\udc00丁
+text	C++ c# foo_bar Ｃ＋＋ 123一二三
+text	一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十
+text	가나다라마 가 ㄱㅏ
+text	the and of 中 The AND x y zz
+text	Àé АБ אב اب กข
+text	a中b文c
+text	中\{299}
+text	中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中文abc中
+text	x\{253}中y\{299}
+text	　中　文　
+text	中\ud800文\udc00中
+text	rpRבGÿœ1̀אÆﾞF F\ud83d\ude00Ａカ​ カ 
+text	　%ｶُבå\ud840\udc00ि3ÿÿ中Ａ l
+text	ｶ ａﾞカＡ:ｶÿ*َt​Iøひ文eナSİら2#า́ｶp5カ-é4_7]ａ'َ[53ก
+text	\ud840\udc008_%ع;اナfａ7Æx8ナ1文국ل한2wo中4​ع_ı7בjａב97カ^fJåَاeَ9`ﾞé_\ud801\udc00\u0085M\u2028日ø
+text	א7kÿבＡhل
+text	2̀ßُก\ud801\udc00語ａＡ'０6\ud835\udc00"Ａ:2０40ا7ｶ5̀\udbffｶＡ0​cı2िَé7ß=한ら０اकＡTåاก6カ
+text	NNßا本2لfPら4Pナ­Zｶ'ﾞxF! ０中́i5 ﾞら9>\u2028̀ら̀
+text	NN語pَe文|]\u2028 日é­37ﾞאİ2f本1\t,^ل語０ｶل:국bRُ3\u0085 ि日åø­한カ`F
+text	 ﾞ"ُBl語0Ａiら한̀カ​ナि\ud835\udc00)Ａ}​L\u2028ÿ3\ud83c\udde6Eﾞナ~าå
+text	WC1ısＡ'　6カ\ud83c\udde60~한ｶ­ _Ａ2U\u2028k`ﾞ\ud800\ud840\udc00́œل
+text	;Gÿ​Zœß\u2028กıéàא\\\ud840\udc00\ud83c\udde6­3"4\ud83c\udde60MÆ本文ﾞqｶＡ국らカj2\u0085ａعＡ่K1中!j\udc00s文LUら?\u2028िา한่h
+text	)語6िß;ら\ud83d\ude00̀क!<\udbff4าàé０่本4ÿُ한9ｶ 8ก　\ud83c\udde6่\ud83d\ude00่5文َ국́/\ud800ﾞ\\ \u2028,Xナ\ud835\udc00/8
+text	本ل中ａÿ444ｶひB ﾞ\ud83c\udde6Ａ4|ﾞ​\u2028่국ﾞع
+text	sَ̀　Æ국RÆ̀eひ​å*"ÿéاひ\ud835\udc00ナ\udbff­Gn่ 6à​9ก\u0085ا àひé[
+text	9ａ語*5\u2028p국
+text	&­क{ÿ ُ\udc00 \u2028ก่Ａıひéｶ 국#\ud83d\ude00中ø中日ｶ3.\u2028oＡ　́\ud83d\ude00한국لİr
+text	W\ud835\udc00국'%5­àR̀カ4कﾞ​2̀ßœａ́ﾞ́̀2ｶS日َＡ <9า한\ud801\udc00ก+กåَ1 \u0085َナ:カf1本n4
+text	ａ9ﾞ中่|าåカv7ﾞd4ekhَ่mkللà\u0085!\udbffÿ \ud83d\ude00İ
+text	@０1عœａａا文Ａß0ﾞÆら\ud83d\ude008　本中àj09[Ａ'​>\u0085국 
+text	ÿœ77,­_éé　5\udbff)בل3B\r{\ud835\udc00ｶ$ àﾞé 1G​}'００g
+text	E]ُ́ב2 :ààาİ0[\u0085\u0085語語\u0085０7\ud835\udc00\ud835\udc00\ud800ا4文g語Æก국ﾞ\u008579́\u2028ıkpH
+text	7øナカＡ3KａＡَ;َ c\u2028\ud840\udc00œ국\t]K\u2028Ａ\ud801\udc00 한ＡＡ０語 \ud83c\udde6\u0085กאらら@らjıNFل\ud83c\udde6ａå<ZिＡ +
+text	4ُ국ُ\\​­?ａdﾞ่カ5\rらא́\ud835\udc00|5ıd
+text	u日Tבก
+text	ａひא語 0éfُ\ud801\udc00Wœoع​\udbff\rａ한Z1\ud835\udc00ｶ-ُ語! عﾞאE.ナａＡF1~œ　ｶ\ud840\udc00ُา中ナ}ａ
+text	27　ב&\u202803ｶy ｶ39בE文\ud83c\udde6ｶå　0ﾞ­ｶＡａMَａà2文ÆกK­한าr\ud801\udc008X\udbffœｶnَ4dRN０ＡNı~ｶß3
+text	א\u0085ُøＡｶ  
+text	ı\r_ُ　$0０u8W文|Ａ
+text	ら̀ÆＡعı­åAÆ%\rvらא\ud801\udc00!\ud83d\ude00ıyカı
+text	\ud83c\udde6à8(ａﾞ اMİ日 국\u2028국Ó\ud83d\ude00िF0０n\rＡ>ﾞ\n日9اSc6 ﾞJ%ø-= m1(ナ中;
+text	à Kz국)ÿ\tَＡ
+text	ナُ%ａकø sa3ßナé~7한ि語 ่ﾞYא　9Pひ　@_　カ́UＡ9ُ̀０\u0085ل5ก
+text	Ａ;\ud801\udc00ُ
+text	øｶ.ａ5rＡら6ि本ก０0néｶ&œX.'한2０
+text	カ​Ａ語%اOİYｶﾞら日ﾞカカ0\u0085V1कİَａﾞ?3œ０語e(Ａ7語ひÿ0w?本\r4\u0085ﾞ한v　ら3０5ひ­\ud800(^
+text	"?한اé語1​ｶ\u2028İก\ud835\udc0031å-０3क4 عกナ_אÿ7Søÿ,ل;ßE13 >7ıİ|カ­０0Ａm
+text	\ud801\udc009$ø;58\u00853ａאُ\ud801\udc00Æ̀6
+text	ُＡWSﾞＡら
+text	àœıÆาœà국L\udbffNא\ud83c\udde6א\tİÿ\ud83d\ude00}9 #J文\ud835\udc00\ud801\udc00ก:ｶ1\ud83c\udde6َ́b 8국#\ud801\udc0061 0øà\ud83d\ude005gøعa
+text	Æก　}İiｶW่\ud800Nﾞ　å åカ:\u0085Ａ่f่ø
+text	\ud83c\udde6\ud83c\udde6Z^H\\ُก́ אL!국\ud801\udc00\ud840\udc00Æ:­`lﾞＡ文_6ÿ０ａøら​
+text	mาก日 \ud801\udc00한　カ1vC1
+text	\u2028ß8Ａ5ａ BÆาＡœ\u2028à국,語U한=ａ­$\u0085​é-한ß̀कａ국ß5hＡ\rｶ\udc0024ก<\udbffि
+text	Ａ1Ａr47عø+カ\ud801\udc00文
+text	ｶｶ　1\u2028​\\A​cבَåÆp語-
+text	́_Ａ​​本क\u0085U`pR8/่2%3ひＡא０ｶﾞà­ｶאَL ０َOひø1\u0085UFَ\ud801\udc001Æאナل1عａ7Hx\u0085 ع}3ก7
+text	कُ\u20289क​9}̀sら 
+text	ナＡि文!œａｶกtå0\ud83d\ude00{
+text	\ud801\udc00ก\ud840\udc003\ud801\udc00­\ud840\udc00ら\u2028่9文y\rß5ひ0िَナก\ud840\udc00ل' 8０ø
+text	é\ud835\udc00ก한İาm\u0085fM\ud801\udc00ひ日ÿُกÆ}ا ­ 文ｶिß\udc00َœ語กナｶ/́7åv\ud835\udc00&ÿ่ $.15ＡＡ\u2028\ud840\udc00éא\u2028ø%ナ\ud840\udc00'}
+text	åिàａक\u2028\\カ9­한œİक|\u0085ß[3\ud83c\udde6าø0:בא3­­­日ai}WבａＡ {กà국7øﾞ​Z　b1ı文c
+text	\u2028ナ　3ßُ\ud835\udc007اÿ3本øı~9œナع
+text	\ud83d\ude00Iø^lאＡक\ud835\udc00 ÿﾞＡœ국ナ́A국０\ud801\udc000ﾞ13 
+text	中าœａ\ud801\udc00בÆé\u2028̀1Lｶwıhe
+text	　xm^ﾞａひ
+text	국ｶıX*?ナ０ナıA6}\ud83c\udde6ıｶﾞy5
+text	İ2|N>4文ב9ａＡ 국4ÆàTøÆ
+text	&­בａ文à\u0085øｶｶב\nåａ่ﾞ0àı中~한g국>　اकZﾞع0本5~
+text	ُÿ 本
+text	\u0085k*İﾞａ\ud83d\ude00ﾞ6한lﾞ5אＡœक2,@N9Eَก; -?`à
+text	\ud800\udc00
+text	a\ud800\udc00
+text	\ud800\udc00b
+text	a\ud800\udc00b
+text	\ud800\udc00\ud801\udc01
+text	\ud800\udc00x\ud801\udc01
+text	\udc00\ud800
+text	ab\ud800
+text	\udc00ab
+text	\ud800\udc00\ud800
+text	\udc00\ud800\udc00
+text	a\ud800\udc00bc
+text	ab\ud800\udc00c
+text	\ud83d\ude00\ud83d\ude01\ud83d\ude02
+text	x\ud83d\ude00\ud83d\ude01
+text	ab
+text	the a b the c
+text	the
+text	a
+case	reverse-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	3.0
+inputs	0-139
+end
+case	reverse-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	LUCENE_31
+inputs	0-139
+end
+case	reverse-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	4.0
+inputs	0-139
+end
+case	reverse-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	LUCENE_44
+inputs	0-139
+end
+case	reverse-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	4.7
+inputs	0-139
+end
+case	reverse-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	0-139
+end
+case	reverse-3.6
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	3.6
+inputs	0-139
+end
+case	reverse-4.3
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	luceneMatchVersion	String	4.3
+inputs	0-139
+end
+case	reverse-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/ReverseString_0	name	String	ReverseString
+inputs	0-139
+end
+case	reverse-param
+prop	tokenizer	name	String	whitespace
+prop	filters/ReverseString_0	name	String	ReverseString
+prop	filters/ReverseString_0	marker	String	x
+inputs	140
+end
+case	position-3.0-0
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.0
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.0
+prop	filters/Position_1	positionIncrement	String	0
+inputs	0-40,141,0,142
+end
+case	position-3.0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.0
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.0
+prop	filters/Position_1	positionIncrement	String	1
+inputs	0-40,141,0,142
+end
+case	position-3.0-5
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.0
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.0
+prop	filters/Position_1	positionIncrement	String	5
+inputs	0-40,141,0,142
+end
+case	position-3.0--1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.0
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.0
+prop	filters/Position_1	positionIncrement	String	-1
+inputs	0-40,141,0,142
+end
+case	position-3.0-abc
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.0
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.0
+prop	filters/Position_1	positionIncrement	String	abc
+inputs	0-40,141,0,142
+end
+case	position-3.0-None
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.0
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.0
+inputs	0-40,141,0,142
+end
+case	position-3.6-0
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.6
+prop	filters/Position_1	positionIncrement	String	0
+inputs	0-40,141,0,142
+end
+case	position-3.6-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.6
+prop	filters/Position_1	positionIncrement	String	1
+inputs	0-40,141,0,142
+end
+case	position-3.6-5
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.6
+prop	filters/Position_1	positionIncrement	String	5
+inputs	0-40,141,0,142
+end
+case	position-3.6--1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.6
+prop	filters/Position_1	positionIncrement	String	-1
+inputs	0-40,141,0,142
+end
+case	position-3.6-abc
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.6
+prop	filters/Position_1	positionIncrement	String	abc
+inputs	0-40,141,0,142
+end
+case	position-3.6-None
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	3.6
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	3.6
+inputs	0-40,141,0,142
+end
+case	position-4.3-0
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.3
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.3
+prop	filters/Position_1	positionIncrement	String	0
+inputs	0-40,141,0,142
+end
+case	position-4.3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.3
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.3
+prop	filters/Position_1	positionIncrement	String	1
+inputs	0-40,141,0,142
+end
+case	position-4.3-5
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.3
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.3
+prop	filters/Position_1	positionIncrement	String	5
+inputs	0-40,141,0,142
+end
+case	position-4.3--1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.3
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.3
+prop	filters/Position_1	positionIncrement	String	-1
+inputs	0-40,141,0,142
+end
+case	position-4.3-abc
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.3
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.3
+prop	filters/Position_1	positionIncrement	String	abc
+inputs	0-40,141,0,142
+end
+case	position-4.3-None
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.3
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.3
+inputs	0-40,141,0,142
+end
+case	position-LUCENE_43-0
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	positionIncrement	String	0
+inputs	0-40,141,0,142
+end
+case	position-LUCENE_43-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	positionIncrement	String	1
+inputs	0-40,141,0,142
+end
+case	position-LUCENE_43-5
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	positionIncrement	String	5
+inputs	0-40,141,0,142
+end
+case	position-LUCENE_43--1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	positionIncrement	String	-1
+inputs	0-40,141,0,142
+end
+case	position-LUCENE_43-abc
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	positionIncrement	String	abc
+inputs	0-40,141,0,142
+end
+case	position-LUCENE_43-None
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	LUCENE_43
+inputs	0-40,141,0,142
+end
+case	position-4.4-0
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.4
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.4
+prop	filters/Position_1	positionIncrement	String	0
+inputs	0-40,141,0,142
+end
+case	position-4.4-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.4
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.4
+prop	filters/Position_1	positionIncrement	String	1
+inputs	0-40,141,0,142
+end
+case	position-4.4-5
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.4
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.4
+prop	filters/Position_1	positionIncrement	String	5
+inputs	0-40,141,0,142
+end
+case	position-4.4--1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.4
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.4
+prop	filters/Position_1	positionIncrement	String	-1
+inputs	0-40,141,0,142
+end
+case	position-4.4-abc
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.4
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.4
+prop	filters/Position_1	positionIncrement	String	abc
+inputs	0-40,141,0,142
+end
+case	position-4.4-None
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.4
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.4
+inputs	0-40,141,0,142
+end
+case	position-4.7-0
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.7
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.7
+prop	filters/Position_1	positionIncrement	String	0
+inputs	0-40,141,0,142
+end
+case	position-4.7-1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.7
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.7
+prop	filters/Position_1	positionIncrement	String	1
+inputs	0-40,141,0,142
+end
+case	position-4.7-5
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.7
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.7
+prop	filters/Position_1	positionIncrement	String	5
+inputs	0-40,141,0,142
+end
+case	position-4.7--1
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.7
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.7
+prop	filters/Position_1	positionIncrement	String	-1
+inputs	0-40,141,0,142
+end
+case	position-4.7-abc
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.7
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.7
+prop	filters/Position_1	positionIncrement	String	abc
+inputs	0-40,141,0,142
+end
+case	position-4.7-None
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	luceneMatchVersion	String	4.7
+prop	filters/Position_1	name	String	Position
+prop	filters/Position_1	luceneMatchVersion	String	4.7
+inputs	0-40,141,0,142
+end
+case	position-param
+prop	tokenizer	name	String	whitespace
+prop	filters/Position_0	name	String	Position
+prop	filters/Position_0	luceneMatchVersion	String	4.3
+prop	filters/Position_0	x	String	1
+inputs	143
+end

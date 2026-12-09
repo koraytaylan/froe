@@ -1,0 +1,210 @@
+//! The SAX surface of the image's XML parsing: Tika 1.28.5's
+//! `XMLReaderUtils.parseSAX` over JDK 21's internal Xerces, as the events
+//! a `ContentHandler` receives.
+//!
+//! Parsers that hand a stream to `parseSAX` (directly or through
+//! `XMLParser`) implement [`ContentHandler`] and call [`parse`].
+
+use super::input::Rewindable;
+pub(crate) use super::input::{ByteStream, SliceStream};
+use super::state::Parser;
+use crate::tika::JavaCharsets;
+use crate::tika::sink::{Halt, Step};
+
+/// One attribute of a `startElement`, as Xerces reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Attribute {
+    /// The namespace URI, empty for none.
+    pub(crate) uri: String,
+    /// The local name.
+    pub(crate) local_name: String,
+    /// The qualified name as written.
+    pub(crate) qname: String,
+    /// The normalized value as UTF-16 units.
+    pub(crate) value: Vec<u16>,
+}
+
+/// Why [`parse`] stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SaxError {
+    /// The handler stopped the parse.
+    Handler(Halt),
+    /// Xerces threw (`SAXParseException` and the like): its message.
+    Parse(String),
+    /// Something other than a `SAXException` escaped `parseSAX` — an
+    /// `IOException` (an encoding the JDK lacks, say) or a
+    /// `RuntimeException`: its class and message.
+    Other(String),
+    /// froe does not reproduce the parse of this input.
+    Unsupported(String),
+}
+
+/// `org.xml.sax.ContentHandler`, as far as Tika's handlers use it.
+pub(crate) trait ContentHandler {
+    /// `startElement`.
+    fn start_element(
+        &mut self,
+        uri: &str,
+        local_name: &str,
+        qname: &str,
+        attributes: &[Attribute],
+    ) -> Step;
+    /// `endElement`.
+    fn end_element(&mut self, uri: &str, local_name: &str, qname: &str) -> Step;
+    /// `characters`: one call's UTF-16 units.
+    fn characters(&mut self, units: &[u16]) -> Step;
+    /// `ignorableWhitespace`.
+    fn ignorable_whitespace(&mut self, _units: &[u16]) -> Step {
+        Ok(())
+    }
+    /// `startPrefixMapping`.
+    fn start_prefix_mapping(&mut self, _prefix: &str, _uri: &str) -> Step {
+        Ok(())
+    }
+    /// `endPrefixMapping`.
+    fn end_prefix_mapping(&mut self, _prefix: &str) -> Step {
+        Ok(())
+    }
+    /// `processingInstruction`.
+    fn processing_instruction(&mut self, _target: &str, _data: &str) -> Step {
+        Ok(())
+    }
+    /// `endDocument`.
+    fn end_document(&mut self) -> Step {
+        Ok(())
+    }
+    /// Total input bytes Xerces has read so far (`SecureContentHandler`'s
+    /// ratio).
+    fn bytes_read(&mut self, _total: u64) {}
+}
+
+/// `XMLReaderUtils.parseSAX(stream, handler, context)` over `bytes`, as
+/// a `ByteArrayInputStream` hands them out: the events in the image's
+/// order and chunking, then how the parse ended.
+///
+/// # Errors
+///
+/// [`SaxError::Handler`] when the handler stopped the parse,
+/// [`SaxError::Parse`] where Xerces throws a `SAXParseException`,
+/// [`SaxError::Other`] for anything else that escapes, and
+/// [`SaxError::Unsupported`] for input froe does not reproduce.
+pub(crate) fn parse(
+    bytes: &[u8],
+    handler: &mut dyn ContentHandler,
+    charsets: &dyn JavaCharsets,
+) -> Result<(), SaxError> {
+    parse_stream(&mut SliceStream::new(bytes), handler, charsets)
+}
+
+/// [`parse`] over a stream whose reads may come back short.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub(crate) fn parse_stream(
+    stream: &mut dyn ByteStream,
+    handler: &mut dyn ContentHandler,
+    charsets: &dyn JavaCharsets,
+) -> Result<(), SaxError> {
+    let mut parser = Parser::new(Rewindable::new(stream), handler, charsets);
+    let result = parser
+        .setup_document_entity()
+        .and_then(|()| parser.determine_doc_version())
+        .and_then(|()| parser.scan_document());
+    parser.report_bytes();
+    result.map_err(super::Error::into_sax)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoCharsets;
+
+    impl JavaCharsets for NoCharsets {
+        fn decode(&self, _: &str, _: &[u8]) -> Option<Vec<u16>> {
+            None
+        }
+    }
+
+    #[derive(Default)]
+    struct Events(Vec<String>);
+
+    impl ContentHandler for Events {
+        fn start_element(
+            &mut self,
+            uri: &str,
+            local: &str,
+            _: &str,
+            attributes: &[Attribute],
+        ) -> Step {
+            let attributes: Vec<String> = attributes
+                .iter()
+                .map(|attribute| {
+                    format!(
+                        "{}={}",
+                        attribute.qname,
+                        String::from_utf16_lossy(&attribute.value)
+                    )
+                })
+                .collect();
+            self.0
+                .push(format!("<{uri}|{local} {}>", attributes.join(",")));
+            Ok(())
+        }
+
+        fn end_element(&mut self, _: &str, local: &str, _: &str) -> Step {
+            self.0.push(format!("</{local}>"));
+            Ok(())
+        }
+
+        fn characters(&mut self, units: &[u16]) -> Step {
+            self.0.push(String::from_utf16_lossy(units));
+            Ok(())
+        }
+
+        fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+            self.0.push(format!("ws{}", units.len()));
+            Ok(())
+        }
+    }
+
+    fn events(input: &str) -> (Vec<String>, Result<(), SaxError>) {
+        let mut handler = Events::default();
+        let result = parse(input.as_bytes(), &mut handler, &NoCharsets);
+        (handler.0, result)
+    }
+
+    #[test]
+    fn built_in_references_are_chunks_of_their_own() {
+        let (found, result) = events("<r xmlns='urn:x' a=' 1\t'>x&amp;y<![CDATA[z]]></r>");
+        assert_eq!(result, Ok(()));
+        assert_eq!(found, ["<urn:x|r a= 1 >", "x", "&", "y", "z", "</r>"]);
+    }
+
+    #[test]
+    fn element_content_whitespace_is_ignorable() {
+        let input = "<!DOCTYPE r [<!ELEMENT r (a)*><!ATTLIST a t NMTOKEN ' x '>]><r>\n <a/></r>";
+        let (found, result) = events(input);
+        assert_eq!(result, Ok(()));
+        assert_eq!(found, ["<|r >", "ws2", "<|a t=x>", "</a>", "</r>"]);
+    }
+
+    #[test]
+    fn malformed_documents_throw_where_xerces_does() {
+        let (found, result) = events("<r>text</s>");
+        assert_eq!(found, ["<|r >", "text"]);
+        assert!(matches!(result, Err(SaxError::Parse(_))));
+    }
+
+    #[test]
+    fn xml_1_1_documents_use_the_xml_1_1_scanners() {
+        let (found, result) =
+            events("<?xml version='1.1'?><r a='x\u{85}y'>a\u{2028}b\r\u{85}c</r>");
+        assert_eq!(result, Ok(()));
+        assert_eq!(found.first().map(String::as_str), Some("<|r a=x y>"));
+        assert_eq!(found[1..found.len() - 1].concat(), "a\nb\nc");
+        let (_, result) = events("<?xml version='1.1'?><r>&#x1;\u{1}</r>");
+        assert!(matches!(result, Err(SaxError::Parse(_))));
+    }
+}

@@ -1,0 +1,645 @@
+# Written by compact.py from the full files; see README.md.
+text	Donaudampfschiff Donaudampfschifffahrtskapitän Rindfleischetikettierung
+text	Hauptbahnhof Haushof Aufgabe Überwachung Autoversicherung Lastkraftwagenfahrer
+text	fietsbel rijwielbanden plakwinkel ziekenhuis schoendoos huisarts
+text	sjukhusläkare bilförsäkringsbolag järnvägsstation kök
+text	short a ab abc abcd abcde DONAUDAMPF donaudampf
+text	haus-bahn hof.bahn ..hausbahn hausbahn.. 3hausbahn haus3bahn
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	ａ한日ø Ａ０文l\udbffＡ\u0085yב่\ud83d\ude00０X\ud800@2
+text	日B่ا?​1日ａ語E本*2å​1ら-本8<ａÿナَC54œَﾞrひ한̀ß\u0085œ2à中\udbff한
+text	らひ中90="fａ́]ß\u0085­B3\ud835\udc00{ひÿ　ｶＡ　ÿ\ńلカ1０à6Rاｶ\ud840\udc00å­ ｶ
+text	اＡİı ÿक０
+text	กÿYﾞdａœ א\ud801\udc00文Ａ́０İｶ\ud840\udc00=　Ａ​文ａ국าＡ́ＡلらＡø%क>่　@ُ .1XＡ)İａ0}F#­​\u2028aא
+text	אل7ひら̀文ﾞבU국 中ナ０œ​َＡａİ\tカ1(عก́0\ud840\udc00́　œ
+text	PकRÆُY\ud801\udc00œُﾞ-Æ3àTａナuَKااｶ국่ｶÆ่ààﾞＡ~Ａ:ｶ\ud840\udc007xاａ
+text	(.ﾞ56語ＡＡﾞ5ÿıo7=1VRsا>ひ!3ｶ̀ナ文عｶ
+text	َＡعİ국é!한 ０6َ3­(​ｶı\ud83d\ude00０é日​kらﾞ]ا^Æﾞ語PＡC日́ב\ud83c\udde6า한　
+text	국\nGａ[İ4علعาلａ\ud801\udc00 }xﾞ한कeFา한[ひİ0　́hsل語０カ국
+text	ı\u202897j8 rカ43語語­ひ́中øＡø­q_\ud83d\ude00日 :Iépｶ1ก่
+text	@KéW25\u0085\u2028ıา)ﾞİd\ud801\udc00
+text	n لา\ud83c\udde6}œ​\ud801\udc00אａ\ud801\udc00`ก3l 語าa０本\ud800​-ａ#Ａ]=à\ud83d\ude00\ud835\udc00\ud835\udc00\ud840\udc00ａHO4א.­\u2028­عS0ß8ﾞİ中בُナ(ßｶ<i
+text	92Samａل4ﾞ49G　ก\ud840\udc00Vｶ\nב本א０[\ud800b\\Ａ7_ら
+text	Mｶ!中 ａİｶع０^œＡひ\u0085국ı+本?=~ก][日é_@4ej^
+text	中กلÿひé5H\ud83d\ude00ナاﾞø\ud835\udc00ø\ud83c\udde6Ａב{M2Ａ　اVP\ud840\udc00Eß1å"(e\u0085Ａıก中中국ｶひ1　ı\ud83d\ude00̀文5ZＡÆœ
+text	文ら2่語\u2028Ａsבı０本０
+text	@ｶ|0à98i@œ국/X5ø43PกC
+text	Ａİａ
+text	ﾞ\u2028ひ6Oａ}0h6@ｶ>\ud83d\ude008한\ud83d\ude00[لא\udc00ßB\\ｶ日ÿ\t̀5文0ב@ﾞ　ि^İ０語َ文
+text	Gß0åａ)vาि\u0085Cﾞ?​Æ̀ßo\ud835\udc00한dक​wcら\u0085ि０ﾞÿ\u0085\nD\ud83c\udde6０\u0085
+text	4日عbà
+text	(J&8א:%d
+text	\ud801\udc00中국Cÿÿøאà中N本א́ｶ文בら日ı\u2028ａp@6é่İ%ﾞ
+case	dict-de-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	3.0
+packed	filters/DictionaryCompoundWord_0/de.txt	Donau\x0adampf\x0aschiff\x0afahrt\x0akapit\xc3\xa4n\x0ahaus\x0abahn\x0ahof\x0ahaupt\x0arind\x0afleisch\x0aetikett\x0aierung\x0aauf\x0agabe\x0aueber\x0awachung\x0aauto\x0aversicherung\x0alast\x0akraft\x0awagen\x0afahrer\x0a
+packed	filters/DictionaryCompoundWord_0/nl.txt	fiets\x0abel\x0awiel\x0arijwiel\x0abanden\x0aband\x0aplak\x0awinkel\x0ahuis\x0aschoen\x0adoos\x0aziek\x0ahuisarts\x0aarts\x0a
+packed	filters/DictionaryCompoundWord_0/sv.txt	sjuk\x0ahus\x0asjukhus\x0al\xc3\xa4kare\x0abil\x0af\xc3\xb6rs\xc3\xa4kring\x0abolag\x0aj\xc3\xa4rn\x0av\xc3\xa4g\x0astation\x0ak\xc3\xb6k\x0a
+packed	filters/DictionaryCompoundWord_0/empty.txt	# nothing\x0a\x0a
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-not-longest-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	3.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt,sv.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	3.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-not-longest-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt, nl.txt , sv.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	3.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_31
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-not-longest-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_31
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt,sv.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_31
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-not-longest-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt, nl.txt , sv.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_31
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-not-longest-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt,sv.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-not-longest-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt, nl.txt , sv.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-not-longest-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt,sv.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-not-longest-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt, nl.txt , sv.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.7
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-not-longest-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.7
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt,sv.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.7
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-not-longest-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt, nl.txt , sv.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.7
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_CURRENT
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-de-not-longest-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_CURRENT
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt,sv.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_CURRENT
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-all-not-longest-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt, nl.txt , sv.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_CURRENT
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-sizes-small
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt
+prop	filters/DictionaryCompoundWord_0	minWordSize	String	3
+prop	filters/DictionaryCompoundWord_0	minSubwordSize	String	1
+prop	filters/DictionaryCompoundWord_0	maxSubwordSize	String	4
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-sizes-zero
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	minWordSize	String	0
+prop	filters/DictionaryCompoundWord_0	minSubwordSize	String	0
+prop	filters/DictionaryCompoundWord_0	maxSubwordSize	String	0
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-sizes-large
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	minWordSize	String	20
+prop	filters/DictionaryCompoundWord_0	maxSubwordSize	String	100
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-min-over-max
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	minSubwordSize	String	8
+prop	filters/DictionaryCompoundWord_0	maxSubwordSize	String	3
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-negative-min-word
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	minWordSize	String	-1
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-negative-min-subword
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	minSubwordSize	String	-2
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-negative-max-subword
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	maxSubwordSize	String	-3
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-bad-int
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	minWordSize	String	five
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-bad-int-spaces
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	maxSubwordSize	String	 5
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-bool-odd
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	yes
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-no-dictionary
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-empty-dictionary-names
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	,
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-missing-dictionary
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	missing.txt
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-classpath-dictionary
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	org/apache/lucene/analysis/fa/stopwords.txt
+prop	filters/DictionaryCompoundWord_0	minSubwordSize	String	1
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	foo	String	bar
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-empty-file
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	empty.txt
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-after-lowercase-4.3
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/DictionaryCompoundWord_1	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_1	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_1	luceneMatchVersion	String	4.3
+prop	filters/DictionaryCompoundWord_1	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_1/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_1/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_1/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_1/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-twice-4.3
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.3
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+prop	filters/DictionaryCompoundWord_1	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_1	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_1	luceneMatchVersion	String	4.3
+prop	filters/DictionaryCompoundWord_1	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_1/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_1/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_1/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_1/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-after-wdf-4.3
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/DictionaryCompoundWord_1	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_1	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_1	luceneMatchVersion	String	4.3
+prop	filters/DictionaryCompoundWord_1	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_1/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_1/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_1/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_1/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-after-lowercase-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/DictionaryCompoundWord_1	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_1	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_1	luceneMatchVersion	String	LUCENE_44
+prop	filters/DictionaryCompoundWord_1	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_1/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_1/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_1/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_1/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-twice-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+prop	filters/DictionaryCompoundWord_1	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_1	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_1	luceneMatchVersion	String	LUCENE_44
+prop	filters/DictionaryCompoundWord_1	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_1/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_1/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_1/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_1/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-after-wdf-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/WordDelimiter_0	name	String	WordDelimiter
+prop	filters/WordDelimiter_0	catenateAll	String	1
+prop	filters/WordDelimiter_0	preserveOriginal	String	1
+prop	filters/DictionaryCompoundWord_1	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_1	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_1	luceneMatchVersion	String	LUCENE_44
+prop	filters/DictionaryCompoundWord_1	onlyLongestMatch	String	false
+packed	filters/DictionaryCompoundWord_1/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_1/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_1/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_1/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt
+prop	filters/DictionaryCompoundWord_0	onlyLongestMatch	String	false
+prop	filters/DictionaryCompoundWord_0	luceneMatchVersion	String	4.3
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end
+case	dict-letter
+prop	tokenizer	name	String	letter
+prop	filters/DictionaryCompoundWord_0	name	String	DictionaryCompoundWord
+prop	filters/DictionaryCompoundWord_0	dictionary	String	de.txt,nl.txt
+packed	filters/DictionaryCompoundWord_0/de.txt	\c313,147;
+packed	filters/DictionaryCompoundWord_0/nl.txt	\c313,83;
+packed	filters/DictionaryCompoundWord_0/sv.txt	\c313,72;
+packed	filters/DictionaryCompoundWord_0/empty.txt	\c313,11;
+inputs	0-6,6-59,6,60-70
+end

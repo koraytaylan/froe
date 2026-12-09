@@ -1,0 +1,9 @@
+DejaVuSans-Bold|TTF|null|700|0|600001ff|ffff0000|1|020b0803030604020204|DejaVuSans-Bold|/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+DejaVuSans|TTF|null|400|0|600001ff|dfff0000|0|020b0603030804020204|DejaVuSans|/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+DejaVuSansMono-Bold|TTF|null|700|0|600001df|ffdf0000|1|020b0709030604020204|DejaVuSansMono-Bold|/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf
+DejaVuSansMono-BoldOblique|TTF|null|700|0|6000019f|dfd70000|3|020b07090303040b0204|DejaVuSansMono-BoldOblique|/usr/share/fonts/truetype/dejavu/DejaVuSansMono-BoldOblique.ttf
+DejaVuSansMono-Oblique|TTF|null|400|0|6000019f|dfd70000|2|020b06090303040b0204|DejaVuSansMono-Oblique|/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf
+DejaVuSansMono|TTF|null|400|0|600001df|ffdf0000|0|020b0609030804020204|DejaVuSansMono|/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
+DejaVuSerif-Bold|TTF|null|700|0|6000009f|dfd70000|1|02060803050605020204|DejaVuSerif-Bold|/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf
+DejaVuSerif|TTF|null|400|0|6000009f|dfd70000|0|02060603050605020204|DejaVuSerif|/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf
+last resort|LiberationSans

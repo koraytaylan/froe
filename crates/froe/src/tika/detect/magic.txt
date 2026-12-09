@@ -1,0 +1,3221 @@
+m	100	application/x-dbf	m 0 0 r 283f73295e5b5c7830325c7830335c7833305c7833315c7833325c7834335c7836335c7838335c7838425c7843425c7846355c7845355c7846425d2e5b5c7830312d5c7830435d5b5c7830312d5c7831465d2e7b347d283f3a2e5b5e5c7830305d7c5b5c7834312d5c7846465d2e29283f3a5b5e5c7830305c7830315d2e7c2e5b5e5c7830305d292e7b33317d283f3c3d5b5c7830305d5b5e5c7830305d7b302c31307d295b412d5a402b5d -
+m	90	image/x-tga	and 2 m 1 1 - 01010000 - m 8 8 r 2e2a5b5c7835345c7835325c7835355c7834355c7835365c7834395c7835335c7834395c7834465c7834455c7832445c7835385c7834365c7834395c7834435c7834355c7832455c7830305d -
+m	90	image/x-tga	and 2 m 1 1 - 00030000 - m 8 8 r 2e2a5b5c7835345c7835325c7835355c7834355c7835365c7834395c7835335c7834395c7834465c7834455c7832445c7835385c7834365c7834395c7834435c7834355c7832455c7830305d -
+m	90	image/x-tga	and 2 m 1 1 - 00020000 - m 8 8 r 2e2a5b5c7835345c7835325c7835355c7834355c7835365c7834395c7835335c7834395c7834465c7834455c7832445c7835385c7834365c7834395c7834435c7834355c7832455c7830305d -
+m	80	application/x-ms-owner	m 0 0 r 283f73295e285b5c7830352d5c7830465d295b5c7830305c7832302d5c7837455d7b31307d2e7b34337d5c3100 -
+m	80	application/x-endnote-refer	and 2 m 0 50 - 254120 - and 2 m 0 1000 - 0a254420 - m 0 1000 - 0a255420 -
+m	70	application/x-ms-nls	m 0 0 r 283f73295e5c7830442e7b35317d5c7830435c7830305c7830445c7830305c783045 -
+m	70	application/mbox	and 2 m 0 0 - 46726f6d20 - or 9 m 32 256 - 0a46726f6d3a20 - m 32 256 - 0a446174653a20 - m 32 256 - 0a5375626a6563743a20 - m 32 256 - 0a44656c6976657265642d546f3a20 - m 32 256 - 0a52656365697665643a20627920 - m 32 256 - 0a52656365697665643a2076696120 - m 32 256 - 0a52656365697665643a2066726f6d20 - m 32 256 - 0a4d696d652d56657273696f6e3a20 - and 2 m 32 256 i 0a782d - or 8 m 32 8192 - 0a46726f6d3a20 - m 32 8192 - 0a446174653a20 - m 32 8192 - 0a5375626a6563743a20 - m 32 8192 - 0a44656c6976657265642d546f3a20 - m 32 8192 - 0a52656365697665643a20627920 - m 32 8192 - 0a52656365697665643a2076696120 - m 32 8192 - 0a52656365697665643a2066726f6d20 - m 32 8192 - 0a4d696d652d56657273696f6e3a20 -
+m	70	application/x-ms-nls	m 0 0 r 283f73295e5c7834345c7834332e5c783031 -
+m	70	message/x-emlx	m 2 9 - 0a52656c61792d56657273696f6e3a -
+m	70	message/x-emlx	m 2 9 - 0a52657475726e2d506174683a -
+m	70	message/x-emlx	m 2 9 - 0a4d6573736167652d49443a -
+m	70	message/x-emlx	m 2 9 - 0a466f72776172640020746f -
+m	70	message/x-emlx	m 2 9 - 0a4e23210020726e657773 -
+m	70	message/x-emlx	m 2 9 - 0a52656365697665643a -
+m	70	message/x-emlx	m 2 9 - 0a23210020726e657773 -
+m	70	message/x-emlx	m 2 9 - 0a506970650020746f -
+m	70	application/x-bplist	m 0 0 - 62706c6973744000 -
+m	70	application/x-bplist	m 0 0 - 62706c6973740001 -
+m	70	application/x-bplist	m 0 0 - 62706c6973740000 -
+m	70	application/x-bplist	m 0 0 - 62706c6973743136 -
+m	70	application/x-bplist	m 0 0 - 62706c6973743135 -
+m	70	application/x-bplist	m 0 0 - 62706c6973743130 -
+m	70	application/x-bplist	m 0 0 - 62706c6973743031 -
+m	70	application/x-bplist	m 0 0 - 62706c6973743030 -
+m	70	message/x-emlx	m 2 9 - 0a46726f6d3a -
+m	70	message/x-emlx	m 2 9 - 0a446174653a -
+m	60	multipart/related	and 2 m 0 0 - 4d494d452d56657273696f6e3a20312e30 - m 16 512 - 0a436f6e74656e742d547970653a206d756c7469706172742f72656c61746564 -
+m	60	multipart/related	m 0 0 i 66726f6d3a203c73617665642062792077696e646f777320696e7465726e6574206578706c6f72657220383e -
+m	60	application/vnd.etsi.asic-s+zip	and 2 m 0 0 - 504b0304 - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e657473692e617369632d732b7a6970 -
+m	60	application/vnd.etsi.asic-e+zip	and 2 m 0 0 - 504b0304 - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e657473692e617369632d652b7a6970 -
+m	60	video/x-ms-wmv	m 0 8192 - 560043002d003100200041006400760061006e006300650064002000500072006f00660069006c006500 -
+m	60	application/x-stata-dta; version=8	m 0 0 - 3c73746174615f6474613e3c6865616465723e3c72656c656173653e3131333c2f72656c656173653e -
+m	60	application/x-stata-dta; version=14	m 0 0 - 3c73746174615f6474613e3c6865616465723e3c72656c656173653e3131383c2f72656c656173653e -
+m	60	application/x-stata-dta; version=13	m 0 0 - 3c73746174615f6474613e3c6865616465723e3c72656c656173653e3131373c2f72656c656173653e -
+m	60	application/x-stata-dta; version=12	m 0 0 - 3c73746174615f6474613e3c6865616465723e3c72656c656173653e3131353c2f72656c656173653e -
+m	60	application/x-stata-dta; version=10	m 0 0 - 3c73746174615f6474613e3c6865616465723e3c72656c656173653e3131343c2f72656c656173653e -
+m	60	video/x-ms-wmv	m 0 8192 - 570069006e0064006f007700730020004d006500640069006100200056006900640065006f00 -
+m	60	multipart/related	m 0 0 i 66726f6d3a2022736176656420627920696e7465726e6574206578706c6f72657220313122 -
+m	60	audio/x-oggpcm	m 0 0 - 4f67675300000000000000000000000000000000000000000000000000434d202020202000 ffffffff00000000000000000000000000000000000000000000000000ffffffffffffffff
+m	60	audio/speex	m 0 0 - 4f676753000000000000000000000000000000000000000000000000007065657820202000 ffffffff00000000000000000000000000000000000000000000000000ffffffffffffffff
+m	60	audio/opus	m 0 0 - 4f676753000000000000000000000000000000000000000000000000007075734865616400 ffffffff00000000000000000000000000000000000000000000000000ffffffffffffffff
+m	60	video/theora	m 0 0 - 4f676753000000000000000000000000000000000000000000000000007468656f726100 ffffffff00000000000000000000000000000000000000000000000000ffffffffffffff
+m	60	video/daala	m 0 0 - 4f676753000000000000000000000000000000000000000000000000006461616c6100 ffffffff00000000000000000000000000000000000000000000000000ffffffffffff
+m	60	audio/vorbis	m 0 0 - 4f67675300000000000000000000000000000000000000000000000000766f72626973 ffffffff00000000000000000000000000000000000000000000000000ffffffffffff
+m	60	video/x-ogm	m 0 0 - 4f676753000000000000000000000000000000000000000000000000006964656f00 ffffffff00000000000000000000000000000000000000000000000000ffffffffff
+m	60	video/x-oggyuv	m 0 0 - 4f6767530000000000000000000000000000000000000000000000000059555600 ffffffff00000000000000000000000000000000000000000000000000ffffffff
+m	60	video/x-ogguvs	m 0 0 - 4f6767530000000000000000000000000000000000000000000000000056532000 ffffffff00000000000000000000000000000000000000000000000000ffffffff
+m	60	video/x-oggrgb	m 0 0 - 4f6767530000000000000000000000000000000000000000000000000052474200 ffffffff00000000000000000000000000000000000000000000000000ffffffff
+m	60	video/x-dirac	m 0 0 - 4f6767530000000000000000000000000000000000000000000000000042434400 ffffffff00000000000000000000000000000000000000000000000000ffffffff
+m	60	application/x-tika-msworks-spreadsheet	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 1152 4096 - 57006b0073005300530057006f0072006b0042006f006f006b -
+m	60	audio/x-oggflac	m 0 0 - 4f676753000000000000000000000000000000000000000000000000004c4143 ffffffff00000000000000000000000000000000000000000000000000ffffff
+m	60	application/x-debian-package	m 0 0 - 213c617263683e0a64656269616e2d62696e617279 -
+m	60	application/x-font-type1	m 0 0 - 800100000000252150532d41646f6265466f6e74 ffff0000ffffffffffffffffffffffffffffffff
+m	60	application/x-debian-package	m 0 0 - 213c617263683e0a64656269616e2d73706c6974 -
+m	60	application/x-axcrypt	and 2 m 0 0 - c0b9072e4f93f146a015792ca1d9e821 - m 17 17 - 00000002 -
+m	60	application/x-msmoney	m 0 0 - 000100004d534953414d204461746162617365 -
+m	60	application/x-font-type1	m 0 0 - 252150532d41646f6265466f6e742d312e30 -
+m	60	model/vnd.dwf; version=6	and 2 m 0 0 - 28445746205630362e - m 11 11 - 29504b -
+m	60	model/vnd.dwf; version=5	m 0 0 - 28445746205630302e353529 -
+m	60	model/vnd.dwf; version=2	m 0 0 - 28445746205630302e323229 -
+m	60	application/x-internet-archive	m 0 0 - 66696c65646573633a2f2f -
+m	60	video/x-ms-wmv	m 0 8192 - 77006d0076003200 -
+m	60	video/x-m4v	m 4 4 - 667479704d345650 -
+m	60	video/x-m4v	m 4 4 - 667479704d345648 -
+m	60	video/x-m4v	m 4 4 - 667479704d345620 -
+m	60	video/mp4	m 4 4 - 667479706d703432 -
+m	60	video/mp4	m 4 4 - 667479706d703431 -
+m	60	video/3gpp2	m 4 4 - 6674797033673263 -
+m	60	video/3gpp2	m 4 4 - 6674797033673262 -
+m	60	video/3gpp2	m 4 4 - 6674797033673261 -
+m	60	video/3gpp	m 4 4 - 6674797033677337 -
+m	60	video/3gpp	m 4 4 - 6674797033677036 -
+m	60	video/3gpp	m 4 4 - 6674797033677035 -
+m	60	video/3gpp	m 4 4 - 6674797033677034 -
+m	60	video/3gpp	m 4 4 - 6674797033677033 -
+m	60	video/3gpp	m 4 4 - 6674797033677032 -
+m	60	video/3gpp	m 4 4 - 6674797033677031 -
+m	60	video/3gpp	m 4 4 - 6674797033676736 -
+m	60	video/3gpp	m 4 4 - 6674797033676537 -
+m	60	video/3gpp	m 4 4 - 6674797033676536 -
+m	60	image/heif-sequence	m 4 4 - 667479706d736631 -
+m	60	image/heif	m 4 4 - 667479706d696631 -
+m	60	image/heic-sequence	m 4 4 - 6674797068657678 -
+m	60	image/heic-sequence	m 4 4 - 6674797068657663 -
+m	60	image/heic	m 4 4 - 6674797068656978 -
+m	60	image/heic	m 4 4 - 6674797068656963 -
+m	60	image/avif	m 4 4 - 6674797061766966 -
+m	60	audio/mp4	m 4 4 - 667479704d344220 -
+m	60	audio/mp4	m 4 4 - 667479704d344120 -
+m	60	audio/mp4	m 4 4 - 6674797046344220 -
+m	60	audio/mp4	m 4 4 - 6674797046344120 -
+m	60	application/x-rar-compressed; version=5	m 0 0 - 526172211a070100 -
+m	60	application/x-msaccess	m 0 0 - 000100005374616e -
+m	60	application/x-mobipocket-ebook	m 0 60 - 424f4f4b4d4f4249 -
+m	60	application/x-berkeley-db; format=hash; version=5	and 2 m 12 12 - 61150600 - m 16 16 - 09000000 -
+m	60	application/x-berkeley-db; format=hash; version=5	and 2 m 12 12 - 61150600 - m 16 16 - 09000000 -
+m	60	application/x-berkeley-db; format=hash; version=5	and 2 m 12 12 - 00061561 - m 16 16 - 00000009 -
+m	60	application/x-berkeley-db; format=hash; version=4	and 2 m 12 12 - 61150600 - m 16 16 - 08000000 -
+m	60	application/x-berkeley-db; format=hash; version=4	and 2 m 12 12 - 61150600 - m 16 16 - 08000000 -
+m	60	application/x-berkeley-db; format=hash; version=4	and 2 m 12 12 - 00061561 - m 16 16 - 00000008 -
+m	60	application/x-berkeley-db; format=hash; version=3	and 2 m 12 12 - 61150600 - m 16 16 - 07000000 -
+m	60	application/x-berkeley-db; format=hash; version=3	and 2 m 12 12 - 61150600 - m 16 16 - 07000000 -
+m	60	application/x-berkeley-db; format=hash; version=3	and 2 m 12 12 - 00061561 - m 16 16 - 00000007 -
+m	60	application/x-berkeley-db; format=hash; version=2	and 2 m 12 12 - 61150600 - m 16 16 - 05000000 -
+m	60	application/x-berkeley-db; format=hash; version=2	and 2 m 12 12 - 61150600 - m 16 16 - 05000000 -
+m	60	application/x-berkeley-db; format=hash; version=2	and 2 m 12 12 - 00061561 - m 16 16 - 00000005 -
+m	60	application/x-berkeley-db; format=btree; version=4	and 2 m 12 12 - 62310500 - m 16 16 - 09000000 -
+m	60	application/x-berkeley-db; format=btree; version=4	and 2 m 12 12 - 62310500 - m 16 16 - 09000000 -
+m	60	application/x-berkeley-db; format=btree; version=4	and 2 m 12 12 - 00053162 - m 16 16 - 00000009 -
+m	60	application/x-berkeley-db; format=btree; version=3	and 2 m 12 12 - 62310500 - m 16 16 - 08000000 -
+m	60	application/x-berkeley-db; format=btree; version=3	and 2 m 12 12 - 62310500 - m 16 16 - 08000000 -
+m	60	application/x-berkeley-db; format=btree; version=3	and 2 m 12 12 - 00053162 - m 16 16 - 00000008 -
+m	60	application/x-berkeley-db; format=btree; version=2	and 2 m 12 12 - 62310500 - m 16 16 - 06000000 -
+m	60	application/x-berkeley-db; format=btree; version=2	and 2 m 12 12 - 62310500 - m 16 16 - 06000000 -
+m	60	application/x-berkeley-db; format=btree; version=2	and 2 m 12 12 - 00053162 - m 16 16 - 00000006 -
+m	60	application/vnd.ms-excel.workspace.4	and 2 m 0 0 - 09040600 - m 4 4 - 00000001 -
+m	60	application/vnd.ms-excel.workspace.3	and 2 m 0 0 - 09020600 - m 4 4 - 00000001 -
+m	60	application/vnd.ms-excel.sheet.4	and 2 m 0 0 - 09040600 - or 3 m 4 4 - 00001000 - m 4 4 - 00002000 - m 4 4 - 00004000 -
+m	60	application/vnd.ms-excel.sheet.3	and 2 m 0 0 - 09020600 - or 3 m 4 4 - 00001000 - m 4 4 - 00002000 - m 4 4 - 00004000 -
+m	60	application/vnd.ms-excel.sheet.2	and 2 m 0 0 - 09000400 - or 3 m 4 4 - 00001000 - m 4 4 - 00002000 - m 4 4 - 00004000 -
+m	60	application/x-rar-compressed; version=4	m 0 0 - 526172211a0700 -
+m	60	application/coreldraw	and 2 m 0 0 - 52494646 - or 4 m 8 8 - 434452 - m 8 8 - 636472 - m 8 8 - 444553 - m 8 8 - 646573 -
+m	60	audio/x-caf	m 0 0 - 636166668000 -
+m	60	audio/x-caf	m 0 0 - 636166664000 -
+m	60	audio/x-caf	m 0 0 - 636166660002 -
+m	60	audio/x-caf	m 0 0 - 636166660001 -
+m	60	audio/x-caf	m 0 0 - 636166660000 -
+m	60	application/x-msdownload; format=pe64	and 2 m 240 240 - 50450000 - m 244 244 - 6486 -
+m	60	application/x-msdownload; format=pe64	and 2 m 128 128 - 50450000 - m 132 132 - 6486 -
+m	60	application/x-msdownload; format=pe32	and 2 m 240 240 - 50450000 - m 244 244 - 4c01 -
+m	60	application/x-msdownload; format=pe32	and 2 m 128 128 - 50450000 - m 132 132 - 4c01 -
+m	60	application/x-msdownload; format=pe-itanium	and 2 m 240 240 - 50450000 - m 244 244 - 0002 -
+m	60	application/x-msdownload; format=pe-itanium	and 2 m 128 128 - 50450000 - m 132 132 - 0002 -
+m	60	application/x-msdownload; format=pe-armLE	and 2 m 240 240 - 70650000 - m 244 244 - c001 -
+m	60	application/x-msdownload; format=pe-armLE	and 2 m 128 128 - 70650000 - m 132 132 - c001 -
+m	60	application/x-msdownload; format=pe-arm7	and 2 m 240 240 - 70650000 - m 244 244 - c401 -
+m	60	application/x-msdownload; format=pe-arm7	and 2 m 128 128 - 70650000 - m 132 132 - c401 -
+m	60	application/x-bplist	m 0 0 - 62706c697374 -
+m	60	message/news	m 0 0 - 587265663a -
+m	60	message/news	m 0 0 - 506174683a -
+m	60	application/x-shapefile	m 0 0 - 0000270a -
+m	60	application/x-lz4	m 0 0 - 04224d18 -
+m	60	application/x-lz4	m 0 0 - 02214c18 -
+m	60	application/cbor	m 0 0 - d9d9f7 -
+m	55	text/x-robots	min 2 6 m 0 0 i 757365722d6167656e743a - m 0 0 i 736974656d61703a - m 0 1000 i 0a757365722d6167656e743a - m 0 1000 i 0a616c6c6f773a - m 0 1000 i 0a646973616c6c6f773a - m 0 1000 i 0a736974656d61703a -
+m	55	application/x-msdownload; format=pe	and 2 m 0 0 - 4d5a - or 4 m 128 128 - 50450000 - m 176 176 - 50450000 - m 208 208 - 50450000 - m 240 240 - 50450000 -
+m	50	application/vnd.oasis.opendocument.presentation-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e70726573656e746174696f6e2d74656d706c617465 -
+m	50	application/vnd.oasis.opendocument.spreadsheet-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e73707265616473686565742d74656d706c617465 -
+m	50	application/vnd.oasis.opendocument.graphics-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e67726170686963732d74656d706c617465 -
+m	50	application/vnd.oasis.opendocument.formula-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e666f726d756c612d74656d706c617465 -
+m	50	application/vnd.oasis.opendocument.image-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e696d6167652d74656d706c617465 -
+m	50	application/vnd.oasis.opendocument.chart-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e63686172742d74656d706c617465 -
+m	50	text/vnd.graphviz	m 0 0 r 283f73295e283f3a5c732a2f2f5b5e5c6e5d2a0a297b312c31307d5c732a283f3a7374726963745c732b293f283f3a6469293f67726170685c62 -
+m	50	application/vnd.oasis.opendocument.text-template	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e746578742d74656d706c617465 -
+m	50	application/vnd.oasis.opendocument.presentation	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e70726573656e746174696f6e -
+m	50	application/vnd.oasis.opendocument.text-master	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e746578742d6d6173746572 -
+m	50	application/vnd.oasis.opendocument.spreadsheet	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e7370726561647368656574 -
+m	50	text/vnd.graphviz	m 0 0 r 283f73295e5c732a2f5c2a2e7b302c313032347d3f5c2a2f5c732a283f3a7374726963745c732b293f283f3a6469293f67726170685c62 -
+m	50	application/vnd.oasis.opendocument.text-web	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e746578742d776562 -
+m	50	application/vnd.oasis.opendocument.graphics	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e6772617068696373 -
+m	50	application/vnd.oasis.opendocument.formula	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e666f726d756c61 -
+m	50	application/vnd.oasis.opendocument.image	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e696d616765 -
+m	50	application/vnd.oasis.opendocument.chart	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e6368617274 -
+m	50	application/vnd.oasis.opendocument.text	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e74657874 -
+m	50	application/vnd.ms-powerpoint	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 1152 4096 - 50006f0077006500720050006f0069006e0074002044006f00630075006d0065006e0074 -
+m	50	application/vnd.sun.xml.writer	and 2 m 0 0 - 504b - m 30 30 - 6d696d65747970656170706c69636174696f6e2f766e642e73756e2e786d6c2e777269746572 -
+m	50	audio/x-ms-wma	m 0 8192 - 570069006e0064006f007700730020004d006500640069006100200041007500640069006f00 -
+m	50	text/vnd.graphviz	m 0 0 r 283f73295e5c732a283f3a7374726963745c732b293f283f3a6469293f67726170685c62 -
+m	50	application/x-ibooks+zip	and 2 m 0 0 - 504b0304 - m 30 30 - 6d696d65747970656170706c69636174696f6e2f782d69626f6f6b732b7a6970 -
+m	50	application/x-bibtex-text-file	m 0 0 - 25002042696254655800207374616e6461726400206269626c696f6772617068790020 -
+m	50	application/vnd.ms-excel	m 2080 2080 - 466f676c696f0020646900206c61766f726f00204d6963726f736f6674002045786365 -
+m	50	application/x-project	m 0 0 - 4d50582c4d6963726f736f66742050726f6a65637420666f722057696e646f77732c -
+m	50	text/x-python	m 0 0 - 6576616c202265786563202f7573722f6c6f63616c2f62696e2f707974686f6e -
+m	50	application/x-filemaker	and 2 m 14 14 - c04842414d37 - m 525 525 - 4842414d323130314f43543939c102480750726f20372e30c0c0 -
+m	50	application/vnd.ms-excel	m 2080 2080 - 4d6963726f736f66740020457863656c0020352e300020576f726b7368656574 -
+m	50	application/epub+zip	and 2 m 0 0 - 504b0304 - m 30 30 - 6d696d65747970656170706c69636174696f6e2f657075622b7a6970 -
+m	50	text/x-perl	m 0 0 - 6576616c20002265786563202f7573722f6c6f63616c2f62696e2f7065726c -
+m	50	message/rfc822	and 2 m 0 0 r 28587c444b494d7c415243292d - or 12 m 0 8192 i 0a646174653a - m 0 8192 - 0a44656c6976657265642d546f3a - m 0 8192 i 0a66726f6d3a - m 0 8192 i 0a6d6573736167652d69643a - m 0 8192 i 0a6d696d652d76657273696f6e3a - m 0 8192 i 0a72656365697665643a - m 0 8192 i 0a72656c61792d76657273696f6e3a - m 0 8192 i 0a72657475726e2d706174683a - m 0 8192 - 0a5374617475733a - m 0 8192 - 0a557365722d4167656e743a - m 0 8192 - 0a582d4d61696c65723a - m 0 8192 i 0a782d6f726967696e6174696e672d69703a -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e205253412050524956415445204b45592d2d2d2d2d -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e204453412050524956415445204b45592d2d2d2d2d -
+m	50	application/msword	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 1152 4096 - 57006f007200640044006f00630075006d0065006e0074 -
+m	50	application/x-x509-dsa-parameters	m 0 0 - 2d2d2d2d2d424547494e2044534120504152414d45544552532d2d2d2d2d -
+m	50	application/octet-stream	m 10 10 - 230020546869730020697300206100207368656c6c002061726368697665 -
+m	50	application/msword	m 2080 2080 - 4d6963726f736f66740020576f72640020362e300020446f63756d656e74 -
+m	50	application/fits	m 0 0 - 53494d504c4520203d202020202020202020202020202020202020202054 -
+m	50	application/x-x509-ec-parameters	m 0 0 - 2d2d2d2d2d424547494e20454320504152414d45544552532d2d2d2d2d -
+m	50	application/vnd.java.hprof	m 0 0 r 4a4156412050524f46494c45205c645c2e5c645c2e5c645c7530303030 -
+m	50	application/msword	m 2080 2080 - 446f63756d656e746f00204d6963726f736f66740020576f7264002036 -
+m	50	application/mac-binhex40	m 11 11 - 6d75737420626520636f6e76657274656420776974682042696e486578 -
+m	50	application/x-stata-dta	m 0 0 - 3c73746174615f6474613e3c6865616465723e3c72656c656173653e -
+m	50	application/vnd.wordperfect	m 0 0 - 6170706c69636174696f6e2f766e642e776f7264706572666563743b -
+m	50	application/vnd.wolfram.wl	m 0 0 - 23212f7573722f62696e2f656e7620776f6c6672616d736372697074 -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e2050524956415445204b45592d2d2d2d2d -
+m	50	application/x-x509-cert; format=pem	m 0 0 - 2d2d2d2d2d424547494e2043455254494649434154452d2d2d2d2d -
+m	50	text/x-vcalendar	and 2 m 0 0 - 424547494e3a5643414c454e444152 - m 15 30 - 56455253494f4e3a312e30 -
+m	50	text/x-python	m 0 0 - 6576616c202265786563202f7573722f62696e2f707974686f6e -
+m	50	text/calendar	and 2 m 0 0 - 424547494e3a5643414c454e444152 - m 15 30 - 56455253494f4e3a322e30 -
+m	50	image/vnd.dxf; format=binary	m 0 0 - 4175746f4341442042696e617279204458460d0a307831413030 -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e205055424c4943204b45592d2d2d2d2d -
+m	50	application/x-bibtex-text-file	m 73 73 - 25252500200020404269625465582d7374796c652d66696c657b -
+m	50	application/fits	m 0 0 - 53494d504c4520203d2020202020202020202020202020202054 -
+m	50	text/x-diff	m 0 0 - 436f6d6d6f6e00207375626469726563746f726965733a0020 -
+m	50	application/x-isatab-investigation	m 0 0 - 4f4e544f4c4f475920534f55524345205245464552454e4345 -
+m	50	text/x-python	m 0 0 - 2321202f7573722f6c6f63616c2f62696e2f707974686f6e -
+m	50	message/rfc822	and 2 m 0 0 - 582d4e6f7465732d4974656d3a - m 0 8192 - 4d6573736167652d49443a -
+m	50	application/vnd.java.hprof.text	m 0 0 r 4a4156412050524f46494c45205c645c2e5c645c2e5c642c -
+m	50	text/x-python	m 0 0 - 23212f7573722f6c6f63616c2f62696e2f707974686f6e -
+m	50	image/vnd.dxf; format=ascii	and 2 m 0 3 - 300d0a53454354494f4e0d0a - m 12 18 - 320d0a4845414445520d0a -
+m	50	image/vnd.dxb	m 0 0 - 4175746f4341442044584220312e300d0a307831413030 -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e20525341204b45592d2d2d2d2d -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e20445341204b45592d2d2d2d2d -
+m	50	application/x-tika-ooxml	and 2 m 0 0 - 504b0304 - or 2 m 30 30 - 5b436f6e74656e745f54797065735d2e786d6c - m 30 30 - 5f72656c732f2e72656c73 -
+m	50	application/vnd.ms-excel	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 1152 4096 - 57006f0072006b0062006f006f006b -
+m	50	application/postscript	m 0 0 - 252150532d41646f62652d332e3020455053462d332e30 -
+m	50	text/x-python	m 0 0 - 6576616c202265786563202f62696e2f707974686f6e -
+m	50	text/x-awk	m 0 0 - 2321202f7573722f6c6f63616c2f62696e2f6761776b -
+m	50	text/x-perl	m 0 0 - 23212f7573722f6c6f63616c2f62696e2f7065726c -
+m	50	text/x-awk	m 0 0 - 23212f7573722f6c6f63616c2f62696e2f6761776b -
+m	50	application/x-kdelnk	m 0 0 - 5b4b444500204465736b746f700020456e7472795d -
+m	50	application/x-kdelnk	m 0 0 - 2300204b44450020436f6e666967002046696c65 -
+m	50	application/x-x509-key; format=pem	m 0 0 - 2d2d2d2d2d424547494e204b45592d2d2d2d2d -
+m	50	application/x-hwp	m 0 0 - 48575020446f63756d656e742046696c652056 -
+m	50	application/vnd.stardivision.impress	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 2048 2207 - 53746172496d7072657373 -
+m	50	application/vnd.ms-works	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 1152 4096 - 4d00610074004f00530054 -
+m	50	text/x-python	m 0 0 - 2321202f7573722f62696e2f707974686f6e -
+m	50	message/rfc822	min 2 27 m 0 0 i 646174653a - m 0 0 - 44656c6976657265642d546f3a - m 0 0 i 66726f6d3a - m 0 0 i 6d6573736167652d69643a - m 0 0 i 6d696d652d76657273696f6e3a - m 0 0 i 72656365697665643a - m 0 0 i 72656c61792d76657273696f6e3a - m 0 0 i 72657475726e2d706174683a - m 0 0 - 53656e743a - m 0 0 - 5374617475733a - m 0 0 - 557365722d4167656e743a - m 0 0 - 582d4d61696c65723a - m 0 0 i 782d6f726967696e6174696e672d69703a - m 0 1024 i 0a646174653a - m 0 1024 - 0a44656c6976657265642d546f3a - m 0 1024 i 0a66726f6d3a - m 0 1024 i 0a6d696d652d76657273696f6e3a - m 0 1024 i 0a72656365697665643a - m 0 1024 i 0a72656c61792d76657273696f6e3a - m 0 1024 i 0a72657475726e2d706174683a - m 0 1024 - 0a53656e743a - m 0 1024 - 0a5374617475733a - m 0 1024 - 0a5375626a6563743a - m 0 1024 - 0a546f3a - m 0 1024 - 0a557365722d4167656e743a - m 0 1024 - 0a582d4d61696c65723a - m 0 1024 i 0a782d6f726967696e6174696e672d69703a -
+m	50	application/vnd.stardivision.writer	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 2048 2207 - 53746172577269746572 -
+m	50	text/x-python	m 0 0 - 23212f7573722f62696e2f707974686f6e -
+m	50	audio/x-mod	m 0 0 - 457874656e64656400204d6f64756c653a -
+m	50	application/x-x509-cert; format=der	and 2 m 0 0 - 3080 fff8 or 3 m 10 50 - 300d06092a864886f70d0101000500 ffffffffffffffffffffffff00ffff m 10 50 - 300b0609608648016503040300 ffffffffffffffffffffffff00 m 10 50 - 300a06082a8648ce3d040300 ffffffffffffffffffffff00
+m	50	video/x-matroska	m 0 0 - 1a45dfa3934282886d6174726f736b61 -
+m	50	video/mj2	and 2 m 0 0 - 0000000c6a5020200d0a870a - m 20 20 - 6d6a7032 -
+m	50	text/x-awk	m 0 0 - 2321202f7573722f62696e2f6761776b -
+m	50	image/jpx	and 2 m 0 0 - 0000000c6a5020200d0a870a - m 20 20 - 6a707820 -
+m	50	image/jpm	and 2 m 0 0 - 0000000c6a5020200d0a870a - m 20 20 - 6a706d20 -
+m	50	image/jp2	and 2 m 0 0 - 0000000c6a5020200d0a870a - m 20 20 - 6a703220 -
+m	50	application/x-sqlite3	m 0 0 - 53514c69746520666f726d6174203300 -
+m	50	application/x-adobe-indesign	m 0 0 - 0606edf5d81d46e5bd31efe7fe74b71d -
+m	50	application/vnd.stardivision.draw	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 2048 2207 - 5374617244726177 -
+m	50	application/vnd.stardivision.calc	and 2 m 0 8 - d0cf11e0a1b11ae1 - m 2048 2207 - 5374617243616c63 -
+m	50	application/vnd.mif	m 0 0 - 3c4d616b657253637265656e466f6e74 -
+m	50	application/vnd.mif	m 0 0 - 3c4d616b657244696374696f6e617279 -
+m	50	application/pkcs7-signature	m 0 0 - 2d2d2d2d2d424547494e20504b435337 -
+m	50	application/onenote; format=onetoc2	and 2 m 0 0 - a12fff43 - and 2 m 4 4 - d9ef - and 2 m 6 6 - 764c - m 8 8 - 9ee210ea5722765f -
+m	50	application/onenote; format=one	and 2 m 0 0 - e4525c7b - and 2 m 4 4 - 8cd8 - and 2 m 6 6 - a74d - m 8 8 - aeb15378d02996d3 -
+m	50	text/x-python	m 1 1 - 2f62696e2f656e7620707974686f6e -
+m	50	text/x-perl	m 0 0 - 23212f7573722f62696e2f7065726c -
+m	50	text/x-perl	m 0 0 - 23212f62696e2f656e76207065726c -
+m	50	text/x-awk	m 0 0 - 23212f7573722f62696e2f6761776b -
+m	50	text/x-awk	m 0 0 - 2321202f7573722f62696e2f61776b -
+m	50	application/x-texinfo	m 0 0 - 5c696e7075740020746578696e666f -
+m	50	application/x-erdas-hfa	m 0 0 - 454846415f4845414445525f544147 -
+m	50	application/x-bibtex-text-file	m 0 0 i 40696e70726f63656564696e67737b -
+m	50	text/x-python	m 0 0 - 2321202f62696e2f707974686f6e -
+m	50	text/x-awk	m 0 0 - 23212f7573722f62696e2f61776b -
+m	50	message/rfc822	m 0 0 i 72656c61792d76657273696f6e3a -
+m	50	image/vnd.microsoft.icon	m 0 0 - 4241280000002e00000000000000 -
+m	50	application/x-tex	m 0 0 - 5c646f63756d656e747374796c65 -
+m	50	application/x-tex	m 0 0 - 5c646f63756d656e74636c617373 -
+m	50	application/x-latex	m 0 0 - 2500202d2a2d6c617465782d2a2d -
+m	50	application/x-gnumeric	m 39 39 - 3d3c676d723a576f726b626f6f6b -
+m	50	application/x-foxmail	m 0 0 - 1010101010101011111111111153 -
+m	50	application/x-bibtex-text-file	m 0 0 i 40696e636f6c6c656374696f6e7b -
+m	50	application/pkcs7-signature	and 2 m 0 0 - 3084 - m 6 6 - 06092a864886f70d010700a0 ffffffffffffffffffff00ff
+m	50	application/pkcs7-signature	and 2 m 0 0 - 3083 - m 5 5 - 06092a864886f70d010700a0 ffffffffffffffffffff00ff
+m	50	application/pkcs7-signature	and 2 m 0 0 - 3082 - m 4 4 - 06092a864886f70d010700a0 ffffffffffffffffffff00ff
+m	50	application/pkcs7-signature	and 2 m 0 0 - 3081 - m 3 3 - 06092a864886f70d010700a0 ffffffffffffffffffff00ff
+m	50	application/pkcs7-signature	and 2 m 0 0 - 3080 - m 2 2 - 06092a864886f70d010700a0 ffffffffffffffffffff00ff
+m	50	text/x-python	m 0 0 - 23212f62696e2f707974686f6e -
+m	50	application/x-tex	m 0 0 - 5c636f6e74656e74736c696e65 -
+m	50	application/x-dvi	m 14 14 - 1b20546558206f757470757420 -
+m	50	application/x-bibtex-text-file	m 0 0 i 40756e7075626c69736865647b -
+m	50	video/x-msvideo	m 0 0 - 524946460000000041564920 ffffffff00000000ffffffff
+m	50	text/x-awk	m 0 0 - 2321202f62696e2f6761776b -
+m	50	message/rfc822	m 0 0 i 72657475726e2d706174683a -
+m	50	image/x-jp2-container	m 0 0 - 0000000c6a5020200d0a870a -
+m	50	image/webp	m 0 0 - 524946460000000057454250 ffffffff00000000ffffffff
+m	50	application/xml	m 0 0 - fffe3c003f0078006d006c00 -
+m	50	application/xml	m 0 0 - feff003c003f0078006d006c -
+m	50	application/x-bibtex-text-file	m 0 0 i 40746563687265706f72747b -
+m	50	application/x-bibtex-text-file	m 0 0 - 250020426962546558002060 -
+m	50	text/x-vcard	m 0 0 - 424547494e3a5643415244 -
+m	50	text/x-perl	m 0 0 - 23212f62696e2f7065726c -
+m	50	text/x-awk	m 0 0 - 23212f62696e2f6761776b -
+m	50	text/x-awk	m 0 0 - 2321202f62696e2f61776b -
+m	50	message/rfc822	m 0 0 i 6d6573736167652d69643a -
+m	50	message/rfc822	m 0 0 - 466f72776172640020746f -
+m	50	image/fits	m 0 0 - 53494d504c4520203d2020 -
+m	50	application/x-sc	m 38 38 - 5370726561647368656574 -
+m	50	application/x-isatab-assay	m 1 1 - 53616d706c65204e616d65 -
+m	50	application/x-isatab	m 1 1 - 536f75726365204e616d65 -
+m	50	application/x-bittorrent	m 0 0 - 64383a616e6e6f756e6365 -
+m	50	application/x-bibtex-text-file	m 0 0 i 407068647468657369737b -
+m	50	text/x-matlab	m 0 0 - 66756e6374696f6e205b -
+m	50	text/x-diff	m 0 0 - 4f6e6c790020696e0020 -
+m	50	text/x-awk	m 0 0 - 23212f62696e2f61776b -
+m	50	message/rfc822	m 0 0 - 4e23210020726e657773 -
+m	50	image/x-freehand	m 0 24 - 4672656548616e643132 -
+m	50	image/x-freehand	m 0 24 - 4672656548616e643131 -
+m	50	image/x-freehand	m 0 24 - 4672656548616e643130 -
+m	50	image/nitf	m 0 0 - 4e49544630322e313030 -
+m	50	image/nitf	m 0 0 - 4e49544630322e303030 -
+m	50	application/x-tex	m 0 0 - 5c7365746c656e677468 -
+m	50	application/x-sh	m 0 0 - 6576616c202265786563 -
+m	50	application/x-bibtex-text-file	m 0 0 i 40707265616d626c657b -
+m	50	application/vnd.ms-outlook-pst	m 0 0 - 2142444e00000000534d ffffffff00000000ffff
+m	50	application/vnd.mif	m 0 0 - 3c4d616b657246696c65 -
+m	50	message/rfc822	m 0 0 - 582d4d61696c65723a -
+m	50	message/rfc822	m 0 0 - 23210020726e657773 -
+m	50	image/x-xcf	m 0 0 - 67696d702078636620 -
+m	50	image/nitf	m 0 0 - 4e49544630312e3130 -
+m	50	audio/x-mpegurl	m 0 0 - 234558544d33550d0a -
+m	50	audio/amr-wb	m 0 0 - 2321414d522d57420a -
+m	50	application/x-bibtex-text-file	m 0 0 i 4061727469636c657b -
+m	50	application/x-bat	m 0 0 i 406563686f206f6666 -
+m	50	application/vnd.lotus-wordpro	m 0 0 - 576f726450726f0dfb -
+m	50	application/timestamped-data	m 0 0 - 3080060b2a864886f7 -
+m	50	application/msword	m 2112 2112 - 4d53576f7264446f63 -
+m	50	video/quicktime	m 0 0 - 0000000877696465 -
+m	50	model/vnd.dwf	and 2 m 0 0 - 284457462056 - and 2 m 8 8 - 2e - m 11 11 - 29 -
+m	50	message/rfc822	m 0 0 - 506970650020746f -
+m	50	image/x-jbig2	m 0 0 - 974a42320d0a1a0a -
+m	50	image/vnd.djvu	m 0 0 - 41542654464f524d -
+m	50	image/png	m 0 0 - 89504e470d0a1a0a -
+m	50	image/heif-sequence	m 4 4 - 667479706d736631 -
+m	50	image/heif	m 4 4 - 667479706d696631 -
+m	50	image/heic-sequence	m 4 4 - 6674797068657678 -
+m	50	image/heic-sequence	m 4 4 - 6674797068657663 -
+m	50	image/heic	m 4 4 - 6674797068656978 -
+m	50	image/heic	m 4 4 - 6674797068656963 -
+m	50	image/emf	and 2 m 0 0 - 01000000 - m 40 40 - 20454d46 -
+m	50	image/aces	m 0 0 - 762f310102040000 -
+m	50	image/aces	m 0 0 - 762f310102000000 -
+m	50	chemical/x-cdx	m 0 0 - 566a434430313030 -
+m	50	audio/x-mod	m 21 21 - 424d4f443253544d -
+m	50	application/xml	m 0 0 - efbbbf3c3f786d6c -
+m	50	application/x-vhd	m 0 0 - 636f6e6563746978 -
+m	50	application/x-tex	m 0 0 - 5c73656374696f6e -
+m	50	application/x-tex	m 0 0 - 5c63686170746572 -
+m	50	application/x-java-jnilib	and 2 m 0 0 - cafebabe - or 4 m 4096 4096 - feedface - m 4096 4096 - feedfacf - m 4096 4096 - cefaedfe - m 4096 4096 - cffaedfe -
+m	50	application/x-gtar	m 257 257 - 7573746172202000 -
+m	50	application/x-elc	m 0 0 - 3b454c4313000000 -
+m	50	application/x-bibtex-text-file	m 0 0 i 40737472696e677b -
+m	50	application/x-bibtex-text-file	m 0 0 i 406d616e75616c7b -
+m	50	application/x-bibtex-text-file	m 0 0 i 40696e626f6f6b7b -
+m	50	application/x-archive	m 0 0 - 213c617263683e0a -
+m	50	application/vnd.ms-cab-compressed	m 0 0 - 4d53434600000000 -
+m	50	application/vnd.mif	m 0 0 - 3c4d494646696c65 -
+m	50	application/vnd.lotus-wordpro	m 0 0 - 576f726450726f00 -
+m	50	application/pdf	m 0 0 - efbbbf255044462d -
+m	50	message/news	m 0 0 - 41727469636c65 -
+m	50	application/x-stuffit	m 0 0 - 53747566664974 -
+m	50	application/x-hdf	m 0 0 - 894844460d0a1a -
+m	50	application/x-bibtex-text-file	m 73 73 - 25252500200020 -
+m	50	application/vnd.apple.mpegurl	m 0 0 - 234558544d3355 -
+m	50	text/x-diff	m 0 0 - 646966660020 -
+m	50	text/x-diff	m 0 0 - 496e6465783a -
+m	50	image/x-xbitmap	m 0 0 - 2f2a2058504d -
+m	50	image/x-rgb	m 0 0 - 01da01010003 -
+m	50	image/x-pict	m 522 522 - 001102ff0c00 -
+m	50	image/wmf	m 0 0 - d7cdc69a0000 -
+m	50	image/wmf	m 0 0 - 010009000003 -
+m	50	image/vnd.dwg	m 0 0 - 4143322e3232 -
+m	50	image/vnd.dwg	m 0 0 - 4143322e3231 -
+m	50	image/vnd.dwg	m 0 0 - 4143322e3130 -
+m	50	image/vnd.dwg	m 0 0 - 4143312e3530 -
+m	50	image/vnd.dwg	m 0 0 - 4143312e3430 -
+m	50	image/vnd.dwg	m 0 0 - 414330303030 fffff0f0f0f0
+m	50	image/vnd.adobe.photoshop	m 0 0 - 384250530002 -
+m	50	image/vnd.adobe.photoshop	m 0 0 - 384250530001 -
+m	50	image/gif	m 0 0 - 474946383961 -
+m	50	image/gif	m 0 0 - 474946383761 -
+m	50	image/cgm	and 2 m 0 0 - 0020 ffe0 or 4 m 2 64 - 10220001 - m 2 64 - 10220002 - m 2 64 - 10220003 - m 2 64 - 10220004 -
+m	50	image/bmp	and 2 m 0 0 - 424d - and 2 m 26 26 - 0100 - or 7 m 28 28 - 0000 - m 28 28 - 0100 - m 28 28 - 0400 - m 28 28 - 0800 - m 28 28 - 1000 - m 28 28 - 1800 - m 28 28 - 2000 -
+m	50	application/x-xz	m 0 0 - fd377a585a00 -
+m	50	application/x-tex	m 0 0 - 5c72656c6178 -
+m	50	application/x-tex	m 0 0 - 5c696e707574 -
+m	50	application/x-snappy-framed	m 0 0 - 734e61507059 -
+m	50	application/x-sharedlib	and 2 m 0 0 - 7f454c46 - or 2 m 16 16 - 0300 - m 16 16 - 0003 -
+m	50	application/x-object	and 2 m 0 0 - 7f454c46 - or 2 m 16 16 - 0100 - m 16 16 - 0001 -
+m	50	application/x-matlab-data	m 0 0 - 4d41544c4142 -
+m	50	application/x-executable	and 2 m 0 0 - 7f454c46 - or 2 m 16 16 - 0200 - m 16 16 - 0002 -
+m	50	application/x-cpio	m 0 0 - 303730373037 -
+m	50	application/x-cpio	m 0 0 - 303730373032 -
+m	50	application/x-cpio	m 0 0 - 303730373031 -
+m	50	application/x-coredump	and 2 m 0 0 - 7f454c46 - or 2 m 16 16 - 0400 - m 16 16 - 0004 -
+m	50	application/x-bibtex-text-file	m 0 0 i 406d6973637b -
+m	50	application/x-bibtex-text-file	m 0 0 i 40626f6f6b7b -
+m	50	application/x-7z-compressed	and 2 m 0 1 - 377a - m 2 5 - bcaf271c -
+m	50	application/vnd.wordperfect; version=6.x	and 2 m 0 0 - ff575043 - m 10 10 - 0201 -
+m	50	application/vnd.wordperfect; version=5.1	and 2 m 0 0 - ff575043 - m 10 10 - 0001 -
+m	50	application/vnd.wordperfect; version=5.0	and 2 m 0 0 - ff575043 - m 10 10 - 0000 -
+m	50	application/vnd.mif	m 0 0 - 3c4d616b6572 -
+m	50	application/msword	m 0 0 - dba52d000000 -
+m	50	video/x-sgi-movie	m 0 0 - 4d4f5649ff -
+m	50	video/x-sgi-movie	m 0 0 - 4d4f5649fe -
+m	50	video/x-sgi-movie	m 0 0 - 4d4f564902 -
+m	50	video/x-sgi-movie	m 0 0 - 4d4f564901 -
+m	50	video/x-sgi-movie	m 0 0 - 4d4f564900 -
+m	50	video/quicktime	m 4 4 - 736b697000 -
+m	50	video/quicktime	m 4 4 - 706e6f7400 -
+m	50	video/quicktime	m 4 4 - 6d6f6f7600 -
+m	50	video/quicktime	m 4 4 - 6d64617400 -
+m	50	video/quicktime	m 4 4 - 6672656500 -
+m	50	text/x-php	m 0 0 - 3c3f706870 -
+m	50	text/x-diff	m 0 0 - 2a2a2a0020 -
+m	50	image/vnd.dwg	m 0 0 - 4d43302e30 -
+m	50	image/vnd.dwg	m 0 0 - 4143312e32 -
+m	50	image/cgm	m 0 0 - 4245474d46 -
+m	50	application/xml	m 0 0 - 3c3f786d6c -
+m	50	application/xml	m 0 0 - 3c3f584d4c -
+m	50	application/x-sh	m 0 0 - 232100742f -
+m	50	application/x-sh	m 0 0 - 232100202f -
+m	50	application/x-rar-compressed	m 0 0 - 526172211a -
+m	50	application/x-lharc	m 2 2 - 2d6c7a352d -
+m	50	application/x-lharc	m 2 2 - 2d6c7a342d -
+m	50	application/x-lharc	m 2 2 - 2d6c68312d -
+m	50	application/x-lharc	m 2 2 - 2d6c68302d -
+m	50	application/x-lha	m 2 2 - 2d6c7a732d -
+m	50	application/x-lha	m 2 2 - 2d6c68642d -
+m	50	application/x-lha	m 2 2 - 2d6c68202d -
+m	50	application/x-lha	m 2 2 - 2d6c68372d -
+m	50	application/x-lha	m 2 2 - 2d6c68362d -
+m	50	application/x-lha	m 2 2 - 2d6c68352d -
+m	50	application/x-lha	m 2 2 - 2d6c68342d -
+m	50	application/x-lha	m 2 2 - 2d6c68332d -
+m	50	application/x-lha	m 2 2 - 2d6c68322d -
+m	50	application/x-iso9660-image	m 36865 36865 - 4344303031 -
+m	50	application/x-iso9660-image	m 34817 34817 - 4344303031 -
+m	50	application/x-iso9660-image	m 32769 32769 - 4344303031 -
+m	50	application/x-dex	and 2 m 0 0 - 6465780a - m 7 7 - 00 -
+m	50	application/x-archive	m 0 0 - 3d3c61723e -
+m	50	application/x-adobe-indesign-interchange	m 0 100 - 3c3f616964 -
+m	50	application/warc	m 0 0 - 574152432f -
+m	50	application/vnd.ms-excel	m 2121 2121 - 4269666635 -
+m	50	application/vnd.ms-excel	m 2114 2114 - 4269666635 -
+m	50	application/vnd.mif	m 0 0 - 3c426f6f6b -
+m	50	application/vnd.fdf	m 0 0 - 254644462d -
+m	50	application/sereal; version=3	and 2 m 0 0 - 3df3726c - m 4 4 - 03 0f
+m	50	application/sereal; version=2	and 2 m 0 0 - 3d73726c - m 4 4 - 02 0f
+m	50	application/sereal; version=1	and 2 m 0 0 - 3d73726c - m 4 4 - 01 0f
+m	50	application/rtf	m 0 0 - 7b5c727466 -
+m	50	application/pdf	m 0 0 - 255044462d -
+m	50	application/msword	m 0 0 - 504f5e5160 -
+m	50	video/x-msvideo	m 8 8 - 41564920 -
+m	50	video/x-ms-asf	m 0 0 - 3026b275 -
+m	50	video/x-mng	m 0 0 - 8a4d4e47 -
+m	50	video/x-jng	m 0 0 - 8b4a4e47 -
+m	50	video/quicktime	m 4 4 - 66747970 -
+m	50	video/mpeg	m 0 0 - 000001ba -
+m	50	video/mpeg	m 0 0 - 000001b3 -
+m	50	text/x-jsp	m 0 0 - 3c252d2d -
+m	50	text/troff	m 0 0 - 272e5c22 -
+m	50	multipart/appledouble	m 0 0 - 00051607 -
+m	50	image/x-niff	m 0 0 - 49494e31 -
+m	50	image/x-freehand	m 0 0 - 41474434 -
+m	50	image/x-freehand	m 0 0 - 41474433 -
+m	50	image/x-freehand	m 0 0 - 41474432 -
+m	50	image/x-dpx	m 0 0 - 58504453 -
+m	50	image/x-dpx	m 0 0 - 53445058 -
+m	50	image/x-bpg	m 0 0 - 425047fb -
+m	50	image/vnd.zbrush.dcx	m 0 0 - b168de3a -
+m	50	image/vnd.ms-modi	m 0 0 - 45502a00 -
+m	50	image/vnd.microsoft.icon	m 0 0 - 00000100 -
+m	50	image/tiff	m 0 0 - 4d4d002b -
+m	50	image/tiff	m 0 0 - 4d4d002a -
+m	50	image/tiff	m 0 0 - 49492a00 -
+m	50	image/icns	m 0 0 - 69636e73 -
+m	50	audio/x-pn-realaudio	m 0 0 - 2e7261fd -
+m	50	audio/x-mod	m 1080 1080 - 4f4b5441 -
+m	50	audio/x-mod	m 1080 1080 - 4d2e4b2e -
+m	50	audio/x-mod	m 1080 1080 - 4d214b21 -
+m	50	audio/x-mod	m 1080 1080 - 464c5438 -
+m	50	audio/x-mod	m 1080 1080 - 464c5434 -
+m	50	audio/x-mod	m 1080 1080 - 43443831 -
+m	50	audio/x-mod	m 1080 1080 - 3843484e -
+m	50	audio/x-mod	m 1080 1080 - 3643484e -
+m	50	audio/x-mod	m 1080 1080 - 3443484e -
+m	50	audio/x-mod	m 1080 1080 - 3332434e -
+m	50	audio/x-mod	m 1080 1080 - 3136434e -
+m	50	audio/x-mod	m 0 0 - 494d504d -
+m	50	audio/x-flac	m 0 0 - 664c6143 -
+m	50	audio/prs.sid	m 0 0 - 50534944 -
+m	50	application/zstd	m 0 0 - 28b52ffd -
+m	50	application/zip	m 0 0 - 504b0708 -
+m	50	application/zip	m 0 0 - 504b0506 -
+m	50	application/zip	m 0 0 - 504b0304 -
+m	50	application/x-zoo	m 20 20 - dca7c4fd -
+m	50	application/x-uc2-compressed	m 0 0 - 5543321a -
+m	50	application/x-rpm	m 0 0 - edabeedb -
+m	50	application/x-rar-compressed	m 0 0 - 52617221 -
+m	50	application/x-prt	m 8 8 - 304d3343 -
+m	50	application/x-parquet	m 0 0 - 50415231 -
+m	50	application/x-netcdf	m 0 0 - 43444602 -
+m	50	application/x-netcdf	m 0 0 - 43444601 -
+m	50	application/x-netcdf	m 0 0 - 43444601 -
+m	50	application/x-mswrite	m 0 0 - 32be0000 -
+m	50	application/x-mswrite	m 0 0 - 31be0000 -
+m	50	application/x-lzip	m 0 0 - 4c5a4950 -
+m	50	application/x-hdf	m 0 0 - 0e031301 -
+m	50	application/x-grib	m 0 0 - 47524942 -
+m	50	application/x-elf	m 0 0 - 7f454c46 -
+m	50	application/x-chrome-package	m 0 0 - 43723234 -
+m	50	application/x-berkeley-db; format=queue	m 12 12 - 53220400 -
+m	50	application/x-berkeley-db; format=queue	m 12 12 - 53220400 -
+m	50	application/x-berkeley-db; format=queue	m 12 12 - 00042253 -
+m	50	application/x-berkeley-db; format=log	m 12 12 - 88090400 -
+m	50	application/x-berkeley-db; format=log	m 12 12 - 88090400 -
+m	50	application/x-berkeley-db; format=log	m 12 12 - 00040988 -
+m	50	application/x-berkeley-db; format=hash	m 12 12 - 61150600 -
+m	50	application/x-berkeley-db; format=hash	m 0 0 - 61150600 -
+m	50	application/x-berkeley-db; format=hash	m 12 12 - 61150600 -
+m	50	application/x-berkeley-db; format=hash	m 0 0 - 61150600 -
+m	50	application/x-berkeley-db; format=hash	m 12 12 - 00061561 -
+m	50	application/x-berkeley-db; format=hash	m 0 0 - 00061561 -
+m	50	application/x-berkeley-db; format=btree	m 12 12 - 62310500 -
+m	50	application/x-berkeley-db; format=btree	m 0 0 - 62310500 -
+m	50	application/x-berkeley-db; format=btree	m 12 12 - 62310500 -
+m	50	application/x-berkeley-db; format=btree	m 0 0 - 62310500 -
+m	50	application/x-berkeley-db; format=btree	m 12 12 - 00053162 -
+m	50	application/x-berkeley-db; format=btree	m 0 0 - 00053162 -
+m	50	application/x-bat	m 0 0 i 72656d20 -
+m	50	application/x-123	m 0 0 - 00001a00 -
+m	50	application/x-123	m 0 0 - 00000200 -
+m	50	application/wasm	m 0 0 - 0061736d -
+m	50	application/wasm	m 0 0 - 6d736100 -
+m	50	application/vnd.xara	m 0 0 - 78617221 -
+m	50	application/vnd.tcpdump.pcap	m 0 0 - d4c3b2a1 -
+m	50	application/vnd.tcpdump.pcap	m 0 0 - a1b2c3d4 -
+m	50	application/vnd.symbian.install	m 8 8 - 19040010 -
+m	50	application/vnd.rn-realmedia	m 0 0 - 2e524d46 -
+m	50	application/vnd.ms-tnef	m 0 0 - 789f3e22 -
+m	50	application/vnd.ms-htmlhelp	m 0 0 - 49545346 -
+m	50	application/vnd.ms-cab-compressed	m 0 0 - 4d534346 -
+m	50	application/vnd.mif	m 0 0 - 3c4d4d4c -
+m	50	application/vnd.digilite.prolights	m 0 0 - 7f0c442b -
+m	50	application/postscript	m 0 0 - c5d0d3c6 -
+m	50	application/ogg	m 0 0 - 4f676753 -
+m	50	application/msword	m 0 0 - fe370023 -
+m	50	application/msword	m 0 0 - 31be0000 -
+m	50	application/dicom	m 128 128 - 4449434d -
+m	50	application/dash+xml	m 0 0 - 3c4d5044 -
+m	50	application/applefile	m 0 0 - 00051600 -
+m	50	video/x-flv	m 0 0 - 464c56 -
+m	50	text/x-jsp	m 0 0 - 3c2540 -
+m	50	text/vnd.iptc.anpa	m 0 0 - 161601 -
+m	50	text/troff	m 0 0 - 2e5c22 -
+m	50	text/troff	m 0 0 - 275c22 -
+m	50	text/troff	m 0 0 - 272727 -
+m	50	image/x-portable-pixmap	m 0 0 - 50340a -
+m	50	image/x-portable-graymap	m 0 0 - 50350a -
+m	50	image/jpeg	m 0 0 - ffd8ff -
+m	50	application/x-shockwave-flash	m 0 0 - 465753 -
+m	50	application/x-shockwave-flash	m 0 0 - 435753 -
+m	50	application/x-sh	m 0 0 - 23212f -
+m	50	application/postscript	m 0 0 - 042521 -
+m	50	application/msword	m 0 0 - 94a62e -
+m	50	application/mathematica	m 0 0 - 282a2a -
+m	50	application/mathematica	m 0 0 - 282a20 -
+m	50	text/troff	m 0 0 - 5c22 -
+m	50	image/x-portable-pixmap	m 0 0 - 5037 -
+m	50	image/x-portable-pixmap	m 0 0 - 5036 -
+m	50	image/x-portable-pixmap	m 0 0 - 5033 -
+m	50	image/x-portable-graymap	m 0 0 - 5035 -
+m	50	image/x-portable-graymap	m 0 0 - 5032 -
+m	50	image/x-portable-bitmap	m 0 0 - 5034 -
+m	50	image/x-portable-bitmap	m 0 0 - 5031 -
+m	50	application/x-msdownload	m 0 0 - 4d5a -
+m	50	application/x-elc	m 0 0 - 0a28 -
+m	50	application/x-dvi	m 0 0 - f702 -
+m	50	application/x-dvi	m 0 0 - f702 -
+m	50	application/x-cpio	m 0 0 - c771 -
+m	50	application/x-cpio	m 0 0 - 71c7 -
+m	50	application/x-compress	m 0 0 - 1f9d -
+m	50	application/x-arj	m 0 0 - 60ea -
+m	50	application/postscript	m 0 0 - 2521 -
+m	50	application/octet-stream	m 0 0 - ff1f -
+m	50	application/octet-stream	m 0 0 - 1f1e -
+m	50	application/octet-stream	m 0 0 - ff1f -
+m	50	application/octet-stream	m 0 0 - 1f1f -
+m	50	application/octet-stream	m 0 0 - 05cb -
+m	50	application/msword5	m 0 0 - fe37 -
+m	50	application/msword2	m 0 0 - dba5 -
+m	50	application/msword2	m 0 0 - 9ba5 -
+m	45	application/zlib	m 0 0 - 78da -
+m	45	application/zlib	m 0 0 - 789c -
+m	45	application/zlib	m 0 0 - 785e -
+m	45	application/zlib	m 0 0 - 7801 -
+m	45	application/gzip	m 0 0 - 1f8b -
+m	45	application/gzip	m 0 0 - 1f8b -
+m	40	application/x-sas-xport	m 0 0 - 484541444552205245434f52442a2a2a2a2a2a2a4c49425241525920484541444552205245434f524421212121212121 -
+m	40	text/x-matlab	m 0 0 r 66756e6374696f6e205b612d7a412d5a5d5b412d5a612d7a302d395f5d7b302c357d -
+m	40	application/x-font-adobe-metric	m 0 0 - 5374617274466f6e744d657472696373 -
+m	40	text/html	m 0 64 - 3c21646f63747970652068746d6c -
+m	40	text/html	m 0 64 - 3c21646f63747970652048544d4c -
+m	40	text/html	m 0 64 - 3c21444f43545950452068746d6c -
+m	40	text/html	m 0 64 - 3c21444f43545950452048544d4c -
+m	40	text/vtt	m 0 0 - 5745425654542046494c450d -
+m	40	text/vtt	m 0 0 - 5745425654542046494c450a -
+m	40	message/rfc822	m 0 1000 i 0a6d6573736167652d69643a -
+m	40	application/xhtml+xml	m 0 8192 - 3c68746d6c20786d6c6e733d -
+m	40	application/x-stata-dta	m 0 0 - 3c73746174615f6474613e -
+m	40	application/x-sas-data-v6	m 0 0 - 5341532020202020392e30 -
+m	40	application/x-sas-data-v6	m 0 0 - 5341532020202020382e30 -
+m	40	application/x-font-printer-metric	m 0 0 - 000100000000436f707972 ffff0000ffffffffffffff
+m	40	application/x-sas-data-v6	m 0 0 - 5341532020202020372e -
+m	40	application/x-sas-data-v6	m 0 0 - 5341532020202020362e -
+m	40	text/vtt	and 2 m 0 0 - feff - m 2 2 - 5745425654540d -
+m	40	text/vtt	and 2 m 0 0 - feff - m 2 2 - 5745425654540a -
+m	40	application/x-tika-msoffice	m 0 8 - d0cf11e0a1b11ae1 -
+m	40	application/x-sas-data	m 84 84 - 5341532046494c45 -
+m	40	text/vtt	m 0 0 - 5745425654540d -
+m	40	text/vtt	m 0 0 - 5745425654540a -
+m	40	application/x-x509-key; format=der	m 0 0 - 30820000020100 ffff0000fffffc
+m	40	text/html	m 0 64 - 3c7469746c65 -
+m	40	text/html	m 0 64 - 3c5449544c45 -
+m	40	text/html	m 0 0 - 3c7469746c65 -
+m	40	text/html	m 0 0 - 3c5449544c45 -
+m	40	audio/amr	m 0 0 - 2321414d520a -
+m	40	application/x-x509-key; format=der	m 0 0 - 308100020100 ffff00fffffc
+m	40	application/x-tar	m 257 257 - 757374617200 -
+m	40	text/html	m 0 64 - 3c68656164 -
+m	40	text/html	m 0 64 - 3c48544d4c -
+m	40	text/html	m 0 64 - 3c48454144 -
+m	40	text/html	m 0 128 - 3c68746d6c -
+m	40	text/html	m 0 0 - 3c626f6479 -
+m	40	text/html	m 0 0 - 3c424f4459 -
+m	40	audio/amr	m 0 0 - 2321414d52 -
+m	40	application/x-bzip2	m 0 0 - 425a683931 -
+m	40	text/html	m 0 0 - 3c646976 -
+m	40	text/html	m 0 0 - 3c444956 -
+m	40	application/x-matroska	m 0 0 - 1a45dfa3 -
+m	40	application/x-font-ttf	m 0 0 - 00010000 -
+m	40	application/vnd.wordperfect	m 0 0 - ff575043 -
+m	40	application/java-vm	m 0 0 - cafebabe -
+m	40	text/html	m 0 0 - 3c6831 -
+m	40	text/html	m 0 0 - 3c4831 -
+m	40	application/x-mysql-table-definition	m 0 0 - fe010c -
+m	40	application/x-mysql-table-definition	m 0 0 - fe010b -
+m	40	application/x-mysql-table-definition	m 0 0 - fe010a -
+m	40	application/x-mysql-table-definition	m 0 0 - fe0109 -
+m	40	application/x-mysql-table-definition	m 0 0 - fe0108 -
+m	40	application/x-mysql-table-definition	m 0 0 - fe0107 -
+m	40	application/x-mysql-misam-index	m 0 0 - fefe05 -
+m	40	application/x-mysql-misam-index	m 0 0 - fefe03 -
+m	40	application/x-mysql-misam-compressed-index	m 0 0 - fefe07 -
+m	40	application/x-mysql-misam-compressed-index	m 0 0 - fefe06 -
+m	40	application/x-bzip	m 0 0 - 425a68 -
+m	40	image/vnd.zbrush.pcx	and 2 m 0 0 - 0a - or 5 m 1 1 - 00 - m 1 1 - 02 - m 1 1 - 03 - m 1 1 - 04 - m 1 1 - 05 -
+m	30	application/x-bibtex-text-file	and 2 m 0 0 - 25 - or 12 m 2 128 i 0a4061727469636c657b - m 2 128 i 0a40626f6f6b7b - m 2 128 i 0a40696e626f6f6b7b - m 2 128 i 0a40696e636f6c6c656374696f6e7b - m 2 128 i 0a40696e70726f63656564696e67737b - m 2 128 i 0a406d616e75616c7b - m 2 128 i 0a406d6973637b - m 2 128 i 0a40707265616d626c657b - m 2 128 i 0a407068647468657369737b - m 2 128 i 0a40737472696e677b - m 2 128 i 0a40746563687265706f72747b - m 2 128 i 0a40756e7075626c69736865647b -
+m	30	text/vtt	and 2 m 0 0 - 57454256545420 - m 10 50 - 0d0a0d0a -
+m	30	text/x-csrc	m 0 0 - 23696e636c75646520 -
+m	30	text/vtt	and 2 m 0 0 - 57454256545420 - m 10 50 - 0d0d -
+m	30	text/vtt	and 2 m 0 0 - 57454256545420 - m 10 50 - 0a0a -
+m	30	application/inf	m 0 0 - 5b76657273696f6e5d -
+m	30	application/inf	m 0 0 - 5b737472696e67735d -
+m	30	text/x-chdr	m 0 0 - 2369666e64656620 -
+m	30	application/xml	m 0 0 - 3c212d2d -
+m	25	image/x-jp2-codestream	m 0 0 - ff4fff51 -
+m	25	text/x-matlab	and 2 m 0 0 - 25 - m 2 120 - 0d25 -
+m	25	text/x-matlab	and 2 m 0 0 - 25 - m 2 120 - 0a25 -
+m	25	text/x-matlab	m 0 0 - 2525 -
+m	20	text/plain	m 0 0 - 54686973206973204d455441464f4e542c -
+m	20	text/plain	m 0 0 - 54686973206973205465582c -
+m	20	audio/x-aiff	m 0 0 - 464f524d0000000041494646 ffffffff00000000ffffffff
+m	20	audio/x-aiff	m 0 0 - 464f524d0000000041494643 ffffffff00000000ffffffff
+m	20	audio/x-aiff	m 0 0 - 464f524d0000000038535658 ffffffff00000000ffffffff
+m	20	audio/vnd.wave	m 0 0 - 524946460000000057415645 ffffffff00000000ffffffff
+m	20	audio/x-dec-basic	and 2 m 0 0 - 0064732e - or 7 m 12 12 - 00000001 - m 12 12 - 00000002 - m 12 12 - 00000003 - m 12 12 - 00000004 - m 12 12 - 00000005 - m 12 12 - 00000006 - m 12 12 - 00000007 -
+m	20	audio/x-dec-adpcm	and 2 m 0 0 - 0064732e - m 12 12 - 00000013 -
+m	20	audio/x-adpcm	and 2 m 0 0 - 2e736e64 - m 12 12 - 00000013 -
+m	20	audio/basic	and 2 m 0 0 - 2e736e64 - or 7 m 12 12 - 00000001 - m 12 12 - 00000002 - m 12 12 - 00000003 - m 12 12 - 00000004 - m 12 12 - 00000005 - m 12 12 - 00000006 - m 12 12 - 00000007 -
+m	20	audio/basic	m 0 0 - 2e736e64000000 -
+m	20	application/pdf	m 1 512 - 255044462d322e -
+m	20	application/pdf	m 1 512 - 255044462d312e -
+m	20	text/html	m 128 8192 - 3c68746d6c -
+m	20	audio/x-aiff	m 0 0 - 464f524d00 -
+m	20	audio/midi	m 0 0 - 4d546864 -
+m	20	text/plain	m 0 0 - efbbbf -
+m	20	audio/mpeg	m 0 0 - 494433 -
+m	20	text/plain	m 0 0 - 3b3b -
+m	20	text/plain	m 0 0 - fffe -
+m	20	text/plain	m 0 0 - feff -
+m	20	text/plain	m 0 0 - 2f2f -
+m	20	text/plain	m 0 0 - 2f2a -
+m	20	audio/mpeg	m 0 0 - ffff -
+m	20	audio/mpeg	m 0 0 - fffd -
+m	20	audio/mpeg	m 0 0 - fffc -
+m	20	audio/mpeg	m 0 0 - fffb -
+m	20	audio/mpeg	m 0 0 - fffa -
+m	20	audio/mpeg	m 0 0 - fff7 -
+m	20	audio/mpeg	m 0 0 - fff6 -
+m	20	audio/mpeg	m 0 0 - fff5 -
+m	20	audio/mpeg	m 0 0 - fff4 -
+m	20	audio/mpeg	m 0 0 - fff3 -
+m	20	audio/mpeg	m 0 0 - fff2 -
+x	application/atom+xml	http://purl.org/atom/ns#	feed
+x	application/atom+xml	http://www.w3.org/2005/Atom	feed
+x	application/dif+xml	-	DIF
+x	application/dif+xml	http://gcmd.gsfc.nasa.gov/Aboutus/xml/dif/	DIF
+x	application/dita+xml; format=concept	-	concept
+x	application/dita+xml; format=concept	http://docs.oasis-open.org/namespace	concept
+x	application/dita+xml; format=map	-	map
+x	application/dita+xml; format=map	http://docs.oasis-open.org/namespace	map
+x	application/dita+xml; format=task	-	task
+x	application/dita+xml; format=task	http://docs.oasis-open.org/namespace	task
+x	application/dita+xml; format=topic	-	topic
+x	application/dita+xml; format=topic	http://docs.oasis-open.org/namespace	topic
+x	application/dita+xml; format=val	-	val
+x	application/dita+xml; format=val	http://docs.oasis-open.org/namespace	val
+x	application/rdf+xml	-	RDF
+x	application/rdf+xml	http://www.w3.org/1999/02/22-rdf-syntax-ns#	RDF
+x	application/rss+xml	-	rss
+x	application/rss+xml	http://purl.org/rss/1.0/	-
+x	application/smil+xml	-	smil
+x	application/vnd.adobe.xdp+xml	http://ns.adobe.com/xdp/	xdp
+x	application/vnd.adobe.xfdf	http://ns.adobe.com/xfdf/	xfdf
+x	application/vnd.apple.keynote	http://developer.apple.com/namespaces/keynote2	presentation
+x	application/vnd.apple.numbers	http://developer.apple.com/namespaces/ls	document
+x	application/vnd.apple.pages	http://developer.apple.com/namespaces/sl	document
+x	application/vnd.google-earth.kml+xml	-	kml
+x	application/vnd.google-earth.kml+xml	http://www.opengis.net/kml/2.2	kml
+x	application/vnd.google-earth.kml+xml	http://earth.google.com/kml/2.0	kml
+x	application/vnd.google-earth.kml+xml	http://earth.google.com/kml/2.1	kml
+x	application/vnd.google-earth.kml+xml	http://earth.google.com/kml/2.2	kml
+x	application/vnd.iptc.g2.newsmessage+xml	-	newsMessage
+x	application/vnd.iptc.g2.newsmessage+xml	http://iptc.org/std/nar/2006-10-01/	newsMessage
+x	application/vnd.ms-spreadsheetml	urn:schemas-microsoft-com:office:spreadsheet	Workbook
+x	application/vnd.ms-spreadsheetml	-	Workbook
+x	application/vnd.ms-word2006ml	http://schemas.microsoft.com/office/2006/xmlPackage	package
+x	application/vnd.ms-wordml	http://schemas.microsoft.com/office/word/2003/wordml	wordDocument
+x	application/vnd.ms-wordml	-	wordDocument
+x	application/vnd.oasis.opendocument.tika.flat.document	urn:oasis:names:tc:opendocument:xmlns:office:1.0	document
+x	application/x-fictionbook+xml	http://www.gribuser.ru/xml/fictionbook/2.0	FictionBook
+x	application/x-ms-asx	-	asx
+x	application/x-ms-asx	-	ASX
+x	application/x-plist	-	plist
+x	application/x-stata-dta	-	stata_dta
+x	application/x-xliff+xml	urn:oasis:names:tc:xliff:document:1.2	xliff
+x	application/xhtml+xml	http://www.w3.org/1999/xhtml	html
+x	application/xslfo+xml	http://www.w3.org/1999/XSL/Format	root
+x	application/xslt+xml	http://www.w3.org/1999/XSL/Transform	stylesheet
+x	application/xspf+xml	http://xspf.org/ns/0/	playlist
+x	image/svg+xml	http://www.w3.org/2000/svg	svg
+x	image/vnd.adobe.premiere	-	PremiereData
+x	text/html	-	html
+x	text/html	-	HTML
+x	text/html	-	link
+x	text/html	-	LINK
+x	text/html	-	body
+x	text/html	-	BODY
+x	text/html	-	p
+x	text/html	-	P
+x	text/html	-	script
+x	text/html	-	SCRIPT
+x	text/html	-	frameset
+x	text/html	-	FRAMESET
+x	text/iso19139+xml	-	MD_metadata
+x	text/iso19139+xml	http://www.isotc211.org/2005/gmd	MD_metadata
+s	application/activemessage	application/octet-stream
+s	application/andrew-inset	application/octet-stream
+s	application/applefile	application/octet-stream
+s	application/applixware	application/octet-stream
+s	application/atom+xml	application/xml
+s	application/atomcat+xml	application/xml
+s	application/atomicmail	application/octet-stream
+s	application/atomsvc+xml	application/xml
+s	application/auth-policy+xml	application/xml
+s	application/batch-smtp	application/octet-stream
+s	application/beep+xml	application/xml
+s	application/bizagi-modeler	application/zip
+s	application/cals-1840	application/octet-stream
+s	application/cbor	application/octet-stream
+s	application/ccxml+xml	application/xml
+s	application/cea-2018+xml	application/xml
+s	application/cellml+xml	application/xml
+s	application/cnrp+xml	application/xml
+s	application/commonground	application/octet-stream
+s	application/conference-info+xml	application/xml
+s	application/coreldraw	application/octet-stream
+s	application/cpl+xml	application/xml
+s	application/csta+xml	application/xml
+s	application/cstadata+xml	application/xml
+s	application/cu-seeme	application/octet-stream
+s	application/cybercash	application/octet-stream
+s	application/dash+xml	application/xml
+s	application/davmount+xml	application/xml
+s	application/dca-rft	application/octet-stream
+s	application/dec-dx	application/octet-stream
+s	application/dialog-info+xml	application/xml
+s	application/dicom	application/octet-stream
+s	application/dif+xml	application/xml
+s	application/dita+xml	application/xml
+s	application/dita+xml; format=concept	application/dita+xml; format=topic
+s	application/dita+xml; format=map	application/dita+xml
+s	application/dita+xml; format=task	application/dita+xml
+s	application/dita+xml; format=topic	application/dita+xml
+s	application/dita+xml; format=val	application/dita+xml
+s	application/dns	application/octet-stream
+s	application/dvcs	application/octet-stream
+s	application/ecmascript	application/octet-stream
+s	application/edi-consent	application/octet-stream
+s	application/edi-x12	application/octet-stream
+s	application/edifact	application/octet-stream
+s	application/emma+xml	application/xml
+s	application/epp+xml	application/xml
+s	application/epub+zip	application/zip
+s	application/eshop	application/octet-stream
+s	application/example	application/octet-stream
+s	application/fastinfoset	application/octet-stream
+s	application/fastsoap	application/octet-stream
+s	application/fits	application/octet-stream
+s	application/font-tdpfr	application/octet-stream
+s	application/gzip	application/octet-stream
+s	application/h224	application/octet-stream
+s	application/http	application/octet-stream
+s	application/hyperstudio	application/octet-stream
+s	application/ibe-key-request+xml	application/xml
+s	application/ibe-pkg-reply+xml	application/xml
+s	application/ibe-pp-data	application/octet-stream
+s	application/iges	application/octet-stream
+s	application/illustrator	application/postscript
+s	application/im-iscomposing+xml	application/xml
+s	application/index	application/octet-stream
+s	application/index.cmd	application/octet-stream
+s	application/index.obj	application/octet-stream
+s	application/index.response	application/octet-stream
+s	application/index.vnd	application/octet-stream
+s	application/inf	text/plain
+s	application/iotp	application/octet-stream
+s	application/ipp	application/octet-stream
+s	application/isup	application/octet-stream
+s	application/java-archive	application/zip
+s	application/java-serialized-object	application/octet-stream
+s	application/java-vm	application/octet-stream
+s	application/javascript	text/plain
+s	application/json	application/javascript
+s	application/kate	application/ogg
+s	application/kpml-request+xml	application/xml
+s	application/kpml-response+xml	application/xml
+s	application/lost+xml	application/xml
+s	application/mac-binhex40	application/octet-stream
+s	application/mac-compactpro	application/octet-stream
+s	application/macwriteii	application/octet-stream
+s	application/marc	application/octet-stream
+s	application/mathematica	text/plain
+s	application/mathml+xml	application/xml
+s	application/mbms-associated-procedure-description+xml	application/xml
+s	application/mbms-deregister+xml	application/xml
+s	application/mbms-envelope+xml	application/xml
+s	application/mbms-msk+xml	application/xml
+s	application/mbms-msk-response+xml	application/xml
+s	application/mbms-protection-description+xml	application/xml
+s	application/mbms-reception-report+xml	application/xml
+s	application/mbms-register+xml	application/xml
+s	application/mbms-register-response+xml	application/xml
+s	application/mbms-user-service-description+xml	application/xml
+s	application/mbox	text/x-tika-text-based-message
+s	application/media_control+xml	application/xml
+s	application/mediaservercontrol+xml	application/xml
+s	application/mikey	application/octet-stream
+s	application/moss-keys	application/octet-stream
+s	application/moss-signature	application/octet-stream
+s	application/mosskey-data	application/octet-stream
+s	application/mosskey-request	application/octet-stream
+s	application/mp4	application/quicktime
+s	application/mpeg4-generic	application/octet-stream
+s	application/mpeg4-iod	application/octet-stream
+s	application/mpeg4-iod-xmt	application/octet-stream
+s	application/msword	application/x-tika-msoffice
+s	application/msword2	application/octet-stream
+s	application/msword5	application/octet-stream
+s	application/mxf	application/octet-stream
+s	application/nasdata	application/octet-stream
+s	application/news-checkgroups	application/octet-stream
+s	application/news-groupinfo	application/octet-stream
+s	application/news-transmission	application/octet-stream
+s	application/nss	application/octet-stream
+s	application/ocsp-request	application/octet-stream
+s	application/ocsp-response	application/octet-stream
+s	application/octet-stream	-
+s	application/oda	application/octet-stream
+s	application/oebps-package+xml	application/xml
+s	application/ogg	application/octet-stream
+s	application/onenote	application/octet-stream
+s	application/onenote; format=one	application/onenote
+s	application/onenote; format=onetoc2	application/onenote
+s	application/onenote; format=package	application/vnd.ms-cab-compressed
+s	application/parityfec	application/octet-stream
+s	application/patch-ops-error+xml	application/xml
+s	application/pdf	application/octet-stream
+s	application/pgp-encrypted	application/octet-stream
+s	application/pgp-keys	application/octet-stream
+s	application/pgp-signature	application/octet-stream
+s	application/pics-rules	application/octet-stream
+s	application/pidf+xml	application/xml
+s	application/pidf-diff+xml	application/xml
+s	application/pkcs10	application/octet-stream
+s	application/pkcs7-mime	application/octet-stream
+s	application/pkcs7-signature	application/octet-stream
+s	application/pkix-cert	application/octet-stream
+s	application/pkix-crl	application/octet-stream
+s	application/pkix-pkipath	application/octet-stream
+s	application/pkixcmp	application/octet-stream
+s	application/pls+xml	application/xml
+s	application/poc-settings+xml	application/xml
+s	application/postscript	application/octet-stream
+s	application/prs.alvestrand.titrax-sheet	application/octet-stream
+s	application/prs.cww	application/octet-stream
+s	application/prs.nprend	application/octet-stream
+s	application/prs.plucker	application/octet-stream
+s	application/qsig	application/octet-stream
+s	application/quicktime	application/octet-stream
+s	application/rdf+xml	application/xml
+s	application/reginfo+xml	application/xml
+s	application/relax-ng-compact-syntax	text/plain
+s	application/remote-printing	application/octet-stream
+s	application/resource-lists+xml	application/xml
+s	application/resource-lists-diff+xml	application/xml
+s	application/riscos	application/octet-stream
+s	application/rlmi+xml	application/xml
+s	application/rls-services+xml	application/xml
+s	application/rsd+xml	application/xml
+s	application/rss+xml	application/xml
+s	application/rtf	text/plain
+s	application/rtx	application/octet-stream
+s	application/samlassertion+xml	application/xml
+s	application/samlmetadata+xml	application/xml
+s	application/sbml+xml	application/xml
+s	application/scvp-cv-request	application/octet-stream
+s	application/scvp-cv-response	application/octet-stream
+s	application/scvp-vp-request	application/octet-stream
+s	application/scvp-vp-response	application/octet-stream
+s	application/sdp	application/octet-stream
+s	application/sereal	application/octet-stream
+s	application/sereal; version=1	application/sereal
+s	application/sereal; version=2	application/sereal
+s	application/sereal; version=3	application/sereal
+s	application/set-payment	application/octet-stream
+s	application/set-payment-initiation	application/octet-stream
+s	application/set-registration	application/octet-stream
+s	application/set-registration-initiation	application/octet-stream
+s	application/sgml	application/octet-stream
+s	application/sgml-open-catalog	application/octet-stream
+s	application/shf+xml	application/xml
+s	application/sieve	application/octet-stream
+s	application/simple-filter+xml	application/xml
+s	application/simple-message-summary	application/octet-stream
+s	application/simplesymbolcontainer	application/octet-stream
+s	application/slate	application/octet-stream
+s	application/sldworks	application/x-tika-msoffice
+s	application/smil+xml	application/xml
+s	application/soap+fastinfoset	application/octet-stream
+s	application/soap+xml	application/xml
+s	application/sparql-query	application/octet-stream
+s	application/sparql-results+xml	application/xml
+s	application/spirits-event+xml	application/xml
+s	application/srgs	application/octet-stream
+s	application/srgs+xml	application/xml
+s	application/ssml+xml	application/xml
+s	application/timestamp-query	application/octet-stream
+s	application/timestamp-reply	application/octet-stream
+s	application/timestamped-data	application/octet-stream
+s	application/tve-trigger	application/octet-stream
+s	application/ulpfec	application/octet-stream
+s	application/vemmi	application/octet-stream
+s	application/vividence.scriptfile	application/octet-stream
+s	application/vnd.3gpp.bsf+xml	application/xml
+s	application/vnd.3gpp.pic-bw-large	application/octet-stream
+s	application/vnd.3gpp.pic-bw-small	application/octet-stream
+s	application/vnd.3gpp.pic-bw-var	application/octet-stream
+s	application/vnd.3gpp.sms	application/octet-stream
+s	application/vnd.3gpp2.bcmcsinfo+xml	application/xml
+s	application/vnd.3gpp2.sms	application/octet-stream
+s	application/vnd.3gpp2.tcap	application/octet-stream
+s	application/vnd.3m.post-it-notes	application/octet-stream
+s	application/vnd.accpac.simply.aso	application/octet-stream
+s	application/vnd.accpac.simply.imp	application/octet-stream
+s	application/vnd.acucobol	application/octet-stream
+s	application/vnd.acucorp	application/octet-stream
+s	application/vnd.adobe.aftereffects.project	application/octet-stream
+s	application/vnd.adobe.aftereffects.template	application/octet-stream
+s	application/vnd.adobe.air-application-installer-package+zip	application/zip
+s	application/vnd.adobe.indesign-idml-package	application/zip
+s	application/vnd.adobe.xdp+xml	application/xml
+s	application/vnd.adobe.xfdf	application/xml
+s	application/vnd.aether.imp	application/octet-stream
+s	application/vnd.airzip.filesecure.azf	application/octet-stream
+s	application/vnd.airzip.filesecure.azs	application/octet-stream
+s	application/vnd.amazon.ebook	application/octet-stream
+s	application/vnd.americandynamics.acc	application/octet-stream
+s	application/vnd.amiga.ami	application/octet-stream
+s	application/vnd.android.package-archive	application/java-archive
+s	application/vnd.anser-web-certificate-issue-initiation	application/octet-stream
+s	application/vnd.anser-web-funds-transfer-initiation	application/octet-stream
+s	application/vnd.antix.game-component	application/octet-stream
+s	application/vnd.apple.installer+xml	application/xml
+s	application/vnd.apple.iwork	application/zip
+s	application/vnd.apple.keynote	application/vnd.apple.iwork
+s	application/vnd.apple.mpegurl	application/octet-stream
+s	application/vnd.apple.numbers	application/vnd.apple.iwork
+s	application/vnd.apple.pages	application/vnd.apple.iwork
+s	application/vnd.arastra.swi	application/octet-stream
+s	application/vnd.audiograph	application/octet-stream
+s	application/vnd.autopackage	application/octet-stream
+s	application/vnd.avistar+xml	application/xml
+s	application/vnd.blueice.multipass	application/octet-stream
+s	application/vnd.bluetooth.ep.oob	application/octet-stream
+s	application/vnd.bmi	application/octet-stream
+s	application/vnd.businessobjects	application/octet-stream
+s	application/vnd.cab-jscript	application/octet-stream
+s	application/vnd.canon-cpdl	application/octet-stream
+s	application/vnd.canon-lips	application/octet-stream
+s	application/vnd.cendio.thinlinc.clientconf	application/octet-stream
+s	application/vnd.chemdraw+xml	application/xml
+s	application/vnd.chipnuts.karaoke-mmd	application/octet-stream
+s	application/vnd.cinderella	application/octet-stream
+s	application/vnd.cirpack.isdn-ext	application/octet-stream
+s	application/vnd.claymore	application/octet-stream
+s	application/vnd.clonk.c4group	application/octet-stream
+s	application/vnd.commerce-battelle	application/octet-stream
+s	application/vnd.commonspace	application/octet-stream
+s	application/vnd.contact.cmsg	application/octet-stream
+s	application/vnd.cosmocaller	application/octet-stream
+s	application/vnd.crick.clicker	application/octet-stream
+s	application/vnd.crick.clicker.keyboard	application/octet-stream
+s	application/vnd.crick.clicker.palette	application/octet-stream
+s	application/vnd.crick.clicker.template	application/octet-stream
+s	application/vnd.crick.clicker.wordbank	application/octet-stream
+s	application/vnd.criticaltools.wbs+xml	application/xml
+s	application/vnd.ctc-posml	application/octet-stream
+s	application/vnd.ctct.ws+xml	application/xml
+s	application/vnd.cups-pdf	application/octet-stream
+s	application/vnd.cups-postscript	application/octet-stream
+s	application/vnd.cups-ppd	application/octet-stream
+s	application/vnd.cups-raster	application/octet-stream
+s	application/vnd.cups-raw	application/octet-stream
+s	application/vnd.curl.car	application/octet-stream
+s	application/vnd.curl.pcurl	application/octet-stream
+s	application/vnd.cybank	application/octet-stream
+s	application/vnd.data-vision.rdz	application/octet-stream
+s	application/vnd.denovo.fcselayout-link	application/octet-stream
+s	application/vnd.digilite.prolights	application/octet-stream
+s	application/vnd.dir-bi.plate-dl-nosuffix	application/octet-stream
+s	application/vnd.dna	application/octet-stream
+s	application/vnd.dolby.mlp	application/octet-stream
+s	application/vnd.dolby.mobile.1	application/octet-stream
+s	application/vnd.dolby.mobile.2	application/octet-stream
+s	application/vnd.dpgraph	application/octet-stream
+s	application/vnd.dreamfactory	application/octet-stream
+s	application/vnd.dvb.esgcontainer	application/octet-stream
+s	application/vnd.dvb.ipdcdftnotifaccess	application/octet-stream
+s	application/vnd.dvb.ipdcesgaccess	application/octet-stream
+s	application/vnd.dvb.ipdcroaming	application/octet-stream
+s	application/vnd.dvb.iptv.alfec-base	application/octet-stream
+s	application/vnd.dvb.iptv.alfec-enhancement	application/octet-stream
+s	application/vnd.dvb.notif-aggregate-root+xml	application/xml
+s	application/vnd.dvb.notif-container+xml	application/xml
+s	application/vnd.dvb.notif-generic+xml	application/xml
+s	application/vnd.dvb.notif-ia-msglist+xml	application/xml
+s	application/vnd.dvb.notif-ia-registration-request+xml	application/xml
+s	application/vnd.dvb.notif-ia-registration-response+xml	application/xml
+s	application/vnd.dvb.notif-init+xml	application/xml
+s	application/vnd.dxr	application/octet-stream
+s	application/vnd.dynageo	application/octet-stream
+s	application/vnd.ecdis-update	application/octet-stream
+s	application/vnd.ecowin.chart	application/octet-stream
+s	application/vnd.ecowin.filerequest	application/octet-stream
+s	application/vnd.ecowin.fileupdate	application/octet-stream
+s	application/vnd.ecowin.series	application/octet-stream
+s	application/vnd.ecowin.seriesrequest	application/octet-stream
+s	application/vnd.ecowin.seriesupdate	application/octet-stream
+s	application/vnd.emclient.accessrequest+xml	application/xml
+s	application/vnd.enliven	application/octet-stream
+s	application/vnd.epson.esf	application/octet-stream
+s	application/vnd.epson.msf	application/octet-stream
+s	application/vnd.epson.quickanime	application/octet-stream
+s	application/vnd.epson.salt	application/octet-stream
+s	application/vnd.epson.ssf	application/octet-stream
+s	application/vnd.ericsson.quickcall	application/octet-stream
+s	application/vnd.eszigno3+xml	application/xml
+s	application/vnd.etsi.aoc+xml	application/xml
+s	application/vnd.etsi.asic-e+zip	application/zip
+s	application/vnd.etsi.asic-s+zip	application/zip
+s	application/vnd.etsi.cug+xml	application/xml
+s	application/vnd.etsi.iptvcommand+xml	application/xml
+s	application/vnd.etsi.iptvdiscovery+xml	application/xml
+s	application/vnd.etsi.iptvprofile+xml	application/xml
+s	application/vnd.etsi.iptvsad-bc+xml	application/xml
+s	application/vnd.etsi.iptvsad-cod+xml	application/xml
+s	application/vnd.etsi.iptvsad-npvr+xml	application/xml
+s	application/vnd.etsi.iptvueprofile+xml	application/xml
+s	application/vnd.etsi.mcid+xml	application/xml
+s	application/vnd.etsi.sci+xml	application/xml
+s	application/vnd.etsi.simservs+xml	application/xml
+s	application/vnd.eudora.data	application/octet-stream
+s	application/vnd.ezpix-album	application/octet-stream
+s	application/vnd.ezpix-package	application/octet-stream
+s	application/vnd.f-secure.mobile	application/octet-stream
+s	application/vnd.fdf	application/octet-stream
+s	application/vnd.fdsn.mseed	application/octet-stream
+s	application/vnd.fdsn.seed	application/octet-stream
+s	application/vnd.ffsns	application/octet-stream
+s	application/vnd.fints	application/octet-stream
+s	application/vnd.flographit	application/octet-stream
+s	application/vnd.fluxtime.clip	application/octet-stream
+s	application/vnd.font-fontforge-sfd	application/octet-stream
+s	application/vnd.framemaker	application/octet-stream
+s	application/vnd.frogans.fnc	application/octet-stream
+s	application/vnd.frogans.ltf	application/octet-stream
+s	application/vnd.fsc.weblaunch	application/octet-stream
+s	application/vnd.fujitsu.oasys	application/octet-stream
+s	application/vnd.fujitsu.oasys2	application/octet-stream
+s	application/vnd.fujitsu.oasys3	application/octet-stream
+s	application/vnd.fujitsu.oasysgp	application/octet-stream
+s	application/vnd.fujitsu.oasysprs	application/octet-stream
+s	application/vnd.fujixerox.art-ex	application/octet-stream
+s	application/vnd.fujixerox.art4	application/octet-stream
+s	application/vnd.fujixerox.ddd	application/octet-stream
+s	application/vnd.fujixerox.docuworks	application/octet-stream
+s	application/vnd.fujixerox.docuworks.binder	application/octet-stream
+s	application/vnd.fujixerox.hbpl	application/octet-stream
+s	application/vnd.fut-misnet	application/octet-stream
+s	application/vnd.fuzzysheet	application/octet-stream
+s	application/vnd.genomatix.tuxedo	application/octet-stream
+s	application/vnd.geogebra.file	application/octet-stream
+s	application/vnd.geogebra.tool	application/octet-stream
+s	application/vnd.geometry-explorer	application/octet-stream
+s	application/vnd.gmx	application/octet-stream
+s	application/vnd.google-earth.kml+xml	application/xml
+s	application/vnd.google-earth.kmz	application/zip
+s	application/vnd.grafeq	application/octet-stream
+s	application/vnd.gridmp	application/octet-stream
+s	application/vnd.groove-account	application/octet-stream
+s	application/vnd.groove-help	application/octet-stream
+s	application/vnd.groove-identity-message	application/octet-stream
+s	application/vnd.groove-injector	application/octet-stream
+s	application/vnd.groove-tool-message	application/octet-stream
+s	application/vnd.groove-tool-template	application/octet-stream
+s	application/vnd.groove-vcard	application/octet-stream
+s	application/vnd.handheld-entertainment+xml	application/xml
+s	application/vnd.hbci	application/octet-stream
+s	application/vnd.hcl-bireports	application/octet-stream
+s	application/vnd.hhe.lesson-player	application/octet-stream
+s	application/vnd.hp-hpgl	application/octet-stream
+s	application/vnd.hp-hpid	application/octet-stream
+s	application/vnd.hp-hps	application/octet-stream
+s	application/vnd.hp-jlyt	application/octet-stream
+s	application/vnd.hp-pcl	application/octet-stream
+s	application/vnd.hp-pclxl	application/octet-stream
+s	application/vnd.httphone	application/octet-stream
+s	application/vnd.hydrostatix.sof-data	application/octet-stream
+s	application/vnd.hzn-3d-crossword	application/octet-stream
+s	application/vnd.ibm.afplinedata	application/octet-stream
+s	application/vnd.ibm.electronic-media	application/octet-stream
+s	application/vnd.ibm.minipay	application/octet-stream
+s	application/vnd.ibm.modcap	application/octet-stream
+s	application/vnd.ibm.rights-management	application/octet-stream
+s	application/vnd.ibm.secure-container	application/octet-stream
+s	application/vnd.iccprofile	application/octet-stream
+s	application/vnd.igloader	application/octet-stream
+s	application/vnd.immervision-ivp	application/octet-stream
+s	application/vnd.immervision-ivu	application/octet-stream
+s	application/vnd.informedcontrol.rms+xml	application/xml
+s	application/vnd.informix-visionary	application/octet-stream
+s	application/vnd.intercon.formnet	application/octet-stream
+s	application/vnd.intertrust.digibox	application/octet-stream
+s	application/vnd.intertrust.nncp	application/octet-stream
+s	application/vnd.intu.qbo	application/octet-stream
+s	application/vnd.intu.qfx	application/octet-stream
+s	application/vnd.iptc.g2.catalogitem+xml	application/xml
+s	application/vnd.iptc.g2.conceptitem+xml	application/xml
+s	application/vnd.iptc.g2.knowledgeitem+xml	application/xml
+s	application/vnd.iptc.g2.newsitem+xml	application/xml
+s	application/vnd.iptc.g2.newsmessage+xml	application/xml
+s	application/vnd.iptc.g2.packageitem+xml	application/xml
+s	application/vnd.iptc.g2.planningitem+xml	application/xml
+s	application/vnd.ipunplugged.rcprofile	application/octet-stream
+s	application/vnd.irepository.package+xml	application/xml
+s	application/vnd.is-xpr	application/octet-stream
+s	application/vnd.jam	application/octet-stream
+s	application/vnd.japannet-directory-service	application/octet-stream
+s	application/vnd.japannet-jpnstore-wakeup	application/octet-stream
+s	application/vnd.japannet-payment-wakeup	application/octet-stream
+s	application/vnd.japannet-registration	application/octet-stream
+s	application/vnd.japannet-registration-wakeup	application/octet-stream
+s	application/vnd.japannet-setstore-wakeup	application/octet-stream
+s	application/vnd.japannet-verification	application/octet-stream
+s	application/vnd.japannet-verification-wakeup	application/octet-stream
+s	application/vnd.java.hprof	application/octet-stream
+s	application/vnd.java.hprof.text	text/plain
+s	application/vnd.jcp.javame.midlet-rms	application/octet-stream
+s	application/vnd.jisp	application/octet-stream
+s	application/vnd.joost.joda-archive	application/octet-stream
+s	application/vnd.kahootz	application/octet-stream
+s	application/vnd.kde.karbon	application/octet-stream
+s	application/vnd.kde.kchart	application/octet-stream
+s	application/vnd.kde.kformula	application/octet-stream
+s	application/vnd.kde.kivio	application/octet-stream
+s	application/vnd.kde.kontour	application/octet-stream
+s	application/vnd.kde.kpresenter	application/octet-stream
+s	application/vnd.kde.kspread	application/octet-stream
+s	application/vnd.kde.kword	application/octet-stream
+s	application/vnd.kenameaapp	application/octet-stream
+s	application/vnd.kidspiration	application/octet-stream
+s	application/vnd.kinar	application/octet-stream
+s	application/vnd.koan	application/octet-stream
+s	application/vnd.kodak-descriptor	application/octet-stream
+s	application/vnd.liberty-request+xml	application/xml
+s	application/vnd.llamagraphics.life-balance.desktop	application/octet-stream
+s	application/vnd.llamagraphics.life-balance.exchange+xml	application/xml
+s	application/vnd.lotus-1-2-3	application/octet-stream
+s	application/vnd.lotus-approach	application/octet-stream
+s	application/vnd.lotus-freelance	application/octet-stream
+s	application/vnd.lotus-notes	application/octet-stream
+s	application/vnd.lotus-organizer	application/octet-stream
+s	application/vnd.lotus-screencam	application/octet-stream
+s	application/vnd.lotus-wordpro	application/octet-stream
+s	application/vnd.macports.portpkg	application/octet-stream
+s	application/vnd.marlin.drm.actiontoken+xml	application/xml
+s	application/vnd.marlin.drm.conftoken+xml	application/xml
+s	application/vnd.marlin.drm.license+xml	application/xml
+s	application/vnd.marlin.drm.mdcf	application/octet-stream
+s	application/vnd.mcd	application/octet-stream
+s	application/vnd.medcalcdata	application/octet-stream
+s	application/vnd.mediastation.cdkey	application/octet-stream
+s	application/vnd.meridian-slingshot	application/octet-stream
+s	application/vnd.mfer	application/octet-stream
+s	application/vnd.mfmp	application/octet-stream
+s	application/vnd.micrografx.flo	application/octet-stream
+s	application/vnd.micrografx.igx	application/octet-stream
+s	application/vnd.mif	application/octet-stream
+s	application/vnd.mindjet.mindmanager	application/zip
+s	application/vnd.minisoft-hp3000-save	application/octet-stream
+s	application/vnd.mitsubishi.misty-guard.trustweb	application/octet-stream
+s	application/vnd.mobius.daf	application/octet-stream
+s	application/vnd.mobius.dis	application/octet-stream
+s	application/vnd.mobius.mbk	application/octet-stream
+s	application/vnd.mobius.mqy	application/octet-stream
+s	application/vnd.mobius.msl	application/octet-stream
+s	application/vnd.mobius.plc	application/octet-stream
+s	application/vnd.mobius.txf	application/octet-stream
+s	application/vnd.mophun.application	application/octet-stream
+s	application/vnd.mophun.certificate	application/octet-stream
+s	application/vnd.motorola.flexsuite	application/octet-stream
+s	application/vnd.motorola.flexsuite.adsi	application/octet-stream
+s	application/vnd.motorola.flexsuite.fis	application/octet-stream
+s	application/vnd.motorola.flexsuite.gotap	application/octet-stream
+s	application/vnd.motorola.flexsuite.kmr	application/octet-stream
+s	application/vnd.motorola.flexsuite.ttc	application/octet-stream
+s	application/vnd.motorola.flexsuite.wem	application/octet-stream
+s	application/vnd.motorola.iprm	application/octet-stream
+s	application/vnd.mozilla.xul+xml	application/xml
+s	application/vnd.ms-artgalry	application/octet-stream
+s	application/vnd.ms-asf	application/octet-stream
+s	application/vnd.ms-cab-compressed	application/octet-stream
+s	application/vnd.ms-excel	application/x-tika-msoffice
+s	application/vnd.ms-excel.addin.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-excel.sheet.2	application/x-tika-old-excel
+s	application/vnd.ms-excel.sheet.3	application/x-tika-old-excel
+s	application/vnd.ms-excel.sheet.4	application/x-tika-old-excel
+s	application/vnd.ms-excel.sheet.binary.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-excel.sheet.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-excel.template.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-excel.workspace.3	application/x-tika-old-excel
+s	application/vnd.ms-excel.workspace.4	application/x-tika-old-excel
+s	application/vnd.ms-fontobject	application/octet-stream
+s	application/vnd.ms-htmlhelp	application/octet-stream
+s	application/vnd.ms-ims	application/octet-stream
+s	application/vnd.ms-lrm	application/octet-stream
+s	application/vnd.ms-outlook	application/x-tika-msoffice
+s	application/vnd.ms-outlook-pst	application/octet-stream
+s	application/vnd.ms-pki.seccat	application/octet-stream
+s	application/vnd.ms-pki.stl	application/octet-stream
+s	application/vnd.ms-playready.initiator+xml	application/xml
+s	application/vnd.ms-powerpoint	application/x-tika-msoffice
+s	application/vnd.ms-powerpoint.addin.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-powerpoint.presentation.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-powerpoint.slide.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-powerpoint.slideshow.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-powerpoint.template.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-project	application/x-tika-msoffice
+s	application/vnd.ms-spreadsheetml	application/xml
+s	application/vnd.ms-tnef	application/octet-stream
+s	application/vnd.ms-visio.drawing	application/x-tika-visio-ooxml
+s	application/vnd.ms-visio.drawing.macroenabled.12	application/x-tika-visio-ooxml
+s	application/vnd.ms-visio.stencil	application/x-tika-visio-ooxml
+s	application/vnd.ms-visio.stencil.macroenabled.12	application/x-tika-visio-ooxml
+s	application/vnd.ms-visio.template	application/x-tika-visio-ooxml
+s	application/vnd.ms-visio.template.macroenabled.12	application/x-tika-visio-ooxml
+s	application/vnd.ms-wmdrm.lic-chlg-req	application/octet-stream
+s	application/vnd.ms-wmdrm.lic-resp	application/octet-stream
+s	application/vnd.ms-wmdrm.meter-chlg-req	application/octet-stream
+s	application/vnd.ms-wmdrm.meter-resp	application/octet-stream
+s	application/vnd.ms-word.document.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-word.template.macroenabled.12	application/x-tika-ooxml
+s	application/vnd.ms-word2006ml	application/xml
+s	application/vnd.ms-wordml	application/xml
+s	application/vnd.ms-works	application/x-tika-msoffice
+s	application/vnd.ms-wpl	application/octet-stream
+s	application/vnd.ms-xpsdocument	application/x-tika-ooxml
+s	application/vnd.mseq	application/octet-stream
+s	application/vnd.msign	application/octet-stream
+s	application/vnd.multiad.creator	application/octet-stream
+s	application/vnd.multiad.creator.cif	application/octet-stream
+s	application/vnd.music-niff	application/octet-stream
+s	application/vnd.musician	application/octet-stream
+s	application/vnd.muvee.style	application/octet-stream
+s	application/vnd.ncd.control	application/octet-stream
+s	application/vnd.ncd.reference	application/octet-stream
+s	application/vnd.nervana	application/octet-stream
+s	application/vnd.netfpx	application/octet-stream
+s	application/vnd.neurolanguage.nlu	application/octet-stream
+s	application/vnd.noblenet-directory	application/octet-stream
+s	application/vnd.noblenet-sealer	application/octet-stream
+s	application/vnd.noblenet-web	application/octet-stream
+s	application/vnd.nokia.catalogs	application/octet-stream
+s	application/vnd.nokia.conml+wbxml	application/octet-stream
+s	application/vnd.nokia.conml+xml	application/xml
+s	application/vnd.nokia.iptv.config+xml	application/xml
+s	application/vnd.nokia.isds-radio-presets	application/octet-stream
+s	application/vnd.nokia.landmark+wbxml	application/octet-stream
+s	application/vnd.nokia.landmark+xml	application/xml
+s	application/vnd.nokia.landmarkcollection+xml	application/xml
+s	application/vnd.nokia.n-gage.ac+xml	application/xml
+s	application/vnd.nokia.n-gage.data	application/octet-stream
+s	application/vnd.nokia.n-gage.symbian.install	application/octet-stream
+s	application/vnd.nokia.ncd	application/octet-stream
+s	application/vnd.nokia.pcd+wbxml	application/octet-stream
+s	application/vnd.nokia.pcd+xml	application/xml
+s	application/vnd.nokia.radio-preset	application/octet-stream
+s	application/vnd.nokia.radio-presets	application/octet-stream
+s	application/vnd.novadigm.edm	application/octet-stream
+s	application/vnd.novadigm.edx	application/octet-stream
+s	application/vnd.novadigm.ext	application/octet-stream
+s	application/vnd.oasis.opendocument.base	application/octet-stream
+s	application/vnd.oasis.opendocument.chart	application/octet-stream
+s	application/vnd.oasis.opendocument.chart-template	application/octet-stream
+s	application/vnd.oasis.opendocument.flat.presentation	application/vnd.oasis.opendocument.tika.flat.document
+s	application/vnd.oasis.opendocument.flat.spreadsheet	application/vnd.oasis.opendocument.tika.flat.document
+s	application/vnd.oasis.opendocument.flat.text	application/vnd.oasis.opendocument.tika.flat.document
+s	application/vnd.oasis.opendocument.formula	application/zip
+s	application/vnd.oasis.opendocument.formula-template	application/octet-stream
+s	application/vnd.oasis.opendocument.graphics	application/octet-stream
+s	application/vnd.oasis.opendocument.graphics-template	application/octet-stream
+s	application/vnd.oasis.opendocument.image	application/octet-stream
+s	application/vnd.oasis.opendocument.image-template	application/octet-stream
+s	application/vnd.oasis.opendocument.presentation	application/octet-stream
+s	application/vnd.oasis.opendocument.presentation-template	application/octet-stream
+s	application/vnd.oasis.opendocument.spreadsheet	application/octet-stream
+s	application/vnd.oasis.opendocument.spreadsheet-template	application/octet-stream
+s	application/vnd.oasis.opendocument.text	application/octet-stream
+s	application/vnd.oasis.opendocument.text-master	application/octet-stream
+s	application/vnd.oasis.opendocument.text-template	application/octet-stream
+s	application/vnd.oasis.opendocument.text-web	application/octet-stream
+s	application/vnd.oasis.opendocument.tika.flat.document	application/xml
+s	application/vnd.obn	application/octet-stream
+s	application/vnd.olpc-sugar	application/octet-stream
+s	application/vnd.oma-scws-config	application/octet-stream
+s	application/vnd.oma-scws-http-request	application/octet-stream
+s	application/vnd.oma-scws-http-response	application/octet-stream
+s	application/vnd.oma.bcast.associated-procedure-parameter+xml	application/xml
+s	application/vnd.oma.bcast.drm-trigger+xml	application/xml
+s	application/vnd.oma.bcast.imd+xml	application/xml
+s	application/vnd.oma.bcast.ltkm	application/octet-stream
+s	application/vnd.oma.bcast.notification+xml	application/xml
+s	application/vnd.oma.bcast.provisioningtrigger	application/octet-stream
+s	application/vnd.oma.bcast.sgboot	application/octet-stream
+s	application/vnd.oma.bcast.sgdd+xml	application/xml
+s	application/vnd.oma.bcast.sgdu	application/octet-stream
+s	application/vnd.oma.bcast.simple-symbol-container	application/octet-stream
+s	application/vnd.oma.bcast.smartcard-trigger+xml	application/xml
+s	application/vnd.oma.bcast.sprov+xml	application/xml
+s	application/vnd.oma.bcast.stkm	application/octet-stream
+s	application/vnd.oma.dcd	application/octet-stream
+s	application/vnd.oma.dcdc	application/octet-stream
+s	application/vnd.oma.dd2+xml	application/xml
+s	application/vnd.oma.drm.risd+xml	application/xml
+s	application/vnd.oma.group-usage-list+xml	application/xml
+s	application/vnd.oma.poc.detailed-progress-report+xml	application/xml
+s	application/vnd.oma.poc.final-report+xml	application/xml
+s	application/vnd.oma.poc.groups+xml	application/xml
+s	application/vnd.oma.poc.invocation-descriptor+xml	application/xml
+s	application/vnd.oma.poc.optimized-progress-report+xml	application/xml
+s	application/vnd.oma.xcap-directory+xml	application/xml
+s	application/vnd.omads-email+xml	application/xml
+s	application/vnd.omads-file+xml	application/xml
+s	application/vnd.omads-folder+xml	application/xml
+s	application/vnd.omaloc-supl-init	application/octet-stream
+s	application/vnd.openofficeorg.autotext	application/zip
+s	application/vnd.openofficeorg.extension	application/octet-stream
+s	application/vnd.openxmlformats-officedocument.presentationml.presentation	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.presentationml.slide	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.presentationml.slideshow	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.presentationml.template	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.spreadsheetml.sheet	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.spreadsheetml.template	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.wordprocessingml.document	application/x-tika-ooxml
+s	application/vnd.openxmlformats-officedocument.wordprocessingml.template	application/x-tika-ooxml
+s	application/vnd.osa.netdeploy	application/octet-stream
+s	application/vnd.osgi.bundle	application/octet-stream
+s	application/vnd.osgi.dp	application/octet-stream
+s	application/vnd.otps.ct-kip+xml	application/xml
+s	application/vnd.palm	application/octet-stream
+s	application/vnd.paos.xml	application/octet-stream
+s	application/vnd.pg.format	application/octet-stream
+s	application/vnd.pg.osasli	application/octet-stream
+s	application/vnd.piaccess.application-licence	application/octet-stream
+s	application/vnd.picsel	application/octet-stream
+s	application/vnd.poc.group-advertisement+xml	application/xml
+s	application/vnd.pocketlearn	application/octet-stream
+s	application/vnd.powerbuilder6	application/octet-stream
+s	application/vnd.powerbuilder6-s	application/octet-stream
+s	application/vnd.powerbuilder7	application/octet-stream
+s	application/vnd.powerbuilder7-s	application/octet-stream
+s	application/vnd.powerbuilder75	application/octet-stream
+s	application/vnd.powerbuilder75-s	application/octet-stream
+s	application/vnd.preminet	application/octet-stream
+s	application/vnd.previewsystems.box	application/octet-stream
+s	application/vnd.proteus.magazine	application/octet-stream
+s	application/vnd.publishare-delta-tree	application/octet-stream
+s	application/vnd.pvi.ptid1	application/octet-stream
+s	application/vnd.pwg-multiplexed	application/octet-stream
+s	application/vnd.pwg-xhtml-print+xml	application/xml
+s	application/vnd.qualcomm.brew-app-res	application/octet-stream
+s	application/vnd.quark.quarkxpress	application/octet-stream
+s	application/vnd.rapid	application/octet-stream
+s	application/vnd.recordare.musicxml	application/octet-stream
+s	application/vnd.recordare.musicxml+xml	application/xml
+s	application/vnd.renlearn.rlprint	application/octet-stream
+s	application/vnd.rim.cod	application/octet-stream
+s	application/vnd.rn-realmedia	application/octet-stream
+s	application/vnd.route66.link66+xml	application/xml
+s	application/vnd.ruckus.download	application/octet-stream
+s	application/vnd.s3sms	application/octet-stream
+s	application/vnd.sbm.cid	application/octet-stream
+s	application/vnd.sbm.mid2	application/octet-stream
+s	application/vnd.scribus	application/octet-stream
+s	application/vnd.sealed.3df	application/octet-stream
+s	application/vnd.sealed.csf	application/octet-stream
+s	application/vnd.sealed.doc	application/octet-stream
+s	application/vnd.sealed.eml	application/octet-stream
+s	application/vnd.sealed.mht	application/octet-stream
+s	application/vnd.sealed.net	application/octet-stream
+s	application/vnd.sealed.ppt	application/octet-stream
+s	application/vnd.sealed.tiff	application/octet-stream
+s	application/vnd.sealed.xls	application/octet-stream
+s	application/vnd.sealedmedia.softseal.html	application/octet-stream
+s	application/vnd.sealedmedia.softseal.pdf	application/octet-stream
+s	application/vnd.seemail	application/octet-stream
+s	application/vnd.sema	application/octet-stream
+s	application/vnd.semd	application/octet-stream
+s	application/vnd.semf	application/octet-stream
+s	application/vnd.shana.informed.formdata	application/octet-stream
+s	application/vnd.shana.informed.formtemplate	application/octet-stream
+s	application/vnd.shana.informed.interchange	application/octet-stream
+s	application/vnd.shana.informed.package	application/octet-stream
+s	application/vnd.simtech-mindmapper	application/octet-stream
+s	application/vnd.smaf	application/octet-stream
+s	application/vnd.smart.teacher	application/octet-stream
+s	application/vnd.software602.filler.form+xml	application/xml
+s	application/vnd.software602.filler.form-xml-zip	application/octet-stream
+s	application/vnd.solent.sdkm+xml	application/xml
+s	application/vnd.spotfire.dxp	application/octet-stream
+s	application/vnd.spotfire.sfs	application/octet-stream
+s	application/vnd.sss-cod	application/octet-stream
+s	application/vnd.sss-dtf	application/octet-stream
+s	application/vnd.sss-ntf	application/octet-stream
+s	application/vnd.stardivision.calc	application/x-tika-staroffice
+s	application/vnd.stardivision.draw	application/x-tika-staroffice
+s	application/vnd.stardivision.impress	application/x-tika-staroffice
+s	application/vnd.stardivision.math	application/octet-stream
+s	application/vnd.stardivision.writer	application/x-tika-staroffice
+s	application/vnd.stardivision.writer-global	application/octet-stream
+s	application/vnd.street-stream	application/octet-stream
+s	application/vnd.sun.wadl+xml	application/xml
+s	application/vnd.sun.xml.calc	application/zip
+s	application/vnd.sun.xml.calc.template	application/octet-stream
+s	application/vnd.sun.xml.draw	application/zip
+s	application/vnd.sun.xml.draw.template	application/octet-stream
+s	application/vnd.sun.xml.impress	application/zip
+s	application/vnd.sun.xml.impress.template	application/octet-stream
+s	application/vnd.sun.xml.math	application/octet-stream
+s	application/vnd.sun.xml.writer	application/zip
+s	application/vnd.sun.xml.writer.global	application/octet-stream
+s	application/vnd.sun.xml.writer.template	application/vnd.sun.xml.writer
+s	application/vnd.sus-calendar	application/octet-stream
+s	application/vnd.svd	application/octet-stream
+s	application/vnd.swiftview-ics	application/octet-stream
+s	application/vnd.symbian.install	application/octet-stream
+s	application/vnd.syncml+xml	application/xml
+s	application/vnd.syncml.dm+wbxml	application/octet-stream
+s	application/vnd.syncml.dm+xml	application/xml
+s	application/vnd.syncml.dm.notification	application/octet-stream
+s	application/vnd.syncml.ds.notification	application/octet-stream
+s	application/vnd.tao.intent-module-archive	application/octet-stream
+s	application/vnd.tcpdump.pcap	application/octet-stream
+s	application/vnd.tmobile-livetv	application/octet-stream
+s	application/vnd.trid.tpt	application/octet-stream
+s	application/vnd.triscape.mxs	application/octet-stream
+s	application/vnd.trueapp	application/octet-stream
+s	application/vnd.truedoc	application/octet-stream
+s	application/vnd.ufdl	application/octet-stream
+s	application/vnd.uiq.theme	application/octet-stream
+s	application/vnd.umajin	application/octet-stream
+s	application/vnd.unity	application/octet-stream
+s	application/vnd.uoml+xml	application/xml
+s	application/vnd.uplanet.alert	application/octet-stream
+s	application/vnd.uplanet.alert-wbxml	application/octet-stream
+s	application/vnd.uplanet.bearer-choice	application/octet-stream
+s	application/vnd.uplanet.bearer-choice-wbxml	application/octet-stream
+s	application/vnd.uplanet.cacheop	application/octet-stream
+s	application/vnd.uplanet.cacheop-wbxml	application/octet-stream
+s	application/vnd.uplanet.channel	application/octet-stream
+s	application/vnd.uplanet.channel-wbxml	application/octet-stream
+s	application/vnd.uplanet.list	application/octet-stream
+s	application/vnd.uplanet.list-wbxml	application/octet-stream
+s	application/vnd.uplanet.listcmd	application/octet-stream
+s	application/vnd.uplanet.listcmd-wbxml	application/octet-stream
+s	application/vnd.uplanet.signal	application/octet-stream
+s	application/vnd.vcx	application/octet-stream
+s	application/vnd.vd-study	application/octet-stream
+s	application/vnd.vectorworks	application/octet-stream
+s	application/vnd.vidsoft.vidconference	application/octet-stream
+s	application/vnd.visio	application/x-tika-msoffice
+s	application/vnd.visionary	application/octet-stream
+s	application/vnd.vividence.scriptfile	application/octet-stream
+s	application/vnd.vsf	application/octet-stream
+s	application/vnd.wap.sic	application/octet-stream
+s	application/vnd.wap.slc	application/octet-stream
+s	application/vnd.wap.wbxml	application/octet-stream
+s	application/vnd.wap.wmlc	application/octet-stream
+s	application/vnd.wap.wmlscriptc	application/octet-stream
+s	application/vnd.webturbo	application/octet-stream
+s	application/vnd.wfa.wsc	application/octet-stream
+s	application/vnd.wmc	application/octet-stream
+s	application/vnd.wmf.bootstrap	application/octet-stream
+s	application/vnd.wolfram.wl	application/mathematica
+s	application/vnd.wordperfect	application/octet-stream
+s	application/vnd.wordperfect; version=5.0	application/vnd.wordperfect
+s	application/vnd.wordperfect; version=5.1	application/vnd.wordperfect
+s	application/vnd.wordperfect; version=6.x	application/vnd.wordperfect
+s	application/vnd.wqd	application/octet-stream
+s	application/vnd.wrq-hp3000-labelled	application/octet-stream
+s	application/vnd.wt.stf	application/octet-stream
+s	application/vnd.wv.csp+wbxml	application/octet-stream
+s	application/vnd.wv.csp+xml	application/xml
+s	application/vnd.wv.ssp+xml	application/xml
+s	application/vnd.xara	application/octet-stream
+s	application/vnd.xfdl	application/octet-stream
+s	application/vnd.xfdl.webform	application/octet-stream
+s	application/vnd.xmi+xml	application/xml
+s	application/vnd.xmpie.cpkg	application/octet-stream
+s	application/vnd.xmpie.dpkg	application/octet-stream
+s	application/vnd.xmpie.plan	application/octet-stream
+s	application/vnd.xmpie.ppkg	application/octet-stream
+s	application/vnd.xmpie.xlim	application/octet-stream
+s	application/vnd.yamaha.hv-dic	application/octet-stream
+s	application/vnd.yamaha.hv-script	application/octet-stream
+s	application/vnd.yamaha.hv-voice	application/octet-stream
+s	application/vnd.yamaha.openscoreformat	application/octet-stream
+s	application/vnd.yamaha.openscoreformat.osfpvg+xml	application/xml
+s	application/vnd.yamaha.smaf-audio	application/octet-stream
+s	application/vnd.yamaha.smaf-phrase	application/octet-stream
+s	application/vnd.yellowriver-custom-menu	application/octet-stream
+s	application/vnd.zul	application/octet-stream
+s	application/vnd.zzazz.deck+xml	application/xml
+s	application/voicexml+xml	application/xml
+s	application/warc	application/octet-stream
+s	application/wasm	application/octet-stream
+s	application/watcherinfo+xml	application/xml
+s	application/whoispp-query	application/octet-stream
+s	application/whoispp-response	application/octet-stream
+s	application/winhlp	application/octet-stream
+s	application/wita	application/octet-stream
+s	application/wordperfect5.1	application/octet-stream
+s	application/wsdl+xml	application/xml
+s	application/wspolicy+xml	application/xml
+s	application/x-123	application/octet-stream
+s	application/x-7z-compressed	application/octet-stream
+s	application/x-abiword	application/octet-stream
+s	application/x-ace-compressed	application/octet-stream
+s	application/x-adobe-indesign	application/octet-stream
+s	application/x-adobe-indesign-interchange	application/xml
+s	application/x-apple-diskimage	application/octet-stream
+s	application/x-appleworks	application/octet-stream
+s	application/x-archive	application/octet-stream
+s	application/x-arj	application/octet-stream
+s	application/x-authorware-bin	application/octet-stream
+s	application/x-authorware-map	application/octet-stream
+s	application/x-authorware-seg	application/octet-stream
+s	application/x-axcrypt	application/octet-stream
+s	application/x-bat	text/plain
+s	application/x-bcpio	application/octet-stream
+s	application/x-berkeley-db	application/octet-stream
+s	application/x-berkeley-db; format=btree	application/x-berkeley-db
+s	application/x-berkeley-db; format=btree; version=2	application/x-berkeley-db; format=btree
+s	application/x-berkeley-db; format=btree; version=3	application/x-berkeley-db; format=btree
+s	application/x-berkeley-db; format=btree; version=4	application/x-berkeley-db; format=btree
+s	application/x-berkeley-db; format=hash	application/x-berkeley-db
+s	application/x-berkeley-db; format=hash; version=2	application/x-berkeley-db; format=hash
+s	application/x-berkeley-db; format=hash; version=3	application/x-berkeley-db; format=hash
+s	application/x-berkeley-db; format=hash; version=4	application/x-berkeley-db; format=hash
+s	application/x-berkeley-db; format=hash; version=5	application/x-berkeley-db; format=hash
+s	application/x-berkeley-db; format=log	application/x-berkeley-db
+s	application/x-berkeley-db; format=queue	application/x-berkeley-db
+s	application/x-bibtex-text-file	text/plain
+s	application/x-bittorrent	application/octet-stream
+s	application/x-bplist	application/octet-stream
+s	application/x-brotli	application/octet-stream
+s	application/x-bzip	application/octet-stream
+s	application/x-bzip2	application/x-bzip
+s	application/x-cdlink	application/octet-stream
+s	application/x-chat	application/octet-stream
+s	application/x-chess-pgn	application/octet-stream
+s	application/x-chrome-package	application/octet-stream
+s	application/x-compress	application/octet-stream
+s	application/x-coredump	application/x-elf
+s	application/x-corelpresentations	application/x-tika-msoffice
+s	application/x-cpio	application/octet-stream
+s	application/x-csh	application/octet-stream
+s	application/x-dbf	application/octet-stream
+s	application/x-debian-package	application/x-archive
+s	application/x-dex	application/octet-stream
+s	application/x-director	application/octet-stream
+s	application/x-doom	application/octet-stream
+s	application/x-dosexec	application/x-msdownload
+s	application/x-dtbncx+xml	application/xml
+s	application/x-dtbook+xml	application/xml
+s	application/x-dtbresource+xml	application/xml
+s	application/x-dvi	application/octet-stream
+s	application/x-elc	application/octet-stream
+s	application/x-elf	application/octet-stream
+s	application/x-endnote-refer	application/octet-stream
+s	application/x-erdas-hfa	application/octet-stream
+s	application/x-executable	application/x-elf
+s	application/x-fictionbook+xml	application/xml
+s	application/x-filemaker	application/octet-stream
+s	application/x-font-adobe-metric	application/octet-stream
+s	application/x-font-bdf	application/octet-stream
+s	application/x-font-dos	application/octet-stream
+s	application/x-font-framemaker	application/octet-stream
+s	application/x-font-ghostscript	application/octet-stream
+s	application/x-font-libgrx	application/octet-stream
+s	application/x-font-linux-psf	application/octet-stream
+s	application/x-font-otf	application/octet-stream
+s	application/x-font-pcf	application/octet-stream
+s	application/x-font-printer-metric	application/octet-stream
+s	application/x-font-snf	application/octet-stream
+s	application/x-font-speedo	application/octet-stream
+s	application/x-font-sunos-news	application/octet-stream
+s	application/x-font-ttf	application/octet-stream
+s	application/x-font-type1	application/octet-stream
+s	application/x-font-vfont	application/octet-stream
+s	application/x-foxmail	application/octet-stream
+s	application/x-futuresplash	application/octet-stream
+s	application/x-gnucash	application/octet-stream
+s	application/x-gnumeric	application/octet-stream
+s	application/x-grib	application/octet-stream
+s	application/x-gtar	application/x-tar
+s	application/x-hdf	application/octet-stream
+s	application/x-hwp	application/octet-stream
+s	application/x-hwp-v5	application/x-tika-msoffice
+s	application/x-ibooks+zip	application/epub+zip
+s	application/x-internet-archive	application/octet-stream
+s	application/x-isatab	application/octet-stream
+s	application/x-isatab-assay	application/octet-stream
+s	application/x-isatab-investigation	application/octet-stream
+s	application/x-iso9660-image	application/octet-stream
+s	application/x-itunes-bplist	application/x-bplist
+s	application/x-itunes-ipa	application/zip
+s	application/x-java-jnilib	application/octet-stream
+s	application/x-java-jnlp-file	application/octet-stream
+s	application/x-java-pack200	application/octet-stream
+s	application/x-kdelnk	application/octet-stream
+s	application/x-killustrator	application/octet-stream
+s	application/x-latex	application/x-tex
+s	application/x-lha	application/octet-stream
+s	application/x-lharc	application/octet-stream
+s	application/x-lz4	application/octet-stream
+s	application/x-lzip	application/octet-stream
+s	application/x-lzma	application/octet-stream
+s	application/x-matlab-data	application/octet-stream
+s	application/x-matroska	application/octet-stream
+s	application/x-memgraph	application/x-bplist
+s	application/x-mobipocket-ebook	application/octet-stream
+s	application/x-ms-application	application/octet-stream
+s	application/x-ms-asx	application/xml
+s	application/x-ms-installer	application/x-tika-msoffice
+s	application/x-ms-nls	application/octet-stream
+s	application/x-ms-owner	application/octet-stream
+s	application/x-ms-wmd	application/octet-stream
+s	application/x-ms-wmz	application/gzip
+s	application/x-ms-xbap	application/octet-stream
+s	application/x-msaccess	application/octet-stream
+s	application/x-msbinder	application/octet-stream
+s	application/x-mscardfile	application/octet-stream
+s	application/x-msclip	application/octet-stream
+s	application/x-msdownload	application/octet-stream
+s	application/x-msdownload; format=pe	application/x-msdownload
+s	application/x-msdownload; format=pe-arm7	application/x-msdownload; format=pe
+s	application/x-msdownload; format=pe-armLE	application/x-msdownload; format=pe
+s	application/x-msdownload; format=pe-itanium	application/x-msdownload; format=pe
+s	application/x-msdownload; format=pe32	application/x-msdownload; format=pe
+s	application/x-msdownload; format=pe64	application/x-msdownload; format=pe
+s	application/x-msmediaview	application/octet-stream
+s	application/x-msmoney	application/octet-stream
+s	application/x-mspublisher	application/octet-stream
+s	application/x-msschedule	application/octet-stream
+s	application/x-msterminal	application/octet-stream
+s	application/x-mswrite	application/octet-stream
+s	application/x-mysql-db	application/octet-stream
+s	application/x-mysql-misam-compressed-index	application/x-mysql-db
+s	application/x-mysql-misam-data	application/x-mysql-db
+s	application/x-mysql-misam-index	application/x-mysql-db
+s	application/x-mysql-table-definition	application/x-mysql-db
+s	application/x-netcdf	application/octet-stream
+s	application/x-object	application/x-elf
+s	application/x-parquet	application/octet-stream
+s	application/x-pkcs12	application/octet-stream
+s	application/x-pkcs7-certificates	application/octet-stream
+s	application/x-pkcs7-certreqresp	application/octet-stream
+s	application/x-plist	application/xml
+s	application/x-project	text/plain
+s	application/x-prt	application/octet-stream
+s	application/x-quattro-pro	application/octet-stream
+s	application/x-rar-compressed	application/octet-stream
+s	application/x-rar-compressed; version=4	application/x-rar-compressed
+s	application/x-rar-compressed; version=5	application/x-rar-compressed
+s	application/x-roxio-toast	application/x-iso9660-image
+s	application/x-rpm	application/octet-stream
+s	application/x-sas	text/plain
+s	application/x-sas-access	application/octet-stream
+s	application/x-sas-audit	application/octet-stream
+s	application/x-sas-backup	application/octet-stream
+s	application/x-sas-catalog	application/octet-stream
+s	application/x-sas-data	application/octet-stream
+s	application/x-sas-data-index	application/octet-stream
+s	application/x-sas-data-v6	application/octet-stream
+s	application/x-sas-dmdb	application/octet-stream
+s	application/x-sas-fdb	application/octet-stream
+s	application/x-sas-itemstor	application/octet-stream
+s	application/x-sas-mddb	application/octet-stream
+s	application/x-sas-program-data	application/octet-stream
+s	application/x-sas-putility	application/octet-stream
+s	application/x-sas-transport	application/octet-stream
+s	application/x-sas-utility	application/octet-stream
+s	application/x-sas-view	application/octet-stream
+s	application/x-sas-xport	application/octet-stream
+s	application/x-sc	application/octet-stream
+s	application/x-sfdu	text/plain
+s	application/x-sh	text/plain
+s	application/x-shapefile	application/octet-stream
+s	application/x-shar	application/octet-stream
+s	application/x-sharedlib	application/x-elf
+s	application/x-shockwave-flash	application/octet-stream
+s	application/x-silverlight-app	application/octet-stream
+s	application/x-snappy-framed	application/octet-stream
+s	application/x-sqlite3	application/octet-stream
+s	application/x-staroffice-template	application/x-tika-staroffice
+s	application/x-stata-do	application/octet-stream
+s	application/x-stata-dta	application/octet-stream
+s	application/x-stata-dta; version=10	application/x-stata-dta
+s	application/x-stata-dta; version=12	application/x-stata-dta
+s	application/x-stata-dta; version=13	application/x-stata-dta
+s	application/x-stata-dta; version=14	application/x-stata-dta
+s	application/x-stata-dta; version=8	application/x-stata-dta
+s	application/x-stuffit	application/octet-stream
+s	application/x-stuffitx	application/octet-stream
+s	application/x-sv4cpio	application/octet-stream
+s	application/x-sv4crc	application/octet-stream
+s	application/x-tar	application/octet-stream
+s	application/x-tex	text/plain
+s	application/x-tex-tfm	application/octet-stream
+s	application/x-texinfo	application/octet-stream
+s	application/x-tika-iworks-protected	application/vnd.apple.iwork
+s	application/x-tika-java-enterprise-archive	application/java-archive
+s	application/x-tika-java-web-archive	application/java-archive
+s	application/x-tika-msoffice	application/octet-stream
+s	application/x-tika-msoffice-embedded	application/x-tika-msoffice
+s	application/x-tika-msoffice-embedded; format=comp_obj	application/x-tika-msoffice-embedded
+s	application/x-tika-msoffice-embedded; format=ole10_native	application/x-tika-msoffice-embedded
+s	application/x-tika-msworks-spreadsheet	application/vnd.ms-excel
+s	application/x-tika-old-excel	application/octet-stream
+s	application/x-tika-ooxml	application/zip
+s	application/x-tika-ooxml-protected	application/x-tika-ooxml
+s	application/x-tika-staroffice	application/x-tika-msoffice
+s	application/x-tika-unix-dump	application/octet-stream
+s	application/x-tika-visio-ooxml	application/x-tika-ooxml
+s	application/x-uc2-compressed	application/octet-stream
+s	application/x-ustar	application/octet-stream
+s	application/x-vhd	application/octet-stream
+s	application/x-vmdk	application/octet-stream
+s	application/x-wais-source	application/octet-stream
+s	application/x-webarchive	application/x-bplist
+s	application/x-x509-cert	application/octet-stream
+s	application/x-x509-cert; format=der	application/x-x509-cert
+s	application/x-x509-cert; format=pem	application/x-x509-cert
+s	application/x-x509-dsa-parameters	application/octet-stream
+s	application/x-x509-ec-parameters	application/octet-stream
+s	application/x-x509-key	application/octet-stream
+s	application/x-x509-key; format=der	application/x-x509-key
+s	application/x-x509-key; format=pem	application/x-x509-key
+s	application/x-xfig	application/octet-stream
+s	application/x-xliff+xml	application/xml
+s	application/x-xliff+zip	application/zip
+s	application/x-xmind	application/zip
+s	application/x-xpinstall	application/octet-stream
+s	application/x-xz	application/octet-stream
+s	application/x-zoo	application/octet-stream
+s	application/x400-bp	application/octet-stream
+s	application/xcap-att+xml	application/xml
+s	application/xcap-caps+xml	application/xml
+s	application/xcap-el+xml	application/xml
+s	application/xcap-error+xml	application/xml
+s	application/xcap-ns+xml	application/xml
+s	application/xcon-conference-info+xml	application/xml
+s	application/xcon-conference-info-diff+xml	application/xml
+s	application/xenc+xml	application/xml
+s	application/xhtml+xml	application/xml
+s	application/xhtml-voice+xml	application/xml
+s	application/xml	text/plain
+s	application/xml-dtd	text/plain
+s	application/xml-external-parsed-entity	application/octet-stream
+s	application/xmpp+xml	application/xml
+s	application/xop+xml	application/xml
+s	application/xquery	text/plain
+s	application/xslfo+xml	application/xml
+s	application/xslt+xml	application/xml
+s	application/xspf+xml	application/xml
+s	application/xv+xml	application/xml
+s	application/zip	application/octet-stream
+s	application/zlib	application/octet-stream
+s	application/zstd	application/octet-stream
+s	audio/32kadpcm	application/octet-stream
+s	audio/3gpp	application/octet-stream
+s	audio/3gpp2	application/octet-stream
+s	audio/ac3	application/octet-stream
+s	audio/adpcm	application/octet-stream
+s	audio/amr	application/octet-stream
+s	audio/amr-wb	audio/amr
+s	audio/amr-wb+	audio/amr
+s	audio/asc	application/octet-stream
+s	audio/basic	application/octet-stream
+s	audio/bv16	application/octet-stream
+s	audio/bv32	application/octet-stream
+s	audio/clearmode	application/octet-stream
+s	audio/cn	application/octet-stream
+s	audio/dat12	application/octet-stream
+s	audio/dls	application/octet-stream
+s	audio/dsr-es201108	application/octet-stream
+s	audio/dsr-es202050	application/octet-stream
+s	audio/dsr-es202211	application/octet-stream
+s	audio/dsr-es202212	application/octet-stream
+s	audio/dvi4	application/octet-stream
+s	audio/eac3	application/octet-stream
+s	audio/evrc	application/octet-stream
+s	audio/evrc-qcp	application/octet-stream
+s	audio/evrc0	application/octet-stream
+s	audio/evrc1	application/octet-stream
+s	audio/evrcb	application/octet-stream
+s	audio/evrcb0	application/octet-stream
+s	audio/evrcb1	application/octet-stream
+s	audio/evrcwb	application/octet-stream
+s	audio/evrcwb0	application/octet-stream
+s	audio/evrcwb1	application/octet-stream
+s	audio/example	application/octet-stream
+s	audio/g719	application/octet-stream
+s	audio/g722	application/octet-stream
+s	audio/g7221	application/octet-stream
+s	audio/g723	application/octet-stream
+s	audio/g726-16	application/octet-stream
+s	audio/g726-24	application/octet-stream
+s	audio/g726-32	application/octet-stream
+s	audio/g726-40	application/octet-stream
+s	audio/g728	application/octet-stream
+s	audio/g729	application/octet-stream
+s	audio/g7291	application/octet-stream
+s	audio/g729d	application/octet-stream
+s	audio/g729e	application/octet-stream
+s	audio/gsm	application/octet-stream
+s	audio/gsm-efr	application/octet-stream
+s	audio/ilbc	application/octet-stream
+s	audio/l16	application/octet-stream
+s	audio/l20	application/octet-stream
+s	audio/l24	application/octet-stream
+s	audio/l8	application/octet-stream
+s	audio/lpc	application/octet-stream
+s	audio/midi	application/octet-stream
+s	audio/mobile-xmf	application/octet-stream
+s	audio/mp4	application/quicktime
+s	audio/mp4a-latm	application/octet-stream
+s	audio/mpa	application/octet-stream
+s	audio/mpa-robust	application/octet-stream
+s	audio/mpeg	application/octet-stream
+s	audio/mpeg4-generic	application/octet-stream
+s	audio/ogg	application/ogg
+s	audio/opus	audio/ogg
+s	audio/parityfec	application/octet-stream
+s	audio/pcma	application/octet-stream
+s	audio/pcma-wb	application/octet-stream
+s	audio/pcmu	application/octet-stream
+s	audio/pcmu-wb	application/octet-stream
+s	audio/prs.sid	application/octet-stream
+s	audio/qcelp	application/octet-stream
+s	audio/red	application/octet-stream
+s	audio/rtp-enc-aescm128	application/octet-stream
+s	audio/rtp-midi	application/octet-stream
+s	audio/rtx	application/octet-stream
+s	audio/smv	application/octet-stream
+s	audio/smv-qcp	application/octet-stream
+s	audio/smv0	application/octet-stream
+s	audio/sp-midi	application/octet-stream
+s	audio/speex	audio/ogg
+s	audio/t140c	application/octet-stream
+s	audio/t38	application/octet-stream
+s	audio/telephone-event	application/octet-stream
+s	audio/tone	application/octet-stream
+s	audio/ulpfec	application/octet-stream
+s	audio/vdvi	application/octet-stream
+s	audio/vmr-wb	application/octet-stream
+s	audio/vnd.3gpp.iufp	application/octet-stream
+s	audio/vnd.4sb	application/octet-stream
+s	audio/vnd.adobe.soundbooth	application/octet-stream
+s	audio/vnd.audiokoz	application/octet-stream
+s	audio/vnd.celp	application/octet-stream
+s	audio/vnd.cisco.nse	application/octet-stream
+s	audio/vnd.cmles.radio-events	application/octet-stream
+s	audio/vnd.cns.anp1	application/octet-stream
+s	audio/vnd.cns.inf1	application/octet-stream
+s	audio/vnd.digital-winds	application/octet-stream
+s	audio/vnd.dlna.adts	application/octet-stream
+s	audio/vnd.dolby.heaac.1	application/octet-stream
+s	audio/vnd.dolby.heaac.2	application/octet-stream
+s	audio/vnd.dolby.mlp	application/octet-stream
+s	audio/vnd.dolby.mps	application/octet-stream
+s	audio/vnd.dolby.pl2	application/octet-stream
+s	audio/vnd.dolby.pl2x	application/octet-stream
+s	audio/vnd.dolby.pl2z	application/octet-stream
+s	audio/vnd.dts	application/octet-stream
+s	audio/vnd.dts.hd	application/octet-stream
+s	audio/vnd.everad.plj	application/octet-stream
+s	audio/vnd.hns.audio	application/octet-stream
+s	audio/vnd.lucent.voice	application/octet-stream
+s	audio/vnd.ms-playready.media.pya	application/octet-stream
+s	audio/vnd.nokia.mobile-xmf	application/octet-stream
+s	audio/vnd.nortel.vbk	application/octet-stream
+s	audio/vnd.nuera.ecelp4800	application/octet-stream
+s	audio/vnd.nuera.ecelp7470	application/octet-stream
+s	audio/vnd.nuera.ecelp9600	application/octet-stream
+s	audio/vnd.octel.sbc	application/octet-stream
+s	audio/vnd.qcelp	application/octet-stream
+s	audio/vnd.rhetorex.32kadpcm	application/octet-stream
+s	audio/vnd.sealedmedia.softseal.mpeg	application/octet-stream
+s	audio/vnd.vmx.cvsd	application/octet-stream
+s	audio/vnd.wave	application/octet-stream
+s	audio/vorbis	audio/ogg
+s	audio/vorbis-config	application/octet-stream
+s	audio/x-aac	application/octet-stream
+s	audio/x-adpcm	application/octet-stream
+s	audio/x-aiff	application/octet-stream
+s	audio/x-caf	application/octet-stream
+s	audio/x-dec-adpcm	application/octet-stream
+s	audio/x-dec-basic	application/octet-stream
+s	audio/x-flac	application/octet-stream
+s	audio/x-matroska	application/x-matroska
+s	audio/x-mod	application/octet-stream
+s	audio/x-mpegurl	application/octet-stream
+s	audio/x-ms-wax	application/octet-stream
+s	audio/x-ms-wma	video/x-ms-asf
+s	audio/x-oggflac	audio/ogg
+s	audio/x-oggpcm	audio/ogg
+s	audio/x-pn-realaudio	application/octet-stream
+s	audio/x-pn-realaudio-plugin	application/octet-stream
+s	chemical/x-cdx	application/octet-stream
+s	chemical/x-cif	application/octet-stream
+s	chemical/x-cmdf	application/octet-stream
+s	chemical/x-cml	application/octet-stream
+s	chemical/x-csml	application/octet-stream
+s	chemical/x-pdb	application/octet-stream
+s	chemical/x-xyz	application/octet-stream
+s	image/aces	application/octet-stream
+s	image/avif	application/octet-stream
+s	image/bmp	application/octet-stream
+s	image/cgm	application/octet-stream
+s	image/emf	application/octet-stream
+s	image/example	application/octet-stream
+s	image/fits	application/fits
+s	image/g3fax	application/octet-stream
+s	image/gif	application/octet-stream
+s	image/heic	image/heif
+s	image/heic-sequence	image/heif-sequence
+s	image/heif	video/quicktime
+s	image/heif-sequence	video/quicktime
+s	image/icns	application/octet-stream
+s	image/ief	application/octet-stream
+s	image/jp2	image/x-jp2-container
+s	image/jpeg	application/octet-stream
+s	image/jpm	image/x-jp2-container
+s	image/jpx	image/x-jp2-container
+s	image/naplps	application/octet-stream
+s	image/nitf	application/octet-stream
+s	image/png	application/octet-stream
+s	image/prs.btif	application/octet-stream
+s	image/prs.pti	application/octet-stream
+s	image/svg+xml	application/xml
+s	image/t38	application/octet-stream
+s	image/tiff	application/octet-stream
+s	image/tiff-fx	application/octet-stream
+s	image/vnd.adobe.photoshop	application/octet-stream
+s	image/vnd.adobe.premiere	application/xml
+s	image/vnd.cns.inf2	application/octet-stream
+s	image/vnd.djvu	application/octet-stream
+s	image/vnd.dwg	application/octet-stream
+s	image/vnd.dxb	application/octet-stream
+s	image/vnd.dxf	application/octet-stream
+s	image/vnd.dxf; format=ascii	image/vnd.dxf
+s	image/vnd.dxf; format=binary	image/vnd.dxf
+s	image/vnd.fastbidsheet	application/octet-stream
+s	image/vnd.fpx	application/octet-stream
+s	image/vnd.fst	application/octet-stream
+s	image/vnd.fujixerox.edmics-mmr	application/octet-stream
+s	image/vnd.fujixerox.edmics-rlc	application/octet-stream
+s	image/vnd.globalgraphics.pgb	application/octet-stream
+s	image/vnd.microsoft.icon	application/octet-stream
+s	image/vnd.mix	application/octet-stream
+s	image/vnd.ms-modi	application/octet-stream
+s	image/vnd.net-fpx	application/octet-stream
+s	image/vnd.radiance	application/octet-stream
+s	image/vnd.sealed.png	application/octet-stream
+s	image/vnd.sealedmedia.softseal.gif	application/octet-stream
+s	image/vnd.sealedmedia.softseal.jpg	application/octet-stream
+s	image/vnd.svf	application/octet-stream
+s	image/vnd.wap.wbmp	application/octet-stream
+s	image/vnd.xiff	application/octet-stream
+s	image/vnd.zbrush.dcx	application/octet-stream
+s	image/vnd.zbrush.pcx	application/octet-stream
+s	image/webp	application/octet-stream
+s	image/wmf	application/octet-stream
+s	image/x-bpg	application/octet-stream
+s	image/x-cmu-raster	application/octet-stream
+s	image/x-cmx	application/octet-stream
+s	image/x-dpx	application/octet-stream
+s	image/x-emf-compressed	application/gzip
+s	image/x-freehand	application/octet-stream
+s	image/x-jbig2	application/octet-stream
+s	image/x-jp2-codestream	application/octet-stream
+s	image/x-jp2-container	application/octet-stream
+s	image/x-niff	application/octet-stream
+s	image/x-pict	application/octet-stream
+s	image/x-portable-anymap	application/octet-stream
+s	image/x-portable-bitmap	image/x-portable-anymap
+s	image/x-portable-graymap	image/x-portable-anymap
+s	image/x-portable-pixmap	image/x-portable-anymap
+s	image/x-raw-adobe	application/octet-stream
+s	image/x-raw-canon	application/octet-stream
+s	image/x-raw-casio	application/octet-stream
+s	image/x-raw-epson	application/octet-stream
+s	image/x-raw-fuji	application/octet-stream
+s	image/x-raw-hasselblad	application/octet-stream
+s	image/x-raw-imacon	application/octet-stream
+s	image/x-raw-kodak	application/octet-stream
+s	image/x-raw-leaf	application/octet-stream
+s	image/x-raw-logitech	application/octet-stream
+s	image/x-raw-mamiya	application/octet-stream
+s	image/x-raw-minolta	application/octet-stream
+s	image/x-raw-nikon	application/octet-stream
+s	image/x-raw-olympus	application/octet-stream
+s	image/x-raw-panasonic	application/octet-stream
+s	image/x-raw-pentax	application/octet-stream
+s	image/x-raw-phaseone	application/octet-stream
+s	image/x-raw-rawzor	application/octet-stream
+s	image/x-raw-red	application/octet-stream
+s	image/x-raw-sigma	application/octet-stream
+s	image/x-raw-sony	application/octet-stream
+s	image/x-rgb	application/octet-stream
+s	image/x-tga	application/octet-stream
+s	image/x-xbitmap	text/x-c
+s	image/x-xcf	application/octet-stream
+s	image/x-xpixmap	application/octet-stream
+s	image/x-xwindowdump	application/octet-stream
+s	message/cpim	application/octet-stream
+s	message/delivery-status	application/octet-stream
+s	message/disposition-notification	application/octet-stream
+s	message/example	application/octet-stream
+s	message/external-body	application/octet-stream
+s	message/global	application/octet-stream
+s	message/global-delivery-status	application/octet-stream
+s	message/global-disposition-notification	application/octet-stream
+s	message/global-headers	application/octet-stream
+s	message/http	application/octet-stream
+s	message/imdn+xml	application/xml
+s	message/news	text/x-tika-text-based-message
+s	message/partial	application/octet-stream
+s	message/rfc822	text/x-tika-text-based-message
+s	message/s-http	application/octet-stream
+s	message/sip	application/octet-stream
+s	message/sipfrag	application/octet-stream
+s	message/tracking-status	application/octet-stream
+s	message/vnd.si.simp	application/octet-stream
+s	message/x-emlx	text/x-tika-text-based-message
+s	model/example	application/octet-stream
+s	model/iges	application/octet-stream
+s	model/mesh	application/octet-stream
+s	model/vnd.dwf	application/octet-stream
+s	model/vnd.dwf; version=2	model/vnd.dwf
+s	model/vnd.dwf; version=5	model/vnd.dwf
+s	model/vnd.dwf; version=6	model/vnd.dwf
+s	model/vnd.dwfx+xps	application/x-tika-ooxml
+s	model/vnd.flatland.3dml	application/octet-stream
+s	model/vnd.gdl	application/octet-stream
+s	model/vnd.gs-gdl	application/octet-stream
+s	model/vnd.gs.gdl	application/octet-stream
+s	model/vnd.gtw	application/octet-stream
+s	model/vnd.moml+xml	application/xml
+s	model/vnd.mts	application/octet-stream
+s	model/vnd.parasolid.transmit.binary	application/octet-stream
+s	model/vnd.parasolid.transmit.text	application/octet-stream
+s	model/vnd.vtu	application/octet-stream
+s	model/vrml	application/octet-stream
+s	multipart/alternative	application/octet-stream
+s	multipart/appledouble	application/octet-stream
+s	multipart/byteranges	application/octet-stream
+s	multipart/digest	application/octet-stream
+s	multipart/encrypted	application/octet-stream
+s	multipart/example	application/octet-stream
+s	multipart/form-data	application/octet-stream
+s	multipart/header-set	application/octet-stream
+s	multipart/mixed	application/octet-stream
+s	multipart/parallel	application/octet-stream
+s	multipart/related	message/rfc822
+s	multipart/report	application/octet-stream
+s	multipart/signed	application/octet-stream
+s	multipart/voice-message	application/octet-stream
+s	text/asp	text/plain
+s	text/aspdotnet	text/plain
+s	text/calendar	text/plain
+s	text/css	text/plain
+s	text/csv	text/plain
+s	text/directory	text/plain
+s	text/dns	text/plain
+s	text/ecmascript	text/plain
+s	text/enriched	text/plain
+s	text/example	text/plain
+s	text/html	text/plain
+s	text/iso19139+xml	application/xml
+s	text/parityfec	text/plain
+s	text/plain	application/octet-stream
+s	text/prs.fallenstein.rst	text/plain
+s	text/prs.lines.tag	text/plain
+s	text/red	text/plain
+s	text/rfc822-headers	text/plain
+s	text/richtext	text/plain
+s	text/rtp-enc-aescm128	text/plain
+s	text/rtx	text/plain
+s	text/sgml	text/plain
+s	text/t140	text/plain
+s	text/tab-separated-values	text/plain
+s	text/troff	text/plain
+s	text/ulpfec	text/plain
+s	text/uri-list	text/plain
+s	text/vnd.abc	text/plain
+s	text/vnd.curl	text/plain
+s	text/vnd.curl.dcurl	text/plain
+s	text/vnd.curl.mcurl	text/plain
+s	text/vnd.curl.scurl	text/plain
+s	text/vnd.dmclientscript	text/plain
+s	text/vnd.esmertec.theme-descriptor	text/plain
+s	text/vnd.fly	text/plain
+s	text/vnd.fmi.flexstor	text/plain
+s	text/vnd.graphviz	text/plain
+s	text/vnd.in3d.3dml	text/plain
+s	text/vnd.in3d.spot	text/plain
+s	text/vnd.iptc.anpa	text/plain
+s	text/vnd.iptc.newsml	text/plain
+s	text/vnd.iptc.nitf	text/plain
+s	text/vnd.latex-z	text/plain
+s	text/vnd.motorola.reflex	text/plain
+s	text/vnd.ms-mediapackage	text/plain
+s	text/vnd.net2phone.commcenter.command	text/plain
+s	text/vnd.si.uricatalogue	text/plain
+s	text/vnd.sun.j2me.app-descriptor	text/plain
+s	text/vnd.trolltech.linguist	text/plain
+s	text/vnd.wap.si	text/plain
+s	text/vnd.wap.sl	text/plain
+s	text/vnd.wap.wml	text/plain
+s	text/vnd.wap.wmlscript	text/plain
+s	text/vtt	text/plain
+s	text/x-actionscript	text/plain
+s	text/x-ada	text/plain
+s	text/x-applescript	text/plain
+s	text/x-asciidoc	text/plain
+s	text/x-aspectj	text/plain
+s	text/x-assembly	text/plain
+s	text/x-awk	text/plain
+s	text/x-basic	text/plain
+s	text/x-c++hdr	text/plain
+s	text/x-c++src	text/plain
+s	text/x-cgi	text/plain
+s	text/x-chdr	text/plain
+s	text/x-clojure	text/plain
+s	text/x-cobol	text/plain
+s	text/x-coffeescript	text/plain
+s	text/x-coldfusion	text/plain
+s	text/x-common-lisp	text/plain
+s	text/x-csharp	text/plain
+s	text/x-csrc	text/plain
+s	text/x-d	text/plain
+s	text/x-diff	text/plain
+s	text/x-eiffel	text/plain
+s	text/x-emacs-lisp	text/plain
+s	text/x-erlang	text/plain
+s	text/x-expect	text/plain
+s	text/x-forth	text/plain
+s	text/x-fortran	text/plain
+s	text/x-go	text/plain
+s	text/x-groovy	text/plain
+s	text/x-haml	text/plain
+s	text/x-haskell	text/plain
+s	text/x-haxe	text/plain
+s	text/x-idl	text/plain
+s	text/x-ini	text/plain
+s	text/x-java-properties	text/plain
+s	text/x-java-source	text/plain
+s	text/x-jsp	text/plain
+s	text/x-less	text/plain
+s	text/x-lex	text/plain
+s	text/x-log	text/plain
+s	text/x-lua	text/plain
+s	text/x-matlab	text/plain
+s	text/x-ml	text/plain
+s	text/x-modula	text/plain
+s	text/x-objcsrc	text/plain
+s	text/x-ocaml	text/plain
+s	text/x-pascal	text/plain
+s	text/x-perl	text/plain
+s	text/x-php	text/plain
+s	text/x-prolog	text/plain
+s	text/x-python	text/plain
+s	text/x-rexx	text/plain
+s	text/x-robots	text/plain
+s	text/x-rsrc	text/plain
+s	text/x-rst	text/plain
+s	text/x-ruby	text/plain
+s	text/x-scala	text/plain
+s	text/x-scheme	text/plain
+s	text/x-sed	text/plain
+s	text/x-setext	text/plain
+s	text/x-sql	text/plain
+s	text/x-stsrc	text/plain
+s	text/x-tcl	text/plain
+s	text/x-tika-text-based-message	text/plain
+s	text/x-uuencode	text/plain
+s	text/x-vbasic	text/x-basic
+s	text/x-vbdotnet	text/x-vbasic
+s	text/x-vbscript	text/x-vbasic
+s	text/x-vcalendar	text/plain
+s	text/x-vcard	text/plain
+s	text/x-verilog	text/plain
+s	text/x-vhdl	text/plain
+s	text/x-web-markdown	text/plain
+s	text/x-yacc	text/plain
+s	text/x-yaml	text/plain
+s	video/3gpp	application/octet-stream
+s	video/3gpp-tt	application/octet-stream
+s	video/3gpp2	application/octet-stream
+s	video/bmpeg	application/octet-stream
+s	video/bt656	application/octet-stream
+s	video/celb	application/octet-stream
+s	video/daala	video/ogg
+s	video/dv	application/octet-stream
+s	video/example	application/octet-stream
+s	video/h261	application/octet-stream
+s	video/h263	application/octet-stream
+s	video/h263-1998	application/octet-stream
+s	video/h263-2000	application/octet-stream
+s	video/h264	application/octet-stream
+s	video/iso.segment	video/quicktime
+s	video/jpeg	application/octet-stream
+s	video/jpeg2000	application/octet-stream
+s	video/mj2	image/x-jp2-container
+s	video/mp1s	application/octet-stream
+s	video/mp2p	application/octet-stream
+s	video/mp2t	application/octet-stream
+s	video/mp4	video/quicktime
+s	video/mp4v-es	application/octet-stream
+s	video/mpeg	application/octet-stream
+s	video/mpeg4-generic	application/octet-stream
+s	video/mpv	application/octet-stream
+s	video/nv	application/octet-stream
+s	video/ogg	application/ogg
+s	video/parityfec	application/octet-stream
+s	video/pointer	application/octet-stream
+s	video/quicktime	application/quicktime
+s	video/raw	application/octet-stream
+s	video/rtp-enc-aescm128	application/octet-stream
+s	video/rtx	application/octet-stream
+s	video/smpte292m	application/octet-stream
+s	video/theora	video/ogg
+s	video/ulpfec	application/octet-stream
+s	video/vc1	application/octet-stream
+s	video/vnd.cctv	application/octet-stream
+s	video/vnd.dlna.mpeg-tts	application/octet-stream
+s	video/vnd.fvt	application/octet-stream
+s	video/vnd.hns.video	application/octet-stream
+s	video/vnd.iptvforum.1dparityfec-1010	application/octet-stream
+s	video/vnd.iptvforum.1dparityfec-2005	application/octet-stream
+s	video/vnd.iptvforum.2dparityfec-1010	application/octet-stream
+s	video/vnd.iptvforum.2dparityfec-2005	application/octet-stream
+s	video/vnd.iptvforum.ttsavc	application/octet-stream
+s	video/vnd.iptvforum.ttsmpeg2	application/octet-stream
+s	video/vnd.motorola.video	application/octet-stream
+s	video/vnd.motorola.videop	application/octet-stream
+s	video/vnd.mpegurl	application/octet-stream
+s	video/vnd.ms-playready.media.pyv	application/octet-stream
+s	video/vnd.nokia.interleaved-multimedia	application/octet-stream
+s	video/vnd.nokia.videovoip	application/octet-stream
+s	video/vnd.objectvideo	application/octet-stream
+s	video/vnd.sealed.mpeg1	application/octet-stream
+s	video/vnd.sealed.mpeg4	application/octet-stream
+s	video/vnd.sealed.swf	application/octet-stream
+s	video/vnd.sealedmedia.softseal.mov	application/octet-stream
+s	video/vnd.vivo	application/octet-stream
+s	video/webm	application/x-matroska
+s	video/x-dirac	video/ogg
+s	video/x-f4v	application/octet-stream
+s	video/x-flc	application/octet-stream
+s	video/x-fli	application/octet-stream
+s	video/x-flv	application/octet-stream
+s	video/x-jng	application/octet-stream
+s	video/x-m4v	video/mp4
+s	video/x-matroska	application/x-matroska
+s	video/x-mng	application/octet-stream
+s	video/x-ms-asf	application/octet-stream
+s	video/x-ms-wm	application/octet-stream
+s	video/x-ms-wmv	video/x-ms-asf
+s	video/x-ms-wmx	application/octet-stream
+s	video/x-ms-wvx	application/octet-stream
+s	video/x-msvideo	application/octet-stream
+s	video/x-oggrgb	video/ogg
+s	video/x-ogguvs	video/ogg
+s	video/x-oggyuv	video/ogg
+s	video/x-ogm	video/ogg
+s	video/x-sgi-movie	application/octet-stream
+s	x-conference/x-cooltalk	application/octet-stream
+e	application/andrew-inset	.ez
+e	application/applixware	.aw
+e	application/atom+xml	.atom
+e	application/atomcat+xml	.atomcat
+e	application/atomsvc+xml	.atomsvc
+e	application/bizagi-modeler	.bpm
+e	application/cbor	.cbor
+e	application/ccxml+xml	.ccxml
+e	application/coreldraw	.cdr
+e	application/cu-seeme	.cu
+e	application/dash+xml	.mpd
+e	application/davmount+xml	.davmount
+e	application/dif+xml	.dif
+e	application/dita+xml; format=map	.ditamap
+e	application/dita+xml; format=topic	.dita
+e	application/dita+xml; format=val	.ditaval
+e	application/ecmascript	.ecma
+e	application/emma+xml	.emma
+e	application/epub+zip	.epub
+e	application/fits	.fits
+e	application/font-tdpfr	.pfr
+e	application/gzip	.gz
+e	application/hyperstudio	.stk
+e	application/illustrator	.ai
+e	application/java-archive	.jar
+e	application/java-serialized-object	.ser
+e	application/java-vm	.class
+e	application/javascript	.js
+e	application/json	.json
+e	application/lost+xml	.lostxml
+e	application/mac-binhex40	.hqx
+e	application/mac-compactpro	.cpt
+e	application/marc	.mrc
+e	application/mathematica	.ma
+e	application/mathml+xml	.mathml
+e	application/mbox	.mbox
+e	application/mediaservercontrol+xml	.mscml
+e	application/mp4	.mp4s
+e	application/msword	.doc
+e	application/mxf	.mxf
+e	application/octet-stream	.bin
+e	application/oda	.oda
+e	application/oebps-package+xml	.opf
+e	application/ogg	.ogx
+e	application/onenote	.onetmp
+e	application/onenote; format=one	.one
+e	application/onenote; format=onetoc2	.onetoc
+e	application/onenote; format=package	.onepkg
+e	application/patch-ops-error+xml	.xer
+e	application/pdf	.pdf
+e	application/pgp-encrypted	.pgp
+e	application/pgp-signature	.asc
+e	application/pics-rules	.prf
+e	application/pkcs10	.p10
+e	application/pkcs7-mime	.p7m
+e	application/pkcs7-signature	.p7s
+e	application/pkix-cert	.cer
+e	application/pkix-crl	.crl
+e	application/pkix-pkipath	.pkipath
+e	application/pkixcmp	.pki
+e	application/pls+xml	.pls
+e	application/postscript	.ps
+e	application/prs.cww	.cww
+e	application/rdf+xml	.rdf
+e	application/reginfo+xml	.rif
+e	application/relax-ng-compact-syntax	.rnc
+e	application/resource-lists+xml	.rl
+e	application/resource-lists-diff+xml	.rld
+e	application/rls-services+xml	.rs
+e	application/rsd+xml	.rsd
+e	application/rss+xml	.rss
+e	application/rtf	.rtf
+e	application/sbml+xml	.sbml
+e	application/scvp-cv-request	.scq
+e	application/scvp-cv-response	.scs
+e	application/scvp-vp-request	.spq
+e	application/scvp-vp-response	.spp
+e	application/sdp	.sdp
+e	application/sereal	.srl
+e	application/set-payment-initiation	.setpay
+e	application/set-registration-initiation	.setreg
+e	application/shf+xml	.shf
+e	application/sldworks	.sldprt
+e	application/smil+xml	.smi
+e	application/sparql-query	.rq
+e	application/sparql-results+xml	.srx
+e	application/srgs	.gram
+e	application/srgs+xml	.grxml
+e	application/ssml+xml	.ssml
+e	application/timestamped-data	.tsd
+e	application/vnd.3gpp.pic-bw-large	.plb
+e	application/vnd.3gpp.pic-bw-small	.psb
+e	application/vnd.3gpp.pic-bw-var	.pvb
+e	application/vnd.3gpp2.tcap	.tcap
+e	application/vnd.3m.post-it-notes	.pwn
+e	application/vnd.accpac.simply.aso	.aso
+e	application/vnd.accpac.simply.imp	.imp
+e	application/vnd.acucobol	.acu
+e	application/vnd.acucorp	.atc
+e	application/vnd.adobe.aftereffects.project	.aep
+e	application/vnd.adobe.aftereffects.template	.aet
+e	application/vnd.adobe.air-application-installer-package+zip	.air
+e	application/vnd.adobe.indesign-idml-package	.idml
+e	application/vnd.adobe.xdp+xml	.xdp
+e	application/vnd.adobe.xfdf	.xfdf
+e	application/vnd.airzip.filesecure.azf	.azf
+e	application/vnd.airzip.filesecure.azs	.azs
+e	application/vnd.amazon.ebook	.azw
+e	application/vnd.americandynamics.acc	.acc
+e	application/vnd.amiga.ami	.ami
+e	application/vnd.android.package-archive	.apk
+e	application/vnd.anser-web-certificate-issue-initiation	.cii
+e	application/vnd.anser-web-funds-transfer-initiation	.fti
+e	application/vnd.antix.game-component	.atx
+e	application/vnd.apple.installer+xml	.mpkg
+e	application/vnd.apple.keynote	.key
+e	application/vnd.apple.mpegurl	.m3u8
+e	application/vnd.apple.numbers	.numbers
+e	application/vnd.apple.pages	.pages
+e	application/vnd.arastra.swi	.swi
+e	application/vnd.blueice.multipass	.mpm
+e	application/vnd.bmi	.bmi
+e	application/vnd.businessobjects	.rep
+e	application/vnd.chemdraw+xml	.cdxml
+e	application/vnd.chipnuts.karaoke-mmd	.mmd
+e	application/vnd.cinderella	.cdy
+e	application/vnd.claymore	.cla
+e	application/vnd.clonk.c4group	.c4g
+e	application/vnd.commonspace	.csp
+e	application/vnd.contact.cmsg	.cdbcmsg
+e	application/vnd.cosmocaller	.cmc
+e	application/vnd.crick.clicker	.clkx
+e	application/vnd.crick.clicker.keyboard	.clkk
+e	application/vnd.crick.clicker.palette	.clkp
+e	application/vnd.crick.clicker.template	.clkt
+e	application/vnd.crick.clicker.wordbank	.clkw
+e	application/vnd.criticaltools.wbs+xml	.wbs
+e	application/vnd.ctc-posml	.pml
+e	application/vnd.cups-ppd	.ppd
+e	application/vnd.curl.car	.car
+e	application/vnd.curl.pcurl	.pcurl
+e	application/vnd.data-vision.rdz	.rdz
+e	application/vnd.denovo.fcselayout-link	.fe_launch
+e	application/vnd.dna	.dna
+e	application/vnd.dolby.mlp	.mlp
+e	application/vnd.dpgraph	.dpg
+e	application/vnd.dreamfactory	.dfac
+e	application/vnd.dynageo	.geo
+e	application/vnd.ecowin.chart	.mag
+e	application/vnd.enliven	.nml
+e	application/vnd.epson.esf	.esf
+e	application/vnd.epson.msf	.msf
+e	application/vnd.epson.quickanime	.qam
+e	application/vnd.epson.salt	.slt
+e	application/vnd.epson.ssf	.ssf
+e	application/vnd.eszigno3+xml	.es3
+e	application/vnd.etsi.asic-e+zip	.asice
+e	application/vnd.etsi.asic-s+zip	.asics
+e	application/vnd.ezpix-album	.ez2
+e	application/vnd.ezpix-package	.ez3
+e	application/vnd.fdf	.fdf
+e	application/vnd.fdsn.mseed	.mseed
+e	application/vnd.fdsn.seed	.seed
+e	application/vnd.flographit	.gph
+e	application/vnd.fluxtime.clip	.ftc
+e	application/vnd.framemaker	.fm
+e	application/vnd.frogans.fnc	.fnc
+e	application/vnd.frogans.ltf	.ltf
+e	application/vnd.fsc.weblaunch	.fsc
+e	application/vnd.fujitsu.oasys	.oas
+e	application/vnd.fujitsu.oasys2	.oa2
+e	application/vnd.fujitsu.oasys3	.oa3
+e	application/vnd.fujitsu.oasysgp	.fg5
+e	application/vnd.fujitsu.oasysprs	.bh2
+e	application/vnd.fujixerox.ddd	.ddd
+e	application/vnd.fujixerox.docuworks	.xdw
+e	application/vnd.fujixerox.docuworks.binder	.xbd
+e	application/vnd.fuzzysheet	.fzs
+e	application/vnd.genomatix.tuxedo	.txd
+e	application/vnd.geogebra.file	.ggb
+e	application/vnd.geogebra.tool	.ggt
+e	application/vnd.geometry-explorer	.gex
+e	application/vnd.gmx	.gmx
+e	application/vnd.google-earth.kml+xml	.kml
+e	application/vnd.google-earth.kmz	.kmz
+e	application/vnd.grafeq	.gqf
+e	application/vnd.groove-account	.gac
+e	application/vnd.groove-help	.ghf
+e	application/vnd.groove-identity-message	.gim
+e	application/vnd.groove-injector	.grv
+e	application/vnd.groove-tool-message	.gtm
+e	application/vnd.groove-tool-template	.tpl
+e	application/vnd.groove-vcard	.vcg
+e	application/vnd.handheld-entertainment+xml	.zmm
+e	application/vnd.hbci	.hbci
+e	application/vnd.hhe.lesson-player	.les
+e	application/vnd.hp-hpgl	.hpgl
+e	application/vnd.hp-hpid	.hpid
+e	application/vnd.hp-hps	.hps
+e	application/vnd.hp-jlyt	.jlt
+e	application/vnd.hp-pcl	.pcl
+e	application/vnd.hp-pclxl	.pclxl
+e	application/vnd.hydrostatix.sof-data	.sfd-hdstx
+e	application/vnd.hzn-3d-crossword	.x3d
+e	application/vnd.ibm.minipay	.mpy
+e	application/vnd.ibm.modcap	.afp
+e	application/vnd.ibm.rights-management	.irm
+e	application/vnd.ibm.secure-container	.sc
+e	application/vnd.iccprofile	.icc
+e	application/vnd.igloader	.igl
+e	application/vnd.immervision-ivp	.ivp
+e	application/vnd.immervision-ivu	.ivu
+e	application/vnd.intercon.formnet	.xpw
+e	application/vnd.intu.qbo	.qbo
+e	application/vnd.intu.qfx	.qfx
+e	application/vnd.iptc.g2.newsmessage+xml	.nar
+e	application/vnd.ipunplugged.rcprofile	.rcprofile
+e	application/vnd.irepository.package+xml	.irp
+e	application/vnd.is-xpr	.xpr
+e	application/vnd.jam	.jam
+e	application/vnd.java.hprof	.hprof
+e	application/vnd.java.hprof.text	.hprof.txt
+e	application/vnd.jcp.javame.midlet-rms	.rms
+e	application/vnd.jisp	.jisp
+e	application/vnd.joost.joda-archive	.joda
+e	application/vnd.kahootz	.ktz
+e	application/vnd.kde.karbon	.karbon
+e	application/vnd.kde.kchart	.chrt
+e	application/vnd.kde.kformula	.kfo
+e	application/vnd.kde.kivio	.flw
+e	application/vnd.kde.kontour	.kon
+e	application/vnd.kde.kpresenter	.kpr
+e	application/vnd.kde.kspread	.ksp
+e	application/vnd.kde.kword	.kwd
+e	application/vnd.kenameaapp	.htke
+e	application/vnd.kidspiration	.kia
+e	application/vnd.kinar	.kne
+e	application/vnd.koan	.skp
+e	application/vnd.kodak-descriptor	.sse
+e	application/vnd.llamagraphics.life-balance.desktop	.lbd
+e	application/vnd.llamagraphics.life-balance.exchange+xml	.lbe
+e	application/vnd.lotus-1-2-3	.123
+e	application/vnd.lotus-approach	.apr
+e	application/vnd.lotus-freelance	.pre
+e	application/vnd.lotus-notes	.nsf
+e	application/vnd.lotus-organizer	.org
+e	application/vnd.lotus-wordpro	.lwp
+e	application/vnd.macports.portpkg	.portpkg
+e	application/vnd.mcd	.mcd
+e	application/vnd.medcalcdata	.mc1
+e	application/vnd.mediastation.cdkey	.cdkey
+e	application/vnd.mfer	.mwf
+e	application/vnd.mfmp	.mfm
+e	application/vnd.micrografx.flo	.flo
+e	application/vnd.micrografx.igx	.igx
+e	application/vnd.mif	.mif
+e	application/vnd.mindjet.mindmanager	.mmp
+e	application/vnd.mobius.daf	.daf
+e	application/vnd.mobius.dis	.dis
+e	application/vnd.mobius.mbk	.mbk
+e	application/vnd.mobius.mqy	.mqy
+e	application/vnd.mobius.msl	.msl
+e	application/vnd.mobius.plc	.plc
+e	application/vnd.mobius.txf	.txf
+e	application/vnd.mophun.application	.mpn
+e	application/vnd.mophun.certificate	.mpc
+e	application/vnd.mozilla.xul+xml	.xul
+e	application/vnd.ms-artgalry	.cil
+e	application/vnd.ms-cab-compressed	.cab
+e	application/vnd.ms-excel	.xls
+e	application/vnd.ms-excel.addin.macroenabled.12	.xlam
+e	application/vnd.ms-excel.sheet.binary.macroenabled.12	.xlsb
+e	application/vnd.ms-excel.sheet.macroenabled.12	.xlsm
+e	application/vnd.ms-excel.template.macroenabled.12	.xltm
+e	application/vnd.ms-fontobject	.eot
+e	application/vnd.ms-htmlhelp	.chm
+e	application/vnd.ms-ims	.ims
+e	application/vnd.ms-lrm	.lrm
+e	application/vnd.ms-outlook	.msg
+e	application/vnd.ms-outlook-pst	.pst
+e	application/vnd.ms-pki.seccat	.cat
+e	application/vnd.ms-pki.stl	.stl
+e	application/vnd.ms-powerpoint	.ppt
+e	application/vnd.ms-powerpoint.addin.macroenabled.12	.ppam
+e	application/vnd.ms-powerpoint.presentation.macroenabled.12	.pptm
+e	application/vnd.ms-powerpoint.slide.macroenabled.12	.sldm
+e	application/vnd.ms-powerpoint.slideshow.macroenabled.12	.ppsm
+e	application/vnd.ms-powerpoint.template.macroenabled.12	.potm
+e	application/vnd.ms-project	.mpp
+e	application/vnd.ms-visio.drawing	.vsdx
+e	application/vnd.ms-visio.drawing.macroenabled.12	.vsdm
+e	application/vnd.ms-visio.stencil	.vssx
+e	application/vnd.ms-visio.stencil.macroenabled.12	.vssm
+e	application/vnd.ms-visio.template	.vstx
+e	application/vnd.ms-visio.template.macroenabled.12	.vstm
+e	application/vnd.ms-word.document.macroenabled.12	.docm
+e	application/vnd.ms-word.template.macroenabled.12	.dotm
+e	application/vnd.ms-works	.wps
+e	application/vnd.ms-wpl	.wpl
+e	application/vnd.ms-xpsdocument	.xps
+e	application/vnd.mseq	.mseq
+e	application/vnd.musician	.mus
+e	application/vnd.muvee.style	.msty
+e	application/vnd.neurolanguage.nlu	.nlu
+e	application/vnd.noblenet-directory	.nnd
+e	application/vnd.noblenet-sealer	.nns
+e	application/vnd.noblenet-web	.nnw
+e	application/vnd.nokia.n-gage.data	.ngdat
+e	application/vnd.nokia.n-gage.symbian.install	.n-gage
+e	application/vnd.nokia.radio-preset	.rpst
+e	application/vnd.nokia.radio-presets	.rpss
+e	application/vnd.novadigm.edm	.edm
+e	application/vnd.novadigm.edx	.edx
+e	application/vnd.novadigm.ext	.ext
+e	application/vnd.oasis.opendocument.base	.odb
+e	application/vnd.oasis.opendocument.chart	.odc
+e	application/vnd.oasis.opendocument.chart-template	.otc
+e	application/vnd.oasis.opendocument.flat.presentation	.fodp
+e	application/vnd.oasis.opendocument.flat.spreadsheet	.fods
+e	application/vnd.oasis.opendocument.flat.text	.fodt
+e	application/vnd.oasis.opendocument.formula	.odf
+e	application/vnd.oasis.opendocument.formula-template	.odft
+e	application/vnd.oasis.opendocument.graphics	.odg
+e	application/vnd.oasis.opendocument.graphics-template	.otg
+e	application/vnd.oasis.opendocument.image	.odi
+e	application/vnd.oasis.opendocument.image-template	.oti
+e	application/vnd.oasis.opendocument.presentation	.odp
+e	application/vnd.oasis.opendocument.presentation-template	.otp
+e	application/vnd.oasis.opendocument.spreadsheet	.ods
+e	application/vnd.oasis.opendocument.spreadsheet-template	.ots
+e	application/vnd.oasis.opendocument.text	.odt
+e	application/vnd.oasis.opendocument.text-master	.otm
+e	application/vnd.oasis.opendocument.text-template	.ott
+e	application/vnd.oasis.opendocument.text-web	.oth
+e	application/vnd.olpc-sugar	.xo
+e	application/vnd.oma.dd2+xml	.dd2
+e	application/vnd.openofficeorg.autotext	.bau
+e	application/vnd.openofficeorg.extension	.oxt
+e	application/vnd.openxmlformats-officedocument.presentationml.presentation	.pptx
+e	application/vnd.openxmlformats-officedocument.presentationml.slide	.sldx
+e	application/vnd.openxmlformats-officedocument.presentationml.slideshow	.ppsx
+e	application/vnd.openxmlformats-officedocument.presentationml.template	.potx
+e	application/vnd.openxmlformats-officedocument.spreadsheetml.sheet	.xlsx
+e	application/vnd.openxmlformats-officedocument.spreadsheetml.template	.xltx
+e	application/vnd.openxmlformats-officedocument.wordprocessingml.document	.docx
+e	application/vnd.openxmlformats-officedocument.wordprocessingml.template	.dotx
+e	application/vnd.osgi.dp	.dp
+e	application/vnd.palm	.pqa
+e	application/vnd.pg.format	.str
+e	application/vnd.pg.osasli	.ei6
+e	application/vnd.picsel	.efif
+e	application/vnd.pocketlearn	.plf
+e	application/vnd.powerbuilder6	.pbd
+e	application/vnd.previewsystems.box	.box
+e	application/vnd.proteus.magazine	.mgz
+e	application/vnd.publishare-delta-tree	.qps
+e	application/vnd.pvi.ptid1	.ptid
+e	application/vnd.quark.quarkxpress	.qxd
+e	application/vnd.recordare.musicxml	.mxl
+e	application/vnd.recordare.musicxml+xml	.musicxml
+e	application/vnd.rim.cod	.cod
+e	application/vnd.rn-realmedia	.rm
+e	application/vnd.route66.link66+xml	.link66
+e	application/vnd.seemail	.see
+e	application/vnd.sema	.sema
+e	application/vnd.semd	.semd
+e	application/vnd.semf	.semf
+e	application/vnd.shana.informed.formdata	.ifm
+e	application/vnd.shana.informed.formtemplate	.itp
+e	application/vnd.shana.informed.interchange	.iif
+e	application/vnd.shana.informed.package	.ipk
+e	application/vnd.simtech-mindmapper	.twd
+e	application/vnd.smaf	.mmf
+e	application/vnd.smart.teacher	.teacher
+e	application/vnd.solent.sdkm+xml	.sdkm
+e	application/vnd.spotfire.dxp	.dxp
+e	application/vnd.spotfire.sfs	.sfs
+e	application/vnd.stardivision.calc	.sdc
+e	application/vnd.stardivision.draw	.sda
+e	application/vnd.stardivision.impress	.sdd
+e	application/vnd.stardivision.math	.smf
+e	application/vnd.stardivision.writer	.sdw
+e	application/vnd.stardivision.writer-global	.sgl
+e	application/vnd.sun.xml.calc	.sxc
+e	application/vnd.sun.xml.calc.template	.stc
+e	application/vnd.sun.xml.draw	.sxd
+e	application/vnd.sun.xml.draw.template	.std
+e	application/vnd.sun.xml.impress	.sxi
+e	application/vnd.sun.xml.impress.template	.sti
+e	application/vnd.sun.xml.math	.sxm
+e	application/vnd.sun.xml.writer	.sxw
+e	application/vnd.sun.xml.writer.global	.sxg
+e	application/vnd.sun.xml.writer.template	.stw
+e	application/vnd.sus-calendar	.sus
+e	application/vnd.svd	.svd
+e	application/vnd.symbian.install	.sis
+e	application/vnd.syncml+xml	.xsm
+e	application/vnd.syncml.dm+wbxml	.bdm
+e	application/vnd.syncml.dm+xml	.xdm
+e	application/vnd.tao.intent-module-archive	.tao
+e	application/vnd.tcpdump.pcap	.pcap
+e	application/vnd.tmobile-livetv	.tmo
+e	application/vnd.trid.tpt	.tpt
+e	application/vnd.triscape.mxs	.mxs
+e	application/vnd.trueapp	.tra
+e	application/vnd.ufdl	.ufd
+e	application/vnd.uiq.theme	.utz
+e	application/vnd.umajin	.umj
+e	application/vnd.unity	.unityweb
+e	application/vnd.uoml+xml	.uoml
+e	application/vnd.vcx	.vcx
+e	application/vnd.visio	.vsd
+e	application/vnd.visionary	.vis
+e	application/vnd.vsf	.vsf
+e	application/vnd.wap.wbxml	.wbxml
+e	application/vnd.wap.wmlc	.wmlc
+e	application/vnd.wap.wmlscriptc	.wmlsc
+e	application/vnd.webturbo	.wtb
+e	application/vnd.wolfram.wl	.wl
+e	application/vnd.wordperfect	.wpd
+e	application/vnd.wqd	.wqd
+e	application/vnd.wt.stf	.stf
+e	application/vnd.xara	.xar
+e	application/vnd.xfdl	.xfdl
+e	application/vnd.yamaha.hv-dic	.hvd
+e	application/vnd.yamaha.hv-script	.hvs
+e	application/vnd.yamaha.hv-voice	.hvp
+e	application/vnd.yamaha.openscoreformat	.osf
+e	application/vnd.yamaha.openscoreformat.osfpvg+xml	.osfpvg
+e	application/vnd.yamaha.smaf-audio	.saf
+e	application/vnd.yamaha.smaf-phrase	.spf
+e	application/vnd.yellowriver-custom-menu	.cmp
+e	application/vnd.zul	.zir
+e	application/vnd.zzazz.deck+xml	.zaz
+e	application/voicexml+xml	.vxml
+e	application/warc	.warc
+e	application/wasm	.wasm
+e	application/winhlp	.hlp
+e	application/wsdl+xml	.wsdl
+e	application/wspolicy+xml	.wspolicy
+e	application/x-7z-compressed	.7z
+e	application/x-abiword	.abw
+e	application/x-ace-compressed	.ace
+e	application/x-adobe-indesign	.indd
+e	application/x-adobe-indesign-interchange	.inx
+e	application/x-apple-diskimage	.dmg
+e	application/x-appleworks	.cwk
+e	application/x-archive	.ar
+e	application/x-arj	.arj
+e	application/x-authorware-bin	.aab
+e	application/x-authorware-map	.aam
+e	application/x-authorware-seg	.aas
+e	application/x-axcrypt	.axx
+e	application/x-bat	.bat
+e	application/x-bcpio	.bcpio
+e	application/x-bibtex-text-file	.bib
+e	application/x-bittorrent	.torrent
+e	application/x-brotli	.br
+e	application/x-bzip	.bz
+e	application/x-bzip2	.bz2
+e	application/x-cdlink	.vcd
+e	application/x-chat	.chat
+e	application/x-chess-pgn	.pgn
+e	application/x-chrome-package	.crx
+e	application/x-compress	.z
+e	application/x-corelpresentations	.shw
+e	application/x-cpio	.cpio
+e	application/x-csh	.csh
+e	application/x-dbf	.dbf
+e	application/x-debian-package	.deb
+e	application/x-dex	.dex
+e	application/x-director	.dir
+e	application/x-doom	.wad
+e	application/x-dosexec	.exe
+e	application/x-dtbncx+xml	.ncx
+e	application/x-dtbook+xml	.dtb
+e	application/x-dtbresource+xml	.res
+e	application/x-dvi	.dvi
+e	application/x-elc	.elc
+e	application/x-endnote-refer	.enw
+e	application/x-erdas-hfa	.hfa
+e	application/x-fictionbook+xml	.fb2
+e	application/x-filemaker	.fp7
+e	application/x-font-adobe-metric	.afm
+e	application/x-font-bdf	.bdf
+e	application/x-font-ghostscript	.gsf
+e	application/x-font-linux-psf	.psf
+e	application/x-font-otf	.otf
+e	application/x-font-pcf	.pcf
+e	application/x-font-printer-metric	.pfm
+e	application/x-font-snf	.snf
+e	application/x-font-ttf	.ttf
+e	application/x-font-type1	.pfa
+e	application/x-futuresplash	.spl
+e	application/x-gnucash	.gnucash
+e	application/x-gnumeric	.gnumeric
+e	application/x-grib	.grb
+e	application/x-gtar	.gtar
+e	application/x-hdf	.hdf
+e	application/x-ibooks+zip	.ibooks
+e	application/x-internet-archive	.arc
+e	application/x-iso9660-image	.iso
+e	application/x-itunes-ipa	.ipa
+e	application/x-java-jnilib	.jnilib
+e	application/x-java-jnlp-file	.jnlp
+e	application/x-java-pack200	.pack
+e	application/x-killustrator	.kil
+e	application/x-latex	.latex
+e	application/x-lz4	.lz4
+e	application/x-lzip	.lz
+e	application/x-lzma	.lzma
+e	application/x-matlab-data	.mat
+e	application/x-memgraph	.memgraph
+e	application/x-mobipocket-ebook	.prc
+e	application/x-ms-application	.application
+e	application/x-ms-asx	.asx
+e	application/x-ms-installer	.msi
+e	application/x-ms-wmd	.wmd
+e	application/x-ms-wmz	.wmz
+e	application/x-ms-xbap	.xbap
+e	application/x-msaccess	.mdb
+e	application/x-msbinder	.obd
+e	application/x-mscardfile	.crd
+e	application/x-msclip	.clp
+e	application/x-msdownload	.dll
+e	application/x-msmediaview	.mvb
+e	application/x-msmoney	.mny
+e	application/x-mspublisher	.pub
+e	application/x-msschedule	.scd
+e	application/x-msterminal	.trm
+e	application/x-mswrite	.wri
+e	application/x-mysql-misam-compressed-index	.MYI
+e	application/x-mysql-misam-data	.MYD
+e	application/x-netcdf	.nc
+e	application/x-parquet	.parquet
+e	application/x-pkcs12	.p12
+e	application/x-pkcs7-certificates	.p7b
+e	application/x-pkcs7-certreqresp	.p7r
+e	application/x-project	.mpx
+e	application/x-prt	.prt
+e	application/x-quattro-pro	.qpw
+e	application/x-rar-compressed	.rar
+e	application/x-roxio-toast	.toast
+e	application/x-rpm	.rpm
+e	application/x-sas	.sas
+e	application/x-sas-access	.sa7
+e	application/x-sas-audit	.st7
+e	application/x-sas-backup	.sas7bbak
+e	application/x-sas-catalog	.sc7
+e	application/x-sas-data	.sd7
+e	application/x-sas-data-index	.si7
+e	application/x-sas-data-v6	.sd2
+e	application/x-sas-dmdb	.s7m
+e	application/x-sas-fdb	.sf7
+e	application/x-sas-itemstor	.sr7
+e	application/x-sas-mddb	.sm7
+e	application/x-sas-program-data	.ss7
+e	application/x-sas-putility	.sp7
+e	application/x-sas-transport	.stx
+e	application/x-sas-utility	.su7
+e	application/x-sas-view	.sv7
+e	application/x-sas-xport	.xpt
+e	application/x-sfdu	.sfdu
+e	application/x-sh	.sh
+e	application/x-shapefile	.shp
+e	application/x-shar	.shar
+e	application/x-shockwave-flash	.swf
+e	application/x-silverlight-app	.xap
+e	application/x-snappy-framed	.sz
+e	application/x-staroffice-template	.vor
+e	application/x-stata-do	.do
+e	application/x-stata-dta	.dta
+e	application/x-stuffit	.sit
+e	application/x-stuffitx	.sitx
+e	application/x-sv4cpio	.sv4cpio
+e	application/x-sv4crc	.sv4crc
+e	application/x-tar	.tar
+e	application/x-tex	.tex
+e	application/x-tex-tfm	.tfm
+e	application/x-texinfo	.texinfo
+e	application/x-tika-java-enterprise-archive	.ear
+e	application/x-tika-java-web-archive	.war
+e	application/x-tika-msworks-spreadsheet	.xlr
+e	application/x-uc2-compressed	.uc2
+e	application/x-ustar	.ustar
+e	application/x-vmdk	.vmdk
+e	application/x-wais-source	.src
+e	application/x-webarchive	.webarchive
+e	application/x-x509-cert	.crt
+e	application/x-x509-cert; format=der	.der
+e	application/x-x509-cert; format=pem	.pem
+e	application/x-xfig	.fig
+e	application/x-xliff+xml	.xlf
+e	application/x-xliff+zip	.xlz
+e	application/x-xmind	.xmind
+e	application/x-xpinstall	.xpi
+e	application/x-xz	.xz
+e	application/x-zoo	.zoo
+e	application/xenc+xml	.xenc
+e	application/xhtml+xml	.xhtml
+e	application/xml	.xml
+e	application/xml-dtd	.dtd
+e	application/xop+xml	.xop
+e	application/xquery	.xq
+e	application/xslfo+xml	.xslfo
+e	application/xslt+xml	.xslt
+e	application/xspf+xml	.xspf
+e	application/xv+xml	.mxml
+e	application/zip	.zip
+e	application/zstd	.zstd
+e	audio/adpcm	.adp
+e	audio/amr	.amr
+e	audio/basic	.au
+e	audio/midi	.mid
+e	audio/mp4	.mp4a
+e	audio/mpeg	.mpga
+e	audio/ogg	.oga
+e	audio/opus	.opus
+e	audio/speex	.spx
+e	audio/vnd.adobe.soundbooth	.asnd
+e	audio/vnd.digital-winds	.eol
+e	audio/vnd.dts	.dts
+e	audio/vnd.dts.hd	.dtshd
+e	audio/vnd.lucent.voice	.lvp
+e	audio/vnd.ms-playready.media.pya	.pya
+e	audio/vnd.nuera.ecelp4800	.ecelp4800
+e	audio/vnd.nuera.ecelp7470	.ecelp7470
+e	audio/vnd.nuera.ecelp9600	.ecelp9600
+e	audio/vnd.wave	.wav
+e	audio/vorbis	.ogg
+e	audio/x-aac	.aac
+e	audio/x-aiff	.aif
+e	audio/x-caf	.caf
+e	audio/x-flac	.flac
+e	audio/x-matroska	.mka
+e	audio/x-mod	.mod
+e	audio/x-mpegurl	.m3u
+e	audio/x-ms-wax	.wax
+e	audio/x-ms-wma	.wma
+e	audio/x-pn-realaudio	.ram
+e	audio/x-pn-realaudio-plugin	.rmp
+e	chemical/x-cdx	.cdx
+e	chemical/x-cif	.cif
+e	chemical/x-cmdf	.cmdf
+e	chemical/x-cml	.cml
+e	chemical/x-csml	.csml
+e	chemical/x-pdb	.pdb
+e	chemical/x-xyz	.xyz
+e	image/aces	.exr
+e	image/avif	.avif
+e	image/bmp	.bmp
+e	image/cgm	.cgm
+e	image/emf	.emf
+e	image/g3fax	.g3
+e	image/gif	.gif
+e	image/heic	.heic
+e	image/heif	.heif
+e	image/icns	.icns
+e	image/ief	.ief
+e	image/jp2	.jp2
+e	image/jpeg	.jpg
+e	image/jpm	.jpm
+e	image/jpx	.jpf
+e	image/nitf	.ntf
+e	image/png	.png
+e	image/prs.btif	.btif
+e	image/svg+xml	.svg
+e	image/tiff	.tiff
+e	image/vnd.adobe.photoshop	.psd
+e	image/vnd.adobe.premiere	.ppj
+e	image/vnd.djvu	.djvu
+e	image/vnd.dwg	.dwg
+e	image/vnd.dxb	.dxb
+e	image/vnd.dxf	.dxf
+e	image/vnd.fastbidsheet	.fbs
+e	image/vnd.fpx	.fpx
+e	image/vnd.fst	.fst
+e	image/vnd.fujixerox.edmics-mmr	.mmr
+e	image/vnd.fujixerox.edmics-rlc	.rlc
+e	image/vnd.microsoft.icon	.ico
+e	image/vnd.ms-modi	.mdi
+e	image/vnd.net-fpx	.npx
+e	image/vnd.wap.wbmp	.wbmp
+e	image/vnd.xiff	.xif
+e	image/vnd.zbrush.dcx	.dcx
+e	image/vnd.zbrush.pcx	.pcx
+e	image/webp	.webp
+e	image/wmf	.wmf
+e	image/x-bpg	.bpg
+e	image/x-cmu-raster	.ras
+e	image/x-cmx	.cmx
+e	image/x-dpx	.dpx
+e	image/x-emf-compressed	.emz
+e	image/x-freehand	.fh
+e	image/x-jbig2	.jb2
+e	image/x-jp2-codestream	.j2c
+e	image/x-pict	.pic
+e	image/x-portable-anymap	.pnm
+e	image/x-portable-bitmap	.pbm
+e	image/x-portable-graymap	.pgm
+e	image/x-portable-pixmap	.ppm
+e	image/x-raw-adobe	.dng
+e	image/x-raw-canon	.crw
+e	image/x-raw-casio	.bay
+e	image/x-raw-epson	.erf
+e	image/x-raw-fuji	.raf
+e	image/x-raw-hasselblad	.3fr
+e	image/x-raw-imacon	.fff
+e	image/x-raw-kodak	.k25
+e	image/x-raw-leaf	.mos
+e	image/x-raw-logitech	.pxn
+e	image/x-raw-mamiya	.mef
+e	image/x-raw-minolta	.mrw
+e	image/x-raw-nikon	.nef
+e	image/x-raw-olympus	.orf
+e	image/x-raw-panasonic	.raw
+e	image/x-raw-pentax	.ptx
+e	image/x-raw-phaseone	.iiq
+e	image/x-raw-rawzor	.rwz
+e	image/x-raw-red	.r3d
+e	image/x-raw-sigma	.x3f
+e	image/x-raw-sony	.arw
+e	image/x-rgb	.rgb
+e	image/x-tga	.tga
+e	image/x-xbitmap	.xbm
+e	image/x-xcf	.xcf
+e	image/x-xpixmap	.xpm
+e	image/x-xwindowdump	.xwd
+e	message/rfc822	.eml
+e	message/x-emlx	.emlx
+e	model/iges	.igs
+e	model/mesh	.msh
+e	model/vnd.dwf	.dwf
+e	model/vnd.dwfx+xps	.dwfx
+e	model/vnd.gdl	.gdl
+e	model/vnd.gtw	.gtw
+e	model/vnd.mts	.mts
+e	model/vnd.vtu	.vtu
+e	model/vrml	.wrl
+e	multipart/related	.mht
+e	text/asp	.asp
+e	text/aspdotnet	.aspx
+e	text/calendar	.ics
+e	text/css	.css
+e	text/csv	.csv
+e	text/html	.html
+e	text/iso19139+xml	.iso19139
+e	text/plain	.txt
+e	text/prs.lines.tag	.dsc
+e	text/richtext	.rtx
+e	text/sgml	.sgml
+e	text/tab-separated-values	.tsv
+e	text/troff	.t
+e	text/uri-list	.uri
+e	text/vnd.curl	.curl
+e	text/vnd.curl.dcurl	.dcurl
+e	text/vnd.curl.mcurl	.mcurl
+e	text/vnd.curl.scurl	.scurl
+e	text/vnd.fly	.fly
+e	text/vnd.fmi.flexstor	.flx
+e	text/vnd.graphviz	.gv
+e	text/vnd.in3d.3dml	.3dml
+e	text/vnd.in3d.spot	.spot
+e	text/vnd.iptc.anpa	.anpa
+e	text/vnd.sun.j2me.app-descriptor	.jad
+e	text/vnd.wap.wml	.wml
+e	text/vnd.wap.wmlscript	.wmls
+e	text/vtt	.vtt
+e	text/x-actionscript	.as
+e	text/x-ada	.ada
+e	text/x-applescript	.applescript
+e	text/x-asciidoc	.asciidoc
+e	text/x-aspectj	.aj
+e	text/x-assembly	.s
+e	text/x-awk	.awk
+e	text/x-basic	.bas
+e	text/x-c++hdr	.hpp
+e	text/x-c++src	.cpp
+e	text/x-cgi	.cgi
+e	text/x-chdr	.h
+e	text/x-clojure	.clj
+e	text/x-cobol	.cbl
+e	text/x-coffeescript	.coffee
+e	text/x-coldfusion	.cfm
+e	text/x-common-lisp	.cl
+e	text/x-csharp	.cs
+e	text/x-csrc	.c
+e	text/x-d	.d
+e	text/x-diff	.diff
+e	text/x-eiffel	.e
+e	text/x-emacs-lisp	.el
+e	text/x-erlang	.erl
+e	text/x-expect	.exp
+e	text/x-forth	.4th
+e	text/x-fortran	.f
+e	text/x-go	.go
+e	text/x-groovy	.groovy
+e	text/x-haml	.haml
+e	text/x-haskell	.hs
+e	text/x-haxe	.hx
+e	text/x-idl	.idl
+e	text/x-ini	.ini
+e	text/x-java-properties	.properties
+e	text/x-java-source	.java
+e	text/x-jsp	.jsp
+e	text/x-less	.less
+e	text/x-lex	.l
+e	text/x-log	.log
+e	text/x-lua	.lua
+e	text/x-ml	.ml
+e	text/x-modula	.m3
+e	text/x-objcsrc	.m
+e	text/x-ocaml	.ocaml
+e	text/x-pascal	.p
+e	text/x-perl	.pl
+e	text/x-php	.php
+e	text/x-prolog	.pro
+e	text/x-python	.py
+e	text/x-rexx	.rexx
+e	text/x-rsrc	.r
+e	text/x-rst	.rest
+e	text/x-ruby	.rb
+e	text/x-scala	.scala
+e	text/x-scheme	.scm
+e	text/x-sed	.sed
+e	text/x-setext	.etx
+e	text/x-sql	.sql
+e	text/x-stsrc	.st
+e	text/x-tcl	.itk
+e	text/x-uuencode	.uu
+e	text/x-vbasic	.cls
+e	text/x-vbdotnet	.vb
+e	text/x-vbscript	.vbs
+e	text/x-vcalendar	.vcs
+e	text/x-vcard	.vcf
+e	text/x-verilog	.v
+e	text/x-vhdl	.vhd
+e	text/x-web-markdown	.md
+e	text/x-yacc	.y
+e	text/x-yaml	.yaml
+e	video/3gpp	.3gp
+e	video/3gpp2	.3g2
+e	video/h261	.h261
+e	video/h263	.h263
+e	video/h264	.h264
+e	video/iso.segment	.m4s
+e	video/jpeg	.jpgv
+e	video/mj2	.mj2
+e	video/mp4	.mp4
+e	video/mpeg	.mpeg
+e	video/ogg	.ogv
+e	video/quicktime	.qt
+e	video/vnd.fvt	.fvt
+e	video/vnd.mpegurl	.mxu
+e	video/vnd.ms-playready.media.pyv	.pyv
+e	video/vnd.vivo	.viv
+e	video/webm	.webm
+e	video/x-dirac	.drc
+e	video/x-f4v	.f4v
+e	video/x-flc	.flc
+e	video/x-fli	.fli
+e	video/x-flv	.flv
+e	video/x-jng	.jng
+e	video/x-m4v	.m4v
+e	video/x-matroska	.mkv
+e	video/x-mng	.mng
+e	video/x-ms-asf	.asf
+e	video/x-ms-wm	.wm
+e	video/x-ms-wmv	.wmv
+e	video/x-ms-wmx	.wmx
+e	video/x-ms-wvx	.wvx
+e	video/x-msvideo	.avi
+e	video/x-ogm	.ogm
+e	video/x-sgi-movie	.movie
+e	x-conference/x-cooltalk	.ice

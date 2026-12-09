@@ -1,0 +1,1021 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	a
+text	ab
+text	abc
+text	abcdef
+text	  padded  
+text	\tx\ty\n
+text	a b
+text	\ud83d\ude00
+text	a\ud83d\ude00b
+text	\ud83d\ude00\ud83d\ude01\ud83d\ude02
+text	ab\ud83d
+text	\udc00x
+text	中文日本語
+text	hello world foo
+text	Straße café
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	x\{1022}\ud83d\ude00yz
+text	y\{1029}
+text	t=０文4\r3vkpx^عナ국カ\ud840\udc00_'ø่ａ َ+Y5ḱि
+text	@éàå̀
+text	한4
+text	ıW本ل]́5本ُא日­9क17ﾞNÿاa1ع中1ＡG국øｶ\u0085\ud801\udc00+\ud840\udc00本7Cｶ5ÿ\ud835\udc00文å4لＡ9
+text	+2０\u2028한カ語#Gàtﾞ
+text	2 Æ０า
+text	6=,ø Ａ０カ\u0085Ａ中Æé ｶÆ０ﾞİ한ａ\ud840\udc00Ａ\udc00ナ中
+text	Hカÿ<한本らQXv>jà1é\ud835\udc00אｶ̀
+text	한０าﾞिénél\u2028​Ａ)Wَuéकカ\ud800ि|ナ０j@SZıＡ:oßａナ3\ud835\udc00\ud83d\ude00kø6!\u2028\ud835\udc00中َ8œßก
+text	<øGœカ !らＡ3Ａ ُａら6日０6œ
+text	"اع6０ d\ud83d\ude00àعzकÿב
+text	らら4ｶ_é\u2028文àﾞ\u0085한本\u00852ßひ\udbff}$
+text	０िénא7Æ­ら\ud840\udc00å​p^Æナカ\ud83d\ude00\ud83c\udde6 ǿَÆ.\u0085국ａﾞﾞาａ語:AกQ\né
+text	)א\u0085\r​\u0085N7中
+text	9ß
+text	  the  
+text	 ab 
+text	the a fox of the
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	ı　กＡ\\０\r語ひ 文\\\ud840\udc00국[p7\u2028øカらı\udc00لø9hカk中한à̀]à­2ｶ文０
+text	Uع０َIßＡ7한ßﾞ74국\u0085#?لé่ı한à文กａاD3า\ud801\udc00ßาDَ\ud83c\udde6　2中ﾞＡらà​ُ本\\œ국5กcก@=א０}
+text	本ナø中\ud835\udc00ａ本Æאナ2​語tก\u2028َE文2กา本ら.%qａøカבَ­'ａ
+text	า­Æÿ ﾞ2่ Aカ22בıひナ!ﾞ7اé\ud835\udc00bd\ud83c\udde60\ud840\udc00Ａａ\ud801\udc00Æَ\ud835\udc00ﾞ6ßÿ국ﾞCナカ4ら%U　\ud835\udc00Ａﾞ
+text	|カ4Bnｶ語ナ#2>6\ud840\udc00[\n2'à/中ひ́G 5ﾞtａُÆ\ud800\u2028　ﾞ日국カナ語­กב국@o\ud801\udc006T­?
+text	å\ud835\udc00}ÿ َ\udbff０İ(ø$​t\u00850\ud801\udc00!K46ｶ9
+text	{​
+text	aﾞJœُ>22́אD０िُ本 \u0085ل*َُＡَ\nD
+text	6ß\u00852Sａ
+text	øÿ-ı7sｶカﾞ\ud83d\ude002n5اAﾞ̀4\ud83c\udde6Ａ̀é1\ud800าﾞDُ]\\Jj46 \ud840\udc00ﾞ本ﾞ9ａ่-　\ud840\udc00語ﾞ%`語\ud801\udc00\u0085$c
+text	ナ中่　"ａ7*文
+text	０日कאक!文َà9j2Æ Ａ\u2028\u0085Fœıå9ǿاａ;éå\neＡら3中０&İ文0i­ İr İ5àyﾞéﾞ\u0085文>０
+text	ｶกœzｶひ中}́7Ａ;ら\ud800=­é_́本å' 文\\عिßナ\ud83d\ude00لd\ud83d\ude00yİבı œÆ่pı０한\udbff​カ\ud83c\udde6َナ
+text	日)ひ3국ÿåבﾞナ\ud835\udc00{5日\ud83d\ude00g0ひ ０)า​­́ Ａ3０-8語́ا9à 63,Y\ud835\udc001
+text	àt\ud83c\udde6Ａÿَُ)ÿ5}i\u2028ｶo\u2028\u0085q่Ａ­ََאÿ̀
+text	本َå6ひb語 2า\u2028ｶا​[中åœ8\ud83d\ude00ａBａ日ａİ ก本ａ\u0085Æא​Ａ　àr\ud801\udc00W\ud840\udc00h
+text	​ﾞNａ.ｶd국لx\ud83c\udde6}åTy中ا０\u20283
+text	ａİq́4éＡｶXfV\ud83d\ude00
+text	å77語ُら日<:ａ=\ud801\udc009中 #\u0085ｶבら0語8à5０لひา1\rﾞ
+text	zh文ａ2\udbff국ひ\ud840\udc00ÿ\u0085ıİå+中R​8한0בåıbo7ُ`\ud801\udc00าาאœ​\ud83c\udde6ﾞｶ8ก́कa7０
+text	@Y日Zcナ àpिﾞ０é&
+text	#ｶカ8ع8ひＡjøا[12/}らａFב
+text	Ａ\ud835\udc00าａ\u2028$7ÿ%क\ud83c\udde6中日İ@文1בH국j０/5اİÆ่f\ud835\udc00mf日 ０nع;ナ​ａ　(%ø\ud83d\ude00ひ​
+text	B　<nÆ4ßｶ０27oｶ?1่ב9Ａ*\ud835\udc009én|2語1日ｶı０א​​ à０ｶَ
+text	ع中中
+text	co- operate re- ­x end-
+text	a- b- c-
+text	trail-
+text	-
+text	- -
+text	Quick foxes Running quick QUICK running
+text	the the the quick
+text	 lead trail 
+text	　wide　
+case	ngram-filter-LUCENE_43-default
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-LUCENE_43-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-LUCENE_43-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-LUCENE_43-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/NGram_0	minGramSize	String	2
+prop	filters/NGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-LUCENE_43-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-LUCENE_43-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/NGram_0	minGramSize	String	0
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-LUCENE_43-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-default
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+prop	filters/NGram_0	minGramSize	String	2
+prop	filters/NGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+prop	filters/NGram_0	minGramSize	String	0
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.4-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.4
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-default
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+prop	filters/NGram_0	minGramSize	String	2
+prop	filters/NGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+prop	filters/NGram_0	minGramSize	String	0
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-4.7-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	4.7
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-default
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+prop	filters/NGram_0	minGramSize	String	1
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+prop	filters/NGram_0	minGramSize	String	2
+prop	filters/NGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+prop	filters/NGram_0	minGramSize	String	0
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-3.0-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/NGram_0	name	String	NGram
+prop	filters/NGram_0	luceneMatchVersion	String	3.0
+prop	filters/NGram_0	minGramSize	String	3
+prop	filters/NGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-default
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/EdgeNGram_0	minGramSize	String	2
+prop	filters/EdgeNGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/EdgeNGram_0	minGramSize	String	0
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-LUCENE_43-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	LUCENE_43
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-default
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+prop	filters/EdgeNGram_0	minGramSize	String	2
+prop	filters/EdgeNGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+prop	filters/EdgeNGram_0	minGramSize	String	0
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.4-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.4
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-default
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	minGramSize	String	2
+prop	filters/EdgeNGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	minGramSize	String	0
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-default
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-1-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-1-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+prop	filters/EdgeNGram_0	minGramSize	String	1
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-2-4
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+prop	filters/EdgeNGram_0	minGramSize	String	2
+prop	filters/EdgeNGram_0	maxGramSize	String	4
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-3-3
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-0-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+prop	filters/EdgeNGram_0	minGramSize	String	0
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-3.0-3-1
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	3.0
+prop	filters/EdgeNGram_0	minGramSize	String	3
+prop	filters/EdgeNGram_0	maxGramSize	String	1
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.3-back
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.3
+prop	filters/EdgeNGram_0	side	String	back
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.3-middle
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.3
+prop	filters/EdgeNGram_0	side	String	middle
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-back
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	side	String	back
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	edgengram-filter-4.7-middle
+prop	tokenizer	name	String	whitespace
+prop	filters/EdgeNGram_0	name	String	EdgeNGram
+prop	filters/EdgeNGram_0	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_0	side	String	middle
+prop	filters/EdgeNGram_0	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67
+end
+case	ngram-filter-chain-4.3
+prop	tokenizer	name	String	keyword
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Trim_1	name	String	Trim
+prop	filters/Trim_1	luceneMatchVersion	String	4.3
+prop	filters/Trim_1	updateOffsets	String	true
+prop	filters/NGram_2	name	String	NGram
+prop	filters/NGram_2	luceneMatchVersion	String	4.3
+prop	filters/NGram_2	minGramSize	String	2
+prop	filters/NGram_2	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-69
+end
+case	edgengram-filter-stop-4.3
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/EdgeNGram_1	name	String	EdgeNGram
+prop	filters/EdgeNGram_1	luceneMatchVersion	String	4.3
+prop	filters/EdgeNGram_1	minGramSize	String	2
+prop	filters/EdgeNGram_1	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67,70
+end
+case	ngram-filter-chain-4.7
+prop	tokenizer	name	String	keyword
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Trim_1	name	String	Trim
+prop	filters/Trim_1	luceneMatchVersion	String	4.3
+prop	filters/Trim_1	updateOffsets	String	true
+prop	filters/NGram_2	name	String	NGram
+prop	filters/NGram_2	luceneMatchVersion	String	4.7
+prop	filters/NGram_2	minGramSize	String	2
+prop	filters/NGram_2	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-69
+end
+case	edgengram-filter-stop-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/EdgeNGram_1	name	String	EdgeNGram
+prop	filters/EdgeNGram_1	luceneMatchVersion	String	4.7
+prop	filters/EdgeNGram_1	minGramSize	String	2
+prop	filters/EdgeNGram_1	maxGramSize	String	3
+inputs	0-16,0-1,17-45,12,46-67,70
+end
+case	codepointcount
+prop	tokenizer	name	String	whitespace
+prop	filters/CodepointCount_0	name	String	CodepointCount
+prop	filters/CodepointCount_0	min	String	2
+prop	filters/CodepointCount_0	max	String	4
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	codepointcount-wide
+prop	tokenizer	name	String	whitespace
+prop	filters/CodepointCount_0	name	String	CodepointCount
+prop	filters/CodepointCount_0	min	String	0
+prop	filters/CodepointCount_0	max	String	2147483647
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	codepointcount-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/CodepointCount_0	name	String	CodepointCount
+prop	filters/CodepointCount_0	min	String	2
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	codepointcount-30
+prop	tokenizer	name	String	whitespace
+prop	filters/CodepointCount_0	name	String	CodepointCount
+prop	filters/CodepointCount_0	min	String	1
+prop	filters/CodepointCount_0	max	String	1
+prop	filters/CodepointCount_0	luceneMatchVersion	String	3.0
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	length
+prop	tokenizer	name	String	whitespace
+prop	filters/Length_0	name	String	Length
+prop	filters/Length_0	min	String	2
+prop	filters/Length_0	max	String	4
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	length-positions-off-36
+prop	tokenizer	name	String	whitespace
+prop	filters/Length_0	name	String	Length
+prop	filters/Length_0	min	String	2
+prop	filters/Length_0	max	String	4
+prop	filters/Length_0	enablePositionIncrements	String	false
+prop	filters/Length_0	luceneMatchVersion	String	3.6
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	length-positions-off-47
+prop	tokenizer	name	String	whitespace
+prop	filters/Length_0	name	String	Length
+prop	filters/Length_0	min	String	2
+prop	filters/Length_0	max	String	4
+prop	filters/Length_0	enablePositionIncrements	String	false
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	length-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/Length_0	name	String	Length
+prop	filters/Length_0	max	String	4
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	length-bad
+prop	tokenizer	name	String	whitespace
+prop	filters/Length_0	name	String	Length
+prop	filters/Length_0	min	String	٣
+prop	filters/Length_0	max	String	x
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keepword
+prop	tokenizer	name	String	whitespace
+prop	filters/KeepWord_0	name	String	KeepWord
+prop	filters/KeepWord_0	words	String	keep.txt
+packed	filters/KeepWord_0/keep.txt	the\x0aQuick\x0a# comment\x0afox\x0a\xf0\x9d\x90\x80\x0a
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keepword-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/KeepWord_0	name	String	KeepWord
+prop	filters/KeepWord_0	words	String	keep.txt
+prop	filters/KeepWord_0	ignoreCase	String	true
+packed	filters/KeepWord_0/keep.txt	\c29,29;
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keepword-none
+prop	tokenizer	name	String	whitespace
+prop	filters/KeepWord_0	name	String	KeepWord
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keepword-positions-off
+prop	tokenizer	name	String	whitespace
+prop	filters/KeepWord_0	name	String	KeepWord
+prop	filters/KeepWord_0	words	String	keep.txt
+prop	filters/KeepWord_0	enablePositionIncrements	String	false
+prop	filters/KeepWord_0	luceneMatchVersion	String	4.3
+packed	filters/KeepWord_0/keep.txt	\c29,29;
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keepword-positions-off-47
+prop	tokenizer	name	String	whitespace
+prop	filters/KeepWord_0	name	String	KeepWord
+prop	filters/KeepWord_0	words	String	keep.txt
+prop	filters/KeepWord_0	enablePositionIncrements	String	false
+packed	filters/KeepWord_0/keep.txt	\c29,29;
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keepword-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/KeepWord_0	name	String	KeepWord
+prop	filters/KeepWord_0	words	String	nope.txt
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	trim
+prop	tokenizer	name	String	whitespace
+prop	filters/Trim_0	name	String	Trim
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	trim-update-43
+prop	tokenizer	name	String	whitespace
+prop	filters/Trim_0	name	String	Trim
+prop	filters/Trim_0	updateOffsets	String	true
+prop	filters/Trim_0	luceneMatchVersion	String	4.3
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	trim-update-47
+prop	tokenizer	name	String	whitespace
+prop	filters/Trim_0	name	String	Trim
+prop	filters/Trim_0	updateOffsets	String	true
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	hyphenated
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenatedWords_0	name	String	HyphenatedWords
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	hyphenated-unknown
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenatedWords_0	name	String	HyphenatedWords
+prop	filters/HyphenatedWords_0	x	String	y
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-words
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	protected	String	p.txt
+packed	filters/KeywordMarker_0/p.txt	Quick\x0afoxes\x0aRunning\x0a
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	protected	String	p.txt
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+packed	filters/KeywordMarker_0/p.txt	\c20,20;
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-pattern
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	[a-z]+ing|qu.*
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-pattern-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	straße|[a-z]+ing
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-both
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	f.*
+prop	filters/KeywordMarker_0	protected	String	p.txt
+packed	filters/KeywordMarker_0/p.txt	\c20,20;
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-bad-pattern
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	a(b
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-bad-pattern-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	*x
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordmarker-none
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	keywordrepeat
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordRepeat_0	name	String	KeywordRepeat
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	limittokencount
+prop	tokenizer	name	String	whitespace
+prop	filters/LimitTokenCount_0	name	String	LimitTokenCount
+prop	filters/LimitTokenCount_0	maxTokenCount	String	3
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	limittokencount-zero
+prop	tokenizer	name	String	whitespace
+prop	filters/LimitTokenCount_0	name	String	LimitTokenCount
+prop	filters/LimitTokenCount_0	maxTokenCount	String	0
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	limittokencount-consume
+prop	tokenizer	name	String	whitespace
+prop	filters/LimitTokenCount_0	name	String	LimitTokenCount
+prop	filters/LimitTokenCount_0	maxTokenCount	String	2
+prop	filters/LimitTokenCount_0	consumeAllTokens	String	true
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	limittokencount-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/LimitTokenCount_0	name	String	LimitTokenCount
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	limittokenposition
+prop	tokenizer	name	String	whitespace
+prop	filters/LimitTokenPosition_0	name	String	LimitTokenPosition
+prop	filters/LimitTokenPosition_0	maxTokenPosition	String	3
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	limittokenposition-consume
+prop	tokenizer	name	String	whitespace
+prop	filters/LimitTokenPosition_0	name	String	LimitTokenPosition
+prop	filters/LimitTokenPosition_0	maxTokenPosition	String	2
+prop	filters/LimitTokenPosition_0	consumeAllTokens	String	true
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	removeduplicates
+prop	tokenizer	name	String	whitespace
+prop	filters/RemoveDuplicates_0	name	String	RemoveDuplicates
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	trim-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/Trim_0	name	String	Trim
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	trim-keyword-update
+prop	tokenizer	name	String	keyword
+prop	filters/Trim_0	name	String	Trim
+prop	filters/Trim_0	updateOffsets	String	true
+prop	filters/Trim_0	luceneMatchVersion	String	4.0
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	repeat-dedupe
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordRepeat_0	name	String	KeywordRepeat
+prop	filters/LowerCase_1	name	String	LowerCase
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	marker-repeat
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	protected	String	p.txt
+packed	filters/KeywordMarker_0/p.txt	\c20,20;
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	stop-limitposition
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/LimitTokenPosition_1	name	String	LimitTokenPosition
+prop	filters/LimitTokenPosition_1	maxTokenPosition	String	4
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	stop-limitcount-consume
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/LimitTokenCount_1	name	String	LimitTokenCount
+prop	filters/LimitTokenCount_1	maxTokenCount	String	1
+prop	filters/LimitTokenCount_1	consumeAllTokens	String	true
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	hyphenated-repeat
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordRepeat_0	name	String	KeywordRepeat
+prop	filters/HyphenatedWords_1	name	String	HyphenatedWords
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	stop-length
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Length_1	name	String	Length
+prop	filters/Length_1	min	String	3
+prop	filters/Length_1	max	String	5
+inputs	0-1,17-45,71-73,12,74,46-50,75-108
+end
+case	pattern-tok-missing
+prop	tokenizer	name	String	Pattern
+inputs	8
+end
+case	pattern-tok-syntax
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a(b
+inputs	8
+end
+case	pattern-tok-syntax-star
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	*x
+inputs	8
+end
+case	pattern-tok-bad-group
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a
+prop	tokenizer	group	String	x
+inputs	8
+end
+case	pattern-tok-unknown
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a
+prop	tokenizer	foo	String	1
+inputs	8
+end
+case	pattern-replace-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+inputs	8
+end
+case	pattern-replace-syntax
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	[a-
+inputs	8
+end
+case	pattern-replace-bad-mode
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replace	String	ALL
+inputs	8
+end
+case	pattern-replace-unknown
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	x	String	y
+inputs	8
+end
+case	pattern-capture-syntax
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<n>
+inputs	8
+end
+case	pattern-char-missing
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+inputs	8
+end
+case	pattern-char-syntax
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\
+inputs	8
+end
+case	pattern-char-bad-block
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a
+prop	charFilters/PatternReplace_0	maxBlockChars	String	1.5
+inputs	8
+end
+case	pattern-char-unknown
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a
+prop	charFilters/PatternReplace_0	q	String	1
+inputs	8
+end
+case	pattern-tok-ok
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\s+
+inputs	8
+end
+case	pattern-replace-ok
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a
+prop	filters/PatternReplace_0	replacement	String	b
+prop	filters/PatternReplace_0	replace	String	first
+inputs	8
+end
+case	pattern-capture-ok
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)(b)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+prop	filters/PatternCaptureGroup_0	extra	String	kept
+inputs	8
+end
+case	pattern-char-ok
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a
+prop	charFilters/PatternReplace_0	replacement	String	b
+prop	charFilters/PatternReplace_0	blockDelimiters	String	.
+inputs	8
+end

@@ -1,0 +1,6041 @@
+# The entries oak-lucene's bundle class loader reaches in the pinned Sling image: its own jar
+# whole, and the imported packages of each bundle wired to it. See README.md.
+# 'source <bundle id> <symbolic name>', '@ <directory>', then one entry per line: a directory
+# (trailing /), a class (no mark, i interface, u failing initialiser, e:<missing> linkage error,
+# x not loadable), or a file (=, its bytes under files/<bundle id>/). 'wire <package> <bundle id>'
+# lines first: oak-lucene's resolved imports other than java.* (0 is the system bundle).
+wire javax.jcr 126
+wire javax.jcr.nodetype 126
+wire javax.management 0
+wire javax.management.openmbean 0
+wire javax.xml.parsers 0
+wire javax.xml.transform 0
+wire javax.xml.transform.dom 0
+wire javax.xml.transform.stream 0
+wire org.apache.commons.codec.digest 47
+wire org.apache.commons.collections4 86
+wire org.apache.commons.collections4.multimap 86
+wire org.apache.commons.io 49
+wire org.apache.commons.io.filefilter 49
+wire org.apache.commons.io.input 49
+wire org.apache.commons.lang3 4
+wire org.apache.commons.lang3.concurrent 4
+wire org.apache.commons.lang3.exception 4
+wire org.apache.jackrabbit.commons 102
+wire org.apache.jackrabbit.core.data 101
+wire org.apache.jackrabbit.guava.common.cache 117
+wire org.apache.jackrabbit.guava.common.util.concurrent 117
+wire org.apache.jackrabbit.oak.api 106
+wire org.apache.jackrabbit.oak.api.jmx 106
+wire org.apache.jackrabbit.oak.commons 110
+wire org.apache.jackrabbit.oak.commons.collections 110
+wire org.apache.jackrabbit.oak.commons.concurrent 110
+wire org.apache.jackrabbit.oak.commons.conditions 110
+wire org.apache.jackrabbit.oak.commons.internal.graph 110
+wire org.apache.jackrabbit.oak.commons.io 110
+wire org.apache.jackrabbit.oak.commons.jmx 111
+wire org.apache.jackrabbit.oak.commons.json 110
+wire org.apache.jackrabbit.oak.commons.log 110
+wire org.apache.jackrabbit.oak.commons.pio 110
+wire org.apache.jackrabbit.oak.commons.properties 110
+wire org.apache.jackrabbit.oak.commons.time 110
+wire org.apache.jackrabbit.oak.json 121
+wire org.apache.jackrabbit.oak.namepath 111
+wire org.apache.jackrabbit.oak.osgi 111
+wire org.apache.jackrabbit.oak.plugins.blob 108
+wire org.apache.jackrabbit.oak.plugins.blob.datastore 108
+wire org.apache.jackrabbit.oak.plugins.commit 112
+wire org.apache.jackrabbit.oak.plugins.document.spi 120
+wire org.apache.jackrabbit.oak.plugins.index 112
+wire org.apache.jackrabbit.oak.plugins.index.aggregate 112
+wire org.apache.jackrabbit.oak.plugins.index.cursor 112
+wire org.apache.jackrabbit.oak.plugins.index.fulltext 112
+wire org.apache.jackrabbit.oak.plugins.index.importer 112
+wire org.apache.jackrabbit.oak.plugins.index.property 112
+wire org.apache.jackrabbit.oak.plugins.index.property.strategy 112
+wire org.apache.jackrabbit.oak.plugins.memory 121
+wire org.apache.jackrabbit.oak.plugins.metric.util 112
+wire org.apache.jackrabbit.oak.plugins.nodetype 112
+wire org.apache.jackrabbit.oak.plugins.observation 112
+wire org.apache.jackrabbit.oak.plugins.tree.factories 112
+wire org.apache.jackrabbit.oak.spi.blob 109
+wire org.apache.jackrabbit.oak.spi.commit 121
+wire org.apache.jackrabbit.oak.spi.filter 121
+wire org.apache.jackrabbit.oak.spi.gc 111
+wire org.apache.jackrabbit.oak.spi.lifecycle 121
+wire org.apache.jackrabbit.oak.spi.mount 111
+wire org.apache.jackrabbit.oak.spi.query 116
+wire org.apache.jackrabbit.oak.spi.query.fulltext 116
+wire org.apache.jackrabbit.oak.spi.security.user 118
+wire org.apache.jackrabbit.oak.spi.state 121
+wire org.apache.jackrabbit.oak.spi.whiteboard 111
+wire org.apache.jackrabbit.oak.stats 111
+wire org.apache.jackrabbit.util 102
+wire org.apache.tika.config 82
+wire org.apache.tika.exception 82
+wire org.apache.tika.metadata 82
+wire org.apache.tika.mime 82
+wire org.apache.tika.parser 82
+wire org.apache.tika.sax 82
+wire org.osgi.framework 0
+wire org.slf4j 17
+wire org.w3c.dom 0
+wire org.xml.sax 0
+wire org.xml.sax.helpers 0
+source 4 org.apache.commons.lang3
+@ org/apache/commons/
+lang3/
+@ org/apache/commons/lang3/
+AnnotationUtils$1.class
+AnnotationUtils.class
+AppendableJoiner$1.class
+AppendableJoiner$Builder.class
+AppendableJoiner.class
+ArchUtils.class
+ArrayFill.class
+ArraySorter.class
+ArrayUtils.class
+BitField.class
+BooleanUtils.class
+CachedRandomBits.class
+CharEncoding.class
+CharRange$1.class
+CharRange$CharacterIterator.class
+CharRange.class
+CharSequenceUtils.class
+CharSet.class
+CharSetUtils.class
+CharUtils.class
+Charsets.class
+ClassLoaderUtils.class
+ClassPathUtils.class
+ClassUtils$1.class
+ClassUtils$2.class
+ClassUtils$Interfaces.class
+ClassUtils.class
+Conversion.class
+DoubleRange.class
+EnumUtils.class
+Functions$FailableBiConsumer.class i
+Functions$FailableBiFunction.class i
+Functions$FailableBiPredicate.class i
+Functions$FailableCallable.class i
+Functions$FailableConsumer.class i
+Functions$FailableFunction.class i
+Functions$FailablePredicate.class i
+Functions$FailableRunnable.class i
+Functions$FailableSupplier.class i
+Functions.class
+IntegerRange.class
+JavaVersion.class
+LocaleUtils$SyncAvoid.class
+LocaleUtils.class
+LongRange.class
+NotImplementedException.class
+NumberRange.class
+ObjectUtils$Null.class
+ObjectUtils.class
+RandomStringUtils.class
+RandomUtils.class
+Range$ComparableComparator.class
+Range.class
+RegExUtils.class
+RuntimeEnvironment.class
+SerializationException.class
+SerializationUtils$ClassLoaderAwareObjectInputStream.class
+SerializationUtils.class
+Streams$ArrayCollector.class
+Streams$FailableStream.class
+Streams.class
+StringEscapeUtils$1.class
+StringEscapeUtils$CsvEscaper.class
+StringEscapeUtils$CsvUnescaper.class
+StringEscapeUtils.class
+StringUtils.class
+Strings$1.class
+Strings$Builder.class
+Strings$CiStrings.class
+Strings$CsStrings.class
+Strings.class
+SystemProperties.class
+SystemUtils.class
+ThreadUtils$1.class
+ThreadUtils$AlwaysTruePredicate.class
+ThreadUtils$NamePredicate.class
+ThreadUtils$ThreadGroupPredicate.class i
+ThreadUtils$ThreadIdPredicate.class
+ThreadUtils$ThreadPredicate.class i
+ThreadUtils.class
+Validate.class
+arch/
+builder/
+compare/
+concurrent/
+event/
+exception/
+function/
+math/
+mutable/
+package-info.class i
+reflect/
+stream/
+text/
+time/
+tuple/
+util/
+@ org/apache/commons/lang3/concurrent/
+AbstractCircuitBreaker$1.class
+AbstractCircuitBreaker$State$1.class
+AbstractCircuitBreaker$State$2.class
+AbstractCircuitBreaker$State.class
+AbstractCircuitBreaker.class
+AbstractConcurrentInitializer$AbstractBuilder.class
+AbstractConcurrentInitializer.class
+AbstractFutureProxy.class
+AtomicInitializer$1.class
+AtomicInitializer$Builder.class
+AtomicInitializer.class
+AtomicSafeInitializer$1.class
+AtomicSafeInitializer$Builder.class
+AtomicSafeInitializer.class
+BackgroundInitializer$1.class
+BackgroundInitializer$Builder.class
+BackgroundInitializer$InitializationTask.class
+BackgroundInitializer.class
+BasicThreadFactory$1.class
+BasicThreadFactory$Builder.class
+BasicThreadFactory.class
+CallableBackgroundInitializer.class
+CircuitBreaker.class i
+CircuitBreakingException.class
+Computable.class i
+ConcurrentException.class
+ConcurrentInitializer.class i
+ConcurrentRuntimeException.class
+ConcurrentUtils$ConstantFuture.class
+ConcurrentUtils.class
+ConstantInitializer.class
+EventCountCircuitBreaker$1.class
+EventCountCircuitBreaker$AbstractStateStrategy.class
+EventCountCircuitBreaker$CheckIntervalData.class
+EventCountCircuitBreaker$StateStrategyClosed.class
+EventCountCircuitBreaker$StateStrategyOpen.class
+EventCountCircuitBreaker.class
+FutureTasks.class
+LazyInitializer$1.class
+LazyInitializer$Builder.class
+LazyInitializer.class
+Memoizer.class
+MultiBackgroundInitializer$1.class
+MultiBackgroundInitializer$MultiBackgroundInitializerResults.class
+MultiBackgroundInitializer.class
+ThresholdCircuitBreaker.class
+TimedSemaphore$1.class
+TimedSemaphore$Builder.class
+TimedSemaphore.class
+UncheckedExecutionException.class
+UncheckedFuture.class i
+UncheckedFutureImpl.class
+UncheckedTimeoutException.class
+locks/
+package-info.class i
+@ org/apache/commons/lang3/exception/
+CloneFailedException.class
+ContextedException.class
+ContextedRuntimeException.class
+DefaultExceptionContext.class
+ExceptionContext.class i
+ExceptionUtils.class
+UncheckedException.class
+UncheckedIllegalAccessException.class
+UncheckedInterruptedException.class
+UncheckedReflectiveOperationException.class
+package-info.class i
+source 17 org.apache.sling.commons.log.all
+@ org/
+slf4j/
+@ org/slf4j/
+ILoggerFactory.class i
+IMarkerFactory.class i
+Logger.class i
+LoggerFactory.class
+LoggerFactoryFriend.class
+MDC$1.class
+MDC$MDCCloseable.class
+MDC.class
+Marker.class i
+MarkerFactory.class
+bridge/
+event/
+helpers/
+spi/
+source 47 org.apache.commons.commons-codec
+@ org/apache/commons/codec/
+digest/
+@ org/apache/commons/codec/digest/
+B64.class
+Blake3$1.class
+Blake3$ChunkState.class
+Blake3$EngineState.class
+Blake3$Output.class
+Blake3.class
+Crc16$1.class
+Crc16$Builder.class
+Crc16.class
+Crypt.class
+DigestUtils.class
+HmacAlgorithms.class
+HmacUtils.class
+Md5Crypt.class
+MessageDigestAlgorithms.class
+MurmurHash.class
+MurmurHash2.class
+MurmurHash3$IncrementalHash32.class
+MurmurHash3$IncrementalHash32x86.class
+MurmurHash3.class
+PureJavaCrc32.class
+PureJavaCrc32C.class
+Sha2Crypt.class
+UnixCrypt.class
+XXHash32.class
+package-info.class i
+source 49 org.apache.commons.commons-io
+@ org/apache/commons/
+io/
+@ org/apache/commons/io/
+ByteBuffers.class
+ByteOrderMark.class
+ByteOrderParser.class
+Charsets.class
+CloseableURLConnection.class
+CopyUtils.class
+DirectoryWalker$CancelException.class
+DirectoryWalker.class
+EndianUtils.class
+FileCleaner.class
+FileCleaningTracker$Reaper.class
+FileCleaningTracker$Tracker.class
+FileCleaningTracker.class
+FileDeleteStrategy$ForceFileDeleteStrategy.class
+FileDeleteStrategy.class
+FileExistsException.class
+FileSystem$1.class
+FileSystem$NameLengthStrategy$1.class
+FileSystem$NameLengthStrategy$2.class
+FileSystem$NameLengthStrategy.class
+FileSystem.class
+FileSystemUtils.class
+FileUtils.class
+FilenameUtils.class
+HexDump.class
+IO.class
+IOCase.class
+IOExceptionList.class
+IOExceptionWithCause.class
+IOIndexedException.class
+IORandomAccessFile.class
+IOUtils$ScratchBytes.class
+IOUtils$ScratchChars.class
+IOUtils.class
+LineIterator.class
+RandomAccessFileMode$1.class
+RandomAccessFileMode.class
+RandomAccessFiles.class
+StandardLineSeparator.class
+StreamIterator.class
+TaggedIOException.class
+ThreadMonitor.class
+ThreadUtils.class
+UncheckedIOExceptions.class
+build/
+channels/
+charset/
+comparator/
+file/
+filefilter/
+function/
+input/
+monitor/
+output/
+package-info.class i
+serialization/
+@ org/apache/commons/io/filefilter/
+AbstractFileFilter.class
+AgeFileFilter.class
+AndFileFilter.class
+CanExecuteFileFilter.class
+CanReadFileFilter.class
+CanWriteFileFilter.class
+ConditionalFileFilter.class i
+DelegateFileFilter.class
+DirectoryFileFilter.class
+EmptyFileFilter.class
+FalseFileFilter.class
+FileEqualsFileFilter.class
+FileFileFilter.class
+FileFilterUtils.class
+HiddenFileFilter.class
+IOFileFilter.class i
+MagicNumberFileFilter.class
+NameFileFilter.class
+NotFileFilter.class
+OrFileFilter.class
+PathEqualsFileFilter.class
+PathMatcherFileFilter.class
+PathVisitorFileFilter.class
+PrefixFileFilter.class
+RegexFileFilter.class
+SizeFileFilter.class
+SuffixFileFilter.class
+SymbolicLinkFileFilter.class
+TrueFileFilter.class
+WildcardFileFilter$1.class
+WildcardFileFilter$Builder.class
+WildcardFileFilter.class
+WildcardFilter.class
+package-info.class i
+@ org/apache/commons/io/input/
+AbstractCharacterFilterReader.class
+AbstractInputStream.class
+AutoCloseInputStream$1.class
+AutoCloseInputStream$Builder.class
+AutoCloseInputStream.class
+BOMInputStream$1.class
+BOMInputStream$Builder.class
+BOMInputStream.class
+BoundedInputStream$1.class
+BoundedInputStream$AbstractBuilder.class
+BoundedInputStream$Builder.class
+BoundedInputStream.class
+BoundedReader.class
+BrokenInputStream.class
+BrokenReader.class
+BufferedFileChannelInputStream$1.class
+BufferedFileChannelInputStream$Builder.class
+BufferedFileChannelInputStream.class
+ByteBufferCleaner$1.class
+ByteBufferCleaner$Cleaner.class i
+ByteBufferCleaner$Java8Cleaner.class
+ByteBufferCleaner$Java9Cleaner.class
+ByteBufferCleaner.class
+CharSequenceInputStream$1.class
+CharSequenceInputStream$Builder.class
+CharSequenceInputStream.class
+CharSequenceReader.class
+CharacterFilterReader.class
+CharacterSetFilterReader.class
+ChecksumInputStream$1.class
+ChecksumInputStream$Builder.class
+ChecksumInputStream.class
+CircularInputStream.class
+ClassLoaderObjectInputStream.class
+CloseShieldInputStream.class
+CloseShieldReader.class
+ClosedInputStream.class
+ClosedReader.class
+CountingInputStream.class
+DemuxInputStream.class
+InfiniteCircularInputStream.class
+Input.class
+MarkShieldInputStream.class
+MemoryMappedFileInputStream$1.class
+MemoryMappedFileInputStream$Builder.class
+MemoryMappedFileInputStream.class
+MessageDigestCalculatingInputStream$1.class
+MessageDigestCalculatingInputStream$Builder.class
+MessageDigestCalculatingInputStream$MessageDigestMaintainingObserver.class
+MessageDigestCalculatingInputStream.class
+MessageDigestInputStream$1.class
+MessageDigestInputStream$Builder.class
+MessageDigestInputStream$MessageDigestMaintainingObserver.class
+MessageDigestInputStream.class
+NullInputStream.class
+NullReader.class
+ObservableInputStream$AbstractBuilder.class
+ObservableInputStream$Builder.class
+ObservableInputStream$Observer.class
+ObservableInputStream.class
+ProxyInputStream$AbstractBuilder.class
+ProxyInputStream.class
+ProxyReader.class
+QueueInputStream$1.class
+QueueInputStream$Builder.class
+QueueInputStream.class
+RandomAccessFileInputStream$1.class
+RandomAccessFileInputStream$Builder.class
+RandomAccessFileInputStream.class
+ReadAheadInputStream$1.class
+ReadAheadInputStream$Builder.class
+ReadAheadInputStream.class
+ReaderInputStream$1.class
+ReaderInputStream$Builder.class
+ReaderInputStream.class
+ReversedLinesFileReader$1.class
+ReversedLinesFileReader$Builder.class
+ReversedLinesFileReader$FilePart.class
+ReversedLinesFileReader.class
+SequenceReader.class
+SwappedDataInputStream.class
+TaggedInputStream.class
+TaggedReader.class
+Tailer$1.class
+Tailer$Builder.class
+Tailer$RandomAccessFileBridge.class
+Tailer$RandomAccessResourceBridge.class i
+Tailer$Tailable.class i
+Tailer$TailablePath.class
+Tailer.class
+TailerListener.class i
+TailerListenerAdapter.class
+TeeInputStream.class
+TeeReader.class
+ThrottledInputStream$1.class
+ThrottledInputStream$Builder.class
+ThrottledInputStream.class
+TimestampedObserver.class
+UncheckedBufferedReader$1.class
+UncheckedBufferedReader$Builder.class
+UncheckedBufferedReader.class
+UncheckedFilterInputStream$1.class
+UncheckedFilterInputStream$Builder.class
+UncheckedFilterInputStream.class
+UncheckedFilterReader$1.class
+UncheckedFilterReader$Builder.class
+UncheckedFilterReader.class
+UnixLineEndingInputStream.class
+UnsupportedOperationExceptions.class
+UnsynchronizedBufferedInputStream$1.class
+UnsynchronizedBufferedInputStream$Builder.class
+UnsynchronizedBufferedInputStream.class
+UnsynchronizedBufferedReader.class
+UnsynchronizedByteArrayInputStream$1.class
+UnsynchronizedByteArrayInputStream$Builder.class
+UnsynchronizedByteArrayInputStream.class
+UnsynchronizedFilterInputStream$Builder.class
+UnsynchronizedFilterInputStream.class
+UnsynchronizedReader.class
+WindowsLineEndingInputStream.class
+XmlStreamReader$Builder.class
+XmlStreamReader.class
+XmlStreamReaderException.class
+buffer/
+package-info.class i
+source 82 org.apache.tika.core
+@ org/apache/tika/
+config/
+exception/
+metadata/
+mime/
+parser/
+sax/
+@ org/apache/tika/config/
+Field.class i
+Initializable.class i
+InitializableProblemHandler$1.class
+InitializableProblemHandler$2.class
+InitializableProblemHandler$3.class
+InitializableProblemHandler$4.class
+InitializableProblemHandler.class i
+LoadErrorHandler$1.class
+LoadErrorHandler$2.class
+LoadErrorHandler$3.class
+LoadErrorHandler.class i
+Param.class
+ParamField$1.class
+ParamField.class
+ServiceLoader$RankedService.class
+ServiceLoader.class
+TikaActivator.class
+TikaConfig$1.class
+TikaConfig$DetectorXmlLoader.class
+TikaConfig$EncodingDetectorXmlLoader.class
+TikaConfig$ExecutorServiceXmlLoader.class
+TikaConfig$MetadataFilterXmlLoader.class
+TikaConfig$ParserXmlLoader.class
+TikaConfig$TranslatorXmlLoader.class
+TikaConfig$XmlLoader.class
+TikaConfig.class
+TikaConfigSerializer$Mode.class
+TikaConfigSerializer.class
+package-info.class i
+@ org/apache/tika/exception/
+AccessPermissionException.class
+CorruptedFileException.class
+EncryptedDocumentException.class
+RuntimeSAXException.class
+TikaConfigException.class
+TikaException.class
+TikaMemoryLimitException.class
+UnsupportedFormatException.class
+WriteLimitReachedException.class
+ZeroByteFileException$IgnoreZeroByteFileException.class
+ZeroByteFileException.class
+package-info.class i
+@ org/apache/tika/metadata/
+AccessPermissions.class i
+ClimateForcast.class i
+CreativeCommons.class i
+Database.class i
+DublinCore.class i
+Font.class i
+Geographic.class i
+HTML.class i
+HttpHeaders.class i
+IPTC.class i
+MSOffice.class i
+Message.class i
+Metadata.class
+Office.class i
+OfficeOpenXMLCore.class i
+OfficeOpenXMLExtended.class i
+PDF.class i
+PagedText.class i
+Photoshop.class i
+Property$PropertyType.class
+Property$ValueType.class
+Property.class
+PropertyTypeException.class
+QuattroPro.class i
+RTFMetadata.class i
+TIFF.class i
+TikaCoreProperties$EmbeddedResourceType.class
+TikaCoreProperties.class i
+TikaMetadataKeys.class i
+TikaMimeKeys.class i
+WordPerfect.class i
+XMP.class i
+XMPDM$ChannelTypePropertyConverter.class
+XMPDM.class i
+XMPIdq.class i
+XMPMM.class i
+XMPRights.class i
+filter/
+package-info.class i
+@ org/apache/tika/mime/
+AndClause.class
+Clause.class i
+HexCoDec.class
+Magic.class
+MagicMatch.class
+MediaType.class
+MediaTypeRegistry.class
+MimeType$RootXML.class
+MimeType.class
+MimeTypeException.class
+MimeTypes.class
+MimeTypesFactory.class
+MimeTypesReader$ClauseRecord.class
+MimeTypesReader$MinShouldMatchVal.class
+MimeTypesReader.class
+MimeTypesReaderMetKeys.class i
+MinShouldMatchClause.class
+OrClause.class
+Patterns$1.class
+Patterns$LengthComparator.class
+Patterns.class
+ProbabilisticMimeDetectionSelector$Builder.class
+ProbabilisticMimeDetectionSelector.class
+package-info.class i
+tika-mimetypes.xml =
+@ org/apache/tika/parser/
+AbstractEncodingDetectorParser.class
+AbstractExternalProcessParser.class
+AbstractParser.class
+AutoDetectParser.class
+AutoDetectParserFactory.class
+CompositeParser.class
+CryptoParser.class
+DefaultParser.class
+DelegatingParser.class
+DigestingParser$Digester.class i
+DigestingParser$Encoder.class i
+DigestingParser.class
+EmptyParser.class
+ErrorParser.class
+NetworkParser$1.class
+NetworkParser$MetaHandler.class
+NetworkParser$ParsingTask.class
+NetworkParser.class
+ParseContext.class
+Parser.class i
+ParserDecorator$1.class
+ParserDecorator$2.class
+ParserDecorator$3.class
+ParserDecorator.class
+ParserFactory.class
+ParserPostProcessor.class
+ParsingReader$1.class
+ParsingReader$ParsingTask.class
+ParsingReader.class
+PasswordProvider.class i
+RecursiveParserWrapper$1.class
+RecursiveParserWrapper$EmbeddedParserDecorator.class
+RecursiveParserWrapper$ParserState.class
+RecursiveParserWrapper$RecursivelySecureContentHandler.class
+RecursiveParserWrapper$WriteLimitReached.class
+RecursiveParserWrapper.class
+digest/
+external/
+package-info.class i
+@ org/apache/tika/sax/
+AbstractRecursiveParserWrapperHandler.class
+BasicContentHandlerFactory$1.class
+BasicContentHandlerFactory$HANDLER_TYPE.class
+BasicContentHandlerFactory.class
+BodyContentHandler.class
+CleanPhoneText.class
+ContentHandlerDecorator.class
+ContentHandlerFactory.class i
+DIFContentHandler.class
+ElementMappingContentHandler$TargetElement.class
+ElementMappingContentHandler.class
+EmbeddedContentHandler.class
+EndDocumentShieldingContentHandler.class
+ExpandedTitleContentHandler.class
+Link.class
+LinkBuilder.class
+LinkContentHandler.class
+OfflineContentHandler.class
+PhoneExtractingContentHandler.class
+RecursiveParserWrapperHandler.class
+RichTextContentHandler.class
+SafeContentHandler$1.class
+SafeContentHandler$2.class
+SafeContentHandler$Output.class i
+SafeContentHandler$StringOutput.class
+SafeContentHandler.class
+SecureContentHandler$SecureSAXException.class
+SecureContentHandler.class
+StandardOrganizations.class
+StandardReference$1.class
+StandardReference$StandardReferenceBuilder.class
+StandardReference.class
+StandardsExtractingContentHandler.class
+StandardsText.class
+TaggedContentHandler.class
+TaggedSAXException.class
+TeeContentHandler.class
+TextContentHandler.class
+ToHTMLContentHandler.class
+ToTextContentHandler.class
+ToXMLContentHandler$ElementInfo.class
+ToXMLContentHandler.class
+WriteOutContentHandler$WriteLimitReachedException.class
+WriteOutContentHandler.class
+XHTMLContentHandler.class
+XMPContentHandler.class
+package-info.class i
+xpath/
+source 86 org.apache.commons.commons-collections4
+@ org/apache/commons/
+collections4/
+@ org/apache/commons/collections4/
+ArrayStack.class
+ArrayUtils.class
+Bag.class i
+BagUtils.class
+BidiMap.class i
+BoundedCollection.class i
+BoundedMap.class i
+Closure.class i
+ClosureUtils.class
+CollectionUtils$CardinalityHelper.class
+CollectionUtils$EquatorWrapper.class
+CollectionUtils$SetOperationCardinalityHelper.class
+CollectionUtils.class
+ComparatorUtils.class
+EnumerationUtils.class
+Equator.class i
+Factory.class i
+FactoryUtils.class
+FluentIterable.class
+FunctorException.class
+Get.class i
+IterableGet.class i
+IterableMap.class i
+IterableSortedMap.class i
+IterableUtils$1.class
+IterableUtils$10.class
+IterableUtils$11.class
+IterableUtils$12.class
+IterableUtils$13.class
+IterableUtils$2.class
+IterableUtils$3$1.class
+IterableUtils$3.class
+IterableUtils$4.class
+IterableUtils$5.class
+IterableUtils$6.class
+IterableUtils$7$1.class
+IterableUtils$7.class
+IterableUtils$8.class
+IterableUtils$9.class
+IterableUtils$UnmodifiableIterable.class
+IterableUtils.class
+IteratorUtils$1.class
+IteratorUtils.class
+KeyValue.class i
+ListUtils$1.class
+ListUtils$CharSequenceAsList.class
+ListUtils$LcsVisitor.class
+ListUtils$Partition.class
+ListUtils.class
+ListValuedMap.class i
+MapIterator.class i
+MapUtils$1.class
+MapUtils$2.class
+MapUtils.class
+MultiMap.class i
+MultiMapUtils.class
+MultiSet$Entry.class i
+MultiSet.class i
+MultiSetUtils.class
+MultiValuedMap.class i
+OrderedBidiMap.class i
+OrderedIterator.class i
+OrderedMap.class i
+OrderedMapIterator.class i
+Predicate.class i
+PredicateUtils.class
+Put.class i
+QueueUtils.class
+ResettableIterator.class i
+ResettableListIterator.class i
+SetUtils$1.class
+SetUtils$2.class
+SetUtils$3.class
+SetUtils$4.class
+SetUtils$SetView.class
+SetUtils.class
+SetValuedMap.class i
+SortedBag.class i
+SortedBidiMap.class i
+SplitMapUtils$1.class
+SplitMapUtils$WrappedGet.class
+SplitMapUtils$WrappedPut.class
+SplitMapUtils.class
+Transformer.class i
+TransformerUtils.class
+Trie.class i
+TrieUtils.class
+Unmodifiable.class i
+bag/
+bidimap/
+bloomfilter/
+collection/
+comparators/
+functors/
+iterators/
+keyvalue/
+list/
+map/
+multimap/
+multiset/
+package-info.class i
+properties/
+queue/
+sequence/
+set/
+splitmap/
+trie/
+@ org/apache/commons/collections4/multimap/
+AbstractListValuedMap$ValuesListIterator.class
+AbstractListValuedMap$WrappedList.class
+AbstractListValuedMap.class
+AbstractMultiValuedMap$1.class
+AbstractMultiValuedMap$AsMap$AsMapEntrySet.class
+AbstractMultiValuedMap$AsMap$AsMapEntrySetIterator.class
+AbstractMultiValuedMap$AsMap.class
+AbstractMultiValuedMap$EntryValues$1.class
+AbstractMultiValuedMap$EntryValues.class
+AbstractMultiValuedMap$KeysMultiSet$MapEntryTransformer$1.class
+AbstractMultiValuedMap$KeysMultiSet$MapEntryTransformer.class
+AbstractMultiValuedMap$KeysMultiSet.class
+AbstractMultiValuedMap$MultiValuedMapEntry.class
+AbstractMultiValuedMap$MultiValuedMapIterator.class
+AbstractMultiValuedMap$Values.class
+AbstractMultiValuedMap$ValuesIterator.class
+AbstractMultiValuedMap$WrappedCollection.class
+AbstractMultiValuedMap.class
+AbstractMultiValuedMapDecorator.class
+AbstractSetValuedMap$WrappedSet.class
+AbstractSetValuedMap.class
+ArrayListValuedHashMap.class
+ArrayListValuedLinkedHashMap.class
+HashSetValuedHashMap.class
+LinkedHashSetValuedLinkedHashMap.class
+TransformedMultiValuedMap.class
+UnmodifiableMultiValuedMap.class
+package-info.class i
+source 101 org.apache.jackrabbit.jackrabbit-data
+@ org/apache/jackrabbit/core/
+data/
+@ org/apache/jackrabbit/core/data/
+AbstractBackend$ImmediateExecutor.class
+AbstractBackend.class
+AbstractDataRecord.class
+AbstractDataStore.class
+AsyncTouchCallback.class i
+AsyncTouchResult.class
+AsyncUploadCache.class
+AsyncUploadCacheResult.class
+AsyncUploadCallback.class i
+AsyncUploadResult.class
+Backend.class i
+BackendResourceAbortable.class i
+CachingDataRecord.class
+CachingDataStore$1.class
+CachingDataStore$2.class
+CachingDataStore$FileUploaderThread.class
+CachingDataStore$FilesUploader.class
+CachingDataStore.class
+CachingFDS.class
+DataIdentifier.class
+DataRecord.class i
+DataStore.class i
+DataStoreException.class
+DataStoreFactory.class i
+FSBackend$1.class
+FSBackend$2.class
+FSBackend.class
+FileDataRecord.class
+FileDataStore.class
+LazyFileInputStream.class
+LocalCache$CacheBuildJob.class
+LocalCache$LRUCache.class
+LocalCache$PurgeJob.class
+LocalCache.class
+MultiDataStore$DeleteDelayedIdentifiersTask.class
+MultiDataStore$MoveDataTask.class
+MultiDataStore.class
+MultiDataStoreAware.class i
+ScanEventListener.class i
+db/
+package-info.class i
+util/
+source 102 org.apache.jackrabbit.jackrabbit-jcr-commons
+@ org/apache/jackrabbit/
+commons/
+util/
+@ org/apache/jackrabbit/commons/
+AbstractItem.class
+AbstractNode.class
+AbstractProperty.class
+AbstractRepository$1.class
+AbstractRepository.class
+AbstractSession.class
+AbstractWorkspace.class
+GenericRepositoryFactory.class
+ItemNameMatcher.class
+JcrUtils$1.class
+JcrUtils$10.class
+JcrUtils$11.class
+JcrUtils$12.class
+JcrUtils$13.class
+JcrUtils$14.class
+JcrUtils$15.class
+JcrUtils$2.class
+JcrUtils$3.class
+JcrUtils$4.class
+JcrUtils$5.class
+JcrUtils$6.class
+JcrUtils$7.class
+JcrUtils$8.class
+JcrUtils$9.class
+JcrUtils.class
+JndiRepositoryFactory.class
+NamespaceHelper.class
+SimpleValueFactory.class
+cnd/
+flat/
+iterator/
+jackrabbit/
+json/
+observation/
+package-info.class i
+packaging/
+predicate/
+query/
+repository/
+visitor/
+webdav/
+xml/
+@ org/apache/jackrabbit/util/
+Base64.class
+ChildrenCollector.class
+ChildrenCollectorFilter.class
+ISO8601$SHORT.class
+ISO8601.class
+ISO9075.class
+LazyFileInputStream.class
+Locked$1.class
+Locked.class
+LockedWrapper.class
+Text.class
+Timer$IdleCheckerTask.class
+Timer$Task.class
+Timer.class
+TransientFileFactory$1.class
+TransientFileFactory$MoribundFileReference.class
+TransientFileFactory$ReaperThread.class
+TransientFileFactory.class
+WeakIdentityCollection$Iter.class
+WeakIdentityCollection$WeakRef.class
+WeakIdentityCollection.class
+XMLChar.class
+XMLUtil.class
+package-info.class i
+source 106 org.apache.jackrabbit.oak-api
+@ org/apache/jackrabbit/oak/
+api/
+@ org/apache/jackrabbit/oak/api/
+AuthInfo$1.class
+AuthInfo.class i
+Blob.class i
+CommitFailedException.class
+ContentRepository.class i
+ContentSession.class i
+Descriptors.class i
+IllegalRepositoryStateException.class
+PropertyState.class i
+PropertyValue.class i
+QueryEngine.class i
+Result$SizePrecision.class
+Result.class i
+ResultRow.class i
+Root.class i
+StrictPathRestriction.class
+Tree$Status.class
+Tree.class i
+Type.class
+blob/
+jmx/
+package-info.class i
+@ org/apache/jackrabbit/oak/api/jmx/
+CacheStatsMBean.class i
+CheckpointMBean.class i
+ConsolidatedCacheStatsMBean.class i
+ConsolidatedDataStoreCacheStatsMBean.class i
+CopyOnWriteStoreMBean.class i
+Description.class i
+FileStoreBackupRestoreMBean.class i
+Impact.class i
+ImpactOption.class
+IndexStatsMBean.class i
+IndexerMBean.class i
+InferenceMBean.class i
+Name.class i
+NodeCounterMBean.class i
+PersistentCacheStatsMBean.class i
+QueryEngineSettingsMBean.class i
+RepositoryManagementMBean$StatusCode.class
+RepositoryManagementMBean.class i
+RepositoryStatsMBean.class i
+SessionMBean.class i
+package-info.class i
+source 108 org.apache.jackrabbit.oak-blob-plugins
+@ org/apache/jackrabbit/oak/plugins/
+blob/
+@ org/apache/jackrabbit/oak/plugins/blob/
+AbstractSharedCachingDataStore$1.class
+AbstractSharedCachingDataStore$2.class
+AbstractSharedCachingDataStore$FileCacheDataRecord.class
+AbstractSharedCachingDataStore.class
+BlobGC$1.class
+BlobGC$2.class
+BlobGC$3.class
+BlobGC.class
+BlobGCMBean.class i
+BlobGarbageCollector.class i
+BlobReferenceRetriever.class i
+BlobStoreBlob$1.class
+BlobStoreBlob.class
+BlobStoreStats$UnitConvertingTimeSeries.class
+BlobStoreStats.class
+BlobTrackingStore.class i
+CachingBlobStore$1.class
+CachingBlobStore.class
+CompositeDataStoreCache.class
+ConsolidatedDataStoreCacheStats$CacheStatsData.class
+ConsolidatedDataStoreCacheStats.class
+DataStoreCacheStatsMBean.class i
+DataStoreCacheUpgradeUtils.class
+DataStoreCacheUtils.class
+ExtendedBlobStatsCollector$1.class
+ExtendedBlobStatsCollector.class i
+FileCache$1.class
+FileCache$2.class
+FileCache$CacheBuildJob.class
+FileCache.class
+FileCacheStats.class
+GarbageCollectionRepoStats.class
+GarbageCollectorFileState.class
+MarkSweepGarbageCollector$1.class
+MarkSweepGarbageCollector$2.class
+MarkSweepGarbageCollector$BlobCollectionType$1.class
+MarkSweepGarbageCollector$BlobCollectionType.class
+MarkSweepGarbageCollector$BlobIdRetriever.class
+MarkSweepGarbageCollector$GarbageCollectionOperationStats$1.class
+MarkSweepGarbageCollector$GarbageCollectionOperationStats.class
+MarkSweepGarbageCollector$GarbageCollectionType$1.class
+MarkSweepGarbageCollector$GarbageCollectionType.class
+MarkSweepGarbageCollector$NotAllRepositoryMarkedException.class
+MarkSweepGarbageCollector.class
+OperationStatsCollector$1.class
+OperationStatsCollector.class i
+OperationsStatsMBean.class i
+ReferenceCollector.class i
+ReferencedBlob.class
+SharedDataStore$Type.class
+SharedDataStore.class i
+StagingCacheStats.class
+StagingUploader.class i
+UploadStagingCache$1.class
+UploadStagingCache$2.class
+UploadStagingCache$RemoveJob.class
+UploadStagingCache$RetryJob.class
+UploadStagingCache.class
+blobstore.properties =
+cloud/
+datastore/
+migration/
+package-info.class i
+serializer/
+@ org/apache/jackrabbit/oak/plugins/blob/datastore/
+AbstractDataStoreService.class
+BlobIdTracker$1$1.class
+BlobIdTracker$1.class
+BlobIdTracker$ActiveDeletionTracker$1.class
+BlobIdTracker$ActiveDeletionTracker.class
+BlobIdTracker$BlobIdStore$Type$1$1.class
+BlobIdTracker$BlobIdStore$Type$1.class
+BlobIdTracker$BlobIdStore$Type$2$1.class
+BlobIdTracker$BlobIdStore$Type$2.class
+BlobIdTracker$BlobIdStore$Type$3$1.class
+BlobIdTracker$BlobIdStore$Type$3.class
+BlobIdTracker$BlobIdStore$Type.class
+BlobIdTracker$BlobIdStore.class
+BlobIdTracker$SnapshotJob.class
+BlobIdTracker.class
+BlobTracker$Options.class
+BlobTracker.class i
+CachingFileDataStore.class
+DataStoreBlobStore$1.class
+DataStoreBlobStore$2.class
+DataStoreBlobStore$3.class
+DataStoreBlobStore$BlobId.class
+DataStoreBlobStore.class
+DbDataStoreService.class
+FSBackend$FSBackendDataRecord.class
+FSBackend.class
+FileDataStoreService.class
+InMemoryDataRecord.class
+OakFileDataStore$NoOpMap.class
+OakFileDataStore.class
+SharedDataStoreUtils$SharedStoreRecordType.class
+SharedDataStoreUtils.class
+TextWriter.class i
+TypedDataStore.class i
+directaccess/
+package-info.class i
+source 109 org.apache.jackrabbit.oak-blob
+@ org/apache/jackrabbit/oak/spi/
+blob/
+@ org/apache/jackrabbit/oak/spi/blob/
+AbstractBlobStore$BlockId.class
+AbstractBlobStore$ChunkIterator.class
+AbstractBlobStore$Data.class
+AbstractBlobStore.class
+AbstractDataRecord.class
+AbstractSharedBackend.class
+BlobOptions$UploadType.class
+BlobOptions.class
+BlobStore.class i
+BlobStoreInputStream.class
+BlobStoreWrapper.class i
+FileBlobStore.class
+GarbageCollectableBlobStore.class i
+MemoryBlobStore$1.class
+MemoryBlobStore.class
+SharedBackend.class i
+osgi/
+split/
+stats/
+source 110 org.apache.jackrabbit.oak-commons
+@ org/apache/jackrabbit/oak/
+commons/
+@ org/apache/jackrabbit/oak/commons/
+Buffer.class
+Compression$1.class
+Compression$2$1.class
+Compression$2.class
+Compression.class i
+DebugTimer$TimeStamp.class
+DebugTimer.class
+FileIOUtils$1.class
+FileIOUtils$2.class
+FileIOUtils$TransformingComparator.class
+FileIOUtils.class
+IOUtils.class
+LazyValue.class
+LongUtils$AsciiDigits.class
+LongUtils.class
+OakVersion.class
+PathUtils$1$1.class
+PathUtils$1.class
+PathUtils.class
+PerfLogger.class
+Profiler$1.class
+Profiler.class
+PropertiesUtil.class
+QueryUtils.class
+StringUtils.class
+TimeDurationFormatter.class
+UUIDUtils.class
+annotations/
+cache/
+collections/
+concurrent/
+conditions/
+internal/
+io/
+jdkcompat/
+json/
+log/
+package-info.class i
+pio/
+properties/
+sort/
+time/
+@ org/apache/jackrabbit/oak/commons/collections/
+AbstractIterator$1.class
+AbstractIterator$State.class
+AbstractIterator.class
+BloomFilter.class
+CollectionUtils.class
+DequeUtils.class
+HashUtils.class
+HyperLogLog.class
+IterableUtils$1.class
+IterableUtils$2.class
+IterableUtils.class
+IteratorUtils$1.class
+IteratorUtils$2.class
+IteratorUtils$MergingIterator.class
+IteratorUtils.class
+ListUtils.class
+MapUtils.class
+SetUtils.class
+StreamUtils.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/concurrent/
+ExecutorCloser.class
+NotifyingFutureTask$1.class
+NotifyingFutureTask.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/conditions/
+Validate.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/internal/
+graph/
+@ org/apache/jackrabbit/oak/commons/internal/graph/
+Traverser$1.class
+Traverser$2.class
+Traverser$3.class
+Traverser$BreadthFirstIterator.class
+Traverser$PostOrderIterator.class
+Traverser$PostOrderNode.class
+Traverser$PreOrderIterator.class
+Traverser.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/io/
+BurnOnCloseFileIterator$1.class
+BurnOnCloseFileIterator$2.class
+BurnOnCloseFileIterator$Impl.class
+BurnOnCloseFileIterator.class
+FileLineDifferenceIterator$Impl$1.class
+FileLineDifferenceIterator$Impl.class
+FileLineDifferenceIterator.class
+FileTreeTraverser$FileSystemTree.class
+FileTreeTraverser.class
+LazyInputStream.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/json/
+JsonObject.class
+JsopBuilder.class
+JsopReader.class i
+JsopStream.class
+JsopTokenizer.class
+JsopWriter.class i
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/log/
+LogSilencer$1.class
+LogSilencer.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/pio/
+Closer.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/properties/
+SystemPropertySupplier.class
+package-info.class i
+@ org/apache/jackrabbit/oak/commons/time/
+Stopwatch.class
+package-info.class i
+source 111 org.apache.jackrabbit.oak-core-spi
+@ org/apache/jackrabbit/oak/
+commons/
+namepath/
+osgi/
+stats/
+@ org/apache/jackrabbit/oak/commons/
+jmx/
+@ org/apache/jackrabbit/oak/commons/jmx/
+AbstractCheckpointMBean.class
+AnnotatedStandardMBean.class
+JmxUtil.class
+ManagementOperation$1.class
+ManagementOperation$2.class
+ManagementOperation$Status.class
+ManagementOperation.class
+package-info.class i
+@ org/apache/jackrabbit/oak/namepath/
+JcrNameParser$1.class
+JcrNameParser$Listener.class i
+JcrNameParser.class
+JcrPathParser$1.class
+JcrPathParser$Listener.class i
+JcrPathParser$PathAwareListener.class
+JcrPathParser.class
+NameMapper.class i
+NamePathMapper$Default.class
+NamePathMapper.class i
+PathMapper.class i
+PathTracker.class
+package-info.class i
+@ org/apache/jackrabbit/oak/osgi/
+OsgiUtil.class
+OsgiWhiteboard$1.class
+OsgiWhiteboard$2.class
+OsgiWhiteboard$3.class
+OsgiWhiteboard.class
+package-info.class i
+@ org/apache/jackrabbit/oak/spi/
+gc/
+mount/
+whiteboard/
+@ org/apache/jackrabbit/oak/spi/gc/
+DelegatingGCMonitor$1.class
+DelegatingGCMonitor.class
+GCMonitor$Empty.class
+GCMonitor.class i
+GCMonitorTracker.class
+LoggingGCMonitor.class
+package-info.class i
+@ org/apache/jackrabbit/oak/spi/mount/
+FragmentMatcher$Result.class
+FragmentMatcher.class
+Mount.class i
+MountInfo$1.class
+MountInfo.class
+MountInfoProvider.class i
+Mounts$1.class
+Mounts$Builder.class
+Mounts$DefaultMount.class
+Mounts.class
+SimpleMountInfoProvider.class
+package-info.class i
+@ org/apache/jackrabbit/oak/spi/whiteboard/
+AbstractServiceTracker$1.class
+AbstractServiceTracker.class
+CompositeRegistration.class
+DefaultWhiteboard$1.class
+DefaultWhiteboard$2.class
+DefaultWhiteboard$3.class
+DefaultWhiteboard$Service.class
+DefaultWhiteboard.class
+Registration.class i
+Tracker.class i
+Whiteboard.class i
+WhiteboardAware.class i
+WhiteboardExecutor.class
+WhiteboardUtils$ScheduleExecutionInstanceTypes.class
+WhiteboardUtils.class
+package-info.class i
+@ org/apache/jackrabbit/oak/stats/
+Clock$1.class
+Clock$2.class
+Clock$3.class
+Clock$Fast.class
+Clock$Virtual.class
+Clock.class
+CounterStats.class i
+Counting.class i
+DefaultStatisticsProvider.class
+GaugeStats.class i
+HistogramStats.class i
+MeterStats.class i
+Monitor.class i
+NoopRepositoryStatistics$NoopTimeSeries.class
+NoopRepositoryStatistics.class
+NoopStats$NoopContext.class
+NoopStats.class
+RepositoryStats.class
+SimpleStats$1.class
+SimpleStats$SimpleContext.class
+SimpleStats$Type.class
+SimpleStats.class
+StatisticManager$1.class
+StatisticManager$2.class
+StatisticManager.class
+StatisticsProvider$1.class
+StatisticsProvider.class i
+Stats.class i
+StatsOptions.class
+StopwatchLogger.class
+TimerStats$Context.class i
+TimerStats.class i
+package-info.class i
+source 112 org.apache.jackrabbit.oak-core
+@ org/apache/jackrabbit/oak/
+namepath/
+@ org/apache/jackrabbit/oak/namepath/
+impl/
+@ org/apache/jackrabbit/oak/plugins/
+commit/
+index/
+nodetype/
+observation/
+@ org/apache/jackrabbit/oak/plugins/commit/
+AnnotatingConflictHandler.class
+ChildOrderConflictHandler.class
+ConflictHook.class
+ConflictValidator$1.class
+ConflictValidator.class
+ConflictValidatorProvider.class
+DefaultConflictHandler.class
+DefaultThreeWayConflictHandler.class
+JcrConflictHandler.class
+JcrLastModifiedConflictHandler.class
+MergingNodeStateDiff$1.class
+MergingNodeStateDiff$2.class
+MergingNodeStateDiff$3.class
+MergingNodeStateDiff$4.class
+MergingNodeStateDiff$5.class
+MergingNodeStateDiff$6.class
+MergingNodeStateDiff$7.class
+MergingNodeStateDiff$8.class
+MergingNodeStateDiff$9.class
+MergingNodeStateDiff$NodeConflictHandler.class i
+MergingNodeStateDiff$PropertyConflictHandler.class i
+MergingNodeStateDiff.class
+@ org/apache/jackrabbit/oak/plugins/index/
+AsyncCheckpointCreator.class
+AsyncCheckpointService$Configuration.class i
+AsyncCheckpointService.class
+AsyncIndexInfo.class
+AsyncIndexInfoService.class i
+AsyncIndexInfoServiceImpl.class
+AsyncIndexUpdate$1.class
+AsyncIndexUpdate$2.class
+AsyncIndexUpdate$AsyncIndexStats$ExecutionStats.class
+AsyncIndexUpdate$AsyncIndexStats.class
+AsyncIndexUpdate$AsyncUpdateCallback.class
+AsyncIndexUpdate$DefaultMissingIndexProviderStrategy.class
+AsyncIndexUpdate$IndexTaskSpliter.class
+AsyncIndexUpdate.class
+AsyncIndexerService$AsyncConfig.class
+AsyncIndexerService$Configuration.class i
+AsyncIndexerService.class
+CompositeIndexEditorProvider.class
+ConfigHelper.class
+ConsoleIndexingReporter.class
+ContextAwareCallback.class i
+CorruptIndexHandler$1.class
+CorruptIndexHandler.class i
+FormattingUtils.class
+IndexCommitCallback$IndexProgress.class
+IndexCommitCallback.class i
+IndexConstants.class i
+IndexEditor.class i
+IndexEditorProvider.class i
+IndexInfo.class i
+IndexInfoProvider.class i
+IndexInfoService.class i
+IndexInfoServiceImpl$SimpleIndexInfo.class
+IndexInfoServiceImpl.class
+IndexMBeanRegistration.class
+IndexName.class
+IndexPathService.class i
+IndexPathServiceImpl.class
+IndexSelectionPolicy.class
+IndexUpdate$IndexUpdateRootState$ReportingCallback.class
+IndexUpdate$IndexUpdateRootState.class
+IndexUpdate$MissingIndexProviderStrategy.class
+IndexUpdate.class
+IndexUpdateCallback.class i
+IndexUpdateProvider.class
+IndexUtils.class
+IndexerMBeanImpl.class
+IndexingContext.class i
+IndexingReporter$1.class
+IndexingReporter.class i
+MetricsFormatter.class
+MetricsUtils.class
+NodeTraversalCallback$PathSource.class i
+NodeTraversalCallback.class i
+RateLimitUtils.class
+TrackingCorruptIndexHandler$CorruptIndexInfo.class
+TrackingCorruptIndexHandler$FailingIndexStats.class
+TrackingCorruptIndexHandler.class
+WhiteboardIndexEditorProvider.class
+aggregate/
+counter/
+cursor/
+datastore/
+diffindex/
+fulltext/
+importer/
+inventory/
+nodetype/
+progress/
+property/
+reference/
+upgrade/
+@ org/apache/jackrabbit/oak/plugins/index/aggregate/
+AggregateIndex$1.class
+AggregateIndex$2.class
+AggregateIndex$3.class
+AggregateIndex$4.class
+AggregateIndex.class
+AggregateIndexPlan.class
+AggregateIndexProvider.class
+AggregationCursor$1.class
+AggregationCursor.class
+SimpleNodeAggregator$ChildNameRule.class
+SimpleNodeAggregator$Rule.class i
+SimpleNodeAggregator.class
+@ org/apache/jackrabbit/oak/plugins/index/cursor/
+AbstractCursor.class
+AncestorCursor$1.class
+AncestorCursor.class
+ConcatCursor.class
+Cursors.class
+IntersectionCursor.class
+PathCursor$1.class
+PathCursor.class
+PrefetchCursor.class
+TraversingCursor$1.class
+TraversingCursor.class
+@ org/apache/jackrabbit/oak/plugins/index/fulltext/
+ExtractedText$ExtractionResult.class
+ExtractedText.class
+PreExtractedTextProvider.class i
+@ org/apache/jackrabbit/oak/plugins/index/importer/
+AbortingIndexerLock.class
+AsyncIndexerLock$1$1.class
+AsyncIndexerLock$1.class
+AsyncIndexerLock$LockToken.class i
+AsyncIndexerLock.class i
+AsyncLaneSwitcher.class
+ClusterNodeStoreLock.class
+ClusteredLockToken.class
+IndexDefinitionUpdater$AddOrUpdateJCRUuid.class
+IndexDefinitionUpdater$ApplyVisibleDiff.class
+IndexDefinitionUpdater.class
+IndexImporter$IndexImportState.class
+IndexImporter$IndexImporterStepExecutor.class i
+IndexImporter$IndexInfo.class
+IndexImporter.class
+IndexImporterProvider.class i
+IndexerInfo.class
+NodeStoreUtils.class
+PropUtils.class
+SimpleToken.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/property/
+Multiplexers$1.class
+Multiplexers.class
+OrderedIndex$OrderDirection.class
+OrderedIndex.class i
+OrderedPropertyIndexEditorProvider.class
+OrderedPropertyIndexProvider.class
+PropertyIndex.class
+PropertyIndexEditor.class
+PropertyIndexEditorProvider.class
+PropertyIndexInfoProvider$PropertyIndexInfo.class
+PropertyIndexInfoProvider.class
+PropertyIndexLookup.class
+PropertyIndexPlan.class
+PropertyIndexProvider.class
+PropertyIndexUtil.class
+RecursiveDelete.class
+ValuePattern.class
+ValuePatternUtil.class
+jmx/
+strategy/
+@ org/apache/jackrabbit/oak/plugins/index/property/strategy/
+ContentMirrorStoreStrategy$1.class
+ContentMirrorStoreStrategy$CountingNodeVisitor.class
+ContentMirrorStoreStrategy$NodeVisitor.class i
+ContentMirrorStoreStrategy$PathIterator.class
+ContentMirrorStoreStrategy.class
+FilteringIndexStoreStrategy.class
+IndexEntry.class
+IndexStoreStrategy.class i
+UniqueEntryStoreStrategy$1.class
+UniqueEntryStoreStrategy$2.class
+UniqueEntryStoreStrategy$3$1.class
+UniqueEntryStoreStrategy$3.class
+UniqueEntryStoreStrategy$HitProducer.class i
+UniqueEntryStoreStrategy.class
+@ org/apache/jackrabbit/oak/plugins/metric/
+util/
+@ org/apache/jackrabbit/oak/plugins/metric/util/
+StatsProviderUtil.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/nodetype/
+AbstractTypeDefinition.class
+EffectiveNodeTypeImpl.class
+EffectiveType.class
+ItemDefinitionImpl.class
+NodeDefinitionImpl.class
+NodeTypeConstants.class i
+NodeTypeDefDiff$ChildItemDefDiff.class
+NodeTypeDefDiff$ChildNodeDefDiff.class
+NodeTypeDefDiff$ChildNodeDefDiffs$1.class
+NodeTypeDefDiff$ChildNodeDefDiffs.class
+NodeTypeDefDiff$NodeDefinitionId.class
+NodeTypeDefDiff$PropDefDiff.class
+NodeTypeDefDiff$PropertyDefinitionId.class
+NodeTypeDefDiff.class
+NodeTypeImpl$1.class
+NodeTypeImpl$2.class
+NodeTypeImpl$PrimaryTypePredicate.class
+NodeTypeImpl.class
+PropertyDefinitionImpl.class
+ReadOnlyNodeTypeManager$1.class
+ReadOnlyNodeTypeManager.class
+RootNodeDefinition.class
+TypeEditor$1.class
+TypeEditor$2.class
+TypeEditor$ConstraintViolationCallback.class i
+TypeEditor.class
+TypeEditorProvider.class
+TypePredicate.class
+TypeRegistration.class
+constraint/
+write/
+@ org/apache/jackrabbit/oak/plugins/observation/
+ChangeCollectorProvider$ChangeCollector.class
+ChangeCollectorProvider$CollectorSupport.class
+ChangeCollectorProvider$Configuration.class i
+ChangeCollectorProvider.class
+CommitRateLimiter.class
+DefaultEventHandler.class
+EventGenerator$Continuation.class
+EventGenerator.class
+EventHandler.class i
+ExcludeExternal.class i
+Filter.class i
+FilteredHandler.class
+FilteringAwareObserver.class i
+FilteringDispatcher.class
+FilteringObserver.class
+NodeObserver$1.class
+NodeObserver$EventType.class
+NodeObserver$NodeEventHandler.class
+NodeObserver.class
+filter/
+@ org/apache/jackrabbit/oak/plugins/tree/
+factories/
+@ org/apache/jackrabbit/oak/plugins/tree/factories/
+RootFactory.class
+TreeFactory.class
+source 115 org.apache.jackrabbit.oak-lucene
+@ 
+META-INF/
+OSGI-INF/
+org/
+@ META-INF/
+DEPENDENCIES =
+LICENSE =
+LICENSE.txt =
+MANIFEST.MF =
+NOTICE =
+NOTICE.txt =
+maven/
+services/
+@ META-INF/maven/
+org.apache.jackrabbit/
+@ META-INF/maven/org.apache.jackrabbit/
+oak-lucene/
+oak-search/
+@ META-INF/maven/org.apache.jackrabbit/oak-lucene/
+pom.properties =
+pom.xml =
+@ META-INF/maven/org.apache.jackrabbit/oak-search/
+pom.properties =
+pom.xml =
+@ META-INF/services/
+org.apache.lucene.analysis.util.CharFilterFactory =
+org.apache.lucene.analysis.util.TokenFilterFactory =
+org.apache.lucene.analysis.util.TokenizerFactory =
+org.apache.lucene.codecs.Codec =
+org.apache.lucene.codecs.DocValuesFormat =
+org.apache.lucene.codecs.PostingsFormat =
+@ OSGI-INF/
+metatype/
+org.apache.jackrabbit.oak.plugins.index.lucene.IndexAugmentorFactory.xml =
+org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService.xml =
+@ OSGI-INF/metatype/
+org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService.xml =
+@ org/
+apache/
+tartarus/
+@ org/apache/
+jackrabbit/
+lucene/
+@ org/apache/jackrabbit/
+oak/
+@ org/apache/jackrabbit/oak/
+cache/
+plugins/
+@ org/apache/jackrabbit/oak/cache/
+AbstractCacheStats.class
+CacheStats.class
+@ org/apache/jackrabbit/oak/plugins/
+index/
+@ org/apache/jackrabbit/oak/plugins/index/
+lucene/
+search/
+@ org/apache/jackrabbit/oak/plugins/index/lucene/
+ActiveDeletedBlobCollectorMBean.class i
+ActiveDeletedBlobCollectorMBeanImpl.class
+AsyncIndexesSizeStatsUpdate$1.class
+AsyncIndexesSizeStatsUpdate.class i
+AsyncIndexesSizeStatsUpdateImpl.class
+CopyOnReadStatsMBean.class i
+FacetTestHelper.class
+FieldFactory$OakTextField.class
+FieldFactory.class
+IndexAugmentorFactory$CompositeFulltextQueryTermsProvider.class
+IndexAugmentorFactory$CompositeIndexFieldProvider.class
+IndexAugmentorFactory.class
+IndexCopier$1.class
+IndexCopier$COWDirectoryTracker$1.class
+IndexCopier$COWDirectoryTracker.class i
+IndexCopier$DeleteOldDirOnClose.class
+IndexCopier$IndexMappingData.class
+IndexCopier.class
+IndexFormatVersion.class
+IndexTracker$1.class
+IndexTracker.class
+LoggingInfoStream.class
+LuceneDocumentMaker$AugmentedField.class
+LuceneDocumentMaker.class
+LuceneIndex$1.class
+LuceneIndex$2.class
+LuceneIndex$3.class
+LuceneIndex$4.class
+LuceneIndex$5.class
+LuceneIndex$LucenePathCursor$1.class
+LuceneIndex$LucenePathCursor$2.class
+LuceneIndex$LucenePathCursor.class
+LuceneIndex$LuceneResultRow.class
+LuceneIndex$LuceneResultRowIterator.class
+LuceneIndex.class
+LuceneIndexConstants.class i
+LuceneIndexDefinition$Builder.class
+LuceneIndexDefinition.class
+LuceneIndexEditor.class
+LuceneIndexEditorContext.class
+LuceneIndexEditorProvider$COWDirectoryCleanupCallback.class
+LuceneIndexEditorProvider.class
+LuceneIndexInfoProvider$FilteringEqualsDiff.class
+LuceneIndexInfoProvider$LuceneIndexInfo.class
+LuceneIndexInfoProvider.class
+LuceneIndexLookupUtil.class
+LuceneIndexMBean.class i
+LuceneIndexMBeanImpl$1Entry.class
+LuceneIndexMBeanImpl$BadIndexStats.class
+LuceneIndexMBeanImpl$IndexStats.class
+LuceneIndexMBeanImpl$LuceneDoc.class
+LuceneIndexMBeanImpl$SearchContext.class
+LuceneIndexMBeanImpl.class
+LuceneIndexNode.class i
+LuceneIndexNodeManager$1.class
+LuceneIndexNodeManager$IndexNodeImpl.class
+LuceneIndexNodeManager$SearcherHolder.class
+LuceneIndexNodeManager.class
+LuceneIndexProvider.class
+LuceneIndexProviderService$1.class
+LuceneIndexProviderService$2.class
+LuceneIndexProviderService$Configuration.class i
+LuceneIndexProviderService.class
+LuceneIndexStatistics.class
+LuceneIndexStatsUpdateCallback.class
+LuceneIndexWriterFactory.class i
+LucenePropertyIndex$1.class
+LucenePropertyIndex$2.class
+LucenePropertyIndex$3.class
+LucenePropertyIndex$DelayedLuceneFacetProvider.class
+LucenePropertyIndex$LazyLuceneIndexNode.class
+LucenePropertyIndex$LuceneFacetProvider.class
+LucenePropertyIndex$LuceneResultRowIterator.class
+LucenePropertyIndex.class
+LuceneRequestFacade.class
+MultiLuceneIndex.class
+NodeStateAnalyzerFactory$NodeStateResourceLoader.class
+NodeStateAnalyzerFactory.class
+OakAnalyzer.class
+OakCodec.class
+TermFactory.class
+directory/
+hybrid/
+property/
+reader/
+spi/
+tika-config.xml =
+tools/
+util/
+writer/
+@ org/apache/jackrabbit/oak/plugins/index/lucene/directory/
+ActiveDeletedBlobCollectorFactory$1.class
+ActiveDeletedBlobCollectorFactory$ActiveDeletedBlobCollector.class i
+ActiveDeletedBlobCollectorFactory$ActiveDeletedBlobCollectorImpl$BlobIdInfoStruct.class
+ActiveDeletedBlobCollectorFactory$ActiveDeletedBlobCollectorImpl$DeletedBlobCollector.class
+ActiveDeletedBlobCollectorFactory$ActiveDeletedBlobCollectorImpl$DeletedBlobsFileWriter.class
+ActiveDeletedBlobCollectorFactory$ActiveDeletedBlobCollectorImpl.class
+ActiveDeletedBlobCollectorFactory$BlobDeletionCallback$1.class
+ActiveDeletedBlobCollectorFactory$BlobDeletionCallback.class i
+ActiveDeletedBlobCollectorFactory.class
+BlobFactory.class i
+BufferedOakDirectory.class
+CopyOnReadDirectory$1.class
+CopyOnReadDirectory$2.class
+CopyOnReadDirectory$CORFileReference.class
+CopyOnReadDirectory.class
+CopyOnWriteDirectory$1.class
+CopyOnWriteDirectory$2$1.class
+CopyOnWriteDirectory$2.class
+CopyOnWriteDirectory$3.class
+CopyOnWriteDirectory$4.class
+CopyOnWriteDirectory$COWFileReference.class
+CopyOnWriteDirectory$COWLocalFileReference$CopyOnCloseIndexOutput.class
+CopyOnWriteDirectory$COWLocalFileReference.class
+CopyOnWriteDirectory$COWRemoteFileReference.class
+CopyOnWriteDirectory.class
+DefaultDirectoryFactory.class
+DirectoryFactory.class i
+DirectoryUtils.class
+FSDirectoryFactory.class
+IndexConsistencyChecker$DirectoryStatus.class
+IndexConsistencyChecker$FileSizeStatus.class
+IndexConsistencyChecker$Level.class
+IndexConsistencyChecker$LoggingPrintStream.class
+IndexConsistencyChecker$Result.class
+IndexConsistencyChecker.class
+IndexCopierClosedException.class
+IndexMeta.class
+IndexRootDirectory$1.class
+IndexRootDirectory$2.class
+IndexRootDirectory.class
+IndexSanityChecker$IndexSanityStatistics.class
+IndexSanityChecker.class
+LocalIndexDir.class
+LocalIndexFile.class
+LuceneIndexDumper.class
+LuceneIndexFileSystemStatistics.class
+LuceneIndexImporter.class
+OakBufferedIndexFile.class
+OakDirectory.class
+OakIndexFile.class i
+OakIndexInput.class
+OakIndexOutput.class
+OakStreamingIndexFile$1.class
+OakStreamingIndexFile$2.class
+OakStreamingIndexFile.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/hybrid/
+DocumentQueue$1.class
+DocumentQueue$2$1.class
+DocumentQueue$2.class
+DocumentQueue.class
+ExternalIndexObserver.class
+ExternalObserverBuilder$FilteringObserver.class
+ExternalObserverBuilder$WarningObserver.class
+ExternalObserverBuilder.class
+IndexedPathInfo.class i
+IndexedPaths$1.class
+IndexedPaths.class
+IndexingQueue.class i
+LocalIndexObserver.class
+LocalIndexWriterFactory$LocalIndexWriter.class
+LocalIndexWriterFactory.class
+LuceneDoc.class
+LuceneDocInfo.class i
+LuceneDocumentHolder$1.class
+LuceneDocumentHolder.class
+LuceneJournalPropertyBuilder.class
+LuceneJournalPropertyService.class
+NRTDirectoryFactory.class i
+NRTIndex$NRTIndexWriter.class
+NRTIndex$NRTReader.class
+NRTIndex.class
+NRTIndexFactory$DefaultNRTDirFactory.class
+NRTIndexFactory.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/property/
+BucketSwitcher.class
+HybridPropertyIndexInfo.class
+HybridPropertyIndexLookup.class
+HybridPropertyIndexUtil.class
+LuceneIndexPropertyQuery.class
+PropertyIndexCleaner$CleanupStats.class
+PropertyIndexCleaner$IndexInfo.class
+PropertyIndexCleaner.class
+PropertyIndexQuery.class
+PropertyIndexUpdateCallback.class
+PropertyQuery.class i
+UniqueIndexCleaner.class
+UniquenessConstraintValidator.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/reader/
+DefaultIndexReader.class
+DefaultIndexReaderFactory.class
+LuceneIndexReader.class i
+LuceneIndexReaderFactory.class i
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/spi/
+FulltextQueryTermsProvider$1.class
+FulltextQueryTermsProvider.class i
+IndexFieldProvider$1.class
+IndexFieldProvider.class i
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/tools/
+IndexComparator.class
+@ org/apache/jackrabbit/oak/plugins/index/lucene/util/
+CRTokenizer.class
+CompoundWordTokenFilterBase$CompoundToken.class
+CompoundWordTokenFilterBase.class
+CompressingCodec.class
+ConfigUtil.class
+FacetHelper$1.class
+FacetHelper$2.class
+FacetHelper.class
+FacetsConfigProvider.class i
+FunctionIndexProcessor.class
+IndexDefinitionBuilder$AggregateRule$Include.class
+IndexDefinitionBuilder$AggregateRule.class
+IndexDefinitionBuilder$IndexRule.class
+IndexDefinitionBuilder$PropertyRule.class
+IndexDefinitionBuilder$SelectiveEqualsDiff.class
+IndexDefinitionBuilder.class
+LuceneIndexDefinitionBuilder.class
+LuceneIndexHelper.class
+LuceneInitializerHelper.class
+MoreLikeThisHelper.class
+NodeStateCopyUtils.class
+NodeStateFacetsConfig.class
+OakWordTokenFilter.class
+PathStoredFieldVisitor.class
+SecureSortedSetDocValuesFacetCounts$InaccessibleFacetCountManager.class
+SecureSortedSetDocValuesFacetCounts.class
+SpellcheckHelper$SpellcheckQuery.class
+SpellcheckHelper.class
+StatisticalSortedSetDocValuesFacetCounts$1.class
+StatisticalSortedSetDocValuesFacetCounts.class
+SuggestHelper$1.class
+SuggestHelper$2.class
+SuggestHelper$SuggestQuery.class
+SuggestHelper.class
+TapeSampling$1.class
+TapeSampling.class
+TokenizerChain.class
+fv/
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/util/fv/
+FVTokenizer.class
+FeaturePositionTokenFilter.class
+LSHAnalyzer.class
+MinHashFilter$FixedSizeTreeSet.class
+MinHashFilter$LongPair.class
+MinHashFilter.class
+SimSearchUtils.class
+TruncateTokenFilter.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/lucene/writer/
+CommitMitigatingTieredMergePolicy$1.class
+CommitMitigatingTieredMergePolicy$MergeScore.class
+CommitMitigatingTieredMergePolicy$SegmentByteSizeDescending.class
+CommitMitigatingTieredMergePolicy.class
+DefaultIndexWriter.class
+DefaultIndexWriterFactory.class
+IndexWriterPool$CloseResult.class
+IndexWriterPool$CloseWriterOperation.class
+IndexWriterPool$DeleteOperation.class
+IndexWriterPool$Operation.class
+IndexWriterPool$OperationBatch.class
+IndexWriterPool$UpdateOperation.class
+IndexWriterPool$Worker.class
+IndexWriterPool.class
+IndexWriterUtils.class
+LuceneIndexWriter.class i
+LuceneIndexWriterConfig.class
+MultiplexersLucene.class
+MultiplexingIndexWriter.class
+PooledLuceneIndexWriter.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/search/
+Aggregate$AggregateMapper.class i
+Aggregate$AggregateRoot.class i
+Aggregate$FunctionInclude.class
+Aggregate$Include.class
+Aggregate$Matcher$RootState.class
+Aggregate$Matcher$Status.class
+Aggregate$Matcher.class
+Aggregate$NodeInclude.class
+Aggregate$NodeIncludeResult.class
+Aggregate$PropertyInclude.class
+Aggregate$PropertyIncludeResult.class
+Aggregate$ResultCollector.class i
+Aggregate.class
+BadIndexTracker$BadIndexInfo.class
+BadIndexTracker.class
+CompositePropertyUpdateCallback.class
+ExtractedTextCache$1.class
+ExtractedTextCache$2.class
+ExtractedTextCache$3.class
+ExtractedTextCache$EmpiricalWeigher.class
+ExtractedTextCache.class
+FieldNames.class
+FulltextIndexConstants$IndexingMode.class
+FulltextIndexConstants.class i
+IndexDefinition$1.class
+IndexDefinition$BaseBuilder.class
+IndexDefinition$Builder.class
+IndexDefinition$IndexingRule.class
+IndexDefinition$NamePattern.class
+IndexDefinition$SecureFacetConfiguration$MODE.class
+IndexDefinition$SecureFacetConfiguration.class
+IndexDefinition.class
+IndexFormatVersion.class
+IndexLookup.class
+IndexMBean.class i
+IndexNode.class i
+IndexStatistics.class i
+MoreLikeThisHelperUtil.class
+PropertyDefinition.class
+PropertyUpdateCallback.class i
+ReindexOperations.class
+SizeEstimator.class i
+TextExtractionStatsMBean.class i
+package-info.class i
+spi/
+update/
+util/
+@ org/apache/jackrabbit/oak/plugins/index/search/spi/
+binary/
+editor/
+query/
+@ org/apache/jackrabbit/oak/plugins/index/search/spi/binary/
+FulltextBinaryTextExtractor$TikaConfigHolder.class
+FulltextBinaryTextExtractor.class
+TextExtractionStats.class
+TikaParserConfig.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/search/spi/editor/
+DocumentMaker.class i
+FulltextDocumentMaker$ResultCollector.class
+FulltextDocumentMaker.class
+FulltextIndexEditor$MatcherState.class
+FulltextIndexEditor.class
+FulltextIndexEditorContext.class
+FulltextIndexWriter.class i
+FulltextIndexWriterFactory.class i
+package-info.class i
+tika-config.xml =
+@ org/apache/jackrabbit/oak/plugins/index/search/spi/query/
+FulltextIndex$1.class
+FulltextIndex$Facet.class
+FulltextIndex$FacetProvider.class i
+FulltextIndex$FulltextPathCursor$1.class
+FulltextIndex$FulltextPathCursor.class
+FulltextIndex$FulltextResultRow.class
+FulltextIndex$IndexResultRow.class
+FulltextIndex$IteratorRewoundStateProvider.class i
+FulltextIndex.class
+FulltextIndexPlanner$1.class
+FulltextIndexPlanner$PlanResult.class
+FulltextIndexPlanner$PropertyIndexResult.class
+FulltextIndexPlanner.class
+FulltextIndexTracker$1.class
+FulltextIndexTracker.class
+IndexName.class
+IndexNodeManager.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/search/update/
+IndexUpdateListener.class i
+ReaderRefreshPolicy$1.class
+ReaderRefreshPolicy.class i
+RefreshOnReadPolicy.class
+RefreshOnWritePolicy.class
+TimedRefreshPolicy.class
+package-info.class i
+@ org/apache/jackrabbit/oak/plugins/index/search/util/
+ConfigUtil.class
+DataConversionUtil.class
+FunctionIndexProcessor.class
+IndexDefinitionBuilder$AggregateRule$Include.class
+IndexDefinitionBuilder$AggregateRule.class
+IndexDefinitionBuilder$IndexRule.class
+IndexDefinitionBuilder$PropertyRule.class
+IndexDefinitionBuilder$SelectiveEqualsDiff.class
+IndexDefinitionBuilder.class
+IndexDefinitionUtils.class
+IndexHelper.class
+LMSEstimator.class
+NodeStateCloner$ApplyVisibleDiff.class
+NodeStateCloner.class
+NodeStateCopyUtils.class
+QueryUtils.class
+TapeSampling$1.class
+TapeSampling.class
+package-info.class i
+@ org/apache/lucene/
+LucenePackage.class
+analysis/
+codecs/
+collation/
+document/
+facet/
+index/
+misc/
+queries/
+queryparser/
+search/
+store/
+util/
+@ org/apache/lucene/analysis/
+Analyzer$GlobalReuseStrategy.class
+Analyzer$PerFieldReuseStrategy.class
+Analyzer$ReuseStrategy.class
+Analyzer$TokenStreamComponents.class
+Analyzer.class
+AnalyzerWrapper.class
+CachingTokenFilter.class
+CharFilter.class
+NumericTokenStream$NumericAttributeFactory.class
+NumericTokenStream$NumericTermAttribute.class i
+NumericTokenStream$NumericTermAttributeImpl.class
+NumericTokenStream.class
+ReusableStringReader.class
+Token$TokenAttributeFactory.class
+Token.class
+TokenFilter.class
+TokenStream.class
+TokenStreamToAutomaton$1.class
+TokenStreamToAutomaton$Position.class
+TokenStreamToAutomaton$Positions.class
+TokenStreamToAutomaton.class
+Tokenizer$1.class
+Tokenizer.class
+ar/
+bg/
+br/
+ca/
+charfilter/
+cjk/
+ckb/
+cn/
+commongrams/
+compound/
+core/
+cz/
+da/
+de/
+el/
+en/
+es/
+eu/
+fa/
+fi/
+fr/
+ga/
+gl/
+hi/
+hu/
+hunspell/
+hy/
+id/
+in/
+it/
+lv/
+miscellaneous/
+ngram/
+nl/
+no/
+path/
+pattern/
+payloads/
+position/
+pt/
+query/
+reverse/
+ro/
+ru/
+shingle/
+sinks/
+snowball/
+standard/
+sv/
+synonym/
+th/
+tokenattributes/
+tr/
+util/
+wikipedia/
+@ org/apache/lucene/analysis/ar/
+ArabicAnalyzer$DefaultSetHolder.class
+ArabicAnalyzer.class
+ArabicLetterTokenizer.class
+ArabicLetterTokenizerFactory.class
+ArabicNormalizationFilter.class
+ArabicNormalizationFilterFactory.class
+ArabicNormalizer.class
+ArabicStemFilter.class
+ArabicStemFilterFactory.class
+ArabicStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/bg/
+BulgarianAnalyzer$DefaultSetHolder.class
+BulgarianAnalyzer.class
+BulgarianStemFilter.class
+BulgarianStemFilterFactory.class
+BulgarianStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/br/
+BrazilianAnalyzer$DefaultSetHolder.class
+BrazilianAnalyzer.class
+BrazilianStemFilter.class
+BrazilianStemFilterFactory.class
+BrazilianStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/ca/
+CatalanAnalyzer$DefaultSetHolder.class
+CatalanAnalyzer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/charfilter/
+BaseCharFilter.class
+HTMLStripCharFilter$TextSegment.class
+HTMLStripCharFilter.class
+HTMLStripCharFilterFactory.class
+MappingCharFilter.class
+MappingCharFilterFactory.class
+NormalizeCharMap$1.class
+NormalizeCharMap$Builder.class
+NormalizeCharMap.class
+@ org/apache/lucene/analysis/cjk/
+CJKAnalyzer$DefaultSetHolder.class
+CJKAnalyzer.class
+CJKBigramFilter.class
+CJKBigramFilterFactory.class
+CJKTokenizer.class
+CJKTokenizerFactory.class
+CJKWidthFilter.class
+CJKWidthFilterFactory.class
+stopwords.txt =
+@ org/apache/lucene/analysis/ckb/
+SoraniAnalyzer$DefaultSetHolder.class
+SoraniAnalyzer.class
+SoraniNormalizationFilter.class
+SoraniNormalizationFilterFactory.class
+SoraniNormalizer.class
+SoraniStemFilter.class
+SoraniStemFilterFactory.class
+SoraniStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/cn/
+ChineseAnalyzer.class
+ChineseFilter.class
+ChineseFilterFactory.class
+ChineseTokenizer.class
+ChineseTokenizerFactory.class
+@ org/apache/lucene/analysis/commongrams/
+CommonGramsFilter.class
+CommonGramsFilterFactory.class
+CommonGramsQueryFilter.class
+CommonGramsQueryFilterFactory.class
+@ org/apache/lucene/analysis/compound/
+CompoundWordTokenFilterBase$CompoundToken.class
+CompoundWordTokenFilterBase.class
+DictionaryCompoundWordTokenFilter.class
+DictionaryCompoundWordTokenFilterFactory.class
+HyphenationCompoundWordTokenFilter.class
+HyphenationCompoundWordTokenFilterFactory.class
+hyphenation/
+@ org/apache/lucene/analysis/compound/hyphenation/
+ByteVector.class
+CharVector.class
+Hyphen.class
+Hyphenation.class
+HyphenationTree.class
+PatternConsumer.class i
+PatternParser.class
+TernaryTree$Iterator$Item.class
+TernaryTree$Iterator.class
+TernaryTree.class
+hyphenation.dtd =
+@ org/apache/lucene/analysis/core/
+KeywordAnalyzer.class
+KeywordTokenizer.class
+KeywordTokenizerFactory.class
+LetterTokenizer.class
+LetterTokenizerFactory.class
+LowerCaseFilter.class
+LowerCaseFilterFactory.class
+LowerCaseTokenizer.class
+LowerCaseTokenizerFactory.class
+SimpleAnalyzer.class
+StopAnalyzer.class
+StopFilter.class
+StopFilterFactory.class
+TypeTokenFilter.class
+TypeTokenFilterFactory.class
+UpperCaseFilter.class
+UpperCaseFilterFactory.class
+WhitespaceAnalyzer.class
+WhitespaceTokenizer.class
+WhitespaceTokenizerFactory.class
+@ org/apache/lucene/analysis/cz/
+CzechAnalyzer$DefaultSetHolder.class
+CzechAnalyzer.class
+CzechStemFilter.class
+CzechStemFilterFactory.class
+CzechStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/da/
+DanishAnalyzer$DefaultSetHolder.class
+DanishAnalyzer.class
+@ org/apache/lucene/analysis/de/
+GermanAnalyzer$DefaultSetHolder.class
+GermanAnalyzer.class
+GermanLightStemFilter.class
+GermanLightStemFilterFactory.class
+GermanLightStemmer.class
+GermanMinimalStemFilter.class
+GermanMinimalStemFilterFactory.class
+GermanMinimalStemmer.class
+GermanNormalizationFilter.class
+GermanNormalizationFilterFactory.class
+GermanStemFilter.class
+GermanStemFilterFactory.class
+GermanStemmer.class
+@ org/apache/lucene/analysis/el/
+GreekAnalyzer$DefaultSetHolder.class
+GreekAnalyzer.class
+GreekLowerCaseFilter.class
+GreekLowerCaseFilterFactory.class
+GreekStemFilter.class
+GreekStemFilterFactory.class
+GreekStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/en/
+EnglishAnalyzer$DefaultSetHolder.class
+EnglishAnalyzer.class
+EnglishMinimalStemFilter.class
+EnglishMinimalStemFilterFactory.class
+EnglishMinimalStemmer.class
+EnglishPossessiveFilter.class
+EnglishPossessiveFilterFactory.class
+KStemData1.class
+KStemData2.class
+KStemData3.class
+KStemData4.class
+KStemData5.class
+KStemData6.class
+KStemData7.class
+KStemData8.class
+KStemFilter.class
+KStemFilterFactory.class
+KStemmer$DictEntry.class
+KStemmer.class
+PorterStemFilter.class
+PorterStemFilterFactory.class
+PorterStemmer.class
+@ org/apache/lucene/analysis/es/
+SpanishAnalyzer$DefaultSetHolder.class
+SpanishAnalyzer.class
+SpanishLightStemFilter.class
+SpanishLightStemFilterFactory.class
+SpanishLightStemmer.class
+@ org/apache/lucene/analysis/eu/
+BasqueAnalyzer$DefaultSetHolder.class
+BasqueAnalyzer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/fa/
+PersianAnalyzer$DefaultSetHolder.class
+PersianAnalyzer.class
+PersianCharFilter.class
+PersianCharFilterFactory.class
+PersianNormalizationFilter.class
+PersianNormalizationFilterFactory.class
+PersianNormalizer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/fi/
+FinnishAnalyzer$DefaultSetHolder.class
+FinnishAnalyzer.class
+FinnishLightStemFilter.class
+FinnishLightStemFilterFactory.class
+FinnishLightStemmer.class
+@ org/apache/lucene/analysis/fr/
+FrenchAnalyzer$DefaultSetHolder.class
+FrenchAnalyzer.class
+FrenchLightStemFilter.class
+FrenchLightStemFilterFactory.class
+FrenchLightStemmer.class
+FrenchMinimalStemFilter.class
+FrenchMinimalStemFilterFactory.class
+FrenchMinimalStemmer.class
+FrenchStemFilter.class
+FrenchStemmer.class
+@ org/apache/lucene/analysis/ga/
+IrishAnalyzer$DefaultSetHolder.class
+IrishAnalyzer.class
+IrishLowerCaseFilter.class
+IrishLowerCaseFilterFactory.class
+stopwords.txt =
+@ org/apache/lucene/analysis/gl/
+GalicianAnalyzer$DefaultSetHolder.class
+GalicianAnalyzer.class
+GalicianMinimalStemFilter.class
+GalicianMinimalStemFilterFactory.class
+GalicianMinimalStemmer.class
+GalicianStemFilter.class
+GalicianStemFilterFactory.class
+GalicianStemmer.class
+galician.rslp =
+stopwords.txt =
+@ org/apache/lucene/analysis/hi/
+HindiAnalyzer$DefaultSetHolder.class
+HindiAnalyzer.class
+HindiNormalizationFilter.class
+HindiNormalizationFilterFactory.class
+HindiNormalizer.class
+HindiStemFilter.class
+HindiStemFilterFactory.class
+HindiStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/hu/
+HungarianAnalyzer$DefaultSetHolder.class
+HungarianAnalyzer.class
+HungarianLightStemFilter.class
+HungarianLightStemFilterFactory.class
+HungarianLightStemmer.class
+@ org/apache/lucene/analysis/hunspell/
+HunspellAffix.class
+HunspellDictionary$1.class
+HunspellDictionary$DoubleASCIIFlagParsingStrategy.class
+HunspellDictionary$FlagParsingStrategy.class
+HunspellDictionary$NumFlagParsingStrategy.class
+HunspellDictionary$SimpleFlagParsingStrategy.class
+HunspellDictionary.class
+HunspellStemFilter.class
+HunspellStemFilterFactory.class
+HunspellStemmer$Stem.class
+HunspellStemmer.class
+HunspellWord.class
+@ org/apache/lucene/analysis/hy/
+ArmenianAnalyzer$DefaultSetHolder.class
+ArmenianAnalyzer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/id/
+IndonesianAnalyzer$DefaultSetHolder.class
+IndonesianAnalyzer.class
+IndonesianStemFilter.class
+IndonesianStemFilterFactory.class
+IndonesianStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/in/
+IndicNormalizationFilter.class
+IndicNormalizationFilterFactory.class
+IndicNormalizer$ScriptData.class
+IndicNormalizer.class
+IndicTokenizer.class
+@ org/apache/lucene/analysis/it/
+ItalianAnalyzer$DefaultSetHolder.class
+ItalianAnalyzer.class
+ItalianLightStemFilter.class
+ItalianLightStemFilterFactory.class
+ItalianLightStemmer.class
+@ org/apache/lucene/analysis/lv/
+LatvianAnalyzer$DefaultSetHolder.class
+LatvianAnalyzer.class
+LatvianStemFilter.class
+LatvianStemFilterFactory.class
+LatvianStemmer$Affix.class
+LatvianStemmer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/miscellaneous/
+ASCIIFoldingFilter.class
+ASCIIFoldingFilterFactory.class
+CapitalizationFilter.class
+CapitalizationFilterFactory.class
+CodepointCountFilter.class
+CodepointCountFilterFactory.class
+EmptyTokenStream.class
+HyphenatedWordsFilter.class
+HyphenatedWordsFilterFactory.class
+KeepWordFilter.class
+KeepWordFilterFactory.class
+KeywordMarkerFilter.class
+KeywordMarkerFilterFactory.class
+KeywordRepeatFilter.class
+KeywordRepeatFilterFactory.class
+LengthFilter.class
+LengthFilterFactory.class
+LimitTokenCountAnalyzer.class
+LimitTokenCountFilter.class
+LimitTokenCountFilterFactory.class
+LimitTokenPositionFilter.class
+LimitTokenPositionFilterFactory.class
+PatternAnalyzer$FastStringReader.class
+PatternAnalyzer$FastStringTokenizer.class
+PatternAnalyzer$PatternTokenizer.class
+PatternAnalyzer.class
+PatternKeywordMarkerFilter.class
+PerFieldAnalyzerWrapper.class
+PrefixAndSuffixAwareTokenFilter$1.class
+PrefixAndSuffixAwareTokenFilter$2.class
+PrefixAndSuffixAwareTokenFilter.class
+PrefixAwareTokenFilter.class
+RemoveDuplicatesTokenFilter.class
+RemoveDuplicatesTokenFilterFactory.class
+ScandinavianFoldingFilter.class
+ScandinavianFoldingFilterFactory.class
+ScandinavianNormalizationFilter.class
+ScandinavianNormalizationFilterFactory.class
+SetKeywordMarkerFilter.class
+SingleTokenTokenStream.class
+StemmerOverrideFilter$Builder.class
+StemmerOverrideFilter$StemmerOverrideMap.class
+StemmerOverrideFilter.class
+StemmerOverrideFilterFactory.class
+TrimFilter.class
+TrimFilterFactory.class
+WordDelimiterFilter$WordDelimiterConcatenation.class
+WordDelimiterFilter.class
+WordDelimiterFilterFactory.class
+WordDelimiterIterator.class
+@ org/apache/lucene/analysis/ngram/
+EdgeNGramFilterFactory.class
+EdgeNGramTokenFilter$1.class
+EdgeNGramTokenFilter$Side$1.class
+EdgeNGramTokenFilter$Side$2.class
+EdgeNGramTokenFilter$Side.class
+EdgeNGramTokenFilter.class
+EdgeNGramTokenizer.class
+EdgeNGramTokenizerFactory.class
+Lucene43EdgeNGramTokenizer$1.class
+Lucene43EdgeNGramTokenizer$Side$1.class
+Lucene43EdgeNGramTokenizer$Side$2.class
+Lucene43EdgeNGramTokenizer$Side.class
+Lucene43EdgeNGramTokenizer.class
+Lucene43NGramTokenizer.class
+NGramFilterFactory.class
+NGramTokenFilter$1.class
+NGramTokenFilter$2.class
+NGramTokenFilter.class
+NGramTokenizer.class
+NGramTokenizerFactory.class
+@ org/apache/lucene/analysis/nl/
+DutchAnalyzer$DefaultSetHolder.class
+DutchAnalyzer.class
+DutchStemFilter.class
+DutchStemmer.class
+@ org/apache/lucene/analysis/no/
+NorwegianAnalyzer$DefaultSetHolder.class
+NorwegianAnalyzer.class
+NorwegianLightStemFilter.class
+NorwegianLightStemFilterFactory.class
+NorwegianLightStemmer.class
+NorwegianMinimalStemFilter.class
+NorwegianMinimalStemFilterFactory.class
+NorwegianMinimalStemmer.class
+@ org/apache/lucene/analysis/path/
+PathHierarchyTokenizer.class
+PathHierarchyTokenizerFactory.class
+ReversePathHierarchyTokenizer.class
+@ org/apache/lucene/analysis/pattern/
+PatternCaptureGroupFilterFactory.class
+PatternCaptureGroupTokenFilter.class
+PatternReplaceCharFilter.class
+PatternReplaceCharFilterFactory.class
+PatternReplaceFilter.class
+PatternReplaceFilterFactory.class
+PatternTokenizer.class
+PatternTokenizerFactory.class
+@ org/apache/lucene/analysis/payloads/
+AbstractEncoder.class
+DelimitedPayloadTokenFilter.class
+DelimitedPayloadTokenFilterFactory.class
+FloatEncoder.class
+IdentityEncoder.class
+IntegerEncoder.class
+NumericPayloadTokenFilter.class
+NumericPayloadTokenFilterFactory.class
+PayloadEncoder.class i
+PayloadHelper.class
+TokenOffsetPayloadTokenFilter.class
+TokenOffsetPayloadTokenFilterFactory.class
+TypeAsPayloadTokenFilter.class
+TypeAsPayloadTokenFilterFactory.class
+@ org/apache/lucene/analysis/position/
+PositionFilter.class
+PositionFilterFactory.class
+@ org/apache/lucene/analysis/pt/
+PortugueseAnalyzer$DefaultSetHolder.class
+PortugueseAnalyzer.class
+PortugueseLightStemFilter.class
+PortugueseLightStemFilterFactory.class
+PortugueseLightStemmer.class
+PortugueseMinimalStemFilter.class
+PortugueseMinimalStemFilterFactory.class
+PortugueseMinimalStemmer.class
+PortugueseStemFilter.class
+PortugueseStemFilterFactory.class
+PortugueseStemmer.class
+RSLPStemmerBase$Rule.class
+RSLPStemmerBase$RuleWithSetExceptions.class
+RSLPStemmerBase$RuleWithSuffixExceptions.class
+RSLPStemmerBase$Step.class
+RSLPStemmerBase.class
+portuguese.rslp =
+@ org/apache/lucene/analysis/query/
+QueryAutoStopWordAnalyzer.class
+@ org/apache/lucene/analysis/reverse/
+ReverseStringFilter.class
+ReverseStringFilterFactory.class
+@ org/apache/lucene/analysis/ro/
+RomanianAnalyzer$DefaultSetHolder.class
+RomanianAnalyzer.class
+stopwords.txt =
+@ org/apache/lucene/analysis/ru/
+RussianAnalyzer$DefaultSetHolder.class
+RussianAnalyzer.class
+RussianLetterTokenizer.class
+RussianLetterTokenizerFactory.class
+RussianLightStemFilter.class
+RussianLightStemFilterFactory.class
+RussianLightStemmer.class
+@ org/apache/lucene/analysis/shingle/
+ShingleAnalyzerWrapper.class
+ShingleFilter$CircularSequence.class
+ShingleFilter$InputWindowToken.class
+ShingleFilter.class
+ShingleFilterFactory.class
+@ org/apache/lucene/analysis/sinks/
+DateRecognizerSinkFilter.class
+TeeSinkTokenFilter$1.class
+TeeSinkTokenFilter$SinkFilter.class
+TeeSinkTokenFilter$SinkTokenStream.class
+TeeSinkTokenFilter.class
+TokenRangeSinkFilter.class
+TokenTypeSinkFilter.class
+@ org/apache/lucene/analysis/snowball/
+SnowballAnalyzer.class
+SnowballFilter.class
+SnowballPorterFilterFactory.class
+danish_stop.txt =
+dutch_stop.txt =
+english_stop.txt =
+finnish_stop.txt =
+french_stop.txt =
+german_stop.txt =
+hungarian_stop.txt =
+italian_stop.txt =
+norwegian_stop.txt =
+portuguese_stop.txt =
+russian_stop.txt =
+spanish_stop.txt =
+swedish_stop.txt =
+@ org/apache/lucene/analysis/standard/
+ClassicAnalyzer$1.class
+ClassicAnalyzer.class
+ClassicFilter.class
+ClassicFilterFactory.class
+ClassicTokenizer.class
+ClassicTokenizerFactory.class
+ClassicTokenizerImpl.class
+StandardAnalyzer$1.class
+StandardAnalyzer.class
+StandardFilter.class
+StandardFilterFactory.class
+StandardTokenizer.class
+StandardTokenizerFactory.class
+StandardTokenizerImpl.class
+StandardTokenizerInterface.class i
+UAX29URLEmailAnalyzer$1.class
+UAX29URLEmailAnalyzer.class
+UAX29URLEmailTokenizer.class
+UAX29URLEmailTokenizerFactory.class
+UAX29URLEmailTokenizerImpl.class
+std31/
+std34/
+std36/
+std40/
+@ org/apache/lucene/analysis/standard/std31/
+StandardTokenizerImpl31.class
+UAX29URLEmailTokenizerImpl31.class
+@ org/apache/lucene/analysis/standard/std34/
+StandardTokenizerImpl34.class
+UAX29URLEmailTokenizerImpl34.class
+@ org/apache/lucene/analysis/standard/std36/
+UAX29URLEmailTokenizerImpl36.class
+@ org/apache/lucene/analysis/standard/std40/
+StandardTokenizerImpl40.class
+UAX29URLEmailTokenizerImpl40.class
+@ org/apache/lucene/analysis/sv/
+SwedishAnalyzer$DefaultSetHolder.class
+SwedishAnalyzer.class
+SwedishLightStemFilter.class
+SwedishLightStemFilterFactory.class
+SwedishLightStemmer.class
+@ org/apache/lucene/analysis/synonym/
+FSTSynonymFilterFactory$1.class
+FSTSynonymFilterFactory.class
+SlowSynonymFilter.class
+SlowSynonymFilterFactory.class
+SlowSynonymMap.class
+SolrSynonymParser.class
+SynonymFilter$1.class
+SynonymFilter$PendingInput.class
+SynonymFilter$PendingOutputs.class
+SynonymFilter.class
+SynonymFilterFactory.class
+SynonymMap$1.class
+SynonymMap$Builder$MapEntry.class
+SynonymMap$Builder.class
+SynonymMap$Parser.class
+SynonymMap.class
+WordnetSynonymParser.class
+@ org/apache/lucene/analysis/th/
+ThaiAnalyzer$DefaultSetHolder.class
+ThaiAnalyzer.class
+ThaiWordFilter.class
+ThaiWordFilterFactory.class
+stopwords.txt =
+@ org/apache/lucene/analysis/tokenattributes/
+CharTermAttribute.class i
+CharTermAttributeImpl.class
+FlagsAttribute.class i
+FlagsAttributeImpl.class
+KeywordAttribute.class i
+KeywordAttributeImpl.class
+OffsetAttribute.class i
+OffsetAttributeImpl.class
+PayloadAttribute.class i
+PayloadAttributeImpl.class
+PositionIncrementAttribute.class i
+PositionIncrementAttributeImpl.class
+PositionLengthAttribute.class i
+PositionLengthAttributeImpl.class
+TermToBytesRefAttribute.class i
+TypeAttribute.class i
+TypeAttributeImpl.class
+@ org/apache/lucene/analysis/tr/
+TurkishAnalyzer$DefaultSetHolder.class
+TurkishAnalyzer.class
+TurkishLowerCaseFilter.class
+TurkishLowerCaseFilterFactory.class
+stopwords.txt =
+@ org/apache/lucene/analysis/util/
+AbstractAnalysisFactory.class
+AnalysisSPILoader.class
+CharArrayIterator$1.class
+CharArrayIterator$2.class
+CharArrayIterator$3.class
+CharArrayIterator$4.class
+CharArrayIterator.class
+CharArrayMap$1.class
+CharArrayMap$EmptyCharArrayMap.class
+CharArrayMap$EntryIterator.class
+CharArrayMap$EntrySet.class
+CharArrayMap$MapEntry.class
+CharArrayMap$UnmodifiableCharArrayMap.class
+CharArrayMap.class
+CharArraySet.class
+CharFilterFactory.class
+CharTokenizer.class
+CharacterUtils$CharacterBuffer.class
+CharacterUtils$Java4CharacterUtils.class
+CharacterUtils$Java5CharacterUtils.class
+CharacterUtils.class
+ClasspathResourceLoader.class
+ElisionFilter.class
+ElisionFilterFactory.class
+FilesystemResourceLoader.class
+FilteringTokenFilter.class
+MultiTermAwareComponent.class i
+OpenStringBuilder.class
+ResourceLoader.class i
+ResourceLoaderAware.class i
+RollingCharBuffer.class
+StemmerUtil.class
+StopwordAnalyzerBase.class
+TokenFilterFactory.class
+TokenizerFactory.class
+WordlistLoader.class
+@ org/apache/lucene/analysis/wikipedia/
+WikipediaTokenizer.class
+WikipediaTokenizerFactory.class
+WikipediaTokenizerImpl.class
+@ org/apache/lucene/codecs/
+BlockTermState.class
+BlockTreeTermsReader$FieldReader$IntersectEnum$Frame.class
+BlockTreeTermsReader$FieldReader$IntersectEnum.class
+BlockTreeTermsReader$FieldReader$SegmentTermsEnum$Frame.class
+BlockTreeTermsReader$FieldReader$SegmentTermsEnum.class
+BlockTreeTermsReader$FieldReader.class
+BlockTreeTermsReader$Stats.class
+BlockTreeTermsReader.class
+BlockTreeTermsWriter$1.class
+BlockTreeTermsWriter$FieldMetaData.class
+BlockTreeTermsWriter$PendingBlock.class
+BlockTreeTermsWriter$PendingEntry.class
+BlockTreeTermsWriter$PendingTerm.class
+BlockTreeTermsWriter$TermsWriter$FindBlocks.class
+BlockTreeTermsWriter$TermsWriter.class
+BlockTreeTermsWriter.class
+Codec.class
+CodecUtil.class
+DocValuesConsumer$1$1.class
+DocValuesConsumer$1.class
+DocValuesConsumer$2$1.class
+DocValuesConsumer$2.class
+DocValuesConsumer$3$1.class
+DocValuesConsumer$3.class
+DocValuesConsumer$4$1.class
+DocValuesConsumer$4.class
+DocValuesConsumer$5$1.class
+DocValuesConsumer$5.class
+DocValuesConsumer$6$1.class
+DocValuesConsumer$6.class
+DocValuesConsumer$7$1.class
+DocValuesConsumer$7.class
+DocValuesConsumer$BitsFilteredTermsEnum.class
+DocValuesConsumer.class
+DocValuesFormat.class
+DocValuesProducer$SortedDocsWithField.class
+DocValuesProducer$SortedSetDocsWithField.class
+DocValuesProducer.class
+FieldInfosFormat.class
+FieldInfosReader.class
+FieldInfosWriter.class
+FieldsConsumer.class
+FieldsProducer.class
+FilterCodec.class
+LiveDocsFormat.class
+MappingMultiDocsAndPositionsEnum.class
+MappingMultiDocsEnum.class
+MultiLevelSkipListReader$SkipBuffer.class
+MultiLevelSkipListReader.class
+MultiLevelSkipListWriter.class
+NormsFormat.class
+PostingsBaseFormat.class
+PostingsConsumer.class
+PostingsFormat.class
+PostingsReaderBase.class
+PostingsWriterBase.class
+SegmentInfoFormat.class
+SegmentInfoReader.class
+SegmentInfoWriter.class
+StoredFieldsFormat.class
+StoredFieldsReader.class
+StoredFieldsWriter.class
+TermStats.class
+TermVectorsFormat.class
+TermVectorsReader.class
+TermVectorsWriter.class
+TermsConsumer.class
+compressing/
+lucene3x/
+lucene40/
+lucene41/
+lucene42/
+lucene45/
+lucene46/
+perfield/
+@ org/apache/lucene/codecs/compressing/
+CompressingStoredFieldsFormat.class
+CompressingStoredFieldsIndexReader.class
+CompressingStoredFieldsIndexWriter.class
+CompressingStoredFieldsReader$1.class
+CompressingStoredFieldsReader$2.class
+CompressingStoredFieldsReader$ChunkIterator.class
+CompressingStoredFieldsReader.class
+CompressingStoredFieldsWriter.class
+CompressingTermVectorsFormat.class
+CompressingTermVectorsReader$1.class
+CompressingTermVectorsReader$TVDocsEnum.class
+CompressingTermVectorsReader$TVFields$1.class
+CompressingTermVectorsReader$TVFields.class
+CompressingTermVectorsReader$TVTerms.class
+CompressingTermVectorsReader$TVTermsEnum.class
+CompressingTermVectorsReader.class
+CompressingTermVectorsWriter$DocData.class
+CompressingTermVectorsWriter$FieldData.class
+CompressingTermVectorsWriter.class
+CompressionMode$1.class
+CompressionMode$2.class
+CompressionMode$3.class
+CompressionMode$4.class
+CompressionMode$DeflateCompressor.class
+CompressionMode$DeflateDecompressor.class
+CompressionMode$LZ4FastCompressor.class
+CompressionMode$LZ4HighCompressor.class
+CompressionMode.class
+Compressor.class
+Decompressor.class
+LZ4$1.class
+LZ4$HCHashTable.class
+LZ4$HashTable.class
+LZ4$Match.class
+LZ4.class
+@ org/apache/lucene/codecs/lucene3x/
+Lucene3xCodec$1.class
+Lucene3xCodec.class
+Lucene3xFieldInfosFormat.class
+Lucene3xFieldInfosReader.class
+Lucene3xFields$1.class
+Lucene3xFields$PreDocsAndPositionsEnum.class
+Lucene3xFields$PreDocsEnum.class
+Lucene3xFields$PreTerms.class
+Lucene3xFields$PreTermsEnum.class
+Lucene3xFields.class
+Lucene3xNormsFormat.class
+Lucene3xNormsProducer$NormsDocValues$1.class
+Lucene3xNormsProducer$NormsDocValues.class
+Lucene3xNormsProducer.class
+Lucene3xPostingsFormat.class
+Lucene3xSegmentInfoFormat.class
+Lucene3xSegmentInfoReader.class
+Lucene3xSkipListReader.class
+Lucene3xStoredFieldsFormat.class
+Lucene3xStoredFieldsReader$1.class
+Lucene3xStoredFieldsReader.class
+Lucene3xTermVectorsFormat.class
+Lucene3xTermVectorsReader$1.class
+Lucene3xTermVectorsReader$TVDocsAndPositionsEnum.class
+Lucene3xTermVectorsReader$TVDocsEnum.class
+Lucene3xTermVectorsReader$TVFields$1.class
+Lucene3xTermVectorsReader$TVFields.class
+Lucene3xTermVectorsReader$TVTerms.class
+Lucene3xTermVectorsReader$TVTermsEnum$1.class
+Lucene3xTermVectorsReader$TVTermsEnum.class
+Lucene3xTermVectorsReader$TermAndPostings.class
+Lucene3xTermVectorsReader.class
+SegmentTermDocs.class
+SegmentTermEnum.class
+SegmentTermPositions.class
+TermBuffer.class
+TermInfo.class
+TermInfosReader$1.class
+TermInfosReader$CloneableTerm.class
+TermInfosReader$TermInfoAndOrd.class
+TermInfosReader$ThreadResources.class
+TermInfosReader.class
+TermInfosReaderIndex.class
+@ org/apache/lucene/codecs/lucene40/
+BitVector.class
+Lucene40Codec$1.class
+Lucene40Codec.class
+Lucene40DocValuesFormat.class
+Lucene40DocValuesReader$1.class
+Lucene40DocValuesReader$10.class
+Lucene40DocValuesReader$11.class
+Lucene40DocValuesReader$12.class
+Lucene40DocValuesReader$13.class
+Lucene40DocValuesReader$14.class
+Lucene40DocValuesReader$15.class
+Lucene40DocValuesReader$16.class
+Lucene40DocValuesReader$2.class
+Lucene40DocValuesReader$3.class
+Lucene40DocValuesReader$4.class
+Lucene40DocValuesReader$5.class
+Lucene40DocValuesReader$6.class
+Lucene40DocValuesReader$7.class
+Lucene40DocValuesReader$8.class
+Lucene40DocValuesReader$9.class
+Lucene40DocValuesReader.class
+Lucene40FieldInfosFormat.class
+Lucene40FieldInfosReader$LegacyDocValuesType.class
+Lucene40FieldInfosReader.class
+Lucene40LiveDocsFormat.class
+Lucene40NormsFormat.class
+Lucene40PostingsBaseFormat.class
+Lucene40PostingsFormat.class
+Lucene40PostingsReader$1.class
+Lucene40PostingsReader$AllDocsSegmentDocsEnum.class
+Lucene40PostingsReader$LiveDocsSegmentDocsEnum.class
+Lucene40PostingsReader$SegmentDocsAndPositionsEnum.class
+Lucene40PostingsReader$SegmentDocsEnumBase.class
+Lucene40PostingsReader$SegmentFullPositionsEnum.class
+Lucene40PostingsReader$StandardTermState.class
+Lucene40PostingsReader.class
+Lucene40SegmentInfoFormat.class
+Lucene40SegmentInfoReader.class
+Lucene40SegmentInfoWriter.class
+Lucene40SkipListReader.class
+Lucene40StoredFieldsFormat.class
+Lucene40StoredFieldsReader$1.class
+Lucene40StoredFieldsReader.class
+Lucene40StoredFieldsWriter.class
+Lucene40TermVectorsFormat.class
+Lucene40TermVectorsReader$1.class
+Lucene40TermVectorsReader$TVDocsAndPositionsEnum.class
+Lucene40TermVectorsReader$TVDocsEnum.class
+Lucene40TermVectorsReader$TVFields$1.class
+Lucene40TermVectorsReader$TVFields.class
+Lucene40TermVectorsReader$TVTerms.class
+Lucene40TermVectorsReader$TVTermsEnum.class
+Lucene40TermVectorsReader.class
+Lucene40TermVectorsWriter.class
+@ org/apache/lucene/codecs/lucene41/
+ForUtil.class
+Lucene41Codec$1.class
+Lucene41Codec$2.class
+Lucene41Codec.class
+Lucene41PostingsBaseFormat.class
+Lucene41PostingsFormat.class
+Lucene41PostingsReader$BlockDocsAndPositionsEnum.class
+Lucene41PostingsReader$BlockDocsEnum.class
+Lucene41PostingsReader$EverythingEnum.class
+Lucene41PostingsReader.class
+Lucene41PostingsWriter$IntBlockTermState.class
+Lucene41PostingsWriter.class
+Lucene41SkipReader.class
+Lucene41SkipWriter.class
+Lucene41StoredFieldsFormat.class
+@ org/apache/lucene/codecs/lucene42/
+Lucene42Codec$1.class
+Lucene42Codec$2.class
+Lucene42Codec$3.class
+Lucene42Codec.class
+Lucene42DocValuesFormat.class
+Lucene42DocValuesProducer$1.class
+Lucene42DocValuesProducer$2.class
+Lucene42DocValuesProducer$3.class
+Lucene42DocValuesProducer$4.class
+Lucene42DocValuesProducer$5.class
+Lucene42DocValuesProducer$6.class
+Lucene42DocValuesProducer$7.class
+Lucene42DocValuesProducer$BinaryEntry.class
+Lucene42DocValuesProducer$FSTEntry.class
+Lucene42DocValuesProducer$FSTTermsEnum.class
+Lucene42DocValuesProducer$NumericEntry.class
+Lucene42DocValuesProducer.class
+Lucene42FieldInfosFormat.class
+Lucene42FieldInfosReader.class
+Lucene42NormsConsumer.class
+Lucene42NormsFormat.class
+Lucene42TermVectorsFormat.class
+@ org/apache/lucene/codecs/lucene45/
+Lucene45Codec$1.class
+Lucene45Codec$2.class
+Lucene45Codec.class
+Lucene45DocValuesConsumer$1$1.class
+Lucene45DocValuesConsumer$1.class
+Lucene45DocValuesConsumer.class
+Lucene45DocValuesFormat.class
+Lucene45DocValuesProducer$1.class
+Lucene45DocValuesProducer$2.class
+Lucene45DocValuesProducer$3.class
+Lucene45DocValuesProducer$4.class
+Lucene45DocValuesProducer$5.class
+Lucene45DocValuesProducer$6.class
+Lucene45DocValuesProducer$7.class
+Lucene45DocValuesProducer$8.class
+Lucene45DocValuesProducer$BinaryEntry.class
+Lucene45DocValuesProducer$CompressedBinaryDocValues$1.class
+Lucene45DocValuesProducer$CompressedBinaryDocValues.class
+Lucene45DocValuesProducer$LongBinaryDocValues.class
+Lucene45DocValuesProducer$NumericEntry.class
+Lucene45DocValuesProducer$SortedSetEntry.class
+Lucene45DocValuesProducer.class
+@ org/apache/lucene/codecs/lucene46/
+Lucene46Codec$1.class
+Lucene46Codec$2.class
+Lucene46Codec.class
+Lucene46FieldInfosFormat.class
+Lucene46FieldInfosReader.class
+Lucene46FieldInfosWriter.class
+Lucene46SegmentInfoFormat.class
+Lucene46SegmentInfoReader.class
+Lucene46SegmentInfoWriter.class
+@ org/apache/lucene/codecs/perfield/
+PerFieldDocValuesFormat$ConsumerAndSuffix.class
+PerFieldDocValuesFormat$FieldsReader.class
+PerFieldDocValuesFormat$FieldsWriter.class
+PerFieldDocValuesFormat.class
+PerFieldPostingsFormat$FieldsConsumerAndSuffix.class
+PerFieldPostingsFormat$FieldsReader.class
+PerFieldPostingsFormat$FieldsWriter.class
+PerFieldPostingsFormat.class
+@ org/apache/lucene/collation/
+CollationAttributeFactory.class
+CollationKeyAnalyzer.class
+CollationKeyFilter.class
+CollationKeyFilterFactory.class
+tokenattributes/
+@ org/apache/lucene/collation/tokenattributes/
+CollatedTermAttributeImpl.class
+@ org/apache/lucene/document/
+BinaryDocValuesField.class
+ByteDocValuesField.class
+CompressionTools.class
+DateTools$1.class
+DateTools$2.class
+DateTools$3.class
+DateTools$Resolution.class
+DateTools.class
+DerefBytesDocValuesField.class
+Document.class
+DocumentStoredFieldVisitor.class
+DoubleDocValuesField.class
+DoubleField.class
+Field$1.class
+Field$Index$1.class
+Field$Index$2.class
+Field$Index$3.class
+Field$Index$4.class
+Field$Index$5.class
+Field$Index.class
+Field$Store.class
+Field$StringTokenStream.class
+Field$TermVector$1.class
+Field$TermVector$2.class
+Field$TermVector$3.class
+Field$TermVector$4.class
+Field$TermVector$5.class
+Field$TermVector.class
+Field.class
+FieldType$NumericType.class
+FieldType.class
+FloatDocValuesField.class
+FloatField.class
+IntDocValuesField.class
+IntField.class
+LazyDocument$1.class
+LazyDocument$LazyField.class
+LazyDocument.class
+LongDocValuesField.class
+LongField.class
+NumericDocValuesField.class
+PackedLongDocValuesField.class
+ShortDocValuesField.class
+SortedBytesDocValuesField.class
+SortedDocValuesField.class
+SortedSetDocValuesField.class
+StoredField.class
+StraightBytesDocValuesField.class
+StringField.class
+TextField.class
+@ org/apache/lucene/facet/
+DrillDownQuery.class
+DrillSideways$DrillSidewaysResult.class
+DrillSideways.class
+DrillSidewaysQuery$1.class
+DrillSidewaysQuery.class
+DrillSidewaysScorer$DocsAndCost.class
+DrillSidewaysScorer.class
+FacetField.class
+FacetResult.class
+Facets.class
+FacetsCollector$1.class
+FacetsCollector$Docs.class
+FacetsCollector$MatchingDocs.class
+FacetsCollector.class
+FacetsConfig$DimConfig.class
+FacetsConfig.class
+LabelAndValue.class
+MultiFacets.class
+TopOrdAndFloatQueue$OrdAndValue.class
+TopOrdAndFloatQueue.class
+TopOrdAndIntQueue$OrdAndValue.class
+TopOrdAndIntQueue.class
+range/
+sortedset/
+taxonomy/
+@ org/apache/lucene/facet/range/
+DoubleRange$1$1$1.class
+DoubleRange$1$1.class
+DoubleRange$1.class
+DoubleRange.class
+DoubleRangeFacetCounts.class
+LongRange$1$1$1.class
+LongRange$1$1.class
+LongRange$1.class
+LongRange.class
+LongRangeCounter$InclusiveRange.class
+LongRangeCounter$LongRangeNode.class
+LongRangeCounter.class
+LongRangeFacetCounts.class
+Range.class
+RangeFacetCounts.class
+@ org/apache/lucene/facet/sortedset/
+DefaultSortedSetDocValuesReaderState.class
+SortedSetDocValuesFacetCounts$1.class
+SortedSetDocValuesFacetCounts.class
+SortedSetDocValuesFacetField.class
+SortedSetDocValuesReaderState$OrdRange.class
+SortedSetDocValuesReaderState.class
+@ org/apache/lucene/facet/taxonomy/
+AssociationFacetField.class
+CachedOrdinalsReader$1.class
+CachedOrdinalsReader$CachedOrds.class
+CachedOrdinalsReader.class
+CategoryPath.class
+DocValuesOrdinalsReader$1.class
+DocValuesOrdinalsReader.class
+FacetLabel.class
+FastTaxonomyFacetCounts.class
+FloatAssociationFacetField.class
+FloatTaxonomyFacets.class
+IntAssociationFacetField.class
+IntTaxonomyFacets.class
+LRUHashMap.class
+OrdinalsReader$OrdinalsSegmentReader.class
+OrdinalsReader.class
+ParallelTaxonomyArrays.class
+PrintTaxonomyStats.class
+SearcherTaxonomyManager$SearcherAndTaxonomy.class
+SearcherTaxonomyManager.class
+TaxonomyFacetCounts.class
+TaxonomyFacetSumFloatAssociations.class
+TaxonomyFacetSumIntAssociations.class
+TaxonomyFacetSumValueSource$FakeScorer.class
+TaxonomyFacetSumValueSource$ScoreValueSource$1.class
+TaxonomyFacetSumValueSource$ScoreValueSource.class
+TaxonomyFacetSumValueSource.class
+TaxonomyFacets$1.class
+TaxonomyFacets.class
+TaxonomyReader$ChildrenIterator.class
+TaxonomyReader.class
+TaxonomyWriter.class i
+directory/
+writercache/
+@ org/apache/lucene/facet/taxonomy/directory/
+Consts.class
+DirectoryTaxonomyReader.class
+DirectoryTaxonomyWriter$DiskOrdinalMap.class
+DirectoryTaxonomyWriter$MemoryOrdinalMap.class
+DirectoryTaxonomyWriter$OrdinalMap.class i
+DirectoryTaxonomyWriter$SinglePositionTokenStream.class
+DirectoryTaxonomyWriter.class
+TaxonomyIndexArrays.class
+@ org/apache/lucene/facet/taxonomy/writercache/
+CategoryPathUtils.class
+CharBlockArray$Block.class
+CharBlockArray.class
+Cl2oTaxonomyWriterCache.class
+CollisionMap$Entry.class
+CollisionMap$EntryIterator.class
+CollisionMap.class
+CompactLabelToOrdinal$HashArray.class
+CompactLabelToOrdinal.class
+LabelToOrdinal.class
+LruTaxonomyWriterCache$LRUType.class
+LruTaxonomyWriterCache.class
+NameHashIntCacheLRU.class
+NameIntCacheLRU.class
+TaxonomyWriterCache.class i
+@ org/apache/lucene/index/
+AtomicReader.class
+AtomicReaderContext.class
+AutomatonTermsEnum.class
+BaseCompositeReader.class
+BinaryDocValues$1.class
+BinaryDocValues.class
+BinaryDocValuesWriter$1.class
+BinaryDocValuesWriter$BytesIterator.class
+BinaryDocValuesWriter.class
+BitsSlice.class
+BufferedUpdates.class
+BufferedUpdatesStream$1.class
+BufferedUpdatesStream$ApplyDeletesResult.class
+BufferedUpdatesStream$QueryAndLimit.class
+BufferedUpdatesStream.class
+ByteSliceReader.class
+ByteSliceWriter.class
+CheckIndex$1.class
+CheckIndex$Status$DocValuesStatus.class
+CheckIndex$Status$FieldNormStatus.class
+CheckIndex$Status$SegmentInfoStatus.class
+CheckIndex$Status$StoredFieldStatus.class
+CheckIndex$Status$TermIndexStatus.class
+CheckIndex$Status$TermVectorStatus.class
+CheckIndex$Status.class
+CheckIndex.class
+CoalescedUpdates$1.class
+CoalescedUpdates$2$1.class
+CoalescedUpdates$2.class
+CoalescedUpdates.class
+CompositeReader.class
+CompositeReaderContext$Builder.class
+CompositeReaderContext.class
+CompoundFileExtractor.class
+ConcurrentMergeScheduler$1.class
+ConcurrentMergeScheduler$MergeThread.class
+ConcurrentMergeScheduler.class
+CorruptIndexException.class
+DirectoryReader.class
+DocConsumer.class
+DocFieldConsumer.class
+DocFieldConsumerPerField.class
+DocFieldProcessor$1.class
+DocFieldProcessor.class
+DocFieldProcessorPerField.class
+DocInverter.class
+DocInverterPerField.class
+DocTermOrds$Iterator.class
+DocTermOrds$OrdWrappedTermsEnum.class
+DocTermOrds.class
+DocValuesProcessor.class
+DocValuesWriter.class
+DocsAndPositionsEnum.class
+DocsEnum.class
+DocumentsWriter$ApplyDeletesEvent.class
+DocumentsWriter$DeleteNewFilesEvent.class
+DocumentsWriter$FlushFailedEvent.class
+DocumentsWriter$ForcedPurgeEvent.class
+DocumentsWriter$MergePendingEvent.class
+DocumentsWriter.class
+DocumentsWriterDeleteQueue$DeleteSlice.class
+DocumentsWriterDeleteQueue$Node.class
+DocumentsWriterDeleteQueue$NumericUpdateNode.class
+DocumentsWriterDeleteQueue$QueryArrayNode.class
+DocumentsWriterDeleteQueue$TermArrayNode.class
+DocumentsWriterDeleteQueue$TermNode.class
+DocumentsWriterDeleteQueue.class
+DocumentsWriterFlushControl$1.class
+DocumentsWriterFlushControl$BlockedFlush.class
+DocumentsWriterFlushControl.class
+DocumentsWriterFlushQueue$FlushTicket.class
+DocumentsWriterFlushQueue$GlobalDeletesTicket.class
+DocumentsWriterFlushQueue$SegmentFlushTicket.class
+DocumentsWriterFlushQueue.class
+DocumentsWriterPerThread$1.class
+DocumentsWriterPerThread$DocState.class
+DocumentsWriterPerThread$FlushedSegment.class
+DocumentsWriterPerThread$IndexingChain.class
+DocumentsWriterPerThread$IntBlockAllocator.class
+DocumentsWriterPerThread.class
+DocumentsWriterPerThreadPool$ThreadState.class
+DocumentsWriterPerThreadPool.class
+DocumentsWriterStallControl.class
+FieldInfo$DocValuesType.class
+FieldInfo$IndexOptions.class
+FieldInfo.class
+FieldInfos$Builder.class
+FieldInfos$FieldNumbers.class
+FieldInfos.class
+FieldInvertState.class
+Fields.class
+FilterAtomicReader$FilterDocsAndPositionsEnum.class
+FilterAtomicReader$FilterDocsEnum.class
+FilterAtomicReader$FilterFields.class
+FilterAtomicReader$FilterTerms.class
+FilterAtomicReader$FilterTermsEnum.class
+FilterAtomicReader.class
+FilterDirectoryReader$StandardReaderWrapper.class
+FilterDirectoryReader$SubReaderWrapper.class
+FilterDirectoryReader.class
+FilteredTermsEnum$1.class
+FilteredTermsEnum$AcceptStatus.class
+FilteredTermsEnum.class
+FlushByRamOrCountsPolicy.class
+FlushPolicy.class
+FreqProxTermsWriter.class
+FreqProxTermsWriterPerField$FreqProxPostingsArray.class
+FreqProxTermsWriterPerField.class
+FrozenBufferedUpdates$1.class
+FrozenBufferedUpdates$2$1.class
+FrozenBufferedUpdates$2.class
+FrozenBufferedUpdates.class
+IndexCommit.class
+IndexDeletionPolicy.class
+IndexFileDeleter$CommitPoint.class
+IndexFileDeleter$RefCount.class
+IndexFileDeleter.class
+IndexFileNames.class
+IndexFormatTooNewException.class
+IndexFormatTooOldException.class
+IndexNotFoundException.class
+IndexReader$ReaderClosedListener.class i
+IndexReader.class
+IndexReaderContext.class
+IndexSplitter.class
+IndexUpgrader.class
+IndexWriter$Event.class i
+IndexWriter$IndexReaderWarmer.class
+IndexWriter$ReaderPool.class
+IndexWriter.class
+IndexWriterConfig$OpenMode.class
+IndexWriterConfig.class
+IndexableField.class i
+IndexableFieldType.class i
+InvertedDocConsumer.class
+InvertedDocConsumerPerField.class
+InvertedDocEndConsumer.class
+InvertedDocEndConsumerPerField.class
+KeepOnlyLastCommitDeletionPolicy.class
+LiveIndexWriterConfig.class
+LogByteSizeMergePolicy.class
+LogDocMergePolicy.class
+LogMergePolicy$SegmentInfoAndLevel.class
+LogMergePolicy.class
+MergePolicy$DocMap.class
+MergePolicy$MergeAbortedException.class
+MergePolicy$MergeException.class
+MergePolicy$MergeSpecification.class
+MergePolicy$MergeTrigger.class
+MergePolicy$OneMerge$1.class
+MergePolicy$OneMerge.class
+MergePolicy.class
+MergeScheduler.class
+MergeState$CheckAbort$1.class
+MergeState$CheckAbort.class
+MergeState$DocMap$1.class
+MergeState$DocMap.class
+MergeState$NoDelDocMap.class
+MergeState.class
+MultiBits$SubResult.class
+MultiBits.class
+MultiDocValues$1.class
+MultiDocValues$2.class
+MultiDocValues$3.class
+MultiDocValues$MultiSortedDocValues.class
+MultiDocValues$MultiSortedSetDocValues.class
+MultiDocValues$OrdinalMap.class
+MultiDocValues.class
+MultiDocsAndPositionsEnum$EnumWithSlice.class
+MultiDocsAndPositionsEnum.class
+MultiDocsEnum$EnumWithSlice.class
+MultiDocsEnum.class
+MultiFields.class
+MultiPassIndexSplitter$FakeDeleteAtomicIndexReader.class
+MultiPassIndexSplitter$FakeDeleteIndexReader.class
+MultiPassIndexSplitter.class
+MultiReader.class
+MultiTerms.class
+MultiTermsEnum$TermMergeQueue.class
+MultiTermsEnum$TermsEnumIndex.class
+MultiTermsEnum$TermsEnumWithSlice.class
+MultiTermsEnum.class
+NoDeletionPolicy.class
+NoMergePolicy.class
+NoMergeScheduler.class
+NormsConsumer.class
+NormsConsumerPerField.class
+NumericDocValues$1.class
+NumericDocValues.class
+NumericDocValuesWriter$1.class
+NumericDocValuesWriter$NumericIterator.class
+NumericDocValuesWriter.class
+NumericFieldUpdates$PackedNumericFieldUpdates$1.class
+NumericFieldUpdates$PackedNumericFieldUpdates$2.class
+NumericFieldUpdates$PackedNumericFieldUpdates.class
+NumericFieldUpdates$UpdatesIterator.class
+NumericFieldUpdates.class i
+NumericUpdate.class
+OrdTermState.class
+PKIndexSplitter$DocumentFilteredAtomicIndexReader.class
+PKIndexSplitter.class
+ParallelAtomicReader$ParallelFields.class
+ParallelAtomicReader.class
+ParallelCompositeReader$1.class
+ParallelCompositeReader$2.class
+ParallelCompositeReader.class
+ParallelPostingsArray.class
+PersistentSnapshotDeletionPolicy.class
+PrefixCodedTerms$1.class
+PrefixCodedTerms$Builder.class
+PrefixCodedTerms$PrefixCodedTermsIterator.class
+PrefixCodedTerms.class
+ReaderManager.class
+ReaderSlice.class
+ReaderUtil.class
+ReadersAndUpdates$1$1.class
+ReadersAndUpdates$1.class
+ReadersAndUpdates.class
+SegmentCommitInfo.class
+SegmentCoreReaders$1.class
+SegmentCoreReaders$2.class
+SegmentCoreReaders$3.class
+SegmentCoreReaders.class
+SegmentDocValues$1.class
+SegmentDocValues.class
+SegmentInfo.class
+SegmentInfos$1.class
+SegmentInfos$FindSegmentsFile.class
+SegmentInfos.class
+SegmentMerger.class
+SegmentReadState.class
+SegmentReader$1.class
+SegmentReader$2.class
+SegmentReader$CoreClosedListener.class i
+SegmentReader.class
+SegmentWriteState.class
+SerialMergeScheduler.class
+SimpleMergedSegmentWarmer$1.class
+SimpleMergedSegmentWarmer.class
+SingleTermsEnum.class
+SingletonSortedSetDocValues.class
+SlowCompositeReaderWrapper.class
+SnapshotDeletionPolicy$SnapshotCommitPoint.class
+SnapshotDeletionPolicy.class
+SortedDocValues$1.class
+SortedDocValues.class
+SortedDocValuesTermsEnum.class
+SortedDocValuesWriter$1.class
+SortedDocValuesWriter$2.class
+SortedDocValuesWriter$OrdsIterator.class
+SortedDocValuesWriter$ValuesIterator.class
+SortedDocValuesWriter.class
+SortedSetDocValues$1.class
+SortedSetDocValues.class
+SortedSetDocValuesTermsEnum.class
+SortedSetDocValuesWriter$1.class
+SortedSetDocValuesWriter$2.class
+SortedSetDocValuesWriter$3.class
+SortedSetDocValuesWriter$OrdCountIterator.class
+SortedSetDocValuesWriter$OrdsIterator.class
+SortedSetDocValuesWriter$ValuesIterator.class
+SortedSetDocValuesWriter.class
+StandardDirectoryReader$1.class
+StandardDirectoryReader$2.class
+StandardDirectoryReader$ReaderCommit.class
+StandardDirectoryReader.class
+StoredFieldVisitor$Status.class
+StoredFieldVisitor.class
+StoredFieldsConsumer.class
+StoredFieldsProcessor.class
+Term.class
+TermContext.class
+TermState.class
+TermVectorsConsumer.class
+TermVectorsConsumerPerField$TermVectorsPostingsArray.class
+TermVectorsConsumerPerField.class
+Terms$1.class
+Terms.class
+TermsEnum$1.class
+TermsEnum$2.class
+TermsEnum$SeekStatus.class
+TermsEnum.class
+TermsHash.class
+TermsHashConsumer.class
+TermsHashConsumerPerField.class
+TermsHashPerField$1.class
+TermsHashPerField$PostingsBytesStartArray.class
+TermsHashPerField.class
+ThreadAffinityDocumentsWriterThreadPool.class
+TieredMergePolicy$1.class
+TieredMergePolicy$MergeScore.class
+TieredMergePolicy$SegmentByteSizeDescending.class
+TieredMergePolicy.class
+TrackingIndexWriter.class
+TwoPhaseCommit.class i
+TwoPhaseCommitTool$CommitFailException.class
+TwoPhaseCommitTool$PrepareCommitFailException.class
+TwoPhaseCommitTool.class
+TwoStoredFieldsConsumers.class
+UpgradeIndexMergePolicy.class
+memory/
+sorter/
+@ org/apache/lucene/index/memory/
+MemoryIndex$1.class
+MemoryIndex$2.class
+MemoryIndex$3.class
+MemoryIndex$Info.class
+MemoryIndex$MemoryIndexReader$MemoryDocsAndPositionsEnum.class
+MemoryIndex$MemoryIndexReader$MemoryDocsEnum.class
+MemoryIndex$MemoryIndexReader$MemoryFields$1.class
+MemoryIndex$MemoryIndexReader$MemoryFields$2.class
+MemoryIndex$MemoryIndexReader$MemoryFields.class
+MemoryIndex$MemoryIndexReader$MemoryTermsEnum.class
+MemoryIndex$MemoryIndexReader.class
+MemoryIndex$SliceByteStartArray.class
+MemoryIndex.class
+MemoryIndexNormDocValues.class
+@ org/apache/lucene/index/sorter/
+BlockJoinSorter$1.class
+BlockJoinSorter.class
+EarlyTerminatingSortingCollector.class
+NumericDocValuesSorter$1.class
+NumericDocValuesSorter$2.class
+NumericDocValuesSorter.class
+Sorter$1.class
+Sorter$2$1.class
+Sorter$2.class
+Sorter$3.class
+Sorter$DocComparator.class
+Sorter$DocMap.class
+Sorter$DocValueSorter.class
+Sorter.class
+SortingAtomicReader$SortingBinaryDocValues.class
+SortingAtomicReader$SortingBits.class
+SortingAtomicReader$SortingDocsAndPositionsEnum$DocOffsetSorter.class
+SortingAtomicReader$SortingDocsAndPositionsEnum.class
+SortingAtomicReader$SortingDocsEnum$DocFreqSorter.class
+SortingAtomicReader$SortingDocsEnum.class
+SortingAtomicReader$SortingFields.class
+SortingAtomicReader$SortingNumericDocValues.class
+SortingAtomicReader$SortingSortedDocValues.class
+SortingAtomicReader$SortingSortedSetDocValues.class
+SortingAtomicReader$SortingTerms.class
+SortingAtomicReader$SortingTermsEnum$1.class
+SortingAtomicReader$SortingTermsEnum.class
+SortingAtomicReader.class
+SortingMergePolicy$SortingMergeSpecification.class
+SortingMergePolicy$SortingOneMerge$1.class
+SortingMergePolicy$SortingOneMerge.class
+SortingMergePolicy.class
+@ org/apache/lucene/misc/
+GetTermInfo.class
+HighFreqTerms$DocFreqComparator.class
+HighFreqTerms$TermStatsQueue.class
+HighFreqTerms$TotalTermFreqComparator.class
+HighFreqTerms.class
+IndexMergeTool.class
+SweetSpotSimilarity.class
+TermStats.class
+@ org/apache/lucene/queries/
+BooleanFilter.class
+BoostingQuery$1$1.class
+BoostingQuery$1.class
+BoostingQuery.class
+ChainedFilter.class
+CommonTermsQuery.class
+CustomScoreProvider.class
+CustomScoreQuery$1.class
+CustomScoreQuery$CustomScorer.class
+CustomScoreQuery$CustomWeight.class
+CustomScoreQuery.class
+FilterClause.class
+TermFilter$1.class
+TermFilter.class
+TermsFilter$1.class
+TermsFilter$2.class
+TermsFilter$FieldAndTermEnum.class
+TermsFilter$TermsAndField.class
+TermsFilter.class
+function/
+mlt/
+@ org/apache/lucene/queries/function/
+BoostedQuery$1.class
+BoostedQuery$BoostedWeight.class
+BoostedQuery$CustomScorer.class
+BoostedQuery.class
+FunctionQuery$AllScorer.class
+FunctionQuery$FunctionWeight.class
+FunctionQuery.class
+FunctionValues$1.class
+FunctionValues$2.class
+FunctionValues$3.class
+FunctionValues$4.class
+FunctionValues$5.class
+FunctionValues$ValueFiller.class
+FunctionValues.class
+ValueSource$ValueSourceComparator.class
+ValueSource$ValueSourceComparatorSource.class
+ValueSource$ValueSourceSortField.class
+ValueSource.class
+ValueSourceScorer.class
+docvalues/
+valuesource/
+@ org/apache/lucene/queries/function/docvalues/
+BoolDocValues$1.class
+BoolDocValues.class
+DocTermsIndexDocValues$1.class
+DocTermsIndexDocValues$2.class
+DocTermsIndexDocValues$DocTermsIndexException.class
+DocTermsIndexDocValues.class
+DoubleDocValues$1.class
+DoubleDocValues$2.class
+DoubleDocValues$3.class
+DoubleDocValues$4.class
+DoubleDocValues$5.class
+DoubleDocValues.class
+FloatDocValues$1.class
+FloatDocValues.class
+IntDocValues$1.class
+IntDocValues$2.class
+IntDocValues.class
+LongDocValues$1.class
+LongDocValues$2.class
+LongDocValues.class
+StrDocValues$1.class
+StrDocValues.class
+@ org/apache/lucene/queries/function/valuesource/
+BoolFunction.class
+ByteFieldSource$1.class
+ByteFieldSource.class
+BytesRefFieldSource$1.class
+BytesRefFieldSource$2.class
+BytesRefFieldSource.class
+ConstDoubleDocValues.class
+ConstIntDocValues.class
+ConstNumberSource.class
+ConstValueSource$1.class
+ConstValueSource.class
+DefFunction$1.class
+DefFunction.class
+DivFloatFunction.class
+DocFreqValueSource.class
+DoubleConstValueSource$1.class
+DoubleConstValueSource.class
+DoubleFieldSource$1$1.class
+DoubleFieldSource$1.class
+DoubleFieldSource.class
+DualFloatFunction$1.class
+DualFloatFunction.class
+EnumFieldSource$1$1.class
+EnumFieldSource$1$2.class
+EnumFieldSource$1.class
+EnumFieldSource.class
+FieldCacheSource.class
+FloatFieldSource$1$1.class
+FloatFieldSource$1.class
+FloatFieldSource.class
+IDFValueSource.class
+IfFunction$1.class
+IfFunction.class
+IntFieldSource$1$1.class
+IntFieldSource$1.class
+IntFieldSource.class
+JoinDocFreqValueSource$1.class
+JoinDocFreqValueSource.class
+LinearFloatFunction$1.class
+LinearFloatFunction.class
+LiteralValueSource$1.class
+LiteralValueSource.class
+LongFieldSource$1$1.class
+LongFieldSource$1.class
+LongFieldSource.class
+MaxDocValueSource.class
+MaxFloatFunction.class
+MinFloatFunction.class
+MultiBoolFunction$1.class
+MultiBoolFunction.class
+MultiFloatFunction$1.class
+MultiFloatFunction.class
+MultiFunction$Values.class
+MultiFunction.class
+MultiValueSource.class
+NormValueSource$1.class
+NormValueSource.class
+NumDocsValueSource.class
+OrdFieldSource$1$1.class
+OrdFieldSource$1.class
+OrdFieldSource.class
+PowFloatFunction.class
+ProductFloatFunction.class
+QueryDocValues$1.class
+QueryDocValues.class
+QueryValueSource.class
+RangeMapFloatFunction$1.class
+RangeMapFloatFunction.class
+ReciprocalFloatFunction$1.class
+ReciprocalFloatFunction.class
+ReverseOrdFieldSource$1.class
+ReverseOrdFieldSource.class
+ScaleFloatFunction$1.class
+ScaleFloatFunction$ScaleInfo.class
+ScaleFloatFunction.class
+ShortFieldSource$1.class
+ShortFieldSource.class
+SimpleBoolFunction$1.class
+SimpleBoolFunction.class
+SimpleFloatFunction$1.class
+SimpleFloatFunction.class
+SingleFunction.class
+SumFloatFunction.class
+SumTotalTermFreqValueSource$1.class
+SumTotalTermFreqValueSource.class
+TFValueSource$1$1.class
+TFValueSource$1.class
+TFValueSource.class
+TermFreqValueSource$1$1.class
+TermFreqValueSource$1.class
+TermFreqValueSource.class
+TotalTermFreqValueSource$1.class
+TotalTermFreqValueSource.class
+VectorValueSource$1.class
+VectorValueSource$2.class
+VectorValueSource.class
+@ org/apache/lucene/queries/mlt/
+MoreLikeThis$FreqQ.class
+MoreLikeThis$Int.class
+MoreLikeThis.class
+MoreLikeThisQuery.class
+@ org/apache/lucene/queryparser/
+analyzing/
+classic/
+complexPhrase/
+ext/
+flexible/
+simple/
+surround/
+xml/
+@ org/apache/lucene/queryparser/analyzing/
+AnalyzingQueryParser.class
+@ org/apache/lucene/queryparser/classic/
+CharStream.class i
+FastCharStream.class
+MultiFieldQueryParser.class
+ParseException.class
+QueryParser$1.class
+QueryParser$JJCalls.class
+QueryParser$LookaheadSuccess.class
+QueryParser$Operator.class
+QueryParser.class
+QueryParserBase$MethodRemovedUseAnother.class
+QueryParserBase.class
+QueryParserConstants.class i
+QueryParserTokenManager.class
+Token.class
+TokenMgrError.class
+@ org/apache/lucene/queryparser/complexPhrase/
+ComplexPhraseQueryParser$ComplexPhraseQuery.class
+ComplexPhraseQueryParser.class
+@ org/apache/lucene/queryparser/ext/
+ExtendableQueryParser.class
+ExtensionQuery.class
+Extensions$Pair.class
+Extensions.class
+ParserExtension.class
+@ org/apache/lucene/queryparser/flexible/
+core/
+messages/
+precedence/
+standard/
+@ org/apache/lucene/queryparser/flexible/core/
+QueryNodeError.class
+QueryNodeException.class
+QueryNodeParseException.class
+QueryParserHelper.class
+builders/
+config/
+messages/
+nodes/
+parser/
+processors/
+util/
+@ org/apache/lucene/queryparser/flexible/core/builders/
+QueryBuilder.class i
+QueryTreeBuilder.class
+@ org/apache/lucene/queryparser/flexible/core/config/
+AbstractQueryConfig.class
+ConfigurationKey.class
+FieldConfig.class
+FieldConfigListener.class i
+QueryConfigHandler.class
+@ org/apache/lucene/queryparser/flexible/core/messages/
+QueryParserMessages.class
+QueryParserMessages.properties =
+@ org/apache/lucene/queryparser/flexible/core/nodes/
+AndQueryNode.class
+AnyQueryNode.class
+BooleanQueryNode.class
+BoostQueryNode.class
+DeletedQueryNode.class
+FieldQueryNode.class
+FieldValuePairQueryNode.class i
+FieldableNode.class i
+FuzzyQueryNode.class
+GroupQueryNode.class
+MatchAllDocsQueryNode.class
+MatchNoDocsQueryNode.class
+ModifierQueryNode$1.class
+ModifierQueryNode$Modifier.class
+ModifierQueryNode.class
+NoTokenFoundQueryNode.class
+OpaqueQueryNode.class
+OrQueryNode.class
+PathQueryNode$QueryText.class
+PathQueryNode.class
+PhraseSlopQueryNode.class
+ProximityQueryNode$1.class
+ProximityQueryNode$ProximityType.class
+ProximityQueryNode$Type$1.class
+ProximityQueryNode$Type$2.class
+ProximityQueryNode$Type$3.class
+ProximityQueryNode$Type.class
+ProximityQueryNode.class
+QueryNode.class i
+QueryNodeImpl.class
+QuotedFieldQueryNode.class
+RangeQueryNode.class i
+SlopQueryNode.class
+TextableQueryNode.class i
+TokenizedPhraseQueryNode.class
+ValueQueryNode.class i
+@ org/apache/lucene/queryparser/flexible/core/parser/
+EscapeQuerySyntax$Type.class
+EscapeQuerySyntax.class i
+SyntaxParser.class i
+@ org/apache/lucene/queryparser/flexible/core/processors/
+NoChildOptimizationQueryNodeProcessor.class
+QueryNodeProcessor.class i
+QueryNodeProcessorImpl$1.class
+QueryNodeProcessorImpl$ChildrenList.class
+QueryNodeProcessorImpl.class
+QueryNodeProcessorPipeline.class
+RemoveDeletedQueryNodesProcessor.class
+@ org/apache/lucene/queryparser/flexible/core/util/
+QueryNodeOperation$1.class
+QueryNodeOperation$ANDOperation.class
+QueryNodeOperation.class
+StringUtils.class
+UnescapedCharSequence.class
+@ org/apache/lucene/queryparser/flexible/messages/
+Message.class i
+MessageImpl.class
+NLS$1.class
+NLS.class
+NLSException.class i
+@ org/apache/lucene/queryparser/flexible/precedence/
+PrecedenceQueryParser.class
+processors/
+@ org/apache/lucene/queryparser/flexible/precedence/processors/
+BooleanModifiersQueryNodeProcessor.class
+PrecedenceQueryNodeProcessorPipeline.class
+@ org/apache/lucene/queryparser/flexible/standard/
+CommonQueryParserConfiguration.class i
+QueryParserUtil.class
+StandardQueryParser.class
+builders/
+config/
+nodes/
+parser/
+processors/
+@ org/apache/lucene/queryparser/flexible/standard/builders/
+AnyQueryNodeBuilder.class
+BooleanQueryNodeBuilder$1.class
+BooleanQueryNodeBuilder.class
+BoostQueryNodeBuilder.class
+DummyQueryNodeBuilder.class
+FieldQueryNodeBuilder.class
+FuzzyQueryNodeBuilder.class
+GroupQueryNodeBuilder.class
+MatchAllDocsQueryNodeBuilder.class
+MatchNoDocsQueryNodeBuilder.class
+ModifierQueryNodeBuilder.class
+MultiPhraseQueryNodeBuilder.class
+NumericRangeQueryNodeBuilder$1.class
+NumericRangeQueryNodeBuilder.class
+PhraseQueryNodeBuilder.class
+PrefixWildcardQueryNodeBuilder.class
+RegexpQueryNodeBuilder.class
+SlopQueryNodeBuilder.class
+StandardBooleanQueryNodeBuilder.class
+StandardQueryBuilder.class i
+StandardQueryTreeBuilder.class
+TermRangeQueryNodeBuilder.class
+WildcardQueryNodeBuilder.class
+@ org/apache/lucene/queryparser/flexible/standard/config/
+FieldBoostMapFCListener.class
+FieldDateResolutionFCListener.class
+FuzzyConfig.class
+NumberDateFormat.class
+NumericConfig.class
+NumericFieldConfigListener.class
+StandardQueryConfigHandler$ConfigurationKeys.class
+StandardQueryConfigHandler$Operator.class
+StandardQueryConfigHandler.class
+@ org/apache/lucene/queryparser/flexible/standard/nodes/
+AbstractRangeQueryNode.class
+BooleanModifierNode.class
+MultiPhraseQueryNode.class
+NumericQueryNode.class
+NumericRangeQueryNode.class
+PrefixWildcardQueryNode.class
+RegexpQueryNode.class
+StandardBooleanQueryNode.class
+TermRangeQueryNode.class
+WildcardQueryNode.class
+@ org/apache/lucene/queryparser/flexible/standard/parser/
+CharStream.class i
+EscapeQuerySyntaxImpl.class
+FastCharStream.class
+ParseException.class
+StandardSyntaxParser$1.class
+StandardSyntaxParser$JJCalls.class
+StandardSyntaxParser$LookaheadSuccess.class
+StandardSyntaxParser.class
+StandardSyntaxParserConstants.class i
+StandardSyntaxParserTokenManager.class
+Token.class
+TokenMgrError.class
+@ org/apache/lucene/queryparser/flexible/standard/processors/
+AllowLeadingWildcardProcessor.class
+AnalyzerQueryNodeProcessor.class
+BooleanQuery2ModifierNodeProcessor.class
+BooleanSingleChildOptimizationQueryNodeProcessor.class
+BoostQueryNodeProcessor.class
+DefaultPhraseSlopQueryNodeProcessor.class
+FuzzyQueryNodeProcessor.class
+GroupQueryNodeProcessor.class
+LowercaseExpandedTermsQueryNodeProcessor.class
+MatchAllDocsQueryNodeProcessor.class
+MultiFieldQueryNodeProcessor.class
+MultiTermRewriteMethodProcessor.class
+NumericQueryNodeProcessor$1.class
+NumericQueryNodeProcessor.class
+NumericRangeQueryNodeProcessor$1.class
+NumericRangeQueryNodeProcessor.class
+OpenRangeQueryNodeProcessor.class
+PhraseSlopQueryNodeProcessor.class
+RemoveEmptyNonLeafQueryNodeProcessor.class
+StandardQueryNodeProcessorPipeline.class
+TermRangeQueryNodeProcessor.class
+WildcardQueryNodeProcessor.class
+@ org/apache/lucene/queryparser/simple/
+SimpleQueryParser$State.class
+SimpleQueryParser.class
+@ org/apache/lucene/queryparser/surround/
+parser/
+query/
+@ org/apache/lucene/queryparser/surround/parser/
+CharStream.class i
+FastCharStream.class
+ParseException.class
+QueryParser$1.class
+QueryParser$JJCalls.class
+QueryParser$LookaheadSuccess.class
+QueryParser.class
+QueryParserConstants.class i
+QueryParserTokenManager.class
+Token.class
+TokenMgrError.class
+@ org/apache/lucene/queryparser/surround/query/
+AndQuery.class
+BasicQueryFactory.class
+ComposedQuery.class
+DistanceQuery.class
+DistanceRewriteQuery.class
+DistanceSubQuery.class i
+FieldsQuery.class
+NotQuery.class
+OrQuery.class
+RewriteQuery.class
+SimpleTerm$1.class
+SimpleTerm$MatchingTermVisitor.class i
+SimpleTerm.class
+SimpleTermRewriteQuery$1.class
+SimpleTermRewriteQuery.class
+SpanNearClauseFactory.class
+SrndBooleanQuery.class
+SrndPrefixQuery.class
+SrndQuery$1.class
+SrndQuery.class
+SrndTermQuery.class
+SrndTruncQuery.class
+TooManyBasicQueries.class
+@ org/apache/lucene/queryparser/xml/
+CoreParser.class
+CorePlusExtensionsParser.class
+DOMUtils.class
+FilterBuilder.class i
+FilterBuilderFactory.class
+LuceneContribQuery.dtd =
+LuceneCoreQuery.dtd =
+ParserException.class
+QueryBuilder.class i
+QueryBuilderFactory.class
+QueryTemplateManager.class
+builders/
+@ org/apache/lucene/queryparser/xml/builders/
+BooleanFilterBuilder.class
+BooleanQueryBuilder.class
+BoostingQueryBuilder.class
+BoostingTermBuilder.class
+CachedFilterBuilder$LRUCache.class
+CachedFilterBuilder.class
+ConstantScoreQueryBuilder.class
+DisjunctionMaxQueryBuilder.class
+DuplicateFilterBuilder.class e:org/apache/lucene/sandbox/queries/DuplicateFilter
+FilteredQueryBuilder.class
+FuzzyLikeThisQueryBuilder.class e:org/apache/lucene/sandbox/queries/FuzzyLikeThisQuery
+LikeThisQueryBuilder.class
+MatchAllDocsQueryBuilder.class
+NumericRangeFilterBuilder$NoMatchFilter.class
+NumericRangeFilterBuilder.class
+NumericRangeQueryBuilder.class
+RangeFilterBuilder.class
+SpanBuilderBase.class
+SpanFirstBuilder.class
+SpanNearBuilder.class
+SpanNotBuilder.class
+SpanOrBuilder.class
+SpanOrTermsBuilder.class
+SpanQueryBuilder.class i
+SpanQueryBuilderFactory.class
+SpanTermBuilder.class
+TermQueryBuilder.class
+TermsFilterBuilder.class
+TermsQueryBuilder.class
+UserInputQueryBuilder.class
+@ org/apache/lucene/search/
+AutomatonQuery.class
+BitsFilteredDocIdSet.class
+BooleanClause$1.class
+BooleanClause$Occur$1.class
+BooleanClause$Occur$2.class
+BooleanClause$Occur$3.class
+BooleanClause$Occur.class
+BooleanClause.class
+BooleanQuery$BooleanWeight.class
+BooleanQuery$TooManyClauses.class
+BooleanQuery.class
+BooleanScorer$BooleanScorerCollector.class
+BooleanScorer$Bucket.class
+BooleanScorer$BucketScorer.class
+BooleanScorer$BucketTable.class
+BooleanScorer$SubScorer.class
+BooleanScorer.class
+BooleanScorer2$1.class
+BooleanScorer2$2.class
+BooleanScorer2$3.class
+BooleanScorer2$Coordinator.class
+BooleanScorer2$SingleMatchScorer.class
+BooleanScorer2.class
+BoostAttribute.class i
+BoostAttributeImpl.class
+CachingCollector$1.class
+CachingCollector$CachedScorer.class
+CachingCollector$NoScoreCachingCollector.class
+CachingCollector$ScoreCachingCollector.class
+CachingCollector$SegStart.class
+CachingCollector.class
+CachingWrapperFilter$1.class
+CachingWrapperFilter.class
+CollectionStatistics.class
+CollectionTerminatedException.class
+Collector.class
+ComplexExplanation.class
+ConjunctionScorer$1.class
+ConjunctionScorer$DocsAndFreqs.class
+ConjunctionScorer.class
+ConstantScoreAutoRewrite$CutOffTermCollector.class
+ConstantScoreAutoRewrite$TermStateByteStart.class
+ConstantScoreAutoRewrite.class
+ConstantScoreQuery$ConstantScorer$1.class
+ConstantScoreQuery$ConstantScorer.class
+ConstantScoreQuery$ConstantWeight.class
+ConstantScoreQuery.class
+ControlledRealTimeReopenThread$1.class
+ControlledRealTimeReopenThread$HandleRefresh.class
+ControlledRealTimeReopenThread.class
+DisjunctionMaxQuery$DisjunctionMaxWeight.class
+DisjunctionMaxQuery.class
+DisjunctionMaxScorer.class
+DisjunctionScorer.class
+DisjunctionSumScorer.class
+DocIdSet.class
+DocIdSetIterator$1.class
+DocIdSetIterator.class
+DocTermOrdsRangeFilter$1$1.class
+DocTermOrdsRangeFilter$1.class
+DocTermOrdsRangeFilter.class
+DocTermOrdsRewriteMethod$MultiTermQueryDocTermOrdsWrapperFilter$1.class
+DocTermOrdsRewriteMethod$MultiTermQueryDocTermOrdsWrapperFilter$2.class
+DocTermOrdsRewriteMethod$MultiTermQueryDocTermOrdsWrapperFilter.class
+DocTermOrdsRewriteMethod.class
+ExactPhraseScorer$ChunkState.class
+ExactPhraseScorer.class
+Explanation.class
+FieldCache$1.class
+FieldCache$10.class
+FieldCache$2.class
+FieldCache$3.class
+FieldCache$4.class
+FieldCache$5.class
+FieldCache$6.class
+FieldCache$7.class
+FieldCache$8.class
+FieldCache$9.class
+FieldCache$ByteParser.class i
+FieldCache$Bytes$1.class
+FieldCache$Bytes.class
+FieldCache$CacheEntry.class
+FieldCache$CreationPlaceholder.class
+FieldCache$DoubleParser.class i
+FieldCache$Doubles$1.class
+FieldCache$Doubles.class
+FieldCache$FloatParser.class i
+FieldCache$Floats$1.class
+FieldCache$Floats.class
+FieldCache$IntParser.class i
+FieldCache$Ints$1.class
+FieldCache$Ints.class
+FieldCache$LongParser.class i
+FieldCache$Longs$1.class
+FieldCache$Longs.class
+FieldCache$Parser.class i
+FieldCache$ShortParser.class i
+FieldCache$Shorts$1.class
+FieldCache$Shorts.class
+FieldCache.class i
+FieldCacheDocIdSet$1.class
+FieldCacheDocIdSet$2.class
+FieldCacheDocIdSet$3.class
+FieldCacheDocIdSet$4.class
+FieldCacheDocIdSet$5.class
+FieldCacheDocIdSet.class
+FieldCacheImpl$1.class
+FieldCacheImpl$2.class
+FieldCacheImpl$3.class
+FieldCacheImpl$4.class
+FieldCacheImpl$5.class
+FieldCacheImpl$6.class
+FieldCacheImpl$7.class
+FieldCacheImpl$8.class
+FieldCacheImpl$BinaryDocValuesCache$1.class
+FieldCacheImpl$BinaryDocValuesCache.class
+FieldCacheImpl$BinaryDocValuesImpl.class
+FieldCacheImpl$ByteCache$1.class
+FieldCacheImpl$ByteCache.class
+FieldCacheImpl$BytesFromArray.class
+FieldCacheImpl$Cache.class
+FieldCacheImpl$CacheKey.class
+FieldCacheImpl$DocTermOrdsCache.class
+FieldCacheImpl$DocsWithFieldCache.class
+FieldCacheImpl$DoubleCache$1.class
+FieldCacheImpl$DoubleCache.class
+FieldCacheImpl$DoublesFromArray.class
+FieldCacheImpl$FloatCache$1.class
+FieldCacheImpl$FloatCache.class
+FieldCacheImpl$FloatsFromArray.class
+FieldCacheImpl$GrowableWriterAndMinValue.class
+FieldCacheImpl$HoldsOneThing.class
+FieldCacheImpl$IntCache$1.class
+FieldCacheImpl$IntCache.class
+FieldCacheImpl$IntsFromArray.class
+FieldCacheImpl$LongCache$1.class
+FieldCacheImpl$LongCache.class
+FieldCacheImpl$LongsFromArray.class
+FieldCacheImpl$ShortCache$1.class
+FieldCacheImpl$ShortCache.class
+FieldCacheImpl$ShortsFromArray.class
+FieldCacheImpl$SortedDocValuesCache.class
+FieldCacheImpl$SortedDocValuesImpl.class
+FieldCacheImpl$Uninvert.class
+FieldCacheImpl.class
+FieldCacheRangeFilter$1$1.class
+FieldCacheRangeFilter$1.class
+FieldCacheRangeFilter$2$1.class
+FieldCacheRangeFilter$2.class
+FieldCacheRangeFilter$3$1.class
+FieldCacheRangeFilter$3.class
+FieldCacheRangeFilter$4$1.class
+FieldCacheRangeFilter$4.class
+FieldCacheRangeFilter$5$1.class
+FieldCacheRangeFilter$5.class
+FieldCacheRangeFilter$6$1.class
+FieldCacheRangeFilter$6.class
+FieldCacheRangeFilter$7$1.class
+FieldCacheRangeFilter$7.class
+FieldCacheRangeFilter$8$1.class
+FieldCacheRangeFilter$8.class
+FieldCacheRangeFilter.class
+FieldCacheRewriteMethod$MultiTermQueryFieldCacheWrapperFilter$1.class
+FieldCacheRewriteMethod$MultiTermQueryFieldCacheWrapperFilter$2.class
+FieldCacheRewriteMethod$MultiTermQueryFieldCacheWrapperFilter.class
+FieldCacheRewriteMethod.class
+FieldCacheTermsFilter$1.class
+FieldCacheTermsFilter.class
+FieldComparator$ByteComparator.class
+FieldComparator$DocComparator.class
+FieldComparator$DoubleComparator.class
+FieldComparator$FloatComparator.class
+FieldComparator$IntComparator.class
+FieldComparator$LongComparator.class
+FieldComparator$NumericComparator.class
+FieldComparator$RelevanceComparator.class
+FieldComparator$ShortComparator.class
+FieldComparator$TermOrdValComparator.class
+FieldComparator$TermValComparator.class
+FieldComparator.class
+FieldComparatorSource.class
+FieldDoc.class
+FieldValueFilter$1.class
+FieldValueFilter$2.class
+FieldValueFilter.class
+FieldValueHitQueue$1.class
+FieldValueHitQueue$Entry.class
+FieldValueHitQueue$MultiComparatorsFieldValueHitQueue.class
+FieldValueHitQueue$OneComparatorFieldValueHitQueue.class
+FieldValueHitQueue.class
+Filter.class
+FilteredDocIdSet$1.class
+FilteredDocIdSet$2.class
+FilteredDocIdSet.class
+FilteredDocIdSetIterator.class
+FilteredQuery$1.class
+FilteredQuery$FilterStrategy.class
+FilteredQuery$LeapFrogFilterStrategy.class
+FilteredQuery$LeapFrogScorer.class
+FilteredQuery$PrimaryAdvancedLeapFrogScorer.class
+FilteredQuery$QueryFirstFilterStrategy.class
+FilteredQuery$QueryFirstScorer.class
+FilteredQuery$RandomAccessFilterStrategy.class
+FilteredQuery.class
+FuzzyQuery.class
+FuzzyTermsEnum$AutomatonFuzzyTermsEnum.class
+FuzzyTermsEnum$LevenshteinAutomataAttribute.class i
+FuzzyTermsEnum$LevenshteinAutomataAttributeImpl.class
+FuzzyTermsEnum.class
+HitQueue.class
+IndexSearcher$ExecutionHelper.class
+IndexSearcher$LeafSlice.class
+IndexSearcher$SearcherCallableNoSort.class
+IndexSearcher$SearcherCallableWithSort$FakeScorer.class
+IndexSearcher$SearcherCallableWithSort.class
+IndexSearcher.class
+LiveFieldValues.class
+MatchAllDocsQuery$MatchAllDocsWeight.class
+MatchAllDocsQuery$MatchAllScorer.class
+MatchAllDocsQuery.class
+MaxNonCompetitiveBoostAttribute.class i
+MaxNonCompetitiveBoostAttributeImpl.class
+MinShouldMatchSumScorer$1.class
+MinShouldMatchSumScorer.class
+MultiCollector.class
+MultiPhraseQuery$MultiPhraseWeight.class
+MultiPhraseQuery.class
+MultiTermQuery$1.class
+MultiTermQuery$2.class
+MultiTermQuery$ConstantScoreAutoRewrite.class
+MultiTermQuery$RewriteMethod.class
+MultiTermQuery$TopTermsBoostOnlyBooleanQueryRewrite.class
+MultiTermQuery$TopTermsScoringBooleanQueryRewrite.class
+MultiTermQuery.class
+MultiTermQueryWrapperFilter.class
+NGramPhraseQuery.class
+NumericRangeFilter.class
+NumericRangeQuery$1.class
+NumericRangeQuery$NumericRangeTermsEnum$1.class
+NumericRangeQuery$NumericRangeTermsEnum$2.class
+NumericRangeQuery$NumericRangeTermsEnum.class
+NumericRangeQuery.class
+PhrasePositions.class
+PhraseQuery$PhraseWeight.class
+PhraseQuery$PostingsAndFreq.class
+PhraseQuery.class
+PhraseQueue.class
+PositiveScoresOnlyCollector.class
+PrefixFilter.class
+PrefixQuery.class
+PrefixTermsEnum.class
+Query.class
+QueryWrapperFilter$1.class
+QueryWrapperFilter.class
+ReferenceManager$RefreshListener.class i
+ReferenceManager.class
+RegexpQuery$1.class
+RegexpQuery.class
+ReqExclScorer.class
+ReqOptSumScorer.class
+ScoreCachingWrappingScorer.class
+ScoreDoc.class
+Scorer$ChildScorer.class
+Scorer.class
+ScoringRewrite$1.class
+ScoringRewrite$2.class
+ScoringRewrite$ParallelArraysTermCollector.class
+ScoringRewrite$TermFreqBoostByteStart.class
+ScoringRewrite.class
+SearcherFactory.class
+SearcherLifetimeManager$PruneByAge.class
+SearcherLifetimeManager$Pruner.class i
+SearcherLifetimeManager$SearcherTracker.class
+SearcherLifetimeManager.class
+SearcherManager.class
+SloppyPhraseScorer$1.class
+SloppyPhraseScorer.class
+Sort.class
+SortField$1.class
+SortField$2.class
+SortField$3.class
+SortField$Type.class
+SortField.class
+TermCollectingRewrite$TermCollector.class
+TermCollectingRewrite.class
+TermQuery$TermWeight.class
+TermQuery.class
+TermRangeFilter.class
+TermRangeQuery.class
+TermRangeTermsEnum.class
+TermScorer.class
+TermStatistics.class
+TimeLimitingCollector$1.class
+TimeLimitingCollector$TimeExceededException.class
+TimeLimitingCollector$TimerThread.class
+TimeLimitingCollector$TimerThreadHolder.class
+TimeLimitingCollector.class
+TopDocs$MergeSortQueue.class
+TopDocs$ScoreMergeSortQueue.class
+TopDocs$ShardRef.class
+TopDocs.class
+TopDocsCollector.class
+TopFieldCollector$1.class
+TopFieldCollector$MultiComparatorNonScoringCollector.class
+TopFieldCollector$MultiComparatorScoringMaxScoreCollector.class
+TopFieldCollector$MultiComparatorScoringNoMaxScoreCollector.class
+TopFieldCollector$OneComparatorNonScoringCollector.class
+TopFieldCollector$OneComparatorScoringMaxScoreCollector.class
+TopFieldCollector$OneComparatorScoringNoMaxScoreCollector.class
+TopFieldCollector$OutOfOrderMultiComparatorNonScoringCollector.class
+TopFieldCollector$OutOfOrderMultiComparatorScoringMaxScoreCollector.class
+TopFieldCollector$OutOfOrderMultiComparatorScoringNoMaxScoreCollector.class
+TopFieldCollector$OutOfOrderOneComparatorNonScoringCollector.class
+TopFieldCollector$OutOfOrderOneComparatorScoringMaxScoreCollector.class
+TopFieldCollector$OutOfOrderOneComparatorScoringNoMaxScoreCollector.class
+TopFieldCollector$PagingFieldCollector.class
+TopFieldCollector.class
+TopFieldDocs.class
+TopScoreDocCollector$1.class
+TopScoreDocCollector$InOrderPagingScoreDocCollector.class
+TopScoreDocCollector$InOrderTopScoreDocCollector.class
+TopScoreDocCollector$OutOfOrderPagingScoreDocCollector.class
+TopScoreDocCollector$OutOfOrderTopScoreDocCollector.class
+TopScoreDocCollector.class
+TopTermsRewrite$1.class
+TopTermsRewrite$2.class
+TopTermsRewrite$ScoreTerm.class
+TopTermsRewrite.class
+TotalHitCountCollector.class
+UnionDocsAndPositionsEnum$1.class
+UnionDocsAndPositionsEnum$DocsQueue.class
+UnionDocsAndPositionsEnum$IntQueue.class
+UnionDocsAndPositionsEnum.class
+Weight.class
+WildcardQuery.class
+highlight/
+payloads/
+postingshighlight/
+similarities/
+spans/
+spell/
+suggest/
+vectorhighlight/
+@ org/apache/lucene/search/highlight/
+DefaultEncoder.class
+Encoder.class i
+Formatter.class i
+FragmentQueue.class
+Fragmenter.class i
+GradientFormatter.class
+Highlighter.class
+InvalidTokenOffsetsException.class
+NullFragmenter.class
+OffsetLimitTokenFilter.class
+PositionSpan.class
+QueryScorer.class
+QueryTermExtractor.class
+QueryTermScorer.class
+Scorer.class i
+SimpleFragmenter.class
+SimpleHTMLEncoder.class
+SimpleHTMLFormatter.class
+SimpleSpanFragmenter.class
+SpanGradientFormatter.class
+TextFragment.class
+TokenGroup.class
+TokenSources$1.class
+TokenSources$1StoredTokenStream.class
+TokenSources.class
+TokenStreamFromTermPositionVector$1.class
+TokenStreamFromTermPositionVector.class
+WeightedSpanTerm.class
+WeightedSpanTermExtractor$DelegatingAtomicReader$1.class
+WeightedSpanTermExtractor$DelegatingAtomicReader.class
+WeightedSpanTermExtractor$PositionCheckingMap.class
+WeightedSpanTermExtractor.class
+WeightedTerm.class
+@ org/apache/lucene/search/payloads/
+AveragePayloadFunction.class
+MaxPayloadFunction.class
+MinPayloadFunction.class
+PayloadFunction.class
+PayloadNearQuery$PayloadNearSpanScorer.class
+PayloadNearQuery$PayloadNearSpanWeight.class
+PayloadNearQuery.class
+PayloadSpanUtil.class
+PayloadTermQuery$PayloadTermWeight$PayloadTermSpanScorer.class
+PayloadTermQuery$PayloadTermWeight.class
+PayloadTermQuery.class
+@ org/apache/lucene/search/postingshighlight/
+DefaultPassageFormatter.class
+MultiTermHighlighting$1.class
+MultiTermHighlighting$2.class
+MultiTermHighlighting$3.class
+MultiTermHighlighting$4.class
+MultiTermHighlighting$5.class
+MultiTermHighlighting.class
+Passage$1.class
+Passage.class
+PassageFormatter.class
+PassageScorer.class
+PostingsHighlighter$1.class
+PostingsHighlighter$2.class
+PostingsHighlighter$3.class
+PostingsHighlighter$4.class
+PostingsHighlighter$LimitedStoredFieldVisitor.class
+PostingsHighlighter$OffsetsEnum.class
+PostingsHighlighter.class
+WholeBreakIterator.class
+@ org/apache/lucene/search/similarities/
+AfterEffect$NoAfterEffect.class
+AfterEffect.class
+AfterEffectB.class
+AfterEffectL.class
+BM25Similarity$BM25DocScorer.class
+BM25Similarity$BM25Stats.class
+BM25Similarity.class
+BasicModel.class
+BasicModelBE.class
+BasicModelD.class
+BasicModelG.class
+BasicModelIF.class
+BasicModelIn.class
+BasicModelIne.class
+BasicModelP.class
+BasicStats.class
+DFRSimilarity.class
+DefaultSimilarity.class
+Distribution.class
+DistributionLL.class
+DistributionSPL.class
+IBSimilarity.class
+LMDirichletSimilarity.class
+LMJelinekMercerSimilarity.class
+LMSimilarity$CollectionModel.class i
+LMSimilarity$DefaultCollectionModel.class
+LMSimilarity$LMStats.class
+LMSimilarity.class
+Lambda.class
+LambdaDF.class
+LambdaTTF.class
+MultiSimilarity$MultiSimScorer.class
+MultiSimilarity$MultiStats.class
+MultiSimilarity.class
+Normalization$NoNormalization.class
+Normalization.class
+NormalizationH1.class
+NormalizationH2.class
+NormalizationH3.class
+NormalizationZ.class
+PerFieldSimilarityWrapper$PerFieldSimWeight.class
+PerFieldSimilarityWrapper.class
+Similarity$SimScorer.class
+Similarity$SimWeight.class
+Similarity.class
+SimilarityBase$BasicSimScorer.class
+SimilarityBase.class
+TFIDFSimilarity$IDFStats.class
+TFIDFSimilarity$TFIDFSimScorer.class
+TFIDFSimilarity.class
+@ org/apache/lucene/search/spans/
+FieldMaskingSpanQuery.class
+NearSpansOrdered$1.class
+NearSpansOrdered.class
+NearSpansUnordered$CellQueue.class
+NearSpansUnordered$SpansCell.class
+NearSpansUnordered.class
+SpanFirstQuery.class
+SpanMultiTermQueryWrapper$1$1.class
+SpanMultiTermQueryWrapper$1.class
+SpanMultiTermQueryWrapper$SpanRewriteMethod.class
+SpanMultiTermQueryWrapper$TopTermsSpanBooleanQueryRewrite$1.class
+SpanMultiTermQueryWrapper$TopTermsSpanBooleanQueryRewrite.class
+SpanMultiTermQueryWrapper.class
+SpanNearPayloadCheckQuery.class
+SpanNearQuery.class
+SpanNotQuery$1.class
+SpanNotQuery.class
+SpanOrQuery$1.class
+SpanOrQuery$SpanQueue.class
+SpanOrQuery.class
+SpanPayloadCheckQuery.class
+SpanPositionCheckQuery$1.class
+SpanPositionCheckQuery$AcceptStatus.class
+SpanPositionCheckQuery$PositionCheckSpan.class
+SpanPositionCheckQuery.class
+SpanPositionRangeQuery.class
+SpanQuery.class
+SpanScorer.class
+SpanTermQuery.class
+SpanWeight.class
+Spans.class
+TermSpans$1.class
+TermSpans$EmptyTermSpans.class
+TermSpans.class
+@ org/apache/lucene/search/spell/
+CombineSuggestion.class
+Dictionary.class i
+DirectSpellChecker$ScoreTerm.class
+DirectSpellChecker.class
+HighFrequencyDictionary$HighFrequencyIterator.class
+HighFrequencyDictionary.class
+JaroWinklerDistance.class
+LevensteinDistance.class
+LuceneDictionary.class
+LuceneLevenshteinDistance.class
+NGramDistance.class
+PlainTextDictionary$FileIterator.class
+PlainTextDictionary.class
+SpellChecker.class
+StringDistance.class i
+SuggestMode.class
+SuggestWord.class
+SuggestWordFrequencyComparator.class
+SuggestWordQueue.class
+SuggestWordScoreComparator.class
+TermFreqIterator$TermFreqIteratorWrapper.class
+TermFreqIterator.class i
+WordBreakSpellChecker$1.class
+WordBreakSpellChecker$BreakSuggestionSortMethod.class
+WordBreakSpellChecker$CombinationsThenFreqComparator.class
+WordBreakSpellChecker$CombineSuggestionWrapper.class
+WordBreakSpellChecker$LengthThenMaxFreqComparator.class
+WordBreakSpellChecker$LengthThenSumFreqComparator.class
+WordBreakSpellChecker$SuggestWordArrayWrapper.class
+WordBreakSpellChecker.class
+@ org/apache/lucene/search/suggest/
+BufferedInputIterator.class
+BufferingTermFreqIteratorWrapper.class
+BytesRefArray$1.class
+BytesRefArray$2.class
+BytesRefArray.class
+DocumentDictionary$DocumentInputIterator.class
+DocumentDictionary.class
+DocumentValueSourceDictionary$DocumentValueSourceInputIterator.class
+DocumentValueSourceDictionary.class
+FileDictionary$1.class
+FileDictionary$FileIterator.class
+FileDictionary.class
+InMemorySorter.class
+InputIterator$InputIteratorWrapper.class
+InputIterator.class i
+Lookup$1.class
+Lookup$CharSequenceComparator.class
+Lookup$LookupPriorityQueue.class
+Lookup$LookupResult.class
+Lookup.class
+Sort$1.class
+Sort$BufferSize.class
+Sort$ByteSequencesReader.class
+Sort$ByteSequencesWriter.class
+Sort$FileAndTop.class
+Sort$SortInfo.class
+Sort.class
+SortedInputIterator$1.class
+SortedInputIterator.class
+SortedTermFreqIteratorWrapper$1.class
+SortedTermFreqIteratorWrapper.class
+UnsortedInputIterator.class
+analyzing/
+fst/
+jaspell/
+tst/
+@ org/apache/lucene/search/suggest/analyzing/
+AnalyzingInfixSuggester$1.class
+AnalyzingInfixSuggester$2.class
+AnalyzingInfixSuggester$3.class
+AnalyzingInfixSuggester$FirstNDocsCollector$DoneException.class
+AnalyzingInfixSuggester$FirstNDocsCollector.class
+AnalyzingInfixSuggester.class
+AnalyzingSuggester$1.class
+AnalyzingSuggester$2.class
+AnalyzingSuggester$AnalyzingComparator.class
+AnalyzingSuggester.class
+BlendedInfixSuggester$1.class
+BlendedInfixSuggester$BlenderType.class
+BlendedInfixSuggester$LookUpComparator.class
+BlendedInfixSuggester.class
+FSTUtil$Path.class
+FSTUtil.class
+FreeTextSuggester$1.class
+FreeTextSuggester$2.class
+FreeTextSuggester$3.class
+FreeTextSuggester$4.class
+FreeTextSuggester$AnalyzingComparator.class
+FreeTextSuggester.class
+FuzzySuggester.class
+SuggestStopFilter.class
+@ org/apache/lucene/search/suggest/fst/
+BytesRefSorter.class i
+ExternalRefSorter$ByteSequenceIterator.class
+ExternalRefSorter.class
+FSTCompletion$Completion.class
+FSTCompletion.class
+FSTCompletionBuilder.class
+FSTCompletionLookup.class
+WFSTCompletionLookup$1.class
+WFSTCompletionLookup$WFSTInputIterator.class
+WFSTCompletionLookup.class
+@ org/apache/lucene/search/suggest/jaspell/
+JaspellLookup.class
+JaspellTernarySearchTrie$TSTNode.class
+JaspellTernarySearchTrie.class
+@ org/apache/lucene/search/suggest/tst/
+TSTAutocomplete.class
+TSTLookup.class
+TernaryTreeNode.class
+@ org/apache/lucene/search/vectorhighlight/
+BaseFragListBuilder$IteratorQueue.class
+BaseFragListBuilder.class
+BaseFragmentsBuilder$1.class
+BaseFragmentsBuilder$2.class
+BaseFragmentsBuilder.class
+BoundaryScanner.class i
+BreakIteratorBoundaryScanner.class
+FastVectorHighlighter.class
+FieldFragList$WeightedFragInfo$SubInfo.class
+FieldFragList$WeightedFragInfo.class
+FieldFragList.class
+FieldPhraseList$WeightedPhraseInfo$Toffs.class
+FieldPhraseList$WeightedPhraseInfo.class
+FieldPhraseList.class
+FieldQuery$QueryPhraseMap.class
+FieldQuery.class
+FieldTermStack$TermInfo.class
+FieldTermStack.class
+FragListBuilder.class i
+FragmentsBuilder.class i
+ScoreOrderFragmentsBuilder$ScoreComparator.class
+ScoreOrderFragmentsBuilder.class
+SimpleBoundaryScanner.class
+SimpleFieldFragList.class
+SimpleFragListBuilder.class
+SimpleFragmentsBuilder.class
+SingleFragListBuilder.class
+WeightedFieldFragList.class
+WeightedFragListBuilder.class
+@ org/apache/lucene/store/
+AlreadyClosedException.class
+BaseDirectory.class
+BufferedIndexInput$1.class
+BufferedIndexInput.class
+BufferedIndexOutput.class
+ByteArrayDataInput.class
+ByteArrayDataOutput.class
+ByteBufferIndexInput.class
+ChecksumIndexInput.class
+ChecksumIndexOutput.class
+CompoundFileDirectory$1.class
+CompoundFileDirectory$FileEntry.class
+CompoundFileDirectory.class
+CompoundFileWriter$1.class
+CompoundFileWriter$DirectCFSIndexOutput.class
+CompoundFileWriter$FileEntry.class
+CompoundFileWriter.class
+DataInput.class
+DataOutput.class
+Directory$1.class
+Directory$IndexInputSlicer.class
+Directory$SlicedIndexInput.class
+Directory.class
+FSDirectory$1.class
+FSDirectory$FSIndexInput.class
+FSDirectory$FSIndexOutput.class
+FSDirectory.class
+FSLockFactory.class
+FileSwitchDirectory.class
+FilterDirectory.class
+FlushInfo.class
+IOContext$Context.class
+IOContext.class
+IndexInput.class
+IndexOutput.class
+InputStreamDataInput.class
+Lock$With.class
+Lock.class
+LockFactory.class
+LockObtainFailedException.class
+LockReleaseFailedException.class
+LockStressTest.class
+LockVerifyServer.class
+MMapDirectory$1.class
+MMapDirectory$MMapIndexInput$1.class
+MMapDirectory$MMapIndexInput.class
+MMapDirectory.class
+MergeInfo.class
+NIOFSDirectory$1.class
+NIOFSDirectory$NIOFSIndexInput.class
+NIOFSDirectory.class
+NRTCachingDirectory.class
+NativeFSLock.class
+NativeFSLockFactory.class
+NativePosixUtil.class u
+NativeUnixDirectory$NativeUnixIndexInput.class
+NativeUnixDirectory$NativeUnixIndexOutput.class
+NativeUnixDirectory.class
+NoLock.class
+NoLockFactory.class
+NoSuchDirectoryException.class
+OutputStreamDataOutput.class
+RAMDirectory.class
+RAMFile.class
+RAMInputStream.class
+RAMOutputStream.class
+RateLimitedDirectoryWrapper.class
+RateLimitedIndexOutput.class
+RateLimiter$SimpleRateLimiter.class
+RateLimiter.class
+SimpleFSDirectory$1.class
+SimpleFSDirectory$SimpleFSIndexInput.class
+SimpleFSDirectory.class
+SimpleFSLock.class
+SimpleFSLockFactory.class
+SingleInstanceLock.class
+SingleInstanceLockFactory.class
+TrackingDirectoryWrapper.class
+VerifyingLockFactory$CheckedLock.class
+VerifyingLockFactory.class
+WindowsDirectory$WindowsIndexInput.class
+WindowsDirectory.class u
+@ org/apache/lucene/util/
+ArrayInPlaceMergeSorter.class
+ArrayIntroSorter.class
+ArrayTimSorter.class
+ArrayUtil$NaturalComparator.class
+ArrayUtil.class
+Attribute.class i
+AttributeImpl$1.class
+AttributeImpl.class
+AttributeReflector.class i
+AttributeSource$1.class
+AttributeSource$2.class
+AttributeSource$AttributeFactory$DefaultAttributeFactory.class
+AttributeSource$AttributeFactory.class
+AttributeSource$State.class
+AttributeSource.class
+BitUtil.class
+Bits$MatchAllBits.class
+Bits$MatchNoBits.class
+Bits.class i
+BroadWord.class
+ByteBlockPool$Allocator.class
+ByteBlockPool$DirectAllocator.class
+ByteBlockPool$DirectTrackingAllocator.class
+ByteBlockPool.class
+BytesRef$1.class
+BytesRef$UTF8SortedAsUTF16Comparator.class
+BytesRef$UTF8SortedAsUnicodeComparator.class
+BytesRef.class
+BytesRefHash$1.class
+BytesRefHash$BytesStartArray.class
+BytesRefHash$DirectBytesStartArray.class
+BytesRefHash$MaxBytesLengthExceededException.class
+BytesRefHash.class
+BytesRefIterator$1.class
+BytesRefIterator.class i
+CharsRef$1.class
+CharsRef$UTF16SortedAsUTF8Comparator.class
+CharsRef.class
+CloseableThreadLocal.class
+CollectionUtil$ListIntroSorter.class
+CollectionUtil$ListTimSorter.class
+CollectionUtil.class
+CommandLineUtil.class
+Constants.class
+Counter$1.class
+Counter$AtomicCounter.class
+Counter$SerialCounter.class
+Counter.class
+DocIdBitSet$DocIdBitSetIterator.class
+DocIdBitSet.class
+DoubleBarrelLRUCache$CloneableKey.class
+DoubleBarrelLRUCache.class
+FieldCacheSanityChecker$Insanity.class
+FieldCacheSanityChecker$InsanityType.class
+FieldCacheSanityChecker$ReaderField.class
+FieldCacheSanityChecker.class
+FilterIterator.class
+FixedBitSet$FixedBitSetIterator.class
+FixedBitSet.class
+GrowableByteArrayDataOutput.class
+IOUtils.class
+InPlaceMergeSorter.class
+IndexableBinaryStringTools$CodingCase.class
+IndexableBinaryStringTools.class
+InfoStream$1.class
+InfoStream$NoOutput.class
+InfoStream.class
+IntBlockPool$Allocator.class
+IntBlockPool$DirectAllocator.class
+IntBlockPool$SliceReader.class
+IntBlockPool$SliceWriter.class
+IntBlockPool.class
+IntroSorter.class
+IntsRef.class
+LongBitSet.class
+LongValues.class
+LongsRef.class
+MapOfSets.class
+MathUtil.class
+MergedIterator$1.class
+MergedIterator$SubIterator.class
+MergedIterator$TermMergeQueue.class
+MergedIterator.class
+MutableBits.class i
+NamedSPILoader$NamedSPI.class i
+NamedSPILoader.class
+NamedThreadFactory.class
+NumericUtils$1.class
+NumericUtils$2.class
+NumericUtils$IntRangeBuilder.class
+NumericUtils$LongRangeBuilder.class
+NumericUtils.class
+OpenBitSet.class
+OpenBitSetDISI.class
+OpenBitSetIterator.class
+PForDeltaDocIdSet$Builder.class
+PForDeltaDocIdSet$Iterator.class
+PForDeltaDocIdSet.class
+PagedBytes$1.class
+PagedBytes$PagedBytesDataInput.class
+PagedBytes$PagedBytesDataOutput.class
+PagedBytes$Reader.class
+PagedBytes.class
+PrintStreamInfoStream.class
+PriorityQueue.class
+QueryBuilder.class
+RamUsageEstimator$ClassCache.class
+RamUsageEstimator$DummyOneFieldObject.class
+RamUsageEstimator$DummyTwoLongObject.class
+RamUsageEstimator$IdentityHashSet$1.class
+RamUsageEstimator$IdentityHashSet.class
+RamUsageEstimator$JvmFeature.class
+RamUsageEstimator.class
+RecyclingByteBlockAllocator.class
+RecyclingIntBlockAllocator.class
+RefCount.class
+RollingBuffer$Resettable.class i
+RollingBuffer.class
+SPIClassIterator.class
+SentinelIntSet.class
+SetOnce$AlreadySetException.class
+SetOnce.class
+SloppyMath.class
+SmallFloat.class
+Sorter.class
+StringHelper$1.class
+StringHelper.class
+ThreadInterruptedException.class
+TimSorter.class
+ToStringUtils.class
+UnicodeUtil.class
+Version.class
+VirtualMethod.class
+WAH8DocIdSet$1.class
+WAH8DocIdSet$2.class
+WAH8DocIdSet$Builder.class
+WAH8DocIdSet$Iterator.class
+WAH8DocIdSet$WordBuilder.class
+WAH8DocIdSet.class
+WeakIdentityMap$1.class
+WeakIdentityMap$IdentityWeakReference.class
+WeakIdentityMap.class
+automaton/
+fst/
+mutable/
+packed/
+@ org/apache/lucene/util/automaton/
+Automaton.class
+AutomatonProvider.class i
+BasicAutomata.class
+BasicOperations$1.class
+BasicOperations$PointTransitionSet.class
+BasicOperations$PointTransitions.class
+BasicOperations$TransitionList.class
+BasicOperations.class
+ByteRunAutomaton.class
+CharacterRunAutomaton.class
+CompiledAutomaton$1.class
+CompiledAutomaton$AUTOMATON_TYPE.class
+CompiledAutomaton.class
+DaciukMihovAutomatonBuilder$1.class
+DaciukMihovAutomatonBuilder$State.class
+DaciukMihovAutomatonBuilder.class
+Lev1ParametricDescription.class
+Lev1TParametricDescription.class
+Lev2ParametricDescription.class
+Lev2TParametricDescription.class
+LevenshteinAutomata$ParametricDescription.class
+LevenshteinAutomata.class
+MinimizationOperations$IntPair.class
+MinimizationOperations$StateList.class
+MinimizationOperations$StateListNode.class
+MinimizationOperations.class
+RegExp$1.class
+RegExp$Kind.class
+RegExp$MakeRegexGroup.class i
+RegExp.class
+RunAutomaton.class
+SortedIntSet$FrozenIntSet.class
+SortedIntSet.class
+SpecialOperations.class
+State$1.class
+State$TransitionsIterable$1.class
+State$TransitionsIterable.class
+State.class
+StatePair.class
+Transition$1.class
+Transition$CompareByDestThenMinMaxSingle.class
+Transition$CompareByMinMaxThenDestSingle.class
+Transition.class
+UTF32ToUTF8$1.class
+UTF32ToUTF8$UTF8Byte.class
+UTF32ToUTF8$UTF8Sequence.class
+UTF32ToUTF8.class
+@ org/apache/lucene/util/fst/
+Builder$Arc.class
+Builder$CompiledNode.class
+Builder$FreezeTail.class
+Builder$Node.class i
+Builder$UnCompiledNode.class
+Builder.class
+ByteSequenceOutputs.class
+BytesRefFSTEnum$InputOutput.class
+BytesRefFSTEnum.class
+BytesStore$1.class
+BytesStore$2.class
+BytesStore.class
+CharSequenceOutputs.class
+FST$Arc.class
+FST$ArcAndState.class
+FST$BytesReader.class
+FST$INPUT_TYPE.class
+FST$NodeAndInCount.class
+FST$NodeQueue.class
+FST.class
+FSTEnum.class
+ForwardBytesReader.class
+IntSequenceOutputs.class
+IntsRefFSTEnum$InputOutput.class
+IntsRefFSTEnum.class
+ListOfOutputs.class
+NoOutputs$1.class
+NoOutputs.class
+NodeHash.class
+Outputs.class
+PairOutputs$1.class
+PairOutputs$Pair.class
+PairOutputs.class
+PositiveIntOutputs.class
+ReverseBytesReader.class
+UpToTwoPositiveIntOutputs$TwoLongs.class
+UpToTwoPositiveIntOutputs.class
+Util$FSTPath.class
+Util$MinResult.class
+Util$TieBreakByInputComparator.class
+Util$TopNSearcher.class
+Util.class
+@ org/apache/lucene/util/mutable/
+MutableValue.class
+MutableValueBool.class
+MutableValueDate.class
+MutableValueDouble.class
+MutableValueFloat.class
+MutableValueInt.class
+MutableValueLong.class
+MutableValueStr.class
+@ org/apache/lucene/util/packed/
+AbstractAppendingLongBuffer$Iterator.class
+AbstractAppendingLongBuffer.class
+AbstractBlockPackedWriter.class
+AbstractPagedMutable.class
+AppendingDeltaPackedLongBuffer.class
+AppendingPackedLongBuffer.class
+BlockPackedReader.class
+BlockPackedReaderIterator.class
+BlockPackedWriter.class
+BulkOperation$1.class
+BulkOperation.class
+BulkOperationPacked.class
+BulkOperationPacked1.class
+BulkOperationPacked10.class
+BulkOperationPacked11.class
+BulkOperationPacked12.class
+BulkOperationPacked13.class
+BulkOperationPacked14.class
+BulkOperationPacked15.class
+BulkOperationPacked16.class
+BulkOperationPacked17.class
+BulkOperationPacked18.class
+BulkOperationPacked19.class
+BulkOperationPacked2.class
+BulkOperationPacked20.class
+BulkOperationPacked21.class
+BulkOperationPacked22.class
+BulkOperationPacked23.class
+BulkOperationPacked24.class
+BulkOperationPacked3.class
+BulkOperationPacked4.class
+BulkOperationPacked5.class
+BulkOperationPacked6.class
+BulkOperationPacked7.class
+BulkOperationPacked8.class
+BulkOperationPacked9.class
+BulkOperationPackedSingleBlock.class
+Direct16.class
+Direct32.class
+Direct64.class
+Direct8.class
+DirectPacked64SingleBlockReader.class
+DirectPackedReader.class
+EliasFanoDecoder.class
+EliasFanoDocIdSet$1.class
+EliasFanoDocIdSet.class
+EliasFanoEncoder.class
+GrowableWriter.class
+MonotonicAppendingLongBuffer.class
+MonotonicBlockPackedReader.class
+MonotonicBlockPackedWriter.class
+Packed16ThreeBlocks.class
+Packed64.class
+Packed64SingleBlock$Packed64SingleBlock1.class
+Packed64SingleBlock$Packed64SingleBlock10.class
+Packed64SingleBlock$Packed64SingleBlock12.class
+Packed64SingleBlock$Packed64SingleBlock16.class
+Packed64SingleBlock$Packed64SingleBlock2.class
+Packed64SingleBlock$Packed64SingleBlock21.class
+Packed64SingleBlock$Packed64SingleBlock3.class
+Packed64SingleBlock$Packed64SingleBlock32.class
+Packed64SingleBlock$Packed64SingleBlock4.class
+Packed64SingleBlock$Packed64SingleBlock5.class
+Packed64SingleBlock$Packed64SingleBlock6.class
+Packed64SingleBlock$Packed64SingleBlock7.class
+Packed64SingleBlock$Packed64SingleBlock8.class
+Packed64SingleBlock$Packed64SingleBlock9.class
+Packed64SingleBlock.class
+Packed8ThreeBlocks.class
+PackedDataInput.class
+PackedDataOutput.class
+PackedInts$1.class
+PackedInts$2.class
+PackedInts$Decoder.class i
+PackedInts$Encoder.class i
+PackedInts$Format$1.class
+PackedInts$Format$2.class
+PackedInts$Format.class
+PackedInts$FormatAndBits.class
+PackedInts$Header.class
+PackedInts$Mutable.class
+PackedInts$MutableImpl.class
+PackedInts$NullReader.class
+PackedInts$Reader.class
+PackedInts$ReaderImpl.class
+PackedInts$ReaderIterator.class i
+PackedInts$ReaderIteratorImpl.class
+PackedInts$Writer.class
+PackedInts.class
+PackedReaderIterator.class
+PackedWriter.class
+PagedGrowableWriter.class
+PagedMutable.class
+@ org/tartarus/
+snowball/
+@ org/tartarus/snowball/
+Among.class
+SnowballProgram.class
+ext/
+@ org/tartarus/snowball/ext/
+ArmenianStemmer.class
+BasqueStemmer.class
+CatalanStemmer.class
+DanishStemmer.class
+DutchStemmer.class
+EnglishStemmer.class
+FinnishStemmer.class
+FrenchStemmer.class
+German2Stemmer.class
+GermanStemmer.class
+HungarianStemmer.class
+IrishStemmer.class
+ItalianStemmer.class
+KpStemmer.class
+LovinsStemmer.class
+NorwegianStemmer.class
+PorterStemmer.class
+PortugueseStemmer.class
+RomanianStemmer.class
+RussianStemmer.class
+SpanishStemmer.class
+SwedishStemmer.class
+TurkishStemmer.class
+source 116 org.apache.jackrabbit.oak-query-spi
+@ org/apache/jackrabbit/oak/spi/
+query/
+@ org/apache/jackrabbit/oak/spi/query/
+CompositeQueryIndexProvider$1.class
+CompositeQueryIndexProvider.class
+Cursor.class i
+Filter$1$1.class
+Filter$1.class
+Filter$PathRestriction.class
+Filter$PropertyRestriction.class
+Filter.class i
+IndexRow.class i
+QueryConstants.class
+QueryIndex$AdvanceFulltextQueryIndex.class i
+QueryIndex$AdvancedQueryIndex.class i
+QueryIndex$FulltextQueryIndex.class i
+QueryIndex$IndexPlan$Builder$1.class
+QueryIndex$IndexPlan$Builder.class
+QueryIndex$IndexPlan.class i
+QueryIndex$NativeQueryIndex.class i
+QueryIndex$NodeAggregator.class i
+QueryIndex$OrderEntry$Order.class
+QueryIndex$OrderEntry.class
+QueryIndex.class i
+QueryIndexProvider.class i
+QueryIndexProviderAware.class i
+QueryLimits.class i
+SessionQuerySettings.class i
+SessionQuerySettingsProvider.class i
+WhiteboardIndexProvider.class
+fulltext/
+package-info.class i
+@ org/apache/jackrabbit/oak/spi/query/fulltext/
+FullTextAnd.class
+FullTextContains.class
+FullTextExpression.class
+FullTextOr.class
+FullTextParser.class
+FullTextTerm.class
+FullTextVisitor$FullTextVisitorBase.class
+FullTextVisitor.class i
+LikePattern.class
+VectorQuery.class
+VectorQueryConfig.class
+package-info.class i
+source 117 org.apache.jackrabbit.guava
+@ org/apache/jackrabbit/guava/common/
+cache/
+@ org/apache/jackrabbit/guava/common/cache/
+AbstractCache$SimpleStatsCounter.class
+AbstractCache$StatsCounter.class i
+AbstractCache.class
+AbstractLoadingCache.class
+Cache.class i
+CacheBuilder$1.class
+CacheBuilder$2.class
+CacheBuilder$3.class
+CacheBuilder$LoggerHolder.class
+CacheBuilder$NullListener.class
+CacheBuilder$OneWeigher.class
+CacheBuilder.class
+CacheBuilderSpec$1.class
+CacheBuilderSpec$AccessDurationParser.class
+CacheBuilderSpec$ConcurrencyLevelParser.class
+CacheBuilderSpec$DurationParser.class
+CacheBuilderSpec$InitialCapacityParser.class
+CacheBuilderSpec$IntegerParser.class
+CacheBuilderSpec$KeyStrengthParser.class
+CacheBuilderSpec$LongParser.class
+CacheBuilderSpec$MaximumSizeParser.class
+CacheBuilderSpec$MaximumWeightParser.class
+CacheBuilderSpec$RecordStatsParser.class
+CacheBuilderSpec$RefreshDurationParser.class
+CacheBuilderSpec$ValueParser.class i
+CacheBuilderSpec$ValueStrengthParser.class
+CacheBuilderSpec$WriteDurationParser.class
+CacheBuilderSpec.class
+CacheLoader$1.class
+CacheLoader$FunctionToCacheLoader.class
+CacheLoader$InvalidCacheLoadException.class
+CacheLoader$SupplierToCacheLoader.class
+CacheLoader$UnsupportedLoadingOperationException.class
+CacheLoader.class
+CacheStats.class
+ForwardingCache$SimpleForwardingCache.class
+ForwardingCache.class
+ForwardingLoadingCache$SimpleForwardingLoadingCache.class
+ForwardingLoadingCache.class
+IgnoreJRERequirement.class i
+LoadingCache.class i
+LocalCache$1.class
+LocalCache$2.class
+LocalCache$AbstractCacheSet.class
+LocalCache$AbstractReferenceEntry.class
+LocalCache$AccessQueue$1.class
+LocalCache$AccessQueue$2.class
+LocalCache$AccessQueue.class
+LocalCache$ComputingValueReference.class
+LocalCache$EntryFactory$1.class
+LocalCache$EntryFactory$2.class
+LocalCache$EntryFactory$3.class
+LocalCache$EntryFactory$4.class
+LocalCache$EntryFactory$5.class
+LocalCache$EntryFactory$6.class
+LocalCache$EntryFactory$7.class
+LocalCache$EntryFactory$8.class
+LocalCache$EntryFactory.class
+LocalCache$EntryIterator.class
+LocalCache$EntrySet.class
+LocalCache$HashIterator.class
+LocalCache$KeyIterator.class
+LocalCache$KeySet.class
+LocalCache$LoadingSerializationProxy.class
+LocalCache$LoadingValueReference.class
+LocalCache$LocalLoadingCache.class
+LocalCache$LocalManualCache$1.class
+LocalCache$LocalManualCache.class
+LocalCache$ManualSerializationProxy.class
+LocalCache$NullEntry.class
+LocalCache$Segment.class
+LocalCache$SoftValueReference.class
+LocalCache$Strength$1.class
+LocalCache$Strength$2.class
+LocalCache$Strength$3.class
+LocalCache$Strength.class
+LocalCache$StrongAccessEntry.class
+LocalCache$StrongAccessWriteEntry.class
+LocalCache$StrongEntry.class
+LocalCache$StrongValueReference.class
+LocalCache$StrongWriteEntry.class
+LocalCache$ValueIterator.class
+LocalCache$ValueReference.class i
+LocalCache$Values.class
+LocalCache$WeakAccessEntry.class
+LocalCache$WeakAccessWriteEntry.class
+LocalCache$WeakEntry.class
+LocalCache$WeakValueReference.class
+LocalCache$WeakWriteEntry.class
+LocalCache$WeightedSoftValueReference.class
+LocalCache$WeightedStrongValueReference.class
+LocalCache$WeightedWeakValueReference.class
+LocalCache$WriteQueue$1.class
+LocalCache$WriteQueue$2.class
+LocalCache$WriteQueue.class
+LocalCache$WriteThroughEntry.class
+LocalCache.class
+LongAddable.class i
+LongAddables$1.class
+LongAddables$JavaUtilConcurrentLongAdder.class
+LongAddables.class
+ParametricNullness.class i
+ReferenceEntry.class i
+RemovalCause$1.class
+RemovalCause$2.class
+RemovalCause$3.class
+RemovalCause$4.class
+RemovalCause$5.class
+RemovalCause.class
+RemovalListener.class i
+RemovalListeners.class
+RemovalNotification.class
+Weigher.class i
+package-info.class i
+@ org/apache/jackrabbit/guava/common/util/
+concurrent/
+@ org/apache/jackrabbit/guava/common/util/concurrent/
+AbstractCatchingFuture$AsyncCatchingFuture.class
+AbstractCatchingFuture$CatchingFuture.class
+AbstractCatchingFuture.class
+AbstractExecutionThreadService$1.class
+AbstractExecutionThreadService.class
+AbstractFuture$Cancellation.class
+AbstractFuture$DelegatingToFuture.class
+AbstractFuture$Failure$1.class
+AbstractFuture$Failure.class
+AbstractFuture$Listener.class
+AbstractFuture$Trusted.class i
+AbstractFuture$TrustedFuture.class
+AbstractFuture.class
+AbstractFutureState$1.class
+AbstractFutureState$AtomicHelper.class
+AbstractFutureState$AtomicReferenceFieldUpdaterAtomicHelper.class
+AbstractFutureState$SynchronizedHelper.class
+AbstractFutureState$UnsafeAtomicHelper.class
+AbstractFutureState$VarHandleAtomicHelper.class
+AbstractFutureState$VarHandleAtomicHelperMaker$1.class
+AbstractFutureState$VarHandleAtomicHelperMaker.class
+AbstractFutureState$Waiter.class
+AbstractFutureState.class
+AbstractIdleService$1.class
+AbstractIdleService$DelegateService.class
+AbstractIdleService$ThreadNameSupplier.class
+AbstractIdleService.class
+AbstractListeningExecutorService.class
+AbstractScheduledService$1.class
+AbstractScheduledService$1ThreadFactoryImpl.class
+AbstractScheduledService$Cancellable.class i
+AbstractScheduledService$CustomScheduler$ReschedulableCallable.class
+AbstractScheduledService$CustomScheduler$Schedule.class
+AbstractScheduledService$CustomScheduler$SupplantableFuture.class
+AbstractScheduledService$CustomScheduler.class
+AbstractScheduledService$FutureAsCancellable.class
+AbstractScheduledService$Scheduler$1.class
+AbstractScheduledService$Scheduler$2.class
+AbstractScheduledService$Scheduler.class
+AbstractScheduledService$ServiceDelegate$Task.class
+AbstractScheduledService$ServiceDelegate.class
+AbstractScheduledService.class
+AbstractService$1.class
+AbstractService$2.class
+AbstractService$3.class
+AbstractService$4.class
+AbstractService$5.class
+AbstractService$6.class
+AbstractService$HasReachedRunningGuard.class
+AbstractService$IsStartableGuard.class
+AbstractService$IsStoppableGuard.class
+AbstractService$IsStoppedGuard.class
+AbstractService$StateSnapshot.class
+AbstractService.class
+AbstractTransformFuture$AsyncTransformFuture.class
+AbstractTransformFuture$TransformFuture.class
+AbstractTransformFuture.class
+AggregateFuture$ReleaseResourcesReason.class
+AggregateFuture.class
+AggregateFutureState$1.class
+AggregateFutureState$AtomicHelper.class
+AggregateFutureState$SafeAtomicHelper.class
+AggregateFutureState$SynchronizedAtomicHelper.class
+AggregateFutureState.class
+AsyncCallable.class i
+AsyncFunction.class i
+AtomicDouble.class
+AtomicDoubleArray.class
+AtomicLongMap.class
+Atomics.class
+Callables.class
+ClosingFuture$1.class
+ClosingFuture$2.class
+ClosingFuture$3.class
+ClosingFuture$4.class
+ClosingFuture$5.class
+ClosingFuture$6.class
+ClosingFuture$7.class
+ClosingFuture$AsyncClosingCallable.class i
+ClosingFuture$AsyncClosingFunction.class i
+ClosingFuture$CloseableList.class
+ClosingFuture$ClosingCallable.class i
+ClosingFuture$ClosingFunction.class i
+ClosingFuture$Combiner$1.class
+ClosingFuture$Combiner$2.class
+ClosingFuture$Combiner$AsyncCombiningCallable.class i
+ClosingFuture$Combiner$CombiningCallable.class i
+ClosingFuture$Combiner.class
+ClosingFuture$Combiner2$1.class
+ClosingFuture$Combiner2$2.class
+ClosingFuture$Combiner2$AsyncClosingFunction2.class i
+ClosingFuture$Combiner2$ClosingFunction2.class i
+ClosingFuture$Combiner2.class
+ClosingFuture$Combiner3$1.class
+ClosingFuture$Combiner3$2.class
+ClosingFuture$Combiner3$AsyncClosingFunction3.class i
+ClosingFuture$Combiner3$ClosingFunction3.class i
+ClosingFuture$Combiner3.class
+ClosingFuture$Combiner4$1.class
+ClosingFuture$Combiner4$2.class
+ClosingFuture$Combiner4$AsyncClosingFunction4.class i
+ClosingFuture$Combiner4$ClosingFunction4.class i
+ClosingFuture$Combiner4.class
+ClosingFuture$Combiner5$1.class
+ClosingFuture$Combiner5$2.class
+ClosingFuture$Combiner5$AsyncClosingFunction5.class i
+ClosingFuture$Combiner5$ClosingFunction5.class i
+ClosingFuture$Combiner5.class
+ClosingFuture$DeferredCloser.class
+ClosingFuture$Peeker.class
+ClosingFuture$State.class
+ClosingFuture$ValueAndCloser.class
+ClosingFuture$ValueAndCloserConsumer.class i
+ClosingFuture.class
+CollectionFuture$ListFuture.class
+CollectionFuture$Present.class
+CollectionFuture.class
+CombinedFuture$AsyncCallableInterruptibleTask.class
+CombinedFuture$CallableInterruptibleTask.class
+CombinedFuture$CombinedFutureInterruptibleTask.class
+CombinedFuture.class
+CycleDetectingLockFactory$1.class
+CycleDetectingLockFactory$CycleDetectingLock.class i
+CycleDetectingLockFactory$CycleDetectingReentrantLock.class
+CycleDetectingLockFactory$CycleDetectingReentrantReadLock.class
+CycleDetectingLockFactory$CycleDetectingReentrantReadWriteLock.class
+CycleDetectingLockFactory$CycleDetectingReentrantWriteLock.class
+CycleDetectingLockFactory$ExampleStackTrace.class
+CycleDetectingLockFactory$LockGraphNode.class
+CycleDetectingLockFactory$Policies$1.class
+CycleDetectingLockFactory$Policies$2.class
+CycleDetectingLockFactory$Policies$3.class
+CycleDetectingLockFactory$Policies.class
+CycleDetectingLockFactory$Policy.class i
+CycleDetectingLockFactory$PotentialDeadlockException.class
+CycleDetectingLockFactory$WithExplicitOrdering.class
+CycleDetectingLockFactory.class
+DirectExecutor.class
+DirectExecutorService.class
+ExecutionError.class
+ExecutionList$RunnableExecutorPair.class
+ExecutionList.class
+ExecutionSequencer$1.class
+ExecutionSequencer$2.class
+ExecutionSequencer$RunningState.class
+ExecutionSequencer$TaskNonReentrantExecutor.class
+ExecutionSequencer$ThreadConfinedTaskQueue.class
+ExecutionSequencer.class
+FakeTimeLimiter.class
+FluentFuture$TrustedFuture.class
+FluentFuture.class
+ForwardingBlockingDeque.class
+ForwardingBlockingQueue.class
+ForwardingCondition.class
+ForwardingExecutorService.class
+ForwardingFluentFuture.class
+ForwardingFuture$SimpleForwardingFuture.class
+ForwardingFuture.class
+ForwardingListenableFuture$SimpleForwardingListenableFuture.class
+ForwardingListenableFuture.class
+ForwardingListeningExecutorService.class
+ForwardingLock.class
+FutureCallback.class i
+Futures$1.class
+Futures$CallbackListener.class
+Futures$FutureCombiner$1.class
+Futures$FutureCombiner.class
+Futures$InCompletionOrderFuture.class
+Futures$InCompletionOrderState.class
+Futures$NonCancellationPropagatingFuture.class
+Futures.class
+FuturesGetChecked$GetCheckedTypeValidator.class i
+FuturesGetChecked$GetCheckedTypeValidatorHolder$ClassValueValidator$1.class
+FuturesGetChecked$GetCheckedTypeValidatorHolder$ClassValueValidator.class
+FuturesGetChecked$GetCheckedTypeValidatorHolder$WeakSetValidator.class
+FuturesGetChecked$GetCheckedTypeValidatorHolder.class
+FuturesGetChecked.class
+GwtFluentFutureCatchingSpecialization.class
+GwtFuturesCatchingSpecialization.class
+IgnoreJRERequirement.class i
+ImmediateFuture$ImmediateCancelledFuture.class
+ImmediateFuture$ImmediateFailedFuture.class
+ImmediateFuture.class
+Internal.class
+InterruptibleTask$1.class
+InterruptibleTask$Blocker.class
+InterruptibleTask$DoNothingRunnable.class
+InterruptibleTask.class
+JdkFutureAdapters$ListenableFutureAdapter.class
+JdkFutureAdapters.class
+LazyLogger.class
+ListenableFuture.class i
+ListenableFutureTask.class
+ListenableScheduledFuture.class i
+ListenerCallQueue$Event.class i
+ListenerCallQueue$PerListenerQueue.class
+ListenerCallQueue.class
+ListeningExecutorService.class i
+ListeningScheduledExecutorService.class i
+Monitor$1.class
+Monitor$Guard.class
+Monitor.class
+MoreExecutors$1.class
+MoreExecutors$2.class
+MoreExecutors$Application.class
+MoreExecutors$ListeningDecorator.class
+MoreExecutors$ScheduledListeningDecorator$ListenableScheduledTask.class
+MoreExecutors$ScheduledListeningDecorator$NeverSuccessfulListenableFutureTask.class
+MoreExecutors$ScheduledListeningDecorator.class
+MoreExecutors.class
+NullnessCasts.class
+OverflowAvoidingLockSupport.class
+ParametricNullness.class i
+Partially$GwtIncompatible.class i
+Partially.class
+Platform.class
+RateLimiter$SleepingStopwatch$1.class
+RateLimiter$SleepingStopwatch.class
+RateLimiter.class
+Runnables.class
+SequentialExecutor$1.class
+SequentialExecutor$QueueWorker.class
+SequentialExecutor$WorkerRunningState.class
+SequentialExecutor.class
+Service$Listener.class
+Service$State.class
+Service.class i
+ServiceManager$1.class
+ServiceManager$2.class
+ServiceManager$EmptyServiceManagerWarning.class
+ServiceManager$FailedService.class
+ServiceManager$Listener.class
+ServiceManager$NoOpService.class
+ServiceManager$ServiceListener.class
+ServiceManager$ServiceManagerState$1.class
+ServiceManager$ServiceManagerState$AwaitHealthGuard.class
+ServiceManager$ServiceManagerState$StoppedGuard.class
+ServiceManager$ServiceManagerState.class
+ServiceManager.class
+ServiceManagerBridge.class i
+SettableFuture.class
+SimpleTimeLimiter.class
+SmoothRateLimiter$1.class
+SmoothRateLimiter$SmoothBursty.class
+SmoothRateLimiter$SmoothWarmingUp.class
+SmoothRateLimiter.class
+SneakyThrows.class
+Striped$1.class
+Striped$CompactStriped.class
+Striped$LargeLazyStriped.class
+Striped$PaddedLock.class
+Striped$PaddedSemaphore.class
+Striped$PowerOfTwoStriped.class
+Striped$SmallLazyStriped$ArrayReference.class
+Striped$SmallLazyStriped.class
+Striped$WeakSafeCondition.class
+Striped$WeakSafeLock.class
+Striped$WeakSafeReadWriteLock.class
+Striped.class
+ThreadFactoryBuilder$1.class
+ThreadFactoryBuilder.class
+TimeLimiter.class i
+TimeoutFuture$1.class
+TimeoutFuture$Fire.class
+TimeoutFuture$TimeoutFutureException.class
+TimeoutFuture.class
+TrustedListenableFutureTask$TrustedFutureInterruptibleAsyncTask.class
+TrustedListenableFutureTask$TrustedFutureInterruptibleTask.class
+TrustedListenableFutureTask.class
+UncaughtExceptionHandlers$Exiter.class
+UncaughtExceptionHandlers$RuntimeWrapper.class i
+UncaughtExceptionHandlers.class
+UncheckedExecutionException.class
+UncheckedTimeoutException.class
+Uninterruptibles.class
+WrappingExecutorService.class
+WrappingScheduledExecutorService.class
+internal/
+package-info.class i
+source 118 org.apache.jackrabbit.oak-security-spi
+@ org/apache/jackrabbit/oak/spi/security/
+user/
+@ org/apache/jackrabbit/oak/spi/security/user/
+AuthorizableNodeName$Default.class
+AuthorizableNodeName.class i
+AuthorizableType.class
+DynamicMembershipProvider$1.class
+DynamicMembershipProvider.class i
+DynamicMembershipService.class i
+UserAuthenticationFactory.class i
+UserConfiguration.class i
+UserConstants.class i
+UserIdCredentials.class
+action/
+cache/
+package-info.class i
+util/
+source 120 org.apache.jackrabbit.oak-store-document
+@ org/apache/jackrabbit/oak/plugins/document/
+spi/
+@ org/apache/jackrabbit/oak/plugins/document/spi/
+JournalProperty.class i
+JournalPropertyBuilder.class i
+JournalPropertyService.class i
+lease/
+source 121 org.apache.jackrabbit.oak-store-spi
+@ org/apache/jackrabbit/oak/
+json/
+@ org/apache/jackrabbit/oak/json/
+Base64BlobSerializer.class
+BlobDeserializer.class i
+BlobSerializer.class
+JsonDeserializer.class
+JsonNodeBuilder.class
+JsonSerializer$1.class
+JsonSerializer$JsonFilter.class
+JsonSerializer.class
+JsonUtils.class
+JsopDiff.class
+TypeCodes.class
+@ org/apache/jackrabbit/oak/plugins/
+memory/
+@ org/apache/jackrabbit/oak/plugins/memory/
+AbstractBlob.class
+AbstractPropertyState.class
+ArrayBasedBlob.class
+BinaryPropertyState.class
+BooleanPropertyState.class
+DecimalPropertyState.class
+DoublePropertyState.class
+EmptyNodeState.class
+EmptyPropertyState$1.class
+EmptyPropertyState.class
+GenericPropertyState.class
+LongPropertyState.class
+MemoryChildNodeEntry.class
+MemoryNodeBuilder$ConnectedHead.class
+MemoryNodeBuilder$Head.class i
+MemoryNodeBuilder$RootHead.class
+MemoryNodeBuilder$UnconnectedHead.class
+MemoryNodeBuilder.class
+MemoryNodeState.class
+MemoryNodeStore$1.class
+MemoryNodeStore$Checkpoint.class
+MemoryNodeStore$MemoryNodeStoreBranch.class
+MemoryNodeStore.class
+ModifiedNodeState$1.class
+ModifiedNodeState.class
+MultiBinaryPropertyState.class
+MultiBooleanPropertyState.class
+MultiDecimalPropertyState.class
+MultiDoublePropertyState.class
+MultiGenericPropertyState.class
+MultiLongPropertyState.class
+MultiPropertyState.class
+MultiStringPropertyState.class
+MutableNodeState.class
+PropertyBuilder.class
+PropertyStateValue.class
+PropertyStates.class
+PropertyValues.class
+SinglePropertyState.class
+StringBasedBlob.class
+StringPropertyState.class
+package-info.class i
+@ org/apache/jackrabbit/oak/spi/
+commit/
+filter/
+lifecycle/
+state/
+@ org/apache/jackrabbit/oak/spi/commit/
+BackgroundObserver$1$1.class
+BackgroundObserver$1.class
+BackgroundObserver$2.class
+BackgroundObserver$3.class
+BackgroundObserver$ContentChange.class
+BackgroundObserver.class
+BackgroundObserverMBean.class i
+ChangeDispatcher$1.class
+ChangeDispatcher.class
+CommitContext.class i
+CommitHook.class i
+CommitInfo.class
+CompositeConflictHandler.class
+CompositeEditor.class
+CompositeEditorProvider$1.class
+CompositeEditorProvider.class
+CompositeHook.class
+CompositeObserver.class
+ConflictHandler.class i
+ConflictHandlers$1.class
+ConflictHandlers$ThreeWayConflictHandlerWrapper.class
+ConflictHandlers.class
+DefaultEditor.class
+DefaultMoveValidator.class
+DefaultValidator.class
+DiffObserver.class
+Editor.class i
+EditorDiff.class
+EditorHook.class
+EditorProvider.class i
+EmptyHook.class
+EmptyObserver.class
+FailingValidator.class
+MoveTracker$MoveEntry.class
+MoveTracker.class
+Observable.class i
+Observer.class i
+ObserverTracker.class
+PartialConflictHandler$Resolution.class
+PartialConflictHandler.class i
+PostValidationHook.class i
+ProgressNotificationEditor$1.class
+ProgressNotificationEditor.class
+ResetCommitAttributeHook.class
+SimpleCommitContext.class
+SubtreeEditor.class
+SubtreeExcludingValidator.class
+SubtreeValidator.class
+ThreeWayConflictHandler$Resolution.class
+ThreeWayConflictHandler.class i
+Validator.class i
+ValidatorProvider.class
+VisibleEditor.class
+VisibleValidator.class
+WhiteboardEditorProvider.class
+@ org/apache/jackrabbit/oak/spi/filter/
+PathFilter$1.class
+PathFilter$Result.class
+PathFilter.class
+@ org/apache/jackrabbit/oak/spi/lifecycle/
+CompositeInitializer.class
+CompositeWorkspaceInitializer.class
+RepositoryInitializer$1.class
+RepositoryInitializer.class i
+WorkspaceInitializer$1.class
+WorkspaceInitializer.class i
+@ org/apache/jackrabbit/oak/spi/state/
+AbstractChildNodeEntry.class
+AbstractNodeState.class
+AbstractRebaseDiff.class
+ApplyDiff.class
+ChildNodeEntry.class i
+Clusterable.class i
+ConflictAnnotatingRebaseDiff.class
+ConflictType.class
+DefaultNodeStateDiff.class
+EqualsDiff$1.class
+EqualsDiff.class
+MoveDetector.class
+MoveValidator.class i
+NodeBuilder.class i
+NodeState.class i
+NodeStateDiff.class i
+NodeStateUtils.class
+NodeStore.class i
+NodeStoreBranch.class i
+NodeStoreProvider.class i
+PrefetchNodeStore.class i
+ProxyNodeStore.class
+ReadOnlyBuilder.class
+ReadyOnlyBuilderException.class
+RevisionGC$1.class
+RevisionGC$2.class
+RevisionGC.class
+RevisionGCMBean.class i
+source 126 org.apache.sling.jcr.jcr-wrapper
+@ javax/
+jcr/
+@ javax/jcr/
+AccessDeniedException.class
+Binary.class i
+Credentials.class i
+GuestCredentials.class
+ImportUUIDBehavior.class i
+InvalidItemStateException.class
+InvalidLifecycleTransitionException.class
+InvalidSerializedDataException.class
+Item.class i
+ItemExistsException.class
+ItemNotFoundException.class
+ItemVisitor.class i
+LoginException.class
+MergeException.class
+NamespaceException.class
+NamespaceRegistry.class i
+NoSuchWorkspaceException.class
+Node.class i
+NodeIterator.class i
+PathNotFoundException.class
+Property.class i
+PropertyIterator.class i
+PropertyType.class
+RangeIterator.class i
+ReferentialIntegrityException.class
+Repository.class i
+RepositoryException.class
+RepositoryFactory.class i
+Session.class i
+SimpleCredentials.class
+UnsupportedRepositoryOperationException.class
+Value.class i
+ValueFactory.class i
+ValueFormatException.class
+Workspace.class i
+lock/
+nodetype/
+observation/
+query/
+retention/
+security/
+util/
+version/
+@ javax/jcr/nodetype/
+ConstraintViolationException.class
+InvalidNodeTypeDefinitionException.class
+ItemDefinition.class i
+NoSuchNodeTypeException.class
+NodeDefinition.class i
+NodeDefinitionTemplate.class i
+NodeType.class i
+NodeTypeDefinition.class i
+NodeTypeExistsException.class
+NodeTypeIterator.class i
+NodeTypeManager.class i
+NodeTypeTemplate.class i
+PropertyDefinition.class i
+PropertyDefinitionTemplate.class i
+source launcher
+@ org/osgi/
+framework/
+@ org/osgi/framework/
+AdaptPermission$1.class
+AdaptPermission.class
+AdaptPermissionCollection.class
+AdminPermission$1.class
+AdminPermission.class
+AdminPermissionCollection.class
+AllServiceListener.class i
+Bundle.class i
+BundleActivator.class i
+BundleContext.class i
+BundleEvent.class
+BundleException.class
+BundleListener.class i
+BundlePermission.class
+BundlePermissionCollection.class
+BundleReference.class i
+CapabilityPermission$1.class
+CapabilityPermission$Properties.class
+CapabilityPermission.class
+CapabilityPermissionCollection.class
+Configurable.class i
+Constants.class i
+Filter.class i
+FilterImpl$And.class
+FilterImpl$Approx.class
+FilterImpl$CaseInsensitiveMap.class
+FilterImpl$DictionaryMap.class
+FilterImpl$Equal.class
+FilterImpl$GreaterEqual.class
+FilterImpl$Item.class
+FilterImpl$LessEqual.class
+FilterImpl$Not.class
+FilterImpl$Or.class
+FilterImpl$Parser.class
+FilterImpl$Present.class
+FilterImpl$ServiceReferenceMap.class
+FilterImpl$Substring.class
+FilterImpl.class
+FrameworkEvent.class
+FrameworkListener.class i
+FrameworkUtil$DNChainMatching.class
+FrameworkUtil$DictionaryAsMap$Entry.class
+FrameworkUtil$DictionaryAsMap$EntryIterator.class
+FrameworkUtil$DictionaryAsMap$EntrySet.class
+FrameworkUtil$DictionaryAsMap$KeyIterator.class
+FrameworkUtil$DictionaryAsMap$KeySet.class
+FrameworkUtil$DictionaryAsMap.class
+FrameworkUtil$MapAsDictionary.class
+FrameworkUtil.class
+InvalidSyntaxException.class
+PackagePermission$1.class
+PackagePermission.class
+PackagePermissionCollection.class
+PrototypeServiceFactory.class i
+ServiceEvent.class
+ServiceException.class
+ServiceFactory.class i
+ServiceListener.class i
+ServiceObjects.class i
+ServicePermission$1.class
+ServicePermission$Properties$Entry.class
+ServicePermission$Properties.class
+ServicePermission.class
+ServicePermissionCollection.class
+ServiceReference.class i
+ServiceRegistration.class i
+SignerProperty.class
+SynchronousBundleListener.class i
+UnfilteredServiceListener.class i
+Version.class
+VersionRange.class
+connect/
+dto/
+hooks/
+launch/
+namespace/
+package-info.class i
+startlevel/
+wiring/
+source classpath
+@ org/osgi/
+framework/
+@ org/osgi/framework/
+AdaptPermission$1.class
+AdaptPermission.class
+AdaptPermissionCollection.class
+AdminPermission$1.class
+AdminPermission.class
+AdminPermissionCollection.class
+AllServiceListener.class i
+Bundle.class i
+BundleActivator.class i
+BundleContext.class i
+BundleEvent.class
+BundleException.class
+BundleListener.class i
+BundlePermission.class
+BundlePermissionCollection.class
+BundleReference.class i
+CapabilityPermission$1.class
+CapabilityPermission$Properties.class
+CapabilityPermission.class
+CapabilityPermissionCollection.class
+Configurable.class i
+Constants.class i
+Filter.class i
+FilterImpl$And.class
+FilterImpl$Approx.class
+FilterImpl$CaseInsensitiveMap.class
+FilterImpl$DictionaryMap.class
+FilterImpl$Equal.class
+FilterImpl$GreaterEqual.class
+FilterImpl$Item.class
+FilterImpl$LessEqual.class
+FilterImpl$Not.class
+FilterImpl$Or.class
+FilterImpl$Parser.class
+FilterImpl$Present.class
+FilterImpl$ServiceReferenceMap.class
+FilterImpl$Substring.class
+FilterImpl.class
+FrameworkEvent.class
+FrameworkListener.class i
+FrameworkUtil$DNChainMatching.class
+FrameworkUtil$DictionaryAsMap$Entry.class
+FrameworkUtil$DictionaryAsMap$EntryIterator.class
+FrameworkUtil$DictionaryAsMap$EntrySet.class
+FrameworkUtil$DictionaryAsMap$KeyIterator.class
+FrameworkUtil$DictionaryAsMap$KeySet.class
+FrameworkUtil$DictionaryAsMap.class
+FrameworkUtil$MapAsDictionary.class
+FrameworkUtil.class
+InvalidSyntaxException.class
+PackagePermission$1.class
+PackagePermission.class
+PackagePermissionCollection.class
+PrototypeServiceFactory.class i
+ServiceEvent.class
+ServiceException.class
+ServiceFactory.class i
+ServiceListener.class i
+ServiceObjects.class i
+ServicePermission$1.class
+ServicePermission$Properties$Entry.class
+ServicePermission$Properties.class
+ServicePermission.class
+ServicePermissionCollection.class
+ServiceReference.class i
+ServiceRegistration.class i
+SignerProperty.class
+SynchronousBundleListener.class i
+UnfilteredServiceListener.class i
+Version.class
+VersionRange.class
+connect/
+dto/
+hooks/
+launch/
+namespace/
+package-info.class i
+startlevel/
+wiring/

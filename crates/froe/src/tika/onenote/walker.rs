@@ -1,0 +1,462 @@
+//! `OneNoteTreeWalker` with the parser's default `OneNoteTreeWalkerOptions`:
+//! `crawlAllFileNodesFromRoot`, so every file node of the root list is
+//! walked depth first — its child list, its property set, its file data —
+//! and every object a property refers to is walked again where it is
+//! referred to.
+//!
+//! What becomes text:
+//!
+//! * `TextExtendedAscii` (`0x1C003498`): its bytes as US-ASCII in a `p`;
+//! * `RichEditTextUnicode` (`0x1C001C22`): the UTF-16LE text before the
+//!   first aligned pair of zero bytes — none, or one at the start, writes
+//!   nothing — as a `p`, or as an `a` with the hyperlink's display text
+//!   when it matches `﷟HYPERLINK\s+"([^"]+)"([^"]+)$`;
+//! * file data: an embedded parse of the bytes (which writes nothing in
+//!   the image) and an empty `div class="embedded"`.
+//!
+//! The options name three UTF-16 properties to print, but the walker asks
+//! the set for the property's ID object rather than its enum, so no
+//! UTF-16 property is ever printed. Authors and timestamps are collected
+//! for the metadata Tika sets after the walk.
+
+use std::collections::HashMap;
+
+use super::store::{
+    ChunkReference, Cursor, ExtendedGuid, Fault, FileAccess, FileNode, FileNodeList, Outcome,
+    PropertyValue,
+};
+use crate::tika::embedded::parse_embedded;
+use crate::tika::metadata::Metadata;
+use crate::tika::sink::{Document, Halt};
+use crate::tika::{ExtractionError, Options};
+
+/// The property IDs the walk branches on (`OneNotePropertyEnum`).
+mod property {
+    pub(super) const LAST_MODIFIED_TIME_STAMP: i64 = 0x1800_1D77;
+    pub(super) const CREATION_TIME_STAMP: i64 = 0x1400_1D09;
+    pub(super) const LAST_MODIFIED_TIME: i64 = 0x1400_1D7A;
+    pub(super) const AUTHOR: i64 = 0x1C00_1D75;
+    pub(super) const AUTHOR_MOST_RECENT: i64 = 0x2000_1D79;
+    pub(super) const AUTHOR_ORIGINAL: i64 = 0x2000_1D78;
+    pub(super) const TEXT_EXTENDED_ASCII: i64 = 0x1C00_3498;
+    pub(super) const RG_OUTLINE_INDENT_DISTANCE: i64 = 0x1C00_1C12;
+    pub(super) const NOTEBOOK_MANAGEMENT_ENTITY_GUID: i64 = 0x1C00_1C30;
+    pub(super) const RICH_EDIT_TEXT_UNICODE: i64 = 0x1C00_1C22;
+}
+
+/// Seconds from 1970 to 1980 (`TIME32_EPOCH_DIFF_1980`).
+const TIME32_EPOCH_DIFFERENCE: i64 = 315_532_800;
+/// Seconds from 1970 to 1601 (`DATETIME_EPOCH_DIFF_1601`).
+const DATETIME_EPOCH_DIFFERENCE: i64 = -11_644_473_600;
+/// Walk depth (`walkFileNode` frames) froe follows; past it the image's
+/// outcome depends on its thread's stack.
+const MAXIMUM_WALK_DEPTH: usize = 256;
+/// `walkFileNode` calls froe makes before it refuses a walk whose shared
+/// references multiply it.
+const MAXIMUM_VISITS: u64 = 2_000_000;
+/// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
+const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
+
+/// What the walk collects for the metadata set after it.
+#[derive(Debug, Default)]
+pub(super) struct Collected {
+    /// `authors`, as their UTF-16LE bytes, in first-seen order.
+    pub(super) authors: Vec<Vec<u8>>,
+    /// `mostRecentAuthors`.
+    pub(super) most_recent_authors: Vec<Vec<u8>>,
+    /// `originalAuthors`.
+    pub(super) original_authors: Vec<Vec<u8>>,
+    /// `lastModifiedTimestamp` in epoch seconds; `None` for `Instant.MIN`.
+    pub(super) last_modified_timestamp: Option<i64>,
+    /// `creationTimestamp`.
+    pub(super) creation_timestamp: i64,
+    /// `lastModified`.
+    pub(super) last_modified: i64,
+}
+
+/// The walk over a deserialized document.
+pub(super) struct Walker<'w, 'm, 'a> {
+    document: &'w mut Document<'m>,
+    file: &'w mut FileAccess<'a>,
+    root: &'w FileNodeList,
+    objects: &'w HashMap<ExtendedGuid, Vec<usize>>,
+    options: Options<'w>,
+    /// What the metadata will be made of.
+    pub(super) collected: Collected,
+    most_recent_author_next: bool,
+    original_author_next: bool,
+    /// The nodes being walked, with the events written when each began.
+    stack: Vec<(usize, u64)>,
+    events: u64,
+    visits: u64,
+}
+
+impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
+    /// A walk of `root`, resolving references through `objects`.
+    pub(super) fn new(
+        document: &'w mut Document<'m>,
+        file: &'w mut FileAccess<'a>,
+        root: &'w FileNodeList,
+        objects: &'w HashMap<ExtendedGuid, Vec<usize>>,
+        options: Options<'w>,
+    ) -> Self {
+        Self {
+            document,
+            file,
+            root,
+            objects,
+            options,
+            collected: Collected {
+                creation_timestamp: i64::MAX,
+                last_modified: i64::MIN,
+                ..Collected::default()
+            },
+            most_recent_author_next: false,
+            original_author_next: false,
+            stack: Vec::new(),
+            events: 0,
+            visits: 0,
+        }
+    }
+
+    /// `walkTree`: the root list.
+    pub(super) fn walk(&mut self) -> Outcome {
+        self.walk_list(self.root)
+    }
+
+    /// `walkFileNodeList`.
+    fn walk_list(&mut self, list: &'w FileNodeList) -> Outcome {
+        for child in &list.children {
+            self.walk_node(child)?;
+        }
+        Ok(())
+    }
+
+    /// `walkFileNode`, with the recursion bounds froe needs: a node met
+    /// again inside its own walk repeats forever.
+    fn walk_node(&mut self, node: &'w FileNode) -> Outcome {
+        self.visits += 1;
+        if self.visits > MAXIMUM_VISITS {
+            return Err(Fault::refused(
+                "OneNoteParser: the walk revisits shared objects more often than froe follows",
+            ));
+        }
+        let key = std::ptr::from_ref(node) as usize;
+        let repeated = self.stack.iter().find(|(seen, _)| *seen == key).copied();
+        if let Some((_, events_then)) = repeated
+            && events_then == self.events
+        {
+            // The object refers back to itself and writes nothing on the
+            // way: the recursion ends in `StackOverflowError`.
+            return Err(Fault::thrown(
+                "StackOverflowError: an object refers to itself",
+            ));
+        }
+        if self.stack.len() >= MAXIMUM_WALK_DEPTH {
+            return Err(self.too_deep());
+        }
+        self.stack.push((key, self.events));
+        let outcome = self.walk_node_body(node);
+        self.stack.pop();
+        outcome
+    }
+
+    /// Past the depth froe follows. A cycle that writes text never ends:
+    /// without a write limit it ends in an exception whichever comes
+    /// first (`StackOverflowError` or the zip-bomb check); with one, it
+    /// depends on how deep the image's stack is.
+    fn too_deep(&self) -> Fault {
+        let mut keys: Vec<usize> = self.stack.iter().map(|(key, _)| *key).collect();
+        keys.sort_unstable();
+        let cyclic = keys.windows(2).any(|pair| pair[0] == pair[1]);
+        if cyclic && self.options.write_limit.is_none() {
+            Fault::thrown("StackOverflowError: objects refer to each other without end")
+        } else {
+            Fault::refused(
+                "OneNoteParser: the walk nests deeper than froe follows; where the image's stack \
+                 ends is not part of the input",
+            )
+        }
+    }
+
+    /// The child list, the property set, the file data.
+    fn walk_node_body(&mut self, node: &'w FileNode) -> Outcome {
+        if node.children.has_header {
+            self.walk_list(&node.children)?;
+        }
+        if let Some(properties) = &node.property_set {
+            self.walk_properties(properties)?;
+        }
+        if let Some(file_data) = node.file_data
+            && file_data != ChunkReference::NIL
+        {
+            self.walk_file_data(file_data)?;
+        }
+        Ok(())
+    }
+
+    /// `walkFileDataStoreObjectReference` and `handleEmbedded`.
+    fn walk_file_data(&mut self, file_data: ChunkReference) -> Outcome {
+        let mut content = Cursor::at_file(self.file);
+        content.reposition(self.file, file_data)?;
+        if file_data.count > self.file.size() {
+            return Err(Fault::thrown(
+                "TikaMemoryLimitException: file data store cb",
+            ));
+        }
+        let length = file_data.count as i32;
+        if length < 0 {
+            return Err(Fault::thrown("IllegalArgumentException: capacity < 0"));
+        }
+        let Ok(bytes) = self.file.read_exact(length as usize) else {
+            // The `IOException` is recorded on the parent's metadata.
+            self.document
+                .metadata
+                .add_name(EMBEDDED_STREAM_EXCEPTION, "java.io.IOException");
+            return Ok(());
+        };
+        let mut embedded_metadata = Metadata::new();
+        parse_embedded(
+            self.document,
+            &bytes,
+            &mut embedded_metadata,
+            false,
+            self.options,
+        )
+        .map_err(from_halt)?;
+        self.event();
+        self.document
+            .start_with_class("div", Some("embedded"))
+            .map_err(from_halt)?;
+        self.document.end("div").map_err(from_halt)
+    }
+
+    /// `processPropertySet`.
+    fn walk_properties(&mut self, properties: &'w [PropertyValue]) -> Outcome {
+        for value in properties {
+            self.walk_property(value)?;
+        }
+        Ok(())
+    }
+
+    /// `processPropertyValue`: the value by its property, then the objects
+    /// it refers to, then its nested values.
+    fn walk_property(&mut self, value: &'w PropertyValue) -> Outcome {
+        match value.property_id {
+            property::LAST_MODIFIED_TIME_STAMP => {
+                let seconds = value.scalar / 10_000_000 + DATETIME_EPOCH_DIFFERENCE;
+                let latest = &mut self.collected.last_modified_timestamp;
+                if latest.is_none_or(|current| seconds > current) {
+                    *latest = Some(seconds);
+                }
+            }
+            property::CREATION_TIME_STAMP => {
+                let created = value.scalar.wrapping_add(TIME32_EPOCH_DIFFERENCE);
+                self.collected.creation_timestamp = self.collected.creation_timestamp.min(created);
+            }
+            property::LAST_MODIFIED_TIME => {
+                let modified = value.scalar.wrapping_add(TIME32_EPOCH_DIFFERENCE);
+                self.collected.last_modified = self.collected.last_modified.max(modified);
+            }
+            property::AUTHOR => self.author(value)?,
+            property::AUTHOR_MOST_RECENT => self.most_recent_author_next = true,
+            property::AUTHOR_ORIGINAL => self.original_author_next = true,
+            _ if (1..=6).contains(&value.property_type) => {}
+            _ => self.data(value)?,
+        }
+        for id in &value.compact_ids {
+            if let Some(path) = self.objects.get(id) {
+                let node = self.dereference(path)?;
+                self.walk_node(node)?;
+            }
+        }
+        self.walk_properties(&value.property_set)
+    }
+
+    /// `FileNodePtr.dereference`.
+    fn dereference(&self, path: &[usize]) -> Outcome<&'w FileNode> {
+        let Some((&first, rest)) = path.split_first() else {
+            return Err(Fault::thrown("NullPointerException: an empty node path"));
+        };
+        let missing = || Fault::thrown("IndexOutOfBoundsException: a node path past its list");
+        let mut node = self.root.children.get(first).ok_or_else(missing)?;
+        for &index in rest {
+            node = node.children.children.get(index).ok_or_else(missing)?;
+        }
+        Ok(node)
+    }
+
+    /// `getAuthor`, filed by the flag the previous property left.
+    fn author(&mut self, value: &PropertyValue) -> Outcome {
+        let bytes = self.raw_bytes(value.raw_data)?;
+        let set = if self.most_recent_author_next {
+            &mut self.collected.most_recent_authors
+        } else if self.original_author_next {
+            &mut self.collected.original_authors
+        } else {
+            &mut self.collected.authors
+        };
+        if !set.contains(&bytes) {
+            set.push(bytes);
+        }
+        self.most_recent_author_next = false;
+        self.original_author_next = false;
+        Ok(())
+    }
+
+    /// The value's data, read as Tika reads it: whether it is printed
+    /// depends on the property, whether the read throws only on where it
+    /// points.
+    fn data(&mut self, value: &PropertyValue) -> Outcome {
+        let id = value.property_id;
+        let is_binary = matches!(
+            id,
+            property::RG_OUTLINE_INDENT_DISTANCE
+                | property::NOTEBOOK_MANAGEMENT_ENTITY_GUID
+                | property::RICH_EDIT_TEXT_UNICODE
+        );
+        if id == property::TEXT_EXTENDED_ASCII {
+            let bytes = self.raw_bytes(value.raw_data)?;
+            let text = self.decode("US-ASCII", &bytes)?;
+            return self.paragraph(&text);
+        }
+        if !is_binary {
+            self.raw_bytes(value.raw_data)?;
+            return Ok(());
+        }
+        let mut content = Cursor::at_file(self.file);
+        content.reposition(self.file, value.raw_data)?;
+        if i64::from(content.room() as i32) > self.file.size() {
+            return Err(Fault::thrown("TikaMemoryLimitException: binary property"));
+        }
+        if id == property::RICH_EDIT_TEXT_UNICODE {
+            let bytes = self.file.read_allocated(content.room() as i32)?;
+            return self.rich_text(&bytes);
+        }
+        Ok(())
+    }
+
+    /// Positions to `raw_data` and reads `size()` bytes after the
+    /// `TikaMemoryLimitException` check.
+    fn raw_bytes(&mut self, raw_data: ChunkReference) -> Outcome<Vec<u8>> {
+        let mut content = Cursor::at_file(self.file);
+        content.reposition(self.file, raw_data)?;
+        let size = content.room() as i32;
+        if i64::from(size) > self.file.size() {
+            return Err(Fault::thrown("TikaMemoryLimitException: property data"));
+        }
+        self.file.read_allocated(size)
+    }
+
+    /// `handleRichEditTextUnicode`: the text before the first aligned
+    /// pair of zero bytes.
+    fn rich_text(&mut self, bytes: &[u8]) -> Outcome {
+        let first_null = bytes
+            .chunks_exact(2)
+            .position(|pair| pair == [0, 0])
+            .map_or(0, |pair| pair * 2);
+        if first_null == 0 {
+            return Ok(());
+        }
+        let text = self.decode("UTF-16LE", &bytes[..first_null])?;
+        if let Some(display) = hyperlink_display(&text) {
+            self.event();
+            self.document.start("a").map_err(from_halt)?;
+            self.document.characters(display).map_err(from_halt)?;
+            return self.document.end("a").map_err(from_halt);
+        }
+        self.paragraph(&text)
+    }
+
+    /// `startElement("p")`, the text, `endElement("p")`.
+    fn paragraph(&mut self, text: &[u16]) -> Outcome {
+        self.event();
+        self.document.start("p").map_err(from_halt)?;
+        if !text.is_empty() {
+            self.document.characters(text).map_err(from_halt)?;
+        }
+        self.document.end("p").map_err(from_halt)
+    }
+
+    /// Decodes with the image's JDK charset `name`.
+    fn decode(&self, name: &str, bytes: &[u8]) -> Outcome<Vec<u16>> {
+        self.options.charsets.decode(name, bytes).ok_or_else(|| {
+            Fault::refused(format!(
+                "OneNoteParser: froe does not have the {name} decoder"
+            ))
+        })
+    }
+
+    /// Records that the walk wrote something.
+    fn event(&mut self) {
+        self.events += 1;
+    }
+}
+
+/// The sink's halt as a fault.
+pub(super) fn from_halt(halt: Halt) -> Fault {
+    match halt {
+        Halt::WriteLimit => Fault::Limit,
+        Halt::Error(ExtractionError::Failed { reason }) => Fault::Thrown(reason),
+        Halt::Error(ExtractionError::Unsupported { reason }) => Fault::Refused(reason),
+    }
+}
+
+/// The display text of a `﷟HYPERLINK\s+"([^"]+)"([^"]+)$` match
+/// (`Matcher.find`): group 2 runs from the closing quote of the URL to
+/// the end of the text, so it matches only where no quote follows.
+fn hyperlink_display(text: &[u16]) -> Option<&[u16]> {
+    const KEYWORD: &[u8] = b"HYPERLINK";
+    const QUOTE: u16 = b'"' as u16;
+    let is_space = |unit: u16| matches!(unit, 0x20 | 0x09 | 0x0a | 0x0b | 0x0c | 0x0d);
+    (0..text.len()).find_map(|start| {
+        let rest = text[start..].strip_prefix(&[0xFDDF])?;
+        let keyword_matches = rest.len() >= KEYWORD.len()
+            && rest
+                .iter()
+                .zip(KEYWORD)
+                .all(|(&unit, &letter)| unit == u16::from(letter));
+        if !keyword_matches {
+            return None;
+        }
+        let rest = &rest[KEYWORD.len()..];
+        let spaces = rest.iter().take_while(|&&unit| is_space(unit)).count();
+        let rest = rest[spaces..]
+            .strip_prefix(&[QUOTE])
+            .filter(|_| spaces > 0)?;
+        let url = rest.iter().position(|&unit| unit == QUOTE)?;
+        let display = &rest[url + 1..];
+        (url > 0 && !display.is_empty() && !display.contains(&QUOTE)).then_some(display)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hyperlink_display;
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn a_hyperlink_shows_its_display_text() {
+        let text = units("see \u{FDDF}HYPERLINK \"https://example.com\"Example");
+        assert_eq!(hyperlink_display(&text), Some(&units("Example")[..]));
+    }
+
+    #[test]
+    fn a_quote_after_the_url_means_no_match() {
+        // `([^"]+)$` must run to the end without a quote.
+        let text = units("\u{FDDF}HYPERLINK \"x\"display\"tail");
+        assert_eq!(hyperlink_display(&text), None);
+    }
+
+    #[test]
+    fn the_keyword_needs_whitespace_and_a_url() {
+        assert_eq!(hyperlink_display(&units("\u{FDDF}HYPERLINK\"x\"y")), None);
+        assert_eq!(hyperlink_display(&units("\u{FDDF}HYPERLINK \"\"y")), None);
+        assert_eq!(hyperlink_display(&units("\u{FDDF}HYPERLINK \"x\"")), None);
+        let tabbed = units("\u{FDDF}HYPERLINK\t\t\"x\"y");
+        assert_eq!(hyperlink_display(&tabbed), Some(&units("y")[..]));
+    }
+}

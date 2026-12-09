@@ -1,0 +1,634 @@
+# Written by compact.py from the full files; see README.md.
+text	x
+case	xml-empty-file
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	
+inputs	0
+end
+case	xml-only-whitespace
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	   \x0a  
+inputs	0
+end
+case	xml-text-before-root
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	junk<hyphenation-info/>
+inputs	0
+end
+case	xml-unclosed-root
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c19,17;><classes>a b</\c13,8;
+inputs	0
+end
+case	xml-mismatched-end
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c40,32;patterns></\c42,17;
+inputs	0
+end
+case	xml-two-roots
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a/><b/>
+inputs	0
+end
+case	xml-text-after-root
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a/>junk
+inputs	0
+end
+case	xml-bad-attribute
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c76,19;hyphen-char value=-/\c75,20;
+inputs	0
+end
+case	xml-duplicate-attribute
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c59,37;"-"\c10,8;+"\c71,21;
+inputs	0
+end
+case	xml-attribute-lt
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c71,38;<\c61,22;
+inputs	0
+end
+case	xml-undeclared-entity
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c267,27;&foo;\c309,11;\c61,18;
+inputs	0
+end
+case	xml-bad-char-ref
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c61,28;#xD800\c64,30;
+inputs	0
+end
+case	xml-bad-char-ref-zero
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c64,29;\c60,31;
+inputs	0
+end
+case	xml-bare-ampersand
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c452,29;&\c494,13;\c61,18;
+inputs	0
+end
+case	xml-unbound-prefix
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<x:\c20,16;/>
+inputs	0
+end
+case	xml-unbound-attr-prefix
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c82,17; y:a="1"/>
+inputs	0
+end
+case	xml-comment-double-dash
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c109,19;!-- a -- b --\c100,20;
+inputs	0
+end
+case	xml-unterminated-comment
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c52,25;
+inputs	0
+end
+case	xml-illegal-char
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c186,28;\x01\c184,30;
+inputs	0
+end
+case	xml-xml-decl-late
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	 <?xml version="1.0"?><a/>
+inputs	0
+end
+case	xml-bad-version
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c25,15;2\c25,9;
+inputs	0
+end
+case	xml-bad-encoding-decl
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c50,19; encoding="no-such-enc"?><a/>
+inputs	0
+end
+case	xml-cdata-end-in-text
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>]]></a>
+inputs	0
+end
+case	xml-lt-in-text
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>a < b</a>
+inputs	0
+end
+case	xml-end-tag-only
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	</a>
+inputs	0
+end
+case	xml-doctype-after-root
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a/><!DOCTYPE a>
+inputs	0
+end
+case	xml-unterminated-cdata
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><![CDATA[ x
+inputs	0
+end
+case	xml-tag-name-digit
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<1a/>
+inputs	0
+end
+case	xml-unclosed-start-tag
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a
+inputs	0
+end
+case	xml-pi-target-xml
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><?xml x?></a>
+inputs	0
+end
+case	xml-entity-recursion
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c177,22;\c70,10; [<!ENTITY e "&e;">]><a>&e;</a>
+inputs	0
+end
+case	xml-nested-lt-in-entity
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c63,46;<b>\c63,14;
+inputs	0
+end
+case	xml-multiline-error
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c363,18;\x0a\c364,9;\x0aa b\x0a\c366,10;\x0a<\c1014,9;\x0a1ba\x0a\c1030,9;>\x0a\c393,19;
+inputs	0
+end
+case	xml-invalid-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\xc3(</a>
+inputs	0
+end
+case	xml-invalid-utf8-later
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c98,28;a b \xff\c464,29;
+inputs	0
+end
+case	xml-truncated-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\xe2\x82
+inputs	0
+end
+case	xml-latin1-undeclared
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\xe4</a>
+inputs	0
+end
+case	xml-nul-byte
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\x00</a>
+inputs	0
+end
+case	xml-eq-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a b"1"/>
+inputs	0
+end
+case	xml-element-unterminated
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a b="1"c="2"/>
+inputs	0
+end
+case	xml-etag-unterminated
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a></a x>
+inputs	0
+end
+case	xml-etag-longer
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a></ab>
+inputs	0
+end
+case	xml-etag-shorter
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<ab></a>
+inputs	0
+end
+case	xml-entity-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>&amp</a>
+inputs	0
+end
+case	xml-char-ref-no-number
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>&#;</a>
+inputs	0
+end
+case	xml-char-ref-no-hex
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>&#x;</a>
+inputs	0
+end
+case	xml-char-ref-semicolon
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>&#65 </a>
+inputs	0
+end
+case	xml-char-ref-overflow
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>&#9\c1,10;;</a>
+inputs	0
+end
+case	xml-char-ref-hex-overflow
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>&#x110000;</a>
+inputs	0
+end
+case	xml-decl-no-version
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<?xml\c551,11;UTF-8"?><a/>
+inputs	0
+end
+case	xml-decl-standalone-maybe
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c593,20;standalone="maybe"?><a/>
+inputs	0
+end
+case	xml-decl-unterminated
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c44,19;
+inputs	0
+end
+case	xml-decl-then-space
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c466,21;   \x0a 
+inputs	0
+end
+case	xml-decl-no-space
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c26,19;\c130,22;
+inputs	0
+end
+case	xml-decl-order
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c130,32;no\c739,12;\c58,12;
+inputs	0
+end
+case	xml-pi-no-target
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><?\c667,8;
+inputs	0
+end
+case	xml-pi-no-space
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><?x\x01?></a>
+inputs	0
+end
+case	xml-invalid-prolog
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\x01<a/>
+inputs	0
+end
+case	xml-invalid-misc
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a/>\x01
+inputs	0
+end
+case	xml-invalid-attribute
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a b="\x01"/>
+inputs	0
+end
+case	xml-invalid-comment
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><!-- \x01 --></a>
+inputs	0
+end
+case	xml-invalid-cdata
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c754,12;\x01]]></a>
+inputs	0
+end
+case	xml-invalid-pi
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><?x \x01?></a>
+inputs	0
+end
+case	xml-prolog-reference
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	&x;<a/>
+inputs	0
+end
+case	xml-lone-high-surrogate
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\xff\xfe<\x00a\x00>\x00\x00\xd8x\x00<\x00/\x00a\x00>\x00
+inputs	0
+end
+case	xml-lone-low-surrogate
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c20,9;\xdc\c18,8;
+inputs	0
+end
+case	xml-utf8-surrogate-bits
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\xf5\x80\x80\x80</a>
+inputs	0
+end
+case	xml-utf8-deep
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c583,32;c d e f g\c689,21;a1b\xc3\c1718,30;
+inputs	0
+end
+case	xml-utf8-in-name
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1140,22;\x80sses\c1559,21;
+inputs	0
+end
+case	xml-attribute-ns-duplicate
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a xmlns:p="u" xmlns:q="u" p:x="1" q:x="2"/>
+inputs	0
+end
+case	xml-attribute-open-quote
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a b=1/>
+inputs	0
+end
+case	xml-markup-in-content
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><!x></a>
+inputs	0
+end
+case	xml-comment-start
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><!-x></a>
+inputs	0
+end
+case	xml-entity-name-missing
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>& x;</a>
+inputs	0
+end
+case	xml-doctype-twice
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1086,13;\c1098,13;/>
+inputs	0
+end
+case	xml-standalone-undeclared
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c469,32;yes\c1019,15;SYSTEM "\c189,11;.dtd"><a\c1724,8;a>
+inputs	0
+end
+case	xml-internal-undeclared
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1068,16;LEMENT a ANY>]\c43,13;
+inputs	0
+end
+case	xml-external-undeclared
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c92,49;
+inputs	0
+end
+case	xml-entity-unbalanced
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1160,28;x\c1161,12;b></a>
+inputs	0
+end
+case	xml-entity-recursion-deep
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1270,26;f;">\c17,9;f "x&g\c18,12;g\c1305,19;
+inputs	0
+end
+case	xml-crlf-positions
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\x0d\x0a\x0d\x0a<b>\x0d</c></a>
+inputs	0
+end
+case	xml-crlf-double
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\x0d\x0d\c109,8;
+inputs	0
+end
+case	xml-crlf-mixed
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a>\x0d\x0a\x0d\x0d\x0ax\c18,9;
+inputs	0
+end
+case	xml-crlf-comment
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><!--\x0dx --\c721,8;
+inputs	0
+end
+case	xml-crlf-attribute
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a b="\x0d\x0d" c></a>
+inputs	0
+end
+case	xml-crlf-cdata
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c737,12;\x0d]]>\x01</a>
+inputs	0
+end
+case	xml-crlf-pi
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<a><?x \x0d?>\x01</a>
+inputs	0
+end
+case	xml-crlf-prolog
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\x0d\x0d<a>\x01</a>
+inputs	0
+end
+case	xml-bad-encoding-param
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	encoding	String	no-such-enc
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c435,20;\c888,10;utf-8"?>\x0a\c248,10;\c615,16;\c359,26;\x0a\c785,20;hyphen-min before="2" after="2"/\c1501,38;a1b\c1501,10;s\c1502,21;\x0a
+inputs	0
+end
+case	xml-utf16-param-on-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	encoding	String	UTF-16
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c218,218;
+inputs	0
+end

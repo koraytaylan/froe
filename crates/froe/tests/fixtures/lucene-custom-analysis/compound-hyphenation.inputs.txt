@@ -1,0 +1,390 @@
+# Written by compact.py from the full files; see README.md.
+text	Donaudampfschiff Donaudampfschifffahrtskapitän Rindfleischetikettierung
+text	Hauptbahnhof Haushof Aufgabe Überwachung Autoversicherung Lastkraftwagenfahrer
+text	fietsbel rijwielbanden plakwinkel ziekenhuis schoendoos huisarts
+text	sjukhusläkare bilförsäkringsbolag järnvägsstation kök
+text	short a ab abc abcd abcde DONAUDAMPF donaudampf
+text	haus-bahn hof.bahn ..hausbahn hausbahn.. 3hausbahn haus3bahn
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end
+text	x\{4093}\ud83d\ude00yz
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	d̀국_\ud835\udc00０　ÆD9कُ́é\u0085 7ら1ひ中日​Iاl่1िｶａÿlß０א\ud83d\ude00าıø*ｶİ\t&a_
+text	İ０>5\u0085>3İp０9\ud800ि­́\ud840\udc00a \udbffı０Æﾞ
+text	ÿकナÆà]GE87ら​\ud840\udc00국ıก R0à,­|!ひב\udc00क\ud835\udc00한ｶひａ­ａ語カＡ　اＡÆकُिナ­َ'कc
+text	4\ud83c\udde6ב\ud835\udc00,中­Vｶ3s0\u0085 [ナ​6\u2028h.Z０å 語ع　8åsａi8ａ)Vø\néﾞ\udc00%　\ud840\udc00ı국}าà2אıナａ日àﾞ文
+text	ı\ud800́ａ\u00853าB
+text	U­̀カ̀０ｶ​ß,#\ud83d\ude005+­&H|Ａ7\u2028\ud83c\udde6
+text	ا İ\rßבカœひａ０\ud840\udc00\nل7İ7ل\u2028̀ﾞ>لבﾞกﾞｶひÆåé่$ａåNُ　らﾞ/\u0085Ａﾞ국่1-０X0語qj­\u0085Yİ
+text	Ａ０ÿาا75G}Æ79[gひב本S\ud840\udc00Q;`ل́국ａàב\u2028ａß\udc00é０ら7\u2028']|ß국 Ætらع\ud83c\udde6<[ßก ا4
+text	ﾞُก}]ａ\udc00U=Y2กW 1Lَ中% \ud840\udc006中+ａÿक75 　​œＡבאl_  국าａ7 ø\ud840\udc00Ａａ3Mבzz
+text	ａａｶ\u0085　本０ œ　7中אאع 文カ "4|-ａ*日5p​ｶ2IàÆÿLＡि*Y\udbffلBÿ:
+text	らß\ud83c\udde6ß9א０ßbıَひéאXÿ
+text	éı語국ُבาナf\ud801\udc00００*０åらل́ı　אgiÆ日Gßå本
+text	é(اＡก 한\u0085ُع4่ｶ\u0085a\r4\u0085ﾞéَ日ı語ａC　zل́]กｶع\u2028ﾞ\t文ﾞ文c
+text	̀åカ\ré عＡاﾞカلàœ\udc00ａａ9０\ud835\udc00่F\ud83d\ude00국בıｶ​w국ﾞ9\udc00َ่日!Æ　 ａَｶｶ8ı8\ud801\udc00 4ひ_​{​\u2028
+text	ら　p\r3D.  ｶナÆ(1é국s9\r8@0w\ud83d\ude0055ا\u0085ع\udc00mि\\ｶœ0\ud835\udc00\u0085本ع０ａ4̀4[P\u2028,œÆา|ا
+text	9ａ4ø0\udbffﾞ語Iひａ9œàNS0中ａ\u2028ａ０ا\u0085'่85­4b/カ)́å
+text	カßل０0​Ａ\u0085hعา\tœａก０ø่ひN,اà語+`Ａ日œ ｶıि ​カら本 ナ1َ\nàａら̀\u2028　\rُFN
+text	à่ل​B^t2`å本\rら　14@5ع]Ａ\\\u0085ıœ국2Ａb\ud840\udc00qà"Xßß4\u2028]
+text	>
+text	िＡ文"\ud801\udc00ナ?َ語ก><ل\ud840\udc00らक­لJÆå本é
+text	6İœ​कาt語\u0085ÿ日\ud840\udc00qَ\u2028ﾞבøø?Ａ:
+text	Ａ한ก956ıHل0K1َ\ud840\udc00ﾞ日Æ'\udbff6ÿœ語ひ  ｶ(^44 82กwøﾞ０*ב\udbff̀
+text	कひßHｶＡ\udc00øกก本8Ａ 本ÿ \ud83c\udde6\u2028Æ０1ß\ud840\udc00­́6­A \ud83c\udde6œ5|23 İå​]̀14Q1文ａ日ل=40カﾞعåà
+text	\ud800a０​​"|\rَ่ 국 中p8
+text	Eøıひ­ａ ø`́m)­M　ا:6０
+text	x
+case	hyph-de-dict-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	3.0
+packed	filters/HyphenationCompoundWord_0/de.txt	Donau\x0adampf\x0aschiff\x0afahrt\x0akapit\xc3\xa4n\x0ahaus\x0abahn\x0ahof\x0ahaupt\x0arind\x0afleisch\x0aetikett\x0aierung\x0aauf\x0agabe\x0aueber\x0awachung\x0aauto\x0aversicherung\x0alast\x0akraft\x0awagen\x0afahrer\x0a
+packed	filters/HyphenationCompoundWord_0/nl.txt	fiets\x0abel\x0awiel\x0arijwiel\x0abanden\x0aband\x0aplak\x0awinkel\x0ahuis\x0aschoen\x0adoos\x0aziek\x0ahuisarts\x0aarts\x0a
+packed	filters/HyphenationCompoundWord_0/hyph.xml	<?xml version="1.0" encoding="utf-8"?>\x0a<!DOCTYPE hyphenation-info SYSTEM "\c25,11;.dtd">\x0a<\c44,16;\c19,9;-char value="-"/\c25,10;min before="2" after="2"/>\x0a<classes>\x0aaA bB cC dD eE fF gG hH iI jJ kK lL mM nN oO pP qQ rR sS tT uU vV wW xX yY zZ \xc3\xa4\xc3\x84 \xc3\xb6\xc3\x96 \xc3\xbc\xc3\x9c \xc3\x9f \xc3\xa5\xc3\x85 \xc3\xa9\xc3\x89\x0a</\c117,9;<exceptions>\x0aDonau-dampf-schiff Haupt-bahn-hof ka<hyphen pre="-" no="x" post=""/>pi-t\xc3\xa4n Rind-fleisch ver-si-che-rung\x0a</\c119,12;<patterns>\x0a.ab1 .an1 .auf1 .aus1 .be1 .ein1 .ge1 .ver1 .vor1 .zu1\x0a1ba 1be 1bi 1bo 1bu 1ca 1ce 1da 1de 1di 1do 1du 1fa 1fe 1fi 1fo 1fu 1ga 1ge 1gi 1go\x0a1gu 1ha 1he 1hi 1ho 1hu 1ka 1ke 1ki 1ko 1ku 1la 1le 1li 1lo 1lu 1ma 1me 1mi 1mo 1mu\x0a1na 1ne 1ni 1no 1nu 1pa 1pe 1pi 1po 1pu 1ra 1re 1ri 1ro 1ru 1sa 1se 1si 1so 1su\x0a1ta 1te 1ti 1to 1tu 1wa 1we 1wi 1wo 1wu 1za 1ze 1zi 1zo 1zu 1sch 1st 2ch 2ck c2k\x0an1g n1d n1k n1t r1b r1d r1g r1k r1m r1n r1s r1t l1b l1d l1g l1k l1m l1t s1s t1t\x0af1f m1m n1n l1l r1r p1p 1\xc3\xa4 1\xc3\xb6 1\xc3\xbc a1u e1i i1e 4b. 4d. 4g. 4k. 4t. 4n.\x0ahaus1 bahn1 hof1 schiff1 fahrt1 \c1214,8;1 dampf1 ge2s 3ung. 2keit 2heit 7lich 8bar 9sam e8r i9g\x0a</\c644,10;</\c994,18;
+inputs	0-6,6-71
+end
+case	hyph-de-nodict-3.0
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	3.0
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-dict-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	LUCENE_31
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-nodict-LUCENE_31
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	LUCENE_31
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-dict-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	4.0
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-nodict-4.0
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	4.0
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-dict-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-nodict-LUCENE_44
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	LUCENE_44
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-dict-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	4.7
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-nodict-4.7
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	4.7
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-dict-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	LUCENE_CURRENT
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-de-nodict-LUCENE_CURRENT
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	luceneMatchVersion	String	LUCENE_CURRENT
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-longest
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-nodict-longest
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	onlyLongestMatch	String	true
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-sizes
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt,nl.txt
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	3
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	1
+prop	filters/HyphenationCompoundWord_0	maxSubwordSize	String	6
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-sizes-zero
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minWordSize	String	0
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	0
+prop	filters/HyphenationCompoundWord_0	maxSubwordSize	String	0
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-sizes-zero-min
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	0
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-sizes-large
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	maxSubwordSize	String	40
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-negative
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	minSubwordSize	String	-1
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-bad-int
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	maxSubwordSize	String	x
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	other	String	1
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-encoding-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	encoding	String	UTF-8
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-encoding-latin1
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	encoding	String	ISO-8859-1
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-empty-dict-names
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	,
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-missing-dict
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	nope.txt
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-no-hyphenator
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+inputs	72
+end
+case	hyph-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+inputs	72
+end
+case	hyph-the-dtd
+prop	tokenizer	name	String	whitespace
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	org/apache/lucene/analysis/compound/hyphenation/hyphenation.dtd
+packed	filters/HyphenationCompoundWord_0/de.txt	\c230,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c230,83;
+inputs	72
+end
+case	hyph-after-lowercase-4.3
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/HyphenationCompoundWord_1	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_1	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_1	luceneMatchVersion	String	4.3
+packed	filters/HyphenationCompoundWord_1/de.txt	\c230,147;
+packed	filters/HyphenationCompoundWord_1/nl.txt	\c230,83;
+packed	filters/HyphenationCompoundWord_1/hyph.xml	\c1795,1105;
+inputs	0-6,6-71
+end
+case	hyph-after-lowercase-4.4
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/HyphenationCompoundWord_1	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_1	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_1	luceneMatchVersion	String	4.4
+packed	filters/HyphenationCompoundWord_1/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_1/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_1/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end
+case	hyph-keyword
+prop	tokenizer	name	String	keyword
+prop	filters/HyphenationCompoundWord_0	name	String	HyphenationCompoundWord
+prop	filters/HyphenationCompoundWord_0	hyphenator	String	hyph.xml
+prop	filters/HyphenationCompoundWord_0	dictionary	String	de.txt
+packed	filters/HyphenationCompoundWord_0/de.txt	\c1335,147;
+packed	filters/HyphenationCompoundWord_0/nl.txt	\c1335,83;
+packed	filters/HyphenationCompoundWord_0/hyph.xml	\c1335,1105;
+inputs	0-6,6-71
+end

@@ -33,6 +33,8 @@ mod suggest_tokenizer;
 mod token_limit;
 mod word_delimiter;
 
+pub mod custom;
+pub mod language;
 pub mod numeric;
 
 /// One token.

@@ -1,0 +1,225 @@
+# Written by compact.py from the full files; see README.md.
+text	x
+text	A b
+text	ab\ud835\udc00cd
+text	a b
+text	running
+text	
+text	c
+text	d e f
+case	no-tokenizer-node
+node	filters/LowerCase
+inputs	0
+end
+case	tokenizer-without-name
+node	tokenizer
+inputs	0
+end
+case	unknown-tokenizer
+prop	tokenizer	name	String	nosuch
+inputs	0
+end
+case	tokenizer-name-cased
+prop	tokenizer	name	String	WhiteSpace
+inputs	1
+end
+case	tokenizer-name-kelvin
+prop	tokenizer	name	String	Keyword
+inputs	1
+end
+case	tokenizer-name-not-string
+prop	tokenizer	name	Name	whitespace
+inputs	1
+end
+case	unknown-param
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	foo	String	bar
+inputs	0
+end
+case	unknown-params-order
+prop	tokenizer	name	String	letter
+prop	tokenizer	zeta	String	ZETA
+prop	tokenizer	alpha	String	ALPHA
+prop	tokenizer	maxTokenLength	String	MAXTOKENLENGTH
+prop	tokenizer	b	String	B
+prop	tokenizer	aa	String	AA
+prop	tokenizer	jcr:created	String	JCR:CREATED
+prop	tokenizer	Zz	String	ZZ
+prop	tokenizer	q1	String	Q1
+prop	tokenizer	q2	String	Q2
+prop	tokenizer	mixin	String	MIXIN
+inputs	0
+end
+case	unknown-params-many
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	p0	String	0
+prop	tokenizer	p7	String	1
+prop	tokenizer	p14	String	2
+prop	tokenizer	p21	String	3
+prop	tokenizer	p28	String	4
+prop	tokenizer	p35	String	5
+prop	tokenizer	p42	String	6
+prop	tokenizer	p49	String	7
+prop	tokenizer	p56	String	8
+prop	tokenizer	p63	String	9
+prop	tokenizer	p70	String	10
+prop	tokenizer	p77	String	11
+prop	tokenizer	p84	String	12
+prop	tokenizer	p91	String	13
+prop	tokenizer	p98	String	14
+prop	tokenizer	p105	String	15
+prop	tokenizer	p112	String	16
+prop	tokenizer	p119	String	17
+prop	tokenizer	p126	String	18
+prop	tokenizer	p133	String	19
+prop	tokenizer	p140	String	20
+prop	tokenizer	p147	String	21
+prop	tokenizer	p154	String	22
+prop	tokenizer	p161	String	23
+prop	tokenizer	p168	String	24
+prop	tokenizer	p175	String	25
+prop	tokenizer	p182	String	26
+prop	tokenizer	p189	String	27
+prop	tokenizer	p196	String	28
+prop	tokenizer	p203	String	29
+inputs	0
+end
+case	version-4.7
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	4.7
+inputs	2
+end
+case	version-LUCENE_47
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_47
+inputs	2
+end
+case	version-lucene_36
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	lucene_36
+inputs	2
+end
+case	version-3.0
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	3.0
+inputs	2
+end
+case	version-4.10
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	4.10
+inputs	2
+end
+case	version-LUCENE_CURRENT
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_CURRENT
+inputs	2
+end
+case	version-_4.7
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	 4.7
+inputs	2
+end
+case	version-4.7_
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	4.7 
+inputs	2
+end
+case	version-Lucene_4_7
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	Lucene_4_7
+inputs	2
+end
+case	version-
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	
+inputs	2
+end
+case	version-47
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	47
+inputs	2
+end
+case	version-2.9
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	2.9
+inputs	2
+end
+case	version-5.0
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	5.0
+inputs	2
+end
+case	version-LUCENE_30
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	LUCENE_30
+inputs	2
+end
+case	version-luceNE_current
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	String	luceNE_current
+inputs	2
+end
+case	version-long
+prop	tokenizer	name	String	letter
+prop	tokenizer	luceneMatchVersion	Long	47
+inputs	0
+end
+case	ignored-properties
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	jcr:primaryType	Name	nt:unstructured
+prop	tokenizer	jcr:mixinTypes	Strings	mix:title
+prop	tokenizer	blob	Binary	00ff
+prop	tokenizer	:hidden	String	x
+prop	tokenizer	class	String	whatever
+inputs	3
+end
+case	long-typed-param
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	foo	Long	3
+inputs	0
+end
+case	double-typed-param
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	foo	Double	2.5
+inputs	0
+end
+case	boolean-typed-param
+prop	tokenizer	name	String	whitespace
+prop	tokenizer	foo	Boolean	true
+inputs	0
+end
+case	unknown-filter
+prop	tokenizer	name	String	whitespace
+node	filters/NoSuchThing
+inputs	0
+end
+case	unknown-char-filter
+prop	tokenizer	name	String	whitespace
+node	charFilters/NoSuch
+inputs	0
+end
+case	stemmer-is-part-b
+prop	tokenizer	name	String	whitespace
+node	filters/PorterStem
+expect	unsupported
+inputs	4
+end
+case	hidden-filter-child
+prop	tokenizer	name	String	whitespace
+node	filters/:hidden
+prop	filters/:hidden	name	String	NoSuch
+inputs	3
+end
+case	filter-name-property-wins
+prop	tokenizer	name	String	whitespace
+prop	filters/foo	name	String	nosuchfilter
+inputs	0
+end
+case	multiple-inputs-fields
+prop	tokenizer	name	String	whitespace
+inputs	3,5
+field	g
+inputs	6
+field	f
+inputs	7
+end

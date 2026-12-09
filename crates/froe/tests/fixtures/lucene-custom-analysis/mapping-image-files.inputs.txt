@@ -1,0 +1,155 @@
+# Written by compact.py from the full files; see README.md.
+text	abc
+case	mapping-file-0
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1,GL.gz
+packed	charFilters/Mapping_0/m.txt	"a" => "b"\x0a
+packed	charFilters/Mapping_0/n.txt	"c" => "d"\x0a
+inputs	0
+expect	unsupported
+end
+case	mapping-file-1
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1,GL.gz/
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-2
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	//usr//share/i18n/charmaps/ISO_8859-1,GL.gz
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-3
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/lib/../share/i18n/charmaps/ISO_8859-1,GL.gz
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-4
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/bin/../../usr/share/i18n/charmaps/ISO_8859-1,GL.gz
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-5
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/./ISO_8859-1,GL.gz
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-6
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1,GL.gz,
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-7
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1,GL.gz 
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-8
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	 /usr/share/i18n/charmaps/ISO_8859-1,GL.gz
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-9
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1,GL.gz/.
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-10
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1,GL.g
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-11
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/usr/share/i18n/charmaps/ISO_8859-1\\,GL.gz
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-12
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/etc/passwd,/etc/hosts
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-13
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/etc/passwd,
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-14
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/root/a,b
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-15
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	/tmp/a,b
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end
+case	mapping-file-16
+prop	tokenizer	name	String	keyword
+prop	charFilters/Mapping_0	name	String	Mapping
+prop	charFilters/Mapping_0	mapping	String	m.txt,n.txt
+packed	charFilters/Mapping_0/m.txt	\c22,11;
+packed	charFilters/Mapping_0/n.txt	\c22,11;
+inputs	0
+expect	unsupported
+end

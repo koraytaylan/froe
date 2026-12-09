@@ -20,7 +20,7 @@ use super::predicate::{Named, Predicate, ascii_lower, ascii_upper};
 use super::source::remove_quoting;
 use super::study;
 use super::unicode::{to_lower_case, to_upper_case};
-use super::{Limit, Limits, PatternSyntaxError, RegexError};
+use super::{Limit, Limits, OutOfBounds, PatternSyntaxError, RegexError};
 
 /// The inline flags of §3.7, with Java's bit values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,6 +82,7 @@ pub(super) fn compile(pattern: &str, limits: Limits) -> Result<Program, RegexErr
             group_count: 1,
             local_count: 0,
             memo_count: 0,
+            named_groups: Vec::new(),
         });
     }
     let points: Vec<u32> = pattern.chars().map(u32::from).collect();
@@ -191,6 +192,7 @@ impl Parser<'_> {
             group_count: self.capturing_groups,
             local_count: self.local_count,
             memo_count,
+            named_groups: self.named_groups,
         })
     }
 
@@ -297,10 +299,12 @@ impl Parser<'_> {
     /// `temp[index]`; Java throws `ArrayIndexOutOfBoundsException` past the
     /// sentinels.
     fn at(&self, index: usize) -> Result<u32, RegexError> {
-        self.text
-            .get(index)
-            .copied()
-            .ok_or(RegexError::IndexOutOfBounds)
+        self.text.get(index).copied().ok_or_else(|| {
+            RegexError::IndexOutOfBounds(array_read(
+                i64::try_from(index).unwrap_or(i64::MAX),
+                self.text.len(),
+            ))
+        })
     }
 
     fn is_commenting(&self) -> bool {
@@ -352,7 +356,7 @@ impl Parser<'_> {
         self.cursor = self
             .cursor
             .checked_sub(1)
-            .ok_or(RegexError::IndexOutOfBounds)?;
+            .ok_or_else(|| RegexError::IndexOutOfBounds(array_read(-1, self.text.len())))?;
         Ok(())
     }
 
@@ -662,4 +666,14 @@ impl Parser<'_> {
             Ok(self.slice(buffer, has_supplementary))
         }
     }
+}
+
+/// A read of `temp[index]` past the array, as Java's
+/// `ArrayIndexOutOfBoundsException` reports it.
+fn array_read(index: i64, length: usize) -> OutOfBounds {
+    let clamp = |value: i64| i32::try_from(value).unwrap_or(i32::MAX);
+    OutOfBounds::new(
+        clamp(index),
+        clamp(i64::try_from(length).unwrap_or(i64::MAX)),
+    )
 }

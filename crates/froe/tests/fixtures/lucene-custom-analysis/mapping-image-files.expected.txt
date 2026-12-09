@@ -1,0 +1,53 @@
+# Written by compact.py from the full files; see README.md.
+case	mapping-file-0
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1,GL.gz
+end
+case	mapping-file-1
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1,GL.gz/
+end
+case	mapping-file-2
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: //usr//share/i18n/charmaps/ISO_8859-1,GL.gz
+end
+case	mapping-file-3
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /lib/../share/i18n/charmaps/ISO_8859-1,GL.gz
+end
+case	mapping-file-4
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /bin/../../usr/share/i18n/charmaps/ISO_8859-1,GL.gz
+end
+case	mapping-file-5
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/./ISO_8859-1,GL.gz
+end
+case	mapping-file-6
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1
+end
+case	mapping-file-7
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1
+end
+case	mapping-file-8
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1
+end
+case	mapping-file-9
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1
+end
+case	mapping-file-10
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1
+end
+case	mapping-file-11
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /usr/share/i18n/charmaps/ISO_8859-1,GL.gz
+end
+case	mapping-file-12
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /etc/passwd
+end
+case	mapping-file-13
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /etc/passwd
+end
+case	mapping-file-14
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /root/a
+end
+case	mapping-file-15
+error	java.lang.IllegalArgumentException: Error occurred while initializing type class org.apache.lucene.analysis.charfilter.MappingCharFilterFactory | java.io.IOException: Resource not found: /tmp/a
+end
+case	mapping-file-16
+b71131792c8f181e
+end
+

@@ -1,0 +1,300 @@
+# Written by compact.py from the full files; see README.md.
+text	
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+text	ΟΔΥΣΣΕΥΣ όδυσσεύς Σίσυφος
+text	Москва — столица России 2024
+text	العربية كِتَابٌ ١٢٣
+text	עברית שלום ד״ר
+text	हिन्दी भाषा १२३
+text	中文分词测试 漢字かなカナ ひらがな
+text	한국어 텍스트 각
+text	ภาษาไทยง่ายนิดเดียว
+text	ខ្មែរ သာသာ ລາວ
+text	emoji \ud83d\ude00\ud83d\ude01 x\ud83d\udc4dy \ud835\udc00\ud835\udc01 \ud840\udc00\ud840\udc01
+text	\ud801\udc00\ud801\udc01 \ud801\udc28 deseret
+text	lone \ud800 high \udc00 low \ud800\ud800 pair\udbff\udfff
+text	nbsp figure narrow ideo　ogham nel\u0085sep\u2028para\u2029
+text	fs\u001cgs\u001dus\u001fx\u000bvt\u000cff
+text	zero​width‍joiner‌non soft­hyphen
+text	combining é à ́start ñ
+text	ＡＢＣ１２３ ｶﾞﾎﾟ ﾊﾝｶｸ
+text	<p>Some <b>bold</b> &amp; &lt;escaped&gt; text&#x41;&#66;</p><!-- comment --><script>x</script>
+text	123 456.789 1e10 0x1F -5 +7 12:30 2024-01-01
+text	a\{299}
+text	ab\ud83d
+text	\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00
+text	UPPER lower MiXeD camelCase PowerShot j2se SD500 500-42 wi-fi-4
+text	ⅠⅡ ⅰ ½ ² ٣٤ ۵ ๑๒
+text	Αθήνα ΆΈΉ ςσ
+text	file:///C:/Program%20Files/x.txt ftp://u:p@h:21/d mailto:a@b.co
+text	/usr/local/bin/../share/./man //double\\\\back
+text	̀>中Ａ０ZB%5ı3aعา9!;\u2028œ語
+text	ı\u2028\ud840\udc006 ا​ひ한\né\ud840\udc00&8Ａא1h\ud83d\ude00wH/中\ud83c\udde6０`t>\udbffＡ́ ​한ÿ̀\ud840\udc00ø
+text	27Sらकk/\ud801\udc00本ßÆカ\u2028/5ら本^日عd]\r 6\udbffœ 
+text	าpßกåC בُ7n\ud835\udc00(s​ａ̀9+א０1
+text	à 3لRｶ­한BPDé０w@０459
+text	l０#B9कَｶB\ud801\udc00ナ $日Géａらﾞ̀اＡ>5
+text	é4øe*ＡひNａ{­文]文\u0085국בาœ\ud801\udc003$ﾞQา+日Æ­̀3ａאK]Æßｶm ｶIَ>ø./́1é\u0085​ﾞ 日
+text	@ナאÿ\u2028œ\u2028क０่\ud801\udc00#ＡＡ\u0085\u00859Så;4z7&日ُ́pاéœÿ1ı̀8​İ%ÿ０ב
+text	k&\r本ø+\ud83d\ude00lＡHل1;6ｶDN$
+text	7本0าhعß!àらvُå本(า\udbff\u0085_ø#ｶ4 *\ud801\udc00S8\u0085\ud801\udc00ｶاａ\ud801\udc00文0ıH*Ａ０　\ud840\udc00ひ+8\ud835\udc00à\u0085Ａ \u0085İ​ع
+text	א　Ａl\u0085ıPカ文ُ9\ud840\udc00i.ıא\r\ud840\udc00\n1語文[0िل
+text	q:ﾞﾞｶÆx/ａ中8\ud840\udc00ÆnÿＡøÿ7wÆｶ語ع０ナら中ع%日中ि０i\udc00　ı本語t ０s\u0085|!]-\ud801\udc00文
+text	　ß\udc00국　\ud801\udc00ﾞ국文 क한\u0085ａq­5́ıÆÆａ
+text	İาعُq3אひ2ＡÆ０\u0085\udc00
+text	dog fast\tgib wood\tquick
+text	york fi  brown , d\nyork  hi  wood\nof  b , y
+text	foo wi hi\tend\nhi
+text	fi , bar hello , the
+text	a d  z z ny\tfox , z and , y of
+text	woods\tred c\tand The FOX of  the speedy
+text	fox
+text	end FOX\ne foo new hi z  brown e\tz
+text	quick\nfast TV\twoods quick Lazy Lazy o'reilly z
+text	new\tbar bar end\twi
+text	red red z end wi  york\te ny GB jumps  x
+text	e hello FOX
+text	brown\thi\ne\twoods gib  tv is
+text	z , b\nquick , speedy
+text	GB new
+text	new jumps  woods wi , tv FOX , and o'reilly , z
+text	c\tis y  red  o'reilly fi speedy\td\nx
+text	Quick FOX\nend quick d , york\nny\tx86_64 jumps , c
+text	Lazy of\nfox\ne a , tv , and a foo ny c\ne
+text	bar red foo tv foo\nwood tv , york\tfoo\nx86_64  fox The
+text	TV fox
+text	brown o'reilly , and GB\nThe , fox  jumps\twi\tQuick\nFOX\tTV  Quick
+text	The
+text	GB  and the , woods  wood x86_64 tv\tlazy , ny
+text	speedy , hi\nc  b , ny  d Lazy\tjumps
+text	of  FOX y a
+text	foo , new z a\tyork
+text	bar TV b , gib  GB\nThe o'reilly new z  foo\tfi
+text	x  x Quick Lazy\no'reilly  x , ny Lazy , woods
+text	TV end fi Lazy  tv\nfi fast\nquick Lazy
+text	york wi brown\tand\to'reilly brown , gib hi
+text	fox\nfi The\tny , FOX , GB , d\nGB , c
+text	forest fi fox  of , wood fox speedy , is\te o'reilly lazy , a
+text	the\tLazy y
+text	fi TV  forest , fox , e bar
+text	fast y\tfi\tbrown
+text	o'reilly
+text	the
+text	the the
+text	of the
+text	the quick
+text	quick the
+text	a b c the d of e
+text	The Of THE of
+text	is the a of
+text	end of the line
+text	THE QUICK
+text	x the y the z
+case	commongrams-default
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-default-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	ignoreCase	String	true
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-file
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	c.txt
+packed	filters/CommonGrams_0/c.txt	# common words\x0athe\x0aof\x0aA\x0aand\x0a\x0aIs\x0a
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-file-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	c.txt
+prop	filters/CommonGrams_0	ignoreCase	String	true
+packed	filters/CommonGrams_0/c.txt	\c32,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-snowball
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	c.txt
+prop	filters/CommonGrams_0	format	String	Snowball
+packed	filters/CommonGrams_0/c.txt	the | article\x0aof and | conj\x0aIs\x0a
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-other-format
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	c.txt
+prop	filters/CommonGrams_0	format	String	whatever
+packed	filters/CommonGrams_0/c.txt	\c63,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-format-without-words
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	format	String	snowball
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-comma-words
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	,
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	nope.txt
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-bad-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	c.txt
+packed	filters/CommonGrams_0/c.txt	the\x0a\xff\x0a
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	foo	String	1
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-version-30
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGrams_0	words	String	c.txt
+prop	filters/CommonGrams_0	ignoreCase	String	true
+prop	filters/CommonGrams_0	luceneMatchVersion	String	3.0
+packed	filters/CommonGrams_0/c.txt	\c38,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-after-stop
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	of\x0a
+prop	filters/CommonGrams_1	name	String	CommonGrams
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-letter
+prop	tokenizer	name	String	letter
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/CommonGrams_1	name	String	CommonGrams
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-default
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-default-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	ignoreCase	String	true
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-file
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	c.txt
+packed	filters/CommonGramsQuery_0/c.txt	\c35,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-file-ignorecase
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	c.txt
+prop	filters/CommonGramsQuery_0	ignoreCase	String	true
+packed	filters/CommonGramsQuery_0/c.txt	\c32,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-snowball
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	c.txt
+prop	filters/CommonGramsQuery_0	format	String	Snowball
+packed	filters/CommonGramsQuery_0/c.txt	\c168,31;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-other-format
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	c.txt
+prop	filters/CommonGramsQuery_0	format	String	whatever
+packed	filters/CommonGramsQuery_0/c.txt	\c63,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-format-without-words
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	format	String	snowball
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-comma-words
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	,
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-missing-file
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	nope.txt
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-bad-utf8
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	c.txt
+packed	filters/CommonGramsQuery_0/c.txt	the\x0a\xff\x0a
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-unknown-param
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	foo	String	1
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-version-30
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGramsQuery_0	name	String	CommonGramsQuery
+prop	filters/CommonGramsQuery_0	words	String	c.txt
+prop	filters/CommonGramsQuery_0	ignoreCase	String	true
+prop	filters/CommonGramsQuery_0	luceneMatchVersion	String	3.0
+packed	filters/CommonGramsQuery_0/c.txt	\c38,32;
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-after-stop
+prop	tokenizer	name	String	whitespace
+prop	filters/Stop_0	name	String	Stop
+prop	filters/Stop_0	words	String	s.txt
+packed	filters/Stop_0/s.txt	of\x0a
+prop	filters/CommonGramsQuery_1	name	String	CommonGramsQuery
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongramsquery-letter
+prop	tokenizer	name	String	letter
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/CommonGramsQuery_1	name	String	CommonGramsQuery
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end
+case	commongrams-then-query
+prop	tokenizer	name	String	whitespace
+prop	filters/CommonGrams_0	name	String	CommonGrams
+prop	filters/CommonGramsQuery_1	name	String	CommonGramsQuery
+inputs	0-40,0,41-54,0,55-68,0,69-84,0,85-100
+end

@@ -1,0 +1,580 @@
+//! The handler chain a parser writes into, as far as the text depends on it.
+//!
+//! A parser writes SAX events to Tika 1.28.5's `XHTMLContentHandler`
+//! (`org.apache.tika.sax`), a `SafeContentHandler`; they pass through
+//! `CompositeParser`'s `TaggedContentHandler` and `AutoDetectParser`'s
+//! `SecureContentHandler` to Oak's `WriteOutContentHandler`, which keeps
+//! the characters and ignorable whitespace and nothing else:
+//!
+//! * `XHTMLContentHandler` opens `html` and `head` lazily, writes a `meta`
+//!   element per metadata value and the `dc:title` value as the title when
+//!   the first body content arrives, a tab before `li`, `dd`, `dt`, `td`,
+//!   `th` and `frame`, and a newline after each block element it ends;
+//! * `SafeContentHandler` replaces, within each `characters` call, every
+//!   code point XML 1.0 cannot carry — and `C1` controls — with U+FFFD; a
+//!   surrogate pair split across two calls is two replacements;
+//! * `SecureContentHandler` throws once 100 elements nest, or once it has
+//!   passed more than a million characters and more than a hundred per
+//!   input byte read;
+//! * `WriteOutContentHandler` keeps whole chunks while they fit its limit,
+//!   then the part of the chunk that fits, and throws to stop the parse.
+
+use super::ExtractionError;
+use super::metadata::{Metadata, TITLE};
+
+/// Why a parse stopped early.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Halt {
+    /// `WriteOutContentHandler`'s limit: Oak keeps what was written.
+    WriteLimit,
+    /// The parse ends as [`ExtractionError`] says.
+    Error(ExtractionError),
+}
+
+impl Halt {
+    /// The image's parse throws.
+    pub(crate) fn failed(reason: impl Into<String>) -> Self {
+        Self::Error(ExtractionError::failed(reason))
+    }
+
+    /// froe does not reproduce the parse.
+    pub(crate) fn unsupported(reason: impl Into<String>) -> Self {
+        Self::Error(ExtractionError::unsupported(reason))
+    }
+}
+
+/// What a step of a parse returns.
+pub(crate) type Step<T = ()> = Result<T, Halt>;
+
+/// Elements `XHTMLContentHandler` writes itself (`AUTO`).
+const AUTO: &[&str] = &["html", "head", "body", "frameset"];
+/// Head elements (`HEAD`), which open the head instead of ending it.
+const HEAD: &[&str] = &["title", "link", "base", "meta", "script"];
+/// Elements preceded by a tab (`INDENT`).
+const INDENT: &[&str] = &["li", "dd", "dt", "td", "th", "frame"];
+/// Elements followed by a newline (`ENDLINE`).
+const ENDLINE: &[&str] = &[
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "div",
+    "ul",
+    "ol",
+    "dl",
+    "pre",
+    "hr",
+    "blockquote",
+    "address",
+    "fieldset",
+    "table",
+    "form",
+    "noscript",
+    "li",
+    "dt",
+    "dd",
+    "noframes",
+    "br",
+    "tr",
+    "select",
+    "option",
+    "link",
+    "script",
+];
+/// `SecureContentHandler`'s defaults.
+const MAXIMUM_DEPTH: usize = 100;
+const OUTPUT_THRESHOLD: u64 = 1_000_000;
+const MAXIMUM_RATIO: u64 = 100;
+const MAXIMUM_PACKAGE_ENTRY_DEPTH: usize = 10;
+
+/// An event an embedded parse's `XHTMLContentHandler` sends on from
+/// inside its body, as `EmbeddedContentHandler(BodyContentHandler(..))`
+/// passes it to the container's handler: after the embedded
+/// `SafeContentHandler` and `SecureContentHandler`, before any
+/// `WriteOutContentHandler` (the embedded chain has none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BodyEvent {
+    /// `startElement`: the element and its `class` attribute.
+    Start(String, Option<String>),
+    /// `endElement`.
+    End(String),
+    /// `characters`.
+    Characters(Vec<u16>),
+    /// `ignorableWhitespace`: the tabs and newlines `XHTMLContentHandler`
+    /// adds.
+    Whitespace(Vec<u16>),
+}
+
+/// The state of a [`Document::recording`].
+#[derive(Debug, Default)]
+struct Recording {
+    /// The body events recorded so far.
+    events: Vec<BodyEvent>,
+    /// Whether the body has started: the head's events never pass
+    /// `BodyContentHandler`.
+    in_body: bool,
+    /// Whether the characters being passed are ignorable whitespace.
+    passing_whitespace: bool,
+}
+
+/// One parse's output: the handler chain and the metadata it reads.
+pub(crate) struct Document<'m> {
+    /// The parse's `Metadata`.
+    pub(crate) metadata: &'m mut Metadata,
+    text: Vec<u16>,
+    write_limit: Option<usize>,
+    head_started: bool,
+    head_ended: bool,
+    depth: usize,
+    package_entry_depths: Vec<usize>,
+    passed_characters: u64,
+    /// The input bytes the parser has read so far, which
+    /// `SecureContentHandler` weighs the output against.
+    pub(crate) bytes_read: u64,
+    /// For an embedded parse ([`Document::recording`]), what it records
+    /// instead of writing.
+    recording: Option<Recording>,
+}
+
+impl<'m> Document<'m> {
+    /// An empty output.
+    pub(crate) fn new(metadata: &'m mut Metadata, write_limit: Option<usize>) -> Self {
+        Self {
+            metadata,
+            text: Vec::new(),
+            write_limit,
+            head_started: false,
+            head_ended: false,
+            depth: 0,
+            package_entry_depths: Vec::new(),
+            passed_characters: 0,
+            bytes_read: 0,
+            recording: None,
+        }
+    }
+
+    /// The output of an embedded parse, whose handler is
+    /// `EmbeddedContentHandler(BodyContentHandler(container's handler))`:
+    /// its `XHTMLContentHandler`, `SafeContentHandler` and
+    /// `SecureContentHandler` (with its own depth and character counts) run
+    /// as for any parse, but there is no write limit, and the events from
+    /// inside the body are recorded for [`Document::replay`] on the
+    /// container's document instead of written; `startDocument`,
+    /// `endDocument` and everything in the head are dropped.
+    pub(crate) fn recording(metadata: &'m mut Metadata) -> Self {
+        let mut document = Self::new(metadata, None);
+        document.recording = Some(Recording::default());
+        document
+    }
+
+    /// The body events a [`Document::recording`] has recorded so far.
+    pub(crate) fn take_body_events(&mut self) -> Vec<BodyEvent> {
+        self.recording
+            .as_mut()
+            .map(|recording| std::mem::take(&mut recording.events))
+            .unwrap_or_default()
+    }
+
+    /// Sends an embedded parse's body events to this document's handler
+    /// chain, as the embedded chain's last handler calls it: each element
+    /// goes through `XHTMLContentHandler` again (so block elements get a
+    /// second newline and indented ones a second tab), and everything
+    /// through this parse's `SecureContentHandler` and write limit.
+    pub(crate) fn replay(&mut self, events: &[BodyEvent]) -> Step {
+        for event in events {
+            match event {
+                BodyEvent::Start(name, class) => self.start_with_class(name, class.as_deref())?,
+                BodyEvent::End(name) => self.end(name)?,
+                BodyEvent::Characters(units) => self.characters(units)?,
+                BodyEvent::Whitespace(units) => self.ignorable_whitespace(units)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Records `event` when recording and inside the body.
+    fn record(&mut self, event: BodyEvent) {
+        if let Some(recording) = self.recording.as_mut()
+            && recording.in_body
+        {
+            recording.events.push(event);
+        }
+    }
+
+    /// What Oak indexes once the parser returned `outcome`.
+    pub(crate) fn finish(self, outcome: Step) -> Result<String, ExtractionError> {
+        match outcome {
+            Ok(()) | Err(Halt::WriteLimit) => String::from_utf16(&self.text).map_err(|_| {
+                ExtractionError::unsupported(
+                    "the write limit splits a surrogate pair, which Oak indexes as a lone \
+                     surrogate",
+                )
+            }),
+            Err(Halt::Error(error)) => Err(error),
+        }
+    }
+
+    /// `characters` of a Java `String`.
+    pub(crate) fn characters_str(&mut self, text: &str) -> Step {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        self.characters(&units)
+    }
+
+    /// `startElement` of an element with no attributes that matter.
+    pub(crate) fn start(&mut self, name: &str) -> Step {
+        self.start_with_class(name, None)
+    }
+
+    /// `startElement`, with the element's `class` attribute.
+    pub(crate) fn start_with_class(&mut self, name: &str, class: Option<&str>) -> Step {
+        if AUTO.contains(&name) {
+            return Ok(());
+        }
+        if HEAD.contains(&name) {
+            self.lazy_start_head()?;
+        } else {
+            self.lazy_end_head()?;
+        }
+        if INDENT.contains(&name) {
+            self.ignorable_whitespace(&[u16::from(b'\t')])?;
+        }
+        self.enter(name == "div" && class == Some("package-entry"))?;
+        self.record(BodyEvent::Start(name.to_owned(), class.map(str::to_owned)));
+        Ok(())
+    }
+
+    /// `endElement`.
+    pub(crate) fn end(&mut self, name: &str) -> Step {
+        if AUTO.contains(&name) {
+            return Ok(());
+        }
+        self.leave();
+        self.record(BodyEvent::End(name.to_owned()));
+        if ENDLINE.contains(&name) {
+            self.newline()?;
+        }
+        Ok(())
+    }
+
+    /// `characters`: one SAX call's worth of UTF-16 units.
+    pub(crate) fn characters(&mut self, units: &[u16]) -> Step {
+        self.lazy_end_head()?;
+        self.filtered(units)
+    }
+
+    /// `characters` to the handler below `XHTMLContentHandler` — what
+    /// `TextContentHandler` (`XMLParser`), `BinaryElementsDataHandler`
+    /// (`FictionBookParser`) and `DIFContentHandler` write to: no
+    /// `SafeContentHandler` filter and no head, but `SecureContentHandler`
+    /// and the write limit as for any text.
+    pub(crate) fn characters_raw(&mut self, units: &[u16]) -> Step {
+        self.pass(units)
+    }
+
+    /// `ignorableWhitespace` to the handler below `XHTMLContentHandler`
+    /// (see [`Document::characters_raw`]).
+    pub(crate) fn ignorable_whitespace_raw(&mut self, units: &[u16]) -> Step {
+        self.set_passing_whitespace(true);
+        let step = self.pass(units);
+        self.set_passing_whitespace(false);
+        step
+    }
+
+    /// `startElement` to the handler below `XHTMLContentHandler`: only
+    /// `SecureContentHandler` sees it.
+    pub(crate) fn start_raw(&mut self, name: &str, class: Option<&str>) -> Step {
+        self.enter(name == "div" && class == Some("package-entry"))?;
+        self.record(BodyEvent::Start(name.to_owned(), class.map(str::to_owned)));
+        Ok(())
+    }
+
+    /// `endElement` to the handler below `XHTMLContentHandler`.
+    pub(crate) fn end_raw(&mut self, name: &str) {
+        self.leave();
+        self.record(BodyEvent::End(name.to_owned()));
+    }
+
+    /// [`Document::replay`] into the handler below `XHTMLContentHandler`:
+    /// the events reach `SecureContentHandler` and the write limit as they
+    /// are, with no formatting and no filter.
+    pub(crate) fn replay_raw(&mut self, events: &[BodyEvent]) -> Step {
+        for event in events {
+            match event {
+                BodyEvent::Start(name, class) => self.start_raw(name, class.as_deref())?,
+                BodyEvent::End(name) => self.end_raw(name),
+                BodyEvent::Characters(units) => self.characters_raw(units)?,
+                BodyEvent::Whitespace(units) => self.ignorable_whitespace_raw(units)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// `endDocument`: ends the head if nothing did.
+    pub(crate) fn end_document(&mut self) -> Step {
+        self.lazy_end_head()
+    }
+
+    /// `XHTMLContentHandler.newline`.
+    pub(crate) fn newline(&mut self) -> Step {
+        self.ignorable_whitespace(&[u16::from(b'\n')])
+    }
+
+    fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+        self.set_passing_whitespace(true);
+        let step = self.filtered(units);
+        self.set_passing_whitespace(false);
+        step
+    }
+
+    /// Notes, when recording, whether ignorable whitespace is being
+    /// passed.
+    fn set_passing_whitespace(&mut self, whitespace: bool) {
+        if let Some(recording) = self.recording.as_mut() {
+            recording.passing_whitespace = whitespace;
+        }
+    }
+
+    fn lazy_start_head(&mut self) -> Step {
+        if !self.head_started {
+            self.head_started = true;
+            self.enter(false)?;
+            self.newline()?;
+            self.enter(false)?;
+            self.newline()?;
+        }
+        Ok(())
+    }
+
+    /// Writes the head: a `meta` per metadata value, then the title.
+    fn lazy_end_head(&mut self) -> Step {
+        self.lazy_start_head()?;
+        if self.head_ended {
+            return Ok(());
+        }
+        self.head_ended = true;
+        for _ in 0..self.metadata.head_value_count() {
+            self.enter(false)?;
+            self.leave();
+            self.newline()?;
+        }
+        self.enter(false)?;
+        let title: Vec<u16> = self
+            .metadata
+            .get(TITLE.name)
+            .map(|title| title.encode_utf16().collect())
+            .unwrap_or_default();
+        self.filtered(&title)?;
+        self.leave();
+        self.newline()?;
+        self.leave();
+        self.newline()?;
+        self.enter(false)?;
+        if let Some(recording) = self.recording.as_mut() {
+            recording.in_body = true;
+        }
+        Ok(())
+    }
+
+    /// `SecureContentHandler.startElement`.
+    fn enter(&mut self, package_entry: bool) -> Step {
+        self.depth += 1;
+        if self.depth >= MAXIMUM_DEPTH {
+            return Err(Halt::failed(format!(
+                "Suspected zip bomb: {} levels of XML element nesting",
+                self.depth
+            )));
+        }
+        if package_entry {
+            self.package_entry_depths.push(self.depth);
+            if self.package_entry_depths.len() >= MAXIMUM_PACKAGE_ENTRY_DEPTH {
+                return Err(Halt::failed("Suspected zip bomb: package entry nesting"));
+            }
+        }
+        Ok(())
+    }
+
+    /// `SecureContentHandler.endElement`.
+    fn leave(&mut self) {
+        if self.package_entry_depths.last() == Some(&self.depth) {
+            self.package_entry_depths.pop();
+        }
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    /// `SafeContentHandler.filter`: valid runs pass as they are, each
+    /// invalid code point as one U+FFFD.
+    fn filtered(&mut self, units: &[u16]) -> Step {
+        let mut run_start = 0;
+        let mut index = 0;
+        while index < units.len() {
+            let (code_point, width) = code_point_at(units, index);
+            if is_invalid(code_point) {
+                if index > run_start {
+                    self.pass(&units[run_start..index])?;
+                }
+                self.pass(&[0xFFFD])?;
+                run_start = index + width;
+            }
+            index += width;
+        }
+        self.pass(&units[run_start..])
+    }
+
+    /// `SecureContentHandler.advance`, then `WriteOutContentHandler`.
+    fn pass(&mut self, units: &[u16]) -> Step {
+        self.passed_characters += units.len() as u64;
+        if self.passed_characters > OUTPUT_THRESHOLD
+            && self.passed_characters > self.bytes_read.saturating_mul(MAXIMUM_RATIO)
+        {
+            return Err(Halt::failed("Zip bomb detected!"));
+        }
+        if let Some(recording) = self.recording.as_ref() {
+            let event = if recording.passing_whitespace {
+                BodyEvent::Whitespace(units.to_vec())
+            } else {
+                BodyEvent::Characters(units.to_vec())
+            };
+            self.record(event);
+            return Ok(());
+        }
+        match self.write_limit {
+            Some(limit) if self.text.len() + units.len() > limit => {
+                let room = limit - self.text.len();
+                self.text.extend_from_slice(&units[..room]);
+                Err(Halt::WriteLimit)
+            }
+            _ => {
+                self.text.extend_from_slice(units);
+                Ok(())
+            }
+        }
+    }
+}
+
+/// `Character.codePointAt(char[], int, int)`: a pair only within the call.
+fn code_point_at(units: &[u16], index: usize) -> (u32, usize) {
+    let high = units[index];
+    if (0xD800..0xDC00).contains(&high)
+        && let Some(&low) = units.get(index + 1)
+        && (0xDC00..0xE000).contains(&low)
+    {
+        let code_point = 0x10000 + ((u32::from(high) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
+        return (code_point, 2);
+    }
+    (u32::from(high), 1)
+}
+
+/// `XHTMLContentHandler.isInvalid`.
+fn is_invalid(code_point: u32) -> bool {
+    match code_point {
+        0..0x20 => !matches!(code_point, 0x09 | 0x0A | 0x0D),
+        0x7F..=0x9F | 0xD800..=0xDFFF | 0xFFFE..=0xFFFF => true,
+        _ => code_point > 0x10_FFFF,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `text` as UTF-16 units.
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    /// An embedded paragraph and list item, as a recording records them.
+    fn embedded_events() -> Vec<BodyEvent> {
+        let mut metadata = Metadata::new();
+        metadata.set_name(TITLE.name, "dropped with the head");
+        let mut inner = Document::recording(&mut metadata);
+        inner.start("p").unwrap();
+        inner.characters(&units("a\u{1}b")).unwrap();
+        inner.end("p").unwrap();
+        inner.start("li").unwrap();
+        inner.end("li").unwrap();
+        inner.end_document().unwrap();
+        let events = inner.take_body_events();
+        assert!(inner.take_body_events().is_empty());
+        events
+    }
+
+    /// A recording keeps the body events after the embedded handlers, not the head.
+    #[test]
+    fn recording_keeps_only_the_body() {
+        assert_eq!(
+            embedded_events(),
+            vec![
+                BodyEvent::Start("p".into(), None),
+                BodyEvent::Characters(units("a")),
+                BodyEvent::Characters(vec![0xFFFD]),
+                BodyEvent::Characters(units("b")),
+                BodyEvent::End("p".into()),
+                BodyEvent::Whitespace(units("\n")),
+                BodyEvent::Whitespace(units("\t")),
+                BodyEvent::Start("li".into(), None),
+                BodyEvent::End("li".into()),
+                BodyEvent::Whitespace(units("\n")),
+            ]
+        );
+    }
+
+    /// Replayed events are formatted again by the container's handler.
+    #[test]
+    fn replay_formats_again() {
+        let events = embedded_events();
+        let mut metadata = Metadata::new();
+        let mut outer = Document::new(&mut metadata, None);
+        outer.start("p").unwrap();
+        outer.replay(&events).unwrap();
+        outer.end("p").unwrap();
+        let text = outer.finish(Ok(())).unwrap();
+        assert_eq!(text, "\n\n\n\na\u{FFFD}b\n\n\t\t\n\n\n");
+    }
+
+    /// The container's write limit stops a replay.
+    #[test]
+    fn replay_meets_the_containers_write_limit() {
+        let events = embedded_events();
+        let mut metadata = Metadata::new();
+        let mut outer = Document::new(&mut metadata, Some(6));
+        assert_eq!(outer.replay(&events), Err(Halt::WriteLimit));
+        let text = outer.finish(Err(Halt::WriteLimit)).unwrap();
+        assert_eq!(text, "\n\n\n\na\u{FFFD}");
+    }
+
+    /// Raw characters skip the filter but not the write limit, and a raw
+    /// replay adds no formatting.
+    #[test]
+    fn raw_characters_are_unfiltered_and_limited() {
+        let mut metadata = Metadata::new();
+        let mut outer = Document::new(&mut metadata, Some(3));
+        outer.characters_raw(&units("a\u{85}")).unwrap();
+        assert_eq!(
+            outer.replay_raw(&[
+                BodyEvent::Start("p".into(), None),
+                BodyEvent::Characters(units("\u{1}b")),
+            ]),
+            Err(Halt::WriteLimit)
+        );
+        let text = outer.finish(Err(Halt::WriteLimit)).unwrap();
+        assert_eq!(text, "a\u{85}\u{1}");
+    }
+
+    /// A recording's `SecureContentHandler` counts its own depth.
+    #[test]
+    fn recording_has_its_own_nesting_limit() {
+        let mut metadata = Metadata::new();
+        let mut inner = Document::recording(&mut metadata);
+        let mut outcome = Ok(());
+        for _ in 0..MAXIMUM_DEPTH {
+            outcome = inner.start("div");
+            if outcome.is_err() {
+                break;
+            }
+        }
+        assert!(matches!(outcome, Err(Halt::Error(_))));
+    }
+}

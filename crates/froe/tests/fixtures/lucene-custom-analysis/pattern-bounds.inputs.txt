@@ -1,0 +1,1103 @@
+# Written by compact.py from the full files; see README.md.
+text	ab
+text	xab
+text	aab b
+text	ab cd ab
+text	a b
+text	
+text	b
+text	ba
+text	abc
+text	zzzab
+text	\ud83d\ude00ab
+text	ab\ud83d\ude00
+text	\ud83dab
+text	a\ud83d
+text	\ud83d
+text	\ud83d\ude00
+text	é́ab
+text	ab ab ab
+text	a-b a_b
+text	AB ab
+text	x\{299}ab
+text	 
+text	Hello World
+text	The quick brown fox jumps over the lazy dog.
+text	  leading and trailing  
+text	tab\tseparated\nnew line\r\ncrlf
+text	e-mail: john.doe@example.com, web: http://www.example.org/path?q=1&r=2#frag
+text	Wi-Fi O'Reilly's don't can't 3.14 1,000,000 $100 50% x86_64 C++ C# .NET
+text	IBM I.B.M. U.S.A. AT&T Yahoo! foo_bar foo-bar foo/bar foo\\bar
+text	Été à l'école, naïve café crème brûlée
+text	Straße GROSS ẞ Müller Österreich Ärger
+text	İstanbul ısık ISIK İ i̇
+case	tok-lookahead-b-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a(?=b)\\b{g}b
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-lookahead-b-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a(?=b)\\b{g}b
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-lookahead-b-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a(?=b)\\b{g}b
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-lookahead-b-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-lookahead-b-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-lookahead-b
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-lookahead-b-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-lookahead-b-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-lookahead-b-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a(?=b)\\b{g}b
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-lookahead-b-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a(?=b)\\b{g}b
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-lookahead-b-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-lookahead-b-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	a(?=b)\\b{g}b
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-bare-lookahead-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=b)\\b{g}
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-bare-lookahead-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=b)\\b{g}
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-bare-lookahead-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=b)\\b{g}
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-bare-lookahead-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-bare-lookahead-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-bare-lookahead
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-bare-lookahead-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?=b)\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-bare-lookahead-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?=b)\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-bare-lookahead-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?=b)\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-bare-lookahead-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?=b)\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-bare-lookahead-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?=b)\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-bare-lookahead-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?=b)\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-alternative-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-alternative-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-alternative-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-alternative-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-alternative-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-alternative
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-alternative-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-alternative-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-alternative-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-alternative-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-alternative-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-alternative-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?:a(?=.)|b)\\b{g}.
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-groups-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-groups-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-groups-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-groups-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-groups-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-groups
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-groups-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-groups-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-groups-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-groups-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-groups-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-groups-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-word-pairs-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-word-pairs-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-word-pairs-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-word-pairs-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-word-pairs-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-word-pairs
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-word-pairs-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-word-pairs-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-word-pairs-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-word-pairs-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-word-pairs-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-word-pairs-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\w(?=\\w)\\b{g}\\w
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-surrogate-lookahead-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=\\uD83D)\\b{g}
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-surrogate-lookahead-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=\\uD83D)\\b{g}
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-surrogate-lookahead-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?=\\uD83D)\\b{g}
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-surrogate-lookahead-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-surrogate-lookahead-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-surrogate-lookahead
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-surrogate-lookahead-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-surrogate-lookahead-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-surrogate-lookahead-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-surrogate-lookahead-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-surrogate-lookahead-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-surrogate-lookahead-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?=\\uD83D)\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-optional-group-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-optional-group-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-optional-group-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-optional-group-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-optional-group-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-optional-group
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-optional-group-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-optional-group-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-optional-group-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-optional-group-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-optional-group-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-optional-group-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(x)?(a)(?=(b))\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-named-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-named-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-named-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-named-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-named-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-named
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-named-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-named-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-named-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-named-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-named-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-named-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	(?<n>a)(?=b)\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-plain-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-plain-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-plain-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-plain-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-plain-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-plain
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-plain-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-plain-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-plain-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-plain-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-plain-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-plain-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-cluster-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}\\X
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-cluster-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}\\X
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-cluster-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}\\X
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-cluster-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}\\X
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-cluster-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}\\X
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-cluster
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}\\X
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-cluster-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\b{g}\\X
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-cluster-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\b{g}\\X
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-cluster-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\b{g}\\X
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-cluster-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\b{g}\\X
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-cluster-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\b{g}\\X
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-cluster-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\b{g}\\X
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-after-letter-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a\\b{g}
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-after-letter-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a\\b{g}
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-after-letter-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a\\b{g}
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-after-letter-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-after-letter-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a\\b{g}
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-after-letter
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	a\\b{g}
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-after-letter-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	a\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-after-letter-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	a\\b{g}
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-after-letter-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-after-letter-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	a\\b{g}
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-after-letter-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	a\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-after-letter-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	a\\b{g}
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	tok-lookahead-elsewhere-group-1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}a(?=b)
+prop	tokenizer	group	String	-1
+inputs	0-20,5,21-31
+end
+case	tok-lookahead-elsewhere-group0
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}a(?=b)
+prop	tokenizer	group	String	0
+inputs	0-20,5,21-31
+end
+case	tok-lookahead-elsewhere-group1
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\b{g}a(?=b)
+prop	tokenizer	group	String	1
+inputs	0-20,5,21-31
+end
+case	replace-lookahead-elsewhere-all
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}a(?=b)
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	all
+inputs	0-20,5,21-31
+end
+case	replace-lookahead-elsewhere-first
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}a(?=b)
+prop	filters/PatternReplace_0	replacement	String	<$0>
+prop	filters/PatternReplace_0	replace	String	first
+inputs	0-20,5,21-31
+end
+case	replace-keyword-lookahead-elsewhere
+prop	tokenizer	name	String	keyword
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	\\b{g}a(?=b)
+prop	filters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	capture-lookahead-elsewhere-true
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\b{g}a(?=b)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	true
+inputs	0-20,5,21-31
+end
+case	capture-lookahead-elsewhere-false
+prop	tokenizer	name	String	whitespace
+prop	filters/PatternCaptureGroup_0	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_0	pattern	String	\\b{g}a(?=b)
+prop	filters/PatternCaptureGroup_0	preserve_original	String	false
+inputs	0-20,5,21-31
+end
+case	char-lookahead-elsewhere-whitespace
+prop	tokenizer	name	String	whitespace
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\b{g}a(?=b)
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	char-lookahead-elsewhere-keyword
+prop	tokenizer	name	String	keyword
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\b{g}a(?=b)
+prop	charFilters/PatternReplace_0	replacement	String	[$0]
+inputs	0-20,5,21-31
+end
+case	marker-lookahead-elsewhere-false
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\b{g}a(?=b)
+prop	filters/KeywordMarker_0	ignoreCase	String	false
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	marker-lookahead-elsewhere-true
+prop	tokenizer	name	String	whitespace
+prop	filters/KeywordMarker_0	name	String	KeywordMarker
+prop	filters/KeywordMarker_0	pattern	String	\\b{g}a(?=b)
+prop	filters/KeywordMarker_0	ignoreCase	String	true
+prop	filters/KeywordRepeat_1	name	String	KeywordRepeat
+prop	filters/RemoveDuplicates_2	name	String	RemoveDuplicates
+inputs	0-20,5,21-31
+end
+case	chain-char-then-tokenizer
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	a(?=b)\\b{g}b
+prop	charFilters/PatternReplace_0	name	String	PatternReplace
+prop	charFilters/PatternReplace_0	pattern	String	\\s+
+prop	charFilters/PatternReplace_0	replacement	String	
+inputs	0-20,5,21-31
+end
+case	chain-tokenizer-then-replace
+prop	tokenizer	name	String	Pattern
+prop	tokenizer	pattern	String	\\s+
+prop	filters/PatternReplace_0	name	String	PatternReplace
+prop	filters/PatternReplace_0	pattern	String	(?=b)\\b{g}
+prop	filters/PatternReplace_0	replacement	String	|
+prop	filters/PatternCaptureGroup_1	name	String	PatternCaptureGroup
+prop	filters/PatternCaptureGroup_1	pattern	String	(a)(?=(\\w))\\b{g}(\\w)?
+inputs	0-20,5,21-31
+end
+case	chain-marker-after-lower
+prop	tokenizer	name	String	whitespace
+prop	filters/LowerCase_0	name	String	LowerCase
+prop	filters/KeywordMarker_1	name	String	KeywordMarker
+prop	filters/KeywordMarker_1	pattern	String	a(?=b)\\b{g}b
+prop	filters/KeywordMarker_1	ignoreCase	String	true
+inputs	0-20,5,21-31
+end
