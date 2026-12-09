@@ -1,29 +1,22 @@
 //! Registration over a `/jcr:system` that lacks the registry node the call
-//! writes (`write-registration-and-blobs.md` §3.1, §2.1, §4.1): Oak creates
-//! the node type registry, and fails the others with its own exceptions.
+//! writes (`write-registration-and-blobs.md` §3.1, §2.1, §4.1): the node
+//! type registry Oak adds bare fails `TypeEditor`'s mandatory check, and the
+//! others fail with Oak's own exceptions.
 
 use super::{
-    BUILT_INS, StagedSegments, apply, cnd_line, initial_without, node, operations, refusal, run,
-    values,
+    BUILT_INS, StagedSegments, apply, cnd_line, initial_without, operations, refusal, run, values,
 };
 
 #[test]
-fn a_missing_node_type_registry_is_created_and_typed_by_the_commit() {
+fn a_missing_node_type_registry_fails_the_mandatory_primary_type() {
     let (segments, head) = initial_without(&["jcr:nodeTypes"]);
     let staged = StagedSegments::new(&segments);
-    let head = apply(&staged, head, &[&cnd_line(BUILT_INS)]);
-    // `getOrCreateNodeTypes` adds the node bare; `TypeEditor` gives it
-    // `rep:system`'s default for `jcr:nodeTypes`.
-    assert_eq!(
-        values(
-            &staged,
-            head,
-            "/jcr:system/jcr:nodeTypes",
-            "jcr:primaryType"
-        ),
-        ["rep:nodeTypes"]
-    );
-    assert!(node(&staged, head, "/jcr:system/jcr:nodeTypes/nt:folder").is_some());
+    // `getOrCreateNodeTypes` adds the node bare; `TypeEditor` writes
+    // `rep:system`'s default for `jcr:nodeTypes` into its builder but
+    // validates the after state without it: code 21.
+    let (rule, _, details) = refusal(run(&staged, head, &operations(&[&cnd_line(BUILT_INS)])));
+    assert_eq!(rule, "TypeEditor");
+    assert!(details.contains("constraint 21"), "{details}");
 }
 
 #[test]

@@ -137,8 +137,18 @@ use froe::writer::record_writer::{
 use froe::writer::store_writer::WritableRepository;
 
 mod content;
+mod content_edit_access;
+mod content_edit_datastore;
+mod content_edit_indexes;
+mod content_edit_registration;
+mod content_edit_session;
+mod content_edit_users;
+mod content_edit_versions;
 mod definition_edits;
 mod digest;
+mod edit_ops;
+mod edit_probe;
+mod edit_replay;
 mod environment;
 mod fixtures;
 mod judge;
@@ -166,6 +176,9 @@ mod store;
 use content::*;
 use definition_edits::*;
 use digest::*;
+use edit_ops::*;
+use edit_probe::*;
+use edit_replay::*;
 use environment::*;
 use fixtures::*;
 use judge::*;

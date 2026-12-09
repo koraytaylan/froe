@@ -34,7 +34,7 @@ use crate::index::lucene::documents::binaries::BinaryTextPolicy;
 use crate::index::lucene::documents::document_maker::DocumentMaker;
 use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
-use crate::index::lucene::writer::{LuceneIndexWriter, WrittenIndex};
+use crate::index::lucene::writer::{LuceneIndexWriter, SegmentCodec, WrittenIndex};
 use crate::index::path_filter::PathVerdict;
 use crate::progress::{ProgressObserver, Step, WorkUnit, count, observe};
 use crate::segment::record::RecordIdentifier;
@@ -260,7 +260,9 @@ pub fn rebuild_lucene_index<Sink: SegmentSink>(
     )?;
     Ok(LuceneRebuild {
         data_record: copied.0,
-        documents: u64::try_from(written.index.document_count).unwrap_or(0),
+        // Live documents: one Lucene numbered and dropped is not counted.
+        documents: u64::try_from(written.index.document_count - written.index.deleted_count)
+            .unwrap_or(0),
         nodes_visited: written.nodes_visited,
         files: written.index.files.clone(),
         segment_bytes: copied.1,
@@ -337,7 +339,12 @@ fn make_and_write_documents(
         },
         (*runs).clone(),
         (*budget).clone(),
-    );
+    )
+    .with_codec(if rules.codec.is_lucene46() {
+        SegmentCodec::Lucene46
+    } else {
+        SegmentCodec::Oak
+    });
     let maker = DocumentMaker::new(&definition.path, rules, (*policy).clone());
     let mut nodes_visited = 0u64;
     let mut documents = 0u64;
@@ -447,7 +454,7 @@ fn copy_segment_into_store<Sink: SegmentSink>(
 ///
 /// # Errors
 ///
-/// Propagates the writes and the `compatMode` refusal
+/// Propagates the writes and the `compatVersion` refusal
 /// [`fresh_index_format_version`](super::definition_update::fresh_index_format_version)
 /// raises.
 pub fn lucene_definition_edits<Sink: SegmentSink>(

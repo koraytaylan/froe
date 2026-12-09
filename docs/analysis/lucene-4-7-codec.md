@@ -581,6 +581,43 @@ cosmetic: the stored fields are **uncompressed `Lucene40`** where
 and doc-values formats are **flat** where `Lucene46Codec` selects them per
 field. The composition itself is §4 onward.
 
+*Addition (plan 0012) — `Lucene46Codec`, for the synchronous editor.* froe
+also writes Lucene's default, which Oak keeps for a definition that is not
+fulltext-enabled or names `Lucene46` (`SegmentCodec::Lucene46`; the
+offline reindex still refuses it). Against `OakCodec` it changes three
+things, from Lucene 4.7.2's sources in `oak-lucene` 1.90.0:
+
+* **Stored fields** are `CompressingStoredFieldsFormat("Lucene41StoredFields",
+  FAST, 16384)` (`codec::compressing_stored_fields`): documents buffer into
+  chunks closed at 16 KiB or 128 documents; a chunk is its first document,
+  its count, the field counts and byte lengths (`saveInts`: one vint, `0`
+  and an all-equal value, or a width and PACKED values), then the bytes
+  through Lucene's own `LZ4.compress` (big-endian hash keys, a table of
+  `2^(17 − ceil(log2 bitsRequired(len − 5)))` slots, 64 KiB window, five
+  trailing literals), sliced into 16 KiB pieces once the chunk reaches
+  32 KiB. Each field is `number << 3 | type` as a vlong. `.fdx` indexes
+  chunks in blocks of 1024 — document bases and start pointers as zig-zag
+  deltas from their averages (`Math.round` for documents), packed — and
+  ends with a zero. Both files record `PackedInts.VERSION_CURRENT`, 1.
+* **Postings and doc values** go through `PerFieldPostingsFormat` and
+  `PerFieldDocValuesFormat`: the files are `_0_Lucene41_0.*` and
+  `_0_Lucene45_0.*` (the compound file stores them stripped, as
+  `_Lucene41_0.doc`), with unchanged contents, and every field that
+  received terms or doc values gets `PerField…Format.format` and `.suffix`
+  (`0`) attributes — doc values first, as `DocFieldProcessor.flush` runs
+  them first — which `.fnm` writes in its `HashMap`'s iteration order.
+* **`segments_N`** names `Lucene46`.
+
+`tests/fixtures/lucene-4-7-lucene46-codec` is Lucene's own `IndexWriter`
+on the image's JVM over 300 documents (three chunks, one sliced); froe's
+`.fnm`, `.fdt`, `.fdx`, `.pos`, `.tim` and `.tip` equal its bytes and its
+compound file holds the same names. The term lookup reads such a segment's
+stored paths by decompressing the chunks in order. `compressingCodec` —
+`HIGH_COMPRESSION`, i.e. `java.util.zip.Deflater` at level 6 over 1 KiB
+chunks — would need the JDK's bundled zlib reproduced byte for byte and
+stays refused; the read-only `Lucene40`–`Lucene45` codecs cannot write in
+4.7 at all.
+
 ---
 
 ## 4. Field infos — `.fnm`

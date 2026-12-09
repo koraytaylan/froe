@@ -697,8 +697,14 @@ idempotent.)
 
   So the rule collapses, and the collapse is what froe implements:
 
-  * `compatMode` present → its value read **converting to `LONG`**, which must
+  * `COMPAT_MODE` present → its value read **converting to `LONG`**, which must
     be 1 or 2; anything else is what Oak throws on, and froe refuses.
+    *Correction (plan 0012):* the constant's **value** is `"compatVersion"`
+    (`FulltextIndexConstants.COMPAT_MODE`); this section had named the
+    property by the constant, and `fresh_index_format_version` read a
+    `compatMode` property Oak never reads, so an import or offline reindex of
+    a `compatVersion` 1 definition wrote `:version` 2. Fixed, with
+    `a_property_named_compat_mode_does_not_change_the_version`.
   * otherwise → **2**, unconditionally. `max(V2, existing)` cannot exceed `V2`
     because no third constant exists, and the `fullTextEnabled` branch returns
     `max(result, V2)`, which is the same `V2`. Neither `:version` nor

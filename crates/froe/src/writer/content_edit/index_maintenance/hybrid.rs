@@ -38,7 +38,8 @@ use self::aggregates::{Level, Step};
 use super::lifecycle::Judgement;
 use super::providers::{Definition, Editor, ILLEGAL_STATE_EXCEPTION, Provided, index_failure};
 use super::storage;
-use super::{Cycle, Owner, delta_for, oak_failure, refusal, write_property};
+use super::{Cycle, NewWriter, Owner, delta_for, oak_failure, refusal, write_property};
+use crate::writer::record_writer::SegmentSink;
 
 /// `PropertyIndexUtil.PROPERTY_INDEX`.
 const PROPERTY_INDEX: &str = ":property-index";
@@ -59,16 +60,30 @@ pub(super) struct HybridEditor {
 /// `LuceneIndexEditorProvider.getIndexEditor`, for a definition with `nrt`
 /// or `sync`: the effective state, the old-format failure (F-9), the
 /// definition's build (F-7, F-12).
-pub(super) fn hybrid_editor(
+///
+/// F-9 is Oak's own failure, not a refusal: `FulltextIndexEditorContext`'s
+/// constructor calls `IndexDefinition.updateDefinition` for an old-format
+/// definition whatever the branch, and on this one the builder is the
+/// `ReadOnlyBuilder` the provider wraps the definition in, whose
+/// `setChildNode` throws (`oak-lucene` 1.90.0,
+/// `LuceneIndexEditorProvider.getIndexEditor`).
+pub(super) fn hybrid_editor<Sink: SegmentSink>(
     cycle: &mut Cycle<'_, '_>,
     context: &Definition<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
 ) -> EditResult<Provided> {
     let index_path = context.index_path;
     let effective = match context.node.child_node(":index-definition")? {
         Some(stored) => stored,
         None => *context.node,
     };
-    if effective.child_node("indexRules")?.is_none() {
+    // `isOfOldFormat()` asks the effective state, and `updateDefinition`
+    // writes only when the definition's own base state has no rules
+    // either: then it meets the `ReadOnlyBuilder`. A stored old-format
+    // clone under a definition that has rules is read as Oak's constructor
+    // reads it, with the rules `createIndexRules` builds in memory.
+    let old_format = effective.child_node("indexRules")?.is_none();
+    if old_format && context.node.child_node("indexRules")?.is_none() {
         return Err(oak_failure(
             index_path,
             "UnsupportedOperationException",
@@ -76,6 +91,20 @@ pub(super) fn hybrid_editor(
              rewrites it on a ReadOnlyBuilder",
         ));
     }
+    let effective = match super::old_format::rules_view(
+        cycle.commit.provider,
+        new_writer,
+        &effective,
+        index_path,
+    )? {
+        Ok(view) => view,
+        Err(IndexError::DefinitionRejected { exception, .. })
+            if exception == ILLEGAL_STATE_EXCEPTION =>
+        {
+            return Ok(Provided::Skipped);
+        }
+        Err(error) => return Err(rules_failure(index_path, &error)),
+    };
     let (definition, deferred) = IndexDefinition::read_deferring_failures(&effective, index_path)
         .map_err(|error| index_failure(index_path, &error))?;
     if deferred.path_filter.is_some() {
@@ -113,9 +142,12 @@ pub(super) fn hybrid_editor(
 
 /// A rules read that fails: a pattern Java cannot compile is F-7, a
 /// definition Oak's own constructors throw on is that exception (F-12); a
-/// function nested past what froe vouches for is `R-java-stack-depth`, and
-/// an old-format definition without `indexRules` — which Oak's editor
-/// rewrites in the commit — `R-hybrid-definition`.
+/// function nested past what froe vouches for is `R-java-stack-depth`.
+///
+/// An old-format definition never gets here: `hybrid_editor` fails it
+/// first as Oak does (F-9 — `updateDefinition` on the `ReadOnlyBuilder`
+/// throws `UnsupportedOperationException`), and the callback's reading
+/// refuses nothing else.
 fn rules_failure(
     index_path: &str,
     error: &IndexError,
@@ -130,9 +162,6 @@ fn rules_failure(
         } => oak_failure(index_path, exception, details),
         IndexError::UnsupportedDefinition { feature, .. } if is_nesting_beyond_bound(error) => {
             refusal("R-java-stack-depth", index_path, feature.clone())
-        }
-        IndexError::UnsupportedDefinition { feature, .. } => {
-            refusal("R-hybrid-definition", index_path, feature.clone())
         }
         other => index_failure(index_path, other),
     }

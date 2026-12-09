@@ -359,7 +359,10 @@ names: `NS-1` … `NS-5` mirror the codes.
 `registerNodeTypes(ntds, allowUpdate)` takes a fresh latest root (as §2.1),
 creates `/jcr:system/jcr:nodeTypes` if missing (*correction (plan 0012):*
 `getOrCreateNodeTypes` adds `jcr:system` and `jcr:nodeTypes` bare through
-`Tree.addChild`, and `TypeEditor` gives them their default primary types;
+`Tree.addChild`; `TypeEditor` writes their default primary types into its
+builder but validates the reported after state without them, so the commit
+fails `CONSTRAINT 21` (*correction, task 1210*: `write-session-semantics.md`
+§8.3);
 `unregisterNodeTypes` with no registry throws `NoSuchNodeTypeException("Node
 types can not be unregistered.")` — froe reproduces both), calls
 `NodeTypeTemplateImpl.writeTo(types, allowUpdate)` for each definition (a

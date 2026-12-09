@@ -33,6 +33,7 @@
 //! Lookups compare keys by equality, as Java's do for `String`. The load
 //! factor is always Java's default, which is the only one Oak's callers use.
 
+pub(crate) mod immutable_set;
 mod tree_bin;
 
 #[cfg(test)]
@@ -528,6 +529,20 @@ impl JavaHashSet {
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// `new HashSet<>(initialCapacity)`.
+    #[must_use]
+    pub(crate) fn with_initial_capacity(initial_capacity: usize) -> Self {
+        Self {
+            map: JavaHashMap::with_initial_capacity(initial_capacity),
+        }
+    }
+
+    /// `contains(key)`.
+    #[must_use]
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self.map.contains_key(key)
     }
 
     /// `add(key)`: whether the key was absent.

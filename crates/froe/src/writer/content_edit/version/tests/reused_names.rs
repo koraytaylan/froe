@@ -208,21 +208,23 @@ fn removing_the_labels_node_fails_with_a_null_pointer() {
 }
 
 /// Without `/jcr:system/jcr:versionStorage`, `VersionHook`'s editor
-/// providers return no editor: a versionable node is added with no
-/// history, and none is created.
+/// providers return no editor: no history is created, so the references
+/// Oak's built-in `mix:versionable` makes mandatory are missing and
+/// `TypeEditor` refuses the new node (code 21).
 #[test]
 fn without_version_storage_the_version_hook_does_nothing() {
     let (segments, head) = initial_without_version_storage();
     let staged = StagedSegments::new(&segments);
     let head = bootstrap(&staged, head);
-    let batch = run(&staged, head, &[&add_versionable("/content/v")]);
-    assert!(events(&batch, VersionEventKind::HistoryCreated).is_empty());
-    let head = batch.head_after.unwrap();
-    assert!(value(&staged, head, "/content/v", "jcr:uuid").is_some());
-    assert_eq!(
-        value(&staged, head, "/content/v", "jcr:versionHistory"),
-        None
-    );
+    let (rule, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[&add_versionable("/content/v")],
+        true,
+    ));
+    assert_eq!(rule, "TypeEditor", "{details}");
+    assert!(details.contains("constraint 21"), "{details}");
+    assert!(details.contains("jcr:versionHistory"), "{details}");
     assert!(!exists_at(
         &staged,
         head,

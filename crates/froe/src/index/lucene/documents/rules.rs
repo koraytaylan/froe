@@ -20,12 +20,10 @@ use std::collections::BTreeMap;
 use crate::content::node::NodeState;
 use crate::index::lucene::documents::aggregate::{self, Aggregate};
 pub use crate::index::lucene::documents::applied_rule::{AppliedRule, RuleContext};
-use crate::index::lucene::documents::config_util::Reader;
+use crate::index::lucene::documents::config_util::{Reader, supported_types};
 use crate::index::lucene::documents::definition_settings;
 pub use crate::index::lucene::documents::format_version::{format_version, fresh_format_version};
-use crate::index::lucene::documents::name_pattern::{
-    NamePattern, ancestors_of, is_relative_property,
-};
+use crate::index::lucene::documents::name_pattern::NamePattern;
 use crate::index::lucene::documents::registered_types::registered_types;
 use crate::index::lucene::documents::relative_includes::{self, RelativeInclude};
 use crate::index::value_pattern::ValuePattern;
@@ -59,12 +57,26 @@ pub const NODE_NAME_PROPERTY: &str = ":nodeName";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CodecVerdict {
     /// Fulltext-enabled with no explicit `codec`: the composition plan
-    /// 0009 writes, and the only one froe reproduces.
+    /// 0009 writes, and the only one the offline reindex reproduces.
     OakCodec,
     /// An explicit `codec` property, resolved by registered name.
     Named(String),
-    /// Neither: Lucene's own default.
+    /// Neither: Lucene's own default, which the synchronous editor writes
+    /// as Oak does.
     Lucene46,
+}
+
+impl CodecVerdict {
+    /// Whether the verdict is `Lucene46Codec`: Lucene's default, or a
+    /// `codec` property naming it (`Codec.forName` is case-sensitive).
+    #[must_use]
+    pub fn is_lucene46(&self) -> bool {
+        match self {
+            Self::Lucene46 => true,
+            Self::Named(name) => name == "Lucene46",
+            Self::OakCodec => false,
+        }
+    }
 }
 
 /// Who reads a definition's rules, which decides what froe refuses.
@@ -110,7 +122,8 @@ pub struct IndexingRule {
     registered_types: Vec<String>,
     /// `boost`, the rule's own.
     pub boost: f32,
-    /// `includePropertyTypes`, empty for the rule's own default of all.
+    /// `includePropertyTypes`, as `config_util::supported_types` reads it:
+    /// empty for every type.
     pub include_property_types: Vec<String>,
     /// The **definition's** `nodeTypeIndex` (`IndexDefinition.nodeTypeIndex`,
     /// which the inner `IndexingRule` reads), making every rule a pure
@@ -139,6 +152,9 @@ pub struct IndexingRule {
     pub null_checked: Vec<PropertyDefinition>,
     /// `notNullCheckEnabledProperties`, likewise.
     pub not_null_checked: Vec<PropertyDefinition>,
+    /// `functionRestrictions`: the `function` definitions, in tree order,
+    /// which `collectPropConfigs` keeps out of every other list.
+    pub function_restrictions: Vec<PropertyDefinition>,
     /// `aggregate.hasNodeAggregates() || hasAnyFullTextEnabledProperty()`,
     /// which is what selects `oakCodec`.
     pub fulltext_enabled: bool,
@@ -259,6 +275,19 @@ pub struct PropertyDefinition {
     pub sync: bool,
     /// The composed value restriction.
     pub value_pattern: ValuePattern,
+    /// `dynamicBoost`, read whether or not the definition is indexed.
+    pub dynamic_boost: bool,
+    /// `useInSimilarity`.
+    pub use_in_similarity: bool,
+    /// `similarityRerank`, read only when indexed, `true` by default: a
+    /// similarity value is also stored as `simbin:<name>`'s bytes.
+    pub similarity_rerank: bool,
+    /// `similarityTags`.
+    pub similarity_tags: bool,
+    /// `function`, in the Polish notation `FunctionIndexProcessor` parses
+    /// it into (`function*lower*@name`): the definition is then a function
+    /// restriction, and its fields are named by this text.
+    pub function: Option<String>,
 }
 
 impl PropertyDefinition {
@@ -311,6 +340,15 @@ pub struct IndexingRules {
     pub suggest_analyzed: bool,
     /// `evaluatePathRestrictions`, which routes `:ancestors`.
     pub evaluate_path_restrictions: bool,
+    /// `dynamicBoostLite`, whose default — the consumer JVM's
+    /// `oak.search.dynamicBoostLite` list naming the definition's `type` —
+    /// is empty, so false: when true, `dynamicBoost` writes nothing.
+    pub dynamic_boost_lite: bool,
+    /// `indexSimilarityBinaries` and `indexSimilarityStrings`, as
+    /// `IndexDefinition.getSimilarityDefaultValue` reads them: true when
+    /// absent, and otherwise whether one of the setting's values is the
+    /// definition's `type`.
+    pub index_similarity: (bool, bool),
     /// `maxFieldLength`, as stored; `None` for the default.
     pub maximum_field_length: Option<i64>,
     /// `valueRegex`, compiled: the substring gate of the per-property
@@ -333,141 +371,7 @@ pub(crate) fn fold_case(name: &str) -> String {
 
 // ---------------------------------------------------------- the reading
 
-impl PropertyDefinition {
-    /// Reads one `properties/<name>` child, in the order Oak's own
-    /// constructor reads it — the order matters, because `index` gates
-    /// almost everything after it and `boost` forces `analyzed` on.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the property reads, and refuses a construct this plan
-    /// does not port.
-    pub fn read(
-        definition_path: &str,
-        node_name: &str,
-        node: &NodeState<'_>,
-        warnings: &mut Vec<IndexWarning>,
-    ) -> IndexResult<Self> {
-        for unsupported in [
-            "function",
-            "dynamicBoost",
-            "useInSimilarity",
-            "similarityTags",
-        ] {
-            if node.property(unsupported)?.is_some() {
-                return Err(IndexError::UnsupportedDefinition {
-                    definition_path: definition_path.to_owned(),
-                    feature: format!("the property definition {node_name} sets {unsupported}"),
-                });
-            }
-        }
-        Self::read_unrestricted(definition_path, node_name, node, warnings)
-    }
-
-    /// [`Self::read`] without its refusals of what only a document carries
-    /// (`function`, `dynamicBoost`, `useInSimilarity`, `similarityTags`),
-    /// which is what the synchronous editor's callback reads.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the property reads; [`IndexError::DefinitionRejected`]
-    /// and [`IndexError::ValuePatternFailed`] where Oak's own constructor
-    /// throws.
-    pub fn read_unrestricted(
-        definition_path: &str,
-        node_name: &str,
-        node: &NodeState<'_>,
-        warnings: &mut Vec<IndexWarning>,
-    ) -> IndexResult<Self> {
-        let reader = Reader::constructor(definition_path);
-        let is_regexp = reader.boolean(node, "isRegexp", false)?;
-        // `getNamePropertyValue`: `getValue(Type.STRING)`, converting.
-        let name = reader
-            .string(node, "name")?
-            .unwrap_or_else(|| node_name.to_owned());
-        let relative = is_relative_property(&name);
-        let boost = reader.float(node, "boost", DEFAULT_BOOST)?;
-        let weight = reader.long(node, "weight", DEFAULT_PROPERTY_WEIGHT)?;
-        let index = reader.boolean(node, "index", true)?;
-        // Everything below is `getOptionalValueIfIndexed`: an unindexed
-        // definition reads as false however it is written.
-        let if_indexed = |name: &str, default: bool| -> IndexResult<bool> {
-            if index {
-                reader.boolean(node, name, default)
-            } else {
-                Ok(false)
-            }
-        };
-        // An explicit boost means the field MUST be analyzed, whatever
-        // `analyzed` says.
-        let analyzed = if node.property("boost")?.is_some() {
-            true
-        } else {
-            if_indexed("analyzed", false)?
-        };
-        let unique = if_indexed("unique", false)?;
-        let sync = unique || if_indexed("sync", false)?;
-        let null_check_enabled = if_indexed("nullCheckEnabled", false)?;
-        if null_check_enabled && is_regexp {
-            // `PropertyDefinition.validate` throws, so Oak cannot load the
-            // definition at all.
-            return Err(IndexError::DefinitionRejected {
-                definition_path: definition_path.to_owned(),
-                exception: "IllegalStateException".to_owned(),
-                details: format!(
-                    "nullCheckEnabled can be set to true for property definition using regular \
-                     expression (the property definition {node_name})"
-                ),
-            });
-        }
-        let value_pattern = ValuePattern::from_definition(node, definition_path, warnings)?;
-        if let Some(error) = value_pattern.compile_error() {
-            // `ValuePattern`'s constructor compiles unguarded, so Oak cannot
-            // build the definition: `PatternSyntaxException`.
-            return Err(IndexError::ValuePatternFailed {
-                definition_path: definition_path.to_owned(),
-                pattern: value_pattern
-                    .regular_expression()
-                    .unwrap_or_default()
-                    .to_owned(),
-                reason: error.to_string(),
-            });
-        }
-        Ok(Self {
-            node_name: node_name.to_owned(),
-            ancestors: ancestors_of(&name),
-            name,
-            is_regexp,
-            relative,
-            index,
-            property_index: sync || if_indexed("propertyIndex", false)?,
-            analyzed,
-            node_scope_index: if_indexed("nodeScopeIndex", false)?,
-            ordered: if_indexed("ordered", false)?,
-            use_in_excerpt: if_indexed("useInExcerpt", false)?,
-            use_in_suggest: if_indexed("useInSuggest", false)?,
-            use_in_spellcheck: if_indexed("useInSpellcheck", false)?,
-            facet: if_indexed("facets", false)?,
-            null_check_enabled,
-            not_null_check_enabled: if_indexed("notNullCheckEnabled", false)?,
-            exclude_from_aggregation: if_indexed("excludeFromAggregation", false)?,
-            boost,
-            weight,
-            declared_type: strict_string(node.property("type")?.as_ref()).map(str::to_owned),
-            // `PropertyDefinition.includedPropertyTypes`, which is the
-            // definition's **own** `oak.experimental.includePropertyTypes`
-            // with a default of every type — not the rule's list, and not
-            // the index definition's.
-            included_property_types: converting_strings(
-                node.property("oak.experimental.includePropertyTypes")?
-                    .as_ref(),
-            ),
-            unique,
-            sync,
-            value_pattern,
-        })
-    }
-}
+mod property_reading;
 
 impl IndexingRule {
     /// Reads one `indexRules/<type>` child. [`Reading::Reindex`] refuses
@@ -497,6 +401,7 @@ impl IndexingRule {
         let mut patterns = Vec::new();
         let mut relative_includes = Vec::new();
         let mut created = Vec::new();
+        let mut function_restrictions = Vec::new();
         if node_type_index {
             // `collectPropConfigs` under the **definition's** `nodeTypeIndex`:
             // `createNodeTypeDefinition` for both type properties, `sync`
@@ -537,14 +442,14 @@ impl IndexingRule {
                         collected,
                         warnings,
                     )?;
-                } else {
-                    relative_includes::read_for_documents(
-                        (definition_path, node_type_name),
-                        (&name, &child),
-                        collected,
-                        reading == Reading::Reindex,
-                        warnings,
-                    )?;
+                } else if let Some(restriction) = relative_includes::read_for_documents(
+                    (definition_path, node_type_name),
+                    (&name, &child),
+                    collected,
+                    reading == Reading::Reindex,
+                    warnings,
+                )? {
+                    function_restrictions.push(restriction);
                 }
             }
         }
@@ -572,7 +477,7 @@ impl IndexingRule {
             inherited,
             registered_types: registered_types(content_root, node_type_name, inherited)?,
             boost: reader.float(node, "boost", DEFAULT_BOOST)?,
-            include_property_types: converting_strings(
+            include_property_types: supported_types(
                 node.property("includePropertyTypes")?.as_ref(),
             ),
             node_type_index,
@@ -583,6 +488,7 @@ impl IndexingRule {
             relative_includes,
             null_checked,
             not_null_checked,
+            function_restrictions,
             fulltext_enabled,
             node_fulltext_indexed,
             indexes_all_nodes_of_matching_type: false,
@@ -731,26 +637,12 @@ impl IndexingRules {
         let (rules, aggregates) =
             Self::read_rule_list(definition, definition_path, content_root, reading, warnings)?;
         let fulltext_enabled = rules.iter().any(|rule| rule.fulltext_enabled);
-        let codec = match strict_string(definition.property("codec")?.as_ref()) {
-            // `Codec.forName` resolves the registered name, and the name
-            // `OakCodec` registers under is the composition froe writes —
-            // so a definition that names it outright is the one froe
-            // writes for, whether or not it is fulltext-enabled. AEM's own
-            // definitions carry it.
-            Some(OAK_CODEC_NAME) => CodecVerdict::OakCodec,
-            Some(name) => CodecVerdict::Named(name.to_owned()),
-            None if fulltext_enabled => CodecVerdict::OakCodec,
-            None => CodecVerdict::Lucene46,
-        };
-        if codec != CodecVerdict::OakCodec {
-            return Err(refuse(format!(
-                "its codec resolves to {}, and froe writes the oakCodec composition alone",
-                match &codec {
-                    CodecVerdict::Named(name) => name.clone(),
-                    _ => "Lucene46".to_owned(),
-                }
-            )));
-        }
+        let codec = codec_verdict(
+            strict_string(definition.property("codec")?.as_ref()),
+            fulltext_enabled,
+            reading,
+        )
+        .map_err(refuse)?;
         // A definition-level regular expression, applied with
         // `Matcher.find` inside the per-property fulltext loop and compiled
         // once when the definition is built: a pattern Java cannot compile
@@ -771,7 +663,11 @@ impl IndexingRules {
             Some(_) => Some(i64::from(outside.int(definition, "maxFieldLength", 0)?)),
             None => None,
         };
-        if maximum_field_length == Some(0) {
+        // Zero empties every analyzed field — `LimitTokenCountFilter` pulls
+        // nothing — which the analysis chain reproduces; the synchronous
+        // editor builds it as Oak does, and plan 0010's reindex keeps its
+        // refusal.
+        if maximum_field_length == Some(0) && reading != Reading::SynchronousEditor {
             return Err(refuse(
                 "maxFieldLength is zero, which leaves every analyzed field empty in 4.7.2 rather \
                  than being an error Oak reports"
@@ -809,6 +705,11 @@ impl IndexingRules {
                 "evaluatePathRestrictions",
                 false,
             )?,
+            dynamic_boost_lite: reader.boolean(definition, "dynamicBoostLite", false)?,
+            index_similarity: (
+                similarity_default(definition, "indexSimilarityBinaries")?,
+                similarity_default(definition, "indexSimilarityStrings")?,
+            ),
             maximum_field_length,
             has_tika_configuration: definition.child_node("tika")?.is_some(),
             value_regex,
@@ -849,6 +750,8 @@ impl IndexingRules {
             index_original_term: false,
             suggest_analyzed: false,
             evaluate_path_restrictions: false,
+            dynamic_boost_lite: false,
+            index_similarity: (true, true),
             maximum_field_length: None,
             has_tika_configuration: false,
             value_regex: None,
@@ -983,4 +886,59 @@ impl IndexingRules {
         }
         Ok(())
     }
+}
+
+/// `IndexDefinition.getSimilarityDefaultValue`:
+///
+/// ```java
+/// return defn.getProperty(propertyKey) == null
+///     || (defn.getProperty(TYPE_PROPERTY_NAME) != null
+///         && isPresent(defn.getProperty(TYPE_PROPERTY_NAME).getValue(Type.STRING),
+///                      defn.getProperty(propertyKey).getValue(Type.STRINGS).iterator()));
+/// ```
+fn similarity_default(definition: &NodeState<'_>, name: &str) -> IndexResult<bool> {
+    let Some(setting) = definition.property(name)? else {
+        return Ok(true);
+    };
+    let Some(index_type) = definition.property("type")? else {
+        return Ok(false);
+    };
+    let index_type = crate::index::converting_strings(Some(&index_type));
+    Ok(index_type.len() == 1
+        && crate::index::converting_strings(Some(&setting)).contains(&index_type[0]))
+}
+
+/// `LuceneIndexDefinition.createCodec`'s choice for a `codec` property, and
+/// whether froe writes it for `reading`: the refusal's text when it does
+/// not.
+fn codec_verdict(
+    named: Option<&str>,
+    fulltext_enabled: bool,
+    reading: Reading,
+) -> Result<CodecVerdict, String> {
+    let codec = match named {
+        // `Codec.forName` resolves the registered name, and the name
+        // `OakCodec` registers under is the composition froe writes — so a
+        // definition that names it outright is the one froe writes for,
+        // whether or not it is fulltext-enabled. AEM's own definitions
+        // carry it.
+        Some(OAK_CODEC_NAME) => CodecVerdict::OakCodec,
+        Some(name) => CodecVerdict::Named(name.to_owned()),
+        None if fulltext_enabled => CodecVerdict::OakCodec,
+        None => CodecVerdict::Lucene46,
+    };
+    // The synchronous editor also writes Lucene's own default, which Oak
+    // keeps when it sets no codec or names `Lucene46`.
+    let writable = codec == CodecVerdict::OakCodec
+        || (reading == Reading::SynchronousEditor && codec.is_lucene46());
+    if writable {
+        return Ok(codec);
+    }
+    Err(format!(
+        "its codec resolves to {}, and froe writes the oakCodec composition alone",
+        match &codec {
+            CodecVerdict::Named(name) => name.clone(),
+            _ => "Lucene46".to_owned(),
+        }
+    ))
 }

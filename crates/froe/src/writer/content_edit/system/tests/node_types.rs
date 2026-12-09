@@ -331,3 +331,39 @@ fn uri_and_path_defaults_are_converted_as_the_value_factory_does() {
     let (rule, _, _) = refusal(run(&staged, head, &operations(&[REGISTER_EX, template])));
     assert_eq!(rule, "ValueFactory");
 }
+
+/// The scan a type removal triggers gives a typeless node its parent's
+/// default for it, but `TypeEditor.childNodeChanged` sets it on its own
+/// builder — the parent's: the parent takes the default, the node stays
+/// typeless (Oak 1.90.0; task 1210, interop case R-5).
+#[test]
+fn a_scan_writes_a_typeless_nodes_default_onto_its_parent() {
+    use crate::writer::content_edit::fixture::Node;
+    let content = Node::typed("nt:unstructured").child(
+        "holder",
+        Node::typed("ex:Holder").child("typeless", Node::default()),
+    );
+    let (segments, head) = super::initial_store(&[], content);
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&cnd_line(
+            "<ex='http://example.com/ns/1.0'>\n\
+             [ex:Kid] > nt:unstructured\n\
+             [ex:Holder] > nt:base\n  + * (nt:base) = ex:Kid\n\
+             [ex:Unused] > nt:unstructured",
+        )],
+    );
+    let head = apply(
+        &staged,
+        head,
+        &[r#"{"op":"unregister-node-types","names":["ex:Unused"]}"#],
+    );
+    assert!(values(&staged, head, "/content/holder/typeless", "jcr:primaryType").is_empty());
+    assert_eq!(
+        values(&staged, head, "/content/holder", "jcr:primaryType"),
+        ["ex:Kid"]
+    );
+}

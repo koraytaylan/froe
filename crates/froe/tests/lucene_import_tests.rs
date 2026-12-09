@@ -512,7 +512,8 @@ fn a_supersedes_naming_a_disabled_index_raises_nothing() {
 }
 
 /// `:version` is written on every import, and the fresh-index rule
-/// collapses to 2 unless the definition carries a `compatMode`.
+/// collapses to 2 unless the definition carries a `compatVersion` — the
+/// value of Oak's `FulltextIndexConstants.COMPAT_MODE`.
 #[test]
 fn the_fresh_index_format_version_is_written() {
     for (mode, expected) in [(None, 2), (Some(1), 1), (Some(2), 2)] {
@@ -533,9 +534,33 @@ fn the_fresh_index_format_version_is_written() {
             .expect("the definition");
         assert!(
             line.contains(&format!(":version=Long:{expected}")),
-            "compatMode {mode:?} must give :version {expected}: {line}"
+            "compatVersion {mode:?} must give :version {expected}: {line}"
         );
     }
+}
+
+/// A property named `compatMode` is no setting of Oak's: the constant
+/// `COMPAT_MODE` holds `"compatVersion"`. Before the fix froe read the
+/// constant's Java name, so this definition got `:version` 1 and a
+/// `compatVersion` 1 definition got 2.
+#[test]
+fn a_property_named_compat_mode_does_not_change_the_version() {
+    let directory = TestDirectory::new("version-misnamed");
+    let store = build_store(
+        &directory,
+        Shape {
+            misnamed_compatibility_mode: Some(1),
+            ..Shape::default()
+        },
+    );
+    let input = dump(&directory, &store);
+    lucene_import(&store, &LuceneImportOptions::new(input)).expect("import");
+
+    let line = digest_lines(&store, "/oak:index/lucene")
+        .into_iter()
+        .next()
+        .expect("the definition");
+    assert!(line.contains(":version=Long:2"), "{line}");
 }
 
 /// `:index-definition` is the visible clone of the **updated** state: every

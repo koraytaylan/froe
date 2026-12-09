@@ -499,3 +499,28 @@ fn a_replay_draws_every_versioning_value_again() {
     let created = value(&staged, after, &version, "jcr:created").unwrap();
     assert!(created.starts_with("2026-01-02T03:04:05."), "{created}");
 }
+
+/// Case 9 with the ABORT item already there: a COPY property changed
+/// beside it still alters the frozen state, so the check-in Oak would
+/// fail is reached and the batch refused (task 1210, interop V-9).
+#[test]
+fn a_kept_abort_item_still_refuses_a_versioned_edit_beside_it() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(&staged, head, &[&add_opv("/content/o")]);
+    let head = stage_lines(&staged, head, &[&set("/content/o", "abort", "x")], false)
+        .unwrap()
+        .head_after
+        .unwrap();
+    let (code, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[&set("/content/o", "copy", "y")],
+        true,
+    ));
+    assert_eq!(code, "OakVersion0003", "{details}");
+    // An IGNORE property beside it is no versioned edit.
+    let batch = run(&staged, head, &[&set("/content/o", "ignore", "y")]);
+    assert!(batch.versioning.is_empty());
+}

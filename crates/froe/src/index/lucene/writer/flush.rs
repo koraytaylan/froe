@@ -10,6 +10,7 @@
 //! and norms consumers each own one file pair for the whole segment and
 //! cannot be interleaved with anything.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -20,11 +21,11 @@ use crate::index::lucene::codec::doc_values::{
     DictionaryStream, DocValuesConsumer, MISSING_ORD, OrdinalRecord, SetOrdinalRecord,
 };
 use crate::index::lucene::codec::field_infos::{DocValuesType, FieldInfo as CodecFieldInfo};
+use crate::index::lucene::codec::live_documents::{live_documents_file_name, write_live_documents};
 use crate::index::lucene::codec::norms::NormsConsumer;
 use crate::index::lucene::codec::postings::{PostingsWriter, SegmentShape};
 use crate::index::lucene::codec::segment_info::{
-    CommittedSegment, OAK_CODEC, SegmentDirectory, SegmentOutputs, assemble_segment,
-    write_commit_files,
+    CommittedSegment, SegmentDirectory, SegmentOutputs, assemble_segment, write_commit_files,
 };
 use crate::index::lucene::codec::terms::{
     FieldStatistics, TermStatistics, TermsFieldInfo, TermsWriter,
@@ -79,22 +80,33 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             let written = WrittenIndex {
                 files: vec!["segments.gen".to_owned(), "segments_1".to_owned()],
                 document_count: 0,
+                deleted_count: 0,
                 statistics: self.statistics,
             };
             return Ok((self.directory, written));
         }
 
         let document_count = self.document_count;
+        // A field has norms when some document inverted it: one met only
+        // in a dropped document has none, which is what Lucene's
+        // `NormsConsumer.flush` leaves it with.
+        let with_norms: Vec<bool> = self
+            .fields
+            .iter()
+            .map(|field| field.norms.is_some())
+            .collect();
         let mut pending: Vec<Pending> = Vec::new();
         self.finish_stored_fields(&mut pending)?;
-        self.write_postings(&mut pending)?;
+        let with_postings = self.write_postings(&mut pending)?;
         self.write_doc_values(&mut pending)?;
         self.write_norms(&mut pending)?;
 
         let field_infos: Vec<CodecFieldInfo> = self
             .fields
             .iter()
-            .map(|field| CodecFieldInfo {
+            .zip(&with_norms)
+            .enumerate()
+            .map(|(index, (field, with_norms))| CodecFieldInfo {
                 name: field.name.clone(),
                 number: field.number,
                 indexed: field.indexed,
@@ -112,9 +124,12 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 // buys is byte identity rather than behaviour.
                 omits_norms: field.indexed && field.omit_norms,
                 doc_values: field.doc_values,
-                norms: (field.indexed && !field.omit_norms).then_some(DocValuesType::Numeric),
+                norms: (field.indexed && !field.omit_norms && *with_norms)
+                    .then_some(DocValuesType::Numeric),
                 doc_values_generation: -1,
-                attributes: Vec::new(),
+                attributes: self
+                    .codec
+                    .attributes(field.doc_values.is_some(), with_postings.contains(&index)),
             })
             .collect();
 
@@ -133,11 +148,13 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 files: sources,
             },
         )?;
+        let deleted_count = self.write_deletions(document_count)?;
         write_commit_files(
             &mut self.directory,
             &[CommittedSegment {
                 name: "_0".to_owned(),
-                codec_name: OAK_CODEC.to_owned(),
+                codec_name: self.codec.name().to_owned(),
+                deletion_count: deleted_count,
             }],
         )?;
 
@@ -151,13 +168,40 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             "segments.gen".to_owned(),
             "segments_1".to_owned(),
         ];
+        if deleted_count > 0 {
+            files.push(live_documents_file_name("_0"));
+        }
         files.sort();
         let written = WrittenIndex {
             files,
             document_count,
+            deleted_count,
             statistics: self.statistics,
         };
         Ok((self.directory, written))
+    }
+
+    /// Writes `_0_1.del` when a document was dropped, outside the compound
+    /// file as Lucene keeps it, and returns how many were.
+    fn write_deletions(&mut self, document_count: i32) -> Result<i32> {
+        if self.deleted.is_empty() {
+            return Ok(0);
+        }
+        let deleted = std::mem::take(&mut self.deleted);
+        let mut failure = None;
+        self.directory
+            .write_file(&live_documents_file_name("_0"), &mut |sink| {
+                if let Err(error) = write_live_documents(sink, document_count, &deleted) {
+                    failure = Some(error);
+                }
+                Ok(())
+            })?;
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        i32::try_from(deleted.len()).map_err(|_| Error::InvalidFormat {
+            details: "more deleted documents than an int counts".to_owned(),
+        })
     }
 
     /// Closes `.fdt` and `.fdx`, which streamed out as documents arrived.
@@ -173,8 +217,13 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     }
 
     /// Moves one written temporary onto the pending list under its segment
-    /// name.
+    /// name, which for postings and doc values is the codec's.
     fn take_temporary(&self, extension: &str, pending: &mut Vec<Pending>) {
+        let name = match extension {
+            "doc" | "pos" | "pay" | "tim" | "tip" => self.codec.postings_file(extension),
+            "dvd" | "dvm" => self.codec.doc_values_file(extension),
+            _ => format!("_0.{extension}"),
+        };
         let suffix = format!(".{extension}");
         if let Some(path) = self
             .temporaries
@@ -182,7 +231,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             .find(|path| path.to_string_lossy().ends_with(&suffix))
         {
             pending.push(Pending {
-                name: format!("_0.{extension}"),
+                name,
                 path: path.clone(),
             });
         }
@@ -196,7 +245,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Lucene's own writer happens to go in field-name order; the reader
     /// keys fields by number and holds them in a name-ordered map of its
     /// own, so neither order is visible to it.
-    fn write_postings(&mut self, pending: &mut Vec<Pending>) -> Result<()> {
+    ///
+    /// Returns the indexes of the fields it wrote terms for, which
+    /// `PerFieldPostingsFormat` gives its attributes.
+    fn write_postings(&mut self, pending: &mut Vec<Pending>) -> Result<BTreeSet<usize>> {
         let shape = SegmentShape {
             document_count: self.document_count,
             any_field_has_positions: self
@@ -232,6 +284,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         let mut passes = runs.into_sorted_passes()?;
 
         let mut open_field: Option<usize> = None;
+        let mut written = BTreeSet::new();
         let mut open_term: Option<Vec<u8>> = None;
         let mut sums = (0i64, 0i64);
         for record in passes.pass()? {
@@ -243,6 +296,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     self.close_field(&mut terms, previous, sums)?;
                 }
                 sums = (0, 0);
+                written.insert(index);
                 let field = &self.fields[index];
                 terms.start_field(
                     TermsFieldInfo {
@@ -286,7 +340,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         for extension in ["doc", "pos", "pay", "tim", "tip"] {
             self.take_temporary(extension, pending);
         }
-        Ok(())
+        Ok(written)
     }
 
     fn field_index(&self, number: i32) -> Result<usize> {

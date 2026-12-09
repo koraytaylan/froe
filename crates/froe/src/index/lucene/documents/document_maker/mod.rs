@@ -34,7 +34,12 @@ use crate::index::lucene::writer::{DocValue, Document, Field, StoredValue, Token
 use crate::index::{IndexError, IndexResult};
 
 mod aggregation;
+mod conversions;
+mod dynamic_boost;
 mod facet_build;
+mod function;
+mod ordered;
+mod similarity;
 
 use facet_build::{build_facets, pending_facet_field};
 
@@ -139,7 +144,8 @@ impl<'definition> DocumentMaker<'definition> {
             index_original_term: rules.index_original_term,
             evaluate_path_restrictions: rules.evaluate_path_restrictions,
             suggest_analyzed: rules.suggest_analyzed,
-        });
+        })
+        .with_similarity_fields(similarity::similarity_fields(rules));
         Self {
             definition_path,
             rules,
@@ -168,7 +174,9 @@ impl<'definition> DocumentMaker<'definition> {
         state.add(string_field(PATH_FIELD, path, true));
         self.index_properties(node, path, rule, &mut state)?;
         self.index_aggregates(node, rule, &mut state)?;
-        Self::index_markers(node, rule, &mut state)?;
+        Self::index_null_markers(node, rule, &mut state)?;
+        self.index_function_restrictions(node, path, rule, &mut state)?;
+        Self::index_not_null_markers(node, rule, &mut state)?;
         Self::add_node_name_field(path, rule, &mut state);
         // The empty-document check, which stands **between** the node-name
         // field and everything below it: a rule that does not index every
@@ -289,7 +297,7 @@ fn string_field(name: &str, value: &str, stored: bool) -> Field {
 
 /// Lucene's `TextField`: tokenized, positions, **norms kept**. Oak uses it
 /// for `:fulltext`, `fullnode:<path>` and `:ancestors`.
-fn text_field(name: &str, analyzed: &TokenStreamResult, stored: Option<&str>) -> Field {
+pub(super) fn text_field(name: &str, analyzed: &TokenStreamResult, stored: Option<&str>) -> Field {
     let mut field = tokenized(
         name,
         IndexOptions::DocumentsAndFrequenciesAndPositions,
@@ -411,76 +419,22 @@ impl DocumentMaker<'_> {
                 continue;
             }
             if definition.ordered {
-                self.index_ordered(property, definition, state)?;
+                self.index_ordered(node.provider(), property, definition, state)?;
             }
-            self.index_property(property, definition, rule, has_mime_type, state)?;
-        }
-        Ok(())
-    }
-
-    /// §3.5: the ordered doc value, under `:dv<name>`.
-    fn index_ordered(
-        &self,
-        property: &PropertyState,
-        definition: &PropertyDefinition,
-        state: &mut DocumentState,
-    ) -> IndexResult<()> {
-        let PropertyValues::Single(value) = &property.values else {
-            // Ordered doc values are single-valued: Oak warns and adds
-            // nothing at all, the typed and analyzed fields unaffected.
-            return Ok(());
-        };
-        if !self.includes_property_value(property, value, definition)? {
-            return Ok(());
-        }
-        let name = format!("{DOC_VALUE_PREFIX}{}", property.name);
-        if state.doc_value_names.contains(&name) {
-            // `if (doc.getField(f.name()) == null)`: a duplicate is
-            // dropped, not overwritten.
-            return Ok(());
-        }
-        // The type is the **rule's** declared type where it has one, not
-        // the property's.
-        let declared = definition
-            .declared_type
-            .as_deref()
-            .and_then(type_of_name)
-            .unwrap_or(property.property_type);
-        let doc_value = match declared {
-            PropertyType::Long => value
-                .as_text()
-                .and_then(|text| text.parse().ok())
-                .map(DocValue::Numeric),
-            PropertyType::Date => Some(DocValue::Numeric(Self::date_value(
-                value,
-                &property.name,
-                &state.path,
-            )?)),
-            PropertyType::Double => value
-                .as_text()
-                .and_then(|text| text.parse::<f64>().ok())
-                // The doc value is the **raw bits**, where the indexed
-                // term is the sortable long.
-                .map(|number| DocValue::Numeric(number.to_bits() as i64)),
-            PropertyType::Boolean => value
-                .as_text()
-                .map(|text| DocValue::Sorted(text.into_bytes())),
-            PropertyType::String => value
-                .as_text()
-                .map(|text| DocValue::Sorted(truncated_doc_value(&text))),
-            _ => None,
-        };
-        if let Some(doc_value) = doc_value {
-            state.doc_value_names.insert(name.clone());
-            state.add_dirty(doc_value_field(&name, doc_value));
+            self.index_property(node, property, definition, rule, has_mime_type, state)?;
         }
         Ok(())
     }
 
     /// §3.3's `indexProperty`: the typed fields, then the per-value
     /// analyzed, suggest, spellcheck and fulltext loop, then the facet.
+    ///
+    /// `root` is the node state Oak hands `indexProperty`: the document's
+    /// own, however deep a property include's property lives — which is
+    /// where `dynamicBoost` starts its walk.
     fn index_property(
         &self,
+        root: &NodeState<'_>,
         property: &PropertyState,
         definition: &PropertyDefinition,
         rule: &IndexingRule,
@@ -495,15 +449,23 @@ impl DocumentMaker<'_> {
         let included_type = includes_property_type(&rule.include_property_types, property);
         let included_by_definition =
             includes_property_type(&definition.included_property_types, property);
-        if property.property_type == PropertyType::Binary {
-            if included_type && definition.fulltext_enabled() {
-                self.index_binary(property, has_mime_type, &[FULLTEXT_FIELD], state);
-            }
-            // A binary never reaches the per-value loop below.
+        // `if (BINARY && pd.useInSimilarity)` comes first, and takes the
+        // property whatever the type lists say.
+        if property.property_type == PropertyType::Binary && definition.use_in_similarity {
+            return self.index_similarity_binary(root.provider(), property, definition, state);
+        }
+        // `else if (Type.BINARY.tag() == tag && includeTypeForFullText)`: the
+        // binary branch, whatever the definition's own flags — a binary
+        // the rule's type list leaves out takes the branch below instead.
+        if property.property_type == PropertyType::Binary && included_type {
+            self.index_binary(property, has_mime_type, &[FULLTEXT_FIELD], state);
             return Ok(());
         }
         if definition.property_index && included_by_definition {
-            self.index_typed(property, definition, state)?;
+            self.index_typed(root.provider(), property, definition, state)?;
+        }
+        if !self.rules.dynamic_boost_lite && definition.dynamic_boost {
+            Self::index_dynamic_boost(root, &property.name, state)?;
         }
         if definition.fulltext_enabled() && included_type {
             for value in values_of(property) {
@@ -524,12 +486,18 @@ impl DocumentMaker<'_> {
                 }
                 if definition.node_scope_index {
                     self.index_fulltext(FULLTEXT_FIELD, &text, None, state);
+                    if definition.use_in_similarity {
+                        self.index_similarity_string(definition, &text, state);
+                    }
                 }
                 state.dirty = true;
             }
         }
         if definition.facet {
             Self::index_facet(property, state);
+        }
+        if definition.similarity_tags {
+            self.index_similarity_tag(root.provider(), property, state)?;
         }
         Ok(())
     }
@@ -540,6 +508,7 @@ impl DocumentMaker<'_> {
     /// the inclusion test, under the property's own name.
     fn index_typed(
         &self,
+        provider: &dyn crate::content::provider::SegmentProvider,
         property: &PropertyState,
         definition: &PropertyDefinition,
         state: &mut DocumentState,
@@ -561,9 +530,14 @@ impl DocumentMaker<'_> {
                     .as_text()
                     .and_then(|text| text.parse::<f64>().ok())
                     .map(|number| numeric_field(&property.name, double_terms(number))),
-                // A binary yields no field at all: Oak never calls
-                // `getValue(Type.STRING)` on one.
-                PropertyType::Binary => None,
+                // 1.90.0's `indexTypedProperty` has no binary arm: a
+                // binary is `getValue(Type.STRING, i)`, its record read as
+                // a string.
+                PropertyType::Binary => Some(string_field(
+                    &property.name,
+                    &conversions::text_or_failure(provider, (&state.path, &property.name), value)?,
+                    false,
+                )),
                 _ => value
                     .as_text()
                     .map(|text| string_field(&property.name, &text, false)),
@@ -767,19 +741,28 @@ fn values_of(property: &PropertyState) -> &[PropertyValue] {
 
 impl DocumentMaker<'_> {
     /// §3.8: `:nullProps` for every `nullCheckEnabled` property the node
-    /// lacks, `:notNullProps` for every `notNullCheckEnabled` one it has.
-    fn index_markers(
+    /// lacks — the definitions in the order `collectPropConfigs` created
+    /// them.
+    fn index_null_markers(
         node: &NodeState<'_>,
         rule: &IndexingRule,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
-        // `getNullCheckEnabledProperties()` and its `notNull` twin: the
-        // definitions in the order `collectPropConfigs` created them.
         for definition in &rule.null_checked {
             if property_for(node, definition)?.is_none() {
                 state.add_dirty(string_field(NULL_PROPERTIES_FIELD, &definition.name, false));
             }
         }
+        Ok(())
+    }
+
+    /// §3.8: `:notNullProps` for every `notNullCheckEnabled` property the
+    /// node has, after the function restrictions.
+    fn index_not_null_markers(
+        node: &NodeState<'_>,
+        rule: &IndexingRule,
+        state: &mut DocumentState,
+    ) -> IndexResult<()> {
         for definition in &rule.not_null_checked {
             if property_for(node, definition)?.is_some() {
                 state.add_dirty(string_field(

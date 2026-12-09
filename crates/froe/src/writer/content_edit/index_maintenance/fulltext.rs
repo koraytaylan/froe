@@ -9,8 +9,10 @@
 //! `compatVersion` 1 are built, which plan 0010's offline reindex refuses;
 //! what neither builds stays refused, `R-sync-lucene`.
 //!
-//! The S6 bookkeeping is Oak's: a drawn `seed` when there is none, and a
-//! `:index-definition` clone when there is none or `refresh` is set. froe
+//! The S6 bookkeeping is Oak's: a drawn `seed` when there is none, a
+//! `:index-definition` clone when there is none or `refresh` is set, the
+//! seed copied into an existing clone, and a definition without
+//! `indexRules` rewritten by `IndexDefinition.updateDefinition`. froe
 //! runs no Tika: a binary's text is what [`ImageTika`] decides the pinned
 //! image yields without parsing, and a commit whose rebuild needs any other
 //! parse is refused naming the parser.
@@ -18,6 +20,7 @@
 use std::collections::BTreeMap;
 
 use crate::content::BinaryValue;
+use crate::content::node::{NodeState, PropertyState, PropertyValues};
 use crate::content::property::{PropertyType, PropertyValue};
 use crate::content::value::read_binary_content;
 use crate::external_sort::{RunLocation, SortBudget};
@@ -25,11 +28,13 @@ use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
 use crate::index::lucene::documents::image_tika::{Binary, Extraction, ImageTika};
+use crate::index::lucene::documents::old_format::{
+    PROPERTIES_CHILD, REMOVED_PROPERTIES, create_index_rules,
+};
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
-use crate::index::lucene::documents::rules::{IndexingRules, fresh_format_version};
-use crate::index::lucene::writer::is_doc_values_type_change;
+use crate::index::lucene::documents::rules::{IndexingRules, format_version, fresh_format_version};
 use crate::index::path_filter::PathVerdict;
-use crate::index::{converting_boolean, strict_string, values_of};
+use crate::index::{converting_long, strict_boolean, strict_string, values_of};
 use crate::progress::DiscardedProgress;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
@@ -45,6 +50,7 @@ use crate::writer::index::property_collector::walk_visible;
 use crate::writer::record_writer::SegmentSink;
 
 use super::lifecycle::Judgement;
+use super::old_format::{self, INDEX_RULES};
 use super::providers::{Definition, Editor, ILLEGAL_STATE_EXCEPTION, Provided, index_failure};
 use super::{
     Cycle, NewWriter, Owner, RebuiltIndex, oak_failure, record_action, refusal, write_property,
@@ -55,62 +61,185 @@ const SORT_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 /// A persisted synchronous Lucene definition, as S6 read it.
 pub(super) struct FulltextEditor {
+    /// The definition the editor's documents follow: the effective state
+    /// (`IndexDefinition.getIndexDefinitionState`, the stored
+    /// `:index-definition` when there is one) incrementally, the definition
+    /// itself on a rebuild, which `ReindexOperations.apply` builds afresh.
     definition: IndexDefinition,
     rules: IndexingRules,
-    /// `:index-definition` is absent or `refresh` is set: S6 writes a
-    /// fresh clone.
-    store_definition: bool,
+    /// `indexDefnRewritten`: the effective state was in the old format, so
+    /// `ReindexOperations.apply(true)` clones the builder's current state
+    /// rather than its base.
+    rewritten: bool,
 }
 
-/// S6 for a `lucene` definition without `async`.
-pub(super) fn fulltext_editor(
+/// S6 for a `lucene` definition without `async`:
+/// `LuceneIndexEditorProvider.getIndexEditor` →
+/// `FulltextIndexEditorContext`'s constructor.
+///
+/// `createIndexDefinition` writes first — the seed, the refresh and the
+/// stored definition — and only then builds the definition, so an
+/// `IllegalStateException` out of the build, which `IndexUpdate` catches to
+/// skip the definition, leaves those writes in the commit. Then
+/// `isOfOldFormat()` rewrites a definition without `indexRules`
+/// ([`old_format`](super::old_format)).
+pub(super) fn fulltext_editor<Sink: SegmentSink>(
     cycle: &mut Cycle<'_, '_>,
     context: &Definition<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
 ) -> EditResult<Provided> {
     let index_path = context.index_path;
     let node = context.node;
-    let (definition, deferred) = IndexDefinition::read_deferring_failures(node, index_path)
+    create_index_definition(cycle, context, new_writer)?;
+    let stored = node.child_node(STORED_DEFINITION_CHILD)?;
+    let effective = stored.unwrap_or(*node);
+    // The constructor's build, from the effective state: what it throws
+    // decides between a skip and a failed commit, on either branch.
+    let built = match build(cycle, new_writer, &effective, node, index_path)? {
+        Ok(built) => built,
+        Err(provided) => return Ok(provided),
+    };
+    let rewritten = effective.child_node(INDEX_RULES)?.is_none();
+    let definition_rewrite = if rewritten && node.child_node(INDEX_RULES)?.is_none() {
+        Some(update_definition(cycle, context, new_writer)?)
+    } else {
+        None
+    };
+    // A rebuild's documents follow the definition `ReindexOperations.apply`
+    // builds from the definition itself — rewritten, when this commit
+    // rewrote it.
+    let (definition, rules) = if !context.reindex {
+        built
+    } else if let Some(rewritten_definition) = definition_rewrite {
+        let rewritten_definition = NodeState::new(cycle.commit.provider, rewritten_definition);
+        match build(cycle, new_writer, &rewritten_definition, node, index_path)? {
+            Ok(built) => built,
+            Err(_) => return Err(rebuild_build_failure(index_path)),
+        }
+    } else if stored.is_some() {
+        match build(cycle, new_writer, node, node, index_path)? {
+            Ok(built) => built,
+            Err(_) => return Err(rebuild_build_failure(index_path)),
+        }
+    } else {
+        built
+    };
+    Ok(Provided::Editor(Editor::SyncFulltext(Box::new(
+        FulltextEditor {
+            definition,
+            rules,
+            rewritten,
+        },
+    ))))
+}
+
+/// The definition `ReindexOperations.apply` builds threw what the
+/// constructor's build did not: inside the diff, where nothing catches it.
+fn rebuild_build_failure(index_path: &str) -> EditError {
+    oak_failure(
+        index_path,
+        ILLEGAL_STATE_EXCEPTION,
+        "the definition ReindexOperations.apply builds for the rebuild cannot be read, though \
+         its stored :index-definition can",
+    )
+}
+
+/// `IndexDefinition.Builder.build()` over `state` — the rules Oak
+/// synthesizes when `state` has no `indexRules` included — with the
+/// version `determineIndexFormatVersion` gives the definition itself.
+/// `Err` is what the editor provider returns instead: a skip.
+#[allow(
+    clippy::type_complexity,
+    reason = "the skip is the provider's own answer, beside the definition it would build"
+)]
+fn build<Sink: SegmentSink>(
+    cycle: &Cycle<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
+    state: &NodeState<'_>,
+    definition_node: &NodeState<'_>,
+    index_path: &str,
+) -> EditResult<Result<(IndexDefinition, IndexingRules), Provided>> {
+    let (definition, deferred) = IndexDefinition::read_deferring_failures(state, index_path)
         .map_err(|error| index_failure(index_path, &error))?;
     if deferred.path_filter.is_some() {
-        return Ok(Provided::Skipped);
+        return Ok(Err(Provided::Skipped));
     }
+    // `createIndexRules` for an old-format state, inside the constructor.
+    let rules_view =
+        match old_format::rules_view(cycle.commit.provider, new_writer, state, index_path)? {
+            Ok(view) => view,
+            Err(error) => return rules_failure(index_path, error).map(Err),
+        };
     let mut warnings = Vec::new();
-    let rules = match IndexingRules::read_for_synchronous_editor(
-        node,
+    let mut rules = match IndexingRules::read_for_synchronous_editor(
+        &rules_view,
         index_path,
         &cycle.commit.after_root,
         &mut warnings,
     ) {
-        // `IndexUpdate` catches an `IllegalStateException` out of
-        // `getIndexEditor` — a setting `ConfigUtil` cannot read as one value,
-        // or a constructor's own check — logs it and skips the definition
-        // for this commit (S6).
-        Err(IndexError::DefinitionRejected { exception, .. })
+        Ok(rules) => rules,
+        Err(error) => return rules_failure(index_path, error).map(Err),
+    };
+    // `Builder.build` computes the version from the definition it was
+    // handed, before it picks the stored state to read.
+    rules.format_version = format_version(definition_node, index_path)
+        .map_err(|error| index_failure(index_path, &error))?;
+    Ok(Ok((definition, rules)))
+}
+
+/// What reading the rules threw, as `IndexUpdate` meets it: an
+/// `IllegalStateException` — a setting `ConfigUtil` cannot read as one
+/// value, or a constructor's own check — is caught and the definition
+/// skipped for this commit (S6); anything else fails it.
+fn rules_failure(index_path: &str, error: IndexError) -> EditResult<Provided> {
+    match error {
+        IndexError::DefinitionRejected { exception, .. }
             if exception == ILLEGAL_STATE_EXCEPTION =>
         {
-            return Ok(Provided::Skipped);
+            Ok(Provided::Skipped)
         }
-        read => read,
-    }
-    .map_err(|error| match &error {
         IndexError::ValuePatternFailed { reason, .. }
         | IndexError::NamePatternFailed { reason, .. } => {
-            oak_failure(index_path, "PatternSyntaxException", reason)
+            Err(oak_failure(index_path, "PatternSyntaxException", reason))
         }
         IndexError::DefinitionRejected {
             exception, details, ..
-        } => oak_failure(index_path, exception, details),
-        IndexError::UnsupportedDefinition { feature, .. } if is_nesting_beyond_bound(&error) => {
-            refusal("R-java-stack-depth", index_path, feature.clone())
+        } => Err(oak_failure(index_path, &exception, details)),
+        IndexError::UnsupportedDefinition { ref feature, .. }
+            if is_nesting_beyond_bound(&error) =>
+        {
+            Err(refusal("R-java-stack-depth", index_path, feature.clone()))
         }
-        IndexError::UnsupportedDefinition { feature, .. } => refusal(
+        IndexError::UnsupportedDefinition { feature, .. } => Err(refusal(
             "R-sync-lucene",
             index_path,
             format!("plan 0010's reindex does not reproduce this definition: {feature}"),
-        ),
-        other => index_failure(index_path, other),
-    })?;
-    if node.property("seed")?.is_none() {
+        )),
+        other => Err(index_failure(index_path, &other)),
+    }
+}
+
+/// `FulltextIndexEditorContext.createIndexDefinition`'s writes: a seed when
+/// the definition has none readable as a `LONG`; then, with the stored
+/// definition enabled (Oak's default), a strict-`BOOLEAN` `refresh`
+/// removed and the base state cloned into `:index-definition` with
+/// `creationTimestamp`, the same clone when there is none, or else the
+/// seed copied into the existing clone when it is missing there or
+/// differs.
+///
+/// On the reindex branch `removeIndexState` removes whatever this puts
+/// under `:index-definition` and the rebuild writes its own, so only the
+/// definition's own properties are written there.
+fn create_index_definition<Sink: SegmentSink>(
+    cycle: &mut Cycle<'_, '_>,
+    context: &Definition<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
+) -> EditResult<()> {
+    let index_path = context.index_path;
+    let node = context.node;
+    let seed = if let Some(seed) = seed_of(node.property("seed")?.as_ref()) {
+        seed
+    } else {
         let path = ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root());
         let seed = cycle.values.seed(&path, "seed")?;
         write_property(
@@ -120,16 +249,100 @@ pub(super) fn fulltext_editor(
             Some(TypedProperty::single(TypedValue::Long(seed))),
         )?;
         record_action(cycle, index_path, format!("seed = {seed}, drawn"));
+        seed
+    };
+    let refresh = strict_boolean(node.property("refresh")?.as_ref());
+    if refresh {
+        write_property(&mut cycle.tree, context.segments, "refresh", None)?;
     }
-    let refresh = converting_boolean(node.property("refresh")?.as_ref());
-    let store_definition = refresh || node.child_node(STORED_DEFINITION_CHILD)?.is_none();
-    Ok(Provided::Editor(Editor::SyncFulltext(Box::new(
-        FulltextEditor {
-            definition,
-            rules,
-            store_definition,
-        },
-    ))))
+    if context.reindex {
+        return Ok(());
+    }
+    match node.child_node(STORED_DEFINITION_CHILD)? {
+        Some(stored) if !refresh => {
+            if seed_of(stored.property("seed")?.as_ref()) != Some(seed) {
+                let mut segments = context.segments.to_vec();
+                segments.push(STORED_DEFINITION_CHILD.to_owned());
+                write_property(
+                    &mut cycle.tree,
+                    &segments,
+                    "seed",
+                    Some(TypedProperty::single(TypedValue::Long(seed))),
+                )?;
+            }
+        }
+        _ => {
+            let mut writer = new_writer()?;
+            let record = clone_visible_state(cycle.commit.provider, &mut writer, node)?;
+            writer.finish()?;
+            store_definition(cycle, record, index_path, context.segments)?;
+        }
+    }
+    Ok(())
+}
+
+/// `getLongPropertyOrNull`: `getValue(Type.LONG)`, with whatever it throws
+/// — a multi-valued property, a text that is no number — read as `null`.
+fn seed_of(property: Option<&PropertyState>) -> Option<i64> {
+    let property = property?;
+    if matches!(property.values, PropertyValues::Multiple(_)) {
+        return None;
+    }
+    converting_long(Some(property))
+}
+
+/// `IndexDefinition.updateDefinition` on the writable builder: the
+/// synthesized `indexRules`, `:version` = `determineIndexFormatVersion`
+/// of the base, the five flat settings and `properties` removed. Returns
+/// the definition as it now stands, written beside the commit.
+fn update_definition<Sink: SegmentSink>(
+    cycle: &mut Cycle<'_, '_>,
+    context: &Definition<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
+) -> EditResult<crate::segment::record::RecordIdentifier> {
+    let index_path = context.index_path;
+    let node = context.node;
+    let synthesized =
+        create_index_rules(node, index_path).map_err(|error| index_failure(index_path, &error))?;
+    let version =
+        format_version(node, index_path).map_err(|error| index_failure(index_path, &error))?;
+    let mut writer = new_writer()?;
+    let index_rules = old_format::write_index_rules(&mut writer, &synthesized)?;
+    let rewritten = old_format::write_rewritten_definition(
+        cycle.commit.provider,
+        &mut writer,
+        node,
+        index_rules,
+        version,
+    )?;
+    writer.finish()?;
+    let parent: Vec<&str> = context.segments.iter().map(String::as_str).collect();
+    cycle.tree.graft(&parent, INDEX_RULES, index_rules)?;
+    crate::writer::content_edit::tree::internal::remove_child_at(
+        &mut cycle.tree,
+        context.segments,
+        PROPERTIES_CHILD,
+    )?;
+    write_property(
+        &mut cycle.tree,
+        context.segments,
+        INDEX_VERSION_PROPERTY,
+        Some(TypedProperty::single(TypedValue::Long(version))),
+    )?;
+    for name in REMOVED_PROPERTIES {
+        write_property(&mut cycle.tree, context.segments, name, None)?;
+    }
+    record_action(
+        cycle,
+        index_path,
+        format!(
+            "indexRules written for the old-format definition ({} rule(s), {} property \
+             definition(s)), :version = {version}",
+            synthesized.node_types.len(),
+            synthesized.properties.len()
+        ),
+    );
+    Ok(rewritten)
 }
 
 /// The incremental side: whether a document could have changed.
@@ -162,21 +375,13 @@ impl<'judged, 'provider> FulltextMaintenance<'judged, 'provider> {
         }
     }
 
-    /// The S6 clone, then the whole rebuild when a document could have
-    /// changed.
+    /// The whole rebuild, when a document could have changed.
     pub(super) fn leave<Sink: SegmentSink>(
         self,
         cycle: &mut Cycle<'_, '_>,
         new_writer: &mut NewWriter<'_, Sink>,
         owner: &Owner<'_>,
     ) -> EditResult<()> {
-        if self.editor.store_definition {
-            let mut writer = new_writer()?;
-            let record =
-                clone_visible_state(cycle.commit.provider, &mut writer, &self.judgement.node)?;
-            writer.finish()?;
-            store_definition(cycle, record, self.judgement)?;
-        }
         if self.dirty {
             rebuild_whole(cycle, new_writer, owner, self.judgement, self.editor, false)?;
         }
@@ -195,18 +400,19 @@ pub(super) fn rebuild<Sink: SegmentSink>(
     rebuild_whole(cycle, new_writer, owner, judgement, editor, true)
 }
 
-/// `:index-definition`, cloned from the definition in `after`, with
-/// `creationTimestamp`; `refresh` removed.
+/// `:index-definition`, cloned from the definition's base state, with
+/// `creationTimestamp`.
 fn store_definition(
     cycle: &mut Cycle<'_, '_>,
     record: crate::segment::record::RecordIdentifier,
-    judgement: &Judgement<'_>,
+    index_path: &str,
+    segments: &[String],
 ) -> EditResult<()> {
-    let parent: Vec<&str> = judgement.segments.iter().map(String::as_str).collect();
+    let parent: Vec<&str> = segments.iter().map(String::as_str).collect();
     cycle.tree.graft(&parent, STORED_DEFINITION_CHILD, record)?;
-    let path = ContentPath::parse(&judgement.index_path).unwrap_or_else(|_| ContentPath::root());
+    let path = ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root());
     let now = cycle.values.time(&path, "creationTimestamp");
-    let mut stored = judgement.segments.clone();
+    let mut stored = segments.to_vec();
     stored.push(STORED_DEFINITION_CHILD.to_owned());
     write_property(
         &mut cycle.tree,
@@ -214,7 +420,6 @@ fn store_definition(
         "creationTimestamp",
         Some(TypedProperty::single(TypedValue::Date(now))),
     )?;
-    write_property(&mut cycle.tree, &judgement.segments, "refresh", None)?;
     Ok(())
 }
 
@@ -235,7 +440,8 @@ fn binary_texts(
     let filter = &editor.definition.path_filter;
     let mut gates: BTreeMap<String, (Option<String>, bool)> = BTreeMap::new();
     let mut decided: BTreeMap<String, (BinaryValue, Extraction)> = BTreeMap::new();
-    let mut refused: Option<String> = None;
+    // The rule, then the reason.
+    let mut refused: Option<(&str, String)> = None;
     walk_visible(&owner.after, |node, path| {
         if refused.is_some() {
             return Ok(());
@@ -264,12 +470,7 @@ fn binary_texts(
                 let PropertyValue::Binary(binary) = value else {
                     continue;
                 };
-                let length = match &binary {
-                    BinaryValue::Inline { length, .. } => Some(*length),
-                    BinaryValue::External { blob_identifier } => blob_identifier
-                        .rsplit_once('#')
-                        .and_then(|(_, length)| length.parse().ok()),
-                };
+                let length = declared_length(binary);
                 let read = || match &binary {
                     BinaryValue::Inline {
                         record_identifier, ..
@@ -287,17 +488,23 @@ fn binary_texts(
                     let encoded = *encoding && property.name == "jcr:data";
                     let extraction = image.extract(mime.as_deref(), encoded, &subject);
                     let key = format!("{binary:?}");
-                    if let Extraction::Refused(reason) = &extraction {
-                        refused = Some(format!("the binary at {path}/{}: {reason}", property.name));
+                    if let Some((rule, reason)) = extraction_refusal(&extraction) {
+                        refused = Some((
+                            rule,
+                            format!("the binary at {path}/{}: {reason}", property.name),
+                        ));
                         return Ok(());
                     }
                     if let Some((_, earlier)) = decided.get(&key)
                         && *earlier != extraction
                     {
-                        refused = Some(format!(
-                            "the binary at {path}/{} yields different text under the jcr:mimeType \
-                             of different nodes",
-                            property.name
+                        refused = Some((
+                            "R-sync-lucene",
+                            format!(
+                                "the binary at {path}/{} yields different text under the \
+                                 jcr:mimeType of different nodes",
+                                property.name
+                            ),
                         ));
                         return Ok(());
                     }
@@ -307,9 +514,9 @@ fn binary_texts(
         }
         Ok(())
     })?;
-    if let Some(reason) = refused {
+    if let Some((rule, reason)) = refused {
         return Err(refusal(
-            "R-sync-lucene",
+            rule,
             index_path,
             format!("rebuilding it would extract text froe does not reproduce — {reason}"),
         ));
@@ -318,11 +525,32 @@ fn binary_texts(
     for (value, extraction) in decided.into_values() {
         let text = match extraction {
             Extraction::Text(text) => Some(text),
-            Extraction::Nothing | Extraction::Refused(_) => None,
+            Extraction::Nothing | Extraction::Refused(_) | Extraction::ParserOutput(_) => None,
         };
         policy = policy.with_known_text(&value, text);
     }
     Ok(policy)
+}
+
+/// A binary's length as its record or blob identifier states it.
+fn declared_length(binary: &BinaryValue) -> Option<u64> {
+    match binary {
+        BinaryValue::Inline { length, .. } => Some(*length),
+        BinaryValue::External { blob_identifier } => blob_identifier
+            .rsplit_once('#')
+            .and_then(|(_, length)| length.parse().ok()),
+    }
+}
+
+/// The rule an extraction froe does not reproduce is refused under, and
+/// why: a parser's own output is the decided `R-tika-parser`, anything
+/// else not yet built.
+fn extraction_refusal(extraction: &Extraction) -> Option<(&'static str, &str)> {
+    match extraction {
+        Extraction::Refused(reason) => Some(("R-sync-lucene", reason)),
+        Extraction::ParserOutput(reason) => Some(("R-tika-parser", reason)),
+        Extraction::Nothing | Extraction::Text(_) => None,
+    }
 }
 
 /// Plan 0010's reindex over the owner's subtree, and the definition
@@ -380,6 +608,19 @@ fn rebuild_whole<Sink: SegmentSink>(
         None,
         &mut edits,
     )?;
+    if reindex && editor.rewritten {
+        // `ReindexOperations.apply(true)`: `:version` set and
+        // `indexImportState` removed, then the builder's **current** state
+        // cloned — the rewrite, the seed and the reindex bookkeeping of this
+        // commit included.
+        write_reindex_properties(cycle, judgement, &edits, fresh_version)?;
+        let stored = clone_current_state(cycle, new_writer, judgement, &mut writer)?;
+        for (name, record) in &mut edits.hidden_children {
+            if name == STORED_DEFINITION_CHILD {
+                *record = stored;
+            }
+        }
+    }
     writer.finish()?;
     let parent: Vec<&str> = judgement.segments.iter().map(String::as_str).collect();
     cycle.tree.graft(
@@ -403,15 +644,7 @@ fn rebuild_whole<Sink: SegmentSink>(
         }
     }
     if reindex {
-        for name in &edits.property_removals {
-            write_property(&mut cycle.tree, &judgement.segments, name, None)?;
-        }
-        write_property(
-            &mut cycle.tree,
-            &judgement.segments,
-            INDEX_VERSION_PROPERTY,
-            Some(TypedProperty::single(TypedValue::Long(fresh_version))),
-        )?;
+        write_reindex_properties(cycle, judgement, &edits, fresh_version)?;
     }
     cycle.report.rebuilt.push(RebuiltIndex {
         path: index_path.clone(),
@@ -422,28 +655,57 @@ fn rebuild_whole<Sink: SegmentSink>(
     Ok(())
 }
 
+/// The definition's own properties a rebuild rewrites: the removals plan
+/// 0010's bookkeeping lists and `:version`.
+fn write_reindex_properties(
+    cycle: &mut Cycle<'_, '_>,
+    judgement: &Judgement<'_>,
+    edits: &DefinitionEdits,
+    version: i64,
+) -> EditResult<()> {
+    for name in &edits.property_removals {
+        write_property(&mut cycle.tree, &judgement.segments, name, None)?;
+    }
+    write_property(
+        &mut cycle.tree,
+        &judgement.segments,
+        INDEX_VERSION_PROPERTY,
+        Some(TypedProperty::single(TypedValue::Long(version))),
+    )
+}
+
+/// `NodeStateCloner.cloneVisibleState(definitionBuilder.getNodeState())`:
+/// the overlay's definition written as it now stands, then cloned into
+/// `writer`.
+fn clone_current_state<Sink: SegmentSink>(
+    cycle: &mut Cycle<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
+    judgement: &Judgement<'_>,
+    writer: &mut crate::writer::record_writer::RecordWriter<Sink>,
+) -> EditResult<crate::segment::record::RecordIdentifier> {
+    let segments: Vec<&str> = judgement.segments.iter().map(String::as_str).collect();
+    let mut current_writer = new_writer()?;
+    let current = cycle
+        .tree
+        .write_overlay_node(&segments, &mut current_writer)?
+        .unwrap_or_else(|| judgement.node.record_identifier());
+    current_writer.finish()?;
+    let current = NodeState::new(cycle.commit.provider, current);
+    Ok(clone_visible_state(
+        cycle.commit.provider,
+        writer,
+        &current,
+    )?)
+}
+
 /// A document-time failure: an unparseable `DATE` fails Oak's commit too.
 ///
-/// A document that gives one `:dv` field a second doc-value type does not:
-/// Lucene's `FieldInfos.FieldNumbers.addOrGet` throws
-/// `IllegalArgumentException("cannot change DocValues type …")`, which
-/// `FulltextIndexEditor.addOrUpdate` catches and logs, and the document —
-/// already given a document number — stays in the segment as a deleted
-/// one, with whatever its earlier fields inverted. froe's writer writes no
-/// deleted document, so that commit is refused rather than misreported as
-/// Oak's failure.
+/// A document that gives one `:dv` field a second doc-value type is not
+/// one: Lucene numbers it and marks it deleted, Oak's
+/// `FulltextIndexEditor.addOrUpdate` catches the `IllegalArgumentException`,
+/// and froe's writer keeps the same deleted document
+/// (`index::lucene::writer::dropped`) without failing.
 fn sync_lucene_failure(index_path: &str, error: crate::Error) -> EditError {
-    if is_doc_values_type_change(&error) {
-        return refusal(
-            "R-sync-lucene-dropped-document",
-            index_path,
-            format!(
-                "Oak's Lucene writer would refuse a document with IllegalArgumentException \
-                 (cannot change DocValues type), and FulltextIndexEditor.addOrUpdate would drop \
-                 it, leaving a deleted document froe's writer does not write: {error}"
-            ),
-        );
-    }
     match error {
         crate::Error::InvalidFormat { details } => {
             oak_failure(index_path, "RuntimeException", details)

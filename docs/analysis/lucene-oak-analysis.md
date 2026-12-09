@@ -505,9 +505,20 @@ second per-field wrapper. A per-field entry replaces it whole, so:
 * Every other field, `:ancestors` included, keeps the definition's
   analyzer and its cap.
 
-The similarity entries — `LSHAnalyzer` for a `useInSimilarity` property —
-are out of scope for this plan and froe refuses a definition that declares
-one.
+The similarity entries — `LSHAnalyzer` for the `sim:<name>` field of every
+`useInSimilarity` property of every rule, outside the definition analyzer
+and so not capped — are refused by the offline reindex and built by the
+synchronous editor (plan 0012): `analysis::similarity` ports `FVTokenizer`
+(split on `,` and `Character.isWhitespace`, tokens broken at 255 code
+units), `TruncateTokenFilter(3)`, `FeaturePositionTokenFilter`,
+`ShingleFilter(5, 5)` without unigrams and `MinHashFilter(1, 512, 1, true)`
+(murmur3 x64-128 of each shingle's UTF-16LE bytes, combined with the hash of
+the integer 0; the least hash per bucket, empty buckets rotated from the
+next; each term eight 16-bit units, lone surrogates becoming U+FFFD in
+UTF-8). `tests/fixtures/oak-lsh-analyzer-vectors.tsv` holds 48 inputs —
+fewer than five features, astral characters, tokens past 255 units, the
+JDK 21 whitespace set — analyzed by 1.90.0's own `LSHAnalyzer` on the
+image's JVM, which the port reproduces token for token.
 
 ---
 

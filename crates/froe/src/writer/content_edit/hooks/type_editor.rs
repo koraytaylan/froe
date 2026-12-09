@@ -437,11 +437,11 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         path: &ContentPath,
         effective: &EffectiveType<'provider>,
     ) -> EditResult<()> {
+        // `enter` validates the after state the diff reported, not the
+        // builder the default type went into: a node that only got its
+        // `jcr:primaryType` from `TypeEditor` lacks it here (code 21),
+        // as Oak 1.90.0 answers (task 1210, interop case I-8a).
         let mut mandatory = effective.mandatory_properties();
-        if self.defaults.contains_key(path.as_str()) {
-            // The default `TypeEditor` wrote before validating.
-            mandatory.remove("jcr:primaryType");
-        }
         for property in after.properties()? {
             mandatory.remove(&property.name);
             self.check_property(&property, path, effective)?;

@@ -916,6 +916,18 @@ defaulted node invalid) froe refuses with `TypeEditor` and the code.
 > default type of a node is the first one Oak's `getDefaultType` finds:
 > types in order (primary, then mixins), named definitions before
 > residual ones.
+>
+> **Correction (plan 0012, task 1210 interop).** The default written in
+> step 2 goes into the builder; `enter` then validates (step 3) the after
+> state the diff reported, which has no `jcr:primaryType`, so the node
+> itself fails code 21 (*Mandatory properties '[jcr:primaryType]' not
+> found*). A node without a primary type that `TypeEditor` visits is
+> therefore refused whenever a default exists (21) or does not (4); the
+> interop case I-8a observed it on Oak 1.90.0, and froe answers the same.
+> Step 2's `builder` is the editor's own — the **parent's**: where no
+> validation follows (the repository scan of a type change, for a node
+> whose types are not checked), the parent's `jcr:primaryType` becomes the
+> default and the node stays typeless (interop case R-5).
 
 ---
 
@@ -1152,7 +1164,7 @@ the head unmoved.
 | I-6b | `set` `jcr:lockOwner` on a non-lockable `nt:unstructured` | accepted by both |
 | I-7a | `nt:unstructured` + `mix:atomicCounter`, `set oak:increment` Long 5; a later batch +3; one batch setting it twice | accepted; `oak:counter`, `:oak-counter-`, `:rev-` identical |
 | I-7b | `oak:increment` as String | accepted; property stays |
-| I-8a | edit below, and `add-node` under, a primary-less node whose parent has a default child type | accepted; `jcr:primaryType` defaulted |
+| I-8a | edit below, and `add-node` under, a primary-less node whose parent has a default child type | refused by both (`TypeEditor` 21 — see the correction in §8.3) |
 | I-8b | the same where no default exists | refused by both (`TypeEditor` 4) |
 | I-9a | per type: values on, inside and outside inclusive/exclusive bounds, unbounded sides, whitespace in bounds, open-ended DATE, `/a/*` vs `/a`, `BOOLEAN` `"TRUE"` | accept/refuse exactly per §9 |
 | I-10a | single-value `set` of a String on a property defined `LONG`; a multi-value `set` of the same | single: accepted, stored as `LONG`; multi (exact match): refused unless a residual matches |

@@ -101,9 +101,11 @@ pub(crate) struct Shape {
     /// The `type` of the index a `supersedes` entry names, or `None` for a
     /// definition carrying no `supersedes` at all.
     pub(crate) superseded: Option<&'static str>,
-    /// A `compatMode`, which is the one property that can change the
-    /// `:version` the import writes.
+    /// A `compatVersion` (Oak's `COMPAT_MODE` constant), which is the one
+    /// property that can change the `:version` the import writes.
     pub(crate) compatibility_mode: Option<i64>,
+    /// A property literally named `compatMode`, which Oak never reads.
+    pub(crate) misnamed_compatibility_mode: Option<i64>,
     /// Whether the store also holds a second checkpoint whose root is a
     /// **different** record from the lane's.
     ///
@@ -121,6 +123,7 @@ impl Default for Shape {
             hybrid: false,
             superseded: None,
             compatibility_mode: None,
+            misnamed_compatibility_mode: None,
             rival_checkpoint: false,
         }
     }
@@ -154,6 +157,9 @@ pub(crate) fn build_store(directory: &TestDirectory, shape: Shape) -> PathBuf {
         );
     }
     if let Some(mode) = shape.compatibility_mode {
+        definition = definition.with("compatVersion", Property::Long(mode));
+    }
+    if let Some(mode) = shape.misnamed_compatibility_mode {
         definition = definition.with("compatMode", Property::Long(mode));
     }
 

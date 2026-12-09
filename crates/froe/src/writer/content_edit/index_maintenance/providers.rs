@@ -16,7 +16,10 @@ use crate::index::property::type_predicate::TypePredicate;
 use crate::writer::content_edit::model::{TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
 
-use super::{Cycle, disabler, fulltext, hybrid, oak_failure, record_action, write_property};
+use super::{
+    Cycle, NewWriter, disabler, fulltext, hybrid, oak_failure, record_action, write_property,
+};
+use crate::writer::record_writer::SegmentSink;
 
 /// `NodeCounterEditor.DEFAULT_RESOLUTION`.
 const DEFAULT_RESOLUTION: i64 = 1000;
@@ -28,6 +31,8 @@ pub(super) struct Definition<'context, 'provider> {
     pub(super) node: &'context NodeState<'provider>,
     /// The `type`, as S2 read it.
     pub(super) type_name: &'context str,
+    /// Whether S4 decided to reindex it.
+    pub(super) reindex: bool,
 }
 
 /// A property-family editor: the definition read as the editor reads it,
@@ -72,18 +77,19 @@ pub(super) enum Provided {
 pub(super) const ILLEGAL_STATE_EXCEPTION: &str = "IllegalStateException";
 
 /// S6.
-pub(super) fn editor(
+pub(super) fn editor<Sink: SegmentSink>(
     cycle: &mut Cycle<'_, '_>,
     definition: &Definition<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
 ) -> EditResult<Provided> {
     match definition.type_name {
         "property" => property_editor(cycle, definition),
         "reference" => Ok(Provided::Editor(Editor::Reference)),
         "counter" => counter_editor(cycle, definition),
         "lucene" if definition.node.property("async")?.is_some() => {
-            hybrid::hybrid_editor(cycle, definition)
+            hybrid::hybrid_editor(cycle, definition, new_writer)
         }
-        "lucene" => fulltext::fulltext_editor(cycle, definition),
+        "lucene" => fulltext::fulltext_editor(cycle, definition, new_writer),
         _ => Ok(Provided::Missing),
     }
 }

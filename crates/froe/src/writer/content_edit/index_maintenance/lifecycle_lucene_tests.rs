@@ -228,12 +228,64 @@ fn a_synchronous_lucene_definition_is_rebuilt_whole_and_its_terms_read_back() {
     assert_eq!(found, ["/content/a", "/content/b"]);
 }
 
+/// Lucene's own default codec — a definition naming `Lucene46`, or one
+/// that is not fulltext-enabled and names none — is written as Lucene
+/// writes it: `segments_1` records `Lucene46`, the postings sit under the
+/// per-field suffix, and the compressed stored paths read back. A codec
+/// froe does not write (`compressingCodec`'s Deflate chunks) stays refused.
 #[test]
-fn a_synchronous_lucene_definition_plan_0010_does_not_reproduce_stays_refused() {
+fn a_synchronous_lucene46_definition_is_written_with_lucene_s_default_codec() {
+    for codec in [Some("Lucene46"), None] {
+        let mut definition = synchronous_lucene_with("Lucene46");
+        if codec.is_none() {
+            definition = Node::typed("oak:QueryIndexDefinition")
+                .string("type", "lucene")
+                .child("indexRules", definition_rules(&definition));
+        }
+        let (mut store, head) = repository(
+            vec![("lucene", definition.boolean("reindex", true))],
+            Node::typed("nt:unstructured")
+                .child("a", titled("alpha"))
+                .child("b", titled("beta")),
+        );
+        let (head, _) = commit(
+            &mut store,
+            head,
+            &[&set_line("/content", "x", "String", r#""y""#)],
+        )
+        .unwrap();
+        assert_eq!(
+            lucene_paths(&store, head, "jcr:title", "alpha"),
+            ["/content/a"],
+            "{codec:?}"
+        );
+        let definition = node(&store, head, "/oak:index/lucene");
+        let read =
+            crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene")
+                .unwrap();
+        let directory = crate::index::lucene::directory::OakDirectory::open(
+            &store,
+            &definition,
+            &read,
+            ":data",
+        )
+        .unwrap()
+        .unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(
+            &mut directory.file("segments_1").unwrap().reader(),
+            &mut bytes,
+        )
+        .unwrap();
+        assert!(
+            bytes.windows(8).any(|window| window == b"Lucene46"),
+            "{codec:?}"
+        );
+    }
     let (mut store, head) = repository(
         vec![(
             "lucene",
-            synchronous_lucene_with("Lucene46").boolean("reindex", true),
+            synchronous_lucene_with("compressingCodec").boolean("reindex", true),
         )],
         Node::typed("nt:unstructured"),
     );
@@ -246,6 +298,23 @@ fn a_synchronous_lucene_definition_plan_0010_does_not_reproduce_stays_refused() 
         failure(result),
         "R-sync-lucene plan 0010's reindex does not reproduce this definition"
     );
+}
+
+/// The `indexRules` child of a definition built by
+/// [`synchronous_lucene_with`].
+fn definition_rules(_definition: &Node) -> Node {
+    Node::typed("nt:unstructured").child(
+        "nt:unstructured",
+        Node::typed("nt:unstructured").child(
+            "properties",
+            Node::typed("nt:unstructured").child(
+                "title",
+                Node::typed("nt:unstructured")
+                    .string("name", "jcr:title")
+                    .boolean("propertyIndex", true),
+            ),
+        ),
+    )
 }
 
 /// Grafts `/oak:index/<from>/:data` under `/oak:index/<to>`, as the
@@ -503,8 +572,7 @@ fn ordered_conflict(first: &str, second: &str, content: Node) -> String {
 }
 
 #[test]
-fn an_ordered_property_two_rules_type_differently_is_refused_only_where_lucene_would_drop_a_document()
- {
+fn an_ordered_property_two_rules_type_differently_is_accepted_and_lucene_drops_the_document() {
     let both = || {
         Node::typed("nt:unstructured")
             .child(
@@ -532,12 +600,72 @@ fn an_ordered_property_two_rules_type_differently_is_refused_only_where_lucene_w
         "accepted"
     );
     // Both present: Lucene's `IllegalArgumentException`, caught by Oak's
-    // editor, which leaves a deleted document froe does not write.
+    // editor. The commit goes through, and the second document stays in
+    // the segment as a deleted one.
+    assert_eq!(ordered_conflict("Long", "String", both()), "accepted");
+}
+
+#[test]
+fn a_document_lucene_drops_stays_in_the_segment_as_a_deleted_one() {
+    let ordered = |declared: &str| {
+        Node::typed("nt:unstructured").child(
+            "count",
+            Node::typed("nt:unstructured")
+                .string("name", "count")
+                .boolean("propertyIndex", true)
+                .boolean("ordered", true)
+                .string("type", declared),
+        )
+    };
+    let content = Node::typed("nt:unstructured")
+        .child(
+            "a",
+            Node::typed("nt:unstructured").prop("count", PropertyType::Long, "1"),
+        )
+        .child(
+            "b",
+            Node::typed("nt:folder").prop("count", PropertyType::Long, "2"),
+        );
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![
+                rule_over("nt:unstructured", ordered("Long")),
+                rule_over("nt:folder", ordered("String")),
+            ])),
+        )],
+        content,
+    );
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+    )
+    .expect("Oak's editor catches the exception and commits");
+    let definition = node(&store, head, "/oak:index/lucene");
+    let data = child(&definition, ":data").expect("the index");
+    let mut files: Vec<String> = data
+        .child_node_entries()
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "del")
+        })
+        .collect();
+    files.sort();
+    assert_eq!(files, ["_0_1.del"]);
+    // `/content/b` gave `:dvcount` its second type and is not live; its
+    // `:path` term was never inverted either.
     assert_eq!(
-        ordered_conflict("Long", "String", both()),
-        "R-sync-lucene-dropped-document Oak's Lucene writer would refuse a document with \
-         IllegalArgumentException (cannot change DocValues type), and FulltextIndexEditor.\
-         addOrUpdate would drop it, leaving a deleted document froe's writer does not write"
+        lucene_paths(&store, head, ":path", "/content/b"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        lucene_paths(&store, head, ":path", "/content/a"),
+        ["/content/a"]
     );
 }
 
@@ -573,4 +701,84 @@ fn a_function_nested_past_the_bound_is_refused_as_a_question_of_java_stack_depth
         "R-java-stack-depth a function nested deeper than 1000, which Java's recursive parser \
          parses or overflows its stack on depending on the consumer JVM's thread stack size"
     );
+}
+
+/// What only Oak's synchronous editor builds: a `function`, a
+/// `dynamicBoost` and a `similarityTags` property are indexed in the
+/// commit, and a function nested past the bound is the stack-depth
+/// question here too.
+#[test]
+fn a_synchronous_definition_builds_functions_dynamic_boost_and_similarity_tags() {
+    let properties = |function: &str| {
+        Node::typed("nt:unstructured")
+            .child(
+                "lowered",
+                Node::typed("nt:unstructured")
+                    .string("function", function)
+                    .boolean("propertyIndex", true),
+            )
+            .child(
+                "predicted",
+                Node::typed("nt:unstructured")
+                    .string("name", "predictedTags")
+                    .boolean("dynamicBoost", true),
+            )
+            .child(
+                "tags",
+                Node::typed("nt:unstructured")
+                    .string("name", "tags")
+                    .boolean("similarityTags", true),
+            )
+    };
+    let content = Node::typed("nt:unstructured").child(
+        "page",
+        Node::typed("nt:unstructured")
+            .prop("jcr:title", PropertyType::String, "Hello")
+            .prop("predictedTags", PropertyType::String, "x")
+            .prop("tags", PropertyType::String, "red")
+            .child(
+                "tag",
+                Node::typed("nt:unstructured")
+                    .prop("name", PropertyType::String, "Animal")
+                    .prop("confidence", PropertyType::Double, "0.5"),
+            ),
+    );
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![rule_over(
+                "nt:unstructured",
+                properties("lower([jcr:title])"),
+            )])),
+        )],
+        content.clone(),
+    );
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+    )
+    .expect("the synchronous editor builds them");
+    assert_eq!(
+        lucene_paths(&store, head, "function*lower*@jcr:title", "hello"),
+        ["/content/page"]
+    );
+    assert_eq!(
+        lucene_paths(&store, head, "/animal", "1"),
+        ["/content/page"]
+    );
+    assert_eq!(
+        lucene_paths(&store, head, "simtags", "red"),
+        ["/content/page"]
+    );
+
+    let deep = format!("{}[jcr:title]{}", "lower(".repeat(1001), ")".repeat(1001));
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![rule_over("nt:unstructured", properties(&deep))])),
+        )],
+        content,
+    );
+    assert!(touch(&mut store, head).starts_with("R-java-stack-depth "));
 }

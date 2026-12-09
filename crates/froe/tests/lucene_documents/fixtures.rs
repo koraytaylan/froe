@@ -227,12 +227,32 @@ pub(crate) fn publish(directory: &Path, definition: &Node, subject: &Node) {
     store.close().expect("close the store");
 }
 
-/// Makes the document for `/content/page` under `definition`.
+/// Makes the document for `/content/page` under `definition`, read as plan
+/// 0010's reindex reads it.
 pub(crate) fn make(
     name: &str,
     definition: &Node,
     subject: &Node,
     policy: BinaryTextPolicy,
+) -> (TestDirectory, Option<MadeDocument>) {
+    make_read_by(name, definition, subject, policy, IndexingRules::read)
+}
+
+/// How a case reads the definition's rules.
+pub(crate) type RulesReader = fn(
+    &froe::content::node::NodeState<'_>,
+    &str,
+    &froe::content::node::NodeState<'_>,
+    &mut Vec<IndexWarning>,
+) -> froe::index::IndexResult<IndexingRules>;
+
+/// [`make`], reading the rules with `read`.
+pub(crate) fn make_read_by(
+    name: &str,
+    definition: &Node,
+    subject: &Node,
+    policy: BinaryTextPolicy,
+    read: RulesReader,
 ) -> (TestDirectory, Option<MadeDocument>) {
     let directory = TestDirectory::new(name);
     publish(&directory.path, definition, subject);
@@ -243,8 +263,7 @@ pub(crate) fn make(
         .expect("resolve the definition")
         .expect("the definition exists");
     let mut warnings: Vec<IndexWarning> = Vec::new();
-    let rules = IndexingRules::read(&node, "/oak:index/test", &root, &mut warnings)
-        .expect("the definition reads");
+    let rules = read(&node, "/oak:index/test", &root, &mut warnings).expect("the definition reads");
     let page = repository
         .node_at_path("/content/page")
         .expect("resolve the node")

@@ -19,7 +19,8 @@ use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::tree::internal::{present_child_names_at, remove_child_at};
 
 use super::providers::{self, Editor, Provided};
-use super::{Cycle, Owner, disabler, oak_failure, record_action, write_property};
+use super::{Cycle, NewWriter, Owner, disabler, oak_failure, record_action, write_property};
+use crate::writer::record_writer::SegmentSink;
 
 /// `IndexConstants.INDEX_DEFINITIONS_NODE_TYPE`.
 const DEFINITION_TYPE: &str = "oak:QueryIndexDefinition";
@@ -45,16 +46,17 @@ pub(super) struct Judgement<'provider> {
 }
 
 /// Judges every definition of `owner`'s `oak:index`, in its stored order.
-pub(super) fn judge_owner<'provider>(
+pub(super) fn judge_owner<'provider, Sink: SegmentSink>(
     cycle: &mut Cycle<'_, 'provider>,
     owner: &Owner<'provider>,
+    new_writer: &mut NewWriter<'_, Sink>,
 ) -> EditResult<Vec<Judgement<'provider>>> {
     let Some(index) = owner.after.child_node("oak:index")? else {
         return Ok(Vec::new());
     };
     let mut judged = Vec::new();
     for (name, node) in index.child_node_entries()? {
-        if let Some(judgement) = judge(cycle, owner, &name, node)? {
+        if let Some(judgement) = judge(cycle, owner, &name, node, new_writer)? {
             judged.push(judgement);
         }
     }
@@ -62,11 +64,12 @@ pub(super) fn judge_owner<'provider>(
 }
 
 /// S1 to S9 for one definition.
-fn judge<'provider>(
+fn judge<'provider, Sink: SegmentSink>(
     cycle: &mut Cycle<'_, 'provider>,
     owner: &Owner<'provider>,
     name: &str,
     node: NodeState<'provider>,
+    new_writer: &mut NewWriter<'_, Sink>,
 ) -> EditResult<Option<Judgement<'provider>>> {
     let index_path = owner.index_path(name);
     let segments = owner.definition_segments(name);
@@ -111,8 +114,9 @@ fn judge<'provider>(
         segments: &segments,
         node: &node,
         type_name: &type_name,
+        reindex,
     };
-    let editor = match providers::editor(cycle, &context)? {
+    let editor = match providers::editor(cycle, &context, new_writer)? {
         Provided::Editor(editor) => editor,
         Provided::Skipped => {
             cycle.report.skipped.push(index_path);

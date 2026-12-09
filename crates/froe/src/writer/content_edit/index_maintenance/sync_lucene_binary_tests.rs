@@ -78,7 +78,7 @@ fn a_binary_another_parser_would_read_is_refused_naming_it() {
     else {
         panic!("a PDF is refused");
     };
-    assert_eq!(rule, "R-sync-lucene");
+    assert_eq!(rule, "R-tika-parser");
     assert!(
         details.contains("/content/document/jcr:data")
             && details.contains("application/pdf goes to Tika's pdf.PDFParser"),

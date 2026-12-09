@@ -118,7 +118,7 @@ pub use external_sort::{RunLocation, SortBudget, SortedPass, SortedPasses, Spill
 pub use gc_journal::GarbageCollectionJournalEntry;
 pub use index::lucene::writer::{
     DocValue, Document, Field as LuceneField, IndexWriterStatistics, LuceneIndexWriter,
-    MAXIMUM_TERM_LENGTH, StoredValue, Token, WrittenIndex, index_writer,
+    MAXIMUM_TERM_LENGTH, SegmentCodec, StoredValue, Token, WrittenIndex, index_writer,
 };
 pub use journal::JournalEntry;
 pub use progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};

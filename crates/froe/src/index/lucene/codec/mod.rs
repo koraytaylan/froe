@@ -26,16 +26,21 @@
 //!
 //! # What it deliberately does not do
 //!
-//! **No merging and no deletions.** froe writes one segment and never merges
-//! it; a deletions file is a file the commit *references* — plan 0008's
-//! transport moves it — and not one froe writes. The feasibility verdict
-//! records both as out of scope, and nothing in the consumer needs them.
+//! **No merging, and no deletions but one kind.** froe writes one segment
+//! and never merges it. The one deleted document it writes is the one
+//! Lucene's own `DocumentsWriterPerThread.updateDocument` leaves behind
+//! when a non-aborting `IllegalArgumentException` interrupts a document
+//! after it took its number — a doc-value type change, which Oak's
+//! `FulltextIndexEditor.addOrUpdate` catches — and [`live_documents`]
+//! writes the `Lucene40` `.del` file that marks it.
 
 pub mod compound;
+pub mod compressing_stored_fields;
 pub mod data_output;
 pub mod doc_values;
 pub mod field_infos;
 pub mod fst;
+pub mod live_documents;
 pub mod norms;
 pub mod packed;
 pub mod postings;

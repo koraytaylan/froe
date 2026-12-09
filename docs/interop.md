@@ -168,8 +168,11 @@ lucene_reindex
    │  property_reindex does.
    ▼
 content_edit
-   │  froe apply and Oak's own JCR commit of the same batch, on two
-   │  copies of one Oak-built store, render identically; Oak boots on
+   │  froe apply and Oak's own JCR commit of every case — session,
+   │  index lifecycle, registration, versioning, access control, user
+   │  management — with Oak's generated values pinned, render
+   │  identically on two copies of one Oak-built store, refusals
+   │  included, and again over an external data store; Oak boots on
    │  froe's result without reindexing and answers the same queries
    │  If this fails: froe publishes a content edit or an index entry Oak
    │  would not have, or refuses less than it must.
@@ -927,39 +930,82 @@ vectors, which is where a wrong increment is caught first; this proves the
 
 ### content_edit
 
-Plan 0011's oracle for `froe apply`: Oak's own commit of the same batch.
+The oracle for `froe apply` (plans 0011 and 0012): Oak's own commit of every
+batch, case by case, through the JCR and Jackrabbit APIs.
 
-1. Sling boots on a copy of the fixture. Through an **edit probe** — a JSP
-   that turns each batch line into the JCR call froe's semantics are
-   specified from (`setProperty`, `addNode`, `addMixin`, `remove`,
-   `Session.move`, `Workspace.copy`, `JackrabbitNode.rename` and
-   `setMixins`, `orderBefore`) and ends with one `save()` — Oak builds the
-   subtree `/content/froe-edits`, so every index over it is Oak's own. The
-   stopped store is extracted: both sides start from these bytes.
-2. froe applies one batch covering every operation and all twelve value
-   types — a copy with a self-reference to remap, sets of every type
-   including an inline binary, references and weak references, a removal,
-   `set-mixins`, a nested add, a subtree removal, a move, a rename and a
-   reorder — with `froe apply --yes`. Oak applies the same batch through
-   the probe on another copy.
-3. Every digest line that names the edited subtree — content, the
-   synchronous property, unique, node-type and reference index entries —
-   is compared. Excluded: `:count_*` (random on both sides), checkpoint
-   subtrees (the booted lane takes one of its own), and the copy's fresh
-   `jcr:uuid`, which is matched through the copy rather than byte for byte
-   (random on both sides).
-4. Oak boots on froe's result: it must not reindex or report an index
-   failure, must answer four statements through the synchronous indexes
-   with the rows it answered over its own commit, and its async lane must
-   find the edited title by fulltext.
-5. Refused batches — under `/jcr:system`, removing a referenced node, a
-   duplicate unique key, inside `/oak:index`, a lock property — each fail
-   by name with the head unmoved.
+1. **Start.** Sling boots on a copy of the fixture. An **edit probe** (a JSP,
+   `probe/edit_probe.jsp`) turns each batch line into the call froe's
+   semantics are specified from — session item calls, `Workspace.copy`,
+   locks, namespace, CND and privilege registration, the version manager,
+   access control lists and principal policies, `UserManager` — and saves
+   at Oak's own boundaries. Before anything else it settles the environment
+   the specifications assume, in the image's JVM: time zone `Etc/UTC`
+   (offset 0, calendar `…Z`), JDK 21, locale `en_US` (and `toLowerCase`
+   of the user-management IDs equal to Rust's), JDK 21 `HashMap` iteration
+   over the session's child names, and the Tika type table
+   `AutoDetectParser.getSupportedTypes` answers through `oak-lucene`'s OSGi
+   wiring, which must equal froe's (`image_tika::SUPPORTED`). Then Oak
+   builds every area's starting state; the stopped store is extracted.
+2. **Replay.** On a fresh copy, Oak runs each case first; froe then applies
+   the same batch to its own copy of the start. Every value Oak generated —
+   identifiers, times, node and authorizable names, salts, seeds — is read
+   back from Oak's node store at the path and property froe reports it
+   under and passed to froe with `--generated`, through repeated dry runs
+   until the pins settle; the apply follows. A case Oak refuses must be
+   refused by froe (by the expected wording) with the head unmoved; a case
+   Oak saves must be saved, with the same check-ins and check-outs Oak's
+   sequence made and the same user-management reports. The cases cover
+   session semantics (I-1a … I-10a, the java-regex constraint), the index
+   lifecycle (L1 … L22, a `valuePattern`), registration (`write-registration-
+   and-blobs.md` §9), versioning (V-1 … V-24), access control (A1 … A11,
+   S1 … S6, P1 and nine refusals) and user management (U1 … U15 and
+   nineteen refusals) — 221 cases in all.
+3. **Digests.** Every digest line naming the edited content, version
+   storage, the permission store, `/home`, the node type, namespace and
+   privilege registries, new `/jcr:system` children, policies, root-level
+   definitions — and every index entry naming them — must be identical.
+   Excluded: `:count_*`; the async lane's `/oak:index/counter`; `/content`
+   itself, whose child order Sling's content loader rewrites on every boot;
+   and what the booted lane builds for the asynchronous definition the
+   batches add (`:data`, `:status`, `:index-definition`, its `reindex`
+   stamps).
+4. **Oak on froe's result** boots without rebuilding anything but that
+   lane definition and without an index failure, answers eight statements
+   and the version API (histories, base versions, labels) as it did over
+   its own commits, and its lane finds the edited title by fulltext.
+5. **Refusals** of the original plan-0011 kinds leave the head unmoved.
+6. **External blob store.** Sling is booted again with
+   `SegmentNodeStoreService` `customBlobStore` and an `OakFileDataStore`
+   (an extra feature file and `-CC …=MERGE_LATEST`). Oak puts one
+   20 000-byte record in the data store; then a batch of 16 511, 16 512 and
+   300 000 bytes and a copy of the stored record runs on both sides (froe
+   with `--data-store`). The digests must be identical, and every record in
+   froe's data store must be in Oak's at the same path with the same length
+   and content. Oak's holds more: each Sling boot stores records of its own
+   (installer and content loader files) that no compared content
+   references.
+
+`FROE_INTEROP_CONTENT_EDIT_AREAS` (comma-separated: `plan-0011`, `session`,
+`indexes`, `registration`, `versions`, `access`, `users`, `datastore`) and
+`FROE_INTEROP_CONTENT_EDIT_REUSE_START` exist for the debugging loop only;
+a recorded run sets neither.
+
+**Recorded run (2026-12-09, Sling 14 / Oak 1.90.0 image, Podman on macOS
+arm64):** `generate` in 162 s, then the phase in 1225 s (20 min 25 s). The
+environment checks answered `Etc/UTC` offset 0, `en_US`, Java 21.0.10,
+lowercasing and hash order equal to the Rust replay's, and a Tika table
+from `oak-lucene`'s wiring equal to froe's (223 types). 221 cases ran: 145
+saved by both, 75 refused by both and one refused by froe where its
+specification decides a refusal, with no finding; 12 078 in-scope digest lines were
+identical, Oak booted on froe's result and answered the statements and the
+version API identically, its lane found the edited text, and the refusals
+left the head unmoved. The data store variant compared 8 275 in-scope
+digest lines identical, and the two records its batch added (16 512 and
+300 000 bytes; the 16 511-byte value stays inline) are Oak's byte for
+byte.
 
 The phase runs before `commit`, whose direct writes run none of Oak's
-index editors. A workspace copy is always its own commit in Oak, so the
-batch puts the copy first; froe refuses a copy placed after an operation
-that touches its source or target parent.
+index editors.
 
 ### commit
 

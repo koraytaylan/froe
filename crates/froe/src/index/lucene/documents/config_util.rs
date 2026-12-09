@@ -44,7 +44,7 @@ use crate::content::BinaryValue;
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
 use crate::content::property::PropertyValue;
 use crate::content::provider::SegmentProvider;
-use crate::index::{IndexError, IndexResult};
+use crate::index::{IndexError, IndexResult, converting_strings};
 
 /// Where a read happens relative to `IndexDefinition`'s constructor's
 /// `catch (IllegalStateException e)`.
@@ -421,6 +421,37 @@ fn multiple_values(name: &str) -> String {
 /// throws.
 fn number_format(text: &str) -> Thrown {
     (NUMBER_FORMAT, Some(format!("For input string: \"{text}\"")))
+}
+
+/// `IndexDefinition.getSupportedTypes` over a type list whose default is
+/// `TYPES_ALLOW_ALL`, in the form the document maker's
+/// `includes_property_type` asks: empty for every type.
+///
+/// ```java
+/// for (String inc : pst.getValue(Type.STRINGS)) {
+///     if (TYPES_ALLOW_ALL_NAME.equals(inc)) return TYPES_ALLOW_ALL;   // "all"
+///     try { types |= 1 << PropertyType.valueFromName(inc); }
+///     catch (IllegalArgumentException e) { log.warn(...); }
+/// }
+/// return types;
+/// ```
+///
+/// An absent list and one naming `all` are every type. A present list
+/// that names none — no values at all — is the bit set `0`, which no
+/// property passes; it is kept as the one name `undefined`, which no type
+/// a stored property carries matches either.
+pub(crate) fn supported_types(property: Option<&PropertyState>) -> Vec<String> {
+    let Some(property) = property else {
+        return Vec::new();
+    };
+    let names = converting_strings(Some(property));
+    if names.iter().any(|name| name == "all") {
+        return Vec::new();
+    }
+    if names.is_empty() {
+        return vec!["undefined".to_owned()];
+    }
+    names
 }
 
 #[cfg(test)]

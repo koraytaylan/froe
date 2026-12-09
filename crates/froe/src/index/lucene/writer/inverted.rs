@@ -32,20 +32,19 @@ use crate::index::lucene::codec::field_infos::DocValuesType;
 use crate::index::lucene::codec::norms::{NormRecord, norm_byte};
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
-use crate::index::lucene::codec::stored_fields::StoredFieldsWriter;
+use crate::index::lucene::writer::codec::{AnyStoredFieldsWriter, SegmentCodec};
 use crate::index::lucene::writer::{DocValue, Document, Field, MAXIMUM_TERM_LENGTH, borrow_stored};
 
 /// How the writer's refusal of a doc-value type change begins.
 const DOC_VALUES_TYPE_CHANGE: &str = "doc-value type change: the field";
 
-/// Whether an error is the writer's refusal of a field whose doc-value
-/// type a later document changes — Lucene's own `FieldInfos.FieldNumbers
-/// .addOrGet` throws `IllegalArgumentException("cannot change DocValues
-/// type from … to … for field …")` there, a non-aborting exception that
-/// leaves the document behind as a deleted one, which this writer does
-/// not write.
-#[must_use]
-pub fn is_doc_values_type_change(error: &Error) -> bool {
+/// Whether an error is a field whose doc-value type a later document
+/// changes — Lucene's own `FieldInfos.FieldNumbers.addOrGet` throws
+/// `IllegalArgumentException("cannot change DocValues type from … to … for
+/// field …")` there, a non-aborting exception that leaves the document
+/// behind as a deleted one, which [`LuceneIndexWriter::add_document`]
+/// writes.
+fn is_doc_values_type_change(error: &Error) -> bool {
     matches!(
         error,
         Error::InvalidFormat { details }
@@ -242,9 +241,12 @@ pub struct LuceneIndexWriter<Directory: SegmentDirectory> {
     pub(super) fields: Vec<FieldState>,
     by_name: BTreeMap<String, usize>,
     pub(super) postings: SortedRuns<PostingRecord>,
-    pub(super) stored: Option<StoredFieldsWriter<File>>,
+    pub(super) stored: Option<AnyStoredFieldsWriter<File>>,
+    pub(super) codec: SegmentCodec,
     pub(super) temporaries: Vec<PathBuf>,
     pub(super) statistics: IndexWriterStatistics,
+    /// The documents dropped after taking their number, ascending.
+    pub(super) deleted: Vec<i32>,
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
@@ -264,9 +266,18 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             by_name: BTreeMap::new(),
             postings,
             stored: None,
+            codec: SegmentCodec::default(),
             temporaries: Vec::new(),
             statistics: IndexWriterStatistics::default(),
+            deleted: Vec::new(),
         }
+    }
+
+    /// The same writer, writing with `codec` — `oakCodec` unless set.
+    #[must_use]
+    pub const fn with_codec(mut self, codec: SegmentCodec) -> Self {
+        self.codec = codec;
+        self
     }
 
     /// A working file under the run location, removed when the segment is
@@ -290,7 +301,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     }
 
     /// The field's index, which the document-order pass already assigned.
-    fn index_of(&self, name: &str) -> Result<usize> {
+    pub(super) fn index_of(&self, name: &str) -> Result<usize> {
         self.by_name
             .get(name)
             .copied()
@@ -364,15 +375,23 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Adds one document.
     ///
     /// Stored fields go out immediately; everything else is inverted into
-    /// the spilling runs.
+    /// the spilling runs. A document that gives a field a second doc-value
+    /// type is **dropped**, not refused: it keeps its number as a deleted
+    /// document, as Lucene's own writer leaves it, and the call succeeds —
+    /// [`LuceneIndexWriter::dropped_documents`] counts it.
     pub fn add_document(&mut self, document: &Document) -> Result<()> {
         let this_document = self.document_count;
         // Field numbers are assigned in **document order**, as Lucene's own
         // field infos assign them, and every field of a group reconciles —
         // not only the first, since it is a later value of a name that can
         // omit norms or narrow the options.
-        for field in &document.fields {
-            self.field_state(field)?;
+        for (at, field) in document.fields.iter().enumerate() {
+            if let Err(error) = self.field_state(field) {
+                if is_doc_values_type_change(&error) {
+                    return self.drop_document(&document.fields[..at]);
+                }
+                return Err(error);
+            }
         }
         self.write_stored_fields(document)?;
 
@@ -414,11 +433,11 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Opens `.fdt` and `.fdx` on the first document, so a writer that
     /// receives none leaves no segment file behind, and writes this
     /// document's stored fields.
-    fn write_stored_fields(&mut self, document: &Document) -> Result<()> {
+    pub(super) fn write_stored_fields(&mut self, document: &Document) -> Result<()> {
         if self.stored.is_none() {
             let data = self.temporary("fdt")?;
             let index = self.temporary("fdx")?;
-            self.stored = Some(StoredFieldsWriter::new(data, index)?);
+            self.stored = Some(AnyStoredFieldsWriter::new(self.codec, data, index)?);
         }
         let stored: Vec<&Field> = document
             .fields
@@ -558,7 +577,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// value, and a field this document did not carry takes an absence
     /// here. A sorted set is the exception: its stream is sparse by
     /// design.
-    fn flush_document_streams(
+    pub(super) fn flush_document_streams(
         &mut self,
         document: i32,
         norms: &BTreeMap<usize, u8>,
@@ -672,7 +691,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 /// contributes and the union is the document's value. Oak's facet build
 /// pass writes one such field per facet value, so taking the first here
 /// dropped every value of a multi-valued dimension but one.
-fn document_doc_value(name: &str, group: &[&Field]) -> Result<Option<DocValue>> {
+pub(super) fn document_doc_value(name: &str, group: &[&Field]) -> Result<Option<DocValue>> {
     let mut carried = group.iter().filter_map(|field| field.doc_value.as_ref());
     let Some(first) = carried.next() else {
         return Ok(None);

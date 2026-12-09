@@ -77,6 +77,10 @@ pub struct RelativeInclude {
     pub property_name: String,
     /// `Pattern.compile(propertyName)`, for an `isRegexp` definition.
     pub name_pattern: Option<NamePattern>,
+    /// Whether this is a `FunctionInclude`, whose `collectResults` does
+    /// nothing: it steers the aggregate walk and the callback, and puts no
+    /// field in a document.
+    pub function: bool,
 }
 
 impl RelativeInclude {
@@ -106,6 +110,7 @@ impl RelativeInclude {
             property_name: name.to_owned(),
             name_pattern,
             definition,
+            function: false,
         })
     }
 
@@ -144,7 +149,9 @@ pub fn function_includes(
         }
         let definition =
             PropertyDefinition::read_unrestricted(definition_path, &argument, node, warnings)?;
-        includes.push(RelativeInclude::new(definition_path, definition)?);
+        let mut include = RelativeInclude::new(definition_path, definition)?;
+        include.function = true;
+        includes.push(include);
     }
     Ok(includes)
 }
@@ -172,6 +179,40 @@ const SHALLOW_FUNCTION_OPENINGS: usize = 64;
 /// recursion touches are committed.
 const PARSER_STACK_BYTES: usize = 64 * 1024 * 1024;
 
+/// `FunctionIndexProcessor.convertToPolishNotation(function)`:
+/// `function*` and the parse, `lower([name])` giving
+/// `function*lower*@name`.
+///
+/// # Errors
+///
+/// [`IndexError::DefinitionRejected`] where Oak's parser throws, and the
+/// nesting refusal.
+pub fn polish_notation(definition_path: &str, function: &str) -> IndexResult<String> {
+    if function.matches('(').count() < SHALLOW_FUNCTION_OPENINGS {
+        return parse_polish(definition_path, function);
+    }
+    std::thread::scope(|scope| {
+        let parse = std::thread::Builder::new()
+            .name("froe-function-parser".to_owned())
+            .stack_size(PARSER_STACK_BYTES)
+            .spawn_scoped(scope, || parse_polish(definition_path, function))
+            .map_err(|error| IndexError::Record(crate::Error::from(error)))?;
+        parse
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// [`polish_notation`] on the current thread.
+fn parse_polish(definition_path: &str, function: &str) -> IndexResult<String> {
+    let mut parser = FunctionParser {
+        definition_path,
+        remaining: function,
+        depth: 0,
+    };
+    Ok(format!("function*{}", parser.parse()?))
+}
+
 /// `FunctionIndexProcessor.getProperties(getFunctionCode(
 /// convertToPolishNotation(function)))`.
 ///
@@ -181,29 +222,7 @@ const PARSER_STACK_BYTES: usize = 64 * 1024 * 1024;
 /// that could nest that deep is parsed on a thread whose stack is sized
 /// for the bound.
 fn function_properties(definition_path: &str, function: &str) -> IndexResult<Vec<String>> {
-    if function.matches('(').count() < SHALLOW_FUNCTION_OPENINGS {
-        return parse_function(definition_path, function);
-    }
-    std::thread::scope(|scope| {
-        let parse = std::thread::Builder::new()
-            .name("froe-function-parser".to_owned())
-            .stack_size(PARSER_STACK_BYTES)
-            .spawn_scoped(scope, || parse_function(definition_path, function))
-            .map_err(|error| IndexError::Record(crate::Error::from(error)))?;
-        parse
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })
-}
-
-/// [`function_properties`] on the current thread.
-fn parse_function(definition_path: &str, function: &str) -> IndexResult<Vec<String>> {
-    let mut parser = FunctionParser {
-        definition_path,
-        remaining: function,
-        depth: 0,
-    };
-    let polish = format!("function*{}", parser.parse()?);
+    let polish = polish_notation(definition_path, function)?;
     // `String.split("\\*")`, which drops trailing empty strings — none of
     // which starts with `@` anyway.
     Ok(polish
@@ -361,6 +380,11 @@ pub fn node_type_definition(name: &str, sync: bool) -> PropertyDefinition {
         unique: false,
         sync,
         value_pattern: ValuePattern::default(),
+        dynamic_boost: false,
+        use_in_similarity: false,
+        similarity_tags: false,
+        similarity_rerank: true,
+        function: None,
     }
 }
 
@@ -421,8 +445,25 @@ pub(crate) fn read_for_documents(
     (properties, patterns, includes, created): CallbackDefinitions<'_>,
     refuse_sync: bool,
     warnings: &mut Vec<IndexWarning>,
-) -> IndexResult<()> {
-    let definition = PropertyDefinition::read(definition_path, name, child, warnings)?;
+) -> IndexResult<Option<PropertyDefinition>> {
+    let mut definition = if refuse_sync {
+        PropertyDefinition::read(definition_path, name, child, warnings)?
+    } else {
+        PropertyDefinition::read_for_synchronous_editor(definition_path, name, child, warnings)?
+    };
+    if let Some(function) = function_of(child)? {
+        // `if (pd.function != null) { functionRestrictions.add(pd); …
+        // propAggregate.add(new FunctionInclude(pd2)); continue; }`: the
+        // restriction and its includes, and nothing else.
+        definition.function = Some(polish_notation(definition_path, &function)?);
+        includes.extend(function_includes(
+            definition_path,
+            child,
+            &function,
+            warnings,
+        )?);
+        return Ok(Some(definition));
+    }
     if refuse_sync && (definition.sync || definition.unique) {
         return Err(IndexError::UnsupportedDefinition {
             definition_path: definition_path.to_owned(),
@@ -449,7 +490,7 @@ pub(crate) fn read_for_documents(
         // gone from `propDefinitions` entirely.
         properties.insert(fold_case(&definition.name), definition);
     }
-    Ok(())
+    Ok(None)
 }
 
 /// `ensureNodeTypeIndexingIsConsistent`: an indexed `jcr:primaryType`

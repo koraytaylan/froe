@@ -95,6 +95,52 @@ fn counters(provider: &dyn SegmentProvider, changes: &[ContentChange]) -> EditRe
     Ok(found)
 }
 
+/// A parent and its typeless children, each with its default type.
+type TypelessChildren<'defaults> = (ContentPath, Vec<(String, &'defaults str)>);
+
+/// Where the default types land. `TypeEditor.childNodeChanged` gives a
+/// typeless child its parent's default for its name and sets it on its own
+/// builder — the parent's (`oak-core` 1.90.0): the child stays without a
+/// type, which its own editor reads as the default, and the parent's
+/// `jcr:primaryType` becomes the default of its last typeless child in
+/// stored order (task 1210, interop case R-5).
+fn parent_writes(
+    provider: &dyn SegmentProvider,
+    root: RecordIdentifier,
+    defaults: &BTreeMap<String, String>,
+) -> EditResult<Vec<(ContentPath, String)>> {
+    let mut by_parent: BTreeMap<String, TypelessChildren<'_>> = BTreeMap::new();
+    for (path, default) in defaults {
+        let path = ContentPath::parse(path).unwrap_or_else(|_| ContentPath::root());
+        let (Some(parent), Some(name)) = (path.parent(), path.name()) else {
+            continue;
+        };
+        by_parent
+            .entry(parent.as_str().to_owned())
+            .or_insert_with(|| (parent.clone(), Vec::new()))
+            .1
+            .push((name.to_owned(), default.as_str()));
+    }
+    let mut writes = Vec::new();
+    for (parent, children) in by_parent.into_values() {
+        let mut chosen = children[0].1;
+        if children.iter().any(|(_, default)| *default != chosen) {
+            let stored = crate::writer::content_edit::snapshot::node_at(
+                NodeState::new(provider, root),
+                &parent,
+            )?
+            .ok_or_else(|| missing(&parent))?;
+            for (name, _) in stored.child_node_entries()? {
+                if let Some((_, default)) = children.iter().find(|(child, _)| *child == name) {
+                    chosen = default;
+                }
+            }
+        }
+        writes.push((parent, chosen.to_owned()));
+    }
+    Ok(writes)
+}
+
 /// Applies the editors' writes over the segment written at `head` (content
 /// root `root`); `None` when they change nothing.
 pub(crate) fn commit_writes<Sink: SegmentSink>(
@@ -110,13 +156,12 @@ pub(crate) fn commit_writes<Sink: SegmentSink>(
         return Ok(None);
     }
     let mut tree = EditTree::over_root(provider, head, root)?;
-    for (path, default) in pending.defaults {
-        let path = ContentPath::parse(path).unwrap_or_else(|_| ContentPath::root());
+    for (path, default) in parent_writes(provider, root, pending.defaults)? {
         let segments: Vec<&str> = path.segments().collect();
         let node = tree
             .node_at_segments(&segments, false)?
             .ok_or_else(|| missing(&path))?;
-        set_primary_type_of(provider, node, default)?;
+        set_primary_type_of(provider, node, &default)?;
     }
     for counter in counters {
         let stored = crate::writer::content_edit::snapshot::node_at(

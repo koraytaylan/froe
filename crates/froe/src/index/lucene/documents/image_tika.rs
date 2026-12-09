@@ -13,8 +13,11 @@
 //! The parser set is what Tika 1.28.5 instantiates beside the image's other
 //! bundles (`org.apache.sling.starter` 14, `oak_tar` feature): `tika-core`
 //! and `tika-parsers` with `pdfbox` but no POI, no `juniversalchardet` and
-//! no `TagSoup`. [`SUPPORTED`] is `AutoDetectParser.getSupportedTypes` replayed
-//! over exactly those jars, with the leaf parser each type reaches. Three
+//! no `TagSoup`. [`SUPPORTED`] is `AutoDetectParser.getSupportedTypes` as
+//! the image's own JVM answers it, through `oak-lucene`'s `OSGi` wiring and
+//! Oak's `tika-config.xml` (read by the `content_edit` interop phase's
+//! probe), with the leaf parser each type reaches: the external GDAL
+//! parser's types included, the external video parser's absent. Three
 //! outcomes follow from it without parsing anything:
 //!
 //! * **nothing** for a type outside the set, or one the configuration's
@@ -32,8 +35,9 @@
 //!   above: one per element `XHTMLContentHandler` ends with a newline — seven,
 //!   eight when `jcr:data`'s node declares `jcr:encoding` (one more `meta`).
 //!
-//! Every other supported type needs its parser's own output, which froe does
-//! not reproduce: that is a refusal naming the parser.
+//! Every other supported type needs its parser's own output, which froe
+//! decides not to reproduce rather than approximate:
+//! [`Extraction::ParserOutput`], a refusal naming the parser.
 
 use std::collections::BTreeMap;
 
@@ -44,19 +48,34 @@ use crate::index::{IndexResult, children_in_tree_order};
 /// The leaf parser of every type `AutoDetectParser.getSupportedTypes`
 /// answers in the image, with `tika.parser.` dropped from the class name.
 pub const SUPPORTED: &[(&str, &str)] = &[
+    ("application/aaigrid", "gdal.GDALParser"),
+    ("application/aig", "gdal.GDALParser"),
     ("application/applefile", "apple.AppleSingleFileParser"),
     ("application/chm", "chm.ChmParser"),
     ("application/dif+xml", "dif.DIFParser"),
+    ("application/dted", "gdal.GDALParser"),
+    ("application/elas", "gdal.GDALParser"),
+    ("application/fits", "gdal.GDALParser"),
+    ("application/geotopic", "geo.topic.GeoParser"),
+    ("application/gff", "gdal.GDALParser"),
+    ("application/grass-ascii-grid", "gdal.GDALParser"),
     ("application/gzip", "EmptyParser"),
     ("application/java-vm", "asm.ClassParser"),
+    ("application/jaxa-pal-sar", "gdal.GDALParser"),
+    ("application/jdem", "gdal.GDALParser"),
+    ("application/leveller", "gdal.GDALParser"),
     ("application/mbox", "mbox.MboxParser"),
     (
         "application/onenote; format=one",
         "microsoft.onenote.OneNoteParser",
     ),
+    ("application/pcisdk", "gdal.GDALParser"),
     ("application/pdf", "pdf.PDFParser"),
     ("application/psd", "EmptyParser"),
     ("application/rtf", "rtf.RTFParser"),
+    ("application/sdts-raster", "gdal.GDALParser"),
+    ("application/terragen", "gdal.GDALParser"),
+    ("application/timestamped-data", "crypto.TSDParser"),
     (
         "application/vnd.adobe.indesign-idml-package",
         "indesign.IDMLParser",
@@ -186,74 +205,174 @@ pub const SUPPORTED: &[(&str, &str)] = &[
         "application/vnd.wordperfect; version=6.x",
         "wordperfect.WordPerfectParser",
     ),
+    ("application/vrt", "gdal.GDALParser"),
+    ("application/x-ace2", "gdal.GDALParser"),
     ("application/x-archive", "EmptyParser"),
+    ("application/x-bag", "gdal.GDALParser"),
+    ("application/x-blx", "gdal.GDALParser"),
+    ("application/x-bt", "gdal.GDALParser"),
     ("application/x-bzip", "EmptyParser"),
     ("application/x-bzip2", "EmptyParser"),
+    ("application/x-cappi", "gdal.GDALParser"),
     ("application/x-chm", "chm.ChmParser"),
+    ("application/x-coasp", "gdal.GDALParser"),
     ("application/x-coredump", "executable.ExecutableParser"),
+    ("application/x-cosar", "gdal.GDALParser"),
+    ("application/x-cpg", "gdal.GDALParser"),
     ("application/x-cpio", "EmptyParser"),
+    ("application/x-ctable2", "gdal.GDALParser"),
+    ("application/x-ctg", "gdal.GDALParser"),
     ("application/x-dbf", "dbf.DBFParser"),
+    ("application/x-dipex", "gdal.GDALParser"),
+    ("application/x-dods", "gdal.GDALParser"),
+    ("application/x-doq1", "gdal.GDALParser"),
+    ("application/x-doq2", "gdal.GDALParser"),
+    ("application/x-e00-grid", "gdal.GDALParser"),
+    ("application/x-ecrg-toc", "gdal.GDALParser"),
     ("application/x-elf", "executable.ExecutableParser"),
+    ("application/x-envi", "gdal.GDALParser"),
+    ("application/x-envi-hdr", "gdal.GDALParser"),
+    ("application/x-epsilon", "gdal.GDALParser"),
+    ("application/x-ers", "gdal.GDALParser"),
     ("application/x-executable", "executable.ExecutableParser"),
+    ("application/x-fast", "gdal.GDALParser"),
     ("application/x-fictionbook+xml", "xml.FictionBookParser"),
     (
         "application/x-font-adobe-metric",
         "font.AdobeFontMetricParser",
     ),
     ("application/x-font-ttf", "font.TrueTypeParser"),
+    ("application/x-generic-bin", "gdal.GDALParser"),
+    ("application/x-geo-pdf", "gdal.GDALParser"),
+    ("application/x-gmt", "gdal.GDALParser"),
+    ("application/x-grib", "gdal.GDALParser"),
     ("application/x-grib2", "grib.GribParser"),
+    ("application/x-gs7bg", "gdal.GDALParser"),
+    ("application/x-gsag", "gdal.GDALParser"),
+    ("application/x-gsbg", "gdal.GDALParser"),
+    ("application/x-gsc", "gdal.GDALParser"),
     ("application/x-gtar", "EmptyParser"),
+    ("application/x-gtx", "gdal.GDALParser"),
+    ("application/x-gxf", "gdal.GDALParser"),
     ("application/x-hdf", "hdf.HDFParser"),
+    ("application/x-http", "gdal.GDALParser"),
+    ("application/x-ingr", "gdal.GDALParser"),
     ("application/x-isatab", "isatab.ISArchiveParser"),
+    ("application/x-isis2", "gdal.GDALParser"),
+    ("application/x-isis3", "gdal.GDALParser"),
+    ("application/x-kml", "gdal.GDALParser"),
+    ("application/x-kro", "gdal.GDALParser"),
+    ("application/x-l1b", "gdal.GDALParser"),
+    ("application/x-lan", "gdal.GDALParser"),
+    ("application/x-lcp", "gdal.GDALParser"),
+    ("application/x-los-las", "gdal.GDALParser"),
     ("application/x-maker", "mif.MIFParser"),
+    ("application/x-map", "gdal.GDALParser"),
+    ("application/x-mbtiles", "gdal.GDALParser"),
     ("application/x-midi", "audio.MidiParser"),
     ("application/x-ms-owner", "microsoft.MSOwnerFileParser"),
     ("application/x-msdownload", "executable.ExecutableParser"),
+    ("application/x-msgn", "gdal.GDALParser"),
+    ("application/x-ndf", "gdal.GDALParser"),
     ("application/x-netcdf", "netcdf.NetCDFParser"),
+    ("application/x-ngs-geoid", "gdal.GDALParser"),
+    ("application/x-ntv2", "gdal.GDALParser"),
+    ("application/x-nwt-grc", "gdal.GDALParser"),
+    ("application/x-nwt-grd", "gdal.GDALParser"),
     ("application/x-object", "executable.ExecutableParser"),
+    ("application/x-p-aux", "gdal.GDALParser"),
+    ("application/x-pcidsk", "gdal.GDALParser"),
+    ("application/x-pds", "gdal.GDALParser"),
     ("application/x-photoshop", "EmptyParser"),
+    ("application/x-pnm", "gdal.GDALParser"),
+    ("application/x-ppi", "gdal.GDALParser"),
     (
         "application/x-quattro-pro; version=9",
         "wordperfect.QuattroProParser",
     ),
+    ("application/x-r", "gdal.GDALParser"),
+    ("application/x-rasterlite", "gdal.GDALParser"),
+    ("application/x-rik", "gdal.GDALParser"),
+    ("application/x-rmf", "gdal.GDALParser"),
+    ("application/x-rpf-toc", "gdal.GDALParser"),
+    ("application/x-rs2", "gdal.GDALParser"),
+    ("application/x-rst", "gdal.GDALParser"),
+    ("application/x-sdat", "gdal.GDALParser"),
     ("application/x-sharedlib", "executable.ExecutableParser"),
+    ("application/x-snodas", "gdal.GDALParser"),
+    ("application/x-srtmhgt", "gdal.GDALParser"),
     ("application/x-tar", "EmptyParser"),
+    ("application/x-til", "gdal.GDALParser"),
     ("application/x-tnef", "microsoft.TNEFParser"),
+    ("application/x-tsx", "gdal.GDALParser"),
+    ("application/x-usgs-dem", "gdal.GDALParser"),
+    ("application/x-wcs", "gdal.GDALParser"),
+    ("application/x-webp", "gdal.GDALParser"),
+    ("application/x-wms", "gdal.GDALParser"),
     ("application/x-xliff+xml", "xliff.XLIFF12Parser"),
     ("application/x-xliff+zip", "xliff.XLZParser"),
+    ("application/x-xyz", "gdal.GDALParser"),
+    ("application/x-zmap", "gdal.GDALParser"),
     ("application/xml", "xml.DcXMLParser"),
+    ("application/xpm", "gdal.GDALParser"),
     ("application/zip", "EmptyParser"),
     ("audio/basic", "audio.AudioParser"),
     ("audio/midi", "audio.MidiParser"),
     ("audio/mpeg", "mp3.Mp3Parser"),
     ("audio/vnd.wave", "audio.AudioParser"),
     ("audio/x-aiff", "audio.AudioParser"),
+    ("image/adrg", "gdal.GDALParser"),
+    ("image/arg", "gdal.GDALParser"),
+    ("image/big-gif", "gdal.GDALParser"),
     ("image/bmp", "EmptyParser"),
     ("image/bpg", "image.BPGParser"),
+    ("image/bsb", "gdal.GDALParser"),
+    ("image/ceos", "gdal.GDALParser"),
+    ("image/eir", "gdal.GDALParser"),
+    ("image/envisat", "gdal.GDALParser"),
+    ("image/fit", "gdal.GDALParser"),
+    ("image/fits", "gdal.GDALParser"),
+    ("image/geotiff", "gdal.GDALParser"),
     ("image/gif", "EmptyParser"),
     ("image/heic", "image.HeifParser"),
     ("image/heic-sequence", "image.HeifParser"),
     ("image/heif", "image.HeifParser"),
     ("image/heif-sequence", "image.HeifParser"),
+    ("image/hfa", "gdal.GDALParser"),
     ("image/icns", "image.ICNSParser"),
+    ("image/ida", "gdal.GDALParser"),
+    ("image/ilwis", "gdal.GDALParser"),
+    ("image/jp2", "gdal.GDALParser"),
     ("image/jpeg", "EmptyParser"),
+    ("image/nitf", "gdal.GDALParser"),
     ("image/png", "EmptyParser"),
     ("image/psd", "EmptyParser"),
+    ("image/raster", "gdal.GDALParser"),
+    ("image/sar-ceos", "gdal.GDALParser"),
+    ("image/sgi", "gdal.GDALParser"),
     ("image/svg+xml", "xml.DcXMLParser"),
     ("image/tiff", "EmptyParser"),
     ("image/vnd.adobe.photoshop", "EmptyParser"),
     ("image/vnd.microsoft.icon", "EmptyParser"),
     ("image/vnd.wap.wbmp", "EmptyParser"),
     ("image/webp", "image.WebPParser"),
+    ("image/x-airsar", "gdal.GDALParser"),
     ("image/x-bpg", "image.BPGParser"),
+    ("image/x-dimap", "gdal.GDALParser"),
+    ("image/x-fujibas", "gdal.GDALParser"),
+    ("image/x-hdf5-image", "gdal.GDALParser"),
+    ("image/x-jbig2", "image.ImageParser"),
+    ("image/x-mff", "gdal.GDALParser"),
+    ("image/x-mff2", "gdal.GDALParser"),
+    ("image/x-ozi", "gdal.GDALParser"),
+    ("image/x-pcraster", "gdal.GDALParser"),
+    ("image/x-srp", "gdal.GDALParser"),
     ("image/x-xcf", "EmptyParser"),
     ("text/csv", "csv.TextAndCSVParser"),
     ("text/plain", "csv.TextAndCSVParser"),
     ("text/tsv", "csv.TextAndCSVParser"),
     ("text/vnd.iptc.anpa", "iptc.IptcAnpaParser"),
-    ("video/mpeg", "external.ExternalParser"),
     ("video/x-flv", "video.FLVParser"),
-    ("video/x-msvideo", "external.ExternalParser"),
 ];
 
 /// The `<mime>` strings Oak's `tika-config.xml` hands to `EmptyParser`,
@@ -299,8 +418,14 @@ pub enum Extraction {
     Nothing,
     /// This stored `:fulltext` value.
     Text(String),
-    /// A parse froe does not reproduce, and why.
+    /// A parse froe does not reproduce yet, and why.
     Refused(String),
+    /// The text a parser of its own would extract — `PDFBox`'s, the RTF
+    /// parser's, GDAL's — which froe decides not to reproduce: matching
+    /// Oak means reproducing that parser's output exactly, and an
+    /// approximation would index text Oak never wrote. Names the type and
+    /// the parser.
+    ParserOutput(String),
 }
 
 /// The definition's side of the extraction.
@@ -431,7 +556,7 @@ impl ImageTika {
                 )),
             };
         }
-        Extraction::Refused(format!("{mapped} goes to Tika's {parser}"))
+        Extraction::ParserOutput(format!("{mapped} goes to Tika's {parser}"))
     }
 }
 
@@ -501,18 +626,7 @@ mod tests {
             extract("image/vnd.microsoft.icon", true, b"xyz"),
             Extraction::Text("\n".repeat(8))
         );
-        assert!(matches!(
-            extract("application/pdf", false, b"%PDF"),
-            Extraction::Refused(reason) if reason.contains("pdf.PDFParser")
-        ));
-        assert!(matches!(
-            extract("text/plain", false, b"<meta charset=\"UTF-8\"> hi"),
-            Extraction::Refused(_)
-        ));
-        assert!(matches!(
-            extract("Text/Plain", false, b"x"),
-            Extraction::Refused(_)
-        ));
+        assert_eq!(extract("video/mpeg", false, b"x"), Extraction::Nothing);
         assert_eq!(
             image().extract(
                 None,
@@ -524,5 +638,31 @@ mod tests {
             ),
             Extraction::Nothing
         );
+    }
+
+    #[test]
+    fn a_parser_that_would_read_the_binary_is_named() {
+        // Types only the `OSGi` wiring supports, and ones only a plain class
+        // path would: the external parsers are the image's, not Tika's jar's.
+        assert!(matches!(
+            extract("application/x-envi", false, b"ENVI"),
+            Extraction::ParserOutput(reason) if reason.contains("gdal.GDALParser")
+        ));
+        assert!(matches!(
+            extract("image/x-jbig2", false, b"x"),
+            Extraction::ParserOutput(reason) if reason.contains("image.ImageParser")
+        ));
+        assert!(matches!(
+            extract("application/pdf", false, b"%PDF"),
+            Extraction::ParserOutput(reason) if reason.contains("pdf.PDFParser")
+        ));
+        assert!(matches!(
+            extract("text/plain", false, b"<meta charset=\"UTF-8\"> hi"),
+            Extraction::Refused(_)
+        ));
+        assert!(matches!(
+            extract("Text/Plain", false, b"x"),
+            Extraction::Refused(_)
+        ));
     }
 }

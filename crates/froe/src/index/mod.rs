@@ -179,6 +179,18 @@ pub enum IndexError {
         /// What the regular-expression engine reported.
         reason: String,
     },
+    /// What Oak's document maker throws making one node's document where
+    /// nothing catches it, so the indexing commit fails: a function whose
+    /// evaluation empties its stack, an external binary read as a string,
+    /// a multi-valued `similarityTags` property read as one value.
+    DocumentFailed {
+        /// The node's path.
+        path: String,
+        /// The Java exception's simple name.
+        exception: String,
+        /// What raised it.
+        details: String,
+    },
     /// A `DATE` value that Jackrabbit's own `ISO8601` refuses.
     /// `FieldFactory.dateToLong` throws an unchecked exception there and
     /// Oak's fulltext editor does not catch it, so the indexing commit
@@ -284,6 +296,15 @@ impl fmt::Display for IndexError {
                 formatter,
                 "the index definition at {definition_path} names properties with the regular \
                  expression {pattern:?}, which fails as Java's would: {reason}"
+            ),
+            IndexError::DocumentFailed {
+                path,
+                exception,
+                details,
+            } => write!(
+                formatter,
+                "Oak's document maker throws {exception} making the document of {path}, which \
+                 fails its indexing commit: {details}"
             ),
             IndexError::UnparseableDate { value } => write!(
                 formatter,

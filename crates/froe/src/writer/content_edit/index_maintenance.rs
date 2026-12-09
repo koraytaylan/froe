@@ -23,13 +23,16 @@
 //! * [`property`], [`references`], [`counter`], [`hybrid`] — incremental
 //!   maintenance per provider (§6), over [`storage`]'s strategies;
 //! * [`fulltext`] — a Lucene definition without `async`, rebuilt whole by
-//!   plan 0010's reindex (§6.6, the user's decision on question 1).
+//!   plan 0010's reindex (§6.6, the user's decision on question 1), with
+//!   [`old_format`] writing the rules Oak synthesizes for one without
+//!   `indexRules`.
 
 mod counter;
 mod disabler;
 mod fulltext;
 mod hybrid;
 mod lifecycle;
+mod old_format;
 mod property;
 mod providers;
 mod rebuild;
@@ -46,6 +49,8 @@ mod lifecycle_failure_tests;
 mod lifecycle_lucene_tests;
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+mod old_format_tests;
 #[cfg(test)]
 mod sync_lucene_binary_tests;
 #[cfg(test)]
@@ -299,7 +304,7 @@ pub(crate) fn maintain<'provider, Sink: SegmentSink>(
         report: IndexReport::default(),
     };
     for owner in entered_owners(&commit)? {
-        let judgements = lifecycle::judge_owner(&mut cycle, &owner)?;
+        let judgements = lifecycle::judge_owner(&mut cycle, &owner, new_writer)?;
         for judgement in judgements.iter().filter(|judgement| judgement.reindex) {
             rebuild::rebuild(&mut cycle, new_writer, &owner, judgement)?;
         }

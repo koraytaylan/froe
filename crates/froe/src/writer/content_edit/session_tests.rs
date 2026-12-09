@@ -204,23 +204,30 @@ fn an_atomic_counter_consolidates_each_increment_at_commit() {
 }
 
 #[test]
-fn a_node_without_a_primary_type_gets_its_parents_default() {
+fn a_node_added_without_a_type_gets_its_parents_default() {
     let scratch = fixture("default-type");
-    run(
+    run(&scratch, &[r#"{"op":"add-node","path":"/content/added"}"#]).unwrap();
+    assert_eq!(
+        text(&scratch, "/content/added", "jcr:primaryType").as_deref(),
+        Some("nt:unstructured")
+    );
+}
+
+/// `TypeEditor` writes the default into its builder but validates the
+/// after state the diff reported, which has no `jcr:primaryType`: a moved
+/// typeless node fails code 21 (Oak 1.90.0; task 1210, interop I-8a).
+#[test]
+fn a_moved_typeless_node_fails_the_mandatory_primary_type() {
+    let scratch = fixture("default-type-moved");
+    let Err(error) = run(
         &scratch,
-        &[
-            r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#,
-            r#"{"op":"add-node","path":"/content/added"}"#,
-        ],
-    )
-    .unwrap();
-    for at in ["/content/typed", "/content/added"] {
-        assert_eq!(
-            text(&scratch, at, "jcr:primaryType").as_deref(),
-            Some("nt:unstructured"),
-            "{at}"
-        );
-    }
+        &[r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#],
+    ) else {
+        panic!("a moved typeless node was accepted");
+    };
+    let message = error.to_string();
+    assert!(message.contains("constraint 21"), "{message}");
+    assert!(message.contains("jcr:primaryType"), "{message}");
 }
 
 #[test]

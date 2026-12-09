@@ -14,7 +14,8 @@
 //! facet fields and [`binaries`] for the text a binary property
 //! contributes; [`relative_includes`] for what a rule hands the synchronous
 //! editor's aggregate matchers; [`image_tika`] for what the pinned image's
-//! Tika extracts on the synchronous path.
+//! Tika extracts on the synchronous path; [`old_format`] for the rules Oak
+//! synthesizes for a definition without `indexRules`.
 
 pub mod aggregate;
 pub mod applied_rule;
@@ -26,6 +27,7 @@ pub mod facets;
 pub mod format_version;
 pub mod image_tika;
 pub mod name_pattern;
+pub mod old_format;
 pub(crate) mod registered_types;
 pub mod relative_includes;
 pub mod rules;

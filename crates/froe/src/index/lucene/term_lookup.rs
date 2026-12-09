@@ -15,7 +15,9 @@
 //! files through [`super::compound`], `Lucene46FieldInfos` (§4), the
 //! block-tree terms dictionary walked from its root block without the
 //! `.tip` transducer (§7), `Lucene41` postings (§6), `Lucene40` live
-//! documents and stored fields (§5). Every length is checked against the
+//! documents and stored fields (§5) — or, in a `Lucene46` segment,
+//! `Lucene41`'s compressed stored fields, with postings under the
+//! per-field `_Lucene41_0` suffix. Every length is checked against the
 //! file before anything is allocated.
 
 use std::io::{Read, Seek, SeekFrom};
@@ -29,6 +31,12 @@ use crate::index::lucene::directory::{OakDirectory, OakIndexFile};
 use crate::index::lucene::read::{LuceneReadError, LuceneResult, Reader};
 use crate::index::lucene::segments::{SegmentEntry, generation_from_commit_file_name};
 use crate::index::{IndexError, IndexResult};
+
+mod compressed;
+
+/// The name `segments_N` records for `Lucene46Codec`, whose stored fields
+/// are `Lucene41`'s compressed chunks rather than `oakCodec`'s `Lucene40`.
+const LUCENE46_CODEC: &str = "Lucene46";
 
 /// `FieldNames.PATH`: the stored field every Oak document carries.
 const PATH_FIELD: &str = ":path";
@@ -259,6 +267,22 @@ impl<'provider> SegmentFiles<'provider> {
         else {
             return Ok(Vec::new());
         };
+        if segment.codec_name == LUCENE46_CODEC {
+            let live_documents: Vec<i32> = documents
+                .into_iter()
+                .filter(|document| live.as_ref().is_none_or(|live| is_live(live, *document)))
+                .collect();
+            let texts = compressed::stored_texts(
+                &mut self.open_file("fdt")?,
+                &live_documents,
+                path_number,
+            )?;
+            return Ok(live_documents
+                .iter()
+                .filter_map(|document| texts.get(document).cloned())
+                .take(limit)
+                .collect());
+        }
         let mut index = self.open_file("fdx")?;
         let mut data = self.open_file("fdt")?;
         read_codec_header(&mut index, "Lucene40StoredFieldsIndex", 0, 0)?;
@@ -727,10 +751,13 @@ fn read_packed_block<Source: Read + Seek>(reader: &mut Reader<Source>) -> Lucene
 fn read_live_documents<Source: Read + Seek>(reader: &mut Reader<Source>) -> LuceneResult<Vec<u8>> {
     let first = reader.read_int()?;
     let size = if first == -2 {
+        // `CodecUtil.checkHeader`: the magic, then the codec's name and
+        // version.
         let offset = reader.position()?;
+        let magic = reader.read_int()?;
         let name = reader.read_string(NAME_BOUND)?;
         let _version = reader.read_int()?;
-        if name != "BitVector" {
+        if magic != crate::index::lucene::CODEC_MAGIC || name != "BitVector" {
             return Err(LuceneReadError::Malformed {
                 file: reader.file_name().to_owned(),
                 offset,

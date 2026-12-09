@@ -121,10 +121,7 @@ fn ordinary_edits_pass_every_hook() {
         vec![
             r#"{"op":"set","path":"/content/page","property":"jcr:isCheckedOut","value":{"type":"Boolean","value":true}}"#,
         ],
-        // The default primary type is written for a moved typeless node
-        // (`write-session-semantics.md` §8.2), and an increment is
-        // consolidated after the hooks (§7).
-        vec![r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#],
+        // An increment is consolidated after the hooks (§7).
         vec![
             r#"{"op":"set","path":"/content/counter","property":"oak:increment","value":{"type":"Long","value":1}}"#,
         ],
@@ -147,6 +144,13 @@ fn ordinary_edits_pass_every_hook() {
     ] {
         assert_eq!(rule(&lines), "accepted", "{lines:?}");
     }
+    // The default primary type `TypeEditor` writes for a moved typeless
+    // node is not in the after state it validates (`write-session-semantics.md`
+    // §8.2): code 21, as Oak 1.90.0 answers.
+    assert_eq!(
+        rule(&[r#"{"op":"move","from":"/content/typeless","to":"/content/typed"}"#]),
+        "TypeEditor constraint 21"
+    );
 }
 
 #[test]

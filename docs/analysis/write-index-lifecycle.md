@@ -703,7 +703,11 @@ must be `MediaType.parse`-equal to a type the `AutoDetectParser` over Oak's
 strings (compared as written). Replaying Tika 1.28.5 over the image's
 `oak_tar` bundle set (`tika-core`, `tika-parsers`, `pdfbox`; no POI, no
 `juniversalchardet`, no TagSoup) gives 108 supported types — no HTML or Office
-parser. froe now reproduces, rather than refuses: no value for any other type
+parser. *Corrected by the interop phase (plan 0012, task 1210):* asked in the
+image's own JVM through `oak-lucene`'s OSGi wiring, `getSupportedTypes` answers
+223 types — the external `GDALParser`'s 114, `GeoParser`, `TSDParser` and
+`image/x-jbig2` besides, and not the two video types of the external
+`ExternalParser`, whose command the image lacks. froe now reproduces, rather than refuses: no value for any other type
 or a missing/non-`STRING` `jcr:mimeType`; `TextExtractionError` for an empty
 blob (`ZeroByteFileException`) and for `text/plain`, `text/csv`, `text/tsv`
 whose first 8 KiB name no HTML `meta … charset` (`TextAndCSVParser`'s encoding
@@ -714,7 +718,10 @@ detection fails: the ICU detector needs POI's `IOUtils`, the universal one
 a supported type whose parser would run (`pdf.PDFParser`, `odf.OpenDocumentParser`,
 …), a text binary naming its charset, a non-simple media type string, a
 custom `tika/config.xml`, unreadable content — stays `R-sync-lucene`, naming
-the parser (`image_tika.rs` holds the table).
+the parser (`image_tika.rs` holds the table). *Since decided:* a supported
+type whose own parser would run is `R-tika-parser`, naming the parser:
+matching Oak means reproducing PDFBox's, the RTF parser's or GDAL's text
+exactly, and an approximation would index text Oak never wrote.
 
 *Correction (plan 0012) — definitions on this path.* `IndexingRules::read`
 refused, for this path as for plan 0010's offline reindex, every construct
@@ -734,9 +741,11 @@ ceremony, and froe now reads them with `IndexingRules::read_for_synchronous_edit
   fresh-index default or `fulltextEnabled ? V1 : V2`) incrementally, and
   `determineVersionForFreshIndex` (`compatVersion`, else V2) on a rebuild,
   which `ReindexOperations.apply` also writes as `:version`. Reproduced;
-  `fulltext.rs` now writes that `:version` itself, because
-  `definition_update::fresh_index_format_version` reads a `compatMode`
-  property, where Oak's `COMPAT_MODE` constant is `"compatVersion"`.
+  `fulltext.rs` writes that `:version` itself. (`definition_update::
+  fresh_index_format_version` had read a `compatMode` property, where Oak's
+  `COMPAT_MODE` constant is `"compatVersion"`; it now reads
+  `compatVersion`, which corrects plan 0008's import and plan 0010's
+  reindex as well.)
 * **Two rules typing one ordered property differently.** Only content can
   conflict: the `:dv` field's type is NUMERIC for `Long`, `Date`, `Double`
   and SORTED for `String`, `Boolean`, and Lucene's
@@ -745,10 +754,22 @@ ceremony, and froe now reads them with `IndexingRules::read_for_synchronous_edit
   first document that gives the field the other type. That exception is
   non-aborting: the document keeps its number and is marked deleted, and
   `FulltextIndexEditor.addOrUpdate` catches it, so Oak's commit goes
-  through. froe's writer writes no deleted document, so the definition is
-  now accepted and only a rebuild that meets such content is refused,
-  `R-sync-lucene-dropped-document` (before, any two differing declared
-  types were refused, `Long` against `Date` included).
+  through. *Corrected (plan 0012):* froe had refused such content as
+  `R-sync-lucene-dropped-document`; its writer now leaves the same deleted
+  document (`index::lucene::writer::dropped`). Lucene 4.7.2's
+  `DocFieldProcessor.processDocument` walks the fields once before
+  inverting any, so the dropped document keeps the field numbers and the
+  doc values (`DocValuesProcessor.addField`) of the fields before the
+  failing one, no posting and no norm; its stored record is the empty one
+  `StoredFieldsProcessor.fill` writes; a field met only there is indexed
+  with no norms; and `_0_1.del` (`Lucene40LiveDocsFormat`'s `BitVector`,
+  dense or cleared d-gaps by `isSparse`) is written beside the compound
+  file, with deletion generation 1 and the count in `segments_1`. A probe
+  over 1.90.0's own `IndexWriter` gave the bytes the writer and codec tests
+  compare against (`tests/fixtures/lucene-4-7-dropped-document`, and the
+  `BitVector` at six sizes); even a segment whose every document is
+  dropped is kept. froe's reader of the `BitVector` header lacked the codec
+  magic and is corrected.
 * **A setting stored as a binary.** `SegmentPropertyState.getValue` reads
   any binary as a string record. An external one's blob-identifier header
   decodes as a length past `Integer.MAX_VALUE`, so `SegmentData.readString`
@@ -756,26 +777,139 @@ ceremony, and froe now reads them with `IndexingRules::read_for_synchronous_edit
   definition is skipped, as for a multi-valued setting. Reproduced. An
   inline one decodes as UTF-8 text and converts; `config_util`'s reader
   now reads its bytes through the node's segment provider. Reproduced.
-* **A `function` nested past 1000 levels** (hybrid path; the synchronous
-  path refuses `function` first). Java's recursive parser completes or
-  throws `StackOverflowError` depending on the consumer JVM's stack, which
-  froe cannot know: now its own rule, `R-java-stack-depth`. froe's own
-  parser had overflowed a two-mebibyte stack before reaching its bound; it
-  now parses a deeply nested function on a thread sized for it.
+* **A `function` nested past 1000 levels**, on either path. Java's
+  recursive parser completes or throws `StackOverflowError` depending on
+  the consumer JVM's stack, which froe cannot know: its own rule,
+  `R-java-stack-depth`. froe parses a deeply nested function on a thread
+  sized for it.
 
-Still `R-sync-lucene`, each a whole feature Oak builds and froe does not
-yet: `function` (`FulltextDocumentMaker.indexFunctionRestrictions`: the
-function's value through `FunctionIndexProcessor.tryCalculateValue`, typed
-and ordered fields under the function code's name), `dynamicBoost`
-(`collectDynamicBoost` / `indexTopDynamicBoost`: weighted `AugmentedField`s
-from child nodes), `useInSimilarity` (similarity vectors, LSH fields),
-`similarityTags` (a stored, analyzed `:simTags` field under count and length
-limits), a codec other than `oakCodec` (Lucene46's compressing stored fields
-and per-field formats), a `maxFieldLength` of zero (Lucene 4.7's
-`LimitTokenCountFilter` emitting no token), a consumer-registered analyzer,
-and an old-format definition, which Oak's editor rewrites in the commit
-(`IndexDefinition.updateDefinition`, rules built from `HashSet`s) before
-indexing it as V1.
+*Correction (plan 0012) — what `FulltextDocumentMaker` 1.90.0 builds.*
+Reproduced rather than refused (`document_maker::function`,
+`::dynamic_boost`, `::conversions`, `::ordered`):
+
+* **`function`.** A property definition with `function` is a function
+  restriction: its value is `FunctionIndexProcessor.tryCalculateValue` over
+  the Polish notation (`convertToPolishNotation`) on Oak's stack — `lower`,
+  `upper`, `coalesce`, `first`, `length` (the value's `size`, for a segment
+  property its record's UTF-8 length, `LONG`), `:localname`, `:name`,
+  `:path` and relative `@a/b` arguments — written by
+  `indexFunctionRestrictions` between the null-check and not-null-check
+  markers: `:dv` then the typed field under the Polish name
+  (`function*lower*@jcr:title`). A stack that empties throws
+  `NoSuchElementException`, which fails the commit. The function's
+  `FunctionInclude`s take part in the aggregate walk and add no field.
+* **`dynamicBoost`** (unless `dynamicBoostLite`). Every child of the
+  property's parent with a `name` and a `confidence`: the name split on
+  `[:/]` as `String.split` splits, the whole name too when it splits, each
+  token lower-cased into an `AugmentedField` `<parent>/<token>` of value
+  `1`, docs only, norms kept, boost the confidence as a `float`, the first
+  of a name winning; a `NumberFormatException` skips that child, any other
+  exception ends the walk.
+* **`similarityTags`.** The value as a stored, analyzed `simtags` field;
+  a multi-valued property throws `IllegalStateException` (the commit
+  fails).
+* **A `maxFieldLength` of zero.** `LimitTokenCountAnalyzer(…, 0)` pulls
+  no token, which the analysis chain already reproduced: every analyzed
+  field is written with no term. Plan 0010's reindex keeps its refusal.
+* **1.90.0's own branches**, which `docs/analysis/lucene-oak-documents.md`
+  §3 had taken from a later Oak: the binary branch is `BINARY &&
+  includeTypeForFullText` with no `fulltextEnabled` gate (a binary the
+  rule's type list leaves out takes the typed branch and is read as a
+  string; an external one there throws `IllegalStateException`); an
+  ordered field's declared type defaults to `STRING`, and a value that does
+  not convert to it adds nothing (every exception is caught).
+
+Java probes over 1.90.0's `LuceneDocumentMaker` gave the field kinds,
+options, boosts and values `tests/lucene_documents/synchronous.rs` asserts
+(their order there is the segment store's property and child order, where
+the probe's memory nodes order differently, and a memory property's
+`size` is its UTF-16 length).
+
+Also built since (plan 0012):
+
+* **`useInSimilarity`.** `FulltextDocumentMaker` takes a binary
+  `useInSimilarity` property before every other branch: with
+  `indexSimilarityBinaries` (true when absent, else whether its values name
+  the definition's `type`) it stores `sim:<name>` — the blob's big-endian
+  doubles in `Double.toString`, joined by spaces — and, with
+  `similarityRerank` (default true), `simbin:<name>` of the bytes; an array
+  throws inside the branch's `catch` and adds nothing. A string value
+  reaches `indexSimilarityStrings` in the per-value loop under
+  `nodeScopeIndex`, after `:fulltext`: `sim:<name>` of the value and
+  `simbin:<name>` of `Double.parseDouble` over its comma-split parts, which
+  a part that does not parse drops alone. `IndexWriterUtils` analyzes
+  every rule's `sim:` fields with `LSHAnalyzer`, uncapped
+  (`lucene-oak-analysis.md`). A 1.90.0 `LuceneDocumentMaker` probe gave the
+  fields `tests/lucene_documents/synchronous.rs` asserts.
+* **The `Lucene46` codec**, for a definition that is not fulltext-enabled
+  or names it (`lucene-4-7-codec.md` §3.4).
+
+Still `R-sync-lucene`: `compressingCodec` (Deflate-compressed stored
+fields: the JDK's zlib output would have to be reproduced byte for byte)
+and the read-only 4.x codecs; a consumer-registered analyzer — the image's
+`oak-lucene` registers 16 tokenizer, 85 token-filter and 4 char-filter
+factories (23 Snowball stemmers among them, JFlex grammars such as
+`UAX29URLEmailTokenizer`, `ThaiTokenizer` over the JDK's `BreakIterator`
+dictionaries, Hunspell and synonym files read from the definition), each
+with its own parameters, so a port is a whole analysis library rather
+than one feature; and a text binary naming its charset — Tika's
+`HtmlEncodingDetector` hands `TextAndCSVParser` any of the JDK's 173
+charsets (67 multi-byte, stateful ISO-2022 among them), each a decoder
+with its own malformed-input replacement. A binary another Tika parser
+would read is the decided `R-tika-parser`.
+
+*Correction (plan 0012) — a definition without `indexRules` on this path.*
+Reproduced rather than refused, from `oak-search` 1.90.0:
+
+* **The rules.** `IndexDefinition`'s constructor reads a state without
+  `indexRules` through `createIndexRules`, which froe ports in
+  `index::lucene::documents::old_format`: `declaringNodeTypes` (default
+  `nt:base`), `includePropertyNames`, `excludePropertyNames` (lower-cased),
+  `orderedProps`, `fulltextEnabled` and `oak.experimental.storage`, each list
+  read as `Set.copyOf(SetUtils.toSet(…))`; the names gathered in a `HashSet`
+  (includes, excludes, ordered, then every leaf child of `properties` not
+  already named), the catch-all `^[^\/]*$` appended for a fulltext
+  definition without includes; a relative name and the catch-all named
+  `prop<i>`; the flags per kind; every property of `properties/<name>` (each
+  element of a relative name walked) copied over them; `includePropertyTypes`
+  copied or `all`; `inherited = false` below `nt:base`; every node
+  `nt:unstructured`, `:childOrder` on `indexRules` and `properties`. The
+  `HashSet` and `Set.copyOf` orders are JDK 21's (`java_hash`,
+  `java_hash::immutable_set`); `Set.copyOf` is salted per JVM, and froe
+  emulates the salt `SALT32L = 0`, one of the orders Oak produces, which a
+  probe confirmed for random salts against the JDK's own model.
+* **The rewrite.** The `FulltextIndexEditorContext` constructor calls
+  `updateDefinition` on the definition's builder when the definition it
+  built (from the effective state, §6.5 item 4) is of the old format; that
+  writes only when the builder's **base** state has no `indexRules` either:
+  `indexRules` (`createIndexRules` of the base), `:version` =
+  `determineIndexFormatVersion(base)` (`LONG`), `declaringNodeTypes`,
+  `includePropertyNames`, `excludePropertyNames`, `orderedProps`,
+  `fulltextEnabled` and the `properties` child removed. A probe running
+  1.90.0's `updateDefinition` over four definitions (property, fulltext with
+  excludes and copied settings, relative names with storage off and a
+  definition-level `includePropertyTypes`, clashing node names) gives the
+  listings `old_format_tests.rs` asserts.
+* **The rebuild.** `indexDefnRewritten` makes `ReindexOperations.apply(true)`
+  clone `definitionBuilder.getNodeState()` — the rewrite, the S6 `seed` and
+  `IndexUpdate`'s `reindex = false` / `reindexCount` included — into
+  `:index-definition`, and build the rebuild's definition from that state.
+  An incremental commit keeps S6's clone of the base state, still in the old
+  format, and the next commit's editor reads it with the rules synthesized
+  in memory again (`updateDefinition` is then a no-op).
+* **S6 corrections found on the way.** `createIndexDefinition` writes before
+  it builds, so a definition the build skips (`IllegalStateException`) still
+  gets its `seed` and clone; the seed is `getLongPropertyOrNull` (a
+  converting single value); `refresh` is `NodeBuilder.getBoolean`, strict
+  `BOOLEAN`; and with a clone present and no refresh the definition's seed is
+  written into the clone when the clone's is missing or differs. froe had
+  cloned only for built definitions, read `refresh` converting and never
+  synchronized the seed; all four now follow Oak.
+* **`includePropertyTypes = all`.** `getSupportedTypes` returns
+  `TYPES_ALLOW_ALL` for a list naming `all`, and `0` (no type) for a present
+  empty list; froe's rules had read `all` as an unknown type, indexing
+  nothing. Corrected for the rule's list and a property's
+  `oak.experimental.includePropertyTypes`.
 
 ---
 
@@ -822,7 +956,7 @@ refuse too).
 | F-6 | 1.90.0: a `property` definition without `propertyNames` | `NullPointerException` from the `PropertyIndexEditor` constructor (S6, not caught) — R-no-property-names, now classified as an Oak failure |
 | F-7 | `valuePattern` (property definition, or any Lucene property definition of an NRT definition) not a valid Java regex | `PatternSyntaxException` from `ValuePattern` at S6, not caught (the regex dialect is the separate regex specification's subject; that document decides validity) |
 | F-8 | an `nrt`/`sync` Lucene definition at an owner entered with `before = MISSING_NODE` (inside an added, moved or copied subtree) | `UnsupportedOperationException` (`ReadOnlyBuilder.unsupported()`) from `ReindexOperations.apply` via `FulltextIndexEditor.enter` |
-| F-9 | an `nrt`/`sync` Lucene definition whose effective (§6.5 item 4) state has no `indexRules` (old format) | `UnsupportedOperationException` from `IndexDefinition.updateDefinition` on the `ReadOnlyBuilder` in the `FulltextIndexEditorContext` constructor |
+| F-9 | an `nrt`/`sync` Lucene definition whose effective (§6.5 item 4) state has no `indexRules` (old format) and whose own state has none either | `UnsupportedOperationException` from `IndexDefinition.updateDefinition` on the `ReadOnlyBuilder` in the `FulltextIndexEditorContext` constructor (*plan 0012:* `updateDefinition` reads the builder's base state — the definition's own — and writes nothing when that has `indexRules`; an old-format `:index-definition` under such a definition is read with the rules `createIndexRules` synthesizes) |
 | F-10 | hybrid unique validation finds two valid paths | `OakConstraint0030` (§6.5.3) |
 | F-11 | hybrid: a mirror property node without `head`; or a recorded unique key whose node has no `entry` at validation (e.g. a key inserted by one node and removed, in a later diff position, by another node whose value had never been indexed) | `NullPointerException` |
 | F-12 | an `IllegalArgumentException` or other unchecked exception building an NRT Lucene definition (`LuceneIndexDefinition…build()`, e.g. a malformed property definition), or from `getIndexEditor` of any provider other than an `IllegalStateException` | the exception, unchecked |

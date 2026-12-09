@@ -415,6 +415,10 @@ fn resolve_under<'store>(
 /// The hidden property `IndexDefinition.INDEX_VERSION`.
 pub const INDEX_VERSION_PROPERTY: &str = ":version";
 
+/// `FulltextIndexConstants.COMPAT_MODE`, the property that pins a Lucene
+/// definition's index format version.
+pub const COMPAT_MODE: &str = "compatVersion";
+
 /// The hidden child `IndexDefinition.INDEX_DEFINITION_NODE`.
 pub const STORED_DEFINITION_CHILD: &str = ":index-definition";
 
@@ -422,22 +426,26 @@ pub const STORED_DEFINITION_CHILD: &str = ":index-definition";
 ///
 /// `docs/analysis/index-definitions.md` §6.2 quotes the Java and works the
 /// collapse: `IndexFormatVersion` has exactly `V1(1)` and `V2(2)`, the
-/// default is `V2`, and every branch but the `compatMode` one returns
-/// `max(V2, …)`. So a definition carrying `compatMode` gets that value, read
-/// **converting** to `LONG`, and every other definition gets 2 — neither
-/// `:version` nor `fullTextEnabled` can change the answer.
+/// default is `V2`, and every branch but the `COMPAT_MODE` one returns
+/// `max(V2, …)`. So a definition carrying `compatVersion` gets that value,
+/// read **converting** to `LONG`, and every other definition gets 2 —
+/// neither `:version` nor `fullTextEnabled` can change the answer.
 ///
-/// A `compatMode` outside `{1, 2}` is what Oak's `getVersion(int)` throws
+/// The constant is `FulltextIndexConstants.COMPAT_MODE`, whose **value** is
+/// `"compatVersion"` (`oak-search` 1.90.0, `FulltextIndexConstants.java`);
+/// a property literally named `compatMode` is no setting Oak reads.
+///
+/// A `compatVersion` outside `{1, 2}` is what Oak's `getVersion(int)` throws
 /// on; froe refuses it rather than writing a version Oak will not read.
 pub fn fresh_index_format_version(definition: &NodeState<'_>) -> Result<i64> {
-    let Some(property) = definition.property("compatMode")? else {
+    let Some(property) = definition.property(COMPAT_MODE)? else {
         return Ok(2);
     };
     match crate::index::converting_long(Some(&property)) {
         Some(version @ (1 | 2)) => Ok(version),
         other => Err(Error::InvalidFormat {
             details: format!(
-                "compatMode reads as {}, and Oak's IndexFormatVersion knows only 1 and 2",
+                "compatVersion reads as {}, and Oak's IndexFormatVersion knows only 1 and 2",
                 other.map_or_else(|| "no number".to_owned(), |value| value.to_string())
             ),
         }),

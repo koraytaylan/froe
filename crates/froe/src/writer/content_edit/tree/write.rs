@@ -134,6 +134,35 @@ impl EditTree<'_> {
     }
 }
 
+impl EditTree<'_> {
+    /// The overlay node at `segments` written as it stands now, without
+    /// recording any change: the state Oak's `NodeBuilder.getNodeState()`
+    /// returns in the middle of a commit. `None` when there is no such
+    /// node.
+    pub(crate) fn write_overlay_node<Sink: SegmentSink>(
+        &mut self,
+        segments: &[&str],
+        writer: &mut RecordWriter<Sink>,
+    ) -> Result<Option<RecordIdentifier>> {
+        let provider = self.provider();
+        let path = ContentPath::parse(&format!("/{}", segments.join("/")))
+            .unwrap_or_else(|_| ContentPath::root());
+        let Some(node) = self.node_at_segments(segments, false)? else {
+            return Ok(None);
+        };
+        let mut context = WriteContext {
+            provider,
+            writer,
+            changes: Vec::new(),
+            nodes_written: 0,
+            binaries: Vec::new(),
+            current: None,
+            data_store: None,
+        };
+        context.write_node(&path, node, None, true).map(Some)
+    }
+}
+
 struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     provider: &'provider dyn SegmentProvider,
     writer: &'write mut RecordWriter<Sink>,

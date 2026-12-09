@@ -52,6 +52,8 @@
 //! the part that grows with the *repository* rather than with one document
 //! or one field.
 
+mod codec;
+mod dropped;
 mod flush;
 mod inverted;
 
@@ -60,7 +62,8 @@ use crate::index::lucene::codec::field_infos::DocValuesType;
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
 
-pub use inverted::{IndexWriterStatistics, LuceneIndexWriter, is_doc_values_type_change};
+pub use codec::SegmentCodec;
+pub use inverted::{IndexWriterStatistics, LuceneIndexWriter};
 
 /// Lucene's `IndexWriter.MAX_TERM_LENGTH`.
 ///
@@ -229,11 +232,15 @@ impl Document {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WrittenIndex {
     /// The files in the segment directory, sorted: the five-file set of a
-    /// single compound segment, or the two-file set of a commit with no
-    /// segment at all.
+    /// single compound segment — six with its `.del` file when a document
+    /// was dropped — or the two-file set of a commit with no segment at
+    /// all.
     pub files: Vec<String>,
-    /// How many documents the segment holds.
+    /// How many documents the segment holds, deleted ones included.
     pub document_count: i32,
+    /// How many of them are deleted: documents Lucene's writer would have
+    /// dropped after numbering them (see [`LuceneIndexWriter::add_document`]).
+    pub deleted_count: i32,
     /// What the writer skipped or observed on the way.
     pub statistics: IndexWriterStatistics,
 }

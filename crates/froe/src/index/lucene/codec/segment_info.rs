@@ -68,6 +68,11 @@ pub struct CommittedSegment {
     pub name: String,
     /// The codec that wrote it.
     pub codec_name: String,
+    /// How many of its documents are deleted. Above zero, the commit names
+    /// deletion generation 1, the `_<name>_1.del` file
+    /// [`write_live_documents`](crate::index::lucene::codec::live_documents::write_live_documents)
+    /// writes.
+    pub deletion_count: i32,
 }
 
 /// Writes `.si`.
@@ -118,9 +123,14 @@ pub fn write_commit<Sink: Write>(
         for segment in segments {
             output.write_string(&segment.name)?;
             output.write_string(&segment.codec_name)?;
-            // No deletions, no field-infos generation, no doc-value updates.
-            output.write_long(-1)?;
-            output.write_int(0)?;
+            // The deletion generation and count, then no field-infos
+            // generation and no doc-value updates.
+            if segment.deletion_count > 0 {
+                output.write_long(1)?;
+            } else {
+                output.write_long(-1)?;
+            }
+            output.write_int(segment.deletion_count)?;
             output.write_long(-1)?;
             output.write_int(0)?;
         }

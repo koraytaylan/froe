@@ -97,13 +97,13 @@ pub(crate) fn level<'tree, 'provider>(
         let action = match property_action(&effective, path, &property, &value, mode) {
             Ok(action) => action,
             Err(failure) => {
-                level.failure = Some(failure);
-                return Ok(level);
+                level.failure.get_or_insert(failure);
+                continue;
             }
         };
         if action == OnParentVersion::Abort {
-            level.failure = Some(abort(path, &property));
-            return Ok(level);
+            level.failure.get_or_insert(abort(path, &property));
+            continue;
         }
         let hidden = property.starts_with(':') && property != ":childOrder";
         if BASIC_PROPERTIES.contains(&property.as_str()) || hidden {
@@ -121,16 +121,15 @@ pub(crate) fn level<'tree, 'provider>(
         let child_types =
             EffectiveTypes::of(registry, child_primary.as_deref(), &child_mixins)?.names();
         let Some(action) = effective.child_action(path.as_str(), &child_name, &child_types)? else {
-            level.failure = Some(lookup_failure(
+            level.failure.get_or_insert(lookup_failure(
                 path.as_str(),
                 format!("no matching child node definition found for {child_name}"),
             ));
-            return Ok(level);
+            continue;
         };
         match action {
             OnParentVersion::Abort => {
-                level.failure = Some(abort(path, &child_name));
-                return Ok(level);
+                level.failure.get_or_insert(abort(path, &child_name));
             }
             OnParentVersion::Version if is_versionable_view(registry, provider, &child)? => {
                 let child_path = child_path(path, &child_name);
@@ -139,12 +138,12 @@ pub(crate) fn level<'tree, 'provider>(
                 else {
                     // `versionedChild`: `src.getProperty(JCR_VERSIONHISTORY)
                     // .getValue(REFERENCE)`.
-                    level.failure = Some(null_pointer(
+                    level.failure.get_or_insert(null_pointer(
                         &child_path,
                         "a versionable child without jcr:versionHistory: \
                          getProperty(JCR_VERSIONHISTORY).getValue(REFERENCE)",
                     ));
-                    return Ok(level);
+                    continue;
                 };
                 level
                     .children
@@ -338,8 +337,9 @@ fn descend<'node>(
 /// batch's start state) differs from that of `after` (in its end state),
 /// both identified by `identifier`. Identifiers of frozen nodes and
 /// version properties are not part of it; a level Oak's check-in would
-/// fail on compares by its failure. Subtrees whose records are equal and
-/// that are reached the same way are not entered.
+/// fail on compares by its first failure, then by the items it could
+/// read. Subtrees whose records are equal and that are reached the same
+/// way are not entered.
 pub(crate) fn frozen_states_differ<'provider>(
     provider: &'provider dyn SegmentProvider,
     registry: &NodeTypeRegistry<'provider>,
@@ -373,17 +373,19 @@ pub(crate) fn frozen_states_differ<'provider>(
         let after_view = NodeView::Stored(after);
         let old = level(provider, registry, &before_view, &before_path, mode)?;
         let new = level(provider, registry, &after_view, &after_path, mode)?;
-        if old.failure.is_some() || new.failure.is_some() {
-            if old
+        // A level Oak's check-in fails on differs when the failure does;
+        // with the same failure on both sides its other items still decide
+        // (case 9: an ABORT property kept, a COPY property changed).
+        if old
+            .failure
+            .as_ref()
+            .map(|failure| failure.to_string().replace(before_path.as_str(), ""))
+            != new
                 .failure
-                .map(|failure| failure.to_string().replace(before_path.as_str(), ""))
-                != new
-                    .failure
-                    .map(|failure| failure.to_string().replace(after_path.as_str(), ""))
-            {
-                return Ok(true);
-            }
-            continue;
+                .as_ref()
+                .map(|failure| failure.to_string().replace(after_path.as_str(), ""))
+        {
+            return Ok(true);
         }
         if old.primary != new.primary
             || old.mixins != new.mixins

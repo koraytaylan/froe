@@ -36,9 +36,9 @@ const VERSION_TYPES: &str = r"
   - jcr:isCheckedOut (BOOLEAN) = 'true' mandatory autocreated protected IGNORE
 
 [mix:versionable] > mix:simpleVersionable, mix:referenceable mixin
-  - jcr:versionHistory (REFERENCE) protected IGNORE
-  - jcr:baseVersion (REFERENCE) protected IGNORE
-  - jcr:predecessors (REFERENCE) protected multiple IGNORE
+  - jcr:versionHistory (REFERENCE) mandatory protected IGNORE < 'nt:versionHistory'
+  - jcr:baseVersion (REFERENCE) mandatory protected IGNORE < 'nt:version'
+  - jcr:predecessors (REFERENCE) mandatory protected multiple IGNORE < 'nt:version'
   - jcr:mergeFailed (REFERENCE) protected multiple ABORT
   - jcr:activity (REFERENCE) protected
   - jcr:configuration (REFERENCE) protected IGNORE

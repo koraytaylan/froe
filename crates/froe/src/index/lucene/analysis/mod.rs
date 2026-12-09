@@ -27,6 +27,7 @@ pub(crate) mod unicode;
 mod lower_case;
 mod path_hierarchy;
 mod shingle;
+mod similarity;
 mod standard_tokenizer;
 mod suggest_tokenizer;
 mod token_limit;
@@ -138,6 +139,10 @@ pub enum Chain {
     /// What it installs for `:suggest`: a tokenizer that splits on
     /// newlines and nothing else.
     Suggest,
+    /// What it installs for the `sim:<name>` field of every
+    /// `useInSimilarity` property of the definition's rules: Oak's
+    /// `LSHAnalyzer`.
+    Similarity,
 }
 
 /// `ShingleAnalyzerWrapper(ANALYZER, 3)`, the size the writer configures.
@@ -186,22 +191,38 @@ impl Default for AnalyzerSettings {
 /// under the token-count cap; then the writer's second wrapper replaces
 /// the analyzer *whole* for `:spellcheck` and `:suggest`, which is why
 /// those two are never capped.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Analyzer {
     settings: AnalyzerSettings,
+    similarity_fields: Vec<String>,
 }
 
 impl Analyzer {
     /// The analyzer of a definition with these settings.
     #[must_use]
     pub const fn new(settings: AnalyzerSettings) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            similarity_fields: Vec::new(),
+        }
+    }
+
+    /// The same analyzer, with `LSHAnalyzer` installed for these fields —
+    /// `IndexWriterUtils.getIndexWriterConfig` puts one under
+    /// `FieldNames.createSimilarityFieldName(pd.name)` for every
+    /// `useInSimilarity` property of every defined rule.
+    #[must_use]
+    pub fn with_similarity_fields(mut self, fields: Vec<String>) -> Self {
+        self.similarity_fields = fields;
+        self
     }
 
     /// Which chain a field takes.
     #[must_use]
-    pub const fn chain_of(&self, field_name: &str) -> Chain {
-        // `const` string comparison, which `==` is not.
+    pub fn chain_of(&self, field_name: &str) -> Chain {
+        if self.similarity_fields.iter().any(|name| name == field_name) {
+            return Chain::Similarity;
+        }
         if equal(field_name, field_names::SPELLCHECK) {
             return Chain::Spellcheck;
         }
@@ -222,7 +243,7 @@ impl Analyzer {
     /// bypass it; every other field keeps the definition's analyzer.
     const fn limit_of(&self, chain: Chain) -> Option<usize> {
         match chain {
-            Chain::Spellcheck | Chain::Suggest => None,
+            Chain::Spellcheck | Chain::Suggest | Chain::Similarity => None,
             _ => self.settings.maximum_field_length,
         }
     }
@@ -250,6 +271,7 @@ impl Analyzer {
                 MAXIMUM_SHINGLE_SIZE,
             ),
             Chain::Suggest => suggest_tokenizer::tokenize(&units),
+            Chain::Similarity => similarity::analyze(&units),
         };
         let capped = match self.limit_of(chain) {
             Some(limit) => token_limit::filter(produced, limit),

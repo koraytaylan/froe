@@ -172,6 +172,11 @@ fn initial() -> (MemorySegments, RecordIdentifier) {
 /// [`initial`] without the `/jcr:system` children named in `omitted`
 /// (`rep:privileges/jcr:all` omits that privilege).
 fn initial_without(omitted: &[&str]) -> (MemorySegments, RecordIdentifier) {
+    initial_store(omitted, Node::typed("nt:unstructured"))
+}
+
+/// [`initial_without`], with `content` at `/content`.
+fn initial_store(omitted: &[&str], content: Node) -> (MemorySegments, RecordIdentifier) {
     let mut namespaces = Node::typed("rep:Unstructured");
     for (prefix, uri) in MAPPINGS {
         namespaces = namespaces.string(prefix, uri);
@@ -221,7 +226,7 @@ fn initial_without(omitted: &[&str]) -> (MemorySegments, RecordIdentifier) {
         });
     let root = Node::typed("rep:root")
         .child("jcr:system", system)
-        .child("content", Node::typed("nt:unstructured"));
+        .child("content", content);
     let super_root = Node::default()
         .child("root", root)
         .child("checkpoints", Node::default());

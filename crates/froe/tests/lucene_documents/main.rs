@@ -12,7 +12,8 @@
 //! [`fixtures`] builds the stores, [`fields`] covers the field kinds and
 //! the per-property pass, and [`branches`] the rest of §3 with §4's
 //! aggregates, §5's facets and §6's binaries; [`oak_aggregates`] pins §4 and
-//! the synthesized rule definitions to Oak 1.90.0's own reading.
+//! the synthesized rule definitions to Oak 1.90.0's own reading;
+//! [`synchronous`] covers what only the synchronous editor builds.
 
 #![allow(
     unreachable_pub,
@@ -23,6 +24,7 @@ mod branches;
 mod fields;
 mod fixtures;
 mod oak_aggregates;
+mod synchronous;
 
 use froe::content::PropertyType;
 use froe::index::IndexWarning;

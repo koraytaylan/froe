@@ -143,6 +143,7 @@ fn assemble() -> (Collected, Vec<(String, Vec<u8>)>) {
         &[CommittedSegment {
             name: "_0".to_owned(),
             codec_name: OAK_CODEC.to_owned(),
+            deletion_count: 0,
         }],
     )
     .expect("commit");

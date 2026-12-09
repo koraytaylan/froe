@@ -367,6 +367,12 @@ impl Batch<'_> {
             CommitKind::History => {
                 hooks(written.root, false)?.check_hook_writes(&written.changes)?
             }
+            // The validators see `VersionHook`'s references in a new
+            // versionable node (`write-versioning.md` §4): read at its head.
+            _ if hook_writes.is_some() => {
+                let read = net_changes(provider, base, head, &[&written.changes])?;
+                hooks(root, false)?.check(&read)?
+            }
             _ => hooks(written.root, matches!(kind, CommitKind::Registration))?
                 .check(&written.changes)?,
         };
@@ -462,6 +468,10 @@ impl Batch<'_> {
         generated.extend(index_values.take_log());
         if let Some(indexed) = write_tree(&index_tree, new_writer)? {
             (head, root) = (indexed.head, indexed.root);
+            // The index pass rewrites a definition the batch added or
+            // changed (`reindex`, `reindexCount`): its change carries the
+            // record the head now holds, not the content pass's.
+            changes = net_changes(provider, base, head, &[&changes])?;
         }
         if !matches!(kind, CommitKind::Registration) {
             let mut values = self.session.clone();

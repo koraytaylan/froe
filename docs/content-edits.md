@@ -541,7 +541,8 @@ exception or commit-failure code:
   multi-valued `reindex`, a `corrupt` that is not a date, an `async`
   naming no single lane, a duplicate key found by a rebuild, a property
   definition without `propertyNames`, a `valuePattern` Java cannot
-  compile, a hybrid definition without `indexRules`, whose storage lacks
+  compile, a hybrid definition whose own state has no `indexRules` (Oak
+  rewrites it on a read-only builder), whose storage lacks
   `head` or `entry`, or whose unique value another node already holds, and
   a Lucene setting Oak cannot convert.
 - **Registration**: `NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
@@ -595,10 +596,10 @@ exception or commit-failure code:
 
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on diff order, stack
-depth or a Java hash collision under one in a billion, or because Oak
-itself cannot write the target. The last three rows are different: Oak
-accepts those commits, and froe does not yet build what Oak writes for
-them:
+depth or a Java hash collision under one in a billion, because Oak
+itself cannot write the target, or because reproducing it would mean
+reproducing a Tika parser. The last row is different: Oak accepts those
+commits, and froe does not yet build what Oak writes for them:
 
 | Rule | Refused | Why |
 |---|---|---|
@@ -615,9 +616,8 @@ them:
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |
-| `R-sync-lucene` | A synchronous `lucene` definition using `function`, `dynamicBoost`, `useInSimilarity`, `similarityTags`, a codec other than `oakCodec`, a `maxFieldLength` of zero, a consumer-registered analyzer or no `indexRules`, or content whose text only a real Tika parser extracts | Not yet built: Oak indexes these, froe does not reproduce the documents |
-| `R-sync-lucene-dropped-document` | Content giving one ordered `:dv` field two doc-value types | Oak's editor leaves a deleted document in the segment, which froe's writer does not write |
-| `R-hybrid-definition` | A hybrid definition without `indexRules` | Not yet built: Oak's editor rewrites the old-format definition in the commit |
+| `R-tika-parser` | Binary content under a synchronous `lucene` definition whose type goes to a Tika parser that would read it — `pdf.PDFParser`, `microsoft.OldExcelParser`, `rtf.RTFParser`, `gdal.GDALParser` and the rest; the refusal names the parser | Matching Oak means reproducing that parser's text exactly; an approximation would index text Oak never wrote |
+| `R-sync-lucene` | A synchronous `lucene` definition whose codec is neither `oakCodec` nor Lucene's default `Lucene46` (`compressingCodec`'s Deflate chunks, a read-only 4.x codec), one using a consumer-registered analyzer, or binary content whose extracted text froe cannot yet settle (a text file naming its charset in an HTML `meta` element, a custom `tika/config.xml`, content froe cannot read) | Not yet built: Oak indexes these, froe does not reproduce the documents |
 
 ## Malformed input
 

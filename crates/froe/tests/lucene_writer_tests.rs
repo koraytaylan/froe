@@ -16,8 +16,8 @@ use froe::index::lucene::read::Reader;
 use froe::index::lucene::segments::{read_commit_file, read_segment_info};
 use froe::progress::WorkUnit;
 use froe::{
-    DocValue, Document, LuceneField as Field, LuceneIndexWriter, Result, SortBudget, StoredValue,
-    Token,
+    DocValue, Document, LuceneField as Field, LuceneIndexWriter, Result, SegmentCodec, SortBudget,
+    StoredValue, Token,
 };
 
 /// A directory that keeps what was written to it.
@@ -399,26 +399,122 @@ fn a_first_token_at_position_increment_zero_is_refused() {
     );
 }
 
+/// A `StringField`: one untokenized, stored term, no norms.
+fn string_field(name: &str, value: &str) -> Field {
+    let mut field = Field::indexed(name, IndexOptions::Documents, vec![token(value, 1, 0)]);
+    field.omit_norms = true;
+    field.stored = Some(StoredValue::Text(value.to_owned()));
+    field
+}
+
+fn doc_value_field(name: &str, value: DocValue) -> Field {
+    let mut field = Field::indexed(name, IndexOptions::Documents, Vec::new());
+    field.indexed = false;
+    field.omit_norms = false;
+    field.doc_value = Some(value);
+    field
+}
+
+/// A compound file's sub-files by name.
+fn sub_files(entries: &[u8], data: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    let mut reader = Reader::new(
+        Cursor::new(entries.to_vec()),
+        "_0.cfe",
+        entries.len() as u64,
+    );
+    let table = read_table_of_contents(&mut reader, data.len() as i64).expect("read the .cfe");
+    table
+        .entries
+        .iter()
+        .map(|entry| {
+            let start = usize::try_from(entry.offset).expect("an offset");
+            let end = start + usize::try_from(entry.length).expect("a length");
+            (entry.name.clone(), data[start..end].to_vec())
+        })
+        .collect()
+}
+
+/// The segment Oak 1.90.0's `IndexWriter` (Lucene 4.7.2, `OakCodec`,
+/// compound) wrote for three documents, the second of which gives `:dvx`
+/// a second doc-value type: `_0.cfs`, `_0.cfe` and `_0_1.del`.
+const DROPPED_FIXTURE: &str = "lucene-4-7-dropped-document";
+
+/// A document whose field changes its doc-value type is dropped, not
+/// refused: Lucene numbers it, keeps the field numbers and doc values of
+/// the fields before the failing one, inverts nothing, and marks it
+/// deleted.
 #[test]
-fn a_second_doc_value_type_for_one_field_is_refused() {
+fn a_second_doc_value_type_for_one_field_drops_the_document_as_lucene_does() {
     let workspace = Workspace::new("doc-value-type");
     let mut writer = LuceneIndexWriter::new(
         Collected::default(),
         workspace.runs("writer"),
         SortBudget::of_bytes(ROOMY),
     );
-    let mut first = Field::stored("value", StoredValue::Integer(1));
-    first.doc_value = Some(DocValue::Numeric(1));
-    writer
-        .add_document(&Document::new().with(first))
-        .expect("the first document");
+    let documents = [
+        Document::new()
+            .with(string_field(":path", "/a"))
+            .with(doc_value_field(":dvx", DocValue::Numeric(5))),
+        Document::new()
+            .with(string_field(":path", "/b"))
+            .with(string_field("early", "e"))
+            .with(Field::indexed(
+                "body",
+                IndexOptions::DocumentsAndFrequenciesAndPositions,
+                vec![token("some words", 1, 0)],
+            ))
+            .with(doc_value_field(":dvy", DocValue::Sorted(b"y".to_vec())))
+            .with(doc_value_field(":dvx", DocValue::Sorted(b"x".to_vec())))
+            .with(string_field("late", "l")),
+        Document::new().with(string_field(":path", "/c")),
+    ];
+    for document in &documents {
+        writer
+            .add_document(document)
+            .expect("a dropped document is no error");
+    }
+    assert_eq!(writer.dropped_documents(), 1);
+    let (directory, written) = writer.finish().expect("finish");
+    assert_eq!((written.document_count, written.deleted_count), (3, 1));
+    assert_eq!(
+        written.files,
+        [
+            "_0.cfe",
+            "_0.cfs",
+            "_0.si",
+            "_0_1.del",
+            "segments.gen",
+            "segments_1"
+        ]
+    );
 
-    let mut second = Field::stored("value", StoredValue::Integer(2));
-    second.doc_value = Some(DocValue::Sorted(b"two".to_vec()));
-    let refusal = writer
-        .add_document(&Document::new().with(second))
-        .expect_err("a type change is refused, not reconciled");
-    assert!(refusal.to_string().contains("type change"), "{refusal}");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(DROPPED_FIXTURE);
+    let read = |name: &str| std::fs::read(fixture.join(name)).expect("read the fixture");
+    assert_eq!(directory.files["_0_1.del"], read("_0_1.del"));
+    // Field infos — `body`, met only in the dropped document, indexed and
+    // without norms — stored fields with the dropped document's empty
+    // record, positions and terms are Lucene's bytes. `.doc` differs only
+    // in the packed-format table (§10.3 of the codec analysis), and `.dvd`
+    // and `.dvm` only in the order of their two fields, which Lucene takes
+    // from a hash map's iteration.
+    let ours = sub_files(&directory.files["_0.cfe"], &directory.files["_0.cfs"]);
+    let lucene = sub_files(&read("_0.cfe"), &read("_0.cfs"));
+    for name in [".fnm", ".fdt", ".fdx", ".pos", ".tim", ".tip"] {
+        assert!(ours[name] == lucene[name], "{name} differs from Lucene's");
+    }
+
+    let commit = read_commit_file(&mut directory.reader("segments_1"), "segments_1", |name| {
+        Ok(directory.reader(name))
+    })
+    .expect("read the commit");
+    let segment = &commit.segments[0];
+    assert_eq!(
+        (segment.deletion_generation, segment.deletion_count),
+        (1, 1)
+    );
+    assert_eq!(commit.live_document_count(), 2);
 }
 
 #[test]
@@ -476,4 +572,124 @@ fn a_field_whose_options_downgrade_writes_none_of_the_positions_it_buffered() {
         !names.contains(&".pos"),
         "no field ends with positions, so there is no .pos at all: {names:?}"
     );
+}
+
+/// `Lucene46Probe`'s words: a fixed cycle, with two-byte, three-byte and
+/// astral UTF-8 among them.
+const PROBE_WORDS: [&str; 15] = [
+    "alpha",
+    "beta",
+    "gamma",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+    "iota",
+    "kappa",
+    "lambda",
+    "mu",
+    "\u{e9}t\u{e9}",
+    "\u{4e2d}\u{6587}",
+    "\u{1f600}",
+];
+
+fn probe_words(seed: usize, count: usize) -> String {
+    (0..count)
+        .map(|at| PROBE_WORDS[(seed * 7 + at * 13 + (at * at) % 5) % PROBE_WORDS.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The probe's document `at`, field for field in its order.
+fn probe_document(at: usize) -> Document {
+    let mut document = Document::new().with(string_field(":path", &format!("/content/node/{at}")));
+    let title = probe_words(at, 1 + at % 4);
+    let mut title_field = Field::indexed(
+        "title",
+        IndexOptions::DocumentsAndFrequenciesAndPositions,
+        vec![token(&title, 1, 0)],
+    );
+    title_field.omit_norms = false;
+    document = document.with(title_field);
+    if at % 3 != 1 {
+        let excerpt = probe_words(at * 3, at % 37);
+        document = document.with(Field::stored("excerpt", StoredValue::Text(excerpt)));
+    }
+    if at % 50 == 7 {
+        let bytes = (0..=at % 23)
+            .map(|offset| (offset * 31 + at) as u8)
+            .collect();
+        document = document.with(Field::stored("blob", StoredValue::Binary(bytes)));
+    }
+    if at == 150 {
+        document = document.with(Field::stored(
+            "huge",
+            StoredValue::Text(probe_words(5, 6000)),
+        ));
+    }
+    let square = i64::try_from(at * at).expect("small") - 5000;
+    document = document.with(doc_value_field(":dvn", DocValue::Numeric(square)));
+    // `zboth` — indexed and sorted doc values both, so all four
+    // attributes — sorts last by name as by number: froe writes postings in
+    // number order where Lucene goes by name (§10.3 of the codec analysis).
+    if at.is_multiple_of(4) {
+        let value = format!("v{}", at % 9);
+        let mut both = string_field("zboth", &value);
+        both.stored = None;
+        document = document.with(both).with(doc_value_field(
+            "zboth",
+            DocValue::Sorted(value.into_bytes()),
+        ));
+    }
+    document
+}
+
+/// The segment Lucene 4.7.2's own `IndexWriter` wrote with `Lucene46Codec`
+/// for `probe_document(0..300)`.
+const LUCENE46_FIXTURE: &str = "lucene-4-7-lucene46-codec";
+
+/// `Lucene46` stores fields in LZ4 chunks — of 128 documents, or 16 KiB,
+/// one of them sliced past 32 KiB — and names its postings and doc values
+/// per format, with the format and suffix as attributes: `.fdt`, `.fdx`,
+/// `.fnm`, `.pos`, `.tim` and `.tip` are Lucene's bytes, and the compound
+/// file holds the same names.
+#[test]
+fn the_lucene46_codec_writes_lucene_s_compressed_stored_fields_and_per_field_files() {
+    let workspace = Workspace::new("lucene46");
+    let mut writer = LuceneIndexWriter::new(
+        Collected::default(),
+        workspace.runs("writer"),
+        SortBudget::of_bytes(ROOMY),
+    )
+    .with_codec(SegmentCodec::Lucene46);
+    for at in 0..300 {
+        writer.add_document(&probe_document(at)).expect("add");
+    }
+    let (directory, _) = writer.finish().expect("finish");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(LUCENE46_FIXTURE);
+    let read = |name: &str| std::fs::read(fixture.join(name)).expect("read the fixture");
+    let ours = sub_files(&directory.files["_0.cfe"], &directory.files["_0.cfs"]);
+    let lucene = sub_files(&read("_0.cfe"), &read("_0.cfs"));
+    assert_eq!(
+        ours.keys().collect::<Vec<_>>(),
+        lucene.keys().collect::<Vec<_>>()
+    );
+    for name in [
+        ".fnm",
+        ".fdt",
+        ".fdx",
+        "_Lucene41_0.pos",
+        "_Lucene41_0.tim",
+        "_Lucene41_0.tip",
+    ] {
+        assert!(ours[name] == lucene[name], "{name} differs from Lucene's");
+    }
+    let commit = read_commit_file(&mut directory.reader("segments_1"), "segments_1", |name| {
+        Ok(directory.reader(name))
+    })
+    .expect("read the commit");
+    assert_eq!(commit.segments[0].codec_name, "Lucene46");
 }

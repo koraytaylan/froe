@@ -342,3 +342,32 @@ fn a_segment_whose_commit_fails_refuses_the_batch_even_if_a_later_one_repairs_it
     assert_eq!(*rule, "IndexUpdate");
     assert!(details.contains("constraint 30"), "{details}");
 }
+
+/// A batch that adds an index definition publishes the definition as the
+/// index pass rewrote it (`reindex` cleared, `reindexCount` set), and the
+/// published-head check reads that record rather than the content pass's
+/// (task 1210, the `content_edit` interop phase's L1).
+#[test]
+fn an_added_index_definition_verifies_as_the_index_pass_wrote_it() {
+    let scratch = Scratch::new("added-definition");
+    write_edit_fixture(&scratch.0);
+    let batch = [
+        r#"{"op":"add-node","path":"/oak:index/marker","primaryType":"oak:QueryIndexDefinition","properties":{"type":{"type":"String","value":"property"},"propertyNames":{"type":"Name","values":["marker"]}}}"#,
+        r#"{"op":"add-node","path":"/content/marked","primaryType":"nt:unstructured","properties":{"marker":{"type":"String","value":"v1"}}}"#,
+    ];
+    let outcome = apply_edit(&scratch.0, operations(&batch), EditOptions::default()).unwrap();
+    assert!(outcome.moved_the_head());
+    let repository = Repository::open(&scratch.0).unwrap();
+    let definition = repository
+        .node_at_path("/oak:index/marker")
+        .unwrap()
+        .unwrap();
+    assert!(definition.property("reindexCount").unwrap().is_some());
+    let change = outcome
+        .staged
+        .changes
+        .iter()
+        .find(|change| change.path.as_str() == "/oak:index/marker")
+        .unwrap();
+    assert_eq!(change.after, Some(definition.record_identifier()));
+}

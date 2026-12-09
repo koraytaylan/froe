@@ -184,7 +184,7 @@ fn vectors(mode: &str) -> Vec<Block> {
 }
 
 /// Replays one mode over the whole corpus.
-fn replay(mode: &str, analyzer: Analyzer, field_name: &str) {
+fn replay(mode: &str, analyzer: &Analyzer, field_name: &str) {
     let corpus = corpus();
     let blocks = vectors(mode);
     assert_eq!(
@@ -256,7 +256,7 @@ fn plain() -> Analyzer {
 
 #[test]
 fn default_chain_matches_oaks_own_analyzer() {
-    replay("default", plain(), ORDINARY_FIELD);
+    replay("default", &plain(), ORDINARY_FIELD);
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn original_term_chain_matches_oaks_own_analyzer() {
         index_original_term: true,
         ..AnalyzerSettings::default()
     });
-    replay("original-term", analyzer, ORDINARY_FIELD);
+    replay("original-term", &analyzer, ORDINARY_FIELD);
 }
 
 #[test]
@@ -274,19 +274,19 @@ fn ancestors_chain_matches_oaks_own_analyzer() {
         evaluate_path_restrictions: true,
         ..AnalyzerSettings::default()
     });
-    replay("ancestors", analyzer, field_names::ANCESTORS);
+    replay("ancestors", &analyzer, field_names::ANCESTORS);
 }
 
 #[test]
 fn spellcheck_chain_matches_oaks_own_analyzer() {
     // The writer's per-field wrapper replaces the definition's analyzer
     // for `:spellcheck` whole, so no cap reaches it.
-    replay("spellcheck", plain(), field_names::SPELLCHECK);
+    replay("spellcheck", &plain(), field_names::SPELLCHECK);
 }
 
 #[test]
 fn suggest_chain_matches_oaks_own_analyzer() {
-    replay("suggest", plain(), field_names::SUGGEST);
+    replay("suggest", &plain(), field_names::SUGGEST);
 }
 
 /// Without `evaluatePathRestrictions`, `:ancestors` is an ordinary field.

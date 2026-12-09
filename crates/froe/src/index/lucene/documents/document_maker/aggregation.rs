@@ -52,6 +52,7 @@ impl DocumentMaker<'_> {
             return Ok(());
         }
         let walk = AggregateWalk {
+            root: *node,
             rule: rule.rule(),
             // Oak hands `indexProperty` the **document's own** node state
             // for a property include, however deep the property lives, so
@@ -64,7 +65,7 @@ impl DocumentMaker<'_> {
     /// `Aggregate.collectAggregates(nodeState, matchers, collector)`.
     fn collect_aggregates(
         &self,
-        walk: &AggregateWalk<'_>,
+        walk: &AggregateWalk<'_, '_>,
         node: &NodeState<'_>,
         matchers: &[Matcher<'_>],
         state: &mut DocumentState,
@@ -138,7 +139,7 @@ impl DocumentMaker<'_> {
     /// ```
     fn collect_results(
         &self,
-        walk: &AggregateWalk<'_>,
+        walk: &AggregateWalk<'_, '_>,
         matcher: &Matcher<'_>,
         node: &NodeState<'_>,
         state: &mut DocumentState,
@@ -177,18 +178,23 @@ impl DocumentMaker<'_> {
     fn index_property_include(
         &self,
         node: &NodeState<'_>,
-        walk: &AggregateWalk<'_>,
+        walk: &AggregateWalk<'_, '_>,
         include: &RelativeInclude,
         state: &mut DocumentState,
     ) -> IndexResult<()> {
+        if include.function {
+            // `FunctionInclude.collectResults` does nothing.
+            return Ok(());
+        }
         let definition = &include.definition;
         let parent = include.elements.join("/");
         for mut property in included_properties(node, include)? {
             property.name = format!("{parent}/{}", property.name);
             if definition.ordered {
-                self.index_ordered(&property, definition, state)?;
+                self.index_ordered(node.provider(), &property, definition, state)?;
             }
             self.index_property(
+                &walk.root,
                 &property,
                 definition,
                 walk.rule,
@@ -290,7 +296,10 @@ impl DocumentMaker<'_> {
 }
 
 /// What every level of the aggregate walk carries down.
-struct AggregateWalk<'rule> {
+struct AggregateWalk<'rule, 'node> {
+    /// The document's own node, which Oak hands `indexProperty` for a
+    /// property include's property.
+    root: NodeState<'node>,
     /// The rule the document is being made under.
     rule: &'rule IndexingRule,
     /// Whether the **document's own** node declares `jcr:mimeType`, which

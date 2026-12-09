@@ -9,8 +9,9 @@
 //! validation, which fails with code 1 on a child without a primary type
 //! (`checkNodeTypeConstraints` reads the children before any default is
 //! written). A node without a primary type under an unchecked parent is
-//! given the parent's default child type, which Oak writes into the
-//! commit. Oak reads the candidate definitions from the registry its
+//! read as the parent's default child type, which Oak's
+//! `childNodeChanged` sets on its own builder — the parent's: the parent
+//! takes it and the node stays typeless (`commit_writes`; task 1210). Oak reads the candidate definitions from the registry its
 //! `TypeRegistration` has just rebuilt in memory, in that builder's hash
 //! order: froe writes the default when the first list of candidates
 //! (types in order, named before residual) agrees, and refuses

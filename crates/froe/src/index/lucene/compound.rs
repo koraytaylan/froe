@@ -115,8 +115,19 @@ pub fn read_table_of_contents<Source: Read + Seek>(
 
         // A name carrying its segment prefix cannot have come from Lucene's
         // own writer, which strips it. Accepting one would let a crafted
-        // directory address the same bytes under two names.
-        if name.starts_with('_') {
+        // directory address the same bytes under two names. A stripped
+        // name may still begin with `_`: a per-field format's segment
+        // suffix, as `Lucene46Codec`'s `_Lucene41_0.doc`.
+        let segment = reader
+            .file_name()
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        if !segment.is_empty()
+            && (name.starts_with(&format!("{segment}."))
+                || name.starts_with(&format!("{segment}_")))
+        {
             return Err(LuceneReadError::Malformed {
                 file: reader.file_name().to_owned(),
                 offset: name_offset,
