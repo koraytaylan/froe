@@ -17,3 +17,4 @@ Plans are numbered by creation order. Plans 0001 through 0005 record the ranges 
 | 0009 | Lucene Segment Writer | ✅ Done | 13/13 | A dependency-free Rust writer for the Lucene 4.7.2 index format Oak's `OakCodec` selects, producing single-segment indexes that Lucene's own `CheckIndex` accepts and reads back identically to indexes Lucene builds from the same documents. | [status](0009-lucene-segment-writer/STATUS.md) |
 | 0010 | Lucene Offline Reindex | ✅ Done | 11/11 | `froe index reindex` rebuilds Lucene indexes natively — Oak's document model, analyzer chain and numeric encodings reproduced exactly — and Oak serves the same query results from the froe-built index as from its own. | [status](0010-lucene-offline-reindex/STATUS.md) |
 | 0011 | Surgical Content Edits | 📝 Planned | 0/14 | — | [status](0011-surgical-content-edits/STATUS.md) |
+| 0012 | Complete Content Edits | 📝 Planned | 0/13 | — | [status](0012-complete-content-edits/STATUS.md) |
