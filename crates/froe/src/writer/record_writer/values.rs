@@ -91,36 +91,34 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             return self.write_value_bytes(&head);
         }
 
-        // Long: blocks of exactly `BLOCK_SIZE` until the stream ends, and
-        // one short block at the end.
-        //
-        // The head cannot simply be chunked and emitted: `MEDIUM_VALUE_LIMIT`
-        // is 16512 and `BLOCK_SIZE` is 4096, so chunking it directly leaves a
-        // 128-byte block *in the middle*. The reader locates a position by
-        // dividing by the block size, which assumes every block but the last
-        // is full — a short block in the middle silently misplaces every byte
-        // after it. So the head seeds a pending buffer instead, and blocks are
-        // emitted only when that buffer is full.
+        // Long: as Oak's `DefaultSegmentWriter.internalWriteStream`, full
+        // 256 KiB runs go to bulk segments while the stream lasts, and the
+        // remainder — under one segment — becomes block records in the
+        // current data segment. The head seeds the run buffer, so every
+        // block but the last is full: the reader locates a position by
+        // dividing by the block size, and a short block in the middle would
+        // silently misplace every byte after it.
         let mut block_identifiers = Vec::new();
         let mut length = 0u64;
         let mut pending = head;
+        pending.reserve(MAXIMUM_SEGMENT_SIZE - pending.len());
         let mut chunk = vec![0u8; BLOCK_SIZE];
         loop {
-            while pending.len() >= BLOCK_SIZE {
-                let rest = pending.split_off(BLOCK_SIZE);
-                block_identifiers.push(self.write_block(&pending)?);
+            if pending.len() == MAXIMUM_SEGMENT_SIZE {
+                block_identifiers.extend(self.write_bulk_segment(&pending)?);
                 length += pending.len() as u64;
-                pending = rest;
+                pending.clear();
             }
-            let read = reader.read(&mut chunk)?;
+            let wanted = (MAXIMUM_SEGMENT_SIZE - pending.len()).min(BLOCK_SIZE);
+            let read = reader.read(&mut chunk[..wanted])?;
             if read == 0 {
                 break;
             }
             pending.extend_from_slice(&chunk[..read]);
         }
-        if !pending.is_empty() {
-            block_identifiers.push(self.write_block(&pending)?);
-            length += pending.len() as u64;
+        for block in pending.chunks(BLOCK_SIZE) {
+            block_identifiers.push(self.write_block(block)?);
+            length += block.len() as u64;
         }
 
         let body =
@@ -266,24 +264,8 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         let mut block_identifiers = Vec::with_capacity(content.len().div_ceil(BLOCK_SIZE));
         let mut remaining = content;
         while remaining.len() >= MAXIMUM_SEGMENT_SIZE {
-            let bulk_identifier = new_bulk_segment_identifier();
             let (bulk_content, rest) = remaining.split_at(MAXIMUM_SEGMENT_SIZE);
-            // Bulk segments are indexed with the null generation, like
-            // Oak's writer.
-            self.sink.write_segment(BuiltSegment {
-                identifier: bulk_identifier,
-                bytes: bulk_content.to_vec(),
-                generation: GarbageCollectionGeneration {
-                    generation: 0,
-                    full_generation: 0,
-                    is_compacted: false,
-                },
-                referenced_segments: Vec::new(),
-                binary_reference_identifiers: Vec::new(),
-            })?;
-            for block_offset in (0..MAXIMUM_SEGMENT_SIZE).step_by(BLOCK_SIZE) {
-                block_identifiers.push(RecordIdentifier::new(bulk_identifier, block_offset as u32));
-            }
+            block_identifiers.extend(self.write_bulk_segment(bulk_content)?);
             remaining = rest;
         }
         for chunk in remaining.chunks(BLOCK_SIZE) {
@@ -292,6 +274,29 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             block_identifiers.push(self.identifier_of(record));
         }
         Ok(block_identifiers)
+    }
+
+    /// One full bulk segment holding `content` (exactly one segment's
+    /// worth); its block identifiers are the virtual 4 KiB offsets.
+    fn write_bulk_segment(&mut self, content: &[u8]) -> Result<Vec<RecordIdentifier>> {
+        let bulk_identifier = new_bulk_segment_identifier();
+        // Bulk segments are indexed with the null generation, like Oak's
+        // writer.
+        self.sink.write_segment(BuiltSegment {
+            identifier: bulk_identifier,
+            bytes: content.to_vec(),
+            generation: GarbageCollectionGeneration {
+                generation: 0,
+                full_generation: 0,
+                is_compacted: false,
+            },
+            referenced_segments: Vec::new(),
+            binary_reference_identifiers: Vec::new(),
+        })?;
+        Ok((0..MAXIMUM_SEGMENT_SIZE)
+            .step_by(BLOCK_SIZE)
+            .map(|block_offset| RecordIdentifier::new(bulk_identifier, block_offset as u32))
+            .collect())
     }
 
     /// Writes an external binary identifier record.
@@ -378,6 +383,52 @@ mod tests {
             crate::content::value::read_binary_content(&store, identifier).expect("content"),
             content
         );
+    }
+
+    #[test]
+    fn streamed_values_fill_bulk_segments_like_materialized_ones() {
+        // Around the medium limit and the segment boundary, through a reader
+        // that returns short reads so the run buffer is filled piecemeal.
+        struct Trickle<'content>(&'content [u8]);
+        impl std::io::Read for Trickle<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let count = buffer.len().min(self.0.len()).min(1000);
+                buffer[..count].copy_from_slice(&self.0[..count]);
+                self.0 = &self.0[count..];
+                Ok(count)
+            }
+        }
+        const SEGMENT: usize = 256 * 1024;
+        for (length, bulk) in [
+            (16_511, 0),
+            (16_512, 0),
+            (SEGMENT - 1, 0),
+            (SEGMENT, 1),
+            (SEGMENT + 1, 1),
+            (2 * SEGMENT + 4097, 2),
+        ] {
+            let content: Vec<u8> = (0..length).map(|index| (index % 253) as u8).collect();
+            let mut writer = new_writer();
+            let streamed = writer
+                .write_binary_stream(Trickle(&content))
+                .expect("stream");
+            let materialized = writer.write_binary_content(&content).expect("write");
+            let store = writer.finish().expect("finish");
+            let bulk_count = store
+                .write_order
+                .iter()
+                .filter(|segment| segment.is_bulk_segment())
+                .count();
+            assert_eq!(bulk_count, 2 * bulk, "length {length}");
+            for identifier in [streamed, materialized] {
+                assert_eq!(
+                    crate::content::value::read_binary_content(&store, identifier)
+                        .expect("content"),
+                    content,
+                    "length {length}"
+                );
+            }
+        }
     }
 
     #[test]

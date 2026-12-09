@@ -222,3 +222,48 @@ fn a_store_changed_between_prepare_and_apply_is_refused_before_any_write() {
     std::fs::remove_file(scratch.0.join("data99999a.tar")).unwrap();
     assert_eq!(head(&scratch.0), head_before);
 }
+
+#[test]
+fn a_dry_run_keeps_no_binary_content_in_memory() {
+    use crate::writer::content_edit::pipeline::{StagedSegments, stage};
+    use crate::writer::record_writer::RecordWriter;
+    use crate::writer::segment_builder::GarbageCollectionGeneration;
+
+    let scratch = Scratch::new("dry-run-binary");
+    write_edit_fixture(&scratch.0);
+    let binary = scratch.0.with_extension("bin");
+    let content: Vec<u8> = (0..3 * 1024 * 1024_u32)
+        .map(|index| u8::try_from(index.wrapping_mul(2_654_435_761) >> 24).unwrap())
+        .collect();
+    std::fs::write(&binary, &content).unwrap();
+    let line = format!(
+        r#"{{"op":"set","path":"/content/page","property":"data","value":{{"type":"Binary","value":{{"file":"{}"}}}}}}"#,
+        binary.display()
+    );
+    let repository = Repository::open(&scratch.0).unwrap();
+    let staged_segments = StagedSegments::new(&repository);
+    let generation = GarbageCollectionGeneration {
+        generation: 0,
+        full_generation: 0,
+        is_compacted: false,
+    };
+    let staged = stage(
+        &staged_segments,
+        repository.head_record_identifier(),
+        &operations(&[&line]),
+        false,
+        &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
+    )
+    .unwrap();
+    std::fs::remove_file(&binary).unwrap();
+    assert_eq!(staged.binaries.len(), 1);
+    let (kept, dropped) = staged_segments.counts();
+    assert!(
+        dropped >= 12,
+        "3 MiB of binary content fills at least twelve bulk segments, {dropped} were dropped"
+    );
+    assert!(
+        kept <= 4,
+        "only node and index records stay in memory, {kept} segments were kept"
+    );
+}

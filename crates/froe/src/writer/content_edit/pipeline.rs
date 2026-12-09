@@ -9,7 +9,7 @@
 //! read, or referenced by a later segment, once its segment is in the
 //! store.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use crate::content::provider::SegmentProvider;
@@ -93,9 +93,16 @@ type StagedSegment = (Arc<ParsedSegment>, Arc<Vec<u8>>);
 
 /// Segments written in memory over a read-only store: the dry run's
 /// target, read back through the same provider interface as the store.
+///
+/// Bulk segments — binary content, up to 256 KiB each — are counted and
+/// dropped rather than kept: no stage after the content write reads binary
+/// bytes (a binary contributes no index key, and its length lives in the
+/// data segment's value record), so the dry run's memory is bounded by the
+/// node records it writes, not by the size of the binaries in the batch.
 pub(crate) struct StagedSegments<'base> {
     base: &'base dyn SegmentProvider,
     written: RwLock<HashMap<SegmentIdentifier, StagedSegment>>,
+    discarded: RwLock<HashSet<SegmentIdentifier>>,
 }
 
 impl<'base> StagedSegments<'base> {
@@ -103,7 +110,24 @@ impl<'base> StagedSegments<'base> {
         Self {
             base,
             written: RwLock::new(HashMap::new()),
+            discarded: RwLock::new(HashSet::new()),
         }
+    }
+
+    /// How many segments are held in memory, and how many bulk segments
+    /// were written and dropped.
+    #[cfg(test)]
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        (
+            self.written
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .len(),
+            self.discarded
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .len(),
+        )
     }
 
     /// The sink a [`RecordWriter`] writes into.
@@ -119,6 +143,14 @@ pub(crate) struct StagedSink<'staged, 'base> {
 
 impl SegmentSink for StagedSink<'_, '_> {
     fn write_segment(&mut self, segment: BuiltSegment) -> Result<()> {
+        if segment.identifier.is_bulk_segment() {
+            self.staged
+                .discarded
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(segment.identifier);
+            return Ok(());
+        }
         let parsed = Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?);
         self.staged
             .written
@@ -140,6 +172,19 @@ impl SegmentProvider for StagedSegments<'_> {
             return Ok(SegmentView {
                 structure: Arc::clone(structure),
                 bytes: SegmentBytes::Shared(Arc::clone(bytes)),
+            });
+        }
+        if self
+            .discarded
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&segment_identifier)
+        {
+            return Err(crate::error::Error::InvalidFormat {
+                details: format!(
+                    "binary segment {segment_identifier} was written by the dry run and not kept \
+                     in memory"
+                ),
             });
         }
         self.base.segment(segment_identifier)

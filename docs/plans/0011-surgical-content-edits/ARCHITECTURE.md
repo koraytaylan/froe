@@ -305,9 +305,15 @@ five refused batches left the head unmoved. The phase ran alone after a fresh
 - **Oak's diff-based quirks are reproduced, not repaired**: a node whose two
   indexed properties share a value loses that key when one changes; a strong
   reference added in the commit that moves its target is not indexed.
-- **A dry run buffers what it writes in memory**, binaries included.
-- `scripts/interop-fixture.sh` does not list `content_edit` among its single
-  phases (it runs through `interop_full` or `cargo test … phase_content_edit::content_edit`).
+- ~~A dry run buffers what it writes in memory, binaries included.~~
+  Resolved after the plan: streamed binaries fill 256 KiB bulk segments as
+  Oak's `internalWriteStream` does, and the dry run's `StagedSegments` drops
+  bulk segments (nothing after the content write reads binary bytes), so a
+  dry run holds node and index records only
+  (`a_dry_run_keeps_no_binary_content_in_memory`,
+  `streamed_values_fill_bulk_segments_like_materialized_ones`).
+- ~~`scripts/interop-fixture.sh` does not list `content_edit`.~~ Resolved
+  after the plan: it is one of the script's single phases.
 
 #### Review
 
