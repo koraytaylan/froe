@@ -24,7 +24,7 @@ mod decode;
 mod json;
 mod print;
 
-pub use decode::{parse_batch, parse_node_spec, parse_operation, parse_property};
+pub use decode::{parse_batch, parse_generated, parse_node_spec, parse_operation, parse_property};
 pub use print::{print_node_spec, print_operation, print_property};
 
 /// The longest line the parser reads: room for an inline base64 binary of

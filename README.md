@@ -83,11 +83,15 @@ read-only and take no lock. See the [index guide](docs/index.md).
 
 **Read and fix one property without booting the instance.** `froe get`
 prints any node or property by path in a typed JSON form; `froe set`,
-`remove`, `move`, `copy` and `froe apply` (a batch of such edits) change a
-stopped repository in one commit, keeping every synchronous index exactly
-as Oak's own commit would and refusing by name every commit hook froe does
-not reproduce — proved against Oak applying the same batch. See
-[content edits](docs/content-edits.md).
+`remove`, `move`, `copy` and `froe apply` (a batch of edits) change a
+stopped repository in one head move, written as an administrative Oak
+session would write it: properties and nodes, locks, namespace, node type
+and privilege registration, versions (a changed versionable node gets a
+new version), access control with its permission store, users and groups,
+every synchronous index and new binaries into a file data store. What Oak
+would reject is refused with Oak's failure, every generated identifier and
+time is reported, and a run's generated values can be fed back to replay
+it exactly. See [content edits](docs/content-edits.md).
 
 **Reclaim what online GC leaves behind.** Oak's online garbage collector
 runs opportunistically and only sweeps segments — it does not prune the

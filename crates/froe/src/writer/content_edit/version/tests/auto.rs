@@ -440,3 +440,62 @@ fn the_trial_run_writes_nothing_into_the_batch_sink() {
         "{from_checked_in} segments after a check-out, {from_checked_out} without"
     );
 }
+
+/// A replay (`--generated`): the values a batch drew — the new
+/// versionable's identifier, its history's and root version's, the
+/// check-in's version, frozen node and times — fed back over the same head
+/// with another clock are drawn again exactly, through the trial run that
+/// automatic versioning makes first, and written.
+#[test]
+fn a_replay_draws_every_versioning_value_again() {
+    use crate::writer::content_edit::session::values::GeneratedKind;
+
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let lines = [
+        add_versionable("/content/w"),
+        set("/content/v", "title", "t"),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let first = run(&staged, head, &lines);
+    for kind in [GeneratedKind::Identifier, GeneratedKind::Time] {
+        assert!(
+            first.generated.iter().any(|value| value.kind == kind),
+            "{:?}",
+            first.generated
+        );
+    }
+    let replay = stage(
+        &staged,
+        head,
+        &operations(&lines),
+        crate::writer::content_edit::pipeline::NewBinaries::Segments,
+        &SessionValues::new("admin", "2030-06-07T08:09:10.011Z".to_owned())
+            .with_pins(&first.generated),
+        true,
+        &mut || {
+            Ok(RecordWriter::new(
+                staged.sink(),
+                crate::writer::content_edit::fixture::GENERATION,
+            ))
+        },
+    )
+    .unwrap();
+    assert_eq!(replay.generated, first.generated);
+    let (before, after) = (first.head_after.unwrap(), replay.head_after.unwrap());
+    for at in ["/content/v", "/content/w"] {
+        assert_eq!(
+            value(&staged, after, at, "jcr:uuid"),
+            value(&staged, before, at, "jcr:uuid")
+        );
+        assert_eq!(history(&staged, after, at), history(&staged, before, at));
+    }
+    let version = format!("{}/1.0", history(&staged, after, "/content/v"));
+    assert_eq!(
+        value(&staged, after, &version, "jcr:created"),
+        value(&staged, before, &version, "jcr:created")
+    );
+    let created = value(&staged, after, &version, "jcr:created").unwrap();
+    assert!(created.starts_with("2026-01-02T03:04:05."), "{created}");
+}

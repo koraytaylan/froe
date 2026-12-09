@@ -689,3 +689,97 @@ fn user_management_operations_print_and_parse_back() {
         assert!(parse_operation(&line).is_err(), "{line}");
     }
 }
+
+#[test]
+fn version_operations_print_and_parse_back() {
+    let lines = [
+        r#"{"op":"checkin","path":"/content/v"}"#,
+        r#"{"op":"checkout","path":"/content/v"}"#,
+        r#"{"op":"checkpoint","path":"/content/v"}"#,
+        r#"{"op":"restore","path":"/content/v","version":"1.0"}"#,
+        r#"{"op":"add-version-label","path":"/content/v","version":"1.0","label":"launch"}"#,
+        r#"{"op":"add-version-label","path":"/content/v","version":"1.1","label":"{http://example.com/}x","move":true}"#,
+        r#"{"op":"remove-version-label","path":"/content/v","label":"launch"}"#,
+        r#"{"op":"remove-version","path":"/content/v","version":"1.0"}"#,
+    ];
+    for line in lines {
+        let operation = parse_operation(line).unwrap();
+        let printed = print_operation(&operation);
+        assert_eq!(
+            parse_operation(&printed).unwrap(),
+            operation,
+            "line: {printed}"
+        );
+    }
+    for line in [
+        r#"{"op":"checkin"}"#,
+        r#"{"op":"restore","path":"/content/v"}"#,
+        r#"{"op":"add-version-label","path":"/content/v","version":"1.0","label":"l","move":"yes"}"#,
+        r#"{"op":"remove-version","path":"/content/v","version":"a/b"}"#,
+    ] {
+        assert!(parse_operation(line).is_err(), "{line}");
+    }
+}
+
+#[test]
+fn generated_values_are_read_from_entries_and_from_an_outcome() {
+    use crate::writer::content_edit::{GeneratedKind, parse_generated};
+
+    let input = concat!(
+        r#"{"path":"/content/n","property":"jcr:uuid","kind":"identifier","value":"0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"}"#,
+        "\n\n",
+        r#"{"dry_run":true,"head_before":"x","changes":[],"generated":[{"path":"/content/n","property":"jcr:created","kind":"time","value":"2024-01-31T12:00:00.000Z"},{"path":"/home/users/a/abcdefghijklmnopqrstu","property":"","kind":"node-name","value":"abcdefghijklmnopqrstu"},{"path":"/home/users/a/abcdefghijklmnopqrstu","property":"rep:password","kind":"salt","value":"f9b9efb34cf72c90"},{"path":"/oak:index/counter","property":"seed","kind":"seed","value":"-42"}]}"#,
+        "\n",
+    );
+    let values = parse_generated(input.as_bytes()).unwrap();
+    let kinds: Vec<GeneratedKind> = values.iter().map(|value| value.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            GeneratedKind::Identifier,
+            GeneratedKind::Time,
+            GeneratedKind::NodeName,
+            GeneratedKind::Salt,
+            GeneratedKind::Seed
+        ]
+    );
+    assert_eq!(values[1].property, "jcr:created");
+    for (line, field) in [
+        (
+            r#"{"path":"/n","property":"jcr:uuid","kind":"identifier","value":"not-a-uuid"}"#,
+            "value",
+        ),
+        (
+            r#"{"path":"/n","property":"jcr:created","kind":"time","value":"2024-01-31T12:00:00Z"}"#,
+            "value",
+        ),
+        (
+            r#"{"path":"/n","property":"","kind":"node-name","value":"short"}"#,
+            "value",
+        ),
+        (
+            r#"{"path":"/n","property":"p","kind":"salt","value":"F9B9EFB34CF72C90"}"#,
+            "value",
+        ),
+        (
+            r#"{"path":"/n","property":"seed","kind":"seed","value":"1.5"}"#,
+            "value",
+        ),
+        (
+            r#"{"path":"/n","property":"p","kind":"random","value":"x"}"#,
+            "kind",
+        ),
+        (
+            r#"{"path":"n","property":"p","kind":"user","value":"x"}"#,
+            "path",
+        ),
+        (
+            r#"{"path":"/n","property":"p","kind":"user","value":"x","extra":1}"#,
+            "extra",
+        ),
+        (r#"{"generated":[{"path":"/n"}]}"#, "generated[0].property"),
+    ] {
+        let error = parse_generated(format!("\n{line}\n").as_bytes()).unwrap_err();
+        assert_eq!((error.line, error.field.as_str()), (2, field), "{line}");
+    }
+}

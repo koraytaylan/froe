@@ -152,6 +152,39 @@ fn node_type(name: &'static str, orderable: bool, is_abstract: bool, mixin: bool
     node
 }
 
+/// `mix:referenceable` as Oak compiles it: an autocreated, mandatory,
+/// protected `jcr:uuid`, which a new node draws at random.
+fn referenceable() -> Node {
+    node_type("mix:referenceable", false, false, true)
+        .property(
+            "rep:protectedProperties",
+            PropertyType::Name,
+            &["jcr:uuid"],
+            true,
+        )
+        .property(
+            "rep:mandatoryProperties",
+            PropertyType::Name,
+            &["jcr:uuid"],
+            true,
+        )
+        .child(
+            "rep:namedPropertyDefinitions",
+            Node::typed("nt:unstructured").child(
+                "rep:uuid",
+                Node::typed("nt:unstructured").child(
+                    "STRING",
+                    Node::typed("nt:propertyDefinition")
+                        .property("jcr:autoCreated", PropertyType::Boolean, &["true"], false)
+                        .property("jcr:mandatory", PropertyType::Boolean, &["true"], false)
+                        .property("jcr:protected", PropertyType::Boolean, &["true"], false)
+                        .property("jcr:multiple", PropertyType::Boolean, &["false"], false)
+                        .property("jcr:requiredType", PropertyType::String, &["STRING"], false),
+                ),
+            ),
+        )
+}
+
 /// The edit fixture: a registry, namespaces, `/content/page` titled
 /// "Home" with a sibling `/content/other`.
 fn edit_store(name: &str) -> (TestDirectory, std::path::PathBuf) {
@@ -184,7 +217,8 @@ fn edit_store(name: &str) -> (TestDirectory, std::path::PathBuf) {
         )
         .child("nt:folder", node_type("nt:folder", false, false, false))
         .child("rep:root", node_type("rep:root", false, false, false))
-        .child("mix:title", node_type("mix:title", false, false, true));
+        .child("mix:title", node_type("mix:title", false, false, true))
+        .child("mix:referenceable", referenceable());
     let root = Node::typed("rep:root")
         .child(
             "jcr:system",
@@ -544,4 +578,120 @@ pub(crate) fn a_large_binary_goes_to_the_named_data_store() {
     );
     assert!(!run.success);
     assert!(run.stderr.contains("--data-store"), "{}", run.stderr);
+}
+
+/// The `generated` array of a JSON outcome.
+fn generated_array(outcome: &str) -> &str {
+    let start = outcome.find("\"generated\":[").expect("a generated array");
+    outcome[start..].trim_end().trim_end_matches('}')
+}
+
+#[test]
+pub(crate) fn a_dry_runs_generated_values_replay_exactly_with_generated() {
+    let (directory, store) = edit_store("edit-generated");
+    let head_before = head(&store);
+    let batch = "{\"op\":\"add-node\",\"path\":\"/content/n\",\"primaryType\":\"nt:unstructured\",\"mixins\":[\"mix:referenceable\"]}\n";
+    let dry = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(batch),
+    );
+    assert!(dry.success, "{}", dry.stderr);
+    let plan = directory.path.join("plan.json");
+    std::fs::write(&plan, &dry.stdout).expect("write the plan");
+    let shown = generated_array(&dry.stdout);
+    assert!(shown.contains("\"kind\":\"identifier\""), "{shown}");
+    let uuid_start = shown.find("\"value\":\"").expect("a value") + 9;
+    let uuid = &shown[uuid_start..uuid_start + 36];
+
+    // A value the batch never generates refuses the replay, and so does a
+    // file that is no log of generated values.
+    let stray = directory.path.join("stray.jsonl");
+    std::fs::write(
+        &stray,
+        format!(
+            "{{\"path\":\"/content/other\",\"property\":\"jcr:uuid\",\"kind\":\"identifier\",\"value\":\"{uuid}\"}}\n"
+        ),
+    )
+    .expect("write the stray value");
+    let refused = froe(
+        &[
+            "apply",
+            "-",
+            "--yes",
+            "--generated",
+            stray.to_str().expect("path"),
+        ],
+        &store,
+        Some(batch),
+    );
+    assert!(!refused.success);
+    assert!(
+        refused
+            .stderr
+            .contains("pinned generated value at /content/other"),
+        "{}",
+        refused.stderr
+    );
+    let malformed = directory.path.join("malformed.jsonl");
+    std::fs::write(&malformed, "{\"path\":\"/n\"}\n").expect("write");
+    let refused = froe(
+        &[
+            "apply",
+            "-",
+            "--dry-run",
+            "--generated",
+            malformed.to_str().expect("path"),
+        ],
+        &store,
+        Some(batch),
+    );
+    assert!(!refused.success);
+    assert!(
+        refused.stderr.contains("--generated") && refused.stderr.contains("line 1"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(head(&store), head_before);
+
+    let applied = froe(
+        &[
+            "apply",
+            "-",
+            "--yes",
+            "--output",
+            "json",
+            "--generated",
+            plan.to_str().expect("path"),
+        ],
+        &store,
+        Some(batch),
+    );
+    assert!(applied.success, "{}", applied.stderr);
+    assert_eq!(generated_array(&applied.stdout), shown);
+    let stored = froe(&["get", "/content/n/@jcr:uuid"], &store, None);
+    assert_eq!(
+        stored.stdout,
+        format!("{{\"type\":\"String\",\"value\":\"{uuid}\"}}\n")
+    );
+}
+
+#[test]
+pub(crate) fn an_empty_user_is_refused() {
+    let (_directory, store) = edit_store("edit-empty-user");
+    let run = froe(
+        &[
+            "set",
+            "/content/page",
+            "jcr:title",
+            "x",
+            "--dry-run",
+            "--user",
+            "",
+        ],
+        &store,
+        None,
+    );
+    assert!(!run.success);
+    assert!(run.stderr.contains("--user"), "{}", run.stderr);
 }

@@ -55,9 +55,14 @@ pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResu
         AuthorizableKind::SystemUser => Some(system_relative_path(request)?),
         AuthorizableKind::User | AuthorizableKind::Group => request.intermediate_path,
     };
-    let (node_name, drawn) = match &request.pins.node_name {
-        Some(pinned) => (pinned.clone(), false),
-        None => (random_node_name()?, true),
+    // `None` for a name the operation fixes; otherwise generated, with the
+    // path a reused name was generated for.
+    let (node_name, generated) = match &request.pins.node_name {
+        Some(pinned) => (pinned.clone(), None),
+        None => match tree.session_values().pinned_node_name() {
+            Some((name, generated_for)) => (name, Some(Some(generated_for))),
+            None => (random_node_name()?, Some(None)),
+        },
     };
     let root = ContentPath::parse(if request.kind == AuthorizableKind::Group {
         GROUPS_PATH
@@ -77,10 +82,10 @@ pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResu
         &supplied_items(request, &identifier),
     )?;
     let values = tree.session_values();
-    if drawn {
-        values.generated(&path, "", GeneratedKind::NodeName, &node_name);
+    if let Some(generated_for) = generated {
+        values.node_name(&path, &node_name, generated_for.as_ref());
     }
-    values.generated(&path, UUID, GeneratedKind::Identifier, &identifier);
+    values.derived(&path, UUID, GeneratedKind::Identifier, &identifier);
     tree.write_property(&path, PRINCIPAL_NAME, Some(string(request.principal)))?;
     if let Some(password) = request.password {
         let hash = stored_password(password, tree.session_values(), &path)?;

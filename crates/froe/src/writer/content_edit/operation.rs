@@ -30,7 +30,9 @@ use crate::store::Repository;
 use crate::writer::content_edit::model::Operation;
 use crate::writer::content_edit::pipeline::{NewBinaries, StagedBatch, StagedSegments, stage};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
-use crate::writer::content_edit::session::values::{DEFAULT_USER, SessionValues, host_now};
+use crate::writer::content_edit::session::values::{
+    DEFAULT_USER, GeneratedValue, SessionValues, host_now,
+};
 use crate::writer::content_edit::tree::{
     ChangeScope, DataStore, DataStoreOptions, track_blob_identifiers, uses_external_blob_store,
 };
@@ -103,6 +105,12 @@ pub struct EditOptions {
     /// which saves as Oak's plain session does and refuses what a
     /// checked-in node forbids.
     pub auto_version: bool,
+    /// Generated values to reuse rather than draw — the `generated` log a
+    /// run printed, in its order (`--generated`). Each draw takes the first
+    /// unused value of its kind for its path and property; a value that
+    /// does not fit, or that the batch never generates, refuses the batch,
+    /// so a replay is exact or does not happen.
+    pub generated: Vec<GeneratedValue>,
 }
 
 impl Default for EditOptions {
@@ -114,6 +122,7 @@ impl Default for EditOptions {
             time_zone_offset_minutes: 0,
             data_store: None,
             auto_version: true,
+            generated: Vec::new(),
         }
     }
 }
@@ -140,7 +149,7 @@ impl EditOptions {
                 ),
             }));
         };
-        Ok(SessionValues::new(&self.user, text))
+        Ok(SessionValues::new(&self.user, text).with_pins(&self.generated))
     }
 }
 
@@ -407,7 +416,12 @@ impl PreparedEdit {
         }
         let generation = store.writing_generation()?;
         let data_store = self.data_store.as_ref().map(DataStore::writing);
-        let session = self.options.session_values()?;
+        // The apply replays its plan's draws, so what was shown and
+        // confirmed is what is published.
+        let session = self
+            .options
+            .session_values()?
+            .with_pins(&self.plan.staged.generated);
         let staged = stage(
             store,
             head_before,
@@ -417,6 +431,13 @@ impl PreparedEdit {
             self.options.auto_version,
             &mut || Ok(store.record_writer(generation)),
         )?;
+        if staged.generated != self.plan.staged.generated {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: "the batch generated other values under the lock than the plan \
+                          shown; refusing before any record is published"
+                    .to_owned(),
+            }));
+        }
         let records: Vec<&str> = staged
             .binaries
             .iter()

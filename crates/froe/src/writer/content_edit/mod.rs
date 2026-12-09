@@ -44,8 +44,8 @@ mod version;
 pub use access_control::permission_store::{PermissionChange, PermissionChangeKind};
 pub use format::{
     EditFormatError, FormatProblem, MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH, parse_batch,
-    parse_node_spec, parse_operation, parse_property, print_node_spec, print_operation,
-    print_property,
+    parse_generated, parse_node_spec, parse_operation, parse_property, print_node_spec,
+    print_operation, print_property,
 };
 pub use index_maintenance::{DefinitionDelta, IndexEntry, IndexReport};
 pub use model::{

@@ -14,7 +14,7 @@
 use crate::sha256::{Sha256, lower_hex};
 use crate::writer::content_edit::model::{ContentPath, Password};
 use crate::writer::content_edit::problem::EditResult;
-use crate::writer::content_edit::session::values::{GeneratedKind, SessionValues};
+use crate::writer::content_edit::session::values::SessionValues;
 
 /// `passwordHashIterations`.
 const ITERATIONS: usize = 1000;
@@ -33,10 +33,7 @@ pub(super) fn stored_password(
     match password {
         Password::Hash(hash) => Ok(hash.clone()),
         Password::Plain(plain) => {
-            let mut salt = [0u8; SALT_BYTES];
-            crate::writer::identifier_generator::random_bytes(&mut salt)?;
-            let salt = lower_hex(&salt);
-            values.generated(path, super::PASSWORD, GeneratedKind::Salt, &salt);
+            let salt = values.salt(path, super::PASSWORD, SALT_BYTES)?;
             Ok(build_password_hash(plain, &salt))
         }
     }

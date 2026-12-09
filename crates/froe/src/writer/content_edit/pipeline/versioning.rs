@@ -348,6 +348,9 @@ impl Batch<'_> {
             NewBinaries::DataStore(data_store) => Some(data_store.hashing()),
             NewBinaries::Segments | NewBinaries::Refused => None,
         };
+        // The trial draws what the run that follows will, without using up
+        // the values a replay pins for it.
+        let session = self.session.forked();
         let trial = Batch {
             provider: &memory,
             head: self.head,
@@ -356,7 +359,7 @@ impl Batch<'_> {
                 (Some(data_store), _) => NewBinaries::DataStore(data_store),
                 (None, other) => other,
             },
-            session: self.session,
+            session: &session,
             clock: self.clock.clone(),
             versioning: RefCell::new(Versioning {
                 collecting: true,

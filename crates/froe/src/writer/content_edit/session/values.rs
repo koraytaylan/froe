@@ -6,9 +6,17 @@
 //! for the whole batch, which is what a fast enough Oak writes. The log is
 //! reported with the outcome so a user sees `jcr:createdBy = admin` before
 //! confirming, and so a comparison with Oak can map the values it drew.
+//!
+//! A log can be fed back as pins ([`SessionValues::with_pins`]): each draw
+//! then reuses the first unused pinned value of its kind for its path and
+//! property, so a batch replays exactly — the apply under the lock replays
+//! its own plan this way, and `--generated` a log a run printed.
+
+use std::sync::{Arc, Mutex};
 
 use crate::error::Result;
 use crate::writer::content_edit::model::ContentPath;
+use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 
 /// The user id an administrative Oak session reports, and froe's default.
 pub const DEFAULT_USER: &str = "admin";
@@ -48,6 +56,22 @@ impl GeneratedKind {
             GeneratedKind::NodeName => "node-name",
             GeneratedKind::Salt => "salt",
         }
+    }
+
+    /// The kind a report names `name`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            GeneratedKind::Identifier,
+            GeneratedKind::Time,
+            GeneratedKind::User,
+            GeneratedKind::Counter,
+            GeneratedKind::Seed,
+            GeneratedKind::NodeName,
+            GeneratedKind::Salt,
+        ]
+        .into_iter()
+        .find(|kind| kind.name() == name)
     }
 }
 
@@ -112,6 +136,45 @@ pub fn parse_now(text: &str) -> Option<(i64, i32)> {
         .then_some((milliseconds, offset))
 }
 
+/// Generated values a replay pins: each is used, in order, by the first
+/// draw of its kind for its path and property, instead of a fresh draw.
+/// Shared by every clone of a [`SessionValues`], so a value is used once
+/// however many commits of the batch draw.
+#[derive(Clone, Debug, Default)]
+struct Pins {
+    /// Each pinned value, and whether a draw has used it.
+    entries: Vec<(GeneratedValue, bool)>,
+    /// The first pinned value that did not fit where it was used.
+    conflict: Option<(String, String)>,
+}
+
+impl Pins {
+    /// The first unused pin for `property` of `path`, marked used.
+    fn take(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind) -> Option<String> {
+        let (value, used) = self.entries.iter_mut().find(|(value, used)| {
+            !*used && value.kind == kind && value.property == property && value.path == *path
+        })?;
+        *used = true;
+        Some(value.value.clone())
+    }
+
+    /// The first unused pin of `kind`, marked used.
+    fn take_kind(&mut self, kind: GeneratedKind) -> Option<GeneratedValue> {
+        let (value, used) = self
+            .entries
+            .iter_mut()
+            .find(|(value, used)| !*used && value.kind == kind)?;
+        *used = true;
+        Some(value.clone())
+    }
+
+    /// Records the first pin that did not fit.
+    fn conflict(&mut self, path: &ContentPath, details: String) {
+        self.conflict
+            .get_or_insert_with(|| (path.as_str().to_owned(), details));
+    }
+}
+
 /// The session's user and clock for one segment, and the log of what it
 /// generated.
 #[derive(Clone, Debug)]
@@ -119,6 +182,7 @@ pub(crate) struct SessionValues {
     user: String,
     now: String,
     log: Vec<GeneratedValue>,
+    pins: Arc<Mutex<Pins>>,
 }
 
 impl Default for SessionValues {
@@ -130,6 +194,15 @@ impl Default for SessionValues {
     }
 }
 
+/// `property` of `path` as reports name it.
+fn item(path: &ContentPath, property: &str) -> String {
+    if property.is_empty() {
+        path.as_str().to_owned()
+    } else {
+        format!("{path}/@{property}")
+    }
+}
+
 impl SessionValues {
     /// A session of `user` whose clock reads `now`, a stored `DATE` text.
     pub(crate) fn new(user: &str, now: String) -> Self {
@@ -137,7 +210,68 @@ impl SessionValues {
             user: user.to_owned(),
             now,
             log: Vec::new(),
+            pins: Arc::default(),
         }
+    }
+
+    /// This session drawing `pinned` (a log a run printed, in order)
+    /// instead of fresh values wherever the batch generates the same
+    /// value again.
+    pub(crate) fn with_pins(mut self, pinned: &[GeneratedValue]) -> Self {
+        self.pins = Arc::new(Mutex::new(Pins {
+            entries: pinned.iter().map(|value| (value.clone(), false)).collect(),
+            conflict: None,
+        }));
+        self
+    }
+
+    /// A session drawing as this one does from here on, whose draws leave
+    /// this one's pins untouched: for a trial run whose values are
+    /// discarded.
+    pub(crate) fn forked(&self) -> Self {
+        let pins = self.lock_pins().clone();
+        SessionValues {
+            pins: Arc::new(Mutex::new(pins)),
+            ..self.clone()
+        }
+    }
+
+    fn lock_pins(&self) -> std::sync::MutexGuard<'_, Pins> {
+        self.pins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn pinned(&self, path: &ContentPath, property: &str, kind: GeneratedKind) -> Option<String> {
+        self.lock_pins().take(path, property, kind)
+    }
+
+    fn conflict(&self, path: &ContentPath, details: String) {
+        self.lock_pins().conflict(path, details);
+    }
+
+    /// Refuses the batch when a pinned value did not fit where it was
+    /// used, or the batch never generated it: the replay was not exact.
+    pub(crate) fn check_pins(&self) -> EditResult<()> {
+        let pins = self.lock_pins();
+        if let Some((path, details)) = &pins.conflict {
+            return Err(EditError::refused(EditProblem::PinnedValue {
+                path: path.clone(),
+                details: details.clone(),
+            }));
+        }
+        if let Some((value, _)) = pins.entries.iter().find(|(_, used)| !*used) {
+            return Err(EditError::refused(EditProblem::PinnedValue {
+                path: value.path.as_str().to_owned(),
+                details: format!(
+                    "the batch generates no {} for {}, so {:?} cannot be reused",
+                    value.kind.name(),
+                    item(&value.path, &value.property),
+                    value.value
+                ),
+            }));
+        }
+        Ok(())
     }
 
     fn record(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind, value: &str) {
@@ -149,21 +283,37 @@ impl SessionValues {
         });
     }
 
-    /// Records a value a caller generated itself for `property` of `path`
-    /// (an empty `property` for the node's own name).
-    pub(crate) fn generated(
+    /// Records a value derived from the batch rather than drawn — an
+    /// authorizable's name-based `jcr:uuid` — for `property` of `path`. A
+    /// pinned value must be this one.
+    pub(crate) fn derived(
         &mut self,
         path: &ContentPath,
         property: &str,
         kind: GeneratedKind,
         value: &str,
     ) {
+        if let Some(pinned) = self.pinned(path, property, kind)
+            && pinned != value
+        {
+            self.conflict(
+                path,
+                format!(
+                    "{} is {value:?}, derived from the batch, not the pinned {pinned:?}",
+                    item(path, property)
+                ),
+            );
+        }
         self.record(path, property, kind, value);
     }
 
-    /// A fresh random identifier for `property` of `path`.
+    /// A fresh random identifier for `property` of `path`, or the pinned
+    /// one.
     pub(crate) fn identifier(&mut self, path: &ContentPath, property: &str) -> Result<String> {
-        let identifier = fresh_uuid()?;
+        let identifier = match self.pinned(path, property, GeneratedKind::Identifier) {
+            Some(pinned) => pinned,
+            None => fresh_uuid()?,
+        };
         self.record(path, property, GeneratedKind::Identifier, &identifier);
         Ok(identifier)
     }
@@ -174,9 +324,28 @@ impl SessionValues {
         crate::java::parse_with_offset(&self.now).unwrap_or_else(|| (host_now(), 0))
     }
 
+    /// A pinned `DATE` for `property` of `path`, when one is pinned and is
+    /// a date Oak writes.
+    fn pinned_date(&self, path: &ContentPath, property: &str) -> Option<String> {
+        let pinned = self.pinned(path, property, GeneratedKind::Time)?;
+        if parse_now(&pinned).is_some() {
+            Some(pinned)
+        } else {
+            self.conflict(
+                path,
+                format!(
+                    "{} is a date, and the pinned {pinned:?} is not one as Oak writes it",
+                    item(path, property)
+                ),
+            );
+            None
+        }
+    }
+
     /// A time the version code takes from the batch's clock
     /// (`write-versioning.md` §5.6) for `property` of `path`, written in the
-    /// zone `offset_minutes`; `None` when the instant has no JCR date.
+    /// zone `offset_minutes`, or the pinned one; `None` when the instant
+    /// has no JCR date.
     pub(crate) fn clock_time(
         &mut self,
         path: &ContentPath,
@@ -184,44 +353,79 @@ impl SessionValues {
         milliseconds: i64,
         offset_minutes: i32,
     ) -> Option<String> {
-        let text = crate::java::format_iso8601(milliseconds, offset_minutes)?;
+        let text = match self.pinned_date(path, property) {
+            Some(pinned) => pinned,
+            None => crate::java::format_iso8601(milliseconds, offset_minutes)?,
+        };
         self.record(path, property, GeneratedKind::Time, &text);
         Some(text)
     }
 
-    /// The clock's reading for `property` of `path`.
+    /// The clock's reading for `property` of `path`, or the pinned one.
     pub(crate) fn time(&mut self, path: &ContentPath, property: &str) -> String {
-        let now = self.now.clone();
+        let now = self
+            .pinned_date(path, property)
+            .unwrap_or_else(|| self.now.clone());
         self.record(path, property, GeneratedKind::Time, &now);
         now
     }
 
-    /// The user id for `property` of `path`.
+    /// The user id for `property` of `path`, or the pinned one.
     pub(crate) fn user(&mut self, path: &ContentPath, property: &str) -> String {
-        let user = self.user.clone();
+        let user = self
+            .pinned(path, property, GeneratedKind::User)
+            .unwrap_or_else(|| self.user.clone());
         self.record(path, property, GeneratedKind::User, &user);
         user
     }
 
+    /// A pinned whole number of `kind` for `property` of `path`.
+    fn pinned_number(
+        &self,
+        path: &ContentPath,
+        property: &str,
+        kind: GeneratedKind,
+    ) -> Option<i64> {
+        let pinned = self.pinned(path, property, kind)?;
+        let parsed = pinned.parse::<i64>().ok();
+        if parsed.is_none() {
+            self.conflict(
+                path,
+                format!(
+                    "{} is a whole number, and the pinned {pinned:?} is not one",
+                    item(path, property)
+                ),
+            );
+        }
+        parsed
+    }
+
     /// A random `seed` for `property` of `path`, drawn as Oak's index
     /// editors draw one: the most significant 64 bits of a fresh version 4
-    /// UUID.
+    /// UUID; or the pinned one.
     pub(crate) fn seed(&mut self, path: &ContentPath, property: &str) -> Result<i64> {
-        let mut bytes = [0u8; 16];
-        crate::writer::identifier_generator::random_bytes(&mut bytes)?;
-        bytes[6] = (bytes[6] & 0x0F) | 0x40;
-        let mut most_significant = [0u8; 8];
-        most_significant.copy_from_slice(&bytes[..8]);
-        let seed = i64::from_be_bytes(most_significant);
+        let seed = if let Some(pinned) = self.pinned_number(path, property, GeneratedKind::Seed) {
+            pinned
+        } else {
+            let mut bytes = [0u8; 16];
+            crate::writer::identifier_generator::random_bytes(&mut bytes)?;
+            bytes[6] = (bytes[6] & 0x0F) | 0x40;
+            let mut most_significant = [0u8; 8];
+            most_significant.copy_from_slice(&bytes[..8]);
+            i64::from_be_bytes(most_significant)
+        };
         self.record(path, property, GeneratedKind::Seed, &seed.to_string());
         Ok(seed)
     }
 
     /// The clock's reading in epoch milliseconds for the `LONG` `property`
-    /// of `path`, as `Clock.SIMPLE.getTime()` gives it.
+    /// of `path`, as `Clock.SIMPLE.getTime()` gives it; or the pinned one.
     pub(crate) fn epoch_time(&mut self, path: &ContentPath, property: &str) -> i64 {
-        let milliseconds =
-            crate::java::parse_epoch_milliseconds(&self.now).unwrap_or_else(host_now);
+        let milliseconds = self
+            .pinned_number(path, property, GeneratedKind::Time)
+            .unwrap_or_else(|| {
+                crate::java::parse_epoch_milliseconds(&self.now).unwrap_or_else(host_now)
+            });
         self.record(
             path,
             property,
@@ -233,7 +437,55 @@ impl SessionValues {
 
     /// Records a counter value a commit consolidated.
     pub(crate) fn counter(&mut self, path: &ContentPath, property: &str, value: i64) {
-        self.record(path, property, GeneratedKind::Counter, &value.to_string());
+        self.derived(path, property, GeneratedKind::Counter, &value.to_string());
+    }
+
+    /// A password salt of `bytes` random bytes, as lower-case hex, for
+    /// `property` of `path`; or the pinned one.
+    pub(crate) fn salt(
+        &mut self,
+        path: &ContentPath,
+        property: &str,
+        bytes: usize,
+    ) -> Result<String> {
+        let salt = if let Some(pinned) = self.pinned(path, property, GeneratedKind::Salt) {
+            pinned
+        } else {
+            let mut salt = vec![0u8; bytes];
+            crate::writer::identifier_generator::random_bytes(&mut salt)?;
+            crate::sha256::lower_hex(&salt)
+        };
+        self.record(path, property, GeneratedKind::Salt, &salt);
+        Ok(salt)
+    }
+
+    /// The next pinned authorizable node name, with the path it was
+    /// generated for. A node name is drawn before its path is known, so
+    /// node names are reused in order and checked against their path once
+    /// it is ([`Self::node_name`]).
+    pub(crate) fn pinned_node_name(&mut self) -> Option<(String, ContentPath)> {
+        self.lock_pins()
+            .take_kind(GeneratedKind::NodeName)
+            .map(|pinned| (pinned.value, pinned.path))
+    }
+
+    /// Records the node name of the authorizable created at `path`;
+    /// `pinned_for` is the path a reused name was generated for.
+    pub(crate) fn node_name(
+        &mut self,
+        path: &ContentPath,
+        name: &str,
+        pinned_for: Option<&ContentPath>,
+    ) {
+        if let Some(expected) = pinned_for
+            && expected != path
+        {
+            self.conflict(
+                path,
+                format!("the pinned node name {name:?} was generated for {expected}"),
+            );
+        }
+        self.record(path, "", GeneratedKind::NodeName, name);
     }
 
     /// Everything generated so far.

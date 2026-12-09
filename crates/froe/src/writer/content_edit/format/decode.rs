@@ -4,9 +4,12 @@ use std::io::BufRead;
 use std::path::PathBuf;
 
 mod access_control;
+mod generated;
 mod registration;
 mod users;
 mod version;
+
+pub use generated::parse_generated;
 
 use super::json::{Json, parse_json};
 use super::{Decoded, EditFormatError, FormatProblem, Located, MAXIMUM_LINE_BYTES};
@@ -569,6 +572,20 @@ pub fn parse_node_spec(text: &str) -> Result<NodeSpec, EditFormatError> {
 /// [`MAXIMUM_LINE_BYTES`] is buffered whole.
 pub fn parse_batch(input: impl BufRead) -> Result<Vec<Operation>, EditFormatError> {
     let mut operations = Vec::new();
+    read_lines(input, |json| {
+        operations.push(decode_operation(json)?);
+        Ok(())
+    })?;
+    Ok(operations)
+}
+
+/// Hands each non-blank line of `input`, parsed, to `each`, refusing the
+/// input at the first invalid line. No line longer than
+/// [`MAXIMUM_LINE_BYTES`] is buffered whole.
+fn read_lines(
+    input: impl BufRead,
+    mut each: impl FnMut(Json) -> Decoded<()>,
+) -> Result<(), EditFormatError> {
     let mut input = input.take(0);
     let mut line = Vec::new();
     for number in 1.. {
@@ -599,12 +616,11 @@ pub fn parse_batch(input: impl BufRead) -> Result<Vec<Operation>, EditFormatErro
         if text.trim().is_empty() {
             continue;
         }
-        let operation = parse_json(text)
-            .and_then(decode_operation)
+        parse_json(text)
+            .and_then(&mut each)
             .map_err(|located| located.on_line(number))?;
-        operations.push(operation);
     }
-    Ok(operations)
+    Ok(())
 }
 
 /// Decodes standard, padded base64 (RFC 4648 §4), refusing anything else.

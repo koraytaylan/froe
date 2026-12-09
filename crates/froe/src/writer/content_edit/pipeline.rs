@@ -154,7 +154,9 @@ pub(crate) fn stage<Sink: SegmentSink>(
     }
     let content: Vec<Range<usize>> = segments.collect();
     base = batch.commit_content(base, &content, auto_version, &mut commits, new_writer)?;
-    batch.combine(base, commits)
+    let staged = batch.combine(base, commits)?;
+    session.check_pins()?;
+    Ok(staged)
 }
 
 /// **R-registration-order** (`write-registration-and-blobs.md` §5): the

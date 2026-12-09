@@ -335,3 +335,48 @@ fn value_constraints_run_java_regular_expressions_and_ranges() {
     let refusal = session_refusal(run(&scratch, &[&set("ABC")]));
     assert!(refusal.starts_with("TypeEditor: constraint 5"), "{refusal}");
 }
+
+/// The apply under the lock publishes exactly the values the plan it
+/// shows generated — the random `jcr:uuid` included — and a later run
+/// given that log (`--generated`) on another store with another clock
+/// writes them again.
+#[test]
+fn the_apply_publishes_the_values_its_plan_showed_and_a_replay_reuses_them() {
+    let scratch = fixture("replay");
+    let batch = operations(&[
+        r#"{"op":"add-node","path":"/content/n","primaryType":"nt:folder","mixins":["mix:referenceable","mix:created"]}"#,
+    ]);
+    let prepared =
+        crate::writer::content_edit::PreparedEdit::prepare(&scratch.0, batch.clone(), options())
+            .unwrap();
+    let shown = prepared.plan().staged.generated.clone();
+    let outcome = prepared.apply().unwrap();
+    assert_eq!(outcome.staged.generated, shown);
+    let uuid = text(&scratch, "/content/n", "jcr:uuid").unwrap();
+    assert!(
+        shown
+            .iter()
+            .any(|value| value.kind == GeneratedKind::Identifier && value.value == uuid)
+    );
+
+    let other = fixture("replay-other");
+    let replayed = apply_edit(
+        &other.0,
+        batch,
+        EditOptions {
+            generated: shown.clone(),
+            ..EditOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(replayed.staged.generated, shown);
+    assert_eq!(text(&other, "/content/n", "jcr:uuid"), Some(uuid));
+    assert_eq!(
+        text(&other, "/content/n", "jcr:created").as_deref(),
+        Some(NOW)
+    );
+    assert_eq!(
+        text(&other, "/content/n", "jcr:createdBy").as_deref(),
+        Some("editor")
+    );
+}

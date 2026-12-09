@@ -120,11 +120,12 @@ pub(crate) enum Command {
     /// Apply a batch of content edits (JSON lines, see
     /// docs/content-edits.md) to a stopped repository in one commit.
     ///
-    /// Every operation applies or none does; synchronous indexes are
-    /// maintained as Oak's commit would maintain them, and asynchronous
-    /// ones catch up on their lane. Hooks froe does not reproduce are
-    /// refused by name. Takes the repository lock: the repository must be
-    /// offline.
+    /// Every operation applies or none does, written as an admin session's
+    /// calls and saves would write it: synchronous indexes, versions, the
+    /// permission store and user management are maintained as Oak's commit
+    /// maintains them, and asynchronous indexes catch up on their lane.
+    /// What Oak would reject is refused with Oak's failure. Takes the
+    /// repository lock: the repository must be offline.
     Apply {
         /// The segment store directory.
         repository: PathBuf,

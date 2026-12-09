@@ -83,6 +83,15 @@ pub enum EditProblem {
         /// Oak's message.
         details: String,
     },
+    /// A generated value the batch was given to reuse (`--generated`, or
+    /// the plan an apply replays) does not fit where the batch generates
+    /// it, or the batch never generates it: the replay would not be exact.
+    PinnedValue {
+        /// The node the value belongs to.
+        path: String,
+        /// What does not fit.
+        details: String,
+    },
     /// A refusal standing in for an Oak commit hook or session-layer rule
     /// froe does not reproduce, or a constraint Oak would fail the commit
     /// on.
@@ -141,6 +150,9 @@ impl fmt::Display for EditProblem {
                 formatter,
                 "{code} at {path}: {details} (the versionable node {checked_in} is checked in)"
             ),
+            EditProblem::PinnedValue { path, details } => {
+                write!(formatter, "pinned generated value at {path}: {details}")
+            }
             EditProblem::Refused {
                 rule,
                 path,

@@ -4,10 +4,12 @@
 //! The flow is the reindex's. `--dry-run` plans lockless and read-only, and
 //! prints every change and every index entry the batch would add or remove.
 //! Otherwise the command prepares under the lock (replanning from disk),
-//! prints the plan, asks while holding the lock, applies with one head move,
-//! and prints the outcome. The one-shot commands build a one-line batch in
-//! the edit format and go through exactly the same path, so they validate
-//! exactly as `apply` does.
+//! prints the plan, asks while holding the lock, applies with one head move
+//! — reusing every value the plan generated, so what was confirmed is what
+//! is published — and prints the outcome. `--generated` feeds a previous
+//! run's generated values back in the same way. The one-shot commands build
+//! a one-line batch in the edit format and go through exactly the same path,
+//! so they validate exactly as `apply` does.
 
 use std::fmt::Write as _;
 use std::io::BufReader;
@@ -16,8 +18,9 @@ use std::process::ExitCode;
 
 use froe::writer::content_edit::{
     BinarySource, ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions,
-    EditError, EditOptions, EditPlan, NodeSpec, Operation, PreparedEdit, StagedBatch,
-    TypedProperty, TypedValue, parse_batch, parse_now, parse_operation, parse_time_zone, plan_edit,
+    EditError, EditOptions, GeneratedValue, NodeSpec, Operation, PreparedEdit, StagedBatch,
+    TypedProperty, TypedValue, parse_batch, parse_generated, parse_now, parse_operation,
+    parse_time_zone, plan_edit,
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
@@ -97,6 +100,13 @@ pub(crate) struct EditFlags {
         requires = "data_store"
     )]
     pub(crate) data_store_length_in_id: bool,
+    /// Reuse the values a previous run generated — its `--output json`
+    /// outcome, or JSON lines of `{"path","property","kind","value"}` —
+    /// instead of drawing new identifiers, times, seeds, node names and
+    /// salts, so the batch is replayed exactly. A value the batch does not
+    /// generate again refuses it.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) generated: Option<std::path::PathBuf>,
     /// What a change on a versionable node does.
     #[command(flatten)]
     pub(crate) versioning: VersioningFlags,
@@ -215,6 +225,15 @@ pub(crate) fn read_batch(source: &Path) -> Result<Vec<Operation>, String> {
     Ok(operations)
 }
 
+/// Reads the generated values to reuse from the file `source` (standard
+/// input may already carry the batch).
+fn read_generated(source: &Path) -> Result<Vec<GeneratedValue>, String> {
+    let file = std::fs::File::open(source)
+        .map_err(|error| format!("{}: {error}", sanitize_terminal_path(source)))?;
+    parse_generated(BufReader::new(file))
+        .map_err(|error| format!("{}: {error}", sanitize_terminal_path(source)))
+}
+
 /// A property with every relative file source made absolute.
 fn resolved(property: &TypedProperty, base: &Path) -> TypedProperty {
     let values: Vec<TypedValue> = property
@@ -280,6 +299,10 @@ pub(crate) fn run_edit(
         };
         expect_head = Some(record);
     }
+    if flags.user.is_empty() {
+        eprintln!("froe: --user must name a user id");
+        return ExitCode::FAILURE;
+    }
     let mut options = EditOptions {
         expect_head,
         user: flags.user.clone(),
@@ -313,6 +336,15 @@ pub(crate) fn run_edit(
         };
         options.time_zone_offset_minutes = offset;
     }
+    if let Some(source) = &flags.generated {
+        match read_generated(source) {
+            Ok(generated) => options.generated = generated,
+            Err(error) => {
+                eprintln!("froe: --generated {}", sanitize_terminal_text(&error));
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     match run_edit_inner(repository, operations, options, flags, reporter) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -334,7 +366,7 @@ fn run_edit_inner(
     if flags.dry_run {
         let plan = plan_edit(repository, &operations, &options)?;
         reporter.finish();
-        print_staged(&plan, None, true, flags.output);
+        print_staged(&plan.staged, None, true, flags.output);
         return Ok(true);
     }
     reporter.status(
@@ -344,7 +376,7 @@ fn run_edit_inner(
     let prepared = PreparedEdit::prepare(repository, operations, options)?;
     reporter.finish();
     if prepared.plan().is_empty() {
-        print_staged(prepared.plan(), None, false, flags.output);
+        print_staged(&prepared.plan().staged, None, false, flags.output);
         return Ok(true);
     }
     if flags.output == EditOutput::Text {
@@ -367,9 +399,13 @@ fn run_edit_inner(
         report_cancelled("edit", answer);
         return Ok(false);
     }
-    let plan = prepared.plan().clone();
     let outcome = prepared.apply()?;
-    print_staged(&plan, Some(outcome.head_after), false, flags.output);
+    print_staged(
+        &outcome.staged,
+        Some(outcome.head_after),
+        false,
+        flags.output,
+    );
     Ok(true)
 }
 
@@ -399,17 +435,19 @@ fn print_changes(staged: &StagedBatch) {
 /// Prints a plan or an outcome. `published` is the new head when the
 /// batch was applied.
 fn print_staged(
-    plan: &EditPlan,
+    staged: &StagedBatch,
     published: Option<froe::segment::record::RecordIdentifier>,
     dry_run: bool,
     output: EditOutput,
 ) {
-    let staged = &plan.staged;
     if output == EditOutput::Json {
         println!("{}", json_report(staged, published, dry_run));
         return;
     }
     if staged.head_after.is_none() {
+        // What Oak reports without writing — members it skipped, an
+        // impersonation not granted — is an outcome even then.
+        print_users(staged);
         println!("nothing to do: every operation leaves the content as it is");
         return;
     }
@@ -577,7 +615,6 @@ fn json_binaries(json: &mut String, staged: &StagedBatch) {
     json.push(']');
 }
 
-/// The JSON `versioning` array: what versioning did, in commit order.
 /// What `PermissionHook` wrote into the permission store: one line per
 /// principal and access-controlled path (`write-access-control.md` §3).
 fn print_permissions(staged: &StagedBatch) {
@@ -621,6 +658,7 @@ fn print_users(staged: &StagedBatch) {
     }
 }
 
+/// The JSON `users` array: what the user-management calls reported.
 fn json_users(json: &mut String, staged: &StagedBatch) {
     json.push_str(",\"users\":[");
     for (index, event) in staged.users.iter().enumerate() {
@@ -642,6 +680,7 @@ fn json_users(json: &mut String, staged: &StagedBatch) {
     json.push(']');
 }
 
+/// The JSON `permissions` array: what `PermissionHook` wrote and removed.
 fn json_permissions(json: &mut String, staged: &StagedBatch) {
     json.push_str(",\"permissions\":[");
     for (index, change) in staged.permissions.iter().enumerate() {
@@ -660,6 +699,7 @@ fn json_permissions(json: &mut String, staged: &StagedBatch) {
     json.push(']');
 }
 
+/// The JSON `versioning` array: what versioning did, in commit order.
 fn json_versioning(json: &mut String, staged: &StagedBatch) {
     json.push_str(",\"versioning\":[");
     for (index, event) in staged.versioning.iter().enumerate() {

@@ -1,18 +1,31 @@
 # Content edits
 
-Read any node or property by path, and change content surgically in a
-**stopped** repository: set and remove properties of every JCR type
-including binaries, add and remove nodes, move, copy, rename and reorder —
-in one commit per batch, with every synchronous index kept exactly as
-Oak's own commit would leave it. Plan 0011 specifies and proves it;
-`docs/analysis/write-content-edits.md` is the specification of Oak's
-commit-hook chain the behaviour follows.
+Read any node or property by path, and change content in a **stopped**
+repository exactly as an administrative JCR session of Oak 1.90.0 would:
+properties of every type, nodes, moves, copies, renames and reorders,
+mixins and primary types, locks, namespace, node type and privilege
+registration, versions, access control, users and groups. A batch is
+written as the session's calls, saves and commits would write it — the
+session layer's checks and autocreated values, every commit hook in Oak's
+order, every synchronous index, version storage, the permission store —
+and published with **one** head move. What Oak would reject is refused
+with Oak's failure.
+
+The behaviour follows the specifications under `docs/analysis/`:
+[`write-content-edits.md`](analysis/write-content-edits.md) (the commit-hook
+chain), [`write-session-semantics.md`](analysis/write-session-semantics.md),
+[`java-regex.md`](analysis/java-regex.md),
+[`write-index-lifecycle.md`](analysis/write-index-lifecycle.md),
+[`write-registration-and-blobs.md`](analysis/write-registration-and-blobs.md),
+[`write-versioning.md`](analysis/write-versioning.md),
+[`write-access-control.md`](analysis/write-access-control.md) and
+[`write-user-management.md`](analysis/write-user-management.md).
 
 ## Reading: `froe get`
 
 `froe get` is read-only and safe against a live repository. It prints one
-node — or with `PATH/@NAME` one property — as a single line in the format
-below, so what it prints can be edited and applied:
+node — or with `PATH/@NAME` one property — as a single line in the edit
+format, so what it prints can be edited and applied:
 
 ```console
 $ froe get /path/to/segmentstore /content/site/en/jcr:content
@@ -24,9 +37,9 @@ $ froe get /path/to/segmentstore /content/site/en --checkpoint <name>
 $ froe get /path/to/segmentstore /content/site/en --revision <record from froe journal>
 ```
 
-The path is resolved through the child maps one segment at a time, so a read
-costs in proportion to the path's depth, not the store's size. Binaries are
-printed as `{"record":…,"length":…}` references, never as content. Hidden
+The path is resolved one segment at a time, so a read costs in proportion
+to the path's depth, not the store's size. Binaries are printed as
+`{"record":…,"length":…}` references, never as content. Hidden
 (`:`-prefixed) properties and children are Oak's bookkeeping and are left
 out; `froe node` shows them. A missing node, property or checkpoint exits
 with status 1 and a message on standard error.
@@ -34,9 +47,9 @@ with status 1 and a message on standard error.
 ## Writing: `froe apply` and the one-shot commands
 
 Every writing command takes the repository lock, so the repository must be
-offline: no Oak or AEM instance may be running against it. Each one
-plans, shows what it will do, asks for confirmation (or takes `--yes`),
-and commits with one head move.
+offline: no Oak or AEM instance may be running against it. Each one plans,
+shows what it will do, asks for confirmation (or takes `--yes`), and
+commits with one head move.
 
 ```console
 $ froe apply /path/to/segmentstore edits.jsonl            # a batch file
@@ -52,402 +65,207 @@ $ froe copy /path/to/segmentstore /content/site/en /content/site/de
 ```
 
 The one-shot commands are one-line batches and validate exactly as `apply`
-does. Every writing command takes:
+does. Relative binary file paths in a batch file are resolved against the
+batch file's directory (standard input: the current directory).
+
+### Options
+
+Every writing command takes:
 
 | Flag | Effect |
 |---|---|
-| `--dry-run` | Plan read-only, without the lock, and print every change, every index entry the batch would add or remove, the asynchronous indexes that will catch up, and the binaries it would write. Nothing is written and no lock file is created. |
-| `--yes` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
+| `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. |
+| `--yes`, `-y` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
-| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries, what versioning did, what the permission store gained and lost (`permissions`), and every generated value. |
-| `--user ID` | The session user Oak would write for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`. |
-| `--now DATE` | The instant every autocreated date gets, as a JCR date (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
-| `--time-zone ZONE` | The zone autocreated dates are written in: `UTC`, `Z` or `±hh:mm`. Default `UTC`, or the zone of `--now`. |
+| `--output text\|json` | Print the outcome as lines (default) or as one JSON object — see [What the outcome reports](#what-the-outcome-reports). |
+| `--user ID` | The session user Oak writes for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`; must not be empty. |
+| `--now DATE` | The instant every generated date gets, as a JCR date exactly as Oak writes one (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
+| `--time-zone ZONE` | The zone generated dates are written in: `UTC`, `Z` or `±hh:mm`. Default `UTC`, or the zone of `--now`. |
+| `--no-auto-version` | Save as Oak's plain session does: no version is created for a changed versionable node, and an edit a checked-in node forbids is refused with Oak's failure — see [Versioning](#versioning). |
 | `--data-store DIR` | The `FileDataStore` root (its `path`) new binaries of at least 16 512 bytes go to — see [Binaries in a data store](#binaries-in-a-data-store). |
-| `--data-store-min-record-length N` | With `--data-store`: content up to `N` bytes gets an in-memory `0x…` id instead of a record (the data store's `minRecordLength`). Default `4096`. |
+| `--data-store-min-record-length BYTES` | With `--data-store`: content up to this length gets an in-memory `0x…` id instead of a record (the data store's `minRecordLength`). Default `4096`. |
 | `--data-store-length-in-id true\|false` | With `--data-store`: whether ids end in `#<length>` (`encodeLengthInId`); must agree with the ids the store already holds. Default `true`. |
-| `--no-auto-version` | Save as Oak's plain session does: no version is created for a changed versionable node, and an edit a checked-in node forbids is refused with Oak's code — see [Versioning](#versioning). |
+| `--generated FILE` | Reuse the values an earlier run generated instead of drawing new ones — see [Generated values and replay](#generated-values-and-replay). |
 
-What a successful edit prints:
+An invalid `--now`, `--time-zone`, `--expect-head` or `--generated` file,
+an empty `--user`, or a data-store length flag without `--data-store` is
+rejected before the repository is opened.
 
-```text
-changed  /content/site/en/jcr:content
-index    /oak:index/jcrTitle: 1 added, 1 removed
-lane     /oak:index/lucene catches up on lane async
-generated /content/site/en/new/@jcr:created time: 2024-01-31T12:00:00.000Z
-head moved: 4b0f…:00001a2c -> 8c31…:00000158
-```
+### What the outcome reports
 
-Relative binary file paths in a batch file are resolved against the batch
-file's directory (standard input: the current directory).
+The plan (before the confirmation, and with `--dry-run`) and the outcome
+report every effect of the batch. In text, one line per effect:
 
-### Binaries in a data store
+| Line | Effect |
+|---|---|
+| `changed`, `added`, `removed`, `replaced` *path* | A node changed in place, a subtree added, removed or replaced (printed before the confirmation and by `--dry-run`). |
+| `index` *definition*`: N added, M removed` | A synchronous index's entries; `--dry-run` lists each as `+ key path` / `- key path`. |
+| `index` *definition*`:` *action* | What the index stage wrote into a definition (`reindex` cleared, `reindexCount` raised, `disabled`, …). |
+| `rebuild` *definition* `over` *owner* | A definition rebuilt in the commit, with the nodes traversed and entries written. |
+| `lane` *definition* `catches up on lane` *name* | An asynchronous index Oak's lane will bring up to date. |
+| `binary` *path*`/@`*property* | New binary content: its length, CRC-32 and, when it is not in a segment, its blob id. |
+| `version` *kind path* [*detail*] | `history-created`, `history-removed`, `checkout`, `checkin` (with the version's name), `restore`, `label-added`, `label-removed`, `version-removed`. |
+| `permission written\|removed` *principal* `at` *path* | A principal's entries for an access-controlled path in the permission store (`(repository)` for the repository policy). |
+| `user` *kind id* `at` *path* [*detail*] | `created`, `removed`, and what Oak's user manager reports without failing: `members-not-added`, `members-not-removed`, `impersonation-not-granted`, `impersonation-not-revoked`, `property-absent`, `not-disabled`. Printed even when the batch changes nothing. |
+| `generated` *path*[`/@`*property*] *kind*`:` *value* | A value the session or a commit generated — see below. |
+| `head moved: A -> B` | The published head; `--dry-run` prints `dry-run: repository was not modified (head A)`. |
 
-The data store's configuration is not recorded in the segment store, so
-froe infers it: a store whose archives reference external binaries refuses
-new binary content unless `--data-store` names the `FileDataStore` root.
-A store configured with a data store that holds no external reference yet
-looks like one without; name the data store for it too, or froe keeps new
-binaries in segments, which Oak reads equally
-([specification](analysis/write-registration-and-blobs.md) §6).
-
-With `--data-store`, as Oak's segment writer and data store blob store do:
-a binary under 16 512 bytes stays in a segment; one up to the minimum
-record length gets an in-memory `0x…` id and no file; a larger one is
-stored at `DIR/ab/cd/ef/<sha-256>` and named `<sha-256>#<length>`. The
-record is written to a temporary file in `DIR`, fsynced and linked into
-place — an existing record is never rewritten, only its modification time
-advanced — and every record is durable before the head moves. A failed
-batch can leave records nothing references, which Oak's data store garbage
-collection removes and a retry reuses. `--dry-run` prints each id without
-writing. froe follows no symbolic link below `DIR`, and refuses a
-directory holding none of the records the store references. S3 and Azure
-data stores are refused: Oak itself cannot open them without the service.
-
-### What the session generates
-
-froe writes what Oak's session and commit editors would, and lists each
-generated value (`generated` lines, the JSON `generated` array):
-
-- **autocreated items** of a node's types and mixins, when a node is added,
-  copied, given a mixin or a new primary type: a random `jcr:uuid`, the
-  session clock for `jcr:created`/`jcr:lastModified`, the session user for
-  `jcr:createdBy`/`jcr:lastModifiedBy`, a definition's default values
-  otherwise, and autocreated child nodes;
-- **the default primary type** for a node added without `primaryType`, or
-  any reported node that has none (the parent's default child type);
-- **atomic counters**: an `oak:increment` added on a `mix:atomicCounter`
-  node is consolidated into `oak:counter` at commit, as Oak's synchronous
-  `AtomicCounterEditor` does;
-- **locks**: `jcr:lockIsDeep` and `jcr:lockOwner` (the session user).
-
-Removing a mixin removes the properties and children only it defined (or
-that it defined protected while no remaining type does). Protected items
-— `jcr:uuid` on a referenceable node, `jcr:created` under `mix:created`,
-lock properties on a lockable node, … — cannot be set or supplied, and a
-value is converted to its definition's required type as Oak's session
-converts it. Value constraints of every type are evaluated, regular
-expressions with Java's `java.util.regex` semantics.
-
-### Versioning
-
-A change on a versionable node creates a new version
-([specification](analysis/write-versioning.md) §5). Every versionable node
-whose versioned state the batch changes — a property or child its
-on-parent-version actions copy into a version, anywhere in the scope a
-check-in freezes — ends the batch with one new version recording the
-result, and in the check-out state it had before: a checked-out node is
-check-pointed after the save (`checkin` then `checkout`), a checked-in one
-is checked out before the content operations and checked in after them.
-Nested versionable nodes are checked in deepest first. A versionable node
-that is only moved or renamed, newly created (it gets its history and root
-version, as Oak does), removed or unversioned gets no version. The batch is
-still one head move: froe writes, in memory, the commits Oak's
-`VersionManager` calls and `session.save()` would make, each through the
-version hooks and the index stage, and publishes their end state.
-
-Every effect of Oak's `VersionHook` and `VersionablePathHook` is
-reproduced, with or without automatic versioning: version histories with
-their root version and labels node for every new versionable node, the
-`rep:VersionablePaths` path of each, `jcr:copiedFrom` on copies, the
-removal of an empty history with its versionable node, and the index
-entries of everything written under `/jcr:system/jcr:versionStorage`. New
-identifiers are random version 4 UUIDs and each `jcr:created` comes from
-the batch's clock (`--now`, in `--time-zone`), strictly increasing per
-check-in; all are listed with the generated values, and each history
-created or removed, check-out, check-in (with the version's name),
-restore and label change is listed as a `version` line (the JSON
-`versioning` array).
-
-### Access control
-
-Policies are edited through the access-control manager's calls
-([specification](analysis/write-access-control.md) §5.2): `add-ace`,
-`remove-ace`, `order-ace`, `set-acl` and `remove-acl` on a node's ACL
-(`"path": null` is the repository-level policy on the root), and the
-principal-based family on a system user's policy below
-`/home/users/system/sling`. Each reads the policy as Oak's manager does,
-edits it, and writes it back as `setPolicy` does: the whole ACL is
-rewritten, merged entries included, every entry named by its position
-(`allow`, `deny1`, `allow2`, …) and its `rep:privileges` in Oak's order.
-The commit runs Oak's `AccessControlValidator` and `PolicyValidator`, and
-then `PermissionHook`: the permission store under
-`/jcr:system/rep:permissionStore/default` follows every ACL the batch
-adds, changes or removes — directly, or inside a moved, renamed, copied
-or removed subtree, or with a dropped `rep:AccessControllable` — with
-Oak's hashed paths, collision nodes and `rep:numPermissions` counters.
-The store is written after the index stage, so nothing there is indexed;
-each principal's change is listed as a `permission` line (the JSON
-`permissions` array). Policy nodes stay protected: generic operations on
-them are refused as the session refuses them.
-
-Refused, naming the rule:
-
-- **R-ac-api**: a call Oak's manager throws on — a missing node, a target
-  that is itself access-control content, an empty, unknown or abstract
-  privilege, an empty principal, a restriction Oak does not support (or any
-  at the repository level), no policy to remove, an entry to remove or
-  order that the policy does not hold;
-- **R-ac-not-controllable**: a `rep:policy` child without the mixin, or a
-  mixin type not registered;
-- **R-ac-principal**: a principal-based edit for a name that is no system
-  user at or below `/home/users/system/sling`;
-- **R-ac-validator**: the batch's end state fails Oak's validators, named
-  by Oak's code (`OakAccessControl0001`–`0013`, `0030`–`0039`,
-  `OakConstraint0021`);
-- **R-ac-root**: the root's policy and the repository policy both lose
-  principals in one batch — Oak keeps only one removal, in an order froe
-  does not reproduce; save them in two batches;
-- **R-ac-collision**: removing a permission-store hash node that holds two
-  or more collision children, whose promotion Oak leaves to an enumeration
-  order froe does not reproduce;
-- **R-ac-workspace**: the permission root of workspace `default` is
-  missing.
-
-```json
-{"op":"add-ace","path":"/content/site","principal":"editors","allow":true,"privileges":["jcr:read","jcr:write"],"restrictions":{"rep:glob":{"type":"String","value":"/x"}}}
-{"op":"remove-ace","path":"/content/site","principal":"editors","allow":true,"privileges":["jcr:read","jcr:write"],"restrictions":{"rep:glob":{"type":"String","value":"/x"}}}
-{"op":"order-ace","path":"/content/site","entry":{"principal":"b","allow":false,"privileges":["jcr:write"]},"before":{"principal":"a","allow":true,"privileges":["jcr:read"]}}
-{"op":"set-acl","path":null,"entries":[{"principal":"admins","allow":true,"privileges":["jcr:namespaceManagement"]}]}
-{"op":"remove-acl","path":"/content/site"}
-{"op":"add-principal-entry","principal":"my-service","effectivePath":"/content","privileges":["jcr:read"]}
-{"op":"remove-principal-policy","principal":"my-service"}
-```
-
-### Users and groups
-
-Users, system users and groups are managed through Oak's user manager
-([specification](analysis/write-user-management.md) §9), as an
-administrative session with Sling's configuration: random 21-character
-node names (`RandomAuthorizableNodeName`), one folder level below
-`/home/users`, `/home/groups` and `/home/users/system`, SHA-256 password
-hashes of 1000 iterations with an 8-byte salt, and the besteffort member
-import. A creation writes the authorizable's folders, its autocreated
-items, `rep:authorizableId`, the content ID as `jcr:uuid` (a name UUID of
-the lower-cased ID, so IDs are unique case-insensitively), its principal,
-the password hash, and `AccessControlAction`'s entry — `jcr:all` for a user
-other than `admin` and `anonymous`, `jcr:read` for a group, none for a
-system user — through the access-control manager, so `PermissionHook`
-follows it. The node name, the creation time and creator, and the password
-hash may be pinned (`nodeName`, `created`, `createdBy`, `passwordHash`);
-whatever is drawn — node name, salt, identifiers, times — is listed with
-the generated values. Members are stored as `rep:members` weak references,
-at most 100 per property, the rest on `rep:membersList` overflow nodes, in
-the Java hash order Oak writes them in. An operation finds an authorizable
-by ID as Oak's user manager does: one created earlier in the batch, or the
-committed one the `uuid` index names, if the batch still holds it.
-
-What Oak reports without failing — a creation, a removal, members it did
-not add or remove (the group itself, members already present, any member
-of `everyone`), an impersonation not granted (an unknown, group or admin
-principal, the user's own) or not revoked, an absent property, a
-`disable-user` with no reason on a user that is not disabled — is listed
-as a `user` line (the JSON `users` array). The commit runs Oak's
-`UserValidator`, `CacheValidator`, `TokenValidator` and
-`ExternalIdentityValidator` over every batch, so generic operations on
-user content, token and external-identity properties are judged as Oak
-judges them.
-
-Refused, naming the rule:
-
-- **R-um-api**: a call Oak's user manager throws on — an existing ID or
-  principal, the reserved `everyone` principal for a user, a path outside
-  the authorizable root or a system user outside `system`, a missing or
-  wrong kind of authorizable, a system user's password, disabling or
-  removing `admin`, a property with no matching or a protected definition,
-  a relative path outside the authorizable — with Oak's exception;
-- **R-um-duplicate**: an ID or principal created twice in one batch, which
-  Oak's unique indexes refuse at commit (`OakConstraint0030`);
-- **R-user-validator**: the batch's end state fails a validator, named by
-  Oak's code (`OakConstraint0020`–`0029`, `0032`–`0034`, `0061`–`0069`,
-  `0070`–`0075`) — removing or moving the admin, a changed principal or
-  ID, an authorizable outside its root or folders, the cache, tokens, and
-  external identities;
-- **R-um-path**: an intermediate path with an empty element, whose
-  handling Oak leaves unspecified;
-- **R-um-hash-order**: a member or impersonator set whose Java hash
-  collection would build a tree bin (below one in a billion);
-- **R-um-member-tiebreak**: overflow nodes tie for the fewest members
-  after the batch changed `rep:membersList`.
-
-```json
-{"op":"create-user","id":"jdoe","password":"secret","principal":"John Doe"}
-{"op":"create-system-user","id":"my-service","intermediatePath":"system/myapp"}
-{"op":"create-group","id":"editors"}
-{"op":"add-members","group":"editors","members":["jdoe"]}
-{"op":"set-authorizable-property","id":"jdoe","property":"profile/email","value":{"type":"String","value":"jdoe@example.com"}}
-{"op":"grant-impersonation","id":"jdoe","principal":"my-service"}
-{"op":"disable-user","id":"jdoe","reason":"left"}
-```
-
-### What happens to indexes
-
-froe runs the index stage of Oak's commit (`IndexUpdate`) over the batch, at
-every save boundary, and the plan and outcome report what it did:
-
-- **Synchronous property-family indexes** — `property`, unique and
-  `reference` definitions without `async`, or whose `async` lists `nrt` or
-  `sync` — are updated in the same commit, entry by entry, as Oak's
-  `PropertyIndexEditor` and `ReferenceEditor` would: removals and
-  insertions in the content mirror with empty nodes pruned, the unique
-  `entry` lists, `:references`/`:weakreferences`, and the approximate
-  `:count_*` counters drawn at Oak's own call sites. A synchronous
-  `counter` keeps its `:index` counts, drawing a `seed` when it has none.
-  A duplicate unique key refuses the batch, as Oak fails the commit.
-- **Definitions are content.** Adding, changing, removing, renaming,
-  moving or copying a definition — under `/oak:index` or any content
-  node's `oak:index`, where it indexes that node's subtree with paths
-  relative to it — is judged as Oak judges it. A definition that is new, or
-  carries `reindex = true`, is **rebuilt in the same commit** over its
-  owner's subtree (`reindexCount` raised, hidden children removed unless
-  they carry `retainNodeInReindex`, `corrupt` cleared); `reindex-async`
-  moves it to the `async-reindex` lane instead. A type without a provider
-  gains `reindex = true`; a `corrupt` definition is skipped. Each rebuild
-  is a traversal of the owner's subtree and is reported as `rebuild` (JSON
-  `rebuilds`), with what the stage wrote into definitions as `index`
-  lines (JSON `index_actions`).
-- **The disabler**: a rebuilt definition with `supersedes` raises
-  `:disableIndexesOnNextCycle`, and the next commit marks the superseded
-  definitions `disabled` (or removes a node type from their
-  `declaringNodeTypes`).
-- **Composite-mount storage** (`:oak:mount-*` children) is left alone by
-  incremental updates and removed by a rebuild, as Oak does.
-- **A hybrid Lucene definition** (`async` plus `nrt` or `sync`) keeps its
-  `:property-index` for its `sync` properties; a `unique` one is checked
-  against that store and the persisted Lucene index, as Oak does.
-- **A Lucene definition without `async`** is rebuilt whole with
-  `froe index reindex`'s Lucene rebuild in each commit that touches content.
-- **Asynchronous indexes** are not written. Oak's indexing lane compares
-  its checkpoint with the new head on its next cycle and indexes the edit
-  itself.
-
-### What is refused
-
-A batch Oak's commit hooks would act on in a way froe does not reproduce is
-refused whole, before anything is published, naming the rule and the path
-(the full table is §3.12 of the specification):
-
-- under `/jcr:system`: any item edit at or below version storage,
-  activities, configurations, `jcr:nodeTypes` or `rep:privileges`, which
-  the session protects (**R-system-protected**; types and privileges are
-  registered through their own operations instead), and any change at or
-  below the permission store (**R-permission-store**, Oak's `Constraint
-  41`); the rest of `/jcr:system` — the node itself, its other children,
-  the namespace mappings — is edited as content, under the same checks;
-- a registration after a content operation of the batch
-  (**R-registration-order**);
-- what Oak's user management and its validators refuse — see
-  [Users and groups](#users-and-groups);
-- with `--no-auto-version`, an edit Oak refuses because of a checked-in
-  node: a `set`, `remove-property` or `set-mixins` (`VersionException`), or
-  a change the commit's read-only rule rejects (`OakVersion0001`,
-  `OakVersion0000`); a changed version property (`OakConstraint0100`);
-- a check-in Oak would fail — an ABORT item in the frozen scope
-  (`OakVersion0003`), a definition lookup failure, a frozen copy that
-  duplicates a unique key — and states Oak's version code would crash on
-  or corrupt (**R-version-inconsistent**, **R-version-name-collision**,
-  **R-version-successor-order**, **R-version-opv**);
-- a version operation after a content operation (**R-version-op-order**),
-  on a node that is not versionable
-  (`UnsupportedRepositoryOperationException`) or that carries a lock
-  (**R-lock**), and a restore that needs a chained restore of a versioned
-  child (**R-version-restore**);
-- a commit Oak's index stage fails, named by Oak's exception
-  (`IndexUpdate` rule): a multi-valued `reindex`, a `corrupt` that is not a
-  date, an `async` naming no single lane, a duplicate key found by a
-  rebuild, a property definition without `propertyNames`, a `valuePattern`
-  Java cannot compile, and a hybrid definition without `indexRules`, whose
-  owner arrives with the batch, whose storage lacks `head` or `entry`, or
-  whose unique value another node already holds;
-- a synchronous Lucene definition `froe index reindex` does not reproduce,
-  or whose binaries need a Tika parser to run — a PDF, an OpenDocument file,
-  a text file naming its charset; the parser is named (`R-sync-lucene`); a
-  hybrid definition with a `function` nested more than 1000 deep
-  (`R-hybrid-definition`);
-- `rep:MergeConflict`;
-- a node type check `TypeEditor` would fail, a name `NameValidator` would
-  reject, a removal of a node that is still referenced, and a duplicate
-  unique key;
-- what Oak's session refuses: a protected item set, supplied or removed, a
-  property no definition matches, a single value over a multi-valued one,
-  a failing conversion, a lock on a node that is not lockable or already
-  locked, an unlock of a node that is not locked (`Session` rule);
-- conversions Oak leaves unspecified (binary content froe does not hold), value
-  constraints froe cannot decide (a regular expression past froe's bounds,
-  where Java's outcome depends on its stack; the length of a binary in an
-  external blob store), and a node without a primary type that Oak's
-  commit would validate without reporting it;
-- new binary content in a store that uses an external blob store, unless
-  `--data-store` names it.
-
-### If something goes wrong
-
-Everything is written into new archives before the head moves. A refusal,
-an error or a crash before the head moves leaves the store as it was plus
-unreferenced archives, which the next `froe compact` removes; rerun the
-batch. A crash after the head moved leaves the new head published;
-`froe journal` and `froe get --revision` show both revisions.
+With `--output json` the same is one object on standard output:
+`dry_run`, `head_before`, `head_after` (`null` for a dry run, which adds
+`would_change` and `planned_head`), and the arrays `changes`
+(`{path, change}`), `indexes` (`{path, added, removed}`, entries as
+`[key, path]`), `lanes` (`{path, lane}`), `rebuilds`
+(`{path, owner, nodes_visited, entries}`), `index_actions`
+(`{path, action}`), `binaries` (`{path, property, length, crc32, blob_id}`),
+`versioning` (`{kind, path, detail}`), `permissions`
+(`{kind, principal, path, entries}`), `users` (`{kind, id, path, detail}`)
+and `generated` (`{path, property, kind, value}`). Prompts, progress and
+errors go to standard error, as for every command
+([output conventions](cli-output.md)).
 
 ## The edit format
 
 An edit batch is a file of JSON lines: one operation per line, blank lines
-skipped. The batch is one commit — every operation applies or none does —
-and each operation sees the effect of the ones before it, as successive JCR
-`Session` calls before one `save()` do.
+skipped. The batch is one head move — every operation applies or none
+does — and each operation sees the effect of the ones before it, as
+successive JCR calls in one session do.
 
-A `copy`, `lock` or `unlock` is a save boundary: Oak's `Workspace.copy` and
-`LockManager` commit on their own, so froe stands for `save()` before it and
-continues the batch from its commit. Every commit check runs at each boundary — a batch whose earlier
-part Oak would refuse to save is refused, even if a later operation would
-have repaired it — and the head still moves once, at the end. After the
-boundary, a node the batch added or copied is ordinary stored content: a
-later `move` or `rename` of it records its `:source-path`.
+Oak commits more than once for some calls, and froe stands for each of
+those commits inside the batch:
+
+- **Save boundaries.** A `copy`, `lock` or `unlock` is a save boundary:
+  Oak's `Workspace.copy` and `LockManager` commit on their own, so froe
+  stands for `save()` before it and continues from its commit. Every
+  commit check runs at each boundary — a batch whose earlier part Oak
+  would refuse to save is refused, even if a later operation would have
+  repaired it. After the boundary, a node the batch added or copied is
+  stored content: a later `move` or `rename` of it records its
+  `:source-path`.
+- **Registrations** are commits of the registries, made first: they form a
+  prefix of the batch, each sees the ones before it, and the content
+  operations after them see what they registered.
+- **Version operations** are commits of the version manager, made after
+  the registrations and before every content operation; automatic
+  versioning judges the content operations against their result.
+- **Automatic versioning** adds the check-outs before the content commits
+  and the check-ins after them (see [Versioning](#versioning)).
 
 Where an operation rebuilds a `:childOrder` from children it does not list
 (`order-before … null`, a move into or a rename under an orderable parent),
-the unlisted children come in the order Oak's session gives them: the ones
-the batch has not touched in stored order, then the touched ones in Java
-`HashMap` order, as Oak's session builder keeps them.
+the unlisted children come in the order Oak's session gives them: the
+untouched ones in stored order, then the touched ones in Java `HashMap`
+order, as Oak's session builder keeps them.
+
+`jcr:primaryType` and `jcr:mixinTypes` are never set as properties; they
+have their own fields and operations.
 
 ## Operations
 
+### Content
+
 | `op` | Fields | Effect |
 |---|---|---|
-| `set` | `path`, `property`, `value` | Set a property, replacing any of the same name |
+| `set` | `path`, `property`, `value` | Set a property, replacing any of the same name; the value is converted to its definition's required type as the session converts it |
 | `remove-property` | `path`, `property` | Remove a property |
-| `add-node` | `path`, optional `primaryType`, `mixins`, `properties`, `children` | Add a node (and nested children) where none exists; without `primaryType`, the parent's default child type |
+| `add-node` | `path`, optional `primaryType`, `mixins`, `properties`, `children` | Add a node (and nested children) where none exists; without `primaryType`, the parent's default child type. Autocreated items are written |
 | `remove-node` | `path` | Remove a node and its subtree |
-| `move` | `from`, `to` | Move a subtree, keeping its identifiers |
-| `copy` | `from`, `to` | Copy a subtree as JCR's workspace copy does |
+| `test` | `path` and one of `exists`; `property` + `equals`; `property` + `absent: true` — or `head` alone | Abort the whole batch unless the condition holds |
+
+### Structure
+
+| `op` | Fields | Effect |
+|---|---|---|
+| `move` | `from`, `to` | `Session.move`: a subtree moves, keeping its identifiers |
+| `copy` | `from`, `to` | `Workspace.copy`: new identifiers for referenceable nodes, `jcr:copiedFrom` on versionable ones; a save boundary |
 | `rename` | `path`, `name` | Rename a node in place, keeping its position |
 | `order-before` | `path`, `before` (sibling name, or `null` for last) | Reorder a node among its siblings |
-| `set-mixins` | `path`, `mixins` | Replace a node's mixin types, removing what a removed mixin alone defined |
+| `set-mixins` | `path`, `mixins` | Replace a node's mixin types; a removed mixin's own properties and children go with it |
 | `set-primary-type` | `path`, `primaryType` | Change a node's primary type, autocreating its items |
-| `lock` | `path`, optional `deep` (default `false`) | Lock a `mix:lockable` node, owned by the session user |
-| `unlock` | `path` | Remove a node's lock |
-| `test` | `path` and one of `exists`; `property` + `equals`; `property` + `absent: true` — or `head` alone | Abort the whole batch unless the condition holds |
-| `register-namespace` | `prefix`, `uri` | Map a new prefix, as `NamespaceRegistry.registerNamespace`; `rep:nsdata` is rebuilt |
-| `unregister-namespace` | `prefix` | Remove a mapping |
-| `register-node-types` | `cnd` (and optional `reregisterExisting`), or `types` (and optional `allowUpdate`) | Import a CND as Jackrabbit's `CndImporter` does, or register JSON node type templates as `NodeTypeManager.registerNodeTypes`; the registry is recompiled and, for a change that is not trivial, the whole repository re-validated |
-| `unregister-node-types` | `names` | Remove node types; content still using one refuses the batch |
-| `register-privilege` | `name`, optional `abstract`, `aggregates` | Register a custom privilege with the next free bits, updating `jcr:all` |
+
+### Locks
+
+| `op` | Fields | Effect |
+|---|---|---|
+| `lock` | `path`, optional `deep` (default `false`) | `LockManager.lock` of a `mix:lockable` node, owned by the session user; a save boundary |
+| `unlock` | `path` | `LockManager.unlock`; a save boundary |
+
+### Registration
+
+| `op` | Fields | Effect |
+|---|---|---|
+| `register-namespace` | `prefix`, `uri` | `NamespaceRegistry.registerNamespace`; `rep:nsdata` is rebuilt |
+| `unregister-namespace` | `prefix` | `NamespaceRegistry.unregisterNamespace` |
+| `register-node-types` | `cnd` (and optional `reregisterExisting`), or `types` (and optional `allowUpdate`) | A CND imported as Jackrabbit's `CndImporter` does (a namespace declaration Oak refuses is skipped, as it skips it), or JSON node type templates registered as `NodeTypeManager.registerNodeTypes`; the registry is recompiled and, for a change that is not trivial, the whole repository re-validated |
+| `unregister-node-types` | `names` | `NodeTypeManager.unregisterNodeTypes` |
+| `register-privilege` | `name`, optional `abstract`, `aggregates` | `PrivilegeManager.registerPrivilege`, with the next free bits and `jcr:all` updated |
+
+### Versioning
+
+| `op` | Fields | Effect |
+|---|---|---|
 | `checkin` | `path` | `VersionManager.checkin`: a new version of a checked-out versionable node, which ends checked in; nothing for a checked-in one |
-| `checkout` | `path` | `VersionManager.checkout` of a checked-in versionable node |
+| `checkout` | `path` | `VersionManager.checkout` |
 | `checkpoint` | `path` | `VersionManager.checkpoint`: `checkin` then `checkout` |
 | `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in |
-| `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel` on the node's history; the label is a JCR name (an expanded `{uri}local` is stored under its prefix), judged as Oak judges it |
+| `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel`; the label is a JCR name (an expanded `{uri}local` is stored under its prefix) |
 | `remove-version-label` | `path`, `label` | `VersionHistory.removeVersionLabel` |
-| `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking its predecessors and successors and dropping its labels |
-| `add-ace` | `path` (or `null`), `principal`, `allow`, `privileges`, optional `restrictions` | `JackrabbitAccessControlList.addEntry` on the node's policy (merging as Oak does), then `setPolicy` |
+| `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking predecessors and successors and dropping its labels |
+
+**A change on a versionable node creates a new version**
+([`write-versioning.md`](analysis/write-versioning.md) §5). Every
+versionable node whose versioned state the batch changes — a property or
+child its on-parent-version actions copy into a version, anywhere in the
+scope a check-in freezes — ends the batch with one new version recording
+the result, and in the check-out state it had before: a checked-out node is
+check-pointed after the save, a checked-in one is checked out before the
+content operations and checked in after them. Nested versionable nodes are
+checked in deepest first. A versionable node that is only moved or
+renamed, newly created (it gets its history and root version, as Oak
+does), removed or unversioned gets no version. `--no-auto-version` turns
+this off and saves as Oak's plain session does.
+
+Every effect of Oak's `VersionHook` and `VersionablePathHook` is
+reproduced either way: version histories with their root version and
+labels node for every new versionable node, the `rep:VersionablePaths`
+path of each, `jcr:copiedFrom` on copies, the removal of an empty history
+with its versionable node, and the index entries of everything written
+under `/jcr:system/jcr:versionStorage`. Each `jcr:created` the version
+code writes comes from the batch's clock and is strictly increasing per
+check-in.
+
+### Access control
+
+| `op` | Fields | Effect |
+|---|---|---|
+| `add-ace` | `path` (or `null` for the repository policy), `principal`, `allow`, `privileges`, optional `restrictions` | `JackrabbitAccessControlList.addEntry` on the node's policy (merging as Oak does), then `setPolicy` |
 | `remove-ace` | as `add-ace` | Remove the first equal entry, then `setPolicy` |
 | `order-ace` | `path`, `entry`, `before` (entry or `null` for last) | `orderBefore`, then `setPolicy` |
 | `set-acl` | `path`, `entries` (may be empty) | Replace every entry, adding each given one in order, then `setPolicy` |
 | `remove-acl` | `path` | `removePolicy`: the ACL goes, the mixin stays |
-| `add-principal-entry` | `principal`, `effectivePath` (or `null`), `privileges`, optional `restrictions` | Append an entry to the system user's principal-based policy, then `setPolicy` |
+| `add-principal-entry` | `principal`, `effectivePath` (or `null`), `privileges`, optional `restrictions` | Append an entry to a system user's principal-based policy, then `setPolicy` |
 | `remove-principal-entry` | as `add-principal-entry` | Remove the equal entry, then `setPolicy` |
 | `order-principal-entry` | `principal`, `entry`, `before` | `orderBefore`, then `setPolicy` |
 | `set-principal-policy` | `principal`, `entries` | Replace every entry, then `setPolicy` |
 | `remove-principal-policy` | `principal` | `removePolicy` on the system user |
+
+Each operation reads the policy as Oak's manager does, edits it, and
+writes it back as `setPolicy` does: the whole ACL is rewritten, merged
+entries included, every entry named by its position (`allow`, `deny1`,
+`allow2`, …) and its `rep:privileges` in Oak's order. The principal-based
+family addresses a system user below `/home/users/system/sling`. The
+commit runs `AccessControlValidator` and `PolicyValidator`, then
+`PermissionHook`: the permission store under
+`/jcr:system/rep:permissionStore/default` follows every ACL the batch
+adds, changes or removes — directly, or inside a moved, renamed, copied or
+removed subtree, or with a dropped `rep:AccessControllable` — with Oak's
+hashed paths, collision nodes and `rep:numPermissions` counters. Policy
+nodes stay protected: generic operations on them are judged as the session
+judges them.
+
+### Users and groups
+
+| `op` | Fields | Effect |
+|---|---|---|
 | `create-user` | `id`, optional `password` or `passwordHash`, `principal`, `intermediatePath`, `nodeName`, `created`, `createdBy` | `UserManager.createUser`, with `AccessControlAction`'s entry |
 | `create-system-user` | `id`, optional `intermediatePath`, `nodeName`, `created`, `createdBy` | `UserManager.createSystemUser` below `/home/users/system` |
 | `create-group` | `id`, optional `principal`, `intermediatePath`, `nodeName`, `created`, `createdBy` | `UserManager.createGroup`, with `AccessControlAction`'s entry |
@@ -461,28 +279,27 @@ the batch has not touched in stored order, then the touched ones in Java
 | `remove-authorizable-property` | `id`, `property` (relative path) | `Authorizable.removeProperty`; an absent property is reported |
 | `remove-authorizable` | `id` | `Authorizable.remove`: the node and its subtree |
 
-Each registration is its own commit, as Oak's registry calls are: the
-registrations come first in a batch, each sees the ones before it, and the
-content operations after them see what they registered. Oak's failures are
-reported by their codes (`NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
-`PRIV-41`…`PRIV-53`) or by the exception the API throws
-(`NamespaceRegistry`, `NodeTypeManager`, `CndImporter`, `PrivilegeManager`).
-A CND's namespace declaration Oak refuses is skipped, as `CndImporter`
-skips it.
+Authorizables are managed as an administrative session with Sling's
+configuration does ([`write-user-management.md`](analysis/write-user-management.md)
+§9): random 21-character node names, one folder level below `/home/users`,
+`/home/groups` and `/home/users/system`, SHA-256 password hashes of 1000
+iterations with an 8-byte salt, and the best-effort member import. A
+creation writes the folders, the autocreated items, `rep:authorizableId`,
+the content ID as `jcr:uuid` (a name UUID of the lower-cased ID, so IDs are
+unique case-insensitively), the principal, the password hash, and
+`AccessControlAction`'s entry — `jcr:all` for a user other than `admin` and
+`anonymous`, `jcr:read` for a group, none for a system user. Members are
+stored as `rep:members` weak references, at most 100 per property, the rest
+on `rep:membersList` overflow nodes, in the Java hash order Oak writes
+them in. An operation finds an authorizable by ID as Oak's user manager
+does: one created earlier in the batch, or the committed one the `uuid`
+index names. What Oak reports without failing is listed as a `user` line
+and does not refuse the batch. The commit runs `UserValidator`,
+`CacheValidator`, `TokenValidator` and `ExternalIdentityValidator` over
+every batch, so generic operations on user content are judged as Oak
+judges them.
 
-The version operations address a versionable node by path and are also
-commits of their own, made through the version manager: they come after
-the registrations and before every content operation, and automatic
-versioning judges the content operations against their result. Oak's
-failures are reported by their exception (`VersionException`,
-`LabelExistsVersionException`, `ItemExistsException`,
-`UnsupportedRepositoryOperationException`) or commit code
-(`OakVersion0002` for a label on the root version, `OakVersion0007` for
-removing it, `OakIntegrity0001` for removing a version still referenced).
-
-`jcr:primaryType` and `jcr:mixinTypes` are never set as properties; they
-have their own fields (`primaryType`, `mixins`, `set-mixins`,
-`set-primary-type`).
+### Examples
 
 ```json
 {"op":"test","path":"/content/site/en/jcr:content","property":"jcr:title","equals":{"type":"String","value":"Home"}}
@@ -510,6 +327,24 @@ have their own fields (`primaryType`, `mixins`, `set-mixins`,
 {"op":"restore","path":"/content/site/fr","version":"1.2"}
 ```
 
+```json
+{"op":"add-ace","path":"/content/site","principal":"editors","allow":true,"privileges":["jcr:read","jcr:write"],"restrictions":{"rep:glob":{"type":"String","value":"/x"}}}
+{"op":"order-ace","path":"/content/site","entry":{"principal":"b","allow":false,"privileges":["jcr:write"]},"before":{"principal":"a","allow":true,"privileges":["jcr:read"]}}
+{"op":"set-acl","path":null,"entries":[{"principal":"admins","allow":true,"privileges":["jcr:namespaceManagement"]}]}
+{"op":"remove-acl","path":"/content/site"}
+{"op":"add-principal-entry","principal":"my-service","effectivePath":"/content","privileges":["jcr:read"]}
+```
+
+```json
+{"op":"create-user","id":"jdoe","password":"secret","principal":"John Doe"}
+{"op":"create-system-user","id":"my-service","intermediatePath":"system/myapp"}
+{"op":"create-group","id":"editors"}
+{"op":"add-members","group":"editors","members":["jdoe"]}
+{"op":"set-authorizable-property","id":"jdoe","property":"profile/email","value":{"type":"String","value":"jdoe@example.com"}}
+{"op":"grant-impersonation","id":"jdoe","principal":"my-service"}
+{"op":"disable-user","id":"jdoe","reason":"left"}
+```
+
 ## Values
 
 Every property names its JCR type, using JCR's own type names: `String`,
@@ -522,7 +357,7 @@ as they are to Oak.
 | Type | JSON | Accepted |
 |---|---|---|
 | `Long` | integer | within 64 bits, read exactly (not through a double) |
-| `Double` | number, or `"NaN"`, `"Infinity"`, `"-Infinity"` | finite numbers; stored as Java's `Double.toString` renders them |
+| `Double` | number, or `"NaN"`, `"Infinity"`, `"-Infinity"` | stored as Java's `Double.toString` renders them |
 | `Boolean` | `true` / `false` | |
 | `Date` | string | only Jackrabbit's `±YYYY-MM-DDThh:mm:ss.SSSTZD`, what Oak's `ISO8601.parse` accepts |
 | `Decimal` | string | what `new BigDecimal(text)` accepts; stored in `BigDecimal.toString` form (`"1e3"` becomes `"1E+3"`) |
@@ -539,10 +374,235 @@ Binary sources:
   prints, so a printed node round-trips without copying content.
 - `{"external":"<blob id>"}` — an existing external blob reference.
 
-## What the format refuses
+Value constraints of every type are evaluated as Oak evaluates them,
+regular expressions with Java's `java.util.regex` semantics
+([`java-regex.md`](analysis/java-regex.md)).
 
-Parsing refuses the batch at the first invalid line, naming the line and
-the field (for example `line 4: value.values[2]: must be a string`):
+## What the commit writes besides the batch
+
+### What the session generates
+
+froe writes what Oak's session and commit editors would, and lists each
+generated value (`generated` lines, the JSON `generated` array) by node,
+property and kind:
+
+| Kind | What |
+|---|---|
+| `identifier` | A random version 4 `jcr:uuid` — autocreated, given to a copied referenceable node, or of a version history, version or frozen node — or an authorizable's name UUID. |
+| `time` | A generated date — `jcr:created`, `jcr:lastModified`, a version's `jcr:created` — from `--now` in `--time-zone`, at millisecond precision; or a `LONG` clock reading. |
+| `user` | The session user (`--user`) for `jcr:createdBy`, `jcr:lastModifiedBy`, `jcr:lockOwner`. |
+| `counter` | An atomic counter's `oak:counter`: an `oak:increment` added on a `mix:atomicCounter` node is consolidated at commit, as Oak's synchronous `AtomicCounterEditor` does. |
+| `seed` | The random `seed` a synchronous `counter` index draws when it has none. |
+| `node-name` | A new authorizable's random node name (`RandomAuthorizableNodeName`). |
+| `salt` | The random salt of a password hashed from plaintext. |
+
+Autocreated items are written when a node is added, copied, given a mixin
+or a new primary type: random identifiers, the clock, the session user, a
+definition's default values otherwise, and autocreated child nodes. A node
+added without `primaryType` — or any reported node that has none — gets
+its parent's default child type. Removing a mixin removes the properties
+and children only it defined. A lock writes `jcr:lockIsDeep` and
+`jcr:lockOwner`.
+
+### Indexes
+
+froe runs Oak's index stage (`IndexUpdate`) over every commit of the batch:
+
+- **Synchronous property-family indexes** — `property`, unique and
+  `reference` definitions without `async`, or whose `async` lists `nrt` or
+  `sync` — are updated in the same commit, entry by entry, as Oak's
+  `PropertyIndexEditor` and `ReferenceEditor` would: the content mirror
+  with empty nodes pruned, the unique `entry` lists,
+  `:references`/`:weakreferences`, and the approximate `:count_*`
+  counters. A synchronous `counter` keeps its `:index` counts.
+- **Definitions are content.** Adding, changing, removing, renaming,
+  moving or copying a definition — under `/oak:index` or any content
+  node's `oak:index`, where it indexes that node's subtree — is judged as
+  Oak judges it. A definition that is new, or carries `reindex = true`, is
+  rebuilt in the same commit over its owner's subtree (`reindexCount`
+  raised, hidden children removed unless they carry
+  `retainNodeInReindex`, `corrupt` cleared); `reindex-async` moves it to
+  the `async-reindex` lane instead. A type without a provider gains
+  `reindex = true`; a `corrupt` definition is skipped.
+- **The disabler**: a rebuilt definition with `supersedes` raises
+  `:disableIndexesOnNextCycle`, and the next commit marks the superseded
+  definitions `disabled` (or removes a node type from their
+  `declaringNodeTypes`).
+- **Composite-mount storage** (`:oak:mount-*` children) is left alone by
+  incremental updates and removed by a rebuild, as Oak does.
+- **A hybrid Lucene definition** (`async` plus `nrt` or `sync`) keeps its
+  `:property-index` for its `sync` properties; a `unique` one is checked
+  against that store and the persisted Lucene index, as Oak does.
+- **A Lucene definition without `async`** is rebuilt whole with
+  `froe index reindex`'s Lucene rebuild in each commit that touches
+  content.
+- **Asynchronous indexes** are not written: Oak's lane compares its
+  checkpoint with the new head on its next cycle and indexes the edit
+  itself.
+
+The permission store and version storage are written as Oak writes them:
+version storage before the index stage (so its content is indexed), the
+permission store after it.
+
+### Binaries in a data store
+
+The data store's configuration is not recorded in the segment store, so
+froe infers it: a store whose archives reference external binaries needs
+`--data-store` naming the `FileDataStore` root to take new binary content.
+A store configured with a data store that holds no external reference yet
+looks like one without; name the data store for it too, or froe keeps new
+binaries in segments, which Oak reads equally
+([`write-registration-and-blobs.md`](analysis/write-registration-and-blobs.md)
+§6).
+
+With `--data-store`, as Oak's segment writer and data store blob store do:
+a binary under 16 512 bytes stays in a segment; one up to the minimum
+record length gets an in-memory `0x…` id and no file; a larger one is
+stored at `DIR/ab/cd/ef/<sha-256>` and named `<sha-256>#<length>`. The
+record is written to a temporary file in `DIR`, fsynced and linked into
+place — an existing record is never rewritten, only its modification time
+advanced — and every record is durable before the head moves. A failed
+batch can leave records nothing references, which Oak's data store garbage
+collection removes and a retry reuses. `--dry-run` prints each id without
+writing. froe follows no symbolic link below `DIR`, and does not accept a
+directory holding none of the records the store references.
+
+## Generated values and replay
+
+Every value froe draws — identifiers, times, seeds, node names, salts —
+can be fixed, so a batch can be replayed exactly:
+
+- **The apply shows what it publishes.** A confirmed run plans under the
+  lock, prints the plan, and then writes the batch reusing every value that
+  plan generated, so the identifiers and times in the plan are the ones
+  published. The head cannot move while the lock is held; if the values
+  written ever differed from the plan's, the run stops before publishing.
+- **`--generated FILE`** reuses the values of an earlier run. The file is
+  the `--output json` outcome of that run — a `--dry-run` included — or
+  JSON lines of `{"path","property","kind","value"}` entries, in the order
+  they were generated:
+
+  ```console
+  $ froe apply STORE edits.jsonl --dry-run --output json > plan.json
+  $ froe apply STORE edits.jsonl --generated plan.json --expect-head <head_before of plan.json>
+  ```
+
+  Each time the batch generates a value, it takes the first unused entry of
+  the same kind for the same node and property instead of drawing. A node
+  name is drawn before its node's path is known, so node names are taken
+  in order and checked against their path once it is. A pinned time takes
+  precedence over `--now`, a pinned user over `--user`. Values froe derives
+  rather than draws — an authorizable's `jcr:uuid`, an atomic counter's
+  total — must equal the entry. Each value must be one froe could have
+  generated: a lower-case UUID, a JCR date as Oak writes it (or epoch
+  milliseconds for a `LONG` clock reading), a 64-bit integer, a
+  21-character node name, a 16-digit hex salt. An entry that does not fit
+  where it is used, or that the batch never uses, rejects the batch —
+  a replay is exact or does not happen.
+- **Operation fields** fix single values too: `create-user`,
+  `create-system-user` and `create-group` take `nodeName`, `created` and
+  `createdBy`, and `passwordHash` stores a hash verbatim.
+
+## What is refused
+
+A refused batch is refused whole, before anything is published, naming
+the operation, the path and the reason. Besides malformed input (below)
+and the preconditions you set yourself (`test`, `--expect-head`,
+`--generated`), froe refuses only what Oak itself fails, and the cases the
+plan decided to refuse.
+
+### What Oak fails
+
+froe raises the failure Oak would raise for the same calls, named by its
+exception or commit-failure code:
+
+- **The session**: a protected item set, supplied or removed
+  (`ConstraintViolationException`, *Item is protected* — this covers the
+  protected parts of `/jcr:system`: version storage, activities,
+  configurations, `jcr:nodeTypes`, `rep:privileges`; rule
+  `R-system-protected`); a property no definition matches, a single value
+  over a multi-valued definition or the reverse, a missing node
+  (`ConstraintViolationException`, `PathNotFoundException`,
+  `ItemExistsException`); a conversion that fails (`ValueFormatException`);
+  a lock on a node that is not lockable or already locked, an unlock of a
+  node that is not locked, a version operation on a node locked by another
+  session (`LockException`; `R-lock`).
+- **Commit hooks**: `TypeEditor` (`CommitFailedException` type
+  `Constraint`, including every value constraint), `NameValidator` (type
+  `Name`), referential integrity (`OakIntegrity0001`), a duplicate unique
+  key (`OakConstraint0030`), `rep:MergeConflict` (`ConflictValidator`,
+  `OakState0001`; `R-merge-conflict`), any change at or below the
+  permission store (`OakConstraint0041`; `R-permission-store`).
+- **The index stage** (`IndexUpdate`), named by Oak's exception: a
+  multi-valued `reindex`, a `corrupt` that is not a date, an `async`
+  naming no single lane, a duplicate key found by a rebuild, a property
+  definition without `propertyNames`, a `valuePattern` Java cannot
+  compile, a hybrid definition without `indexRules`, whose storage lacks
+  `head` or `entry`, or whose unique value another node already holds, and
+  a Lucene setting Oak cannot convert.
+- **Registration**: `NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
+  `PRIV-41`…`PRIV-53`, or the exception `NamespaceRegistry`,
+  `NodeTypeManager`, `CndImporter` or `PrivilegeManager` throws —
+  including content still using a type being unregistered, and a
+  `register-privilege` after a content operation, which Oak's privilege
+  manager refuses while the session has pending changes
+  (`InvalidItemStateException`; `R-registration-order`).
+- **Versioning**: with `--no-auto-version`, an edit a checked-in node
+  forbids (`VersionException`, `OakVersion0001`, `OakVersion0000`); a
+  changed version property (`OakConstraint0100`); an ABORT item in a
+  check-in's frozen scope (`OakVersion0003`); a version operation on a
+  node that is not versionable (`UnsupportedRepositoryOperationException`);
+  a label that exists or a version that does not (`VersionException`,
+  `LabelExistsVersionException`, `ItemExistsException`); a label on the
+  root version (`OakVersion0002`), removing the root version
+  (`OakVersion0007`) or a version still referenced (`OakIntegrity0001`).
+- **Access control**: a call Oak's manager throws on
+  (`AccessControlException` and the API's other exceptions; `R-ac-api`) —
+  a missing node, a target that is itself access-control content, an
+  empty, unknown or abstract privilege, an empty principal, a restriction
+  Oak does not support, no policy to remove, an entry the policy does not
+  hold; a `rep:policy` without the mixin or an unregistered mixin
+  (`R-ac-not-controllable`); a principal-based edit for a principal that is
+  not a system user below `/home/users/system/sling` (`R-ac-principal`);
+  the validators' codes `OakAccessControl0001`–`0013`, `0030`–`0039` and
+  `OakConstraint0021` (`R-ac-validator`); a missing permission root of
+  workspace `default`, on which `PermissionHook` fails (`R-ac-workspace`).
+- **Users and groups**: a call Oak's user manager throws on, with its
+  exception (`AuthorizableExistsException`, `ConstraintViolationException`,
+  `RepositoryException`, …; `R-um-api`) — an existing ID or principal, the
+  reserved `everyone` principal for a user, a path outside the authorizable
+  root or a system user outside `system`, a missing or wrong kind of
+  authorizable, a system user's password, disabling or removing `admin`, a
+  property with no matching or a protected definition; an ID or principal
+  created twice in one batch (`OakConstraint0030`; `R-um-duplicate`); the
+  validators' codes `OakConstraint0020`–`0029`, `0032`–`0034`,
+  `0061`–`0069` and `0070`–`0075` (`R-user-validator`).
+
+### What froe refuses by decision
+
+Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
+refuse these, because Oak's own result would depend on diff order, stack
+depth or a Java hash collision under one in a billion, or because Oak
+itself cannot write the target:
+
+| Rule | Refused | Why |
+|---|---|---|
+| `R-ac-root` | The root's policy and the repository policy both lose principals in one batch | Oak keeps only one removal, in a diff order; save them in two batches |
+| `R-ac-collision` | Removing a permission-store hash node that holds two or more collision children | Oak's promotion follows an enumeration order |
+| `R-version-restore` | A restore that needs a chained restore of a versioned child | Oak's chained restore depends on state froe does not reproduce |
+| `R-um-hash-order` | A member or impersonator set whose Java hash collection would build a tree bin | Below one in a billion |
+| `R-um-member-tiebreak` | Overflow nodes that tie for the fewest members after the batch changed `rep:membersList` | Oak's choice follows a hash order |
+| `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
+| `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
+| `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
+| `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
+
+## Malformed input
+
+Parsing rejects a batch (or a `--generated` file) at the first invalid
+line, naming the line and the field (for example
+`line 4: value.values[2]: must be a string`), before the repository is
+read:
 
 - malformed JSON, invalid UTF-8, lone surrogates, a line over 64 MiB, or
   nesting over 256 levels;
@@ -553,6 +613,11 @@ the field (for example `line 4: value.values[2]: must be a string`):
   same-name-sibling index, or contain `/`, `|`, `*` or a control character;
 - values whose JSON shape or text does not fit their type.
 
-What needs the repository — whether nodes exist, node-type rules,
-references, index constraints, and the hooks froe refuses to emulate — is
-judged when the batch is planned against the store.
+## If something goes wrong
+
+Everything is written into new archives before the head moves. A refusal,
+an error or a crash before the head moves leaves the store as it was plus
+unreferenced archives, which the next `froe compact` removes, and with
+`--data-store` possibly unreferenced records; rerun the batch. A crash
+after the head moved leaves the new head published; `froe journal` and
+`froe get --revision` show both revisions.

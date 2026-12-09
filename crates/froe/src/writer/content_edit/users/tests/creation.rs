@@ -283,3 +283,89 @@ fn paths_outside_the_roots_are_refused() {
         ["rep:AuthorizableFolder"]
     );
 }
+
+/// Stages `lines` over `head` reusing `pinned`.
+fn replay(
+    staged: &StagedSegments<'_>,
+    head: crate::segment::record::RecordIdentifier,
+    lines: &[&str],
+    pinned: &[crate::writer::content_edit::session::values::GeneratedValue],
+) -> crate::writer::content_edit::problem::EditResult<crate::writer::content_edit::StagedBatch> {
+    crate::writer::content_edit::pipeline::stage(
+        staged,
+        head,
+        &crate::writer::content_edit::fixture::operations(lines),
+        crate::writer::content_edit::pipeline::NewBinaries::Segments,
+        &crate::writer::content_edit::session::values::SessionValues::default().with_pins(pinned),
+        false,
+        &mut || {
+            Ok(crate::writer::record_writer::RecordWriter::new(
+                staged.sink(),
+                crate::writer::content_edit::fixture::GENERATION,
+            ))
+        },
+    )
+}
+
+/// A replay reuses the node name, the salt, the times and the identifiers
+/// a creation drew, so the user lands at the same path with the same
+/// hash; a node name pinned for another path, a derived identifier pinned
+/// to another value, or a value the batch never generates refuses it.
+#[test]
+fn a_replay_creates_the_same_authorizable() {
+    use crate::writer::content_edit::problem::{EditError, EditProblem};
+
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let lines = [r#"{"op":"create-user","id":"Bob","password":"secret"}"#];
+    let (first, first_head) = apply(&staged, head, &lines);
+    let path = first.users[0].path.clone();
+    for kind in [GeneratedKind::NodeName, GeneratedKind::Salt] {
+        assert!(first.generated.iter().any(|value| value.kind == kind));
+    }
+    let again = replay(&staged, head, &lines, &first.generated).unwrap();
+    assert_eq!(again.generated, first.generated);
+    let again_head = again.head_after.unwrap();
+    assert_eq!(again.users[0].path, path);
+    assert_eq!(
+        texts(&staged, again_head, &path, "rep:password"),
+        texts(&staged, first_head, &path, "rep:password")
+    );
+
+    let pinned_value = |change: &dyn Fn(&mut crate::writer::content_edit::GeneratedValue)| {
+        let mut pinned = first.generated.clone();
+        pinned.iter_mut().for_each(change);
+        match replay(&staged, head, &lines, &pinned) {
+            Err(EditError::Refused {
+                problem: EditProblem::PinnedValue { details, .. },
+                ..
+            }) => details,
+            Err(other) => panic!("expected a pinned-value refusal, got {other}"),
+            Ok(_) => panic!("the replay was accepted"),
+        }
+    };
+    let elsewhere = pinned_value(&|value| {
+        if value.kind == GeneratedKind::NodeName {
+            value.path = crate::writer::content_edit::fixture::path("/home/users/x/elsewhere");
+        }
+    });
+    assert!(elsewhere.contains("was generated for"), "{elsewhere}");
+    let derived = pinned_value(&|value| {
+        if value.kind == GeneratedKind::Identifier {
+            value.value = "00000000-0000-4000-8000-000000000000".to_owned();
+        }
+    });
+    assert!(derived.contains("derived from the batch"), "{derived}");
+    let mut extra = first.generated.clone();
+    let mut unused = extra[0].clone();
+    unused.path = crate::writer::content_edit::fixture::path("/content");
+    extra.push(unused);
+    match replay(&staged, head, &lines, &extra) {
+        Err(EditError::Refused {
+            problem: EditProblem::PinnedValue { details, .. },
+            ..
+        }) => assert!(details.contains("generates no"), "{details}"),
+        other => panic!("expected a pinned-value refusal, got {other:?}"),
+    }
+}
