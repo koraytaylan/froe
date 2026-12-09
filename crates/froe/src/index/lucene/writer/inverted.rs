@@ -35,6 +35,24 @@ use crate::index::lucene::codec::segment_info::SegmentDirectory;
 use crate::index::lucene::codec::stored_fields::StoredFieldsWriter;
 use crate::index::lucene::writer::{DocValue, Document, Field, MAXIMUM_TERM_LENGTH, borrow_stored};
 
+/// How the writer's refusal of a doc-value type change begins.
+const DOC_VALUES_TYPE_CHANGE: &str = "doc-value type change: the field";
+
+/// Whether an error is the writer's refusal of a field whose doc-value
+/// type a later document changes — Lucene's own `FieldInfos.FieldNumbers
+/// .addOrGet` throws `IllegalArgumentException("cannot change DocValues
+/// type from … to … for field …")` there, a non-aborting exception that
+/// leaves the document behind as a deleted one, which this writer does
+/// not write.
+#[must_use]
+pub fn is_doc_values_type_change(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::InvalidFormat { details }
+            if details.starts_with(DOC_VALUES_TYPE_CHANGE)
+    )
+}
+
 /// The analyzer's default position-increment gap between two values of one
 /// field: **zero**, so the next value continues where the last left off.
 const POSITION_INCREMENT_GAP: i64 = 0;
@@ -307,9 +325,9 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     Some(existing) if existing != kind => {
                         return Err(Error::InvalidFormat {
                             details: format!(
-                                "the field {} is already {existing:?} doc values and this \
-                                 document makes it {kind:?}; a type change is refused, not \
-                                 reconciled",
+                                "{DOC_VALUES_TYPE_CHANGE} {} is already {existing:?} doc values \
+                                 and this document makes it {kind:?}; a type change is refused, \
+                                 not reconciled",
                                 field.name
                             ),
                         });

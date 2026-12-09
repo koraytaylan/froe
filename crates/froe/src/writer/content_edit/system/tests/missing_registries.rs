@@ -82,3 +82,27 @@ fn a_privilege_registration_without_its_store_is_oaks_failure() {
         "{details}"
     );
 }
+
+#[test]
+fn a_privilege_store_without_jcr_all_gets_one_from_the_hook() {
+    // `JcrAllCommitHook` calls `nodeBuilder.child("jcr:all")`: the node is
+    // created bare and given the new privilege's name and bits.
+    let (segments, head) = initial_without(&["rep:privileges/jcr:all"]);
+    let staged = StagedSegments::new(&segments);
+    let head = apply(
+        &staged,
+        head,
+        &[
+            &cnd_line(BUILT_INS),
+            r#"{"op":"register-namespace","prefix":"ex","uri":"http://example.com/ns/1.0"}"#,
+            r#"{"op":"register-privilege","name":"ex:approve","aggregates":[]}"#,
+        ],
+    );
+    let all = "/jcr:system/rep:privileges/jcr:all";
+    assert_eq!(values(&staged, head, all, "rep:aggregates"), ["ex:approve"]);
+    assert_eq!(
+        values(&staged, head, all, "rep:bits"),
+        [(1_i64 << 21).to_string()]
+    );
+    assert!(values(&staged, head, all, "jcr:primaryType").is_empty());
+}

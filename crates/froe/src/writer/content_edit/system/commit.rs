@@ -281,11 +281,11 @@ pub(crate) fn validate_privileges(
         .filter(|name| !old.children.contains_key(name))
         .collect();
     for name in &added {
-        privileges::validate(&old, &new, name)?;
+        privileges::validate(before.provider(), &old, &new, name)?;
     }
     if old.property("rep:next") != new.property("rep:next") {
-        let expected = privileges::PrivilegeBits::of(&old, "rep:next")?.next();
-        if privileges::PrivilegeBits::of(&new, "rep:next")? != expected {
+        let expected = privileges::PrivilegeBits::of(before.provider(), &old, "rep:next")?.next();
+        if privileges::PrivilegeBits::of(after.provider(), &new, "rep:next")? != expected {
             return Err(privilege_failure(
                 "PRIV-43",
                 "CONSTRAINT 43: Next bits not updated",
@@ -309,7 +309,7 @@ pub(crate) fn update_jcr_all<'provider>(
     };
     let mut store = MemoryNode::read(&stored)?;
     for name in added {
-        privileges::update_jcr_all(&mut store, name)?;
+        privileges::update_jcr_all(provider, &mut store, name)?;
     }
     let target = tree
         .node_at_segments(&["jcr:system", "rep:privileges"], false)?

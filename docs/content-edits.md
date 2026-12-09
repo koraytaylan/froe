@@ -133,19 +133,21 @@ successive JCR calls in one session do.
 Oak commits more than once for some calls, and froe stands for each of
 those commits inside the batch:
 
-- **Save boundaries.** A `copy`, `lock` or `unlock` is a save boundary:
-  Oak's `Workspace.copy` and `LockManager` commit on their own, so froe
-  stands for `save()` before it and continues from its commit. Every
+- **Save boundaries.** A `copy`, `lock`, `unlock` or registration is a
+  save boundary: Oak's `Workspace.copy`, `LockManager` and the registries
+  commit on their own, so froe stands for `save()` before it and continues
+  from its commit. Every
   commit check runs at each boundary — a batch whose earlier part Oak
   would refuse to save is refused, even if a later operation would have
   repaired it. After the boundary, a node the batch added or copied is
   stored content: a later `move` or `rename` of it records its
   `:source-path`.
-- **Registrations** are commits of the registries, made first: they form a
-  prefix of the batch, each sees the ones before it, and the content
-  operations after them see what they registered.
-- **Version operations** are commits of the version manager, made after
-  the registrations and before every content operation; automatic
+- **Registrations** are commits of the registries, at their place in the
+  batch: the content before one is saved first, and what follows sees what
+  it registered. Content that uses a prefix before the prefix's
+  registration fails as Oak's `NameValidator` fails it.
+- **Version operations** are commits of the version manager, made before
+  every content operation; automatic
   versioning judges the content operations against their result.
 - **Automatic versioning** adds the check-outs before the content commits
   and the check-ins after them (see [Versioning](#versioning)).
@@ -526,9 +528,11 @@ exception or commit-failure code:
   `ItemExistsException`); a conversion that fails (`ValueFormatException`);
   a lock on a node that is not lockable or already locked, an unlock of a
   node that is not locked, a version operation on a node locked by another
-  session (`LockException`; `R-lock`).
+  session (`LockException`; `R-lock`); a stored binary whose content Oak
+  cannot read when it converts or measures it (`IllegalArgumentException`).
 - **Commit hooks**: `TypeEditor` (`CommitFailedException` type
-  `Constraint`, including every value constraint), `NameValidator` (type
+  `Constraint`, including every value constraint, and code 1 for a node it
+  validates in full that has no primary type), `NameValidator` (type
   `Name`), referential integrity (`OakIntegrity0001`), a duplicate unique
   key (`OakConstraint0030`), `rep:MergeConflict` (`ConflictValidator`,
   `OakState0001`; `R-merge-conflict`), any change at or below the
@@ -543,10 +547,12 @@ exception or commit-failure code:
 - **Registration**: `NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
   `PRIV-41`…`PRIV-53`, or the exception `NamespaceRegistry`,
   `NodeTypeManager`, `CndImporter` or `PrivilegeManager` throws —
-  including content still using a type being unregistered, and a
-  `register-privilege` after a content operation, which Oak's privilege
-  manager refuses while the session has pending changes
-  (`InvalidItemStateException`; `R-registration-order`).
+  including content still using a type being unregistered; and the
+  exceptions the hooks throw over a stored registry: a namespace mapped to
+  the empty URI, whose `rep:nsdata` entry has no name
+  (`IllegalArgumentException`), privilege bits Oak cannot read as longs
+  (`NumberFormatException`, or `IllegalArgumentException` for a single
+  negative value), a stored circular aggregation (`StackOverflowError`).
 - **Versioning**: with `--no-auto-version`, an edit a checked-in node
   forbids (`VersionException`, `OakVersion0001`, `OakVersion0000`); a
   changed version property (`OakConstraint0100`); an ABORT item in a
@@ -555,7 +561,12 @@ exception or commit-failure code:
   a label that exists or a version that does not (`VersionException`,
   `LabelExistsVersionException`, `ItemExistsException`); a label on the
   root version (`OakVersion0002`), removing the root version
-  (`OakVersion0007`) or a version still referenced (`OakIntegrity0001`).
+  (`OakVersion0007`) or a version still referenced (`OakIntegrity0001`);
+  over damaged version storage, the runtime exception Oak's version code
+  throws (`NullPointerException`, `IllegalArgumentException` *Not
+  referenceable*, `IllegalStateException`, `NumberFormatException`, …). A
+  check-in whose version name already exists in the history reuses that
+  version node, as Oak's `createVersion` does.
 - **Access control**: a call Oak's manager throws on
   (`AccessControlException` and the API's other exceptions; `R-ac-api`) —
   a missing node, a target that is itself access-control content, an
@@ -573,7 +584,9 @@ exception or commit-failure code:
   reserved `everyone` principal for a user, a path outside the authorizable
   root or a system user outside `system`, a missing or wrong kind of
   authorizable, a system user's password, disabling or removing `admin`, a
-  property with no matching or a protected definition; an ID or principal
+  property with no matching or a protected definition, an intermediate
+  path with an empty element or one that climbs above the root, an
+  identifier path whose identifier is not a UUID; an ID or principal
   created twice in one batch (`OakConstraint0030`; `R-um-duplicate`); the
   validators' codes `OakConstraint0020`–`0029`, `0032`–`0034`,
   `0061`–`0069` and `0070`–`0075` (`R-user-validator`).
@@ -583,7 +596,9 @@ exception or commit-failure code:
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on diff order, stack
 depth or a Java hash collision under one in a billion, or because Oak
-itself cannot write the target:
+itself cannot write the target. The last three rows are different: Oak
+accepts those commits, and froe does not yet build what Oak writes for
+them:
 
 | Rule | Refused | Why |
 |---|---|---|
@@ -595,7 +610,14 @@ itself cannot write the target:
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
 | `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
-| `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
+| `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
+| `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
+| `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
+| `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
+| `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |
+| `R-sync-lucene` | A synchronous `lucene` definition using `function`, `dynamicBoost`, `useInSimilarity`, `similarityTags`, a codec other than `oakCodec`, a `maxFieldLength` of zero, a consumer-registered analyzer or no `indexRules`, or content whose text only a real Tika parser extracts | Not yet built: Oak indexes these, froe does not reproduce the documents |
+| `R-sync-lucene-dropped-document` | Content giving one ordered `:dv` field two doc-value types | Oak's editor leaves a deleted document in the segment, which froe's writer does not write |
+| `R-hybrid-definition` | A hybrid definition without `indexRules` | Not yet built: Oak's editor rewrites the old-format definition in the commit |
 
 ## Malformed input
 

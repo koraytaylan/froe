@@ -314,3 +314,263 @@ fn a_hybrid_unique_check_reads_the_persisted_lucene_index() {
     );
     assert_eq!(failure(result), "accepted");
 }
+
+// §6.6: what a definition without `async` keeps that plan 0010's reindex
+// refuses.
+
+/// A synchronous Lucene definition over `rules`, flagged for a rebuild.
+fn synchronous_lucene_over(rules: Node) -> Node {
+    Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .string(
+            "codec",
+            crate::index::lucene::documents::rules::OAK_CODEC_NAME,
+        )
+        .boolean("reindex", true)
+        .child("indexRules", rules)
+}
+
+/// One rule for `node_type` over `properties`.
+fn rule_over(node_type: &str, properties: Node) -> (String, Node) {
+    (
+        node_type.to_owned(),
+        Node::typed("nt:unstructured").child("properties", properties),
+    )
+}
+
+fn rules(list: Vec<(String, Node)>) -> Node {
+    list.into_iter()
+        .fold(Node::typed("nt:unstructured"), |rules, (name, rule)| {
+            rules.child(&name, rule)
+        })
+}
+
+/// The paths the persisted `:data` of `/oak:index/lucene` holds for one
+/// term of one field.
+fn lucene_paths(
+    store: &MemorySegments,
+    head: RecordIdentifier,
+    field: &str,
+    term: &str,
+) -> Vec<String> {
+    let definition = node(store, head, "/oak:index/lucene");
+    let read =
+        crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene").unwrap();
+    let mut paths = crate::index::lucene::term_lookup::stored_paths_for_term(
+        store,
+        &definition,
+        &read,
+        field,
+        term,
+        10,
+    )
+    .unwrap();
+    paths.sort();
+    paths
+}
+
+fn touch(store: &mut MemorySegments, head: RecordIdentifier) -> String {
+    failure(commit(
+        store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+    ))
+}
+
+#[test]
+fn sync_and_unique_property_definitions_only_force_the_property_index_without_async() {
+    // `LuceneIndexEditorProvider.getIndexEditor` creates no
+    // `PropertyIndexUpdateCallback` without `nrt`/`sync`: no
+    // `:property-index`, no uniqueness check — two holders of one "unique"
+    // title are both indexed.
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![rule_over(
+                "nt:unstructured",
+                Node::typed("nt:unstructured")
+                    .child(
+                        "title",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:title")
+                            .boolean("unique", true),
+                    )
+                    .child(
+                        "description",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:description")
+                            .boolean("sync", true)
+                            .boolean("analyzed", true),
+                    ),
+            )])),
+        )],
+        Node::typed("nt:unstructured")
+            .child("a", titled("alpha"))
+            .child("b", titled("alpha")),
+    );
+    let (head, staged) = commit(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+    )
+    .unwrap();
+    assert_eq!(staged.index.rebuilt.len(), 1);
+    let definition = node(&store, head, "/oak:index/lucene");
+    assert!(child(&definition, ":property-index").is_none());
+    assert_eq!(
+        lucene_paths(&store, head, "jcr:title", "alpha"),
+        ["/content/a", "/content/b"]
+    );
+}
+
+#[test]
+fn a_synchronous_node_type_rule_is_an_ordinary_node_type_index_without_async() {
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![(
+                "nt:folder".to_owned(),
+                Node::typed("nt:unstructured").boolean("sync", true),
+            )]))
+            .boolean("nodeTypeIndex", true),
+        )],
+        Node::typed("nt:unstructured").child("folder", Node::typed("nt:folder")),
+    );
+    assert_eq!(touch(&mut store, head), "accepted");
+}
+
+#[test]
+fn compat_version_one_names_analyzed_fields_by_the_bare_property() {
+    // `LuceneDocumentMaker.constructAnalyzedPropertyName` under V1, and
+    // `ReindexOperations` writes `:version` = `compatVersion`.
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![rule_over(
+                "nt:unstructured",
+                Node::typed("nt:unstructured").child(
+                    "title",
+                    Node::typed("nt:unstructured")
+                        .string("name", "jcr:title")
+                        .boolean("analyzed", true),
+                ),
+            )]))
+            .prop("compatVersion", PropertyType::Long, "1"),
+        )],
+        Node::typed("nt:unstructured").child("a", titled("Alpha Beta")),
+    );
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+    )
+    .unwrap();
+    assert_eq!(
+        long(&node(&store, head, "/oak:index/lucene"), ":version"),
+        Some(1)
+    );
+    assert_eq!(
+        lucene_paths(&store, head, "jcr:title", "beta"),
+        ["/content/a"]
+    );
+    assert!(lucene_paths(&store, head, "full:jcr:title", "beta").is_empty());
+}
+
+/// Two rules, each typing the ordered `count` its own way, over
+/// `content`.
+fn ordered_conflict(first: &str, second: &str, content: Node) -> String {
+    let ordered = |declared: &str| {
+        Node::typed("nt:unstructured").child(
+            "count",
+            Node::typed("nt:unstructured")
+                .string("name", "count")
+                .boolean("propertyIndex", true)
+                .boolean("ordered", true)
+                .string("type", declared),
+        )
+    };
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            synchronous_lucene_over(rules(vec![
+                rule_over("nt:unstructured", ordered(first)),
+                rule_over("nt:folder", ordered(second)),
+            ])),
+        )],
+        content,
+    );
+    touch(&mut store, head)
+}
+
+#[test]
+fn an_ordered_property_two_rules_type_differently_is_refused_only_where_lucene_would_drop_a_document()
+ {
+    let both = || {
+        Node::typed("nt:unstructured")
+            .child(
+                "a",
+                Node::typed("nt:unstructured").prop("count", PropertyType::Long, "1"),
+            )
+            .child(
+                "b",
+                Node::typed("nt:folder").prop("count", PropertyType::Long, "2"),
+            )
+    };
+    // `LONG` and `DOUBLE` are both numeric doc values: one field, one type.
+    assert_eq!(ordered_conflict("Long", "Double", both()), "accepted");
+    // Numeric against sorted, with no node of the second rule: nothing
+    // conflicts.
+    assert_eq!(
+        ordered_conflict(
+            "Long",
+            "String",
+            Node::typed("nt:unstructured").child(
+                "a",
+                Node::typed("nt:unstructured").prop("count", PropertyType::Long, "1"),
+            ),
+        ),
+        "accepted"
+    );
+    // Both present: Lucene's `IllegalArgumentException`, caught by Oak's
+    // editor, which leaves a deleted document froe does not write.
+    assert_eq!(
+        ordered_conflict("Long", "String", both()),
+        "R-sync-lucene-dropped-document Oak's Lucene writer would refuse a document with \
+         IllegalArgumentException (cannot change DocValues type), and FulltextIndexEditor.\
+         addOrUpdate would drop it, leaving a deleted document froe's writer does not write"
+    );
+}
+
+#[test]
+fn a_function_nested_past_the_bound_is_refused_as_a_question_of_java_stack_depth() {
+    // The hybrid callback reads a `function` definition's arguments through
+    // `FunctionIndexProcessor`'s recursive parser; past froe's bound, only
+    // the consumer JVM's thread stack decides whether it returns or throws
+    // `StackOverflowError`.
+    let function = format!("{}[jcr:title]{}", "lower(".repeat(1001), ")".repeat(1001));
+    let definition = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .multiple("async", PropertyType::String, &["async", "nrt"])
+        .child(
+            "indexRules",
+            Node::typed("nt:unstructured").child(
+                "nt:unstructured",
+                Node::typed("nt:unstructured").child(
+                    "properties",
+                    Node::typed("nt:unstructured").child(
+                        "lowered",
+                        Node::typed("nt:unstructured")
+                            .string("function", &function)
+                            .boolean("propertyIndex", true),
+                    ),
+                ),
+            ),
+        );
+    let (mut store, head) =
+        repository(vec![("hybrid", definition)], Node::typed("nt:unstructured"));
+    assert_eq!(
+        touch(&mut store, head),
+        "R-java-stack-depth a function nested deeper than 1000, which Java's recursive parser \
+         parses or overflows its stack on depending on the consumer JVM's thread stack size"
+    );
+}

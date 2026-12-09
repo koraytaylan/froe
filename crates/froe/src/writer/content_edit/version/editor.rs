@@ -21,10 +21,11 @@ use crate::writer::content_edit::tree::ContentChange;
 
 use super::opv::{EffectiveTypes, lookup_failure};
 use super::storage::VersionWrites;
+use super::storage::storage_root;
 use super::view::{boolean_value, identifier_of_state, is_versionable_state, types_of};
 use super::{
     BASE_VERSION, CheckedIn, CheckedInPolicy, IS_CHECKED_OUT, RESTORE_PREFIX,
-    VERSION_PROPERTY_NAMES, is_in_version_storage, single_text,
+    VERSION_PROPERTY_NAMES, is_in_version_storage, not_referenceable, single_text,
 };
 
 /// The lock properties the read-only rule lets through on add and delete.
@@ -60,12 +61,17 @@ struct Editor<'run, 'writes, 'provider> {
     read_only: HashMap<String, Option<CheckedIn>>,
 }
 
-/// Runs `VersionHook` over `commit`, writing into `writes`.
+/// Runs `VersionHook` over `commit`, writing into `writes`. Each of its
+/// editor providers returns no editor when the commit's state has no
+/// `/jcr:system/jcr:versionStorage`: the hook then does nothing.
 pub(crate) fn run<'provider>(
     writes: &mut VersionWrites<'_, 'provider>,
     commit: &Commit<'_, 'provider>,
     policy: &mut CheckedInPolicy,
 ) -> EditResult<()> {
+    if !writes.tree.exists(&storage_root())? {
+        return Ok(());
+    }
     let (entered, visited) = entered_nodes(commit)?;
     let mut editor = Editor {
         writes,
@@ -448,13 +454,16 @@ fn identifier_in(root: NodeState<'_>, path: &ContentPath) -> Result<String> {
 /// `VersionableCollector` and `OrphanedVersionCleaner` (§4.3): a node
 /// versionable before and not after at its path, whose identifier no
 /// versionable node after carries, loses its history when it is empty.
+/// Both read `uuidFromNode`, so a versionable node they visit without
+/// `jcr:uuid` fails the commit.
 fn clean_orphans(writes: &mut VersionWrites<'_, '_>, visited: &[Entered<'_>]) -> EditResult<()> {
     let mut collected = BTreeSet::new();
     for node in visited {
         if let Some(after) = &node.after
             && is_versionable_state(&writes.registry, after)?
-            && let Some(identifier) = identifier_of_state(after)?
         {
+            let identifier =
+                identifier_of_state(after)?.ok_or_else(|| not_referenceable(&node.path))?;
             collected.insert(identifier);
         }
     }
@@ -472,12 +481,8 @@ fn clean_orphans(writes: &mut VersionWrites<'_, '_>, visited: &[Entered<'_>]) ->
         if versionable_after {
             continue;
         }
-        let Some(identifier) = identifier_of_state(before)? else {
-            return Err(super::inconsistent(
-                &node.path,
-                "Not referenceable: a removed versionable without jcr:uuid",
-            ));
-        };
+        let identifier =
+            identifier_of_state(before)?.ok_or_else(|| not_referenceable(&node.path))?;
         if !collected.contains(&identifier) {
             writes.remove_empty_history(&node.path, &identifier)?;
         }

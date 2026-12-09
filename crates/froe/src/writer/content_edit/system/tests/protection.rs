@@ -65,7 +65,39 @@ fn unprotected_system_items_are_edited_as_content() {
 }
 
 #[test]
-fn a_registration_after_a_content_operation_is_refused() {
+fn a_registration_after_a_content_operation_commits_after_the_saved_content() {
+    // A registration is a save boundary: the content before it is saved,
+    // then the registry commits on its own — so even a privilege, which
+    // Oak's manager refuses while the session has pending changes, is
+    // registered, the session having none left.
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[
+            r#"{"op":"test","path":"/content","exists":true}"#,
+            r#"{"op":"register-namespace","prefix":"ex","uri":"http://example.com/ns/1.0"}"#,
+            r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured"}"#,
+            r#"{"op":"register-namespace","prefix":"ey","uri":"http://example.com/ns/2.0"}"#,
+            r#"{"op":"add-node","path":"/content/ey:b","primaryType":"nt:unstructured"}"#,
+            r#"{"op":"register-privilege","name":"ex:approve","abstract":false,"aggregates":[]}"#,
+        ],
+    );
+    assert!(node(&staged, head, "/content/a").is_some());
+    assert!(node(&staged, head, "/content/ey:b").is_some());
+    assert_eq!(
+        values(&staged, head, "/jcr:system/rep:namespaces", "ey"),
+        ["http://example.com/ns/2.0"]
+    );
+    assert!(node(&staged, head, "/jcr:system/rep:privileges/ex:approve").is_some());
+}
+
+#[test]
+fn content_using_a_prefix_before_its_registration_fails_as_oak_does() {
+    // Saved before the registration, the node's prefix is not yet
+    // registered: NameValidator fails that save.
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
     let head = bootstrap(&staged, head);
@@ -73,12 +105,36 @@ fn a_registration_after_a_content_operation_is_refused() {
         &staged,
         head,
         &operations(&[
-            r#"{"op":"test","path":"/content","exists":true}"#,
-            r#"{"op":"register-namespace","prefix":"ex","uri":"http://example.com/ns/1.0"}"#,
-            r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured"}"#,
-            r#"{"op":"register-namespace","prefix":"ey","uri":"http://example.com/ns/2.0"}"#,
+            r#"{"op":"add-node","path":"/content/ez:a","primaryType":"nt:unstructured"}"#,
+            r#"{"op":"register-namespace","prefix":"ez","uri":"http://example.com/ns/3.0"}"#,
         ]),
     );
-    let (rule, operation, _) = refusal(batch);
-    assert_eq!((rule, operation), ("R-registration-order", Some(3)));
+    let (rule, operation, details) = refusal(batch);
+    assert_eq!(rule, "NameValidator", "{details}");
+    assert!(operation.is_none() && details.contains("ez:a"), "{details}");
+}
+
+#[test]
+fn a_copy_out_of_the_permission_store_is_a_copy_like_any_other() {
+    // `PermissionStoreValidator` fails changes below the store only: a
+    // copy out of it changes the destination, which Oak's copy and commit
+    // treat as any content.
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[r#"{"op":"copy","from":"/jcr:system/rep:permissionStore","to":"/content/store"}"#],
+    );
+    assert_eq!(values(&staged, head, "/content/store", "rep:entry"), ["x"]);
+    assert_eq!(
+        values(
+            &staged,
+            head,
+            "/jcr:system/rep:permissionStore",
+            "rep:entry"
+        ),
+        ["x"]
+    );
 }

@@ -426,6 +426,89 @@ fn existing_identifiers(archives: &[TarArchiveReader]) -> Vec<String> {
     identifiers
 }
 
+/// Why the content or length of an existing external binary is not known.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ExternalBlobProblem {
+    /// The blob lives in a blob store froe was not given: no `--data-store`
+    /// names the `FileDataStore` (**R-external-blob-store**).
+    NoDataStore(String),
+    /// Oak's `DataStoreBlobStore` fails reading it — no such record — and
+    /// `BlobStoreBlob` rethrows that as an `IllegalArgumentException`.
+    Unreadable(String),
+}
+
+/// `InMemoryDataRecord.getInstance`: the bytes an in-memory `0x` id
+/// carries in hex; `None` for any other id.
+fn in_memory_content(identifier: &str) -> Option<Vec<u8>> {
+    let name = identifier
+        .split_once('#')
+        .map_or(identifier, |(name, _)| name);
+    let hex = name.strip_prefix("0x")?;
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok())
+        .collect()
+}
+
+/// The content of the existing external binary `identifier`, as Oak's
+/// `DataStoreBlobStore.getInputStream` reads it: an in-memory `0x` id
+/// carries it, any other names a record of the data store.
+pub(crate) fn external_content(
+    data_store: Option<&DataStore>,
+    identifier: &str,
+) -> std::result::Result<Vec<u8>, ExternalBlobProblem> {
+    if let Some(content) = in_memory_content(identifier) {
+        return Ok(content);
+    }
+    let path = record_file(data_store, identifier)?;
+    std::fs::read(&path).map_err(|error| {
+        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
+    })
+}
+
+/// `DataStoreBlobStore.getBlobLength`: the length a `#length` id carries,
+/// an in-memory id's byte count, or the data-store record's file length.
+pub(crate) fn external_length(
+    data_store: Option<&DataStore>,
+    identifier: &str,
+) -> std::result::Result<u64, ExternalBlobProblem> {
+    if let Some(length) = identifier
+        .rsplit_once('#')
+        .and_then(|(_, length)| length.parse::<u64>().ok())
+    {
+        return Ok(length);
+    }
+    if let Some(content) = in_memory_content(identifier) {
+        return Ok(u64::try_from(content.len()).unwrap_or(u64::MAX));
+    }
+    let path = record_file(data_store, identifier)?;
+    std::fs::metadata(&path)
+        .map(|metadata| metadata.len())
+        .map_err(|error| {
+            ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
+        })
+}
+
+/// The record file of a data-store id in the named data store.
+fn record_file(
+    data_store: Option<&DataStore>,
+    identifier: &str,
+) -> std::result::Result<PathBuf, ExternalBlobProblem> {
+    let Some(data_store) = data_store else {
+        return Err(ExternalBlobProblem::NoDataStore(format!(
+            "the binary {identifier} is in an external blob store; name its FileDataStore \
+             with --data-store"
+        )));
+    };
+    let name = record_name(identifier).ok_or_else(|| {
+        ExternalBlobProblem::Unreadable(format!("{identifier} names no data-store record"))
+    })?;
+    Ok(record_path(&data_store.root, name))
+}
+
 /// The record name of a data-store id: its hex digest (SHA-256, or the
 /// SHA-1 of older stores) before any `#length`. `None` for an in-memory
 /// `0x` id or anything else, which names no file.

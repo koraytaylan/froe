@@ -33,6 +33,37 @@ pub(super) fn oak_path(path: &str, namespaces: &NamespaceMappings) -> Option<Str
     parse(&mapped_units, &mut Validation::default()).then_some(mapped)
 }
 
+/// What a session's `NamePathMapperImpl.getOakPath(path)` gives.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SessionPath {
+    /// The Oak path, mapped or as given.
+    Oak(String),
+    /// An identifier path `[…]`: the text between the brackets, which
+    /// `IdentifierManager.getPath` resolves.
+    Identifier(String),
+    /// `null`: the path does not parse, or an identifier is unterminated.
+    Null,
+}
+
+/// `NamePathMapperImpl.getOakPath(path)` of a session without local
+/// remappings.
+pub(super) fn session_path(path: &str, namespaces: &NamespaceMappings) -> SessionPath {
+    let units: Vec<u16> = path.encode_utf16().collect();
+    if !needs_full_mapping(&units) {
+        return SessionPath::Oak(path.to_owned());
+    }
+    if units.first() == Some(&u16::from(b'[')) {
+        return match path
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            Some(identifier) if units.len() > 1 => SessionPath::Identifier(identifier.to_owned()),
+            _ => SessionPath::Null,
+        };
+    }
+    map_path(&units, namespaces).map_or(SessionPath::Null, SessionPath::Oak)
+}
+
 /// `NamePathMapperImpl.needsFullMapping` for a session without local
 /// namespace remappings. `i == colon + i` is Oak's own test (true only for
 /// a colon at index 0), kept as written.

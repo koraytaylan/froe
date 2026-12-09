@@ -10,8 +10,6 @@
 //! and two unstored drill-down terms, the escaped full path and the bare
 //! dimension.
 
-use crate::index::IndexError;
-
 /// `FacetsConfig.DELIM_CHAR`, which joins a path's components.
 const DELIMITER: char = '\u{1f}';
 
@@ -35,24 +33,21 @@ pub struct FacetValue {
 }
 
 impl FacetValue {
-    /// `FacetsConfig.pathToString` over the dimension and the label.
+    /// `FacetsConfig.pathToString` over the dimension and the label, or
+    /// `None` for an empty component.
     ///
-    /// # Errors
-    ///
-    /// [`IndexError::UnsupportedDefinition`] for an empty component, which
-    /// `pathToString` throws an `IllegalArgumentException` for — froe
-    /// never reaches it, the maker skipping an empty value, and the check
-    /// is here so that a later caller cannot.
-    pub fn to_path(&self, definition_path: &str) -> Result<String, IndexError> {
+    /// Oak never builds one: `LuceneDocumentMaker.indexFacetProperty`
+    /// skips an empty value and the dimension is a property name. Were it
+    /// to, `FacetField.verifyLabel` would throw an
+    /// `IllegalArgumentException` inside `makeDocument`, which
+    /// `FulltextIndexEditor.addOrUpdate` catches and logs, dropping the
+    /// document — a commit that goes through, so this is not a refusal.
+    #[must_use]
+    pub fn to_path(&self) -> Option<String> {
         let mut rendered = String::new();
         for component in [&self.dimension, &self.label] {
             if component.is_empty() {
-                return Err(IndexError::UnsupportedDefinition {
-                    definition_path: definition_path.to_owned(),
-                    feature: "a facet path component is empty, which Lucene's own facet \
-                              configuration refuses"
-                        .to_owned(),
-                });
+                return None;
             }
             for character in component.chars() {
                 if character == DELIMITER || character == ESCAPE {
@@ -65,7 +60,7 @@ impl FacetValue {
         // The last delimiter is trimmed rather than not written, which is
         // what `pathToString` does.
         rendered.pop();
-        Ok(rendered)
+        Some(rendered)
     }
 }
 

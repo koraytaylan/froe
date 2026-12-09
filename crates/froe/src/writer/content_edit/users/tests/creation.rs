@@ -251,9 +251,26 @@ fn paths_outside_the_roots_are_refused() {
             "System users must be located",
         ),
         (
-            r#"{"op":"create-user","id":"x","intermediatePath":"a//b"}"#,
+            // Unmapped, the path reaches `root.getTree`, whose
+            // `getChildNode("")` fails `checkValidName`.
+            r#"{"op":"create-system-user","id":"x","intermediatePath":"system//b"}"#,
+            "R-um-api",
+            "IllegalArgumentException: Invalid name: ",
+        ),
+        (
+            r#"{"op":"create-user","id":"x","intermediatePath":"../../../../x"}"#,
+            "R-um-api",
+            "IllegalStateException: root tree does not have a parent",
+        ),
+        (
+            r#"{"op":"create-user","id":"x","intermediatePath":"[not-a-uuid]"}"#,
+            "R-um-api",
+            "IllegalArgumentException: Not a valid identifier 'not-a-uuid'",
+        ),
+        (
+            r#"{"op":"create-user","id":"x","intermediatePath":"/home/users\ud83d\ude00x"}"#,
             "R-um-path",
-            "PathUtils",
+            "lone surrogate",
         ),
         (
             r#"{"op":"create-user","id":"x","intermediatePath":"../../content"}"#,
@@ -281,6 +298,53 @@ fn paths_outside_the_roots_are_refused() {
     assert_eq!(
         texts(&staged, head, "/home/users/team", "jcr:primaryType"),
         ["rep:AuthorizableFolder"]
+    );
+}
+
+#[test]
+fn create_user_and_group_map_the_intermediate_path_as_the_session_does() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let (batch, head) = apply(
+        &staged,
+        head,
+        &[
+            // `getOakPath` of a path that does not parse is `null`: the
+            // default structure.
+            r#"{"op":"create-user","id":"a","intermediatePath":"x//y","nodeName":"aaaaaaaaaaaaaaaaaaaaa"}"#,
+            // An expanded name is mapped to its prefix.
+            r#"{"op":"create-user","id":"b","intermediatePath":"{http://www.jcp.org/jcr/1.0}team","nodeName":"bbbbbbbbbbbbbbbbbbbbb"}"#,
+            // A trailing `/` adds no element.
+            r#"{"op":"create-system-user","id":"c","intermediatePath":"system/","nodeName":"ccccccccccccccccccccc"}"#,
+        ],
+    );
+    let paths: Vec<&str> = batch.users.iter().map(|user| user.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/home/users/a/aaaaaaaaaaaaaaaaaaaaa",
+            "/home/users/jcr:team/bbbbbbbbbbbbbbbbbbbbb",
+            "/home/users/system/ccccccccccccccccccccc",
+        ]
+    );
+    // An identifier path resolves through `IdentifierManager`; one that
+    // resolves to nothing is `null` again.
+    let (batch, _) = apply(
+        &staged,
+        head,
+        &[
+            r#"{"op":"create-group","id":"g","intermediatePath":"[/home/groups/missing]","nodeName":"ggggggggggggggggggggg"}"#,
+            r#"{"op":"create-user","id":"d","intermediatePath":"[/home/users/jcr:team]","nodeName":"ddddddddddddddddddddd"}"#,
+        ],
+    );
+    let paths: Vec<&str> = batch.users.iter().map(|user| user.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/home/groups/g/ggggggggggggggggggggg",
+            "/home/users/jcr:team/ddddddddddddddddddddd",
+        ]
     );
 }
 

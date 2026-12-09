@@ -12,6 +12,8 @@
 use std::collections::BTreeMap;
 
 use crate::content::property::PropertyType;
+use crate::content::provider::SegmentProvider;
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 
@@ -30,24 +32,104 @@ const RESERVED_PREFIXES: [&str; 8] = ["xml", "jcr", "nt", "mix", "xmlns", "rep",
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) struct PrivilegeBits(Vec<i64>);
 
+/// `Conversions.convert(value).toLong()`, as a stored property's
+/// `getValue(Type.LONG, i)` reads any type: a number as Java casts it, a
+/// date as epoch milliseconds, anything else through `Long.parseLong` of
+/// its text — whose failure is Oak's `NumberFormatException`.
+fn oak_long(provider: &dyn SegmentProvider, value: &TypedValue, name: &str) -> EditResult<i64> {
+    let parsed = match value {
+        TypedValue::Long(long) => Some(*long),
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Java's (long) cast of a double saturates exactly as `as` does"
+        )]
+        TypedValue::Double(double) => Some(*double as i64),
+        TypedValue::Decimal(text) => crate::java::big_decimal_long_value(text),
+        TypedValue::Date(text) => crate::java::parse_epoch_milliseconds(text),
+        TypedValue::Binary(crate::writer::content_edit::model::BinarySource::Inline(bytes)) => {
+            parse_long(&String::from_utf8_lossy(bytes))
+        }
+        TypedValue::Binary(crate::writer::content_edit::model::BinarySource::Preserved {
+            record,
+            ..
+        }) => parse_long(&String::from_utf8_lossy(&stored_binary(
+            provider, *record, name,
+        )?)),
+        TypedValue::Binary(_) => {
+            unreachable!("a stored property's binary is preserved or inline")
+        }
+        TypedValue::Boolean(truth) => parse_long(&truth.to_string()),
+        TypedValue::String(text)
+        | TypedValue::Name(text)
+        | TypedValue::Path(text)
+        | TypedValue::Reference(text)
+        | TypedValue::WeakReference(text)
+        | TypedValue::Uri(text) => parse_long(text),
+    };
+    parsed.ok_or_else(|| {
+        failure(
+            "NumberFormatException",
+            format!("{name}: {value:?} is not a long PrivilegeBits can read"),
+        )
+    })
+}
+
+/// A stored binary's content, as `Conversions.convert(Blob)` reads it;
+/// one held in an external blob store is out of this reader's reach.
+fn stored_binary(
+    provider: &dyn SegmentProvider,
+    record: RecordIdentifier,
+    name: &str,
+) -> EditResult<Vec<u8>> {
+    match crate::content::value::read_binary_value(provider, record)? {
+        crate::content::value::BinaryValue::External { blob_identifier } => {
+            crate::writer::content_edit::tree::external_content(None, &blob_identifier).map_err(
+                |_| {
+                    failure(
+                        "R-external-blob-store",
+                        format!(
+                            "{name} is an external binary, whose content is in a blob store \
+                             froe is not given here"
+                        ),
+                    )
+                },
+            )
+        }
+        crate::content::value::BinaryValue::Inline { .. } => Ok(
+            crate::content::value::read_binary_content(provider, record)?,
+        ),
+    }
+}
+
+/// `Long.parseLong(text)`.
+fn parse_long(text: &str) -> Option<i64> {
+    crate::java::parse_java_signed_decimal(text, i128::from(i64::MIN), i128::from(i64::MAX))
+        .and_then(|value| i64::try_from(value).ok())
+}
+
 impl PrivilegeBits {
-    /// `PrivilegeBits.getInstance(property)`: empty when absent.
-    pub(super) fn of(node: &MemoryNode, name: &str) -> EditResult<Self> {
+    /// `PrivilegeBits.getInstance(property)`: empty when absent; each value
+    /// read as `getValue(Type.LONG, i)` converts it (`Conversions`); a
+    /// single value must not be negative (`checkArgument`).
+    pub(super) fn of(
+        provider: &dyn SegmentProvider,
+        node: &MemoryNode,
+        name: &str,
+    ) -> EditResult<Self> {
         let Some(property) = node.property(name) else {
             return Ok(Self(Vec::new()));
         };
         let mut longs = Vec::new();
         for value in property.values() {
-            match value {
-                TypedValue::Long(long) if *long >= 0 => longs.push(*long),
-                _ => {
-                    return Err(EditError::rule(
-                        "R-privilege-bits",
-                        PRIVILEGES_PATH,
-                        format!("{name} holds a value PrivilegeBits does not accept"),
-                    ));
-                }
-            }
+            longs.push(oak_long(provider, value, name)?);
+        }
+        if let [single] = longs.as_slice()
+            && *single < 0
+        {
+            return Err(failure(
+                "IllegalArgumentException",
+                format!("{name} holds the negative value {single}: PrivilegeBits.getInstance"),
+            ));
         }
         Ok(Self(longs))
     }
@@ -122,6 +204,7 @@ pub(super) struct Registration<'request> {
 /// `PrivilegeDefinitionWriter.writeDefinitions` for one definition over the
 /// privilege store `privileges`: the new child and `rep:next`.
 pub(super) fn register(
+    provider: &dyn SegmentProvider,
     privileges: &mut MemoryNode,
     registration: &Registration<'_>,
 ) -> EditResult<()> {
@@ -132,7 +215,7 @@ pub(super) fn register(
             format!("RepositoryException: Privilege definition with name '{name}' already exists."),
         ));
     }
-    let mut next = PrivilegeBits::of(privileges, "rep:next")?;
+    let mut next = PrivilegeBits::of(provider, privileges, "rep:next")?;
     if next.0.is_empty() {
         next = PrivilegeBits(vec![NEXT_AFTER_BUILT_INS]);
     }
@@ -152,7 +235,7 @@ pub(super) fn register(
     } else {
         let mut bits = PrivilegeBits(Vec::new());
         for aggregate in &registration.aggregates {
-            bits = bits.or(&bits_of(privileges, aggregate)?);
+            bits = bits.or(&bits_of(provider, privileges, aggregate)?);
         }
         if bits.is_empty() {
             return Err(failure(
@@ -221,9 +304,13 @@ fn built_in_bits(name: &str) -> Option<PrivilegeBits> {
 /// for a built-in privilege are its `BUILT_IN` bits in any store Oak
 /// initialized — else the built-in bits, else none (an unknown name is
 /// ignored).
-fn bits_of(privileges: &MemoryNode, name: &str) -> EditResult<PrivilegeBits> {
+fn bits_of(
+    provider: &dyn SegmentProvider,
+    privileges: &MemoryNode,
+    name: &str,
+) -> EditResult<PrivilegeBits> {
     match privileges.children.get(name) {
-        Some(definition) => PrivilegeBits::of(definition, "rep:bits"),
+        Some(definition) => PrivilegeBits::of(provider, definition, "rep:bits"),
         None => Ok(built_in_bits(name).unwrap_or(PrivilegeBits(Vec::new()))),
     }
 }
@@ -235,7 +322,12 @@ fn declared(definition: &MemoryNode) -> Vec<String> {
 
 /// `PrivilegeValidator.childNodeAdded` for the definition `name` added to
 /// the store `before` became `after`, then the `rep:next` change.
-pub(super) fn validate(before: &MemoryNode, after: &MemoryNode, name: &str) -> EditResult<()> {
+pub(super) fn validate(
+    provider: &dyn SegmentProvider,
+    before: &MemoryNode,
+    after: &MemoryNode,
+    name: &str,
+) -> EditResult<()> {
     let prefix = name.split_once(':').map_or("", |(prefix, _)| prefix);
     if RESERVED_PREFIXES.contains(&prefix) {
         return Err(failure(
@@ -247,7 +339,7 @@ pub(super) fn validate(before: &MemoryNode, after: &MemoryNode, name: &str) -> E
         ));
     }
     let definition = &after.children[name];
-    let bits = PrivilegeBits::of(definition, "rep:bits")?;
+    let bits = PrivilegeBits::of(provider, definition, "rep:bits")?;
     if bits.is_empty() {
         return Err(failure(
             "PRIV-48",
@@ -257,7 +349,7 @@ pub(super) fn validate(before: &MemoryNode, after: &MemoryNode, name: &str) -> E
     let declared_names = declared(definition);
     if declared_names.is_empty() {
         for existing in before.children.values() {
-            let existing_bits = PrivilegeBits::of(existing, "rep:bits")?;
+            let existing_bits = PrivilegeBits::of(provider, existing, "rep:bits")?;
             if !existing_bits.is_empty() && bits.includes(&existing_bits) {
                 return Err(failure(
                     "PRIV-49",
@@ -265,7 +357,7 @@ pub(super) fn validate(before: &MemoryNode, after: &MemoryNode, name: &str) -> E
                 ));
             }
         }
-        return validate_next(after, &bits);
+        return validate_next(provider, after, &bits);
     }
     if declared_names.len() == 1 {
         return Err(failure(
@@ -273,11 +365,12 @@ pub(super) fn validate(before: &MemoryNode, after: &MemoryNode, name: &str) -> E
             "CONSTRAINT 50: Singular aggregation is equivalent to existing privilege.",
         ));
     }
-    validate_aggregate(before, name, &bits, &declared_names)
+    validate_aggregate(provider, before, name, &bits, &declared_names)
 }
 
 /// The checks of an aggregate definition: 51, 52, 53.
 fn validate_aggregate(
+    provider: &dyn SegmentProvider,
     before: &MemoryNode,
     name: &str,
     bits: &PrivilegeBits,
@@ -297,7 +390,7 @@ fn validate_aggregate(
                 ),
             ));
         }
-        if is_circular(name, aggregate, &definitions, 0) {
+        if is_circular(name, aggregate, &definitions, &mut Vec::new())? {
             return Err(failure(
                 "PRIV-52",
                 format!(
@@ -307,7 +400,7 @@ fn validate_aggregate(
             ));
         }
     }
-    let resolved = resolve_aggregates(declared_names, &definitions, 0)?;
+    let resolved = resolve_aggregates(declared_names, &definitions, &mut Vec::new())?;
     for (existing, existing_declared) in &definitions {
         if existing_declared.is_empty() {
             continue;
@@ -321,7 +414,9 @@ fn validate_aggregate(
             right.dedup();
             left == right
         };
-        if same_declared || resolved == resolve_aggregates(existing_declared, &definitions, 0)? {
+        if same_declared
+            || resolved == resolve_aggregates(existing_declared, &definitions, &mut Vec::new())?
+        {
             return Err(failure(
                 "PRIV-53",
                 format!(
@@ -333,7 +428,7 @@ fn validate_aggregate(
     }
     let mut expected = PrivilegeBits(Vec::new());
     for aggregate in declared_names {
-        expected = expected.or(&bits_of(before, aggregate)?);
+        expected = expected.or(&bits_of(provider, before, aggregate)?);
     }
     if *bits != expected {
         return Err(failure(
@@ -344,49 +439,80 @@ fn validate_aggregate(
     Ok(())
 }
 
-/// The depth past which aggregation chains are not followed: the store is
-/// refused rather than walked without bound.
-const MAXIMUM_AGGREGATION_DEPTH: usize = 256;
+/// The aggregation depth up to which froe vouches that Java's stack holds
+/// `PrivilegeValidator`'s recursion; deeper, Java's outcome depends on its
+/// thread stack (**R-privilege-depth**, a decided refusal).
+const MAXIMUM_AGGREGATION_DEPTH: usize = 1024;
 
-fn is_circular(
+/// The refusal of an aggregation deeper than froe follows.
+fn too_deep() -> EditError {
+    failure(
+        "R-privilege-depth",
+        format!(
+            "the stored aggregation is deeper than {MAXIMUM_AGGREGATION_DEPTH}: whether Java's \
+             recursion over it overflows depends on its thread stack"
+        ),
+    )
+}
+
+/// A stored aggregation cycle the recursion meets: Java recurses until
+/// its stack overflows, whatever its size, and the commit fails.
+fn endless(aggregate: &str) -> EditError {
+    failure(
+        "StackOverflowError",
+        format!(
+            "java.lang.StackOverflowError: the stored aggregation of {aggregate} is circular, \
+             and PrivilegeValidator recurses through it without end"
+        ),
+    )
+}
+
+/// `isCircularAggregation(name, aggregate, definitions)`, recursion and
+/// all: a member equal to `name` answers `true` at once; otherwise each
+/// registered member is followed and the **last** answer stands, as
+/// Oak's loop overwrites it. `path` holds the aggregates being followed.
+fn is_circular<'definitions>(
     name: &str,
-    aggregate: &str,
-    definitions: &BTreeMap<&str, Vec<String>>,
-    depth: usize,
-) -> bool {
+    aggregate: &'definitions str,
+    definitions: &'definitions BTreeMap<&str, Vec<String>>,
+    path: &mut Vec<&'definitions str>,
+) -> EditResult<bool> {
     if name == aggregate {
-        return true;
+        return Ok(true);
     }
-    if depth > MAXIMUM_AGGREGATION_DEPTH {
-        return true;
+    if path.contains(&aggregate) {
+        return Err(endless(aggregate));
+    }
+    if path.len() > MAXIMUM_AGGREGATION_DEPTH {
+        return Err(too_deep());
     }
     let Some(declared) = definitions.get(aggregate) else {
-        return false;
+        return Ok(false);
     };
+    path.push(aggregate);
     let mut circular = false;
     for member in declared {
         if member == name {
-            return true;
+            path.pop();
+            return Ok(true);
         }
         if definitions.contains_key(member.as_str()) {
-            circular = is_circular(name, member, definitions, depth + 1);
+            circular = is_circular(name, member, definitions, path)?;
         }
     }
-    circular
+    path.pop();
+    Ok(circular)
 }
 
 /// `resolveAggregates`: the non-aggregate privileges a declared set
-/// resolves to.
-fn resolve_aggregates(
-    declared_names: &[String],
-    definitions: &BTreeMap<&str, Vec<String>>,
-    depth: usize,
+/// resolves to. `path` holds the aggregates being resolved.
+fn resolve_aggregates<'definitions>(
+    declared_names: &'definitions [String],
+    definitions: &'definitions BTreeMap<&str, Vec<String>>,
+    path: &mut Vec<&'definitions str>,
 ) -> EditResult<std::collections::BTreeSet<String>> {
-    if depth > MAXIMUM_AGGREGATION_DEPTH {
-        return Err(failure(
-            "R-privilege-bits",
-            "the stored aggregation is deeper than froe follows",
-        ));
+    if path.len() > MAXIMUM_AGGREGATION_DEPTH {
+        return Err(too_deep());
     }
     let mut resolved = std::collections::BTreeSet::new();
     for name in declared_names {
@@ -401,15 +527,24 @@ fn resolve_aggregates(
         if members.is_empty() {
             resolved.insert(name.clone());
         } else {
-            resolved.extend(resolve_aggregates(members, definitions, depth + 1)?);
+            if path.contains(&name.as_str()) {
+                return Err(endless(name));
+            }
+            path.push(name);
+            resolved.extend(resolve_aggregates(members, definitions, path)?);
+            path.pop();
         }
     }
     Ok(resolved)
 }
 
 /// `validateNext`: the stored `rep:next` must be `bits.nextBits()`.
-fn validate_next(after: &MemoryNode, bits: &PrivilegeBits) -> EditResult<()> {
-    if PrivilegeBits::of(after, "rep:next")? == bits.next() {
+fn validate_next(
+    provider: &dyn SegmentProvider,
+    after: &MemoryNode,
+    bits: &PrivilegeBits,
+) -> EditResult<()> {
+    if PrivilegeBits::of(provider, after, "rep:next")? == bits.next() {
         Ok(())
     } else {
         Err(failure("PRIV-43", "CONSTRAINT 43: Next bits not updated"))
@@ -417,24 +552,26 @@ fn validate_next(after: &MemoryNode, bits: &PrivilegeBits) -> EditResult<()> {
 }
 
 /// `JcrAllCommitHook` for the privilege `name` added to `privileges`.
-pub(super) fn update_jcr_all(privileges: &mut MemoryNode, name: &str) -> EditResult<()> {
+pub(super) fn update_jcr_all(
+    provider: &dyn SegmentProvider,
+    privileges: &mut MemoryNode,
+    name: &str,
+) -> EditResult<()> {
     if name == "jcr:all" {
         return Ok(());
     }
     let added = privileges.children[name].clone();
-    let Some(all) = privileges.children.get_mut("jcr:all") else {
-        return Err(failure(
-            "R-privilege-bits",
-            "the store has no jcr:all definition for JcrAllCommitHook to update",
-        ));
-    };
+    // `nodeBuilder.child("jcr:all")`: a store without one gets a node with
+    // no primary type, which the hook fills as it would the real one.
+    let all = privileges.children.entry("jcr:all".to_owned()).or_default();
     let mut aggregates = all.names("rep:aggregates");
     if !aggregates.iter().any(|aggregate| aggregate == name) {
         aggregates.push(name.to_owned());
         all.set_names("rep:aggregates", aggregates);
     }
     if !added.has_property("rep:aggregates") {
-        let bits = PrivilegeBits::of(all, "rep:bits")?.or(&PrivilegeBits::of(&added, "rep:bits")?);
+        let bits = PrivilegeBits::of(provider, all, "rep:bits")?
+            .or(&PrivilegeBits::of(provider, &added, "rep:bits")?);
         all.set("rep:bits", bits.to_property());
     }
     Ok(())
@@ -442,7 +579,10 @@ pub(super) fn update_jcr_all(privileges: &mut MemoryNode, name: &str) -> EditRes
 
 #[cfg(test)]
 mod tests {
-    use super::PrivilegeBits;
+    use std::collections::BTreeMap;
+
+    use super::{MemoryNode, PrivilegeBits, is_circular, resolve_aggregates};
+    use crate::writer::content_edit::problem::{EditError, EditResult};
 
     #[test]
     fn bits_advance_as_privilege_bits_does() {
@@ -464,5 +604,66 @@ mod tests {
             PrivilegeBits(vec![3]).or(&PrivilegeBits(vec![4, 1])),
             PrivilegeBits(vec![7, 1])
         );
+    }
+
+    #[test]
+    fn stored_values_convert_as_oaks_getvalue_long_does() {
+        use crate::writer::content_edit::model::{TypedProperty, TypedValue};
+        let node = |value: TypedProperty| {
+            let mut node = MemoryNode::typed("rep:Privilege");
+            node.set("rep:bits", value);
+            node
+        };
+        let provider = crate::writer::memory_segments::MemorySegments::default();
+        let of = |value| PrivilegeBits::of(&provider, &node(value), "rep:bits");
+        assert_eq!(
+            of(TypedProperty::single(TypedValue::String("12".to_owned()))).unwrap(),
+            PrivilegeBits(vec![12])
+        );
+        assert_eq!(
+            of(TypedProperty::single(TypedValue::Double(3.9))).unwrap(),
+            PrivilegeBits(vec![3])
+        );
+        let rule = |result: EditResult<PrivilegeBits>| match result {
+            Err(EditError::Refused {
+                problem: crate::writer::content_edit::problem::EditProblem::Refused { rule, .. },
+                ..
+            }) => rule,
+            other => panic!("expected a refusal, got {other:?}"),
+        };
+        assert_eq!(
+            rule(of(TypedProperty::single(TypedValue::Long(-1)))),
+            "IllegalArgumentException"
+        );
+        assert_eq!(
+            rule(of(TypedProperty::single(TypedValue::Boolean(true)))),
+            "NumberFormatException"
+        );
+        // Only a single value is checked for its sign.
+        let longs = TypedProperty::multiple(
+            crate::content::property::PropertyType::Long,
+            vec![TypedValue::Long(-1), TypedValue::Long(2)],
+        )
+        .unwrap();
+        assert_eq!(of(longs).unwrap(), PrivilegeBits(vec![-1, 2]));
+    }
+
+    #[test]
+    fn a_stored_aggregation_cycle_overflows_javas_stack() {
+        let definitions: BTreeMap<&str, Vec<String>> = [
+            ("ex:a", vec!["ex:b".to_owned()]),
+            ("ex:b", vec!["ex:a".to_owned()]),
+            ("ex:c", vec!["ex:d".to_owned()]),
+            ("ex:d", Vec::new()),
+        ]
+        .into_iter()
+        .collect();
+        assert!(matches!(
+            is_circular("ex:new", "ex:a", &definitions, &mut Vec::new()),
+            Err(EditError::Refused { .. })
+        ));
+        assert!(!is_circular("ex:new", "ex:c", &definitions, &mut Vec::new()).unwrap());
+        assert!(is_circular("ex:d", "ex:c", &definitions, &mut Vec::new()).unwrap());
+        assert!(resolve_aggregates(&["ex:a".to_owned()], &definitions, &mut Vec::new()).is_err());
     }
 }

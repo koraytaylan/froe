@@ -224,6 +224,49 @@ fn a_node_without_a_primary_type_gets_its_parents_default() {
 }
 
 #[test]
+fn a_typeless_child_of_a_node_validated_in_full_fails_constraint_one() {
+    // A mixin added to /content makes TypeEditor validate it in full:
+    // `checkNodeTypeConstraints` reads its children before any default is
+    // written, and the typeless one fails `createEffectiveType` — "The
+    // primary type null does not exist", code 1. Moving a subtree that
+    // holds a typeless node does the same.
+    let scratch = fixture("typeless-child");
+    let refusal = session_refusal(run(
+        &scratch,
+        &[r#"{"op":"set-mixins","path":"/content","mixins":["mix:title"]}"#],
+    ));
+    assert!(
+        refusal.starts_with("TypeEditor: constraint 1: the primary type null does not exist"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn an_external_binary_converted_to_a_string_is_read_from_its_blob_store() {
+    // `pattern` requires STRING: Oak reads the binary's content
+    // (`Conversions.convert(Blob).toString()`). An in-memory `0x` id carries
+    // it; a data-store id needs the --data-store this run does not name.
+    let scratch = fixture("binary-conversion");
+    run(
+        &scratch,
+        &[
+            r#"{"op":"set","path":"/content/strict","property":"pattern","value":{"type":"Binary","value":{"external":"0x6869"}}}"#,
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        text(&scratch, "/content/strict", "pattern").as_deref(),
+        Some("hi")
+    );
+    let digest = "a".repeat(64);
+    let line = format!(
+        r#"{{"op":"set","path":"/content/strict","property":"pattern","value":{{"type":"Binary","value":{{"external":"{digest}#2"}}}}}}"#
+    );
+    let refusal = session_refusal(run(&scratch, &[&line]));
+    assert!(refusal.starts_with("R-external-blob-store:"), "{refusal}");
+}
+
+#[test]
 fn lock_and_unlock_follow_the_lock_manager() {
     let scratch = fixture("locks");
     let lock = r#"{"op":"lock","path":"/content/page","deep":true}"#;

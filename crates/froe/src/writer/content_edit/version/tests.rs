@@ -7,6 +7,7 @@
 mod auto;
 mod explicit;
 mod hooks;
+mod reused_names;
 
 use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
@@ -102,6 +103,20 @@ fn initial() -> (MemorySegments, RecordIdentifier) {
 
 /// [`initial`] with further index definitions.
 fn initial_with(definitions: Vec<(&str, Node)>) -> (MemorySegments, RecordIdentifier) {
+    initial_store(definitions, Some(Node::typed("nt:unstructured")))
+}
+
+/// [`initial`] with no `/jcr:system/jcr:versionStorage`.
+fn initial_without_version_storage() -> (MemorySegments, RecordIdentifier) {
+    initial_store(Vec::new(), None)
+}
+
+/// The initial store with further index definitions and, if given, the
+/// version storage node.
+fn initial_store(
+    definitions: Vec<(&str, Node)>,
+    version_storage: Option<Node>,
+) -> (MemorySegments, RecordIdentifier) {
     let mut namespaces = Node::typed("rep:Unstructured");
     for (prefix, uri) in MAPPINGS {
         namespaces = namespaces.string(prefix, uri);
@@ -119,11 +134,13 @@ fn initial_with(definitions: Vec<(&str, Node)>) -> (MemorySegments, RecordIdenti
                 .names("rep:aggregates", &["jcr:read"])
                 .multiple("rep:bits", PropertyType::Long, &[&long(3)]),
         );
-    let system = Node::typed("rep:system")
+    let mut system = Node::typed("rep:system")
         .child("jcr:nodeTypes", Node::typed("rep:nodeTypes"))
         .child("rep:namespaces", namespaces)
-        .child("rep:privileges", privileges)
-        .child("jcr:versionStorage", Node::typed("nt:unstructured"));
+        .child("rep:privileges", privileges);
+    if let Some(version_storage) = version_storage {
+        system = system.child("jcr:versionStorage", version_storage);
+    }
     let index = Node::typed("nt:unstructured")
         .child(
             "uuid",

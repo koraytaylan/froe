@@ -40,7 +40,7 @@ use crate::writer::content_edit::access_control::permission_store::{
 use crate::writer::content_edit::hooks::Hooks;
 use crate::writer::content_edit::index_maintenance::{IndexReport, maintain};
 use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
-use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
 use crate::writer::content_edit::system::{commit, content_root, registration};
 use crate::writer::content_edit::tree::{
@@ -122,7 +122,6 @@ pub(crate) fn stage<Sink: SegmentSink>(
         versioning: RefCell::new(Versioning::default()),
         users: RefCell::new(Vec::new()),
     };
-    check_registration_order(operations)?;
     crate::writer::content_edit::version::operations::check_operation_order(operations)?;
     let mut base = head;
     let mut commits = Vec::new();
@@ -157,30 +156,6 @@ pub(crate) fn stage<Sink: SegmentSink>(
     let staged = batch.combine(base, commits)?;
     session.check_pins()?;
     Ok(staged)
-}
-
-/// **R-registration-order** (`write-registration-and-blobs.md` §5): the
-/// registration operations form a prefix of the batch, `test`s aside.
-fn check_registration_order(operations: &[Operation]) -> EditResult<()> {
-    let Some(first_content) = operations
-        .iter()
-        .position(|operation| !operation.is_registration() && !operation.is_test())
-    else {
-        return Ok(());
-    };
-    match operations[first_content..]
-        .iter()
-        .position(Operation::is_registration)
-    {
-        Some(offset) => Err(EditError::rule(
-            "R-registration-order",
-            "/",
-            "a registration commits before the session's changes are saved: it must \
-             precede every content operation of the batch",
-        )
-        .at_operation(first_content + offset)),
-        None => Ok(()),
-    }
 }
 
 /// The batch being staged.
@@ -238,6 +213,15 @@ struct SegmentCommit {
 }
 
 impl Batch<'_> {
+    /// The `FileDataStore` the batch writes new binaries to and reads
+    /// existing external ones from, when one is named.
+    fn data_store(&self) -> Option<&DataStore> {
+        match self.new_binaries {
+            NewBinaries::DataStore(data_store) => Some(data_store),
+            NewBinaries::Segments | NewBinaries::Refused => None,
+        }
+    }
+
     /// One Oak commit: the `segment`'s operations over `base`, written,
     /// checked by the hooks, completed by the editors' own writes, with the
     /// synchronous indexes maintained. `None` when the segment changes
@@ -251,7 +235,7 @@ impl Batch<'_> {
         let provider = self.provider;
         let mut tree = EditTree::new(provider, base)?;
         tree.set_batch_head(self.head);
-        tree.set_session_values(self.session.clone());
+        tree.set_session_values(self.session.clone().with_data_store(self.data_store()));
         if matches!(self.new_binaries, NewBinaries::Refused) {
             tree.refuse_new_binaries();
         }
@@ -264,10 +248,7 @@ impl Batch<'_> {
         self.record_checked_in(tree.take_checked_in());
         self.users.borrow_mut().extend(tree.take_user_events());
         let generated = tree.take_generated();
-        let data_store = match self.new_binaries {
-            NewBinaries::DataStore(data_store) => Some(data_store),
-            NewBinaries::Segments | NewBinaries::Refused => None,
-        };
+        let data_store = self.data_store();
         let mut writer = new_writer()?;
         let written = tree.write_with_data_store(&mut writer, data_store)?;
         writer.finish()?;
@@ -376,23 +357,21 @@ impl Batch<'_> {
             hook_writes = Some(hooked.changes.clone());
             lists.push(hooked.changes);
         }
+        let hooks = |root, scan| {
+            Hooks::new(provider, registry_root, root, scan)
+                .map(|hooks| hooks.with_data_store(self.data_store()))
+        };
         let mut defaults = match kind {
             // A history call's write is version storage's own, completed
             // as `VersionStorageEditor` completes it.
-            CommitKind::History => Hooks::new(provider, registry_root, written.root, false)?
-                .check_hook_writes(&written.changes)?,
-            _ => Hooks::new(
-                provider,
-                registry_root,
-                written.root,
-                matches!(kind, CommitKind::Registration),
-            )?
-            .check(&written.changes)?,
+            CommitKind::History => {
+                hooks(written.root, false)?.check_hook_writes(&written.changes)?
+            }
+            _ => hooks(written.root, matches!(kind, CommitKind::Registration))?
+                .check(&written.changes)?,
         };
         if let Some(hook_writes) = &hook_writes {
-            let hooked_defaults =
-                Hooks::new(provider, registry_root, root, false)?.check_hook_writes(hook_writes)?;
-            for (path, default) in hooked_defaults {
+            for (path, default) in hooks(root, false)?.check_hook_writes(hook_writes)? {
                 defaults.entry(path).or_insert(default);
             }
         }

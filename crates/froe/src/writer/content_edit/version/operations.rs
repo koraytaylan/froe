@@ -21,7 +21,7 @@ use super::storage::{VersionWrites, history_path};
 use super::view::{boolean_value, identifier_of_state, is_versionable_state, path_of_identifier};
 use super::{
     BASE_VERSION, FROZEN_NODE, IS_CHECKED_OUT, RESTORE_PREFIX, ROOT_VERSION, VERSION_LABELS,
-    VersionEventKind, child_path, inconsistent, reference, single_text,
+    VersionEventKind, child_path, internal_failure, null_pointer, reference, single_text,
 };
 
 /// **R-version-op-order**: every explicit version operation precedes the
@@ -131,7 +131,10 @@ pub(crate) fn step(
     match call {
         VersionAction::Checkin => Ok(if checked_out { flag(false) } else { None }),
         VersionAction::Checkout => Ok(if checked_out { None } else { flag(true) }),
-        VersionAction::Checkpoint => Err(inconsistent(path, "a checkpoint is two calls")),
+        VersionAction::Checkpoint => Err(internal_failure(
+            path,
+            "a checkpoint reached the commit step whole; calls() splits it",
+        )),
         VersionAction::Restore { version } => restore_step(root, &node, path, version).map(Some),
         VersionAction::AddLabel {
             version,
@@ -159,31 +162,44 @@ pub(crate) fn step(
     }
 }
 
-/// The history of the versionable `node` at `path`, which must exist.
+/// The history of the versionable `node` at `path`, which must exist:
+/// `ReadOnlyVersionManager.getVersionHistory` reads the node's `jcr:uuid`
+/// (`getProperty(JCR_UUID).getValue(STRING)`) and places it as
+/// `getVersionHistoryPath` does.
 fn history_of(
     root: NodeState<'_>,
     node: &NodeState<'_>,
     path: &ContentPath,
 ) -> EditResult<ContentPath> {
     let identifier = identifier_of_state(node)?.ok_or_else(|| {
-        inconsistent(
+        null_pointer(
             path,
-            "Not referenceable: a versionable node without jcr:uuid",
+            "a versionable node without jcr:uuid: getProperty(JCR_UUID).getValue(STRING)",
         )
     })?;
-    let history =
-        history_path(&identifier).filter(|history| node_at(root, history).ok().flatten().is_some());
-    history.ok_or_else(|| jcr("VersionException", path, "No version history for this node"))
+    let history = history_path(&identifier, path)?;
+    if node_at(root, &history)?.is_none() {
+        return Err(jcr(
+            "VersionException",
+            path,
+            "No version history for this node",
+        ));
+    }
+    Ok(history)
 }
 
-/// The `jcr:uuid` of the version `name` of `history`.
+/// The identifier the session gives the version `name` of `history`
+/// (`IdentifierManager.getIdentifier`): its `jcr:uuid`, or — for a version
+/// without one — the nearest identified ancestor's identifier and the path
+/// below it, `/` and the path when none has one.
 fn version_identifier(
     root: NodeState<'_>,
     history: &ContentPath,
     name: &str,
     path: &ContentPath,
 ) -> EditResult<String> {
-    let version = node_at(root, &child_path(history, name))?
+    let version_path = child_path(history, name);
+    let version = node_at(root, &version_path)?
         .filter(|version| {
             name != VERSION_LABELS
                 && version
@@ -191,8 +207,25 @@ fn version_identifier(
                     .is_ok_and(|template| template.primary_type.as_deref() == Some("nt:version"))
         })
         .ok_or_else(|| jcr("VersionException", path, format!("No such Version: {name}")))?;
-    identifier_of_state(&version)?
-        .ok_or_else(|| inconsistent(&child_path(history, name), "a version without jcr:uuid"))
+    if let Some(identifier) = identifier_of_state(&version)? {
+        return Ok(identifier);
+    }
+    let mut below = vec![name.to_owned()];
+    let mut ancestor = Some(history.clone());
+    while let Some(current) = ancestor {
+        if let Some(node) = node_at(root, &current)?
+            && let Some(identifier) = identifier_of_state(&node)?
+        {
+            below.reverse();
+            return Ok(format!("{identifier}/{}", below.join("/")));
+        }
+        if let Some(segment) = current.name() {
+            below.push(segment.to_owned());
+        }
+        ancestor = current.parent();
+    }
+    below.reverse();
+    Ok(format!("/{}", below.join("/")))
 }
 
 /// `restore(path, version, false)`'s session side (§3.9).
@@ -211,11 +244,18 @@ fn restore_step(
         ));
     }
     let identifier = version_identifier(root, &history, version, path)?;
-    let frozen = node_at(
-        root,
-        &child_path(&child_path(&history, version), FROZEN_NODE),
-    )?
-    .ok_or_else(|| inconsistent(&history, "a version without jcr:frozenNode"))?;
+    let version_path = child_path(&history, version);
+    // `VersionDelegate.getFrozenNode`, which `getExisting` calls first.
+    let frozen = node_at(root, &child_path(&version_path, FROZEN_NODE))?.ok_or_else(|| {
+        jcr(
+            "RepositoryException",
+            path,
+            format!(
+                "Inconsistent version storage. Version at {version_path} does not have a \
+                 jcr:frozenNode"
+            ),
+        )
+    })?;
     check_existing(root, frozen, path)?;
     Ok(Step::Versionable {
         path: path.clone(),
@@ -365,7 +405,7 @@ impl VersionWrites<'_, '_> {
     /// commit and, for a removal, `VersionStorageEditor`'s relinking.
     pub(crate) fn history_step(&mut self, step: &Step) -> EditResult<()> {
         match step {
-            Step::Versionable { path, .. } => Err(inconsistent(
+            Step::Versionable { path, .. } => Err(internal_failure(
                 path,
                 "a versionable write is the session's, not the history's",
             )),
@@ -400,12 +440,8 @@ impl VersionWrites<'_, '_> {
                         "Removal of root version not allowed.",
                     ));
                 }
-                if name == VERSION_LABELS {
-                    return Err(inconsistent(
-                        history,
-                        "removing jcr:versionLabels fails Oak's hook with a NullPointerException",
-                    ));
-                }
+                // `jcr:versionLabels` too reaches `removeVersion`, which
+                // dereferences its missing `jcr:uuid`.
                 self.remove_version(versionable, history, name)
             }
         }

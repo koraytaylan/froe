@@ -12,6 +12,7 @@ use crate::content::node::{PropertyState, PropertyValues};
 use crate::content::property::{PropertyType, PropertyValue, double_to_text};
 use crate::content::value::BinaryValue;
 use crate::writer::content_edit::model::canonical_decimal;
+use crate::writer::content_edit::tree::{DataStore, ExternalBlobProblem, external_length};
 
 /// Why the constraints of a property could not be judged pass or fail.
 #[derive(Debug, PartialEq, Eq)]
@@ -21,6 +22,9 @@ pub(crate) enum ConstraintError {
     Oak(String),
     /// froe cannot evaluate it.
     Unsupported(String),
+    /// The length of an external binary is in a blob store froe was not
+    /// given (**R-external-blob-store**).
+    ExternalBlobStore(String),
 }
 
 /// The outcome of checking one property's values.
@@ -30,7 +34,19 @@ pub(crate) type ConstraintResult = Result<bool, ConstraintError>;
 /// required type: `true` when some constraint (in stored order) accepts
 /// some value (in order), `false` for Oak's constraint violation 5. No
 /// values, or no constraints, pass.
+#[cfg(test)]
 pub(crate) fn values_satisfy(property: &PropertyState, constraints: &[String]) -> ConstraintResult {
+    values_satisfy_with(property, constraints, None)
+}
+
+/// [`values_satisfy`], reading the length of an external binary without a
+/// `#length` id from `data_store` as `DataStoreBlobStore.getBlobLength`
+/// does.
+pub(crate) fn values_satisfy_with(
+    property: &PropertyState,
+    constraints: &[String],
+    data_store: Option<&DataStore>,
+) -> ConstraintResult {
     let values: Vec<&PropertyValue> = match &property.values {
         PropertyValues::Single(value) => vec![value],
         PropertyValues::Multiple(values) => values.iter().collect(),
@@ -41,7 +57,7 @@ pub(crate) fn values_satisfy(property: &PropertyState, constraints: &[String]) -
     for constraint in constraints {
         let predicate = Predicate::compile(property.property_type, constraint);
         for value in &values {
-            if predicate.accepts(value)? {
+            if predicate.accepts(value, data_store)? {
                 return Ok(true);
             }
         }
@@ -312,7 +328,7 @@ impl Predicate {
         }
     }
 
-    fn accepts(&self, value: &PropertyValue) -> ConstraintResult {
+    fn accepts(&self, value: &PropertyValue, data_store: Option<&DataStore>) -> ConstraintResult {
         Ok(match (self, value) {
             (Predicate::Always, _) => true,
             (Predicate::Equals(constraint), value) => *constraint == text(value),
@@ -324,7 +340,7 @@ impl Predicate {
                 |left, right| left == right,
             ),
             (Predicate::Long(range), PropertyValue::Binary(binary)) => {
-                let length = binary_length(binary)?;
+                let length = binary_length(binary, data_store)?;
                 range.contains(
                     &length,
                     |left, right| left < right,
@@ -380,24 +396,28 @@ fn text(value: &PropertyValue) -> String {
     }
 }
 
-/// `getBinary().getSize()`: an inline binary's length, or the length a
-/// data-store identifier carries after `#`; any other external binary's
-/// size lives in a blob store froe does not read.
-fn binary_length(binary: &BinaryValue) -> Result<i64, ConstraintError> {
+/// `getBinary().getSize()`: an inline binary's length; an external one's
+/// from `DataStoreBlobStore.getBlobLength` — its `#length`, an in-memory
+/// id's byte count, or the record's length in the named data store. A
+/// record Oak cannot read fails `BlobStoreBlob.length()` with an
+/// `IllegalArgumentException`.
+fn binary_length(
+    binary: &BinaryValue,
+    data_store: Option<&DataStore>,
+) -> Result<i64, ConstraintError> {
     let length = match binary {
-        BinaryValue::Inline { length, .. } => Some(*length),
-        BinaryValue::External { blob_identifier } => blob_identifier
-            .rsplit_once('#')
-            .and_then(|(_, length)| length.parse::<u64>().ok()),
+        BinaryValue::Inline { length, .. } => *length,
+        BinaryValue::External { blob_identifier } => external_length(data_store, blob_identifier)
+            .map_err(|problem| match problem {
+            ExternalBlobProblem::NoDataStore(details) => {
+                ConstraintError::ExternalBlobStore(details)
+            }
+            ExternalBlobProblem::Unreadable(details) => ConstraintError::Oak(format!(
+                "IllegalArgumentException: Invalid blob id: {details}"
+            )),
+        })?,
     };
-    length
-        .and_then(|length| i64::try_from(length).ok())
-        .ok_or_else(|| {
-            ConstraintError::Unsupported(
-                "a BINARY range constraint on a binary whose length is in an external blob store"
-                    .to_owned(),
-            )
-        })
+    Ok(i64::try_from(length).unwrap_or(i64::MAX))
 }
 
 /// `PathConstraint.test`: `*` matches everything; `p/*` matches the

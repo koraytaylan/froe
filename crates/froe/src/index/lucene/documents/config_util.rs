@@ -27,12 +27,23 @@
 //! `determineIndexFormatVersion` and `LuceneIndexDefinition`'s own
 //! constructor make happen outside that block ([`Site::Outside`]).
 //!
-//! A binary-valued setting is refused by froe rather than converted: the
-//! segment store would read the binary's record as a string, which froe
-//! does not reproduce.
+//! A binary-valued setting is read by `SegmentPropertyState.getValue` as a
+//! string record. An **external** binary's record is a blob identifier,
+//! whose header `SegmentData.readString` decodes as a length past
+//! `Integer.MAX_VALUE`: it throws `IllegalStateException("String is too
+//! long: …; possibly trying to read a BLOB using getString; …")`, which
+//! `getValue` rethrows as `IllegalStateException("Attempting to read binary
+//! property '<name>' as <TYPE>. …")` — and `ConfigUtil`, catching every
+//! `IllegalStateException`, rewords as its multiple-values message. froe
+//! reproduces that. An **inline** binary's record has a string's layout,
+//! so Oak decodes its bytes as UTF-8 and converts the text; reading them
+//! needs the segment store, which these readers are not given, so froe
+//! refuses that one by name.
 
+use crate::content::BinaryValue;
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
 use crate::content::property::PropertyValue;
+use crate::content::provider::SegmentProvider;
 use crate::index::{IndexError, IndexResult};
 
 /// Where a read happens relative to `IndexDefinition`'s constructor's
@@ -59,6 +70,15 @@ pub struct Reader<'path> {
 type Thrown = (&'static str, Option<String>);
 
 const ILLEGAL_STATE: &str = "IllegalStateException";
+
+/// How a value is read: through `ConfigUtil.getOptionalValue`, whose
+/// `catch (IllegalStateException e)` rewords every such failure, or by a
+/// direct `PropertyState.getValue`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Route {
+    ConfigUtil,
+    Direct,
+}
 const NUMBER_FORMAT: &str = "NumberFormatException";
 
 impl<'path> Reader<'path> {
@@ -90,7 +110,9 @@ impl<'path> Reader<'path> {
             None => Ok(default),
             Some(property) => {
                 let value = self.configured_single(&property, name)?;
-                Ok(self.text(value, name)?.eq_ignore_ascii_case("true"))
+                Ok(self
+                    .text(node.provider(), value, name, (Route::ConfigUtil, "BOOLEAN"))?
+                    .eq_ignore_ascii_case("true"))
             }
         }
     }
@@ -106,7 +128,7 @@ impl<'path> Reader<'path> {
             None => Ok(default),
             Some(property) => {
                 let value = self.configured_single(&property, name)?;
-                self.int_exact(self.long_value(value, name)?)
+                self.int_exact(self.long_value(node.provider(), value, name, Route::ConfigUtil)?)
             }
         }
     }
@@ -121,7 +143,7 @@ impl<'path> Reader<'path> {
             None => Ok(default),
             Some(property) => {
                 let value = self.configured_single(&property, name)?;
-                self.long_value(value, name)
+                self.long_value(node.provider(), value, name, Route::ConfigUtil)
             }
         }
     }
@@ -151,7 +173,7 @@ impl<'path> Reader<'path> {
             None => Ok(default),
             Some(property) => {
                 let value = self.configured_single(&property, name)?;
-                self.double_value(value, name)
+                self.double_value(node.provider(), value, name, Route::ConfigUtil)
             }
         }
     }
@@ -166,7 +188,8 @@ impl<'path> Reader<'path> {
             None => Ok(None),
             Some(property) => {
                 let value = self.configured_single(&property, name)?;
-                self.text(value, name).map(Some)
+                self.text(node.provider(), value, name, (Route::ConfigUtil, "STRING"))
+                    .map(Some)
             }
         }
     }
@@ -177,9 +200,18 @@ impl<'path> Reader<'path> {
     /// # Errors
     ///
     /// [`IndexError::DefinitionRejected`] where Oak throws.
-    pub fn direct_string(&self, property: &PropertyState) -> IndexResult<String> {
+    pub fn direct_string(
+        &self,
+        node: &NodeState<'_>,
+        property: &PropertyState,
+    ) -> IndexResult<String> {
         let value = self.direct_single(property)?;
-        self.text(value, &property.name)
+        self.text(
+            node.provider(),
+            value,
+            &property.name,
+            (Route::Direct, "STRING"),
+        )
     }
 
     /// `property.getValue(Type.BOOLEAN)` read directly.
@@ -187,8 +219,20 @@ impl<'path> Reader<'path> {
     /// # Errors
     ///
     /// [`IndexError::DefinitionRejected`] where Oak throws.
-    pub fn direct_boolean(&self, property: &PropertyState) -> IndexResult<bool> {
-        Ok(self.direct_string(property)?.eq_ignore_ascii_case("true"))
+    pub fn direct_boolean(
+        &self,
+        node: &NodeState<'_>,
+        property: &PropertyState,
+    ) -> IndexResult<bool> {
+        let value = self.direct_single(property)?;
+        Ok(self
+            .text(
+                node.provider(),
+                value,
+                &property.name,
+                (Route::Direct, "BOOLEAN"),
+            )?
+            .eq_ignore_ascii_case("true"))
     }
 
     /// `Math.toIntExact(property.getValue(Type.LONG))` read directly —
@@ -197,9 +241,9 @@ impl<'path> Reader<'path> {
     /// # Errors
     ///
     /// [`IndexError::DefinitionRejected`] where Oak throws.
-    pub fn direct_int(&self, property: &PropertyState) -> IndexResult<i32> {
+    pub fn direct_int(&self, node: &NodeState<'_>, property: &PropertyState) -> IndexResult<i32> {
         let value = self.direct_single(property)?;
-        self.int_exact(self.long_value(value, &property.name)?)
+        self.int_exact(self.long_value(node.provider(), value, &property.name, Route::Direct)?)
     }
 
     /// The exception, as `IndexDefinition` lets it out.
@@ -231,13 +275,9 @@ impl<'path> Reader<'path> {
     ) -> IndexResult<&'value PropertyValue> {
         match &property.values {
             PropertyValues::Single(value) => Ok(value),
-            PropertyValues::Multiple(_) => Err(self.reject((
-                ILLEGAL_STATE,
-                Some(format!(
-                    "Multiple values provided for property {name} in index definition . Single \
-                     value was expected"
-                )),
-            ))),
+            PropertyValues::Multiple(_) => {
+                Err(self.reject((ILLEGAL_STATE, Some(multiple_values(name)))))
+            }
         }
     }
 
@@ -253,21 +293,50 @@ impl<'path> Reader<'path> {
         }
     }
 
-    /// The stored text; a binary is froe's refusal.
-    fn text(&self, value: &PropertyValue, name: &str) -> IndexResult<String> {
-        value
-            .as_text()
-            .ok_or_else(|| IndexError::UnsupportedDefinition {
-                definition_path: self.definition_path.to_owned(),
-                feature: format!(
-                    "its setting {name} is a binary, which Oak's segment store reads as a string \
-                     and froe does not"
+    /// The stored text `SegmentPropertyState.getValue` reads for the
+    /// requested type (`STRING`, `BOOLEAN`, …): an external binary throws
+    /// as Oak's does, an inline one is its content as UTF-8 text.
+    fn text(
+        &self,
+        provider: &dyn SegmentProvider,
+        value: &PropertyValue,
+        name: &str,
+        (route, requested): (Route, &str),
+    ) -> IndexResult<String> {
+        match value {
+            PropertyValue::Binary(BinaryValue::External { .. }) => Err(self.reject(match route {
+                Route::ConfigUtil => (ILLEGAL_STATE, Some(multiple_values(name))),
+                Route::Direct => (
+                    ILLEGAL_STATE,
+                    Some(format!(
+                        "Attempting to read binary property '{name}' as {requested}. This \
+                             can fail if the binary is stored externally. Binary properties \
+                             should be checked before getValue() is called."
+                    )),
                 ),
-            })
+            })),
+            // `SegmentPropertyState` decodes the record as UTF-8 text.
+            PropertyValue::Binary(BinaryValue::Inline {
+                record_identifier, ..
+            }) => Ok(
+                String::from_utf8_lossy(&crate::content::value::read_binary_content(
+                    provider,
+                    *record_identifier,
+                )?)
+                .into_owned(),
+            ),
+            other => Ok(other.as_text().unwrap_or_default()),
+        }
     }
 
     /// `getValue(Type.LONG)` of one value.
-    fn long_value(&self, value: &PropertyValue, name: &str) -> IndexResult<i64> {
+    fn long_value(
+        &self,
+        provider: &dyn SegmentProvider,
+        value: &PropertyValue,
+        name: &str,
+        route: Route,
+    ) -> IndexResult<i64> {
         match value {
             PropertyValue::Long(number) => Ok(*number),
             // `(long) value`: saturating, NaN to zero.
@@ -281,7 +350,7 @@ impl<'path> Reader<'path> {
             PropertyValue::Date(text) => crate::java::parse_epoch_milliseconds(text)
                 .ok_or_else(|| self.reject(("NullPointerException", None))),
             other => {
-                let text = self.text(other, name)?;
+                let text = self.text(provider, other, name, (route, "LONG"))?;
                 crate::java::parse_java_signed_decimal(
                     &text,
                     i128::from(i64::MIN),
@@ -294,7 +363,13 @@ impl<'path> Reader<'path> {
     }
 
     /// `getValue(Type.DOUBLE)` of one value.
-    fn double_value(&self, value: &PropertyValue, name: &str) -> IndexResult<f64> {
+    fn double_value(
+        &self,
+        provider: &dyn SegmentProvider,
+        value: &PropertyValue,
+        name: &str,
+        route: Route,
+    ) -> IndexResult<f64> {
         match value {
             PropertyValue::Double(number) => Ok(*number),
             #[expect(
@@ -310,7 +385,7 @@ impl<'path> Reader<'path> {
                 .map(|milliseconds| milliseconds as f64)
                 .ok_or_else(|| self.reject(("NullPointerException", None))),
             other => {
-                let text = self.text(other, name)?;
+                let text = self.text(provider, other, name, (route, "DOUBLE"))?;
                 crate::java::parse_java_double(&text).ok_or_else(|| {
                     // `FloatingDecimal.readJavaFormatString` trims first and
                     // names the trimmed text.
@@ -335,8 +410,121 @@ impl<'path> Reader<'path> {
     }
 }
 
+/// `ConfigUtil`'s rewording of every `IllegalStateException` a read raises.
+fn multiple_values(name: &str) -> String {
+    format!(
+        "Multiple values provided for property {name} in index definition . Single value was expected"
+    )
+}
+
 /// `NumberFormatException.forInputString(text, 10)`, what `Long.parseLong`
 /// throws.
 fn number_format(text: &str) -> Thrown {
     (NUMBER_FORMAT, Some(format!("For input string: \"{text}\"")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reader;
+    use crate::content::node::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::index::IndexError;
+    use crate::writer::content_edit::fixture;
+    use crate::writer::record_writer::{ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite};
+
+    /// A node whose one property, `flag`, is a binary — external, or
+    /// inline holding `true`.
+    fn read_binary_setting<Read>(
+        external: bool,
+        read: impl FnOnce(&NodeState<'_>) -> Read,
+    ) -> Read {
+        let mut writer = fixture::writer();
+        let value = if external {
+            writer
+                .write_external_binary_identifier("0123456789abcdef#4")
+                .unwrap()
+        } else {
+            writer.write_binary_content(b"true").unwrap()
+        };
+        let node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "flag".to_owned(),
+                    property_type: PropertyType::Binary,
+                    values: PropertyValuesToWrite::Single(value),
+                }],
+            )
+            .unwrap();
+        let store = writer.finish().unwrap();
+        read(&NodeState::new(&store, node))
+    }
+
+    fn rejected(error: &IndexError) -> (&str, &str) {
+        match error {
+            IndexError::DefinitionRejected {
+                exception, details, ..
+            } => (exception, details),
+            other => panic!("{other}"),
+        }
+    }
+
+    #[test]
+    fn an_external_binary_setting_throws_as_the_segment_store_does() {
+        // `SegmentData.readString` decodes the blob identifier's header as
+        // a length past `Integer.MAX_VALUE`; `getValue` rethrows, and
+        // `ConfigUtil` rewords whatever `IllegalStateException` it catches.
+        let error = read_binary_setting(true, |node| {
+            Reader::constructor("/oak:index/x")
+                .boolean(node, "flag", false)
+                .unwrap_err()
+        });
+        assert_eq!(
+            rejected(&error),
+            (
+                "IllegalStateException",
+                "java.lang.IllegalStateException: Multiple values provided for property flag in \
+                 index definition . Single value was expected"
+            )
+        );
+        // A direct `getValue(BOOLEAN)` outside the constructor lets
+        // `SegmentPropertyState`'s own message out.
+        let error = read_binary_setting(true, |node| {
+            let property = node.property("flag").unwrap().unwrap();
+            Reader::outside("/oak:index/x")
+                .direct_boolean(node, &property)
+                .unwrap_err()
+        });
+        assert_eq!(
+            rejected(&error),
+            (
+                "IllegalStateException",
+                "Attempting to read binary property 'flag' as BOOLEAN. This can fail if the \
+                 binary is stored externally. Binary properties should be checked before \
+                 getValue() is called."
+            )
+        );
+    }
+
+    #[test]
+    fn an_inline_binary_setting_is_read_as_its_text() {
+        // `SegmentPropertyState` decodes the record as UTF-8, then converts.
+        assert!(read_binary_setting(false, |node| {
+            Reader::constructor("/oak:index/x")
+                .boolean(node, "flag", false)
+                .unwrap()
+        }));
+        let error = read_binary_setting(false, |node| {
+            Reader::constructor("/oak:index/x")
+                .long(node, "flag", 0)
+                .unwrap_err()
+        });
+        assert!(
+            matches!(&error, IndexError::DefinitionRejected { .. }),
+            "{error}"
+        );
+        assert!(error.to_string().contains("For input string"), "{error}");
+    }
 }

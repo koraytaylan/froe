@@ -15,7 +15,7 @@ use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::changes::{NodeChange, for_each_node_change};
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
-use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::content_edit::tree::internal::remove_child_at;
 use crate::writer::content_edit::tree::{
@@ -25,11 +25,15 @@ use crate::writer::content_edit::tree::{
 
 use super::view::{children_of, is_versionable_state, property_of, types_of};
 use super::{
-    BASE_VERSION, FROZEN_NODE, IS_CHECKED_OUT, PREDECESSORS, ROOT_VERSION, SUCCESSORS,
-    VERSION_HISTORY, VERSION_LABELS, VERSION_STORAGE, VersionClock, VersionEvent, VersionEventKind,
-    WORKSPACE_NAME, boolean, child_path, inconsistent, name, reference, references, single_text,
-    string,
+    BASE_VERSION, FROZEN_NODE, ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, IS_CHECKED_OUT,
+    PREDECESSORS, ROOT_VERSION, SUCCESSORS, VERSION_HISTORY, VERSION_LABELS, VERSION_STORAGE,
+    VersionClock, VersionEvent, VersionEventKind, WORKSPACE_NAME, boolean, child_path,
+    internal_failure, name, not_referenceable, oak_runtime_failure, reference, references,
+    single_text, string,
 };
+
+/// `java.lang.StringIndexOutOfBoundsException`.
+const STRING_INDEX_OUT_OF_BOUNDS_EXCEPTION: &str = "StringIndexOutOfBoundsException";
 
 /// What a hook writes into, and reads back from.
 pub(crate) struct VersionWrites<'run, 'provider> {
@@ -45,7 +49,18 @@ pub(crate) struct VersionWrites<'run, 'provider> {
 /// A history `getOrCreateVersionHistory` returned.
 pub(crate) struct History {
     pub(crate) path: ContentPath,
-    pub(crate) identifier: String,
+    /// Its `jcr:uuid`: an existing history may lack one, which fails Oak's
+    /// commit only where `uuidFromNode(history)` reads it.
+    pub(crate) identifier: Option<String>,
+}
+
+impl History {
+    /// `uuidFromNode(history)`.
+    pub(crate) fn required_identifier(&self) -> EditResult<&str> {
+        self.identifier
+            .as_deref()
+            .ok_or_else(|| not_referenceable(&self.path))
+    }
 }
 
 impl<'run, 'provider> VersionWrites<'run, 'provider> {
@@ -107,7 +122,9 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
     }
 
     /// Sets (`Some`) or removes (`None`) a property of the existing node at
-    /// `path`.
+    /// `path`. Every caller writes a node it has just read or written; a
+    /// missing one (Oak's `IllegalStateException("This builder does not
+    /// exist")`) is froe's own fault.
     pub(crate) fn set(
         &mut self,
         path: &ContentPath,
@@ -117,7 +134,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         let provider = self.provider();
         let node = self
             .node_mut(path, false)?
-            .ok_or_else(|| inconsistent(path, "the node the version code writes is missing"))?;
+            .ok_or_else(|| internal_failure(path, "the node the version code writes is missing"))?;
         set_property(provider, node, property, value)?;
         Ok(())
     }
@@ -131,7 +148,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
     ) -> EditResult<()> {
         let parent_node = self
             .node_mut(parent, false)?
-            .ok_or_else(|| inconsistent(parent, "the parent of a version node is missing"))?;
+            .ok_or_else(|| internal_failure(parent, "the parent of a version node is missing"))?;
         parent_node
             .children
             .insert(child.to_owned(), EditedChild::Present(Box::new(node)));
@@ -171,10 +188,21 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         milliseconds: i64,
     ) -> EditResult<TypedProperty> {
         let offset = self.clock.offset_minutes();
+        // `ISO8601.format(Calendar.getInstance())` throws for a year past
+        // 9999 (Jackrabbit's `IllegalArgumentException`).
         let text = self
             .values
             .clock_time(path, property, milliseconds, offset)
-            .ok_or_else(|| inconsistent(path, "the batch's clock has no JCR date"))?;
+            .ok_or_else(|| {
+                oak_runtime_failure(
+                    path,
+                    ILLEGAL_ARGUMENT_EXCEPTION,
+                    format!(
+                        "Calendar has more than four year digits, cannot be formatted as \
+                         ISO8601 (epoch milliseconds {milliseconds})"
+                    ),
+                )
+            })?;
         Ok(TypedProperty::single(TypedValue::Date(text)))
     }
 
@@ -195,12 +223,8 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
     /// The versionable's `jcr:uuid` (`Utils.uuidFromNode`); a versionable
     /// without one fails Oak's commit.
     pub(crate) fn versionable_identifier(&self, versionable: &ContentPath) -> EditResult<String> {
-        self.text(versionable, "jcr:uuid")?.ok_or_else(|| {
-            inconsistent(
-                versionable,
-                "Not referenceable: a versionable node without jcr:uuid",
-            )
-        })
+        self.text(versionable, "jcr:uuid")?
+            .ok_or_else(|| not_referenceable(versionable))
     }
 
     /// `getOrCreateVersionHistory(versionable, info)` (§2.1), `copied_from`
@@ -211,27 +235,21 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         copied_from: Option<&str>,
     ) -> EditResult<History> {
         let identifier = self.versionable_identifier(versionable)?;
-        let path = history_path(&identifier).ok_or_else(|| {
-            inconsistent(
-                versionable,
-                format!("jcr:uuid {identifier} is too short to place a history"),
-            )
-        })?;
-        if !self.tree.exists(&storage_root())? {
-            return Err(inconsistent(
-                versionable,
-                "the store has no /jcr:system/jcr:versionStorage",
-            ));
-        }
+        let path = history_path(&identifier, versionable)?;
+        // `VersionHook` only runs where version storage exists (its editor
+        // providers return none otherwise); `VersionablePathHook` enters
+        // `jcr:system/jcr:versionStorage` with `child`, creating both
+        // untyped when they are missing, as this walk does.
         let provider = self.provider();
         let mut current = storage_root();
-        for (depth, segment) in path.segments().skip(2).enumerate() {
+        let last = path.segments().count() - 1;
+        for (index, segment) in path.segments().enumerate().skip(2) {
             current = child_path(&current, segment);
-            let node = self
-                .node_mut(&current, true)?
-                .ok_or_else(|| inconsistent(&current, "version storage could not be entered"))?;
+            let node = self.node_mut(&current, true)?.ok_or_else(|| {
+                internal_failure(&current, "version storage could not be entered")
+            })?;
             if primary_type_of(provider, node)?.is_none() {
-                let primary = if depth == 3 {
+                let primary = if index == last {
                     "nt:versionHistory"
                 } else {
                     "rep:versionStorage"
@@ -250,11 +268,13 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         }
         let root_version = child_path(&path, ROOT_VERSION);
         let history_identifier = if self.tree.exists(&root_version)? {
-            let history_identifier = self
-                .text(&path, "jcr:uuid")?
-                .ok_or_else(|| inconsistent(&path, "a version history without jcr:uuid"))?;
+            let history_identifier = self.text(&path, "jcr:uuid")?;
             if self.property(versionable, VERSION_HISTORY)?.is_none() {
-                self.connect_history(versionable, &path, &history_identifier)?;
+                // `connectHistory(…, uuidFromNode(node), versionable)`.
+                let connected = history_identifier
+                    .clone()
+                    .ok_or_else(|| not_referenceable(&path))?;
+                self.connect_history(versionable, &path, &connected)?;
             }
             history_identifier
         } else {
@@ -269,7 +289,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
             self.place(&path, VERSION_LABELS, labels)?;
             self.create_root_version(&path, &history_identifier, versionable, &identifier)?;
             self.event(VersionEventKind::HistoryCreated, versionable, None);
-            history_identifier
+            Some(history_identifier)
         };
         Ok(History {
             path,
@@ -339,7 +359,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
     ) -> EditResult<EditedNode> {
         let view = self
             .view(source)?
-            .ok_or_else(|| inconsistent(source, "the node to freeze is missing"))?;
+            .ok_or_else(|| internal_failure(source, "the node to freeze is missing"))?;
         let (primary, mixins) = types_of(self.provider(), &view)?;
         self.frozen_identity_of(frozen_path, source, source_identifier, primary, &mixins)
     }
@@ -353,8 +373,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         primary: Option<String>,
         mixins: &[String],
     ) -> EditResult<EditedNode> {
-        let primary = primary
-            .ok_or_else(|| inconsistent(source, "a node to freeze without jcr:primaryType"))?;
+        let primary = primary.ok_or_else(|| no_primary_type(source))?;
         let mut frozen = new_node("nt:frozenNode");
         if self.frozen_referenceable {
             let identifier = self.identifier(frozen_path, "jcr:uuid")?;
@@ -391,7 +410,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         let root_version = child_path(history, ROOT_VERSION);
         let root_identifier = self
             .text(&root_version, "jcr:uuid")?
-            .ok_or_else(|| inconsistent(&root_version, "a root version without jcr:uuid"))?;
+            .ok_or_else(|| not_referenceable(&root_version))?;
         self.set(versionable, IS_CHECKED_OUT, Some(boolean(true)))?;
         self.set(
             versionable,
@@ -409,17 +428,18 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
 
     /// `removeEmptyHistory` (§4.3) for a versionable whose identifier was
     /// `identifier`: a history with no version but the root and no label
-    /// is removed; the intermediates stay.
+    /// is removed; the intermediates stay. `getVersionHistory` fails the
+    /// commit when the history is missing.
     pub(crate) fn remove_empty_history(
         &mut self,
         versionable: &ContentPath,
         identifier: &str,
     ) -> EditResult<()> {
-        let history = history_path(identifier)
-            .ok_or_else(|| inconsistent(versionable, "No version history for this node"))?;
+        let history = history_path(identifier, versionable)?;
         if !self.tree.exists(&history)? {
-            return Err(inconsistent(
+            return Err(oak_runtime_failure(
                 versionable,
+                ILLEGAL_ARGUMENT_EXCEPTION,
                 "No version history for this node",
             ));
         }
@@ -478,7 +498,7 @@ impl<'run, 'provider> VersionWrites<'run, 'provider> {
         let provider = self.provider();
         let node = self
             .node_mut(&history.path, false)?
-            .ok_or_else(|| inconsistent(&history.path, "the version history is missing"))?;
+            .ok_or_else(|| internal_failure(&history.path, "the version history is missing"))?;
         if mixin_property_of(provider, node)?.is_none() {
             set_mixin_property(
                 provider,
@@ -512,16 +532,97 @@ pub(crate) fn storage_root() -> ContentPath {
     ContentPath::parse(VERSION_STORAGE).unwrap_or_else(|_| unreachable!("a valid path"))
 }
 
-/// `getVersionHistoryPath` (§2.1): the first three character pairs of the
-/// identifier as stored, then the identifier; `None` when it is too short,
-/// where Oak's `substring` throws.
-pub(crate) fn history_path(identifier: &str) -> Option<ContentPath> {
-    let pair = |from: usize| identifier.get(from..from + 2);
-    let mut path = storage_root();
-    for from in [0, 2, 4] {
-        path = child_path(&path, pair(from)?);
+/// `Utils.primaryTypeOf` on a node without a `NAME` `jcr:primaryType`.
+pub(crate) fn no_primary_type(path: &ContentPath) -> EditError {
+    oak_runtime_failure(
+        path,
+        ILLEGAL_STATE_EXCEPTION,
+        "Node does not have a jcr:primaryType",
+    )
+}
+
+/// The history of the versionable at `versionable` identified by
+/// `identifier`, as `getOrCreateVersionHistory` and `getVersionHistory`
+/// walk it (§2.1): `getVersionHistoryPath` — the first three pairs of
+/// UTF-16 units of the identifier, then the identifier, joined by
+/// `PathUtils.concat` — entered element by element below version storage.
+/// An identifier shorter than six units fails `String.substring`; a `/`
+/// in it nests the history deeper, as Oak's walk does, an absolute part
+/// failing `concat` and an empty element failing the builder's name check.
+pub(crate) fn history_path(identifier: &str, versionable: &ContentPath) -> EditResult<ContentPath> {
+    let units: Vec<u16> = identifier.encode_utf16().collect();
+    let mut relative = String::new();
+    for index in 0..3 {
+        let (begin, end) = (index * 2, index * 2 + 2);
+        let Some(pair) = units.get(begin..end) else {
+            return Err(oak_runtime_failure(
+                versionable,
+                STRING_INDEX_OUT_OF_BOUNDS_EXCEPTION,
+                format!("begin {begin}, end {end}, length {}", units.len()),
+            ));
+        };
+        // A pair splitting a surrogate pair is a name Java holds and a Rust
+        // string cannot: corrupt content froe does not write through.
+        let pair = String::from_utf16(pair).map_err(|_| crate::error::Error::InvalidFormat {
+            details: format!(
+                "the jcr:uuid of {versionable} splits a surrogate pair where Oak names a \
+                     version-storage node by its first six UTF-16 units"
+            ),
+        })?;
+        relative = java_concat(versionable, &relative, &pair)?;
     }
-    (!identifier.contains('/')).then(|| child_path(&path, identifier))
+    relative = java_concat(versionable, &relative, identifier)?;
+    let mut path = storage_root();
+    for element in java_elements(&relative) {
+        if element.is_empty() {
+            return Err(oak_runtime_failure(
+                versionable,
+                ILLEGAL_ARGUMENT_EXCEPTION,
+                "Invalid name: ",
+            ));
+        }
+        path = child_path(&path, element);
+    }
+    Ok(path)
+}
+
+/// `PathUtils.concat(parent, sub)`.
+fn java_concat(versionable: &ContentPath, parent: &str, sub: &str) -> EditResult<String> {
+    if parent.is_empty() {
+        return Ok(sub.to_owned());
+    }
+    if sub.is_empty() {
+        return Ok(parent.to_owned());
+    }
+    if sub.starts_with('/') {
+        return Err(oak_runtime_failure(
+            versionable,
+            ILLEGAL_ARGUMENT_EXCEPTION,
+            format!("Cannot append absolute path {sub}"),
+        ));
+    }
+    Ok(if parent == "/" {
+        format!("/{sub}")
+    } else {
+        format!("{parent}/{sub}")
+    })
+}
+
+/// `PathUtils.elements(path)`: the parts between slashes, a leading one
+/// skipped and a trailing one ending the walk.
+fn java_elements(path: &str) -> Vec<&str> {
+    let mut elements = Vec::new();
+    let mut position = usize::from(path.starts_with('/'));
+    while position < path.len() {
+        if let Some(offset) = path[position..].find('/') {
+            elements.push(&path[position..position + offset]);
+            position += offset + 1;
+        } else {
+            elements.push(&path[position..]);
+            position = path.len();
+        }
+    }
+    elements
 }
 
 /// `Utils.isFrozenNodeReferenceable` (§2.3): a supertype of
@@ -590,4 +691,79 @@ pub(crate) fn versionable_paths<'provider>(
         writes.record_versionable_path(path)?;
     }
     Ok(Some(writes.tree))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::history_path;
+    use crate::writer::content_edit::model::ContentPath;
+    use crate::writer::content_edit::problem::{EditError, EditProblem};
+
+    fn placed(identifier: &str) -> Result<String, (String, String)> {
+        let versionable = ContentPath::parse("/content/v").unwrap();
+        match history_path(identifier, &versionable) {
+            Ok(path) => Ok(path.as_str().to_owned()),
+            Err(EditError::Refused {
+                problem: EditProblem::Refused { rule, details, .. },
+                ..
+            }) => Err((rule.to_owned(), details)),
+            Err(other) => panic!("{other}"),
+        }
+    }
+
+    #[test]
+    fn a_history_is_placed_by_the_identifiers_first_three_pairs() {
+        assert_eq!(
+            placed("0f1e2d3c-4b5a-4697-8877-665544332211").unwrap(),
+            "/jcr:system/jcr:versionStorage/0f/1e/2d/0f1e2d3c-4b5a-4697-8877-665544332211"
+        );
+    }
+
+    #[test]
+    fn a_short_identifier_fails_substring_as_java_does() {
+        assert_eq!(
+            placed("abcde"),
+            Err((
+                "StringIndexOutOfBoundsException".to_owned(),
+                "begin 4, end 6, length 5".to_owned()
+            ))
+        );
+        assert_eq!(
+            placed("a"),
+            Err((
+                "StringIndexOutOfBoundsException".to_owned(),
+                "begin 0, end 2, length 1".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_slash_nests_the_history_as_oaks_walk_does() {
+        assert_eq!(
+            placed("abcdef/x").unwrap(),
+            "/jcr:system/jcr:versionStorage/ab/cd/ef/abcdef/x"
+        );
+        assert_eq!(
+            placed("abcdefgh/i/j").unwrap(),
+            "/jcr:system/jcr:versionStorage/ab/cd/ef/abcdefgh/i/j"
+        );
+    }
+
+    #[test]
+    fn an_absolute_part_or_an_empty_name_fails_as_oak_does() {
+        assert_eq!(
+            placed("ab/def"),
+            Err((
+                "IllegalArgumentException".to_owned(),
+                "Cannot append absolute path /d".to_owned()
+            ))
+        );
+        assert_eq!(
+            placed("a/cdef"),
+            Err((
+                "IllegalArgumentException".to_owned(),
+                "Invalid name: ".to_owned()
+            ))
+        );
+    }
 }

@@ -427,6 +427,11 @@ than reproduced:
   `jcr:primaryType` would be reached only by editing it — so **R-no-primary**:
   refuse an edit to, or a move/copy of a subtree containing, a node whose
   `jcr:primaryType` is absent or not a single `NAME`.
+  **Correction (plan 0012):** the session edits reproduce the default
+  write (`write-session-semantics.md` §8), and a typeless node `TypeEditor`
+  validates in full fails with code 1; R-no-primary remains only for the
+  repository scan after a node-type registration
+  (`write-registration-and-blobs.md` §3.4).
 
 #### 3.4.5 `ConflictValidator` — reproduce
 
@@ -638,7 +643,7 @@ Already covered: inert (§3.4.6, §3.5).
 | **R-system-protected** | an item edit at or below `/jcr:system/{jcr:versionStorage, jcr:activities, jcr:configurations, jcr:nodeTypes, rep:privileges}` — for `add-node` its parent, for `move` its source or its destination's parent, for `copy` its destination's parent (replaces **R-system**, [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §1.4) | session protection; `VersionStorageEditor` |
 | **R-permission-store** | any change at or below `/jcr:system/rep:permissionStore` | `PermissionStoreValidator` (`Constraint 41`) |
 | **R-hidden** | any operation naming a hidden (`:`-prefixed) property or node, at any path segment | `ConflictHook`; the session layer refuses them too (`AbstractMutableTree.addChild`/`setProperty`: `checkArgument(!isHidden(…))`) |
-| **R-no-primary** | §3.4.4 | `TypeEditor` default-type write |
+| **R-no-primary** | §3.4.4 — after plan 0012, only the repository scan's disagreeing defaults | `TypeEditor` default-type write |
 | **R-merge-conflict** | §3.4.5 | `ConflictValidator` |
 | **R-atomic-counter** | §3.4.7 | `AtomicCounterEditor` |
 | **R-version** | §3.2 | `VersionHook`, `VersionablePathHook` |

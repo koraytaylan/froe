@@ -70,6 +70,12 @@ impl<'provider> NodeState<'provider> {
         }
     }
 
+    /// The provider this state reads its records from.
+    #[must_use]
+    pub(crate) fn provider(&self) -> &'provider dyn SegmentProvider {
+        self.provider
+    }
+
     /// The node record this state reads from.
     #[must_use]
     pub fn record_identifier(&self) -> RecordIdentifier {

@@ -6,10 +6,16 @@
 //! mixin or abstract primary type, or a missing, non-mixin or abstract
 //! mixin, fails anywhere — and a node whose primary type or one of whose
 //! mixins (direct names only) was modified gets the full added-node
-//! validation. A node without a primary type is given its parent's
-//! default child type, which Oak writes into the commit; Oak iterates the
-//! candidate definitions in its builder's order, so froe writes the
-//! default only when every candidate agrees (**R-no-primary** otherwise).
+//! validation, which fails with code 1 on a child without a primary type
+//! (`checkNodeTypeConstraints` reads the children before any default is
+//! written). A node without a primary type under an unchecked parent is
+//! given the parent's default child type, which Oak writes into the
+//! commit. Oak reads the candidate definitions from the registry its
+//! `TypeRegistration` has just rebuilt in memory, in that builder's hash
+//! order: froe writes the default when the first list of candidates
+//! (types in order, named before residual) agrees, and refuses
+//! (**R-no-primary**, a decided refusal) when one list holds definitions
+//! with different defaults.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,9 +43,6 @@ pub(super) fn scan<'provider>(
     modified_types: &BTreeSet<String>,
 ) -> EditResult<BTreeMap<String, String>> {
     let mut defaults = BTreeMap::new();
-    if root.template()?.primary_type.is_none() {
-        return Err(no_default(&ContentPath::root()));
-    }
     let mut pending: Vec<Pending<'provider>> = vec![(ContentPath::root(), root, None, None)];
     while let Some((path, node, parent, default_type)) = pending.pop() {
         let template = node.template()?;
@@ -59,13 +62,6 @@ pub(super) fn scan<'provider>(
             .into_iter()
             .filter(|(name, _)| !name.starts_with(':'))
             .collect();
-        for (name, child) in &children {
-            if child.template()?.primary_type.is_none() {
-                let child_path = path.stored_child(name);
-                let default = agreed_default(&effective, name, &child_path)?;
-                defaults.insert(child_path.as_str().to_owned(), default);
-            }
-        }
         let checked = primary
             .iter()
             .chain(template.mixin_types.iter())
@@ -79,6 +75,13 @@ pub(super) fn scan<'provider>(
                 },
                 parent.as_ref(),
             )?;
+        }
+        for (name, child) in &children {
+            if child.template()?.primary_type.is_none() {
+                let child_path = path.stored_child(name);
+                let default = agreed_default(&effective, name, &child_path)?;
+                defaults.insert(child_path.as_str().to_owned(), default);
+            }
         }
         for (name, child) in children.into_iter().rev() {
             let default_type = effective.default_type(&name)?;
@@ -96,7 +99,7 @@ fn no_default(path: &ContentPath) -> EditError {
     )
 }
 
-/// The one default type every candidate definition agrees on.
+/// The default type the first list of candidate definitions agrees on.
 fn agreed_default(
     effective: &EffectiveType<'_>,
     name: &str,
@@ -111,7 +114,8 @@ fn agreed_default(
             path.as_str(),
             format!(
                 "the repository scan meets a node without a primary type whose candidate \
-                 defaults disagree ({candidates:?}); Oak picks one in its builder's order"
+                 defaults disagree ({candidates:?}); Oak picks one in the hash order of the \
+                 registry TypeRegistration rebuilds in memory"
             ),
         )),
     }

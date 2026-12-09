@@ -596,7 +596,9 @@ fails the scan (codes 1, 2, 5, 6, 7). A node without `jcr:primaryType` gets
 `effective.getDefaultType(name)` **written** into the commit's builder (code 4
 if none) — the candidates are iterated in the compiled registry's builder
 order, so froe reproduces the write when all candidate default types agree and
-refuses (**R-no-primary**) otherwise.
+refuses (**R-no-primary**) otherwise. **Correction (plan 0012):** the
+candidates are those of the first non-empty definition list (named before
+residual, types in order); the root's missing primary type is code 1.
 
 ### 3.5 Re-registration and unregistration
 
@@ -764,6 +766,10 @@ For every child added under `/jcr:system/rep:privileges` other than
 `jcr:all`: append its name to `jcr:all/rep:aggregates` (`NAMES`, appended at
 the end if absent); if the new privilege has no `rep:aggregates`,
 `jcr:all/rep:bits` = OR of `jcr:all`'s bits and the new bits (`LONGS`).
+**Correction (plan 0012):** the hook calls `nodeBuilder.child("jcr:all")`,
+so a store without `jcr:all` gets one, with no primary type, filled as
+above; froe no longer refuses that store. Stored bits are read with
+`getValue(Type.LONG, i)`, which converts any type.
 
 ### 4.5 Disposition and operation
 
@@ -799,6 +805,13 @@ froe reproduces this inside its single head move:
    refused (**R-registration-order**) — for privileges Oak itself refuses that
    order (§4.1), and for the others the replayed order would differ from the
    written one.
+
+   > **Correction (plan 0012).** A registration is a save boundary, like
+   > `copy` and `lock`: froe stands for `save()` before it, so the session
+   > has no pending changes when `registerPrivilege` checks, and the
+   > content before it is committed first. R-registration-order is
+   > withdrawn; content using a prefix before its registration fails in
+   > `NameValidator` as in Oak.
 2. Each registration op is applied as one *virtual commit* against the
    result of the previous one: the hooks it triggers (§2.2, §3.3–§3.4, §4.3–
    §4.4, and index maintenance §7) run with that commit's before and after.
@@ -1003,10 +1016,13 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | `NodeTypeExistsException`, `NoSuchNodeTypeException`, invalid name | §3.1, §3.2, §3.7 | session layer |
 | `NT-33`, `NT-34`, `NT-35` | unknown required type, name mismatch, missing supertype | `Constraint 33`, `CONSTRAINT 34`, `35` |
 | `TypeEditor` codes | registry nodes, scan (§3.4) | `CONSTRAINT 1`–`55` |
-| **R-no-primary** (narrowed) | scan meets a node without a primary type whose candidate defaults disagree | — |
+| **R-no-primary** (narrowed) | scan meets a node without a primary type whose parent's first non-empty definition list gives more than one default (the scan's types come from `TypeRegistration`'s in-memory registry, in hash-map order); a typeless node with no default is `CONSTRAINT 1` (plan 0012) | — |
 | **R-type-constraint** (narrowed) | as WCE §5.1.5, minus literal-word constraints (§3.3) | — |
-| `PRIV-1`, `PRIV-41`…`53`, pending changes | §4.1, §4.3 | `Privilege 1`, `CONSTRAINT 41`–`53`, `InvalidItemStateException` |
-| **R-registration-order** | a registration op after a content op | (§5) |
+| `PRIV-1`, `PRIV-41`…`53` | §4.1, §4.3 | `Privilege 1`, `CONSTRAINT 41`–`53` |
+| stored privilege bits Oak cannot read (plan 0012) | `PrivilegeBits.getInstance` over `getValue(LONG, i)` | `NumberFormatException`, `IllegalArgumentException` (one negative value) |
+| stored circular aggregation (plan 0012) | `isCircularAggregation`, `resolveAggregates` recurse without end | `StackOverflowError` |
+| **R-privilege-depth** (plan 0012) | a stored aggregation deeper than 1024 | — |
+| namespace mapped to the empty URI (plan 0012) | `buildIndexNode` sets a property named `""` | `IllegalArgumentException` *Invalid name* |
 | **R-hash-order** | a simulated hash bucket reaches 9 entries | — |
 | **R-external-blob-store** | new binary ≥ 16 512 bytes, external references present, no `--data-store`; or a cloud data store | — |
 

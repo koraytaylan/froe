@@ -55,7 +55,8 @@ fn binary_ranges_test_the_length() {
             &property(PropertyType::Binary, vec![unknown]),
             &["[0,]".to_owned()]
         ),
-        Err(ConstraintError::Unsupported(_))
+        // Read from the data store, which this check is not given.
+        Err(ConstraintError::ExternalBlobStore(_))
     ));
 }
 
@@ -214,5 +215,36 @@ fn an_invalid_pattern_fails_only_when_the_loop_reaches_it() {
     assert!(matches!(
         values_satisfy(&value, &["b".to_owned(), "(".to_owned()]),
         Err(ConstraintError::Oak(_))
+    ));
+}
+
+#[test]
+fn an_external_binarys_length_comes_from_its_id_or_its_blob_store() {
+    let external = |identifier: &str| {
+        PropertyValue::Binary(BinaryValue::External {
+            blob_identifier: identifier.to_owned(),
+        })
+    };
+    // `#length` and in-memory `0x` ids carry the length.
+    assert!(satisfies(
+        PropertyType::Binary,
+        external("0x010203"),
+        &["[3,3]"]
+    ));
+    let digest = "b".repeat(64);
+    assert!(!satisfies(
+        PropertyType::Binary,
+        external(&format!("{digest}#5")),
+        &["[6,]"]
+    ));
+    // Any other id is read from the data store, which this check is not
+    // given.
+    let constraints = vec!["[0,]".to_owned()];
+    assert!(matches!(
+        values_satisfy(
+            &property(PropertyType::Binary, vec![external(&digest)]),
+            &constraints
+        ),
+        Err(ConstraintError::ExternalBlobStore(_))
     ));
 }

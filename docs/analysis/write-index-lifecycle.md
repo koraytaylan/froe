@@ -716,6 +716,67 @@ a supported type whose parser would run (`pdf.PDFParser`, `odf.OpenDocumentParse
 custom `tika/config.xml`, unreadable content — stays `R-sync-lucene`, naming
 the parser (`image_tika.rs` holds the table).
 
+*Correction (plan 0012) — definitions on this path.* `IndexingRules::read`
+refused, for this path as for plan 0010's offline reindex, every construct
+that reindex does not build, and `fulltext.rs` reported each as
+`R-sync-lucene`; several are ones Oak's synchronous editor indexes without
+ceremony, and froe now reads them with `IndexingRules::read_for_synchronous_editor`:
+
+* **`sync` / `unique` property definitions, and a synchronous
+  `nodeTypeIndex` rule.** `LuceneIndexEditorProvider.getIndexEditor` creates
+  a `PropertyIndexUpdateCallback` only on its `nrt`/`sync` branch; without
+  `async` the flags only force `propertyIndex` (`PropertyDefinition`), no
+  `:property-index` is written and no uniqueness is checked. Reproduced.
+* **`compatVersion` 1.** `LuceneDocumentMaker.constructAnalyzedPropertyName`
+  names an analyzed field by the bare property name below V2; nothing else
+  in the document depends on the version. The editor's version is
+  `determineIndexFormatVersion` (`compatVersion`, `:version`, then the
+  fresh-index default or `fulltextEnabled ? V1 : V2`) incrementally, and
+  `determineVersionForFreshIndex` (`compatVersion`, else V2) on a rebuild,
+  which `ReindexOperations.apply` also writes as `:version`. Reproduced;
+  `fulltext.rs` now writes that `:version` itself, because
+  `definition_update::fresh_index_format_version` reads a `compatMode`
+  property, where Oak's `COMPAT_MODE` constant is `"compatVersion"`.
+* **Two rules typing one ordered property differently.** Only content can
+  conflict: the `:dv` field's type is NUMERIC for `Long`, `Date`, `Double`
+  and SORTED for `String`, `Boolean`, and Lucene's
+  `FieldInfos.FieldNumbers.addOrGet` throws
+  `IllegalArgumentException("cannot change DocValues type …")` on the
+  first document that gives the field the other type. That exception is
+  non-aborting: the document keeps its number and is marked deleted, and
+  `FulltextIndexEditor.addOrUpdate` catches it, so Oak's commit goes
+  through. froe's writer writes no deleted document, so the definition is
+  now accepted and only a rebuild that meets such content is refused,
+  `R-sync-lucene-dropped-document` (before, any two differing declared
+  types were refused, `Long` against `Date` included).
+* **A setting stored as a binary.** `SegmentPropertyState.getValue` reads
+  any binary as a string record. An external one's blob-identifier header
+  decodes as a length past `Integer.MAX_VALUE`, so `SegmentData.readString`
+  throws `IllegalStateException`, which `IndexUpdate` catches — the
+  definition is skipped, as for a multi-valued setting. Reproduced. An
+  inline one decodes as UTF-8 text and converts; `config_util`'s reader
+  now reads its bytes through the node's segment provider. Reproduced.
+* **A `function` nested past 1000 levels** (hybrid path; the synchronous
+  path refuses `function` first). Java's recursive parser completes or
+  throws `StackOverflowError` depending on the consumer JVM's stack, which
+  froe cannot know: now its own rule, `R-java-stack-depth`. froe's own
+  parser had overflowed a two-mebibyte stack before reaching its bound; it
+  now parses a deeply nested function on a thread sized for it.
+
+Still `R-sync-lucene`, each a whole feature Oak builds and froe does not
+yet: `function` (`FulltextDocumentMaker.indexFunctionRestrictions`: the
+function's value through `FunctionIndexProcessor.tryCalculateValue`, typed
+and ordered fields under the function code's name), `dynamicBoost`
+(`collectDynamicBoost` / `indexTopDynamicBoost`: weighted `AugmentedField`s
+from child nodes), `useInSimilarity` (similarity vectors, LSH fields),
+`similarityTags` (a stored, analyzed `:simTags` field under count and length
+limits), a codec other than `oakCodec` (Lucene46's compressing stored fields
+and per-field formats), a `maxFieldLength` of zero (Lucene 4.7's
+`LimitTokenCountFilter` emitting no token), a consumer-registered analyzer,
+and an old-format definition, which Oak's editor rewrites in the commit
+(`IndexDefinition.updateDefinition`, rules built from `HashSet`s) before
+indexing it as V1.
+
 ---
 
 ## 7. Composite-mount storage children (`:oak:mount-*`) on a non-composite store

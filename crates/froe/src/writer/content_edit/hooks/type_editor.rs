@@ -18,7 +18,8 @@ use crate::writer::content_edit::node_types::{
     NodeType, NodeTypeRegistry, PropertyDefinition, property_key, type_name, value_text,
 };
 use crate::writer::content_edit::problem::{EditError, EditResult};
-use crate::writer::content_edit::session::constraints::{ConstraintError, values_satisfy};
+use crate::writer::content_edit::session::constraints::{ConstraintError, values_satisfy_with};
+use crate::writer::content_edit::tree::DataStore;
 
 fn violation(path: &ContentPath, code: u32, message: impl std::fmt::Display) -> EditError {
     EditError::rule(
@@ -203,25 +204,35 @@ impl<'provider> EffectiveType<'provider> {
         Ok(false)
     }
 
-    /// Every default type `EffectiveType.getDefaultType` could return for
-    /// `name_with_index`, whatever order the definitions are iterated in:
-    /// the defaults of every matching named and residual definition.
+    /// The default types `EffectiveType.getDefaultType` could return for
+    /// `name_with_index` when it iterates a definition list in an order froe
+    /// does not know: the types are taken in order (primary, then mixins)
+    /// and each type's named definitions before its residual ones — that
+    /// much is fixed — and the first such list holding a matching
+    /// definition with a default decides; its defaults, deduplicated, are
+    /// the candidates. Empty when no definition supplies a default.
     pub(crate) fn default_type_candidates(&self, name_with_index: &str) -> EditResult<Vec<String>> {
         let (name, sns) = drop_index(name_with_index);
-        let mut candidates = Vec::new();
         for node_type in &self.types {
-            let mut definitions = node_type.named_child_definitions(name)?;
-            definitions.extend(node_type.residual_child_definitions()?);
-            for definition in definitions {
-                if let Some(default) = definition.default_primary_type
-                    && (!sns || definition.same_name_siblings)
-                    && !candidates.contains(&default)
-                {
-                    candidates.push(default);
+            for definitions in [
+                node_type.named_child_definitions(name)?,
+                node_type.residual_child_definitions()?,
+            ] {
+                let mut candidates = Vec::new();
+                for definition in definitions {
+                    if let Some(default) = definition.default_primary_type
+                        && (!sns || definition.same_name_siblings)
+                        && !candidates.contains(&default)
+                    {
+                        candidates.push(default);
+                    }
+                }
+                if !candidates.is_empty() {
+                    return Ok(candidates);
                 }
             }
         }
-        Ok(candidates)
+        Ok(Vec::new())
     }
 
     /// `EffectiveType.getDefaultType`.
@@ -290,6 +301,8 @@ pub(crate) struct TypeEditor<'registry, 'provider> {
     registry: &'registry NodeTypeRegistry<'provider>,
     /// The default primary types written for reported nodes without one.
     defaults: &'registry BTreeMap<String, String>,
+    /// The data store an external binary's length is read from.
+    data_store: Option<&'registry DataStore>,
 }
 
 impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
@@ -297,7 +310,18 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         registry: &'registry NodeTypeRegistry<'provider>,
         defaults: &'registry BTreeMap<String, String>,
     ) -> Self {
-        Self { registry, defaults }
+        Self {
+            registry,
+            defaults,
+            data_store: None,
+        }
+    }
+
+    /// This editor reading the length of an external binary from
+    /// `data_store` when a `BINARY` range constraint needs it.
+    pub(crate) fn with_data_store(mut self, data_store: Option<&'registry DataStore>) -> Self {
+        self.data_store = data_store;
+        self
     }
 
     /// The node's primary type as the commit leaves it: its own, or the
@@ -317,18 +341,10 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         default_type: Option<&str>,
     ) -> EditResult<EffectiveType<'provider>> {
         let template = node.template()?;
+        // Without a primary type (and no default written for it), Oak's
+        // `createEffectiveType` fails with code 1, "The primary type null
+        // does not exist".
         let primary = self.primary_of(node, path)?;
-        if primary.is_none() {
-            // An unreported node without a primary type, under a node the
-            // commit validates fully: Oak's handling of it is not
-            // specified, so it is refused rather than guessed.
-            return Err(EditError::rule(
-                "R-no-primary",
-                path.as_str(),
-                "a node without a primary type that the commit does not report, below a node \
-                 it validates fully",
-            ));
-        }
         EffectiveType::resolve(
             self.registry,
             path,
@@ -395,7 +411,7 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         let after_properties = after.properties()?;
         for property in &after_properties {
             if !before_properties.iter().any(|old| old == property) {
-                Self::check_property(property, path, &effective)?;
+                self.check_property(property, path, &effective)?;
             }
         }
         let mandatory = effective.mandatory_properties();
@@ -428,7 +444,7 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
         }
         for property in after.properties()? {
             mandatory.remove(&property.name);
-            Self::check_property(&property, path, effective)?;
+            self.check_property(&property, path, effective)?;
         }
         if !mandatory.is_empty() {
             return Err(violation(
@@ -471,8 +487,18 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
             };
             let child_path = path.stored_child(&name);
             let default_type = effective.default_type(&name)?;
-            let child_effective =
-                self.effective_of(&child, &child_path, default_type.as_deref())?;
+            // `checkNodeTypeConstraints` reads the child from the node's
+            // after state, before any default is written for it: a child
+            // without a primary type fails with code 1 here, reported or
+            // not.
+            let child_template = child.template()?;
+            let child_effective = EffectiveType::resolve(
+                self.registry,
+                &child_path,
+                child_template.primary_type.as_deref(),
+                &child_template.mixin_types,
+                default_type.as_deref(),
+            )?;
             if !effective.is_valid_child(&name, &child_effective)? {
                 return Err(violation(
                     &child_path,
@@ -489,6 +515,7 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
 
     /// `checkPropertyTypeConstraints`.
     fn check_property(
+        &self,
         property: &PropertyState,
         path: &ContentPath,
         effective: &EffectiveType<'provider>,
@@ -540,18 +567,19 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
                 ),
             ));
         }
-        Self::check_value_constraints(&definition, property, path)
+        self.check_value_constraints(&definition, property, path)
     }
 
     /// `checkValueConstraints` (§9): passes when any constraint accepts
     /// any one value, as Oak's loop does.
     fn check_value_constraints(
+        &self,
         definition: &PropertyDefinition,
         property: &PropertyState,
         path: &ContentPath,
     ) -> EditResult<()> {
         let constraints = definition.value_constraints.clone().unwrap_or_default();
-        match values_satisfy(property, &constraints) {
+        match values_satisfy_with(property, &constraints, self.data_store) {
             Ok(true) => Ok(()),
             Ok(false) => Err(violation(
                 path,
@@ -565,6 +593,11 @@ impl<'registry, 'provider> TypeEditor<'registry, 'provider> {
             )),
             Err(ConstraintError::Unsupported(details)) => Err(EditError::rule(
                 "R-type-constraint",
+                path.as_str(),
+                format!("{}: {details}", property.name),
+            )),
+            Err(ConstraintError::ExternalBlobStore(details)) => Err(EditError::rule(
+                "R-external-blob-store",
                 path.as_str(),
                 format!("{}: {details}", property.name),
             )),

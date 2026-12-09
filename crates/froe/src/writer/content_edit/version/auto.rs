@@ -23,7 +23,7 @@ use crate::writer::content_edit::tree::ContentChange;
 
 use super::frozen::frozen_states_differ;
 use super::view::{boolean_value, identifier_of_state, is_versionable_state, path_of_identifier};
-use super::{CheckedIn, IS_CHECKED_OUT, inconsistent};
+use super::{CheckedIn, IS_CHECKED_OUT, internal_failure, not_referenceable};
 
 /// A member of **W**.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,17 +199,19 @@ pub(crate) fn checked_in_members(
     let registry = NodeTypeRegistry::new(&before)?;
     let mut members = Vec::new();
     for checked_in in recorded {
+        // Oak's check-out of it would enter it in `VersionEditor`, whose
+        // `getOrCreateVersionHistory` reads `uuidFromNode`.
         let Some(identifier) = &checked_in.identifier else {
-            return Err(inconsistent(
-                &checked_in.path,
-                "Not referenceable: a checked-in versionable without jcr:uuid",
-            ));
+            return Err(not_referenceable(&checked_in.path));
         };
+        // Content commits only ever add checked-out versionables (version
+        // operations precede them), so a checked-in one the trial met was
+        // at the batch's start, under its identifier.
         let Some((path, node)) = find(&registry, before, identifier, Some(&checked_in.path))?
         else {
-            return Err(inconsistent(
+            return Err(internal_failure(
                 &checked_in.path,
-                "a checked-in node the batch must check out is not at the batch's start",
+                "a checked-in node the trial run recorded is not at the batch's start",
             ));
         };
         members.push(Member {

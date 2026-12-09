@@ -210,9 +210,12 @@ Two build failures that are not conversions keep their own place, after
 this pass: a `PatternSyntaxException` from `valueRegex`, `queryFilterRegex`
 or a `valuePattern`, and the function parser's. A definition with both a
 conversion failure late in Oak's order and one of those earlier is named
-by the conversion failure. A binary-valued setting is refused by froe
-(the segment store reads the binary's record as text, which froe does not
-reproduce).
+by the conversion failure. A binary-valued setting is read by
+`SegmentPropertyState.getValue` as a string record: an externally stored
+one throws `IllegalStateException` (its blob-identifier header decodes as a
+length past `Integer.MAX_VALUE`), which `ConfigUtil` rewords as its
+multiple-values message — froe reproduces it; an inline one decodes as
+UTF-8 text and is converted — froe reads it the same way (plan 0012).
 
 > **Correction.** froe read these settings leniently: an unconvertible
 > value fell back to the default, a multi-valued one used its first value,

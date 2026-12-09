@@ -908,6 +908,15 @@ its children's).
 reproduction. `R-no-primary` is withdrawn; what Oak refuses (no default, or the
 defaulted node invalid) froe refuses with `TypeEditor` and the code.
 
+> **Correction (plan 0012).** A node without a primary type that
+> `TypeEditor` validates in full — a child read by
+> `checkNodeTypeConstraints` of a parent whose type changed — is read from
+> the after state before any default is written, so Oak fails it with
+> code 1, *The primary type null does not exist*; froe does the same. The
+> default type of a node is the first one Oak's `getDefaultType` finds:
+> types in order (primary, then mixins), named definitions before
+> residual ones.
+
 ---
 
 ## 9. Value constraints
@@ -1031,6 +1040,10 @@ specified by the JDK. `DOUBLE`→`DECIMAL` is `BigDecimal.valueOf(double)` =
 `new BigDecimal(String)` reads digits with `Character.digit`, so non-ASCII
 decimal digits (`١٢.٥` → `12.5`, `１E３` → `1E+3`) convert. Only a stored
 binary's content froe does not hold stays refused (`R-conversion`).
+**Correction (plan 0012):** froe now reads it — an inline or file binary
+directly, an external one from the `FileDataStore` named with
+`--data-store` (`R-external-blob-store` without one); an unreadable blob is
+Oak's `IllegalArgumentException`. R-conversion is withdrawn.
 
 Consequences: `jcr:primaryType`, `jcr:mixinTypes` (nt:base's protected
 definitions), `jcr:uuid` on a referenceable node, `jcr:created`/`jcr:createdBy`
@@ -1182,11 +1195,11 @@ outside froe's scope: **R-system**, **R-hidden**, **R-version**,
 | **R-copy** (autocreated values) | reproduced with `--now`/`--user` (§1.10) |
 | **R-copy** (copy after edits; move of a copy) | segmented semantic (§5) |
 | **R-copy** (mixin removal) | reproduced (§2) |
-| **R-child-order** | reproduced by the order model (§4); only Q3's case may remain |
+| **R-child-order** | reproduced by the order model (§4); a `:childOrder` that is not `NAMES` is read as Oak reads it (plan 0012) — `getValue(NAMES)` converts it in `addChild`/`remove`, `getNames` and `getChildNames` ignore it |
 | **R-type-constraint** | reproduced (§9); `STRING`/`URI` with the java-regex engine |
 | **R-atomic-counter** | reproduced (§7) |
 | **R-lock** | `lock`/`unlock` ops and §10.1's protection rule (§6) |
-| **R-no-primary** | reproduced (§8) |
+| **R-no-primary** | reproduced (§8); kept only for the repository scan (`write-registration-and-blobs.md` §3.4) |
 | **R-identity-properties** | reduces to §10.1 plus `set-primary-type` (§3) |
 
 ### 12.3 Corrections to WCE

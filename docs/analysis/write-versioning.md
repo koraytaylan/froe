@@ -123,6 +123,11 @@ ABORT.
 > one declaring type but different OPVs make the answer depend on the
 > registry's child order. froe refuses that case (**R-version-opv**, §7)
 > rather than pin an order; the built-in types have none.
+>
+> **Correction (plan 0012).** The order is pinned: the version code reads
+> the compiled types through `ImmutableTree`, in the stored map order, which
+> is canonical. froe takes the first definition in that order;
+> R-version-opv is withdrawn.
 
 ### 1.3 "Checked out" — two different walks
 
@@ -322,10 +327,32 @@ Consequences froe must handle:
 * step 4 can name an existing version after a `removeVersion` that reduced
   the root's successor count (root successors `[1.0, 2.0]`, remove `1.0` with
   no successors → count 1 → `2.0` again); Oak then **overwrites** `2.0` in
-  place. froe refuses (**R-version-name-collision**);
+  place;
 * a non-numeric suffix (`NumberFormatException`) or an unresolvable
-  predecessor id (`NullPointerException`) fails Oak's commit; froe refuses
-  (**R-version-inconsistent**).
+  predecessor id (`NullPointerException`) fails Oak's commit.
+
+> **Correction (plan 0012).** froe no longer refuses either case with a rule
+> of its own (R-version-name-collision and R-version-inconsistent are
+> withdrawn). A name that exists is reproduced as Oak writes it:
+> `vHistory.child(name)` reuses the node, `createVersion` overwrites its
+> `jcr:uuid`, `jcr:primaryType`, `jcr:created`, `jcr:predecessors` and
+> `jcr:successors` and leaves anything else on it, and
+> `VersionableState.fromVersion(…).create()` rewrites
+> `version.child(jcr:frozenNode)` in place — every property and child the new
+> frozen state sets is written over the old one (`initFrozen` removing
+> `jcr:frozenMixinTypes` when the source has none), and the old frozen node's
+> other properties and children stay. The root version's `jcr:successors`
+> becomes the `HashSet` of its old values (the overwritten version's old
+> identifier included) plus the new one. The changed `jcr:uuid` is a removal
+> for `ReferenceEditor`, so a strong reference to the old version from outside
+> version storage fails the commit with `OakIntegrity0001`; nothing else in
+> the hook chain objects. The failures are refused under the name of the
+> exception Oak throws: `NumberFormatException` (`For input string: "…"`),
+> `NullPointerException` (`PathUtils.getName(null)`; a root version without
+> `jcr:successors`), `IllegalStateException` (`Missing jcr:successors property
+> on …` in the successor update), `IllegalArgumentException` (`Not a valid
+> identifier '…'` from `IdentifierManager.getTree`). Predecessor ids resolve
+> as `IdentifierManager.getPath` does, through the commit's `uuid` index.
 
 ### 3.3 `jcr:successors` order
 
@@ -338,7 +365,10 @@ with `h` = Java `String.hashCode` over UTF-16 units (i32 wrapping, as
 in insertion order (resizes split buckets preserving relative order).
 Duplicates collapse. Tree bins appear only at `n ≥ 64` with ≥ 8 entries in one
 bucket; froe refuses a successor set larger than 48 entries
-(**R-version-successor-order**) rather than emulate them. In practice the set
+(**R-version-successor-order**) rather than emulate them. **Correction
+(plan 0012):** `SetUtils.toSet` is a plain `HashSet`, and froe's
+`JavaHashSet` emulates JDK 21's, tree bins included; the refusal is
+withdrawn. In practice the set
 has one element (linear history); two after a branch (§3.2).
 
 ### 3.4 The frozen node (`VersionableState`)
@@ -622,7 +652,10 @@ did not see: `removeEmptyHistory(before)`:
 
 * resolve the history by §2.1's path **without creating**; missing →
   `IllegalArgumentException("No version history for this node")`, a commit
-  failure (froe refuses, **R-version-inconsistent**);
+  failure (froe refuses naming it — **Correction (plan 0012)**: formerly
+  R-version-inconsistent). The collector and cleaner both read
+  `uuidFromNode`, so a versionable they visit without `jcr:uuid` fails with
+  `IllegalArgumentException("Not referenceable")`;
 * **empty** = no child other than `jcr:rootVersion` that is an `nt:version`
   (by `TypePredicate`, subtypes included), and no `REFERENCE` property on
   `jcr:versionLabels`; if empty, the **history node** (and its subtree) is
@@ -997,14 +1030,45 @@ avoid):
 
 | Name | Predicate |
 | --- | --- |
-| **R-version-inconsistent** | a versionable without `jcr:uuid`; a removed versionable without a history; a predecessor id that does not resolve in the `uuid` index or names no child of the history; a missing `jcr:successors`; a non-numeric version-name suffix; `remove-version` of `jcr:versionLabels`; a restore whose restored versionable would lack a history |
-| **R-version-name-collision** | §3.2 step 4 names an existing version |
-| **R-version-successor-order** | a rewritten `jcr:successors` set over 48 entries (§3.3) |
-| **R-version-opv** | §1.2's determinism caveat |
 | **R-version-restore** | a restore needing a chained restore of an `nt:versionedChild` (§3.9 step 5), or `removeExisting` (not offered) |
 | **R-version-op-order** | an explicit version operation after a content operation (§5.7) |
 | **R-system-protected** | any batch operation whose target is at or below `/jcr:system/jcr:versionStorage` (`write-registration-and-blobs.md` §1.4) |
 | **R-copy-version-storage** | a `copy` out of version storage that Oak accepts (§4.7; plan 0012's decided refusal) |
+
+> **Correction (plan 0012).** R-version-inconsistent and
+> R-version-name-collision are withdrawn. A name collision is reproduced
+> (§3.2). Every state they covered is now refused under the runtime exception
+> Oak's version code throws, with Oak's message where it has one:
+> `IllegalArgumentException` — `Not referenceable` (`Utils.uuidFromNode`: a
+> versionable, removed versionable, history, root version or restored version
+> without `jcr:uuid`), `No version history for this node`
+> (`getVersionHistory`), `Cannot append absolute path …` / `Invalid name: `
+> (`getVersionHistoryPath` and the builder walk over an identifier containing
+> `/`, which otherwise nests the history as Oak does), `Not a valid identifier
+> '…'`, and a clock year past 9999 (`ISO8601.format`);
+> `StringIndexOutOfBoundsException` — an identifier shorter than six UTF-16
+> units (`begin …, end …, length …`); `NullPointerException` — an unresolvable
+> predecessor, a root version or removed version without
+> `jcr:successors`/`jcr:predecessors`, `remove-version` of
+> `jcr:versionLabels` (no `jcr:uuid`), a checkout without `jcr:baseVersion`, a
+> versionable child without `jcr:versionHistory`, a restored version without
+> `jcr:created`, a frozen node without a `NAME` `jcr:frozenPrimaryType` or
+> without `jcr:frozenUuid`, and the session's `getVersionHistory` on a
+> versionable without `jcr:uuid`; `IllegalStateException` — `Missing
+> jcr:successors property on …`, `Node does not have a jcr:primaryType`
+> (`primaryTypeOf`); `NumberFormatException` — a non-numeric version-name
+> suffix; `RepositoryException` — `Inconsistent version storage. Version at …
+> does not have a jcr:frozenNode` (session-side restore). A restore whose
+> history is missing is `OakVersion0002` with Oak's message, after
+> `getOrCreateVersionHistory` creates it; a version without `jcr:uuid` gets the
+> session's path-derived identifier — a label to it is stored as Oak stores
+> it, a restore of it fails with `Not referenceable` in `restoreVersionable`.
+> A commit whose state has no `/jcr:system/jcr:versionStorage` runs no
+> `VersionHook` editor at all (its providers return none), so froe versions
+> nothing there; `VersionablePathHook` creates the storage untyped through
+> `child`. States froe's own code never leaves (a node it just wrote missing,
+> a checkpoint reaching the commit step whole) are reported as internal
+> errors, not refusals.
 
 R-version itself (WCE §3.2, §3.12) is withdrawn; R-copy's versionable clause
 (WCE §5.6.3) is withdrawn — copies of versionables are reproduced (§4.4, §4.6).

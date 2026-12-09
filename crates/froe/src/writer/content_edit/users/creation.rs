@@ -17,6 +17,7 @@ use crate::writer::content_edit::model::{
 };
 use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::GeneratedKind;
+use crate::writer::content_edit::system::SessionPath;
 use crate::writer::content_edit::tree::EditTree;
 
 use super::content_identifier::content_identifier;
@@ -51,9 +52,13 @@ pub(super) struct Request<'request> {
 pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
     check_valid_id(tree, request.id)?;
     check_valid_principal(tree, request)?;
+    let mapped;
     let intermediate_path = match request.kind {
         AuthorizableKind::SystemUser => Some(system_relative_path(request)?),
-        AuthorizableKind::User | AuthorizableKind::Group => request.intermediate_path,
+        AuthorizableKind::User | AuthorizableKind::Group => {
+            mapped = mapped_intermediate_path(tree, request)?;
+            mapped.as_deref()
+        }
     };
     // `None` for a name the operation fixes; otherwise generated, with the
     // path a reused name was generated for.
@@ -182,6 +187,88 @@ fn duplicate(created: &Created, property: &str, value: &str) -> EditError {
     )
 }
 
+/// `namePathMapper.getOakPath(intermediatePath)`, which `createUser` and
+/// `createGroup` apply first (`createSystemUser` does not): `None` — the
+/// default structure — where it is `null`, an identifier path resolved by
+/// `IdentifierManager.getPath`.
+fn mapped_intermediate_path(
+    tree: &EditTree<'_>,
+    request: &Request<'_>,
+) -> EditResult<Option<String>> {
+    let Some(path) = request.intermediate_path else {
+        return Ok(None);
+    };
+    let Some(root) = tree.stored_view(&ContentPath::root())? else {
+        return Ok(Some(path.to_owned()));
+    };
+    Ok(
+        match crate::writer::content_edit::system::session_oak_path(&root, path)? {
+            SessionPath::Oak(oak_path) => Some(oak_path),
+            SessionPath::Null => None,
+            SessionPath::Identifier(identifier) => {
+                identifier_path(tree, &identifier, request.id)?.map(|path| path.as_str().to_owned())
+            }
+        },
+    )
+}
+
+/// `IdentifierManager.getPath(identifier)`: an absolute path is walked
+/// from the root; otherwise the part before the first `/` must be a UUID
+/// (`IllegalArgumentException` otherwise), found through the `uuid` index
+/// — the query re-reads the node, so one no longer carrying it is no
+/// result — and the rest walked as child names. Each step is
+/// `getChildNode`, whose `checkValidName` rejects an empty element.
+/// `None` where nothing exists.
+fn identifier_path(
+    tree: &EditTree<'_>,
+    identifier: &str,
+    id: &str,
+) -> EditResult<Option<ContentPath>> {
+    let (mut path, rest) = if let Some(absolute) = identifier.strip_prefix('/') {
+        (ContentPath::root(), absolute)
+    } else {
+        let (uuid, rest) = identifier.split_once('/').unwrap_or((identifier, ""));
+        if !crate::writer::content_edit::hooks::is_valid_uuid(uuid) {
+            return Err(api_refusal(
+                id,
+                format!("IllegalArgumentException: Not a valid identifier '{identifier}'"),
+            ));
+        }
+        let carrying = super::committed_paths(tree, "uuid", UUID, uuid)?
+            .into_iter()
+            .find(|path| {
+                matches!(
+                    tree.property(path, UUID).ok().flatten().as_ref().and_then(|uuid| uuid.values().first().cloned()),
+                    Some(TypedValue::String(stored)) if stored == uuid
+                )
+            });
+        let Some(path) = carrying else {
+            return Ok(None);
+        };
+        (path, rest)
+    };
+    for element in path_elements(rest) {
+        if element.is_empty() {
+            return Err(api_refusal(id, "IllegalArgumentException: Invalid name: "));
+        }
+        path = path.stored_child(element);
+    }
+    Ok(tree.exists(&path)?.then_some(path))
+}
+
+/// `PathUtils.elements` of a relative path: split at `/`, a trailing `/`
+/// giving no last element.
+fn path_elements(path: &str) -> Vec<&str> {
+    if path.is_empty() {
+        return Vec::new();
+    }
+    let mut elements: Vec<&str> = path.split('/').collect();
+    if path.ends_with('/') {
+        elements.pop();
+    }
+    elements
+}
+
 /// `UserProvider.createSystemUser`'s path (§2.3): `system` by default, or
 /// a path that starts — as a string — with `system` or
 /// `/home/users/system`.
@@ -246,10 +333,16 @@ fn folder_elements(
         }
         Some(path) => path,
     };
-    let elements: Vec<String> = relative.split('/').map(str::to_owned).collect();
+    // `root.getTree(authRoot + "/" + relative)` walks `PathUtils.elements`:
+    // a trailing `/` adds nothing; an empty element fails `getChildNode`'s
+    // `checkValidName`.
+    let elements: Vec<String> = path_elements(relative)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     for element in &elements {
         if element.is_empty() {
-            return Err(unspecified_path(id, relative));
+            return Err(api_refusal(id, "IllegalArgumentException: Invalid name: "));
         }
         if element != "." && element != ".." {
             validate_item_name(element).map_err(|reason| {
@@ -265,15 +358,19 @@ fn folder_elements(
     Ok(elements)
 }
 
-/// **R-um-path**: an intermediate path with an empty element, or cut
-/// inside a character, which Oak's path utilities leave unspecified.
+/// **R-um-path**, a decided refusal: an absolute intermediate path whose
+/// first character past the root is outside the Basic Multilingual Plane.
+/// Oak's `substring(authRoot.length() + 1)` keeps the low half of it, a
+/// lone surrogate no check rejects; the segment writer stores it as `?`
+/// while the map entry is hashed from the original name, an entry Oak's
+/// own lookups then miss.
 fn unspecified_path(id: &str, path: &str) -> EditError {
     EditError::rule(
         "R-um-path",
         id,
         format!(
-            "the intermediate path {path:?} has an element Oak's PathUtils does not specify \
-             (empty, or a character cut in half)"
+            "the intermediate path {path:?} is cut inside a character: Oak would store a lone \
+             surrogate as '?' under the hash of the uncut name"
         ),
     )
 }
@@ -322,11 +419,12 @@ fn create_folders(
         match *element {
             "." => {}
             ".." => {
+                // `tree.getParent()` of the root: `checkState` fails.
                 folder = folder.parent().ok_or_else(|| {
                     EditError::rule(
-                        "R-um-path",
+                        "R-um-api",
                         root.as_str(),
-                        "the intermediate path climbs above the repository root",
+                        "IllegalStateException: root tree does not have a parent",
                     )
                 })?;
             }

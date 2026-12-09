@@ -15,8 +15,11 @@
 use std::rc::Rc;
 
 use crate::content::node::PropertyValues;
+use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
-use crate::writer::content_edit::model::{ContentPath, NodeSpec, TypedProperty, TypedValue};
+use crate::writer::content_edit::model::{
+    BinarySource, ContentPath, NodeSpec, TypedProperty, TypedValue,
+};
 use crate::writer::content_edit::node_types::{NodeType, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::session::conversion::{ConversionProblem, convert_property};
@@ -33,6 +36,7 @@ use super::{
     EditTree, EditedChild, EditedNode, NodeView, edited_property, mixins_of, present_child_names,
     primary_type_of, set_mixins_of, set_property,
 };
+use super::{ExternalBlobProblem, external_content};
 
 /// A refusal the session layer makes, named by the exception Oak throws.
 pub(crate) fn session_refusal(path: &ContentPath, details: impl Into<String>) -> EditError {
@@ -346,6 +350,7 @@ pub(crate) fn set_property_checked(
     }
     let converted = match required_property_type(&definition) {
         Some(required) => {
+            let property = &binary_content(session, path, property, required)?;
             convert_property(property, required).map_err(|problem| match problem {
                 ConversionProblem::Oak(details) => {
                     session_refusal(path, format!("ValueFormatException: {name}: {details}"))
@@ -353,11 +358,6 @@ pub(crate) fn set_property_checked(
                 ConversionProblem::NumberFormat(details) => {
                     session_refusal(path, format!("NumberFormatException: {name}: {details}"))
                 }
-                ConversionProblem::Unspecified(details) => EditError::rule(
-                    "R-conversion",
-                    path.as_str(),
-                    format!("{name}: {details} is a conversion froe does not reproduce"),
-                ),
             })?
         }
         None => property.clone(),
@@ -365,6 +365,78 @@ pub(crate) fn set_property_checked(
     session.builder.update(path);
     set_property(provider, node, name, Some(converted))?;
     Ok(())
+}
+
+/// A `BINARY` property about to be converted to `required`, with every
+/// value's content in hand: `Conversions.convert(Blob).toString()` reads a
+/// stored binary from the segment store, an external one from its blob
+/// store — a `--data-store` must name it — and a file is read as the
+/// client's `Binary` would stream it.
+fn binary_content(
+    session: &Session<'_, '_>,
+    path: &ContentPath,
+    property: &TypedProperty,
+    required: PropertyType,
+) -> EditResult<TypedProperty> {
+    if property.property_type() != PropertyType::Binary || required == PropertyType::Binary {
+        return Ok(property.clone());
+    }
+    let mut values = Vec::with_capacity(property.values().len());
+    for value in property.values() {
+        let TypedValue::Binary(source) = value else {
+            values.push(value.clone());
+            continue;
+        };
+        let bytes = match source {
+            BinarySource::Inline(_) => {
+                values.push(value.clone());
+                continue;
+            }
+            BinarySource::File(file) => std::fs::read(file).map_err(|error| {
+                crate::error::Error::InputOutput(std::io::Error::new(
+                    error.kind(),
+                    format!("{}: {error}", file.display()),
+                ))
+            })?,
+            BinarySource::Preserved { record, .. } => {
+                match crate::content::value::read_binary_value(session.provider, *record)? {
+                    crate::content::value::BinaryValue::External { blob_identifier } => {
+                        external_blob(session, path, &blob_identifier)?
+                    }
+                    crate::content::value::BinaryValue::Inline { .. } => {
+                        crate::content::value::read_binary_content(session.provider, *record)?
+                    }
+                }
+            }
+            BinarySource::External { identifier } => external_blob(session, path, identifier)?,
+        };
+        values.push(TypedValue::Binary(BinarySource::Inline(bytes)));
+    }
+    if property.is_multiple() {
+        TypedProperty::multiple(PropertyType::Binary, values)
+            .map_err(|problem| session_refusal(path, problem.to_string()))
+    } else {
+        Ok(TypedProperty::single(values.remove(0)))
+    }
+}
+
+/// The content of the external binary `identifier`: what the data store
+/// holds, the refusal of a store froe was not given, or Oak's failure to
+/// read a record that is not there.
+fn external_blob(
+    session: &Session<'_, '_>,
+    path: &ContentPath,
+    identifier: &str,
+) -> EditResult<Vec<u8>> {
+    external_content(session.values.data_store(), identifier).map_err(|problem| match problem {
+        ExternalBlobProblem::NoDataStore(details) => {
+            EditError::rule("R-external-blob-store", path.as_str(), details)
+        }
+        ExternalBlobProblem::Unreadable(details) => session_refusal(
+            path,
+            format!("IllegalArgumentException: java.io.IOException: {details}"),
+        ),
+    })
 }
 
 /// `TreeUtil.addChild` for a node `spec` describes, then its mixins,

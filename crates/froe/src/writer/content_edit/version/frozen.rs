@@ -16,11 +16,11 @@ use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::tree::{EditedChild, EditedNode, NodeView, names_property};
 
 use super::opv::{EffectiveTypes, lookup_failure};
-use super::storage::{VersionWrites, new_node};
+use super::storage::{VersionWrites, new_node, no_primary_type};
 use super::view::{children_of, is_versionable_view, properties_of, property_of, types_of};
 use super::{
-    VERSION_HISTORY, VERSION_PROPERTY_NAMES, child_path, inconsistent, name, reference,
-    single_text, string,
+    VERSION_HISTORY, VERSION_PROPERTY_NAMES, child_path, internal_failure, name, null_pointer,
+    reference, single_text, string,
 };
 
 /// `jcr:primaryType`, `jcr:uuid`, `jcr:mixinTypes`: never copied.
@@ -137,9 +137,12 @@ pub(crate) fn level<'tree, 'provider>(
                 let Some(history) = property_of(provider, &child, VERSION_HISTORY)?
                     .and_then(|history| single_text(&history))
                 else {
-                    level.failure = Some(inconsistent(
+                    // `versionedChild`: `src.getProperty(JCR_VERSIONHISTORY)
+                    // .getValue(REFERENCE)`.
+                    level.failure = Some(null_pointer(
                         &child_path,
-                        "a versionable child without jcr:versionHistory: Oak's check-in fails",
+                        "a versionable child without jcr:versionHistory: \
+                         getProperty(JCR_VERSIONHISTORY).getValue(REFERENCE)",
                     ));
                     return Ok(level);
                 };
@@ -215,7 +218,7 @@ impl VersionWrites<'_, '_> {
             let provider = self.provider();
             let view = self
                 .view(source)?
-                .ok_or_else(|| inconsistent(source, "the node to check in is missing"))?;
+                .ok_or_else(|| internal_failure(source, "the node to check in is missing"))?;
             build(
                 provider,
                 &self.registry,
@@ -257,13 +260,15 @@ fn build<'provider>(
     identities: &mut Vec<ContentPath>,
 ) -> EditResult<EditedNode> {
     let level = level(provider, registry, view, source, mode)?;
+    // `initFrozen`'s `primaryTypeOf(node)` precedes `copyProperties` and
+    // the children.
+    let Some(primary) = level.primary else {
+        return Err(no_primary_type(source));
+    };
     if let Some(failure) = level.failure {
         return Err(failure);
     }
     identities.push(frozen_path.clone());
-    let primary = level
-        .primary
-        .ok_or_else(|| inconsistent(source, "a node to freeze without jcr:primaryType"))?;
     let mut frozen = new_node("nt:frozenNode");
     frozen
         .properties

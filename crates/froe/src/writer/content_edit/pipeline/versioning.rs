@@ -267,7 +267,18 @@ impl Batch<'_> {
     ) -> EditResult<RecordIdentifier> {
         let mut head = base;
         for segment in segments {
-            if let Some(commit) = self.commit_segment(head, segment.clone(), new_writer)? {
+            if self.operations[segment.start].is_registration() {
+                // A registration after content operations: the session's
+                // changes are saved first (the segment before), then the
+                // registry commits on its own over the persisted head.
+                let produced = self
+                    .commit_registration(head, segment.start, new_writer)
+                    .map_err(|error| error.at_operation(segment.start))?;
+                if let Some(last) = produced.last() {
+                    head = last.head;
+                }
+                commits.extend(produced);
+            } else if let Some(commit) = self.commit_segment(head, segment.clone(), new_writer)? {
                 head = commit.head;
                 commits.push(commit);
             }

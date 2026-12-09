@@ -317,11 +317,14 @@ pub(super) fn namespace_data(namespaces: &NodeState<'_>) -> EditResult<MemoryNod
     for (prefix, uri) in mappings.iter() {
         let encoded = encode_uri(uri);
         if encoded.is_empty() {
+            // `data.setProperty(encodeUri(""), prefix)`: `MutableNodeState`'s
+            // `checkValidName` throws, and the commit fails.
             return Err(EditError::rule(
-                "R-namespace-data",
+                "IllegalArgumentException",
                 NAMESPACES_PATH,
                 format!(
-                    "the prefix {prefix} maps the empty URI, whose rep:nsdata entry has no name"
+                    "Invalid name: — the prefix {prefix} maps the empty URI, whose rep:nsdata \
+                     entry would have an empty name"
                 ),
             ));
         }
@@ -332,7 +335,29 @@ pub(super) fn namespace_data(namespaces: &NodeState<'_>) -> EditResult<MemoryNod
 
 #[cfg(test)]
 mod tests {
-    use super::encode_uri;
+    use super::{encode_uri, namespace_data};
+    use crate::content::node::NodeState;
+    use crate::writer::content_edit::fixture::{Node, write, writer};
+    use crate::writer::content_edit::problem::{EditError, EditProblem};
+
+    #[test]
+    fn a_mapping_to_the_empty_uri_fails_as_oaks_builder_does() {
+        let mut segments = writer();
+        let namespaces = write(
+            &mut segments,
+            &Node::typed("rep:Unstructured").string("ex", ""),
+        );
+        let segments = segments.finish().unwrap();
+        let Err(EditError::Refused {
+            problem: EditProblem::Refused { rule, details, .. },
+            ..
+        }) = namespace_data(&NodeState::new(&segments, namespaces))
+        else {
+            panic!("the empty URI's entry has no name");
+        };
+        assert_eq!(rule, "IllegalArgumentException");
+        assert!(details.starts_with("Invalid name: "), "{details}");
+    }
 
     #[test]
     fn uris_are_escaped_as_jackrabbit_text_does() {

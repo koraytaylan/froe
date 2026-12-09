@@ -134,3 +134,25 @@ fn name_of(path: &str) -> &str {
         None => path,
     }
 }
+
+/// `PropertyDefinition.isRelativeProperty`: a name holding a `/` that is
+/// neither absolute nor the catch-all pattern.
+pub(crate) fn is_relative_property(name: &str) -> bool {
+    !name.starts_with('/') && name != ALL_PROPERTIES && name.contains('/')
+}
+
+/// `PropertyDefinition.computeAncestors`: the path elements above the
+/// name, and none at all for the catch-all pattern.
+pub(crate) fn ancestors_of(name: &str) -> Vec<String> {
+    if name == ALL_PROPERTIES {
+        return Vec::new();
+    }
+    let Some(at) = name.rfind('/') else {
+        return Vec::new();
+    };
+    name[..at]
+        .split('/')
+        .filter(|element| !element.is_empty())
+        .map(str::to_owned)
+        .collect()
+}

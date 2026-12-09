@@ -351,6 +351,7 @@ fn register_privilege(
         .ok_or_else(|| repository_exception("Privilege store does not exist.".to_owned()))?;
     let mut store = MemoryNode::read(&stored)?;
     privileges::register(
+        tree.provider(),
         &mut store,
         &Registration {
             name: &name,

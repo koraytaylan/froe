@@ -32,6 +32,11 @@ fn content() -> (MemorySegments, RecordIdentifier) {
         .child("q", Node::typed("nt:folder"))
         .child("r", Node::typed("nt:folder"))
         .names(":childOrder", &["p"]);
+    // A `:childOrder` stored as a single STRING rather than NAMES.
+    let stringly = Node::typed("nt:unstructured")
+        .child("p", Node::typed("nt:folder"))
+        .child("q", Node::typed("nt:folder"))
+        .string(":childOrder", "q");
     let plain = Node::typed("nt:folder")
         .child(
             "x",
@@ -46,6 +51,7 @@ fn content() -> (MemorySegments, RecordIdentifier) {
                 .child("bag", bag)
                 .child("mixin-ordered", mixin_ordered)
                 .child("unlisted", unlisted)
+                .child("stringly", stringly)
                 .child("plain", plain),
         )],
     )
@@ -182,6 +188,25 @@ fn order_before_an_unlisted_sibling_uses_the_builder_order() {
     let mut expected = base_order(&["q", "r"]);
     expected.push("p".to_owned());
     assert_eq!(order(&store, head, "/content/unlisted"), Some(expected));
+}
+
+#[test]
+fn a_child_order_of_another_type_is_read_as_oak_reads_it() {
+    // `addChild` reads `getValue(NAMES)`, which converts the STRING.
+    let (store, head) =
+        applied(&[r#"{"op":"add-node","path":"/content/stringly/new","primaryType":"nt:folder"}"#]);
+    assert_eq!(
+        order(&store, head, "/content/stringly"),
+        Some(vec!["q".to_owned(), "new".to_owned()])
+    );
+    // `orderBefore` reads `getNames`, empty for a STRING, and falls back to
+    // `getChildNames`, which ignores a property that is not NAMES.
+    let (store, head) =
+        applied(&[r#"{"op":"order-before","path":"/content/stringly/p","before":null}"#]);
+    assert_eq!(
+        order(&store, head, "/content/stringly"),
+        Some(vec!["q".to_owned(), "p".to_owned()])
+    );
 }
 
 #[test]

@@ -8,26 +8,25 @@
 use crate::java_hash::JavaHashSet;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::problem::{EditError, EditResult};
-
-use super::storage::{History, VersionWrites, history_path, new_node};
-use super::{
-    BASE_VERSION, FROZEN_NODE, IS_CHECKED_OUT, PREDECESSORS, ROOT_VERSION, SUCCESSORS,
-    VERSION_HISTORY, VERSION_LABELS, VersionEventKind, boolean, child_path, inconsistent,
-    reference, references, string, texts,
+use crate::writer::content_edit::tree::{
+    EditedChild, EditedNode, set_primary_type_of, set_property,
 };
 
-/// The largest successor set whose `HashSet` order froe emulates without
-/// tree bins (§3.3).
-const MAXIMUM_SUCCESSORS: usize = 48;
+use super::storage::{VersionWrites, new_node};
+use super::{
+    BASE_VERSION, FROZEN_NODE, ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, IS_CHECKED_OUT,
+    PREDECESSORS, ROOT_VERSION, SUCCESSORS, VERSION_HISTORY, VERSION_LABELS, VersionEventKind,
+    boolean, child_path, internal_failure, null_pointer, oak_runtime_failure, reference,
+    references, string, texts, value_text,
+};
 
-/// The runtime exception `ReadWriteVersionManager.createVersion` fails a
-/// check-in with when the versionable has no predecessors.
-const ILLEGAL_STATE_EXCEPTION: &str = "IllegalStateException";
+/// `java.lang.NumberFormatException`.
+const NUMBER_FORMAT_EXCEPTION: &str = "NumberFormatException";
 
 impl VersionWrites<'_, '_> {
     /// The name of the child of `history` whose `jcr:uuid` is
-    /// `identifier`: the identifier manager's lookup, which within one
-    /// history finds the same node.
+    /// `identifier`: `getVersionById`'s scan, which `removeVersion` and the
+    /// base version's lookup use.
     pub(crate) fn version_named_by(
         &self,
         history: &ContentPath,
@@ -45,12 +44,84 @@ impl VersionWrites<'_, '_> {
         Ok(None)
     }
 
-    /// The text values of a multi-valued property, or the refusal Oak's
-    /// `IllegalStateException` on its absence stands for.
-    fn required_texts(&self, path: &ContentPath, property: &str) -> EditResult<Vec<String>> {
-        self.property(path, property)?
-            .map(|property| texts(&property))
-            .ok_or_else(|| inconsistent(path, format!("{property} is missing")))
+    /// `IdentifierManager.getPath(identifier)` over the overlay, which is
+    /// the commit's state before `IndexUpdate`: an absolute path is
+    /// itself; otherwise the part up to the first `/` must be a UUID
+    /// (`IllegalArgumentException` otherwise), resolved through the `uuid`
+    /// index — a node no longer carrying it is no result, as the query
+    /// re-reads it — and the rest walked as child names. Without a `uuid`
+    /// index the query traverses; froe then looks in `history`, the only
+    /// place a version lives. `None` when nothing exists there.
+    pub(crate) fn path_of(
+        &self,
+        history: &ContentPath,
+        identifier: &str,
+    ) -> EditResult<Option<ContentPath>> {
+        if identifier.starts_with('/') {
+            let Ok(path) = ContentPath::parse(identifier) else {
+                return Ok(None);
+            };
+            return Ok(self.view(&path)?.is_some().then_some(path));
+        }
+        let (uuid, rest) = match identifier.split_once('/') {
+            Some((uuid, rest)) => (uuid, Some(rest)),
+            None => (identifier, None),
+        };
+        if !crate::writer::content_edit::hooks::is_valid_uuid(uuid) {
+            return Err(oak_runtime_failure(
+                history,
+                ILLEGAL_ARGUMENT_EXCEPTION,
+                format!("Not a valid identifier '{identifier}'"),
+            ));
+        }
+        let Some(mut path) = self.node_with_uuid(history, uuid)? else {
+            return Ok(None);
+        };
+        for element in rest.into_iter().flat_map(|rest| rest.split('/')) {
+            if element.is_empty() {
+                continue;
+            }
+            path = child_path(&path, element);
+        }
+        Ok(self.view(&path)?.is_some().then_some(path))
+    }
+
+    /// The node the `uuid` index lists for `uuid`, when it still carries
+    /// it.
+    fn node_with_uuid(&self, history: &ContentPath, uuid: &str) -> EditResult<Option<ContentPath>> {
+        let index = ContentPath::root()
+            .stored_child("oak:index")
+            .stored_child("uuid");
+        if self.view(&index)?.is_none() {
+            return Ok(self
+                .version_named_by(history, uuid)?
+                .map(|name| child_path(history, &name)));
+        }
+        let entry = index.stored_child(":index").stored_child(uuid);
+        let Some(path) = self
+            .property(&entry, "entry")?
+            .and_then(|entry| entry.values().first().map(value_text))
+            .and_then(|text| ContentPath::parse(&text).ok())
+        else {
+            return Ok(None);
+        };
+        Ok((self.text(&path, "jcr:uuid")?.as_deref() == Some(uuid)).then_some(path))
+    }
+
+    /// `PathUtils.getName(getIdentifierManager().getPath(identifier))`
+    /// (§3.2 step 2): an identifier resolving to nothing is `getName(null)`'s
+    /// `NullPointerException`.
+    fn predecessor_name(&self, history: &ContentPath, identifier: &str) -> EditResult<String> {
+        let path = self.path_of(history, identifier)?.ok_or_else(|| {
+            null_pointer(
+                history,
+                format!(
+                    "the predecessor {identifier} resolves to no node: \
+                     PathUtils.getName(getIdentifierManager().getPath(id)) of null"
+                ),
+            )
+        })?;
+        Ok(path.name().unwrap_or_default().to_owned())
     }
 
     /// `checkin` (§3.1, commit side): a new version of the versionable at
@@ -80,15 +151,13 @@ impl VersionWrites<'_, '_> {
         }
         let name = self.calculate_version(&history.path, &predecessors)?;
         let path = child_path(&history.path, &name);
-        if self.view(&path)?.is_some() {
-            return Err(EditError::rule(
-                "R-version-name-collision",
-                path.as_str(),
-                format!("Oak would name the new version {name}, which exists, and overwrite it"),
-            ));
-        }
+        // `vHistory.child(name)`: a name §3.2 step 4 gives to an existing
+        // version (after a removal lowered the root's successor count)
+        // reuses that node — its version properties overwritten, the rest
+        // of it kept — and its frozen node is rewritten in place.
+        let reused = self.view(&path)?.is_some();
         let identifier = self.identifier(&path, "jcr:uuid")?;
-        let base_created = self.base_version_created(versionable, &history)?;
+        let base_created = self.base_version_created(versionable, &history.path)?;
         let time = self.clock.check_in_time(base_created);
         let created = self.date(&path, "jcr:created", time)?;
         let mut version = new_node("nt:version");
@@ -104,29 +173,62 @@ impl VersionWrites<'_, '_> {
         version
             .properties
             .insert(SUCCESSORS.to_owned(), Some(references(&[])));
+        if reused {
+            self.overlay(&path, version)?;
+        } else {
+            self.place(&history.path, &name, version)?;
+        }
         for predecessor in &predecessors {
             self.add_successor(&history.path, predecessor, &identifier)?;
         }
         let versionable_identifier = self.versionable_identifier(versionable)?;
-        let frozen = self.freeze(
-            versionable,
-            &versionable_identifier,
-            &child_path(&path, FROZEN_NODE),
-        )?;
-        version.children.insert(
-            FROZEN_NODE.to_owned(),
-            crate::writer::content_edit::tree::EditedChild::Present(Box::new(frozen)),
-        );
-        self.place(&history.path, &name, version)?;
+        let frozen_path = child_path(&path, FROZEN_NODE);
+        let frozen = self.freeze(versionable, &versionable_identifier, &frozen_path)?;
+        if reused {
+            self.overlay(&frozen_path, frozen)?;
+        } else {
+            self.place(&path, FROZEN_NODE, frozen)?;
+        }
         self.set(versionable, IS_CHECKED_OUT, Some(boolean(false)))?;
+        let history_identifier = history.required_identifier()?.to_owned();
         self.set(
             versionable,
             VERSION_HISTORY,
-            Some(reference(&history.identifier)),
+            Some(reference(&history_identifier)),
         )?;
         self.set(versionable, BASE_VERSION, Some(reference(&identifier)))?;
         self.set(versionable, PREDECESSORS, Some(references(&[])))?;
         self.event(VersionEventKind::Checkin, versionable, Some(name));
+        Ok(())
+    }
+
+    /// Writes `fresh` over the node at `path` as Oak's builder calls write
+    /// over an existing node (§3.2 step 4): the type and every property
+    /// `fresh` sets are set, everything else the node holds stays, and
+    /// each child is written over the existing one of its name, or added.
+    /// `initFrozen` removes `jcr:frozenMixinTypes` from a frozen node
+    /// whose source has no mixins.
+    fn overlay(&mut self, path: &ContentPath, fresh: EditedNode) -> EditResult<()> {
+        let provider = self.provider();
+        let node = self
+            .node_mut(path, true)?
+            .ok_or_else(|| internal_failure(path, "a reused version node could not be entered"))?;
+        if let Some(primary) = &fresh.primary_type {
+            set_primary_type_of(provider, node, primary)?;
+        }
+        if fresh.primary_type.as_deref() == Some("nt:frozenNode")
+            && !fresh.properties.contains_key("jcr:frozenMixinTypes")
+        {
+            set_property(provider, node, "jcr:frozenMixinTypes", None)?;
+        }
+        for (name, value) in fresh.properties {
+            set_property(provider, node, &name, value)?;
+        }
+        for (child, edited) in fresh.children {
+            if let EditedChild::Present(child_node) = edited {
+                self.overlay(&child_path(path, &child), *child_node)?;
+            }
+        }
         Ok(())
     }
 
@@ -135,16 +237,16 @@ impl VersionWrites<'_, '_> {
     fn base_version_created(
         &self,
         versionable: &ContentPath,
-        history: &History,
+        history: &ContentPath,
     ) -> EditResult<Option<i64>> {
         let Some(base) = self.text(versionable, BASE_VERSION)? else {
             return Ok(None);
         };
-        let Some(name) = self.version_named_by(&history.path, &base)? else {
+        let Some(name) = self.version_named_by(history, &base)? else {
             return Ok(None);
         };
         Ok(self
-            .text(&child_path(&history.path, &name), "jcr:created")?
+            .text(&child_path(history, &name), "jcr:created")?
             .and_then(|created| crate::java::parse_epoch_milliseconds(&created)))
     }
 
@@ -156,14 +258,7 @@ impl VersionWrites<'_, '_> {
     ) -> EditResult<String> {
         let mut best: Option<String> = None;
         for predecessor in predecessors {
-            let name = self
-                .version_named_by(history, predecessor)?
-                .ok_or_else(|| {
-                    inconsistent(
-                        history,
-                        format!("the predecessor {predecessor} names no version of the history"),
-                    )
-                })?;
+            let name = self.predecessor_name(history, predecessor)?;
             let length = |text: &str| text.encode_utf16().count();
             if best
                 .as_deref()
@@ -175,10 +270,12 @@ impl VersionWrites<'_, '_> {
         let best = best.unwrap_or_default();
         match best.rfind('.') {
             Some(dot) if dot > 0 => {
-                let number = java_parse_int(&best[dot + 1..]).ok_or_else(|| {
-                    inconsistent(
+                let suffix = &best[dot + 1..];
+                let number = java_parse_int(suffix).ok_or_else(|| {
+                    oak_runtime_failure(
                         history,
-                        format!("the version name {best} has a suffix Java cannot parse"),
+                        NUMBER_FORMAT_EXCEPTION,
+                        format!("For input string: \"{suffix}\""),
                     )
                 })?;
                 let mut candidate = format!("{}{}", &best[..=dot], number.wrapping_add(1));
@@ -190,48 +287,56 @@ impl VersionWrites<'_, '_> {
                 Ok(candidate)
             }
             _ => {
+                // `Validate.checkState(history.hasChildNode(JCR_ROOTVERSION))`
+                // holds: `getOrCreateVersionHistory` made it.
                 let root = child_path(history, ROOT_VERSION);
-                let count = self.required_texts(&root, SUCCESSORS)?.len();
+                let count = self
+                    .property(&root, SUCCESSORS)?
+                    .ok_or_else(|| {
+                        null_pointer(
+                            &root,
+                            "the root version has no jcr:successors: \
+                             getProperty(JCR_SUCCESSORS).count()",
+                        )
+                    })?
+                    .values()
+                    .len();
                 Ok(format!("{}.0", count + 1))
             }
         }
     }
 
-    /// Adds `successor` to the `jcr:successors` of the version of
-    /// `history` identified by `predecessor`: a `HashSet` of the old values
-    /// and the new one, written in its iteration order (§3.3).
+    /// Adds `successor` to the `jcr:successors` of the child of `history`
+    /// named as the node `predecessor` resolves to: a `HashSet` of the old
+    /// values and the new one, written in its iteration order (§3.3).
     fn add_successor(
         &mut self,
         history: &ContentPath,
         predecessor: &str,
         successor: &str,
     ) -> EditResult<()> {
-        let name = self
-            .version_named_by(history, predecessor)?
-            .ok_or_else(|| {
-                inconsistent(
-                    history,
-                    format!("the predecessor {predecessor} names no version of the history"),
-                )
-            })?;
+        let name = self.predecessor_name(history, predecessor)?;
+        if name.is_empty() {
+            // `vHistory.getChildNode("")`'s name check.
+            return Err(oak_runtime_failure(
+                history,
+                ILLEGAL_ARGUMENT_EXCEPTION,
+                "Invalid name: ",
+            ));
+        }
         let path = child_path(history, &name);
-        let old = self.required_texts(&path, SUCCESSORS)?;
+        let old = self.property(&path, SUCCESSORS)?.ok_or_else(|| {
+            oak_runtime_failure(
+                &path,
+                ILLEGAL_STATE_EXCEPTION,
+                format!("Missing jcr:successors property on MemoryNodeBuilder[path={path}]"),
+            )
+        })?;
         let mut set = JavaHashSet::new();
-        for value in old {
+        for value in texts(&old) {
             set.insert(value);
         }
         set.insert(successor.to_owned());
-        if set.len() > MAXIMUM_SUCCESSORS {
-            return Err(EditError::rule(
-                "R-version-successor-order",
-                path.as_str(),
-                format!(
-                    "{} successors: their HashSet order would involve tree bins froe does not \
-                     emulate",
-                    set.len()
-                ),
-            ));
-        }
         let ordered: Vec<String> = set.iter().map(str::to_owned).collect();
         self.set(&path, SUCCESSORS, Some(references(&ordered)))
     }
@@ -239,9 +344,10 @@ impl VersionWrites<'_, '_> {
     /// `checkout` (§3.5, commit side).
     pub(crate) fn checkout(&mut self, versionable: &ContentPath) -> EditResult<()> {
         let base = self.text(versionable, BASE_VERSION)?.ok_or_else(|| {
-            inconsistent(
+            null_pointer(
                 versionable,
-                "a checked-in versionable without jcr:baseVersion",
+                "a checked-in versionable without jcr:baseVersion: \
+                 getProperty(JCR_BASEVERSION).getValue(REFERENCE)",
             )
         })?;
         self.set(versionable, IS_CHECKED_OUT, Some(boolean(true)))?;
@@ -260,9 +366,14 @@ impl VersionWrites<'_, '_> {
         name: &str,
     ) -> EditResult<()> {
         let path = child_path(history, name);
-        let identifier = self
-            .text(&path, "jcr:uuid")?
-            .ok_or_else(|| inconsistent(&path, "a version without jcr:uuid"))?;
+        // `versionNode.getProperty(JCR_UUID).getValue(STRING)` — also what
+        // a removal of `jcr:versionLabels` meets.
+        let identifier = self.text(&path, "jcr:uuid")?.ok_or_else(|| {
+            null_pointer(
+                &path,
+                "the removed node has no jcr:uuid: getProperty(JCR_UUID).getValue(STRING)",
+            )
+        })?;
         let labels = child_path(history, VERSION_LABELS);
         if let Some(view) = self.view(&labels)? {
             let properties = super::view::properties_of(self.provider(), &view)?;
@@ -279,8 +390,18 @@ impl VersionWrites<'_, '_> {
                 self.set(&labels, &label, None)?;
             }
         }
-        let predecessors = self.required_texts(&path, PREDECESSORS)?;
-        let successors = self.required_texts(&path, SUCCESSORS)?;
+        // `successorIds.getValue(…)` and `predecessorIds.getValue(…)`: each
+        // is dereferenced whatever the other holds.
+        let successors = self.property(&path, SUCCESSORS)?;
+        let predecessors = self.property(&path, PREDECESSORS)?;
+        let (Some(predecessors), Some(successors)) = (predecessors, successors) else {
+            return Err(null_pointer(
+                &path,
+                "the removed version lacks jcr:predecessors or jcr:successors: \
+                 getProperty(…).getValue(REFERENCES)",
+            ));
+        };
+        let (predecessors, successors) = (texts(&predecessors), texts(&successors));
         self.relink(
             history,
             &successors,
@@ -300,7 +421,8 @@ impl VersionWrites<'_, '_> {
 
     /// For each version of `history` identified by one of `neighbours`,
     /// the list `property` loses its first `removed` and gains `appended`;
-    /// a neighbour that is not found is skipped.
+    /// a neighbour that is not found is skipped, and a neighbour without
+    /// the list starts from an empty one (Oak logs both and carries on).
     fn relink(
         &mut self,
         history: &ContentPath,
@@ -314,7 +436,10 @@ impl VersionWrites<'_, '_> {
                 continue;
             };
             let path = child_path(history, &name);
-            let mut values = self.required_texts(&path, property)?;
+            let mut values = self
+                .property(&path, property)?
+                .map(|values| texts(&values))
+                .unwrap_or_default();
             if let Some(position) = values.iter().position(|value| value == removed) {
                 values.remove(position);
             }
@@ -322,21 +447,6 @@ impl VersionWrites<'_, '_> {
             self.set(&path, property, Some(references(&values)))?;
         }
         Ok(())
-    }
-
-    /// The history of the versionable at `versionable`, without creating
-    /// one: `None` when it has none.
-    pub(crate) fn existing_history(
-        &self,
-        versionable: &ContentPath,
-    ) -> EditResult<Option<History>> {
-        let identifier = self.versionable_identifier(versionable)?;
-        let Some(path) = history_path(&identifier) else {
-            return Ok(None);
-        };
-        Ok(self
-            .text(&path, "jcr:uuid")?
-            .map(|identifier| History { path, identifier }))
     }
 }
 

@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 use crate::content::node::{NodeState, PropertyState};
 use crate::index::definition::IndexDefinition;
+use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
 use crate::index::lucene::documents::rules::{IndexingRule, IndexingRules, PropertyDefinition};
 use crate::index::lucene::term_lookup::stored_paths_for_term;
 use crate::index::path_filter::PathVerdict;
@@ -111,8 +112,10 @@ pub(super) fn hybrid_editor(
 }
 
 /// A rules read that fails: a pattern Java cannot compile is F-7, a
-/// definition Oak's own constructors throw on is that exception (F-12), and
-/// a function nested past what froe vouches for is the one refusal left.
+/// definition Oak's own constructors throw on is that exception (F-12); a
+/// function nested past what froe vouches for is `R-java-stack-depth`, and
+/// an old-format definition without `indexRules` — which Oak's editor
+/// rewrites in the commit — `R-hybrid-definition`.
 fn rules_failure(
     index_path: &str,
     error: &IndexError,
@@ -125,6 +128,9 @@ fn rules_failure(
         IndexError::DefinitionRejected {
             exception, details, ..
         } => oak_failure(index_path, exception, details),
+        IndexError::UnsupportedDefinition { feature, .. } if is_nesting_beyond_bound(error) => {
+            refusal("R-java-stack-depth", index_path, feature.clone())
+        }
         IndexError::UnsupportedDefinition { feature, .. } => {
             refusal("R-hybrid-definition", index_path, feature.clone())
         }

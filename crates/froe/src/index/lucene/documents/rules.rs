@@ -22,12 +22,16 @@ use crate::index::lucene::documents::aggregate::{self, Aggregate};
 pub use crate::index::lucene::documents::applied_rule::{AppliedRule, RuleContext};
 use crate::index::lucene::documents::config_util::Reader;
 use crate::index::lucene::documents::definition_settings;
-use crate::index::lucene::documents::name_pattern::{ALL_PROPERTIES, NamePattern};
+pub use crate::index::lucene::documents::format_version::{format_version, fresh_format_version};
+use crate::index::lucene::documents::name_pattern::{
+    NamePattern, ancestors_of, is_relative_property,
+};
+use crate::index::lucene::documents::registered_types::registered_types;
 use crate::index::lucene::documents::relative_includes::{self, RelativeInclude};
 use crate::index::value_pattern::ValuePattern;
 use crate::index::{
     IndexError, IndexResult, IndexWarning, children_in_tree_order, converting_strings, strict_name,
-    strict_names, strict_string,
+    strict_string,
 };
 
 /// `PropertyDefinition.DEFAULT_BOOST`.
@@ -38,6 +42,10 @@ pub const DEFAULT_BOOST: f32 = 1.0;
 /// index, so the value only ever reaches a query planner froe does not
 /// run; it is carried because a definition may state it.
 pub const DEFAULT_PROPERTY_WEIGHT: i64 = 5;
+
+/// `IndexFormatVersion.getDefault()`, V2: an analyzed field is
+/// `full:<name>`.
+pub const DEFAULT_FORMAT_VERSION: i64 = 2;
 
 /// The name `OakCodec` registers under in `META-INF/services`, which is
 /// what `Codec.forName` resolves an explicit `codec` property through.
@@ -57,6 +65,32 @@ pub enum CodecVerdict {
     Named(String),
     /// Neither: Lucene's own default.
     Lucene46,
+}
+
+/// Who reads a definition's rules, which decides what froe refuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Plan 0010's offline reindex, which refuses everything it does not
+    /// build — the `sync` and `unique` definitions whose `:property-index`
+    /// it does not write among them.
+    Reindex,
+    /// The synchronous editor of a `lucene` definition **without**
+    /// `async`, inside a content edit (`write-index-lifecycle.md` §6.6).
+    ///
+    /// `LuceneIndexEditorProvider.getIndexEditor` creates a
+    /// `PropertyIndexUpdateCallback` only on its `nrt`/`sync` branch, so
+    /// here `sync` and `unique` do nothing but force `propertyIndex`, and a
+    /// synchronous `nodeTypeIndex` rule nothing at all: the documents are
+    /// the ones the same definition without them gets. A `compatVersion`
+    /// of 1 is the V1 naming of the analyzed fields
+    /// ([`IndexingRules::format_version`]), and two rules typing one
+    /// ordered property differently are left to the writer, which refuses
+    /// only the content that actually gives one `:dv` field two doc-value
+    /// types.
+    SynchronousEditor,
+    /// The property callback of a hybrid definition (§6.5), which reads
+    /// every property definition and builds no document.
+    Callback,
 }
 
 /// One `indexRules/<type>` child.
@@ -285,6 +319,10 @@ pub struct IndexingRules {
     /// Whether a `tika` child was present. Nothing is read from it, and an
     /// operator wants to know that froe saw it.
     pub has_tika_configuration: bool,
+    /// `IndexDefinition.getVersion()`: 1 names an analyzed field by the
+    /// bare property name, 2 and later `full:<name>`
+    /// (`LuceneDocumentMaker.constructAnalyzedPropertyName`).
+    pub format_version: i64,
 }
 
 /// Folds a name the way Oak's `String.CASE_INSENSITIVE_ORDER` does for the
@@ -431,32 +469,11 @@ impl PropertyDefinition {
     }
 }
 
-/// `PropertyDefinition.isRelativeProperty`: a name holding a `/` that is
-/// neither absolute nor the catch-all pattern.
-fn is_relative_property(name: &str) -> bool {
-    !name.starts_with('/') && name != ALL_PROPERTIES && name.contains('/')
-}
-
-/// `PropertyDefinition.computeAncestors`: the path elements above the
-/// name, and none at all for the catch-all pattern.
-fn ancestors_of(name: &str) -> Vec<String> {
-    if name == ALL_PROPERTIES {
-        return Vec::new();
-    }
-    let Some(at) = name.rfind('/') else {
-        return Vec::new();
-    };
-    name[..at]
-        .split('/')
-        .filter(|element| !element.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
 impl IndexingRule {
-    /// Reads one `indexRules/<type>` child. `for_documents` refuses the
-    /// `sync` and `unique` property definitions the document maker does
-    /// not reproduce; a hybrid definition's property callback reads them.
+    /// Reads one `indexRules/<type>` child. [`Reading::Reindex`] refuses
+    /// the `sync` and `unique` property definitions whose `:property-index`
+    /// plan 0010 does not build; the synchronous editor, which keeps none,
+    /// and a hybrid definition's property callback read them.
     ///
     /// # Errors
     ///
@@ -466,7 +483,7 @@ impl IndexingRule {
         node_type_name: &str,
         node: &NodeState<'_>,
         context: RuleContext<'_, '_>,
-        for_documents: bool,
+        reading: Reading,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
         let RuleContext {
@@ -485,7 +502,7 @@ impl IndexingRule {
             // `createNodeTypeDefinition` for both type properties, `sync`
             // the rule's own, and every `properties` child ignored.
             let sync = reader.boolean(node, "sync", false)?;
-            if for_documents && sync {
+            if reading == Reading::Reindex && sync {
                 // A synchronous rule keeps a `:property-index` this plan's
                 // reindex does not build.
                 return Err(IndexError::UnsupportedDefinition {
@@ -513,18 +530,19 @@ impl IndexingRule {
                     &mut relative_includes,
                     &mut created,
                 );
-                if for_documents {
-                    relative_includes::read_for_documents(
-                        (definition_path, node_type_name),
+                if reading == Reading::Callback {
+                    relative_includes::read_for_callback(
+                        definition_path,
                         (&name, &child),
                         collected,
                         warnings,
                     )?;
                 } else {
-                    relative_includes::read_for_callback(
-                        definition_path,
+                    relative_includes::read_for_documents(
+                        (definition_path, node_type_name),
                         (&name, &child),
                         collected,
+                        reading == Reading::Reindex,
                         warnings,
                     )?;
                 }
@@ -631,43 +649,6 @@ fn null_checks(
     (null_checked, not_null_checked)
 }
 
-/// The node types a rule registers under: its own name, and — when
-/// inherited — every subtype the registry records.
-///
-/// Oak walks every registered node type and keeps the ones
-/// `isNodeType(name, ruleType)` accepts. The subtype lists Oak's own
-/// `TypePredicate` reads are the same closure from the other side, and
-/// reading them is one lookup rather than a walk of the whole registry:
-/// `rep:primarySubtypes` holds the primary types below a type and
-/// `rep:mixinSubtypes` the mixins, so the primary-and-mixin asymmetry
-/// `TypePredicate` documents falls out of the content rather than being
-/// imposed here.
-fn registered_types(
-    content_root: &NodeState<'_>,
-    node_type_name: &str,
-    inherited: bool,
-) -> IndexResult<Vec<String>> {
-    let mut names = vec![node_type_name.to_owned()];
-    if !inherited {
-        return Ok(names);
-    }
-    let node_type = match content_root.child_node("jcr:system")? {
-        None => None,
-        Some(system) => match system.child_node("jcr:nodeTypes")? {
-            None => None,
-            Some(types) => types.child_node(node_type_name)?,
-        },
-    };
-    if let Some(node_type) = node_type {
-        for property in ["rep:primarySubtypes", "rep:mixinSubtypes"] {
-            names.extend(strict_names(node_type.property(property)?.as_ref()).unwrap_or_default());
-        }
-    }
-    names.sort_unstable();
-    names.dedup();
-    Ok(names)
-}
-
 impl IndexingRules {
     /// Reads every rule of one definition, with the definition-level
     /// settings the document maker consults.
@@ -685,6 +666,47 @@ impl IndexingRules {
         content_root: &NodeState<'_>,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
+        Self::read_as(
+            definition,
+            definition_path,
+            content_root,
+            Reading::Reindex,
+            warnings,
+        )
+    }
+
+    /// [`Self::read`] for the synchronous editor of a `lucene` definition
+    /// without `async` inside a content edit ([`Reading::SynchronousEditor`]):
+    /// the `sync` and `unique` definitions, a synchronous `nodeTypeIndex`
+    /// rule and a `compatVersion` of 1 are read rather than refused, and
+    /// the format version is the one `IndexDefinition` determines for an
+    /// incremental commit ([`format_version`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], less what this reading accepts.
+    pub fn read_for_synchronous_editor(
+        definition: &NodeState<'_>,
+        definition_path: &str,
+        content_root: &NodeState<'_>,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<Self> {
+        Self::read_as(
+            definition,
+            definition_path,
+            content_root,
+            Reading::SynchronousEditor,
+            warnings,
+        )
+    }
+
+    fn read_as(
+        definition: &NodeState<'_>,
+        definition_path: &str,
+        content_root: &NodeState<'_>,
+        reading: Reading,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<Self> {
         let reader = Reader::constructor(definition_path);
         let outside = Reader::outside(definition_path);
         let refuse = |feature: String| IndexError::UnsupportedDefinition {
@@ -696,14 +718,18 @@ impl IndexingRules {
         // anything froe refuses.
         definition_settings::check(definition, definition_path)?;
         let compat_version = outside.long(definition, "compatVersion", 2)?;
-        if compat_version < 2 {
+        let format_version = if reading == Reading::SynchronousEditor {
+            format_version(definition, definition_path)?
+        } else if compat_version < 2 {
             return Err(refuse(format!(
                 "compatVersion {compat_version} names its analyzed fields without the `full:` \
-                 prefix, which is a second format rather than a variation on this one"
+                 prefix, which plan 0010's reindex does not write"
             )));
-        }
+        } else {
+            DEFAULT_FORMAT_VERSION
+        };
         let (rules, aggregates) =
-            Self::read_rule_list(definition, definition_path, content_root, true, warnings)?;
+            Self::read_rule_list(definition, definition_path, content_root, reading, warnings)?;
         let fulltext_enabled = rules.iter().any(|rule| rule.fulltext_enabled);
         let codec = match strict_string(definition.property("codec")?.as_ref()) {
             // `Codec.forName` resolves the registered name, and the name
@@ -786,8 +812,11 @@ impl IndexingRules {
             maximum_field_length,
             has_tika_configuration: definition.child_node("tika")?.is_some(),
             value_regex,
+            format_version,
         };
-        rules.refuse_conflicting_doc_value_types(definition_path)?;
+        if reading == Reading::Reindex {
+            rules.refuse_conflicting_doc_value_types(definition_path)?;
+        }
         Ok(rules)
     }
 
@@ -806,8 +835,13 @@ impl IndexingRules {
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<Self> {
         definition_settings::check(definition, definition_path)?;
-        let (rules, aggregates) =
-            Self::read_rule_list(definition, definition_path, content_root, false, warnings)?;
+        let (rules, aggregates) = Self::read_rule_list(
+            definition,
+            definition_path,
+            content_root,
+            Reading::Callback,
+            warnings,
+        )?;
         Ok(Self {
             rules,
             aggregates,
@@ -818,6 +852,7 @@ impl IndexingRules {
             maximum_field_length: None,
             has_tika_configuration: false,
             value_regex: None,
+            format_version: DEFAULT_FORMAT_VERSION,
         })
     }
 
@@ -826,7 +861,7 @@ impl IndexingRules {
         definition: &NodeState<'_>,
         definition_path: &str,
         content_root: &NodeState<'_>,
-        for_documents: bool,
+        reading: Reading,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<(Vec<IndexingRule>, Vec<Aggregate>)> {
         let Some(rule_node) = definition.child_node("indexRules")? else {
@@ -858,7 +893,7 @@ impl IndexingRules {
                     aggregates: &aggregates,
                     node_type_index,
                 },
-                for_documents,
+                reading,
                 warnings,
             )?);
         }

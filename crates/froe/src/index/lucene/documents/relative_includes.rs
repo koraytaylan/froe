@@ -46,6 +46,24 @@ pub const MIXIN_TYPES: &str = "jcr:mixinTypes";
 /// what Java's recursive parser would do with it.
 const MAXIMUM_FUNCTION_NESTING: usize = 1000;
 
+/// How [`IndexError::UnsupportedDefinition`]'s feature begins when a
+/// function nests past [`MAXIMUM_FUNCTION_NESTING`].
+const NESTING_FEATURE: &str = "a function nested deeper than";
+
+/// Whether a refusal is the function parser's nesting bound, which is not
+/// a construct froe declines to port but a question only the consumer
+/// JVM answers: `FunctionIndexProcessor`'s recursive-descent parser either
+/// returns or throws `StackOverflowError` — which no `catch` on the commit
+/// path handles, so the commit fails — depending on the thread's stack
+/// size and the frames below it.
+#[must_use]
+pub fn is_nesting_beyond_bound(error: &IndexError) -> bool {
+    matches!(
+        error,
+        IndexError::UnsupportedDefinition { feature, .. } if feature.starts_with(NESTING_FEATURE)
+    )
+}
+
 /// One `Aggregate.PropertyInclude` (or `FunctionInclude`) of a rule.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RelativeInclude {
@@ -144,9 +162,42 @@ pub fn function_of(node: &NodeState<'_>) -> IndexResult<Option<String>> {
     }))
 }
 
+/// How many `(` a function may hold before its parse moves to a thread of
+/// its own: each level of the recursion is entered through a function
+/// name ending in `(`, so fewer than this nest no deeper.
+const SHALLOW_FUNCTION_OPENINGS: usize = 64;
+
+/// The stack of that thread, room for [`MAXIMUM_FUNCTION_NESTING`] levels
+/// of an unoptimized build's frames with a wide margin; only the pages the
+/// recursion touches are committed.
+const PARSER_STACK_BYTES: usize = 64 * 1024 * 1024;
+
 /// `FunctionIndexProcessor.getProperties(getFunctionCode(
 /// convertToPolishNotation(function)))`.
+///
+/// The parser recurses once per nesting level, up to
+/// [`MAXIMUM_FUNCTION_NESTING`] levels — deeper than a caller's thread,
+/// a test's two mebibytes among them, may have room for — so a function
+/// that could nest that deep is parsed on a thread whose stack is sized
+/// for the bound.
 fn function_properties(definition_path: &str, function: &str) -> IndexResult<Vec<String>> {
+    if function.matches('(').count() < SHALLOW_FUNCTION_OPENINGS {
+        return parse_function(definition_path, function);
+    }
+    std::thread::scope(|scope| {
+        let parse = std::thread::Builder::new()
+            .name("froe-function-parser".to_owned())
+            .stack_size(PARSER_STACK_BYTES)
+            .spawn_scoped(scope, || parse_function(definition_path, function))
+            .map_err(|error| IndexError::Record(crate::Error::from(error)))?;
+        parse
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// [`function_properties`] on the current thread.
+fn parse_function(definition_path: &str, function: &str) -> IndexResult<Vec<String>> {
     let mut parser = FunctionParser {
         definition_path,
         remaining: function,
@@ -176,8 +227,9 @@ impl FunctionParser<'_> {
             return Err(IndexError::UnsupportedDefinition {
                 definition_path: self.definition_path.to_owned(),
                 feature: format!(
-                    "a function nested deeper than {MAXIMUM_FUNCTION_NESTING}, which Java's \
-                     recursive parser answers depending on its stack"
+                    "{NESTING_FEATURE} {MAXIMUM_FUNCTION_NESTING}, which Java's recursive \
+                     parser parses or overflows its stack on depending on the consumer JVM's \
+                     thread stack size"
                 ),
             });
         }
@@ -357,16 +409,21 @@ pub(crate) fn read_for_callback(
 /// One `properties` child as `collectPropConfigs` reads it for a
 /// document: the same definition, include and placement as
 /// [`read_for_callback`], with [`PropertyDefinition::read`]'s refusals and
-/// the `sync` and `unique` definitions — whose `:property-index` the
-/// reindex does not build — refused by name.
+/// — when `refuse_sync`, for plan 0010's reindex — the `sync` and `unique`
+/// definitions, whose `:property-index` that reindex does not build,
+/// refused by name. The synchronous editor of a definition without
+/// `async` keeps no `:property-index` (Oak creates its
+/// `PropertyIndexUpdateCallback` only for `nrt`/`sync`), so there the two
+/// flags only force `propertyIndex`.
 pub(crate) fn read_for_documents(
     (definition_path, node_type_name): (&str, &str),
     (name, child): (&str, &NodeState<'_>),
     (properties, patterns, includes, created): CallbackDefinitions<'_>,
+    refuse_sync: bool,
     warnings: &mut Vec<IndexWarning>,
 ) -> IndexResult<()> {
     let definition = PropertyDefinition::read(definition_path, name, child, warnings)?;
-    if definition.sync || definition.unique {
+    if refuse_sync && (definition.sync || definition.unique) {
         return Err(IndexError::UnsupportedDefinition {
             definition_path: definition_path.to_owned(),
             feature: format!(
@@ -446,6 +503,24 @@ mod tests {
                 "{function}"
             );
         }
+    }
+
+    #[test]
+    fn a_function_nested_past_the_bound_is_its_own_refusal_and_not_a_crash() {
+        // At the bound itself the parse completes, on whatever stack the
+        // caller has.
+        let at_bound = format!(
+            "{}[a]{}",
+            "lower(".repeat(super::MAXIMUM_FUNCTION_NESTING - 1),
+            ")".repeat(super::MAXIMUM_FUNCTION_NESTING - 1)
+        );
+        assert_eq!(
+            function_properties("/oak:index/x", &at_bound).expect("parses"),
+            ["a"]
+        );
+        let past = format!("lower({at_bound})");
+        let error = function_properties("/oak:index/x", &past).expect_err("refused");
+        assert!(super::is_nesting_beyond_bound(&error), "{error}");
     }
 
     #[test]

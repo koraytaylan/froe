@@ -320,10 +320,45 @@ pub(crate) fn single_text(property: &TypedProperty) -> Option<String> {
     }
 }
 
-/// **R-version-inconsistent** (§7): a state Oak's version code would fail
-/// on with a runtime exception or silently corrupt.
-pub(crate) fn inconsistent(path: &ContentPath, details: impl Into<String>) -> EditError {
-    EditError::rule("R-version-inconsistent", path.as_str(), details)
+/// `java.lang.NullPointerException`.
+pub(crate) const NULL_POINTER_EXCEPTION: &str = "NullPointerException";
+/// `java.lang.IllegalStateException`.
+pub(crate) const ILLEGAL_STATE_EXCEPTION: &str = "IllegalStateException";
+/// `java.lang.IllegalArgumentException`.
+pub(crate) const ILLEGAL_ARGUMENT_EXCEPTION: &str = "IllegalArgumentException";
+
+/// A runtime exception Oak's version code throws out of the commit
+/// (`write-versioning.md` §7), named as Java names it, with Oak's message
+/// where it has one: the commit fails, and froe refuses the batch with
+/// that name.
+pub(crate) fn oak_runtime_failure(
+    path: &ContentPath,
+    exception: &'static str,
+    details: impl Into<String>,
+) -> EditError {
+    EditError::rule(exception, path.as_str(), details)
+}
+
+/// `Utils.uuidFromNode` on a node without `jcr:uuid`:
+/// `IllegalArgumentException("Not referenceable")`.
+pub(crate) fn not_referenceable(path: &ContentPath) -> EditError {
+    oak_runtime_failure(path, ILLEGAL_ARGUMENT_EXCEPTION, "Not referenceable")
+}
+
+/// The dereference of a missing property or lookup result
+/// (`getProperty(…).getValue(…)`, `PathUtils.getName(null)`): a
+/// `NullPointerException`, described by what was missing.
+pub(crate) fn null_pointer(path: &ContentPath, details: impl Into<String>) -> EditError {
+    oak_runtime_failure(path, NULL_POINTER_EXCEPTION, details)
+}
+
+/// A state froe's own version code never leaves — a node it just wrote or
+/// read being gone, a call it splits arriving whole. No input reaches it,
+/// so it is not a refusal: it reports a broken invariant of froe.
+pub(crate) fn internal_failure(path: &ContentPath, details: &str) -> EditError {
+    EditError::Store(crate::error::Error::InvalidFormat {
+        details: format!("internal error in froe's version code at {path}: {details}"),
+    })
 }
 
 /// The path of the child `name` of `parent`, whatever the name.

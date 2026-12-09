@@ -17,7 +17,7 @@ use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
 use crate::hashing::{compare_utf16_strings, map_entry_hash};
-use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
+use crate::writer::content_edit::model::{BinarySource, ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 
 use super::session_builder::SessionBuilder;
@@ -26,34 +26,105 @@ use super::{
     present_child_names, set_property,
 };
 
-/// The names of a `:childOrder` property. Oak reads it as strict `NAMES`;
-/// one stored as anything else is refused rather than guessed at.
-fn listed_names(property: &TypedProperty, path: &ContentPath) -> EditResult<Vec<String>> {
+/// The names of a `:childOrder` as `NodeState.getNames` and
+/// `AbstractTree.getChildNames` read it: a `NAMES` property's values;
+/// any other type lists nothing — the node still has orderable children
+/// (`hasOrderableChildren` asks only whether the property exists), so its
+/// child order is the builder's.
+fn listed_names(property: &TypedProperty) -> Vec<String> {
     if !property.is_multiple() || property.property_type() != PropertyType::Name {
-        return Err(EditError::rule(
-            "R-child-order",
-            path.as_str(),
-            ":childOrder is not a multi-valued NAME property",
-        ));
+        return Vec::new();
     }
-    Ok(property
+    property
         .values()
         .iter()
-        .map(|value| match value {
-            TypedValue::Name(name) => name.clone(),
-            _ => unreachable!("a NAME property holds NAME values"),
+        .filter_map(|value| match value {
+            TypedValue::Name(name) => Some(name.clone()),
+            _ => None,
         })
-        .collect())
+        .collect()
 }
 
-/// The overlay node's `:childOrder`, when it has one.
+/// The names of a `:childOrder` as `AbstractMutableTree.addChild` and
+/// `remove` read it: `order.getValue(NAMES)`, which converts any type —
+/// each value's string form, a single value as a one-element list.
+fn converted_names(
+    provider: &dyn SegmentProvider,
+    property: &TypedProperty,
+    path: &ContentPath,
+) -> EditResult<Vec<String>> {
+    property
+        .values()
+        .iter()
+        .map(|value| value_text(provider, value, path))
+        .collect()
+}
+
+/// `Conversions.convert(value).toString()`.
+fn value_text(
+    provider: &dyn SegmentProvider,
+    value: &TypedValue,
+    path: &ContentPath,
+) -> EditResult<String> {
+    Ok(match value {
+        TypedValue::String(text)
+        | TypedValue::Date(text)
+        | TypedValue::Name(text)
+        | TypedValue::Path(text)
+        | TypedValue::Reference(text)
+        | TypedValue::WeakReference(text)
+        | TypedValue::Uri(text)
+        | TypedValue::Decimal(text) => text.clone(),
+        TypedValue::Long(number) => number.to_string(),
+        TypedValue::Double(number) => crate::content::property::double_to_text(*number),
+        TypedValue::Boolean(truth) => truth.to_string(),
+        TypedValue::Binary(source) => {
+            let bytes = match source {
+                BinarySource::Inline(bytes) => bytes.clone(),
+                BinarySource::Preserved { record, .. } => {
+                    match crate::content::value::read_binary_value(provider, *record)? {
+                        crate::content::value::BinaryValue::External { blob_identifier } => {
+                            external(&blob_identifier, path)?
+                        }
+                        crate::content::value::BinaryValue::Inline { .. } => {
+                            crate::content::value::read_binary_content(provider, *record)?
+                        }
+                    }
+                }
+                BinarySource::External { identifier } => external(identifier, path)?,
+                BinarySource::File(file) => std::fs::read(file).map_err(|error| {
+                    crate::error::Error::InputOutput(std::io::Error::new(
+                        error.kind(),
+                        format!("{}: {error}", file.display()),
+                    ))
+                })?,
+            };
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+    })
+}
+
+/// The content of an external binary `:childOrder` value: an in-memory id
+/// carries it; anything else is in a blob store this reader is not given.
+fn external(identifier: &str, path: &ContentPath) -> EditResult<Vec<u8>> {
+    super::external_content(None, identifier).map_err(|problem| {
+        let details = match problem {
+            super::ExternalBlobProblem::NoDataStore(details)
+            | super::ExternalBlobProblem::Unreadable(details) => details,
+        };
+        EditError::rule("R-external-blob-store", path.as_str(), details)
+    })
+}
+
+/// The overlay node's `:childOrder` as `addChild` and `remove` read it,
+/// when it has one.
 pub(crate) fn child_order(
     provider: &dyn SegmentProvider,
     node: &EditedNode,
     path: &ContentPath,
 ) -> EditResult<Option<Vec<String>>> {
     match edited_property(provider, node, CHILD_ORDER)? {
-        Some(order) => listed_names(&order, path).map(Some),
+        Some(order) => converted_names(provider, &order, path).map(Some),
         None => Ok(None),
     }
 }
@@ -201,12 +272,13 @@ impl EditTree<'_> {
         Ok(names)
     }
 
-    /// The `:childOrder` of the node at `path` as the batch has left it.
+    /// The `:childOrder` of the node at `path` as the batch has left it,
+    /// read as `getNames` reads it (a property of another type lists
+    /// nothing); `None` without one.
     pub(crate) fn child_order_at(&self, path: &ContentPath) -> EditResult<Option<Vec<String>>> {
-        match self.property(path, CHILD_ORDER)? {
-            Some(order) => listed_names(&order, path).map(Some),
-            None => Ok(None),
-        }
+        Ok(self
+            .property(path, CHILD_ORDER)?
+            .map(|order| listed_names(&order)))
     }
 
     /// `AbstractTree.getChildNames()` of the node at `path`.

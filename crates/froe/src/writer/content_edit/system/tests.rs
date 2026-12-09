@@ -169,7 +169,8 @@ fn initial() -> (MemorySegments, RecordIdentifier) {
     initial_without(&[])
 }
 
-/// [`initial`] without the `/jcr:system` children named in `omitted`.
+/// [`initial`] without the `/jcr:system` children named in `omitted`
+/// (`rep:privileges/jcr:all` omits that privilege).
 fn initial_without(omitted: &[&str]) -> (MemorySegments, RecordIdentifier) {
     let mut namespaces = Node::typed("rep:Unstructured");
     for (prefix, uri) in MAPPINGS {
@@ -191,13 +192,17 @@ fn initial_without(omitted: &[&str]) -> (MemorySegments, RecordIdentifier) {
             Node::typed("rep:Privilege")
                 .names("rep:aggregates", &["rep:readNodes", "rep:readProperties"])
                 .multiple("rep:bits", PropertyType::Long, &["3"]),
-        )
-        .child(
+        );
+    let privileges = if omitted.contains(&"rep:privileges/jcr:all") {
+        privileges
+    } else {
+        privileges.child(
             "jcr:all",
             Node::typed("rep:Privilege")
                 .names("rep:aggregates", &["jcr:read"])
                 .multiple("rep:bits", PropertyType::Long, &[&long((1 << 21) - 1)]),
-        );
+        )
+    };
     let children = [
         ("jcr:nodeTypes", Node::typed("rep:nodeTypes")),
         ("rep:namespaces", namespaces),

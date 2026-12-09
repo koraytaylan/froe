@@ -342,7 +342,7 @@ impl ImageTika {
                         if let Some(mapped) = sub_child.property("mappedType")? {
                             mappings.insert(
                                 format!("{name}/{sub_name}"),
-                                reader.direct_string(&mapped)?,
+                                reader.direct_string(&sub_child, &mapped)?,
                             );
                         }
                     }

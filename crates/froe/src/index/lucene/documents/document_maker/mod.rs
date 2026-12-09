@@ -26,7 +26,7 @@ use crate::index::lucene::analysis::numeric::{
 use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings, TokenStreamResult, field_names};
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::documents::binaries::BinaryTextPolicy;
-use crate::index::lucene::documents::facets::{FacetDimension, FacetValue, facet_field_name};
+use crate::index::lucene::documents::facets::{FacetDimension, FacetValue};
 use crate::index::lucene::documents::rules::{
     AppliedRule, IndexingRule, IndexingRules, PropertyDefinition,
 };
@@ -34,6 +34,9 @@ use crate::index::lucene::writer::{DocValue, Document, Field, StoredValue, Token
 use crate::index::{IndexError, IndexResult};
 
 mod aggregation;
+mod facet_build;
+
+use facet_build::{build_facets, pending_facet_field};
 
 /// `FieldNames.PATH`.
 const PATH_FIELD: &str = ":path";
@@ -596,7 +599,8 @@ impl DocumentMaker<'_> {
         definition: &PropertyDefinition,
         state: &mut DocumentState,
     ) {
-        let name = format!("{ANALYZED_PREFIX}{property_name}");
+        // `constructAnalyzedPropertyName`: V1 uses the bare name.
+        let name = analyzed_name(property_name, self.rules.format_version);
         if skip_tokenization(property_name, definition) {
             state.add_dirty(string_field(&name, value, false));
             return;
@@ -723,22 +727,6 @@ impl DocumentMaker<'_> {
         }
     }
 }
-
-/// A facet value, parked under its dimension until the build pass turns
-/// it into three fields. Oak's own `SortedSetDocValuesFacetField` is the
-/// same placeholder.
-fn pending_facet_field(property_name: &str, value: FacetValue) -> Field {
-    let mut field = Field::stored(
-        format!("{FACET_PENDING_PREFIX}{property_name}"),
-        StoredValue::Text(value.label),
-    );
-    field.indexed = false;
-    field
-}
-
-/// The name a parked facet value carries, which no document ever holds:
-/// the build pass replaces every one of them.
-const FACET_PENDING_PREFIX: &str = "\u{0}facet:";
 
 /// `includePropertyType`, over whichever of the two lists the caller is
 /// asking about: an empty one is Oak's "every type", which is what both
@@ -901,38 +889,13 @@ fn parent_path_of(path: &str) -> String {
     }
 }
 
-/// §5.2: the build pass re-emits the document with the facet-derived
-/// fields first and the rest after, in their original order.
-fn build_facets(fields: Vec<Field>) -> Vec<Field> {
-    let mut facet_fields = Vec::new();
-    let mut rest = Vec::new();
-    for field in fields {
-        let Some(property_name) = field.name.strip_prefix(FACET_PENDING_PREFIX) else {
-            rest.push(field);
-            continue;
-        };
-        let Some(StoredValue::Text(label)) = field.stored else {
-            continue;
-        };
-        let index_field = facet_field_name(property_name);
-        let value = FacetValue {
-            dimension: property_name.to_owned(),
-            label,
-        };
-        // The path is refused only for an empty component, which the
-        // maker already skipped.
-        let Ok(path) = value.to_path("") else {
-            continue;
-        };
-        facet_fields.push(doc_value_field(
-            &index_field,
-            DocValue::SortedSet(vec![path.clone().into_bytes()]),
-        ));
-        facet_fields.push(string_field(&index_field, &path, false));
-        facet_fields.push(string_field(&index_field, &value.dimension, false));
+/// `constructAnalyzedPropertyName`: `full:` before the name from V2.
+fn analyzed_name(property_name: &str, format_version: i64) -> String {
+    if format_version >= crate::index::lucene::documents::rules::DEFAULT_FORMAT_VERSION {
+        format!("{ANALYZED_PREFIX}{property_name}")
+    } else {
+        property_name.to_owned()
     }
-    facet_fields.extend(rest);
-    facet_fields
 }
 
 impl DocumentMaker<'_> {

@@ -22,6 +22,7 @@ mod type_editor;
 #[cfg(test)]
 mod tests;
 
+use crate::writer::content_edit::tree::DataStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::node::NodeState;
@@ -59,6 +60,8 @@ pub(crate) struct Hooks<'provider> {
     after_root: NodeState<'provider>,
     names: NameValidator,
     registration: bool,
+    /// The data store an external binary's length is read from.
+    data_store: Option<DataStore>,
 }
 
 impl<'provider> Hooks<'provider> {
@@ -81,7 +84,15 @@ impl<'provider> Hooks<'provider> {
             names: NameValidator::new(&after_root)?,
             after_root,
             registration,
+            data_store: None,
         })
+    }
+
+    /// These hooks reading the length of an existing external binary from
+    /// `data_store`.
+    pub(crate) fn with_data_store(mut self, data_store: Option<&DataStore>) -> Self {
+        self.data_store = data_store.cloned();
+        self
     }
 
     /// Runs every check over `changes`, and returns the default primary
@@ -123,7 +134,8 @@ impl<'provider> Hooks<'provider> {
             }
         }
         let defaults = self.default_primary_types(changes, &ancestors)?;
-        let type_editor = TypeEditor::new(&self.registry, &defaults);
+        let type_editor =
+            TypeEditor::new(&self.registry, &defaults).with_data_store(self.data_store.as_ref());
         for_each_node_change(self.provider, changes, |change: NodeChange<'_>| {
             if writer == Writer::Session {
                 self.check_node(&change)?;

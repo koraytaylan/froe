@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use crate::error::Result;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::tree::DataStore;
 
 /// The user id an administrative Oak session reports, and froe's default.
 pub const DEFAULT_USER: &str = "admin";
@@ -183,6 +184,9 @@ pub(crate) struct SessionValues {
     now: String,
     log: Vec<GeneratedValue>,
     pins: Arc<Mutex<Pins>>,
+    /// The `FileDataStore` existing external binaries are read from when a
+    /// conversion needs their content.
+    data_store: Option<DataStore>,
 }
 
 impl Default for SessionValues {
@@ -211,7 +215,19 @@ impl SessionValues {
             now,
             log: Vec::new(),
             pins: Arc::default(),
+            data_store: None,
         }
+    }
+
+    /// This session reading existing external binaries from `data_store`.
+    pub(crate) fn with_data_store(mut self, data_store: Option<&DataStore>) -> Self {
+        self.data_store = data_store.cloned();
+        self
+    }
+
+    /// The data store existing external binaries are read from, if named.
+    pub(crate) fn data_store(&self) -> Option<&DataStore> {
+        self.data_store.as_ref()
     }
 
     /// This session drawing `pinned` (a log a run printed, in order)

@@ -20,6 +20,8 @@ mod type_diff;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use jcr_path::SessionPath;
+
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
@@ -61,6 +63,15 @@ pub(crate) fn session_oak_name(root: &NodeState<'_>, name: &str) -> Result<Optio
     Ok(jcr_path::global_oak_name(
         &names::NamespaceMappings::read(root)?,
         name,
+    ))
+}
+
+/// `NamePathMapperImpl.getOakPath(path)` of a session under the content
+/// root `root`.
+pub(crate) fn session_oak_path(root: &NodeState<'_>, path: &str) -> Result<SessionPath> {
+    Ok(jcr_path::session_path(
+        path,
+        &names::NamespaceMappings::read(root)?,
     ))
 }
 

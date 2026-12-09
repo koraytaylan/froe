@@ -8,8 +8,9 @@
 //! `BigDecimal.valueOf(double)` (`new BigDecimal(Double.toString(d))`, so
 //! `NaN` and the infinities throw `NumberFormatException`), and a `DECIMAL`
 //! to `LONG` or `DATE` goes through `BigDecimal.longValue()`, the low 64 bits
-//! of the integral part. Only a binary whose bytes are not in the batch is
-//! refused (`R-conversion`): froe does not read a stored blob's content here.
+//! of the integral part. A binary's content is in hand before the
+//! conversion: the session layer reads a stored, external or file binary
+//! first (an external one from the `--data-store`).
 
 use crate::content::property::{PropertyType, double_to_text};
 use crate::writer::content_edit::model::{
@@ -25,8 +26,6 @@ pub(crate) enum ConversionProblem {
     /// `java.math.BigDecimal` throws `NumberFormatException`, which Oak's
     /// session does not wrap: `Node.setProperty` itself throws it.
     NumberFormat(String),
-    /// froe does not reproduce this conversion.
-    Unspecified(String),
 }
 
 /// `ValueHelper.isSupportedConversion(from, to)`.
@@ -82,8 +81,8 @@ pub(crate) fn convert_property(
 }
 
 /// The value as `getValue(Type.STRING)` gives it.
-fn text_of(value: &TypedValue) -> Result<String, ConversionProblem> {
-    Ok(match value {
+fn text_of(value: &TypedValue) -> String {
+    match value {
         TypedValue::String(text)
         | TypedValue::Date(text)
         | TypedValue::Name(text)
@@ -96,20 +95,12 @@ fn text_of(value: &TypedValue) -> Result<String, ConversionProblem> {
         TypedValue::Double(number) => double_to_text(*number),
         TypedValue::Boolean(truth) => truth.to_string(),
         TypedValue::Binary(source) => {
-            let bytes = match source {
-                BinarySource::Inline(bytes) => bytes.clone(),
-                BinarySource::File(path) => std::fs::read(path).map_err(|error| {
-                    ConversionProblem::Unspecified(format!("{}: {error}", path.display()))
-                })?,
-                BinarySource::Preserved { .. } | BinarySource::External { .. } => {
-                    return Err(ConversionProblem::Unspecified(
-                        "a stored binary's content is not converted".to_owned(),
-                    ));
-                }
+            let BinarySource::Inline(bytes) = source else {
+                unreachable!("the session layer reads a binary's content before converting it")
             };
-            String::from_utf8_lossy(&bytes).into_owned()
+            String::from_utf8_lossy(bytes).into_owned()
         }
-    })
+    }
 }
 
 fn epoch_milliseconds(value: &TypedValue) -> Result<Option<i64>, ConversionProblem> {
@@ -137,7 +128,7 @@ fn decimal_long_value(text: &str) -> Result<i64, ConversionProblem> {
 fn numeric(value: &TypedValue, target: PropertyType) -> Result<i64, ConversionProblem> {
     match epoch_milliseconds(value)? {
         Some(milliseconds) => Ok(milliseconds),
-        None => Err(failed(&text_of(value)?, target)),
+        None => Err(failed(&text_of(value), target)),
     }
 }
 
@@ -166,12 +157,12 @@ pub(crate) fn convert_value(
     let from = value.property_type();
     let textual = matches!(from, PropertyType::String | PropertyType::Binary);
     match target {
-        PropertyType::String => Ok(TypedValue::String(text_of(value)?)),
+        PropertyType::String => Ok(TypedValue::String(text_of(value))),
         PropertyType::Binary => Ok(TypedValue::Binary(BinarySource::Inline(
-            text_of(value)?.into_bytes(),
+            text_of(value).into_bytes(),
         ))),
         PropertyType::Long if textual => {
-            let text = text_of(value)?;
+            let text = text_of(value);
             crate::java::parse_java_signed_decimal(
                 &text,
                 i128::from(i64::MIN),
@@ -182,22 +173,22 @@ pub(crate) fn convert_value(
             .ok_or_else(|| failed(&text, target))
         }
         PropertyType::Double if textual => {
-            let text = text_of(value)?;
+            let text = text_of(value);
             crate::java::parse_java_double(&text)
                 .map(TypedValue::Double)
                 .ok_or_else(|| failed(&text, target))
         }
         PropertyType::Boolean => Ok(TypedValue::Boolean(
-            text_of(value)?.eq_ignore_ascii_case("true"),
+            text_of(value).eq_ignore_ascii_case("true"),
         )),
         PropertyType::Decimal if textual => {
-            let text = text_of(value)?;
+            let text = text_of(value);
             canonical_decimal(&text)
                 .map(TypedValue::Decimal)
                 .ok_or_else(|| failed(&text, target))
         }
         PropertyType::Date if textual => {
-            let text = text_of(value)?;
+            let text = text_of(value);
             crate::java::parse_with_offset(&text)
                 .and_then(|(milliseconds, offset)| {
                     crate::java::format_iso8601(milliseconds, offset)
@@ -210,7 +201,7 @@ pub(crate) fn convert_value(
         | PropertyType::Uri
         | PropertyType::Reference
         | PropertyType::WeakReference => {
-            let text = text_of(value)?;
+            let text = text_of(value);
             TypedValue::from_text(target, &text)
                 .map_err(|problem| ConversionProblem::Oak(problem.to_string()))
         }

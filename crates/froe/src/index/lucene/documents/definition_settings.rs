@@ -85,7 +85,7 @@ fn format_version(definition: &NodeState<'_>, reader: Reader<'_>) -> IndexResult
     };
     if let Some(property) = declared {
         // `IndexFormatVersion.getVersion(Math.toIntExact(getValue(LONG)))`.
-        let version = reader.direct_int(&property)?;
+        let version = reader.direct_int(definition, &property)?;
         if !matches!(version, 1 | 2) {
             return Err(reader.reject((
                 "IllegalArgumentException",
@@ -97,7 +97,7 @@ fn format_version(definition: &NodeState<'_>, reader: Reader<'_>) -> IndexResult
     if definition.child_node(":data")?.is_none() {
         // `determineVersionForFreshIndex`: `fulltext.getValue(BOOLEAN)`.
         if let Some(fulltext) = definition.property("fulltextEnabled")? {
-            reader.direct_boolean(&fulltext)?;
+            reader.direct_boolean(definition, &fulltext)?;
         }
         return Ok(());
     }
@@ -249,7 +249,7 @@ fn definition_level(definition: &NodeState<'_>, reader: Reader<'_>) -> IndexResu
         for (_, child) in types.child_node_entries()? {
             for (_, mapping) in child.child_node_entries()? {
                 if let Some(mapped) = mapping.property("mappedType")? {
-                    reader.direct_string(&mapped)?;
+                    reader.direct_string(&mapping, &mapped)?;
                 }
             }
         }
@@ -272,7 +272,7 @@ fn definition_level(definition: &NodeState<'_>, reader: Reader<'_>) -> IndexResu
             {
                 None
             }
-            Some(secure) => Some(reader.direct_string(&secure)?),
+            Some(secure) => Some(reader.direct_string(&facets, &secure)?),
             None => None,
         };
         if mode.as_deref() == Some("statistical") {

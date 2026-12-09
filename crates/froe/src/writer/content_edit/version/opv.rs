@@ -13,8 +13,8 @@
 //! `jcr:onParentVersion` is `COPY`.
 //!
 //! Two definitions one type declares for the same item with different
-//! actions would make the answer depend on the registry's child order:
-//! that is refused (**R-version-opv**) rather than pinned.
+//! actions are answered by the first in that stored order — the segment
+//! map's, which Oak's `ImmutableTree` iterates too.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -108,7 +108,7 @@ impl<'provider> EffectiveTypes<'provider> {
                 path,
                 &matching,
             )?;
-            if let Some(found) = single_definition(path, name, &found)? {
+            if let Some(found) = single_definition(&found)? {
                 return Ok(Some(found));
             }
         }
@@ -119,7 +119,7 @@ impl<'provider> EffectiveTypes<'provider> {
                 path,
                 &matching,
             )?;
-            if let Some(found) = single_definition(path, name, &found)? {
+            if let Some(found) = single_definition(&found)? {
                 return Ok(Some(found));
             }
         }
@@ -175,7 +175,7 @@ impl<'provider> EffectiveTypes<'provider> {
                 path,
                 matching,
             )?;
-            if let Some(action) = single_action(path, name, &found)? {
+            if let Some(action) = single_action(&found) {
                 return Ok(Some(action));
             }
         }
@@ -186,7 +186,7 @@ impl<'provider> EffectiveTypes<'provider> {
                 path,
                 matching,
             )?;
-            if let Some(action) = single_action(path, name, &found)? {
+            if let Some(action) = single_action(&found) {
                 return Ok(Some(action));
             }
         }
@@ -288,41 +288,19 @@ fn action_of(definition: &NodeState<'_>, path: &str) -> EditResult<OnParentVersi
 
 /// [`single_action`] with the definition's `jcr:defaultValues`.
 fn single_definition(
-    path: &str,
-    name: &str,
     found: &[Definition<'_>],
 ) -> EditResult<Option<(OnParentVersion, Option<PropertyState>)>> {
     let defaults = match found.first() {
         Some(first) => first.node.property("jcr:defaultValues")?,
         None => None,
     };
-    Ok(single_action(path, name, found)?.map(|action| (action, defaults)))
+    Ok(single_action(found).map(|action| (action, defaults)))
 }
 
-/// The first of `found`'s actions, refusing a type that declares two
-/// matching definitions with different actions (**R-version-opv**).
-fn single_action(
-    path: &str,
-    name: &str,
-    found: &[Definition<'_>],
-) -> EditResult<Option<OnParentVersion>> {
-    let Some(first) = found.first() else {
-        return Ok(None);
-    };
-    if found
-        .iter()
-        .any(|definition| definition.action != first.action)
-    {
-        return Err(EditError::rule(
-            "R-version-opv",
-            path,
-            format!(
-                "two definitions of {name} declared by one type ({}) carry different \
-                 onParentVersion actions; Oak's answer would depend on the registry's \
-                 child order",
-                first.node.record_identifier()
-            ),
-        ));
-    }
-    Ok(Some(first.action))
+/// The first of `found`'s actions: `EffectiveNodeTypeImpl` takes the first
+/// matching definition in the compiled registry's stored child order, which
+/// is the segment map's order, so two definitions with different actions
+/// still have one answer.
+fn single_action(found: &[Definition<'_>]) -> Option<OnParentVersion> {
+    found.first().map(|first| first.action)
 }

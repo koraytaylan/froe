@@ -279,6 +279,22 @@ longer exists, `UserUtil.isType` answers false, and creation proceeds.
 5. `rep:authorizableId` (STRING) = `id`, verbatim.
 6. `jcr:uuid` (STRING) = content ID (§2.4).
 
+> **Correction (plan 0012).** `UserManagerImpl.createUser` and
+> `createGroup` first map `intermediatePath` with the session's
+> `NamePathMapper.getOakPath` (`createSystemUser` does not): a path that
+> does not parse maps to `null` — the default structure; an expanded name
+> maps to its prefix; an identifier path `[…]` resolves through
+> `IdentifierManager.getPath` (a non-UUID identifier is
+> `IllegalArgumentException`, one that resolves to nothing is `null`).
+> `root.getTree(folderPath)` walks `PathUtils.elements`: a trailing `/`
+> adds nothing, an empty element fails `getChildNode`'s `checkValidName`
+> (`IllegalArgumentException: Invalid name: `). A `..` that climbs above
+> the root fails `getParent` (`IllegalStateException: root tree does not
+> have a parent`). froe reproduces all of these; only an absolute path cut
+> inside a supplementary character stays refused (**R-um-path**): Oak
+> keeps a lone surrogate, which the segment writer stores as `?` under the
+> hash of the uncut name.
+
 `jcr:created` uses the JVM's default time zone; the image renders
 `2026-12-08T21:38:21.535Z` (STORE), i.e. UTC, millisecond precision,
 `Z` suffix (`ISO8601.format`: `YYYY-MM-DDThh:mm:ss.SSS` then `Z` for a zero

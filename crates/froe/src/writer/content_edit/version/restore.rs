@@ -9,6 +9,7 @@
 //! whose node is gone is refused (**R-version-restore**).
 
 use crate::content::node::{PropertyState, PropertyValues};
+use crate::writer::content_edit::model::TypedValue;
 use crate::writer::content_edit::model::{ContentPath, OnParentVersion, TypedProperty};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::snapshot::typed_property;
@@ -19,7 +20,8 @@ use super::storage::VersionWrites;
 use super::view::{properties_of, types_of};
 use super::{
     BASE_VERSION, FROZEN_NODE, IS_CHECKED_OUT, PREDECESSORS, VERSION_HISTORY, VersionEventKind,
-    boolean, child_path, inconsistent, reference, references, string, texts,
+    boolean, child_path, internal_failure, not_referenceable, null_pointer, reference, references,
+    string, texts,
 };
 
 /// The properties a restore never copies from a frozen node.
@@ -43,49 +45,81 @@ struct Absent {
 
 impl VersionWrites<'_, '_> {
     /// `restore(versionable, id, null)`: the versionable at `versionable`
-    /// restored to the version of its history identified by `identifier`.
+    /// restored to the version of its history identified by `identifier`
+    /// — a `jcr:uuid`, or the path-derived identifier the session gives a
+    /// version without one.
     pub(crate) fn restore(
         &mut self,
         versionable: &ContentPath,
         identifier: &str,
     ) -> EditResult<()> {
-        let history = self.existing_history(versionable)?.ok_or_else(|| {
-            inconsistent(
-                versionable,
-                "a restored versionable without a version history",
-            )
-        })?;
-        let name = self
-            .version_named_by(&history.path, identifier)?
-            .ok_or_else(|| {
-                EditError::rule(
-                    "OakVersion0002",
-                    history.path.as_str(),
-                    format!(
-                        "{} does not have a Version with UUID {identifier}",
-                        history.path
-                    ),
+        // `getOrCreateVersionHistory` (which creates a missing history, in
+        // which the version then is not), and the child of that history
+        // named as `getIdentifierManager().getPath(versionUUID)`.
+        let history = self.get_or_create_history(versionable, None)?;
+        let version_path = self.path_of(&history.path, identifier)?;
+        let name = version_path
+            .and_then(|path| path.name().map(str::to_owned))
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                Ok::<_, EditError>(
+                    self.view(&child_path(&history.path, &name))?
+                        .is_some()
+                        .then_some(name),
                 )
-            })?;
-        let frozen = child_path(&child_path(&history.path, &name), FROZEN_NODE);
+            })
+            .transpose()?
+            .flatten();
+        let Some(name) = name else {
+            let versionable_identifier = self.versionable_identifier(versionable)?;
+            return Err(EditError::rule(
+                "OakVersion0002",
+                history.path.as_str(),
+                format!(
+                    "The VersionHistory with UUID: {versionable_identifier} does not have a \
+                     Version with UUID: {identifier}"
+                ),
+            ));
+        };
+        let version = child_path(&history.path, &name);
+        // `VersionableState.restore` with no selector reads the version's
+        // `jcr:created` for a `DateVersionSelector`.
+        if self.property(&version, "jcr:created")?.is_none() {
+            return Err(null_pointer(
+                &version,
+                "the version has no jcr:created: getProperty(JCR_CREATED).getValue(DATE)",
+            ));
+        }
+        let frozen = child_path(&version, FROZEN_NODE);
         self.restore_frozen(&frozen, versionable)?;
+        // `restoreVersionable`: `uuidFromNode(history)`, then
+        // `uuidFromNode(version)`.
         self.set(versionable, IS_CHECKED_OUT, Some(boolean(false)))?;
+        let history_identifier = history.required_identifier()?.to_owned();
         self.set(
             versionable,
             VERSION_HISTORY,
-            Some(reference(&history.identifier)),
+            Some(reference(&history_identifier)),
         )?;
-        self.set(versionable, BASE_VERSION, Some(reference(identifier)))?;
+        let version_identifier = self
+            .text(&version, "jcr:uuid")?
+            .ok_or_else(|| not_referenceable(&version))?;
+        self.set(
+            versionable,
+            BASE_VERSION,
+            Some(reference(&version_identifier)),
+        )?;
         self.set(versionable, PREDECESSORS, Some(references(&[])))?;
         self.event(VersionEventKind::Restore, versionable, Some(name));
         Ok(())
     }
 
-    /// The effective type of the node at `path` as the overlay holds it.
+    /// The effective type of the node at `path` as the overlay holds it:
+    /// the restored node, or one the restore just placed.
     fn effective_at(&self, path: &ContentPath) -> EditResult<EffectiveTypes<'_>> {
         let view = self
             .view(path)?
-            .ok_or_else(|| inconsistent(path, "a restored node is missing"))?;
+            .ok_or_else(|| internal_failure(path, "a restored node is missing"))?;
         let (primary, mixins) = types_of(self.provider(), &view)?;
         EffectiveTypes::of(&self.registry, primary.as_deref(), &mixins)
     }
@@ -167,8 +201,11 @@ impl VersionWrites<'_, '_> {
         self.restore_children(frozen, dest)
     }
 
-    /// Step 2: the restored node's primary type, identifier (unless the
-    /// frozen one is path-derived) and mixins (only when recorded).
+    /// Step 2 (`restoreFrozenTypeAndUUID`): the restored node's primary
+    /// type, identifier (unless the frozen one is path-derived) and mixins
+    /// (only when recorded). A frozen node without a single `NAME`
+    /// `jcr:frozenPrimaryType` sets a `null` name, and one without
+    /// `jcr:frozenUuid` dereferences `null`: both `NullPointerException`s.
     fn restore_identity(
         &mut self,
         frozen: &ContentPath,
@@ -182,20 +219,35 @@ impl VersionWrites<'_, '_> {
                 .map(|(_, value)| value.clone())
         };
         let primary = find("jcr:frozenPrimaryType")
+            .and_then(|value| match (value.is_multiple(), value.values()) {
+                (false, [TypedValue::Name(name)]) => Some(name.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                null_pointer(
+                    frozen,
+                    "the frozen node has no NAME jcr:frozenPrimaryType: \
+                     setProperty(JCR_PRIMARYTYPE, getName(JCR_FROZENPRIMARYTYPE))",
+                )
+            })?;
+        let identifier = find("jcr:frozenUuid")
             .and_then(|value| super::single_text(&value))
-            .ok_or_else(|| inconsistent(frozen, "a frozen node without jcr:frozenPrimaryType"))?;
+            .ok_or_else(|| {
+                null_pointer(
+                    frozen,
+                    "the frozen node has no jcr:frozenUuid: \
+                     getProperty(JCR_FROZENUUID).getValue(STRING)",
+                )
+            })?;
         let provider = self.provider();
         let node = self
             .node_mut(dest, false)?
-            .ok_or_else(|| inconsistent(dest, "a restored node is missing"))?;
+            .ok_or_else(|| internal_failure(dest, "a restored node is missing"))?;
         set_primary_type_of(provider, node, &primary)?;
         if let Some(mixins) = find("jcr:frozenMixinTypes") {
             set_mixin_property(provider, node, Some(texts(&mixins)))?;
         }
-        if let Some(identifier) =
-            find("jcr:frozenUuid").and_then(|value| super::single_text(&value))
-            && !identifier.contains('/')
-        {
+        if !identifier.contains('/') {
             self.set(dest, "jcr:uuid", Some(string(&identifier)))?;
         }
         Ok(())
@@ -214,7 +266,7 @@ impl VersionWrites<'_, '_> {
             let (child_type, translated) = {
                 let view = self
                     .view(&frozen_child)?
-                    .ok_or_else(|| inconsistent(&frozen_child, "a frozen child is missing"))?;
+                    .ok_or_else(|| internal_failure(&frozen_child, "a frozen child is missing"))?;
                 let (primary, _) = types_of(self.provider(), &view)?;
                 let translated = self.text(&frozen_child, "jcr:frozenPrimaryType")?;
                 (primary, translated)
@@ -262,7 +314,7 @@ impl VersionWrites<'_, '_> {
             let action = {
                 let view = self
                     .view(&dest_child)?
-                    .ok_or_else(|| inconsistent(&dest_child, "a child is missing"))?;
+                    .ok_or_else(|| internal_failure(&dest_child, "a child is missing"))?;
                 let (primary, mixins) = types_of(self.provider(), &view)?;
                 let names =
                     EffectiveTypes::of(&self.registry, primary.as_deref(), &mixins)?.names();
