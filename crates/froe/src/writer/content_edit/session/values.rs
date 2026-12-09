@@ -28,6 +28,11 @@ pub enum GeneratedKind {
     /// A random index `seed` a commit's index editor drew
     /// (`write-index-lifecycle.md` §2.3).
     Seed,
+    /// A new authorizable's random node name
+    /// (`write-user-management.md` §1.2).
+    NodeName,
+    /// A password hash's random salt (`write-user-management.md` §2.6).
+    Salt,
 }
 
 impl GeneratedKind {
@@ -40,6 +45,8 @@ impl GeneratedKind {
             GeneratedKind::User => "user",
             GeneratedKind::Counter => "counter",
             GeneratedKind::Seed => "seed",
+            GeneratedKind::NodeName => "node-name",
+            GeneratedKind::Salt => "salt",
         }
     }
 }
@@ -140,6 +147,18 @@ impl SessionValues {
             kind,
             value: value.to_owned(),
         });
+    }
+
+    /// Records a value a caller generated itself for `property` of `path`
+    /// (an empty `property` for the node's own name).
+    pub(crate) fn generated(
+        &mut self,
+        path: &ContentPath,
+        property: &str,
+        kind: GeneratedKind,
+        value: &str,
+    ) {
+        self.record(path, property, kind, value);
     }
 
     /// A fresh random identifier for `property` of `path`.

@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 mod access_control;
 mod registration;
+mod users;
 mod version;
 
 use super::decode::encode_base64;
@@ -307,6 +308,7 @@ pub fn print_operation(operation: &Operation) -> String {
         Operation::PrincipalPolicy { principal, action } => {
             access_control::push_principal_policy(&mut buffer, principal, action);
         }
+        Operation::UserManagement { id, action } => users::push(&mut buffer, id, action),
         registration => {
             let printed = registration::push_registration(&mut buffer, registration);
             debug_assert!(printed, "every other operation is printed above");

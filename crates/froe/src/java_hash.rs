@@ -118,6 +118,8 @@ pub(crate) struct JavaHashMap<V> {
     size: usize,
     /// Java's `threshold`: the initial capacity until the table exists.
     threshold: i32,
+    /// Whether a bucket ever became a tree bin.
+    treeified: bool,
 }
 
 impl<V> Default for JavaHashMap<V> {
@@ -136,6 +138,7 @@ impl<V> JavaHashMap<V> {
             vacant: Vec::new(),
             size: 0,
             threshold: 0,
+            treeified: false,
         }
     }
 
@@ -147,13 +150,6 @@ impl<V> JavaHashMap<V> {
             threshold: table_size_for(capacity),
             ..Self::new()
         }
-    }
-
-    /// `HashMap.newHashMap(numMappings)`: presized so `mappings` entries
-    /// fit without a resize.
-    #[must_use]
-    pub(crate) fn for_mappings(mappings: usize) -> Self {
-        Self::with_initial_capacity(capacity_for_mappings(mappings))
     }
 
     /// `new HashMap<>(other)`, each value mapped by `value`: presized for
@@ -195,6 +191,14 @@ impl<V> JavaHashMap<V> {
         }
     }
 
+    /// Whether a bucket ever became a tree bin: the iteration order then
+    /// follows Java's red-black links, which callers that refuse that rare
+    /// case (`write-user-management.md` §3.2, **R-um-hash-order**) test.
+    #[must_use]
+    pub(crate) fn was_treeified(&self) -> bool {
+        self.treeified
+    }
+
     /// The number of mappings.
     #[must_use]
     pub(crate) fn len(&self) -> usize {
@@ -202,6 +206,7 @@ impl<V> JavaHashMap<V> {
     }
 
     /// The number of buckets: 0 until the first insertion.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn capacity(&self) -> usize {
         self.table.len()
@@ -401,6 +406,7 @@ impl<V> JavaHashMap<V> {
         let Some(head) = self.table[bucket] else {
             return;
         };
+        self.treeified = true;
         let mut previous = None;
         let mut current = Some(head);
         while let Some(index) = current {
@@ -466,11 +472,6 @@ impl<V> JavaHashMap<V> {
     }
 }
 
-/// `HashMap.calculateHashMapCapacity`: `ceil(mappings / 0.75)`.
-fn capacity_for_mappings(mappings: usize) -> usize {
-    (java_double(mappings) / f64::from(LOAD_FACTOR)).ceil() as usize
-}
-
 /// Java's conversion of an `int` to `float`, rounding to nearest: the
 /// threshold arithmetic is specified in `float`, precision loss included.
 #[expect(
@@ -522,32 +523,11 @@ pub(crate) struct JavaHashSet {
     map: JavaHashMap<()>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the user tasks of plan 0012 are the first production callers of the methods access control does not use"
-    )
-)]
 impl JavaHashSet {
     /// `new HashSet<>()`.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    /// `new HashSet<>(collection)`: presized with
-    /// `HashMap.newHashMap(max(size, 12))`, then filled in the
-    /// collection's order.
-    #[must_use]
-    pub(crate) fn from_collection(items: &[&str]) -> Self {
-        let mut set = Self {
-            map: JavaHashMap::for_mappings(items.len().max(12)),
-        };
-        for item in items {
-            set.insert((*item).to_owned());
-        }
-        set
     }
 
     /// `add(key)`: whether the key was absent.
@@ -560,26 +540,20 @@ impl JavaHashSet {
         self.map.remove(key).is_some()
     }
 
-    /// `contains(key)`.
-    #[must_use]
-    pub(crate) fn contains(&self, key: &str) -> bool {
-        self.map.contains_key(key)
-    }
-
     /// The number of keys.
     #[must_use]
     pub(crate) fn len(&self) -> usize {
         self.map.len()
     }
 
-    /// The number of buckets.
-    #[must_use]
-    pub(crate) fn capacity(&self) -> usize {
-        self.map.capacity()
-    }
-
     /// The keys in Java's iteration order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
         self.map.keys()
+    }
+
+    /// Whether a bucket ever became a tree bin.
+    #[must_use]
+    pub(crate) fn was_treeified(&self) -> bool {
+        self.map.was_treeified()
     }
 }

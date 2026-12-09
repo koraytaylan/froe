@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 mod access_control;
 mod registration;
+mod users;
 mod version;
 
 use super::json::{Json, parse_json};
@@ -500,12 +501,13 @@ fn decode_operation(value: Json) -> Decoded<Operation> {
     Ok(operation)
 }
 
-/// A registration, version or access-control operation `name`, or the refusal of an
-/// unknown one.
+/// A registration, version, access-control or user-management operation
+/// `name`, or the refusal of an unknown one.
 fn decode_extension(name: &str, fields: &mut Fields) -> Decoded<Operation> {
     registration::decode_registration(name, fields)
         .or_else(|| version::decode_version(name, fields))
         .or_else(|| access_control::decode_access_control(name, fields))
+        .or_else(|| users::decode_users(name, fields))
         .unwrap_or_else(|| {
             Err(Located::at(
                 "op",

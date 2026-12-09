@@ -118,8 +118,6 @@ fn table_sizes_follow_table_size_for() {
         [0, 1, 2, 3, 16, 17, 1 << 30].map(table_size_for),
         [1, 1, 2, 4, 16, 32, 1 << 30]
     );
-    assert_eq!(JavaHashMap::<()>::for_mappings(12).threshold, 16);
-    assert_eq!(JavaHashMap::<()>::for_mappings(13).threshold, 32);
 }
 
 /// The specification's closed form (`write-session-semantics.md` §4.3),
@@ -179,18 +177,6 @@ fn a_copy_is_presized_with_math_ceil() {
     assert_eq!(sized(12), 16);
     assert_eq!(sized(13), 32);
     assert_eq!(JavaHashMap::<()>::new().copy_with(|()| ()).capacity(), 0);
-}
-
-#[test]
-fn a_hash_set_from_a_collection_is_presized_for_at_least_twelve() {
-    let names = ["a", "b", "c"];
-    let set = JavaHashSet::from_collection(&names);
-    assert_eq!(set.capacity(), 16);
-    let many: Vec<String> = (0..13).map(|number| format!("n{number}")).collect();
-    let many: Vec<&str> = many.iter().map(String::as_str).collect();
-    let set = JavaHashSet::from_collection(&many);
-    assert_eq!(set.capacity(), 32);
-    assert_eq!(set.len(), 13);
 }
 
 #[test]
@@ -324,10 +310,10 @@ fn a_hash_set_answers_membership_and_removal() {
     let mut set = JavaHashSet::new();
     assert!(set.insert("jcr:read".to_owned()));
     assert!(!set.insert("jcr:read".to_owned()));
-    assert!(set.contains("jcr:read"));
+    assert_eq!(set.iter().collect::<Vec<_>>(), ["jcr:read"]);
     assert!(set.remove("jcr:read"));
     assert!(!set.remove("jcr:read"));
-    assert!(!set.contains("jcr:read"));
+    assert_eq!(set.iter().count(), 0);
     assert_eq!(set.len(), 0);
 
     let mut map = JavaHashMap::new();

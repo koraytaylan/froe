@@ -47,6 +47,7 @@ use crate::writer::content_edit::tree::{
     ChangeScope, CommitWrites, ContentChange, DataStore, EditTree, WrittenBinary, WrittenContent,
     commit_writes,
 };
+use crate::writer::content_edit::users::UserEvent;
 use crate::writer::content_edit::version::{CheckedIn, VersionClock, VersionEvent};
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::BuiltSegment;
@@ -76,6 +77,10 @@ pub struct StagedBatch {
     /// What `PermissionHook` wrote and removed in the permission store, in
     /// commit order (`write-access-control.md` §3).
     pub permissions: Vec<PermissionChange>,
+    /// What the user-management calls reported — creations, removals, the
+    /// members and impersonators Oak returned as failed — in operation
+    /// order (`write-user-management.md` §9).
+    pub users: Vec<UserEvent>,
 }
 
 /// Where a batch's new binary content goes (`write-registration-and-blobs.md`
@@ -115,6 +120,7 @@ pub(crate) fn stage<Sink: SegmentSink>(
         session,
         clock: VersionClock::new(start, offset),
         versioning: RefCell::new(Versioning::default()),
+        users: RefCell::new(Vec::new()),
     };
     check_registration_order(operations)?;
     crate::writer::content_edit::version::operations::check_operation_order(operations)?;
@@ -186,6 +192,8 @@ struct Batch<'batch> {
     clock: VersionClock,
     /// Automatic versioning's state across the batch's commits.
     versioning: RefCell<Versioning>,
+    /// What the user-management calls reported, in operation order.
+    users: RefCell<Vec<UserEvent>>,
 }
 
 /// What the version code carries from one commit to the next.
@@ -251,6 +259,7 @@ impl Batch<'_> {
             tree.apply(index, &self.operations[index])?;
         }
         self.record_checked_in(tree.take_checked_in());
+        self.users.borrow_mut().extend(tree.take_user_events());
         let generated = tree.take_generated();
         let data_store = match self.new_binaries {
             NewBinaries::DataStore(data_store) => Some(data_store),
@@ -372,6 +381,7 @@ impl Batch<'_> {
             .check(&written.changes)?,
         };
         crate::writer::content_edit::access_control::validator::validate(before, after)?;
+        crate::writer::content_edit::users::validators::validate(before, after)?;
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         let added_privileges = commit::validate_privileges(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
@@ -526,6 +536,7 @@ impl Batch<'_> {
             generated: Vec::new(),
             versioning: std::mem::take(&mut self.versioning.borrow_mut().events),
             permissions: Vec::new(),
+            users: std::mem::take(&mut self.users.borrow_mut()),
         };
         if commits.is_empty() {
             return Ok(staged);

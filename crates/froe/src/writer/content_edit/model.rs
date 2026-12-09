@@ -13,12 +13,16 @@ use crate::segment::record::RecordIdentifier;
 
 mod access_control;
 mod registration;
+mod users;
 mod version;
 
 pub use access_control::{AccessControlEntry, PolicyAction, PrincipalEntry, PrincipalPolicyAction};
 pub use registration::{
     ALL_QUERY_OPERATORS, ChildDefinitionTemplate, NodeTypeSource, NodeTypeTemplate,
     OnParentVersion, PropertyDefinitionTemplate,
+};
+pub use users::{
+    CreationPins, Password, UserAction, is_configured_password_hash, is_random_node_name,
 };
 pub use version::VersionAction;
 
@@ -716,6 +720,14 @@ pub enum Operation {
         principal: String,
         /// What is done to the policy.
         action: PrincipalPolicyAction,
+    },
+    /// A user-management call on the authorizable `id` names
+    /// (`write-user-management.md` §9).
+    UserManagement {
+        /// The authorizable's ID: the one created, or the one acted on.
+        id: String,
+        /// What is done.
+        action: UserAction,
     },
 }
 

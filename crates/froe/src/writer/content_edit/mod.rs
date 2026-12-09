@@ -38,6 +38,7 @@ mod session_tests;
 mod snapshot;
 mod system;
 mod tree;
+mod users;
 mod version;
 
 pub use access_control::permission_store::{PermissionChange, PermissionChangeKind};
@@ -49,9 +50,10 @@ pub use format::{
 pub use index_maintenance::{DefinitionDelta, IndexEntry, IndexReport};
 pub use model::{
     ALL_QUERY_OPERATORS, AccessControlEntry, BinarySource, ChildDefinitionTemplate, Condition,
-    ContentPath, NodeSpec, NodeTypeSource, NodeTypeTemplate, OnParentVersion, Operation,
-    PathProblem, PolicyAction, PrincipalEntry, PrincipalPolicyAction, PropertyDefinitionTemplate,
-    TypedProperty, TypedValue, ValueProblem, VersionAction, canonical_decimal, validate_item_name,
+    ContentPath, CreationPins, NodeSpec, NodeTypeSource, NodeTypeTemplate, OnParentVersion,
+    Operation, Password, PathProblem, PolicyAction, PrincipalEntry, PrincipalPolicyAction,
+    PropertyDefinitionTemplate, TypedProperty, TypedValue, UserAction, ValueProblem, VersionAction,
+    canonical_decimal, is_configured_password_hash, is_random_node_name, validate_item_name,
 };
 pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
 pub use pipeline::StagedBatch;
@@ -64,4 +66,5 @@ pub use tree::{
     ChangeScope, ContentChange, DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions, EditTree,
     WrittenBinary, WrittenContent,
 };
+pub use users::{UserEvent, UserEventKind};
 pub use version::{VersionEvent, VersionEventKind};

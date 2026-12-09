@@ -89,6 +89,7 @@ pub mod index;
 mod java;
 pub(crate) mod java_hash;
 pub mod journal;
+pub(crate) mod md5;
 pub(crate) mod packed_records;
 pub(crate) mod parallel;
 pub mod progress;

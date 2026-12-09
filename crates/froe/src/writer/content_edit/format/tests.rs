@@ -639,3 +639,48 @@ fn access_control_operations_print_and_parse_back() {
         assert!(parse_operation(line).is_err(), "{line}");
     }
 }
+
+#[test]
+fn user_management_operations_print_and_parse_back() {
+    let hash = "{SHA-256}f9b9efb34cf72c90-1000-8d69f62925e0422a0d54308d09ce6916a94717b186e0540390affe94c9a3455c";
+    let lines = [
+        r#"{"op":"create-user","id":"bob"}"#.to_owned(),
+        r#"{"op":"create-user","id":"bob","password":"secret","principal":"Bob","intermediatePath":"team","nodeName":"abcdefghijklmnopqrstu","created":"2026-01-02T03:04:05.006Z","createdBy":"sling"}"#.to_owned(),
+        format!(r#"{{"op":"create-user","id":"bob","passwordHash":"{hash}"}}"#),
+        r#"{"op":"create-system-user","id":"svc","intermediatePath":"system/sling"}"#.to_owned(),
+        r#"{"op":"create-group","id":"g","principal":"G"}"#.to_owned(),
+        r#"{"op":"add-members","group":"g","members":["a","b"]}"#.to_owned(),
+        r#"{"op":"remove-members","group":"g","members":["a"]}"#.to_owned(),
+        r#"{"op":"set-password","id":"bob","password":"x"}"#.to_owned(),
+        format!(r#"{{"op":"set-password","id":"bob","passwordHash":"{hash}"}}"#),
+        r#"{"op":"disable-user","id":"bob","reason":"gone"}"#.to_owned(),
+        r#"{"op":"disable-user","id":"bob","reason":null}"#.to_owned(),
+        r#"{"op":"grant-impersonation","id":"bob","principal":"svc"}"#.to_owned(),
+        r#"{"op":"revoke-impersonation","id":"bob","principal":"svc"}"#.to_owned(),
+        r#"{"op":"set-authorizable-property","id":"bob","property":"profile/age","value":{"type":"Long","value":7}}"#.to_owned(),
+        r#"{"op":"remove-authorizable-property","id":"bob","property":"profile/age"}"#.to_owned(),
+        r#"{"op":"remove-authorizable","id":"bob"}"#.to_owned(),
+    ];
+    for line in &lines {
+        let operation = parse_operation(line).unwrap();
+        let printed = print_operation(&operation);
+        assert_eq!(
+            parse_operation(&printed).unwrap(),
+            operation,
+            "line: {printed}"
+        );
+    }
+    for line in [
+        r#"{"op":"create-user"}"#.to_owned(),
+        r#"{"op":"create-user","id":"bob","password":"a","passwordHash":"b"}"#.to_owned(),
+        r#"{"op":"create-user","id":"bob","passwordHash":"{SHA-1}00-1000-ab"}"#.to_owned(),
+        r#"{"op":"create-user","id":"bob","nodeName":"short"}"#.to_owned(),
+        r#"{"op":"create-user","id":"bob","created":"yesterday"}"#.to_owned(),
+        r#"{"op":"create-system-user","id":"svc","password":"x"}"#.to_owned(),
+        r#"{"op":"add-members","group":"g","members":[""]}"#.to_owned(),
+        r#"{"op":"disable-user","id":"bob"}"#.to_owned(),
+        r#"{"op":"set-authorizable-property","id":"bob","property":"/abs","value":{"type":"Long","value":7}}"#.to_owned(),
+    ] {
+        assert!(parse_operation(&line).is_err(), "{line}");
+    }
+}

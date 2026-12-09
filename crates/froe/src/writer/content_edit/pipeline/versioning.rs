@@ -260,6 +260,7 @@ impl Batch<'_> {
         }
         let clock_mark = self.clock.mark();
         let events_mark = self.versioning.borrow().events.len();
+        let users_mark = self.users.borrow().len();
         self.versioning.borrow_mut().collecting = true;
         let mut trial = Vec::new();
         let trial_head = self.run_segments(s0, segments, &mut trial, new_writer);
@@ -286,6 +287,7 @@ impl Batch<'_> {
         } else {
             self.clock.reset(clock_mark);
             self.versioning.borrow_mut().events.truncate(events_mark);
+            self.users.borrow_mut().truncate(users_mark);
             let mut head = s0;
             for member in members.iter().filter(|member| !member.checked_out) {
                 if let Some(commit) = self.commit_versionable_write(

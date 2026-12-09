@@ -214,6 +214,72 @@ Refused, naming the rule:
 {"op":"remove-principal-policy","principal":"my-service"}
 ```
 
+### Users and groups
+
+Users, system users and groups are managed through Oak's user manager
+([specification](analysis/write-user-management.md) §9), as an
+administrative session with Sling's configuration: random 21-character
+node names (`RandomAuthorizableNodeName`), one folder level below
+`/home/users`, `/home/groups` and `/home/users/system`, SHA-256 password
+hashes of 1000 iterations with an 8-byte salt, and the besteffort member
+import. A creation writes the authorizable's folders, its autocreated
+items, `rep:authorizableId`, the content ID as `jcr:uuid` (a name UUID of
+the lower-cased ID, so IDs are unique case-insensitively), its principal,
+the password hash, and `AccessControlAction`'s entry — `jcr:all` for a user
+other than `admin` and `anonymous`, `jcr:read` for a group, none for a
+system user — through the access-control manager, so `PermissionHook`
+follows it. The node name, the creation time and creator, and the password
+hash may be pinned (`nodeName`, `created`, `createdBy`, `passwordHash`);
+whatever is drawn — node name, salt, identifiers, times — is listed with
+the generated values. Members are stored as `rep:members` weak references,
+at most 100 per property, the rest on `rep:membersList` overflow nodes, in
+the Java hash order Oak writes them in. An operation finds an authorizable
+by ID as Oak's user manager does: one created earlier in the batch, or the
+committed one the `uuid` index names, if the batch still holds it.
+
+What Oak reports without failing — a creation, a removal, members it did
+not add or remove (the group itself, members already present, any member
+of `everyone`), an impersonation not granted (an unknown, group or admin
+principal, the user's own) or not revoked, an absent property, a
+`disable-user` with no reason on a user that is not disabled — is listed
+as a `user` line (the JSON `users` array). The commit runs Oak's
+`UserValidator`, `CacheValidator`, `TokenValidator` and
+`ExternalIdentityValidator` over every batch, so generic operations on
+user content, token and external-identity properties are judged as Oak
+judges them.
+
+Refused, naming the rule:
+
+- **R-um-api**: a call Oak's user manager throws on — an existing ID or
+  principal, the reserved `everyone` principal for a user, a path outside
+  the authorizable root or a system user outside `system`, a missing or
+  wrong kind of authorizable, a system user's password, disabling or
+  removing `admin`, a property with no matching or a protected definition,
+  a relative path outside the authorizable — with Oak's exception;
+- **R-um-duplicate**: an ID or principal created twice in one batch, which
+  Oak's unique indexes refuse at commit (`OakConstraint0030`);
+- **R-user-validator**: the batch's end state fails a validator, named by
+  Oak's code (`OakConstraint0020`–`0029`, `0032`–`0034`, `0061`–`0069`,
+  `0070`–`0075`) — removing or moving the admin, a changed principal or
+  ID, an authorizable outside its root or folders, the cache, tokens, and
+  external identities;
+- **R-um-path**: an intermediate path with an empty element, whose
+  handling Oak leaves unspecified;
+- **R-um-hash-order**: a member or impersonator set whose Java hash
+  collection would build a tree bin (below one in a billion);
+- **R-um-member-tiebreak**: overflow nodes tie for the fewest members
+  after the batch changed `rep:membersList`.
+
+```json
+{"op":"create-user","id":"jdoe","password":"secret","principal":"John Doe"}
+{"op":"create-system-user","id":"my-service","intermediatePath":"system/myapp"}
+{"op":"create-group","id":"editors"}
+{"op":"add-members","group":"editors","members":["jdoe"]}
+{"op":"set-authorizable-property","id":"jdoe","property":"profile/email","value":{"type":"String","value":"jdoe@example.com"}}
+{"op":"grant-impersonation","id":"jdoe","principal":"my-service"}
+{"op":"disable-user","id":"jdoe","reason":"left"}
+```
+
 ### What happens to indexes
 
 froe runs the index stage of Oak's commit (`IndexUpdate`) over the batch, at
@@ -270,9 +336,8 @@ refused whole, before anything is published, naming the rule and the path
   the namespace mappings — is edited as content, under the same checks;
 - a registration after a content operation of the batch
   (**R-registration-order**);
-- authorizables, users, groups and tokens, and external identity
-  properties (access-control content is edited — see
-  [Access control](#access-control));
+- what Oak's user management and its validators refuse — see
+  [Users and groups](#users-and-groups);
 - with `--no-auto-version`, an edit Oak refuses because of a checked-in
   node: a `set`, `remove-property` or `set-mixins` (`VersionException`), or
   a change the commit's read-only rule rejects (`OakVersion0001`,
@@ -383,6 +448,18 @@ the batch has not touched in stored order, then the touched ones in Java
 | `order-principal-entry` | `principal`, `entry`, `before` | `orderBefore`, then `setPolicy` |
 | `set-principal-policy` | `principal`, `entries` | Replace every entry, then `setPolicy` |
 | `remove-principal-policy` | `principal` | `removePolicy` on the system user |
+| `create-user` | `id`, optional `password` or `passwordHash`, `principal`, `intermediatePath`, `nodeName`, `created`, `createdBy` | `UserManager.createUser`, with `AccessControlAction`'s entry |
+| `create-system-user` | `id`, optional `intermediatePath`, `nodeName`, `created`, `createdBy` | `UserManager.createSystemUser` below `/home/users/system` |
+| `create-group` | `id`, optional `principal`, `intermediatePath`, `nodeName`, `created`, `createdBy` | `UserManager.createGroup`, with `AccessControlAction`'s entry |
+| `add-members` | `group`, `members` (IDs) | `Group.addMembers`; members Oak skips are reported |
+| `remove-members` | `group`, `members` (IDs) | `Group.removeMembers`; members not found are reported |
+| `set-password` | `id`, `password` or `passwordHash` | `User.changePassword` (a fresh salt for a plaintext password) |
+| `disable-user` | `id`, `reason` (string, or `null` to enable) | `User.disable` |
+| `grant-impersonation` | `id`, `principal` | `Impersonation.grantImpersonation`; an invalid principal is reported |
+| `revoke-impersonation` | `id`, `principal` | `Impersonation.revokeImpersonation` |
+| `set-authorizable-property` | `id`, `property` (relative path), `value` | `Authorizable.setProperty`, creating intermediate `nt:unstructured` nodes |
+| `remove-authorizable-property` | `id`, `property` (relative path) | `Authorizable.removeProperty`; an absent property is reported |
+| `remove-authorizable` | `id` | `Authorizable.remove`: the node and its subtree |
 
 Each registration is its own commit, as Oak's registry calls are: the
 registrations come first in a batch, each sees the ones before it, and the

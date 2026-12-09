@@ -1,0 +1,414 @@
+//! `UserManager.createUser`, `createSystemUser` and `createGroup`
+//! (`write-user-management.md` §2.2–§2.7).
+//!
+//! The order is Oak's: the ID and the principal are checked against the
+//! committed state (§2.2), the system user's path is checked (§2.3), the
+//! node name is drawn, the folders are created with `TreeUtil.addChild`'s
+//! three-argument form, a colliding folder is descended into and a
+//! colliding name suffixed, the node is added with its autocreated items,
+//! then `rep:authorizableId`, `jcr:uuid` (the content ID),
+//! `rep:principalName`, the password, and `AccessControlAction`'s entry —
+//! `jcr:all` for a user other than `admin` and `anonymous`, `jcr:read` for
+//! a group, nothing for a system user (§1.3, §2.7).
+
+use crate::writer::content_edit::model::{
+    AccessControlEntry, ContentPath, CreationPins, Password, TypedProperty, TypedValue,
+    validate_item_name,
+};
+use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::session::values::GeneratedKind;
+use crate::writer::content_edit::tree::EditTree;
+
+use super::content_identifier::content_identifier;
+use super::password::stored_password;
+use super::{
+    ADMIN_ID, ANONYMOUS_ID, AUTHORIZABLE_ID, AuthorizableKind, Created, EVERYONE, FOLDER_TYPE,
+    GROUPS_PATH, PASSWORD, PRINCIPAL_NAME, SYSTEM_RELATIVE_PATH, USERS_PATH, UUID, UserEventKind,
+    api_refusal, find_committed, find_committed_principal, string, unescape_illegal_jcr_characters,
+};
+
+/// `RandomAuthorizableNodeName`'s alphabet, in index order (§1.2).
+const NODE_NAME_ALPHABET: &[u8; 64] =
+    b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+
+/// `RandomAuthorizableNodeName`'s configured length (§1.2).
+const NODE_NAME_LENGTH: usize = 21;
+
+/// `defaultDepth` (§1.1).
+const DEFAULT_DEPTH: usize = 1;
+
+/// One creation call's arguments.
+pub(super) struct Request<'request> {
+    pub(super) id: &'request str,
+    pub(super) kind: AuthorizableKind,
+    pub(super) principal: &'request str,
+    pub(super) intermediate_path: Option<&'request str>,
+    pub(super) password: Option<&'request Password>,
+    pub(super) pins: &'request CreationPins,
+}
+
+/// Creates the authorizable `request` describes.
+pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
+    check_valid_id(tree, request.id)?;
+    check_valid_principal(tree, request)?;
+    let intermediate_path = match request.kind {
+        AuthorizableKind::SystemUser => Some(system_relative_path(request)?),
+        AuthorizableKind::User | AuthorizableKind::Group => request.intermediate_path,
+    };
+    let (node_name, drawn) = match &request.pins.node_name {
+        Some(pinned) => (pinned.clone(), false),
+        None => (random_node_name()?, true),
+    };
+    let root = ContentPath::parse(if request.kind == AuthorizableKind::Group {
+        GROUPS_PATH
+    } else {
+        USERS_PATH
+    })
+    .unwrap_or_else(|_| ContentPath::root());
+    let elements = folder_elements(&node_name, intermediate_path, &root, request.id)?;
+    let folder = create_folders(tree, &root, &elements)?;
+    let folder = descend_colliding_folders(tree, folder, &node_name)?;
+    let name = free_name(tree, &folder, &node_name)?;
+    let identifier = content_identifier(request.id);
+    let path = tree.add_autocreated_child(
+        &folder,
+        &name,
+        request.kind.primary_type(),
+        &supplied_items(request, &identifier),
+    )?;
+    let values = tree.session_values();
+    if drawn {
+        values.generated(&path, "", GeneratedKind::NodeName, &node_name);
+    }
+    values.generated(&path, UUID, GeneratedKind::Identifier, &identifier);
+    tree.write_property(&path, PRINCIPAL_NAME, Some(string(request.principal)))?;
+    if let Some(password) = request.password {
+        let hash = stored_password(password, tree.session_values(), &path)?;
+        tree.write_property(&path, PASSWORD, Some(string(&hash)))?;
+    }
+    access_control_action(tree, request, &path)?;
+    let state = tree.user_state();
+    state.created.push(Created {
+        content_identifier: identifier,
+        principal: request.principal.to_owned(),
+        path: path.clone(),
+    });
+    state.report(
+        UserEventKind::Created,
+        request.id,
+        &path,
+        Some(request.kind.name().to_owned()),
+    );
+    Ok(())
+}
+
+/// `checkValidId` (§2.2): not empty, and no committed authorizable with
+/// the same content ID. One created earlier in this session is invisible
+/// to Oak's lookup; the commit would then fail the unique `uuid` index.
+fn check_valid_id(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
+    if id.is_empty() {
+        return Err(api_refusal(id, "IllegalArgumentException: Invalid ID "));
+    }
+    let identifier = content_identifier(id);
+    if let Some(existing) = find_committed(tree, &identifier)? {
+        return Err(api_refusal(
+            existing.path.as_str(),
+            format!("AuthorizableExistsException: User or Group for '{id}' already exists"),
+        ));
+    }
+    if let Some(created) = live_creation(tree, |created| created.content_identifier == identifier)?
+    {
+        return Err(duplicate(&created, UUID, &identifier));
+    }
+    Ok(())
+}
+
+/// `checkValidPrincipal` (§2.2).
+fn check_valid_principal(tree: &EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
+    let principal = request.principal;
+    if principal.is_empty() {
+        return Err(api_refusal(
+            request.id,
+            "IllegalArgumentException: Principal may not be null nor having empty name.",
+        ));
+    }
+    if request.kind != AuthorizableKind::Group && principal == EVERYONE {
+        return Err(api_refusal(
+            request.id,
+            "IllegalArgumentException: 'everyone' is a reserved group principal name.",
+        ));
+    }
+    if let Some(existing) = find_committed_principal(tree, principal)? {
+        return Err(api_refusal(
+            existing.path.as_str(),
+            format!("AuthorizableExistsException: Authorizable for '{principal}' already exists: "),
+        ));
+    }
+    if let Some(created) = live_creation(tree, |created| created.principal == principal)? {
+        return Err(duplicate(&created, PRINCIPAL_NAME, principal));
+    }
+    Ok(())
+}
+
+/// An authorizable created earlier in this tree that `matches` and still
+/// exists.
+fn live_creation(
+    tree: &EditTree<'_>,
+    matches: impl Fn(&Created) -> bool,
+) -> EditResult<Option<Created>> {
+    for created in &tree.user_state_view().created {
+        if matches(created) && super::authorizable_at(tree, &created.path)?.is_some() {
+            return Ok(Some(created.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// **R-um-duplicate**: Oak's creation passes, and the commit fails the
+/// unique index of `property` (§6.3).
+fn duplicate(created: &Created, property: &str, value: &str) -> EditError {
+    EditError::rule(
+        "R-um-duplicate",
+        created.path.as_str(),
+        format!(
+            "OakConstraint0030: Uniqueness constraint violated property [{property}] having \
+             value {value}: an authorizable created earlier in the batch holds it"
+        ),
+    )
+}
+
+/// `UserProvider.createSystemUser`'s path (§2.3): `system` by default, or
+/// a path that starts — as a string — with `system` or
+/// `/home/users/system`.
+fn system_relative_path<'request>(request: &Request<'request>) -> EditResult<&'request str> {
+    let Some(path) = request.intermediate_path else {
+        return Ok(SYSTEM_RELATIVE_PATH);
+    };
+    if path.starts_with(SYSTEM_RELATIVE_PATH)
+        || path.starts_with(&format!("{USERS_PATH}/{SYSTEM_RELATIVE_PATH}"))
+    {
+        Ok(path)
+    } else {
+        Err(api_refusal(
+            request.id,
+            "ConstraintViolationException: System users must be located in the 'system' \
+             subtree of the user root.",
+        ))
+    }
+}
+
+/// `RandomAuthorizableNodeName.generateNodeName`: 21 characters, each
+/// uniform over the 64-character alphabet.
+fn random_node_name() -> EditResult<String> {
+    let mut bytes = [0u8; NODE_NAME_LENGTH];
+    crate::writer::identifier_generator::random_bytes(&mut bytes)?;
+    Ok(bytes
+        .iter()
+        .map(|byte| char::from(NODE_NAME_ALPHABET[usize::from(byte & 63)]))
+        .collect())
+}
+
+/// `getFolderPath` (§2.3): the folder elements below the authorizable root
+/// — the default structure (the name's first character, `defaultDepth`
+/// deep) without an intermediate path, the path's own elements otherwise.
+fn folder_elements(
+    node_name: &str,
+    intermediate_path: Option<&str>,
+    root: &ContentPath,
+    id: &str,
+) -> EditResult<Vec<String>> {
+    let root_text = root.as_str();
+    let relative = match intermediate_path {
+        None | Some("") => return Ok(default_folders(node_name)),
+        Some(path) if path == root_text => return Ok(default_folders(node_name)),
+        Some(path) if path.starts_with('/') => {
+            if !path.starts_with(root_text) {
+                return Err(api_refusal(
+                    id,
+                    format!(
+                        "ConstraintViolationException: Attempt to create authorizable at \
+                         '{path}' outside of the configured root '{root_text}'"
+                    ),
+                ));
+            }
+            // `substring(authRoot.length() + 1)`: one UTF-16 unit past the
+            // root, whatever it is.
+            let mut rest = path[root_text.len()..].chars();
+            match rest.next() {
+                Some(skipped) if skipped.len_utf16() == 1 => rest.as_str(),
+                _ => return Err(unspecified_path(id, path)),
+            }
+        }
+        Some(path) => path,
+    };
+    let elements: Vec<String> = relative.split('/').map(str::to_owned).collect();
+    for element in &elements {
+        if element.is_empty() {
+            return Err(unspecified_path(id, relative));
+        }
+        if element != "." && element != ".." {
+            validate_item_name(element).map_err(|reason| {
+                api_refusal(
+                    id,
+                    format!(
+                        "RepositoryException: the intermediate path element {element:?} {reason}"
+                    ),
+                )
+            })?;
+        }
+    }
+    Ok(elements)
+}
+
+/// **R-um-path**: an intermediate path with an empty element, or cut
+/// inside a character, which Oak's path utilities leave unspecified.
+fn unspecified_path(id: &str, path: &str) -> EditError {
+    EditError::rule(
+        "R-um-path",
+        id,
+        format!(
+            "the intermediate path {path:?} has an element Oak's PathUtils does not specify \
+             (empty, or a character cut in half)"
+        ),
+    )
+}
+
+/// The default structure: `defaultDepth` folders, each one character more
+/// of the unescaped name (the last character again when it is shorter).
+fn default_folders(node_name: &str) -> Vec<String> {
+    let hint: Vec<char> = unescape_illegal_jcr_characters(node_name).chars().collect();
+    let mut segment = String::new();
+    let mut folders = Vec::with_capacity(DEFAULT_DEPTH);
+    for index in 0..DEFAULT_DEPTH {
+        if let Some(character) = hint.get(index).or(hint.last()) {
+            segment.push(*character);
+        }
+        folders.push(
+            crate::writer::content_edit::access_control::escape_illegal_jcr_characters(&segment),
+        );
+    }
+    folders
+}
+
+/// `createFolderNodes` (§2.3): from the deepest existing node on the way
+/// to the folder, `Utils.getOrAddTree` — `..` goes up, `.` stays, an
+/// existing child is entered whatever its type, a missing one is added as
+/// a `rep:AuthorizableFolder`.
+fn create_folders(
+    tree: &mut EditTree<'_>,
+    root: &ContentPath,
+    elements: &[String],
+) -> EditResult<ContentPath> {
+    let full: Vec<&str> = root
+        .segments()
+        .chain(elements.iter().map(String::as_str))
+        .collect();
+    let mut folder = ContentPath::root();
+    let mut position = 0;
+    while let Some(element) = full.get(position) {
+        let child = folder.stored_child(element);
+        if *element == "." || *element == ".." || !tree.exists(&child)? {
+            break;
+        }
+        folder = child;
+        position += 1;
+    }
+    for element in &full[position..] {
+        match *element {
+            "." => {}
+            ".." => {
+                folder = folder.parent().ok_or_else(|| {
+                    EditError::rule(
+                        "R-um-path",
+                        root.as_str(),
+                        "the intermediate path climbs above the repository root",
+                    )
+                })?;
+            }
+            name => {
+                let child = folder.stored_child(name);
+                folder = if tree.exists(&child)? {
+                    child
+                } else {
+                    tree.add_typed_child(&folder, name, FOLDER_TYPE)?
+                };
+            }
+        }
+    }
+    Ok(folder)
+}
+
+/// The collision descent of `createFolderNodes`: while the folder has a
+/// child of the node's name that is itself a folder, go into it.
+fn descend_colliding_folders(
+    tree: &EditTree<'_>,
+    mut folder: ContentPath,
+    node_name: &str,
+) -> EditResult<ContentPath> {
+    loop {
+        let child = folder.stored_child(node_name);
+        match tree.item(&child)? {
+            Some(item) if item.primary_type.as_deref() == Some(FOLDER_TYPE) => folder = child,
+            _ => return Ok(folder),
+        }
+    }
+}
+
+/// The node's name: `node_name`, or with the smallest suffix from 1 that
+/// is free.
+fn free_name(tree: &EditTree<'_>, folder: &ContentPath, node_name: &str) -> EditResult<String> {
+    if !tree.exists(&folder.stored_child(node_name))? {
+        return Ok(node_name.to_owned());
+    }
+    let mut suffix: u64 = 1;
+    loop {
+        let candidate = format!("{node_name}{suffix}");
+        if !tree.exists(&folder.stored_child(&candidate))? {
+            return Ok(candidate);
+        }
+        suffix += 1;
+    }
+}
+
+/// The items the creation writes in place of autocreated ones:
+/// `rep:authorizableId`, `jcr:uuid` (the content ID, which overwrites the
+/// random one), and the pinned `jcr:created` and `jcr:createdBy`.
+fn supplied_items(request: &Request<'_>, identifier: &str) -> Vec<(String, TypedProperty)> {
+    let mut supplied = vec![
+        (AUTHORIZABLE_ID.to_owned(), string(request.id)),
+        (UUID.to_owned(), string(identifier)),
+    ];
+    if let Some(created) = &request.pins.created {
+        supplied.push((
+            "jcr:created".to_owned(),
+            TypedProperty::single(TypedValue::Date(created.clone())),
+        ));
+    }
+    if let Some(created_by) = &request.pins.created_by {
+        supplied.push(("jcr:createdBy".to_owned(), string(created_by)));
+    }
+    supplied
+}
+
+/// `AccessControlAction.onCreate` (§2.7): an allow entry for the new
+/// principal on the new node, through the access-control manager.
+fn access_control_action(
+    tree: &mut EditTree<'_>,
+    request: &Request<'_>,
+    path: &ContentPath,
+) -> EditResult<()> {
+    let privilege = match request.kind {
+        AuthorizableKind::Group => "jcr:read",
+        AuthorizableKind::User if request.id != ADMIN_ID && request.id != ANONYMOUS_ID => "jcr:all",
+        AuthorizableKind::User | AuthorizableKind::SystemUser => return Ok(()),
+    };
+    tree.add_access_control_entry(
+        Some(path),
+        &AccessControlEntry {
+            principal: request.principal.to_owned(),
+            allow: true,
+            privileges: vec![privilege.to_owned()],
+            restrictions: Vec::new(),
+        },
+    )
+}

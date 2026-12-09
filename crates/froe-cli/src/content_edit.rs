@@ -478,11 +478,16 @@ fn print_staged(
         );
     }
     print_permissions(staged);
+    print_users(staged);
     for value in &staged.generated {
+        let property = if value.property.is_empty() {
+            String::new()
+        } else {
+            format!("/@{}", sanitize_terminal_text(&value.property))
+        };
         println!(
-            "generated {}/@{} {}: {}",
+            "generated {}{property} {}: {}",
             sanitize_terminal_text(value.path.as_str()),
-            sanitize_terminal_text(&value.property),
             value.kind.name(),
             sanitize_terminal_text(&value.value)
         );
@@ -595,6 +600,46 @@ fn print_permissions(staged: &StagedBatch) {
             sanitize_terminal_text(path)
         );
     }
+}
+
+/// What the user-management calls reported (`write-user-management.md`
+/// §9): one line per creation, removal, and call Oak answered without
+/// writing.
+fn print_users(staged: &StagedBatch) {
+    for event in &staged.users {
+        let detail = event
+            .detail
+            .as_deref()
+            .map(|detail| format!(" {}", sanitize_terminal_text(detail)))
+            .unwrap_or_default();
+        println!(
+            "user     {} {} at {}{detail}",
+            event.kind.name(),
+            sanitize_terminal_text(&event.id),
+            sanitize_terminal_text(&event.path)
+        );
+    }
+}
+
+fn json_users(json: &mut String, staged: &StagedBatch) {
+    json.push_str(",\"users\":[");
+    for (index, event) in staged.users.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let detail = event
+            .detail
+            .as_deref()
+            .map_or_else(|| "null".to_owned(), json_string);
+        let _ = write!(
+            json,
+            "{{\"kind\":{},\"id\":{},\"path\":{},\"detail\":{detail}}}",
+            json_string(event.kind.name()),
+            json_string(&event.id),
+            json_string(&event.path)
+        );
+    }
+    json.push(']');
 }
 
 fn json_permissions(json: &mut String, staged: &StagedBatch) {
@@ -711,6 +756,7 @@ fn json_report(
     json_binaries(&mut json, staged);
     json_versioning(&mut json, staged);
     json_permissions(&mut json, staged);
+    json_users(&mut json, staged);
     json.push_str(",\"generated\":[");
     for (index, value) in staged.generated.iter().enumerate() {
         if index > 0 {

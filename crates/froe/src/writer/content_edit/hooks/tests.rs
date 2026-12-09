@@ -132,6 +132,18 @@ fn ordinary_edits_pass_every_hook() {
         // `PermissionHook` follows it (`write-access-control.md` §3.7).
         vec![r#"{"op":"remove-node","path":"/content/secured"}"#],
         vec![r#"{"op":"move","from":"/content/secured","to":"/content/moved"}"#],
+        // Authorizable, token and external-identity content is judged by
+        // the user validators the pipeline runs (`write-user-management.md`
+        // §5), not by a predicate here.
+        vec![
+            r#"{"op":"set","path":"/content/user","property":"p","value":{"type":"String","value":"v"}}"#,
+        ],
+        vec![
+            r#"{"op":"set","path":"/content/page","property":"rep:token.key","value":{"type":"String","value":"v"}}"#,
+        ],
+        vec![
+            r#"{"op":"set","path":"/content/page","property":"rep:externalId","value":{"type":"String","value":"v"}}"#,
+        ],
     ] {
         assert_eq!(rule(&lines), "accepted", "{lines:?}");
     }
@@ -147,18 +159,6 @@ fn each_refusal_predicate_fires_by_name() {
         (
             r#"{"op":"set","path":"/jcr:system/rep:permissionStore/x","property":"p","value":{"type":"String","value":"v"}}"#,
             "R-permission-store",
-        ),
-        (
-            r#"{"op":"set","path":"/content/user","property":"p","value":{"type":"String","value":"v"}}"#,
-            "R-authorizable",
-        ),
-        (
-            r#"{"op":"set","path":"/content/page","property":"rep:token.key","value":{"type":"String","value":"v"}}"#,
-            "R-authorizable",
-        ),
-        (
-            r#"{"op":"set","path":"/content/page","property":"rep:externalId","value":{"type":"String","value":"v"}}"#,
-            "R-external-identity",
         ),
         (
             r#"{"op":"set-mixins","path":"/content/page","mixins":["rep:MergeConflict"]}"#,

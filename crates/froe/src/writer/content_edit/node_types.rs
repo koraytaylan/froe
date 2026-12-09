@@ -44,6 +44,9 @@ pub(crate) struct PropertyDefinition {
     pub(crate) value_constraints: Option<Vec<String>>,
     /// `jcr:defaultValues`, when present.
     pub(crate) default_values: Option<PropertyState>,
+    /// `rep:declaringNodeType`: the type that declares the definition — the
+    /// type holding it when the compiled definition does not say.
+    pub(crate) declaring_type: String,
 }
 
 /// One child-node definition: one per required primary type.
@@ -129,7 +132,7 @@ impl<'provider> NodeType<'provider> {
         };
         match self.node.child_node("rep:namedPropertyDefinitions")? {
             Some(named) => match named.child_node(escaped)? {
-                Some(definitions) => property_definitions(&definitions),
+                Some(definitions) => property_definitions(&definitions, &self.name),
                 None => Ok(Vec::new()),
             },
             None => Ok(Vec::new()),
@@ -151,7 +154,7 @@ impl<'provider> NodeType<'provider> {
                 "rep:uuid" => "jcr:uuid".to_owned(),
                 _ => escaped,
             };
-            all.push((name, property_definitions(&definitions)?));
+            all.push((name, property_definitions(&definitions, &self.name)?));
         }
         Ok(all)
     }
@@ -159,7 +162,7 @@ impl<'provider> NodeType<'provider> {
     /// The residual property definitions.
     pub(crate) fn residual_property_definitions(&self) -> Result<Vec<PropertyDefinition>> {
         match self.node.child_node("rep:residualPropertyDefinitions")? {
-            Some(residual) => property_definitions(&residual),
+            Some(residual) => property_definitions(&residual, &self.name),
             None => Ok(Vec::new()),
         }
     }
@@ -231,7 +234,10 @@ fn texts(property: Option<&PropertyState>) -> Option<Vec<String>> {
     })
 }
 
-fn property_definitions(definitions: &NodeState<'_>) -> Result<Vec<PropertyDefinition>> {
+fn property_definitions(
+    definitions: &NodeState<'_>,
+    owner: &str,
+) -> Result<Vec<PropertyDefinition>> {
     let mut all = Vec::new();
     for (key, definition) in definitions.child_node_entries()? {
         all.push(PropertyDefinition {
@@ -243,6 +249,9 @@ fn property_definitions(definitions: &NodeState<'_>) -> Result<Vec<PropertyDefin
             protected: strict_boolean(definition.property("jcr:protected")?.as_ref()),
             value_constraints: texts(definition.property("jcr:valueConstraints")?.as_ref()),
             default_values: definition.property("jcr:defaultValues")?,
+            declaring_type: strict_name(definition.property("rep:declaringNodeType")?.as_ref())
+                .unwrap_or(owner)
+                .to_owned(),
         });
     }
     Ok(all)

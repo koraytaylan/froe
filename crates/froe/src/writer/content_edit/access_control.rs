@@ -241,13 +241,6 @@ impl EditTree<'_> {
     /// merge, and the policy written back with `setPolicy`. The commit's
     /// validators and `PermissionHook` act on the result like on any
     /// policy edit.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "user management (task 1208) is the production caller"
-        )
-    )]
     pub(crate) fn add_access_control_entry(
         &mut self,
         path: Option<&ContentPath>,

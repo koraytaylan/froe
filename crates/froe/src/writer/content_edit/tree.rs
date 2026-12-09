@@ -27,6 +27,7 @@
 //! always the only operation of its tree; the pipeline splits the batch.
 
 pub(crate) mod access_control;
+mod authorizables;
 mod binary;
 mod child_order;
 mod commit_writes;
@@ -171,6 +172,8 @@ pub struct EditTree<'provider> {
     /// What the session rule does with a checked-in node
     /// (`write-versioning.md` §5.2).
     checked_in: CheckedInPolicy,
+    /// The user manager's state (`write-user-management.md` §6.3).
+    users: crate::writer::content_edit::users::UserState,
 }
 
 /// Where a tree stands with respect to the save boundary a `copy` is.
@@ -204,6 +207,7 @@ impl<'provider> EditTree<'provider> {
             values: SessionValues::default(),
             boundary: SegmentState::Fresh,
             checked_in: CheckedInPolicy::Refuse,
+            users: crate::writer::content_edit::users::UserState::default(),
         })
     }
 
@@ -346,6 +350,9 @@ impl<'provider> EditTree<'provider> {
                 crate::writer::content_edit::access_control::principal::edit_principal_policy(
                     self, principal, action,
                 )
+            }
+            Operation::UserManagement { id, action } => {
+                crate::writer::content_edit::users::apply(self, id, action)
             }
             Operation::Version { .. } => Err(EditError::rule(
                 "save-boundary",
