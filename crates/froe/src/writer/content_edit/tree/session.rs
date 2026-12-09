@@ -1,8 +1,8 @@
 //! What the JCR session layer does around an edit before the commit hooks
 //! see it (specification §5.4, §5.6.1, §5.7): `TreeUtil.addChild` with its
 //! orderable flag and autocreated items, `TreeUtil.addMixin` with its
-//! implied-mixin rule, `NodeDelegate.setMixins`, and the `:childOrder`
-//! updates of `AbstractMutableTree`.
+//! implied-mixin rule and `NodeDelegate.setMixins`, each builder write
+//! replayed into the session's child-order model.
 //!
 //! Autocreation is reproduced only where its value is determined: a fresh
 //! `jcr:uuid` (random in Oak too) and a definition's `jcr:defaultValues`.
@@ -21,9 +21,11 @@ use crate::writer::content_edit::node_types::{NodeType, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::snapshot::typed_property;
 
+use super::child_order::{append_to_child_order, start_child_order};
+use super::session_builder::SessionBuilder;
 use super::{
-    CHILD_ORDER, EditTree, EditedChild, EditedNode, child_names_of, edited_property, mixins_of,
-    names_property, primary_type_of, set_mixins_of, set_property,
+    EditTree, EditedChild, EditedNode, edited_property, mixins_of, present_child_names,
+    primary_type_of, set_mixins_of, set_property,
 };
 
 /// A fresh random identifier, as `UUIDUtils.generateUUID` makes one: a
@@ -48,122 +50,6 @@ pub(crate) fn fresh_uuid() -> Result<String> {
         &hex[16..20],
         &hex[20..32]
     ))
-}
-
-/// The node's `:childOrder`, when it has one. Oak reads it as strict
-/// `NAMES`; one stored as anything else is refused rather than guessed at.
-pub(crate) fn child_order(
-    provider: &dyn SegmentProvider,
-    node: &EditedNode,
-    path: &ContentPath,
-) -> EditResult<Option<Vec<String>>> {
-    let Some(order) = edited_property(provider, node, CHILD_ORDER)? else {
-        return Ok(None);
-    };
-    if !order.is_multiple() || order.property_type() != crate::content::property::PropertyType::Name
-    {
-        return Err(EditError::rule(
-            "R-child-order",
-            path.as_str(),
-            ":childOrder is not a multi-valued NAME property",
-        ));
-    }
-    Ok(Some(
-        order
-            .values()
-            .iter()
-            .map(|value| match value {
-                TypedValue::Name(name) => name.clone(),
-                _ => unreachable!("a NAME property holds NAME values"),
-            })
-            .collect(),
-    ))
-}
-
-fn set_child_order(
-    provider: &dyn SegmentProvider,
-    node: &mut EditedNode,
-    names: Vec<String>,
-) -> Result<()> {
-    set_property(provider, node, CHILD_ORDER, Some(names_property(names)))?;
-    Ok(())
-}
-
-/// `AbstractMutableTree.remove`: a parent with `:childOrder` loses the
-/// name, order otherwise kept.
-pub(crate) fn remove_from_child_order(
-    provider: &dyn SegmentProvider,
-    parent: &mut EditedNode,
-    name: &str,
-) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, &ContentPath::root())? {
-        let order = order.into_iter().filter(|listed| listed != name).collect();
-        set_child_order(provider, parent, order)?;
-    }
-    Ok(())
-}
-
-/// `AbstractMutableTree.addChild`: a parent with `:childOrder` gets the
-/// name moved to the end.
-pub(crate) fn append_to_child_order(
-    provider: &dyn SegmentProvider,
-    parent: &mut EditedNode,
-    name: &str,
-) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, &ContentPath::root())? {
-        let mut order: Vec<String> = order.into_iter().filter(|listed| listed != name).collect();
-        order.push(name.to_owned());
-        set_child_order(provider, parent, order)?;
-    }
-    Ok(())
-}
-
-/// `getChildNames()` of a node with `:childOrder`: the listed names still
-/// present, in list order, then the unlisted children in the builder's
-/// order. That order is not pinned (open question 2), so more than one
-/// unlisted child is refused.
-pub(crate) fn ordered_child_names(
-    provider: &dyn SegmentProvider,
-    node: &EditedNode,
-    order: &[String],
-    path: &ContentPath,
-) -> EditResult<Vec<String>> {
-    let present = child_names_of(provider, node)?;
-    let mut names: Vec<String> = order
-        .iter()
-        .filter(|listed| present.contains(listed))
-        .cloned()
-        .collect();
-    let unlisted: Vec<&String> = present
-        .iter()
-        .filter(|name| !order.contains(name))
-        .collect();
-    if unlisted.len() > 1 {
-        return Err(EditError::rule(
-            "R-child-order",
-            path.as_str(),
-            format!(
-                ":childOrder omits {} children; the order Oak would rebuild it in is not pinned",
-                unlisted.len()
-            ),
-        ));
-    }
-    names.extend(unlisted.into_iter().cloned());
-    Ok(names)
-}
-
-/// `updateChildOrder(false)`: a node with `:childOrder` gets it rebuilt
-/// from `getChildNames()`.
-pub(crate) fn rebuild_child_order(
-    provider: &dyn SegmentProvider,
-    node: &mut EditedNode,
-    path: &ContentPath,
-) -> EditResult<()> {
-    if let Some(order) = child_order(provider, node, path)? {
-        let names = ordered_child_names(provider, node, &order, path)?;
-        set_child_order(provider, node, names)?;
-    }
-    Ok(())
 }
 
 /// A registered, concrete primary type, as `TreeUtil.addChild` requires.
@@ -214,6 +100,7 @@ impl Supplied<'_> {
 /// `TreeUtil.autoCreateItems` for one type on `node`.
 pub(crate) fn autocreate(
     provider: &dyn SegmentProvider,
+    session: &mut SessionBuilder,
     node: &mut EditedNode,
     node_type: &NodeType<'_>,
     path: &ContentPath,
@@ -261,11 +148,12 @@ pub(crate) fn autocreate(
                 ),
             ));
         };
+        session.update(path);
         set_property(provider, node, &name, Some(value))?;
     }
     for (name, definitions) in node_type.all_named_child_definitions()? {
         if definitions.iter().any(|definition| definition.autocreated)
-            && !child_names_of(provider, node)?.contains(&name)
+            && !present_child_names(provider, node)?.contains(&name)
         {
             return Err(EditError::rule(
                 "R-copy",
@@ -286,6 +174,7 @@ pub(crate) fn autocreate(
 pub(crate) fn add_mixin(
     provider: &dyn SegmentProvider,
     registry: &NodeTypeRegistry<'_>,
+    session: &mut SessionBuilder,
     node: &mut EditedNode,
     path: &ContentPath,
     mixin: &str,
@@ -320,16 +209,21 @@ pub(crate) fn add_mixin(
         return Ok(());
     }
     mixins.push(mixin.to_owned());
+    session.update(path);
     set_mixins_of(provider, node, mixins)?;
-    autocreate(provider, node, &node_type, path, supplied)
+    autocreate(provider, session, node, &node_type, path, supplied)
 }
 
 /// `TreeUtil.addChild` for a node `spec` describes, then its mixins,
 /// properties and children as successive `addMixin`, `setProperty` and
-/// `addNode` calls would leave them.
+/// `addNode` calls would leave them. The caller has already made the
+/// `setChildNode` call that puts the node at `path` (and its parent's
+/// `:childOrder` update); every later builder write is replayed into
+/// `session` in Oak's order.
 pub(crate) fn build_added_node(
     provider: &dyn SegmentProvider,
     registry: &NodeTypeRegistry<'_>,
+    session: &mut SessionBuilder,
     path: &ContentPath,
     spec: &NodeSpec,
 ) -> EditResult<EditedNode> {
@@ -339,8 +233,10 @@ pub(crate) fn build_added_node(
         added_primary_type: spec.primary_type.clone(),
         ..EditedNode::default()
     };
+    // `child.setProperty(JCR_PRIMARYTYPE, …)`.
+    session.update(path);
     if node_type.orderable {
-        set_child_order(provider, &mut node, Vec::new())?;
+        start_child_order(provider, session, &mut node, path)?;
     }
     let supplied = Supplied {
         properties: spec
@@ -349,11 +245,14 @@ pub(crate) fn build_added_node(
             .map(|(name, _)| name.as_str())
             .collect(),
     };
-    autocreate(provider, &mut node, &node_type, path, &supplied)?;
+    autocreate(provider, session, &mut node, &node_type, path, &supplied)?;
     for mixin in &spec.mixins {
-        add_mixin(provider, registry, &mut node, path, mixin, &supplied)?;
+        add_mixin(
+            provider, registry, session, &mut node, path, mixin, &supplied,
+        )?;
     }
     for (name, property) in &spec.properties {
+        session.update(path);
         set_property(provider, &mut node, name, Some(property.clone()))?;
     }
     for (name, child) in &spec.children {
@@ -369,10 +268,11 @@ pub(crate) fn build_added_node(
                 path: child_path.as_str().to_owned(),
             }));
         }
-        let built = build_added_node(provider, registry, &child_path, child)?;
+        session.update(&child_path);
+        append_to_child_order(provider, session, &mut node, path, name)?;
+        let built = build_added_node(provider, registry, session, &child_path, child)?;
         node.children
             .insert(name.clone(), EditedChild::Present(Box::new(built)));
-        append_to_child_order(provider, &mut node, name)?;
     }
     Ok(node)
 }
@@ -386,11 +286,15 @@ impl EditTree<'_> {
             }));
         }
         self.check_spec_binaries(spec)?;
-        let built = build_added_node(self.provider, &self.registry, path, spec)?;
+        // `parent.addChild(name)`: `setChildNode`, then the parent's
+        // `:childOrder`; the node's own writes follow.
+        self.session.update(path);
         let provider = self.provider;
+        let parent = super::existing_in(provider, &mut self.root, &parent_path)?;
+        append_to_child_order(provider, &mut self.session, parent, &parent_path, &name)?;
+        let built = build_added_node(provider, &self.registry, &mut self.session, path, spec)?;
         let parent = self.existing_node_mut(&parent_path)?;
         place_child(parent, &name, built);
-        append_to_child_order(provider, parent, &name)?;
         Ok(())
     }
 
@@ -403,12 +307,9 @@ impl EditTree<'_> {
         requested: &[String],
     ) -> EditResult<()> {
         let provider = self.provider;
-        let segments: Vec<&str> = path.segments().collect();
-        let node = super::enter(provider, &mut self.root, &segments)?.ok_or_else(|| {
-            EditError::refused(EditProblem::NodeNotFound {
-                path: path.as_str().to_owned(),
-            })
-        })?;
+        let registry = &self.registry;
+        let session = &mut self.session;
+        let node = super::existing_in(provider, &mut self.root, path)?;
         let existing = mixins_of(provider, node)?;
         let mut to_add: Vec<String> = Vec::new();
         for mixin in requested {
@@ -425,7 +326,8 @@ impl EditTree<'_> {
         for mixin in &to_add {
             add_mixin(
                 provider,
-                &self.registry,
+                registry,
+                session,
                 node,
                 path,
                 mixin,
@@ -433,7 +335,7 @@ impl EditTree<'_> {
             )?;
         }
         for mixin in &to_remove {
-            check_mixin_removal(provider, &self.registry, node, path, mixin)?;
+            check_mixin_removal(provider, registry, node, path, mixin)?;
         }
         if !to_remove.is_empty() {
             let mut mixins: Vec<String> = mixins_of(provider, node)?
@@ -445,6 +347,7 @@ impl EditTree<'_> {
                     mixins.push(mixin.clone());
                 }
             }
+            session.update(path);
             set_mixins_of(provider, node, mixins)?;
         }
         Ok(())
@@ -510,7 +413,7 @@ fn check_mixin_removal(
             }
         }
     }
-    let children = child_names_of(provider, node)?;
+    let children = present_child_names(provider, node)?;
     if !node_type.residual_child_definitions()?.is_empty()
         && children.iter().any(|name| !name.starts_with(':'))
     {

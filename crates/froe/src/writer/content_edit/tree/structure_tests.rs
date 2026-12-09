@@ -438,14 +438,6 @@ fn structural_refusals_name_their_cause() {
             "not-orderable",
         ),
         (
-            r#"{"op":"order-before","path":"/content/unlisted/q","before":"r"}"#,
-            "R-child-order",
-        ),
-        (
-            r#"{"op":"move","from":"/content/plain/x","to":"/content/unlisted/x"}"#,
-            "R-child-order",
-        ),
-        (
             r#"{"op":"add-node","path":"/content/plain/n","primaryType":"my:abstract"}"#,
             "type",
         ),
@@ -481,40 +473,6 @@ fn structural_refusals_name_their_cause() {
     )
     .unwrap()
     .unwrap();
-
-    // A copy after an edit of its source is refused, before it is not.
-    let (operation, problem) = refused(&[
-        r#"{"op":"set","path":"/content/plain/x","property":"t","value":{"type":"String","value":"v"}}"#,
-        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
-    ]);
-    assert_eq!((operation, rule_of(&problem)), (Some(1), "R-copy"));
-    let (mut store, head) = content();
-    apply(
-        &mut store,
-        head,
-        &[
-            r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
-            r#"{"op":"set","path":"/content/plain/x","property":"t","value":{"type":"String","value":"v"}}"#,
-        ],
-    )
-    .unwrap()
-    .unwrap();
-}
-
-#[test]
-fn a_node_copied_in_the_batch_is_not_moved_in_it() {
-    // Oak's copy commits first, so a later move of the copy would carry a
-    // :source-path froe cannot derive from the stored state.
-    let (_, problem) = refused(&[
-        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
-        r#"{"op":"move","from":"/content/plain/x2/deep","to":"/content/plain/deep"}"#,
-    ]);
-    assert_eq!(rule_of(&problem), "R-copy");
-    let (_, problem) = refused(&[
-        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
-        r#"{"op":"rename","path":"/content/plain/x2","name":"x3"}"#,
-    ]);
-    assert_eq!(rule_of(&problem), "R-copy");
 }
 
 #[test]

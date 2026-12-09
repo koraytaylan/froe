@@ -4,9 +4,9 @@
 //! Both sides start from the very same stopped store. A booted Sling first
 //! builds the edited subtree through Oak's JCR session — so every index
 //! over it is Oak's own — and installs an *edit probe*: a JSP that applies
-//! a batch through `javax.jcr.Session` calls and one `save()`, with
-//! `Workspace.copy` for a copy, exactly the calls froe's semantics are
-//! specified from. That store is extracted; froe applies the batch to one
+//! a batch through `javax.jcr.Session` calls and one `save()`, with a
+//! `save()` and then `Workspace.copy` for a copy (a save boundary),
+//! exactly the calls froe's semantics are specified from. That store is extracted; froe applies the batch to one
 //! copy, and Oak applies it through the probe to another.
 //!
 //! The comparison is restricted to what the batch can reach: every digest
@@ -66,7 +66,7 @@ const EDIT_PROBE: &str = concat!(
     "  } else if (op.equals(\"add-mixin\")) { s.getNode(a[1]).addMixin(a[2]);\n",
     "  } else if (op.equals(\"remove-node\")) { s.getNode(a[1]).remove();\n",
     "  } else if (op.equals(\"move\")) { s.move(a[1], a[2]);\n",
-    "  } else if (op.equals(\"copy\")) { s.getWorkspace().copy(a[1], a[2]);\n",
+    "  } else if (op.equals(\"copy\")) { s.save(); s.getWorkspace().copy(a[1], a[2]);\n",
     "  } else if (op.equals(\"rename\")) { Node n = s.getNode(a[1]);\n",
     "   n.getClass().getMethod(\"rename\", String.class).invoke(n, a[2]);\n",
     "  } else if (op.equals(\"order-before\")) { Node n = s.getNode(a[1]);\n",

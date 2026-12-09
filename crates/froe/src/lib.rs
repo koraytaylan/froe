@@ -85,6 +85,7 @@ pub mod gc_journal;
 pub mod hashing;
 pub mod index;
 mod java;
+pub(crate) mod java_hash;
 pub mod journal;
 pub(crate) mod packed_records;
 pub(crate) mod parallel;

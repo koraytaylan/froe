@@ -12,11 +12,16 @@
 //! kept only under an orderable primary type — and shares by identity every
 //! node those rules leave unchanged.
 //!
-//! Oak commits a workspace copy on its own, from the persisted state,
-//! before the session's pending changes are saved. froe applies it inside
-//! the batch, so it reads the source from the stored state and refuses a
-//! copy whose source, target or target parent an earlier operation of the
-//! batch already changed: for those, the two orders could disagree.
+//! Oak commits a workspace copy on its own, from the persisted head: a
+//! save boundary (`write-session-semantics.md` §0, §5). The pipeline gives
+//! each copy a tree of its own over the head the operations before it
+//! committed, so the copy reads the stored state, and the operations after
+//! it see the copy as persisted content — a later move of it is an
+//! ordinary move, annotated with `:source-path`.
+//!
+//! Every builder write an operation stands for is replayed into the
+//! session's child-order model in Oak's order, including the flushes a
+//! move's `:source-path` walk makes (§4.3).
 
 use std::collections::HashMap;
 
@@ -28,13 +33,12 @@ use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::snapshot::typed_property;
 
-use super::session::{
-    Supplied, add_mixin, append_to_child_order, autocreate, child_order, fresh_uuid,
-    ordered_child_names, place_child, primary_type, rebuild_child_order,
-};
+use super::child_order::{append_to_child_order, ordered_child_names};
+use super::session::{Supplied, add_mixin, autocreate, fresh_uuid, place_child, primary_type};
+use super::session_builder::SessionBuilder;
 use super::{
-    CHILD_ORDER, EditTree, EditedChild, EditedNode, NodeView, SOURCE_PATH, child_names_of,
-    detach_child, mixins_of, primary_type_of, set_mixins_of, set_property,
+    CHILD_ORDER, EditTree, EditedChild, EditedNode, NodeView, SOURCE_PATH, detach_child,
+    existing_in, mixins_of, primary_type_of, set_mixins_of, set_property,
 };
 
 /// `VersionConstants.VERSION_PROPERTY_NAMES`: never copied.
@@ -97,59 +101,83 @@ impl EditTree<'_> {
         Ok(())
     }
 
-    /// `MemoryNodeBuilder.getSourcePath`: the annotation of the nearest
-    /// ancestor-or-self moved in this batch, extended by the relative path,
-    /// else the current path.
-    fn source_path(&self, path: &ContentPath) -> String {
+    /// `MemoryNodeBuilder.getSourcePath`, with the flushes its
+    /// `getSourcePathAnnotation` makes: `getNodeState()` on the moved node
+    /// and then each ancestor — a child flush each, which is one builder
+    /// write — until one carries a session annotation; reaching the root
+    /// without one, a root flush. The source is that annotation extended by
+    /// the relative path, or the node's own path.
+    fn source_path(&mut self, path: &ContentPath) -> EditResult<String> {
         let segments: Vec<&str> = path.segments().collect();
-        let mut node = &self.root;
-        let mut annotated: Option<(String, usize)> = node.moved_from.clone().map(|from| (from, 0));
-        for (depth, name) in segments.iter().enumerate() {
-            match node.children.get(*name) {
-                Some(EditedChild::Present(child)) => {
-                    node = child;
-                    if let Some(from) = &node.moved_from {
-                        annotated = Some((from.clone(), depth + 1));
-                    }
-                }
-                _ => break,
-            }
+        let mut prefixes = vec![ContentPath::root()];
+        for name in &segments {
+            let next = prefixes[prefixes.len() - 1].stored_child(name);
+            prefixes.push(next);
         }
-        match annotated {
-            Some((from, depth)) => {
-                let mut source = from;
+        for depth in (0..prefixes.len()).rev() {
+            if depth == 0 {
+                self.session.flush_root();
+            } else {
+                self.session.update(&prefixes[depth]);
+            }
+            if let Some(mut source) = self.source_path_annotation(&prefixes[depth])? {
                 for name in &segments[depth..] {
                     if source != "/" {
                         source.push('/');
                     }
                     source.push_str(name);
                 }
-                source
+                return Ok(source);
             }
-            None => path.as_str().to_owned(),
+        }
+        Ok(path.as_str().to_owned())
+    }
+
+    /// `getSourcePathAnnotation`: the node's `:source-path` when it differs
+    /// from the one the segment's base has at the same path — a move
+    /// earlier in this segment set it — and `None` otherwise.
+    fn source_path_annotation(&self, path: &ContentPath) -> EditResult<Option<String>> {
+        let current = self.property(path, SOURCE_PATH)?;
+        let base = match self.stored_view(path)? {
+            Some(node) => node.property(SOURCE_PATH)?.map(typed_property),
+            None => None,
+        };
+        if current == base {
+            return Ok(None);
+        }
+        let Some(current) = current else {
+            return Ok(None);
+        };
+        // `getValue(Type.STRING)` of a single value.
+        match current.values() {
+            [
+                TypedValue::String(text)
+                | TypedValue::Date(text)
+                | TypedValue::Name(text)
+                | TypedValue::Path(text)
+                | TypedValue::Reference(text)
+                | TypedValue::WeakReference(text)
+                | TypedValue::Uri(text)
+                | TypedValue::Decimal(text),
+            ] if !current.is_multiple() => Ok(Some(text.clone())),
+            _ => Err(EditError::rule(
+                "MoveDetector",
+                path.as_str(),
+                ":source-path is not a single text value",
+            )),
         }
     }
 
+    /// `MutableRoot.move` → `MutableTree.moveTo` → `MemoryNodeBuilder.moveTo`,
+    /// with every builder write in order: the source-path walk, the
+    /// annotation, the moved node's flush, `setChildNode` at the target,
+    /// `remove()` of the source, then `updateChildOrder(false)` on the old
+    /// parent and the new one.
     pub(super) fn move_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
         self.check_relocation(from, to)?;
-        // After Oak's copy commit the copy is in the session's base state,
-        // so a move of it is annotated with `:source-path`; froe's stored
-        // state does not hold it, and refuses rather than guess.
-        if let Some(copied) = self
-            .copied
-            .iter()
-            .find(|copied| from.is_same_or_descendant_of(copied))
-        {
-            return Err(EditError::rule(
-                "R-copy",
-                from.as_str(),
-                format!(
-                    "{} was copied earlier in this batch; move or rename it in a later batch",
-                    copied.as_str()
-                ),
-            ));
-        }
-        let source = self.source_path(from);
+        let source = self.source_path(from)?;
+        // `isTransientlyAdded`: nothing at the source path in the segment's
+        // base.
         let transiently_added = match ContentPath::parse(&source) {
             Ok(source) => self.stored_view(&source)?.is_none(),
             Err(_) => true,
@@ -157,25 +185,28 @@ impl EditTree<'_> {
         let provider = self.provider;
         let (from_parent, from_name) = Self::split(from)?;
         let (to_parent, to_name) = Self::split(to)?;
-
-        let parent = self.existing_node_mut(&from_parent)?;
-        let mut node =
-            detach_child(provider, parent, &from_name)?.ok_or_else(|| not_found(from))?;
-        rebuild_child_order(provider, parent, &from_parent)?;
-
-        node.placed = true;
         if !transiently_added {
+            self.session.update(from);
+            let node = existing_in(provider, &mut self.root, from)?;
             set_property(
                 provider,
-                &mut node,
+                node,
                 SOURCE_PATH,
-                Some(TypedProperty::single(TypedValue::String(source.clone()))),
+                Some(TypedProperty::single(TypedValue::String(source))),
             )?;
-            node.moved_from = Some(source);
         }
-        let parent = self.existing_node_mut(&to_parent)?;
+        self.session.update(from);
+        self.session.update(to);
+        self.session.update(from);
+
+        let parent = existing_in(provider, &mut self.root, &from_parent)?;
+        let mut node =
+            detach_child(provider, parent, &from_name)?.ok_or_else(|| not_found(from))?;
+        node.placed = true;
+        let parent = existing_in(provider, &mut self.root, &to_parent)?;
         place_child(parent, &to_name, node);
-        rebuild_child_order(provider, parent, &to_parent)?;
+        self.rebuild_child_order(&from_parent)?;
+        self.rebuild_child_order(&to_parent)?;
         Ok(())
     }
 
@@ -195,28 +226,6 @@ impl EditTree<'_> {
         Ok(self
             .registry
             .effective_is_orderable(primary.as_deref(), &mixins)?)
-    }
-
-    /// `getChildNames()` of the parent at `path`, whose order must be
-    /// pinned: by a `:childOrder` missing at most one child, or by the
-    /// parent having at most one child.
-    fn pinned_child_names(&mut self, path: &ContentPath) -> EditResult<Vec<String>> {
-        let provider = self.provider;
-        let node = self.existing_node_mut(path)?;
-        if let Some(order) = child_order(provider, node, path)? {
-            ordered_child_names(provider, node, &order, path)
-        } else {
-            let names = child_names_of(provider, node)?;
-            if names.len() > 1 {
-                return Err(EditError::rule(
-                    "R-child-order",
-                    path.as_str(),
-                    "an orderable node without :childOrder; the order Oak would build it \
-                     from is not pinned",
-                ));
-            }
-            Ok(names)
-        }
     }
 
     /// `NodeImpl.rename`.
@@ -240,7 +249,7 @@ impl EditTree<'_> {
         let next = if self.parent_is_orderable(&parent_path)? {
             // `parent.getNodes()`: hidden children are not siblings.
             let names: Vec<String> = self
-                .pinned_child_names(&parent_path)?
+                .child_names(&parent_path)?
                 .into_iter()
                 .filter(|name| !name.starts_with(':'))
                 .collect();
@@ -299,11 +308,7 @@ impl EditTree<'_> {
         name: &str,
         before: Option<&str>,
     ) -> EditResult<()> {
-        let provider = self.provider;
-        let listed = {
-            let parent = self.existing_node_mut(parent_path)?;
-            child_order(provider, parent, parent_path)?.unwrap_or_default()
-        };
+        let listed = self.child_order_at(parent_path)?.unwrap_or_default();
         let mut names = Vec::new();
         let mut found = false;
         for listed_name in &listed {
@@ -317,7 +322,7 @@ impl EditTree<'_> {
         }
         if !found {
             names.clear();
-            for child in self.pinned_child_names(parent_path)? {
+            for child in self.child_names(parent_path)? {
                 if Some(child.as_str()) == before {
                     names.push(name.to_owned());
                     found = true;
@@ -334,84 +339,29 @@ impl EditTree<'_> {
         if !found {
             return Err(not_found(parent_path));
         }
-        let parent = self.existing_node_mut(parent_path)?;
-        set_property(
-            provider,
-            parent,
-            CHILD_ORDER,
-            Some(super::names_property(names)),
-        )?;
-        Ok(())
+        self.write_child_order(parent_path, names)
     }
 
-    /// Whether the batch left the node at `path` exactly as stored: every
-    /// node on the way is the stored one and nothing at or below it
-    /// changed.
-    fn untouched(&self, path: &ContentPath) -> bool {
-        let mut node = &self.root;
-        for name in path.segments() {
-            match node.children.get(name) {
-                None => return true,
-                Some(EditedChild::Removed) => return false,
-                Some(EditedChild::Present(child)) if child.placed => return false,
-                Some(EditedChild::Present(child)) => node = child,
-            }
-        }
-        node.is_unchanged()
-    }
-
-    /// Whether the node at `path` is the stored one with its own state and
-    /// its set of children unchanged (descendants may differ).
-    fn own_state_untouched(&self, path: &ContentPath) -> bool {
-        let mut node = &self.root;
-        for name in path.segments() {
-            match node.children.get(name) {
-                None => return true,
-                Some(EditedChild::Removed) => return false,
-                Some(EditedChild::Present(child)) if child.placed => return false,
-                Some(EditedChild::Present(child)) => node = child,
-            }
-        }
-        !node.own_state_changed()
-            && node.children.values().all(|child| match child {
-                EditedChild::Present(child) => !child.placed,
-                EditedChild::Removed => false,
-            })
-    }
-
-    /// `WorkspaceDelegate.copy`, inside the batch.
+    /// `WorkspaceDelegate.copy`: from the segment's base, which is the
+    /// persisted head the copy commits on (the tree holds nothing else).
     pub(super) fn copy_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
         self.check_relocation(from, to)?;
         let (to_parent, to_name) = Self::split(to)?;
-        let overlapping = if !self.untouched(from) {
-            Some(from)
-        } else if !self.own_state_untouched(&to_parent) || !self.untouched(to) {
-            Some(&to_parent)
-        } else {
-            None
-        };
-        if let Some(path) = overlapping {
-            return Err(EditError::rule(
-                "R-copy",
-                path.as_str(),
-                "Oak commits a workspace copy on its own, from the stored state; put the copy \
-                 before the operations that change its source or target parent",
-            ));
-        }
         let source = self.stored_view(from)?.ok_or_else(|| not_found(from))?;
         let mut copier = Copier {
             provider: self.provider,
             registry: &self.registry,
             translated: HashMap::new(),
+            session: SessionBuilder::default(),
         };
         let mut copy = copier.copy(&source, to)?;
         copier.remap(&source, &mut copy, to)?;
         copy.placed = true;
         let provider = self.provider;
-        let parent = self.existing_node_mut(&to_parent)?;
+        self.session.update(to);
+        let parent = existing_in(provider, &mut self.root, &to_parent)?;
         place_child(parent, &to_name, copy);
-        append_to_child_order(provider, parent, &to_name)?;
-        self.copied.push(to.clone());
+        append_to_child_order(provider, &mut self.session, parent, &to_parent, &to_name)?;
         Ok(())
     }
 }
@@ -420,71 +370,44 @@ struct Copier<'copy, 'provider> {
     provider: &'provider dyn SegmentProvider,
     registry: &'copy NodeTypeRegistry<'provider>,
     translated: HashMap<String, String>,
+    /// The copy's own session: Oak builds it in a fresh root whose order
+    /// nothing reads, so the model is only fed.
+    session: SessionBuilder,
 }
 
 impl Copier<'_, '_> {
-    /// The child names a copy iterates the source in: `getChildren()`,
-    /// hidden children excluded. The order matters only where the copy
-    /// records it (an orderable primary type) and must then be pinned.
-    fn source_children(
-        source: &NodeState<'_>,
-        path: &ContentPath,
-        recorded: bool,
-    ) -> EditResult<Vec<String>> {
-        let mut visible: Vec<String> = source
+    /// The child names a copy iterates the source in: `getChildren()` of
+    /// the source in a fresh root — its `NAMES` `:childOrder`, then the
+    /// unlisted children in stored order (`OrderedChildnameIterator` over
+    /// an untouched builder) — hidden children excluded.
+    fn source_children(source: &NodeState<'_>) -> EditResult<Vec<String>> {
+        let stored: Vec<String> = source
             .child_node_entries()?
             .into_iter()
             .map(|(name, _)| name)
-            .filter(|name| !name.starts_with(':'))
             .collect();
-        let order = match source.property(CHILD_ORDER)? {
-            Some(order) => match typed_property(order) {
-                property
-                    if property.is_multiple() && property.property_type() == PropertyType::Name =>
-                {
-                    Some(
-                        property
-                            .values()
-                            .iter()
-                            .filter_map(|value| match value {
-                                TypedValue::Name(name) => Some(name.clone()),
-                                _ => None,
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                }
-                _ => None,
-            },
-            None => None,
-        };
-        let unpinned = match &order {
-            Some(order) => {
-                let mut ordered: Vec<String> = order
+        let order = source
+            .property(CHILD_ORDER)?
+            .map(typed_property)
+            .filter(|order| order.is_multiple() && order.property_type() == PropertyType::Name)
+            .map(|order| {
+                order
+                    .values()
                     .iter()
-                    .filter(|name| visible.contains(name))
-                    .cloned()
-                    .collect();
-                ordered.dedup();
-                let unlisted: Vec<String> = visible
-                    .iter()
-                    .filter(|name| !ordered.contains(name))
-                    .cloned()
-                    .collect();
-                let unpinned = unlisted.len() > 1;
-                ordered.extend(unlisted);
-                visible = ordered;
-                unpinned
-            }
-            None => visible.len() > 1,
+                    .filter_map(|value| match value {
+                        TypedValue::Name(name) => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            });
+        let ordered = match order {
+            Some(order) => ordered_child_names(&order, stored),
+            None => stored,
         };
-        if recorded && unpinned {
-            return Err(EditError::rule(
-                "R-child-order",
-                path.as_str(),
-                "the copy's :childOrder would follow the source's unpinned child order",
-            ));
-        }
-        Ok(visible)
+        Ok(ordered
+            .into_iter()
+            .filter(|name| !name.starts_with(':'))
+            .collect())
     }
 
     fn copy(&mut self, source: &NodeState<'_>, path: &ContentPath) -> EditResult<EditedNode> {
@@ -512,10 +435,25 @@ impl Copier<'_, '_> {
         };
 
         // `TreeUtil.addChild`'s autocreation, then the mixins one by one.
-        autocreate(provider, &mut node, &node_type, path, &supplied)?;
+        autocreate(
+            provider,
+            &mut self.session,
+            &mut node,
+            &node_type,
+            path,
+            &supplied,
+        )?;
         set_mixins_of(provider, &mut node, Vec::new())?;
         for mixin in &template.mixin_types {
-            add_mixin(provider, self.registry, &mut node, path, mixin, &supplied)?;
+            add_mixin(
+                provider,
+                self.registry,
+                &mut self.session,
+                &mut node,
+                path,
+                mixin,
+                &supplied,
+            )?;
         }
 
         if let Some(identifier) = properties
@@ -544,7 +482,7 @@ impl Copier<'_, '_> {
                 node.children.insert(name, EditedChild::Removed);
             }
         }
-        let names = Self::source_children(source, path, node_type.orderable)?;
+        let names = Self::source_children(source)?;
         for name in &names {
             let child_path = path.stored_child(name);
             let child_source = source

@@ -20,13 +20,22 @@
 //! the JCR session layer performs them before the commit hooks run
 //! (specification §5.4–§5.7). The hooks themselves judge the written
 //! result in a later stage.
+//!
+//! One tree is one *segment* of a batch: the operations between two save
+//! boundaries (`write-session-semantics.md` §0), resolved against the head
+//! the previous segment committed. A `copy` commits on its own, so it is
+//! always the only operation of its tree; the pipeline splits the batch.
 
 mod binary;
+mod child_order;
 pub(crate) mod internal;
 mod session;
+mod session_builder;
 mod structure;
 mod write;
 
+#[cfg(test)]
+mod session_order_tests;
 #[cfg(test)]
 mod structure_tests;
 #[cfg(test)]
@@ -48,6 +57,7 @@ use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::snapshot::typed_property;
 
 pub(crate) use binary::uses_external_blob_store;
+pub(crate) use session_builder::SessionBuilder;
 pub use write::{ChangeScope, ContentChange, WrittenBinary, WrittenContent};
 
 /// The hidden property Oak keeps the order of an orderable node's children
@@ -85,8 +95,6 @@ pub(crate) struct EditedNode {
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
     /// Children the batch entered, added or removed.
     pub(crate) children: BTreeMap<String, EditedChild>,
-    /// The `:source-path` a move in this batch annotated the node with.
-    pub(crate) moved_from: Option<String>,
 }
 
 impl EditedNode {
@@ -128,9 +136,25 @@ pub struct EditTree<'provider> {
     root: EditedNode,
     registry: NodeTypeRegistry<'provider>,
     new_binaries_refused: bool,
-    /// The targets of the batch's copies: Oak commits each before the
-    /// rest, so to the session they are stored content, not added.
-    copied: Vec<ContentPath>,
+    /// The head the whole batch was resolved against, which `test-head`
+    /// names; `head` is this segment's base.
+    batch_head: RecordIdentifier,
+    /// The session builder's touched children, for in-session child order.
+    session: SessionBuilder,
+    /// What the tree has applied, for the save-boundary rule.
+    boundary: SegmentState,
+}
+
+/// Where a tree stands with respect to the save boundary a `copy` is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SegmentState {
+    /// No operation applied yet.
+    #[default]
+    Fresh,
+    /// Transient session operations applied.
+    Transient,
+    /// A `copy`, which commits on its own, applied.
+    Committed,
 }
 
 impl<'provider> EditTree<'provider> {
@@ -147,11 +171,20 @@ impl<'provider> EditTree<'provider> {
             registry: NodeTypeRegistry::new(&root)?,
             root: EditedNode::stored(root.record_identifier()),
             new_binaries_refused: false,
-            copied: Vec::new(),
+            batch_head: head,
+            session: SessionBuilder::default(),
+            boundary: SegmentState::Fresh,
         })
     }
 
-    /// Resolves `operations` in order against the content root of `head`.
+    /// Names the head the whole batch started from, for `test-head`, when
+    /// this tree resolves a later segment of it.
+    pub(crate) fn set_batch_head(&mut self, batch_head: RecordIdentifier) {
+        self.batch_head = batch_head;
+    }
+
+    /// Resolves `operations` in order against the content root of `head`,
+    /// as one segment: a `copy` must be the only operation.
     pub fn resolve(
         provider: &'provider dyn SegmentProvider,
         head: RecordIdentifier,
@@ -199,16 +232,38 @@ impl<'provider> EditTree<'provider> {
             .map_err(|error| error.at_operation(index))
     }
 
+    /// A `copy` commits on its own (specification §0): it must meet a
+    /// fresh tree and end it. The pipeline splits a batch so it always
+    /// does; a caller that does not is refused rather than given a copy of
+    /// stale content.
+    fn enter_segment(&mut self, operation: &Operation) -> EditResult<()> {
+        let commits_on_its_own = operation.commits_on_its_own();
+        self.boundary = match (self.boundary, commits_on_its_own) {
+            (SegmentState::Fresh, true) => SegmentState::Committed,
+            (SegmentState::Fresh | SegmentState::Transient, false) => SegmentState::Transient,
+            _ => {
+                return Err(EditError::rule(
+                    "save-boundary",
+                    "/",
+                    "a copy commits on its own: resolve it in a tree of its own, after the \
+                     operations before it are written",
+                ));
+            }
+        };
+        Ok(())
+    }
+
     fn apply_operation(&mut self, operation: &Operation) -> EditResult<()> {
+        self.enter_segment(operation)?;
         match operation {
             Operation::Test { path, condition } => self.test(path, condition),
             Operation::TestHead { head } => {
-                if *head == self.head {
+                if *head == self.batch_head {
                     Ok(())
                 } else {
                     Err(EditError::refused(EditProblem::PreconditionFailed {
                         path: "/".to_owned(),
-                        details: format!("head is {}, not {head}", self.head),
+                        details: format!("head is {}, not {head}", self.batch_head),
                     }))
                 }
             }
@@ -220,19 +275,21 @@ impl<'provider> EditTree<'provider> {
                 self.check_binaries(property)?;
                 self.check_new_binaries(property)?;
                 let provider = self.provider;
-                let node = self.existing_node_mut(path)?;
+                let node = existing_in(provider, &mut self.root, path)?;
                 set_property(provider, node, name, Some(property.clone()))?;
+                self.session.update(path);
                 Ok(())
             }
             Operation::RemoveProperty { path, name } => {
                 let provider = self.provider;
-                let node = self.existing_node_mut(path)?;
+                let node = existing_in(provider, &mut self.root, path)?;
                 if !set_property(provider, node, name, None)? {
                     return Err(EditError::refused(EditProblem::PropertyNotFound {
                         path: path.as_str().to_owned(),
                         name: name.clone(),
                     }));
                 }
+                self.session.update(path);
                 Ok(())
             }
             Operation::AddNode { path, node } => self.add_node(path, node),
@@ -377,12 +434,7 @@ impl<'provider> EditTree<'provider> {
     /// The overlay node at `path`, entering it (and its ancestors) into the
     /// overlay; refused when the node does not exist.
     pub(crate) fn existing_node_mut(&mut self, path: &ContentPath) -> EditResult<&mut EditedNode> {
-        let segments: Vec<&str> = path.segments().collect();
-        enter(self.provider, &mut self.root, &segments)?.ok_or_else(|| {
-            EditError::refused(EditProblem::NodeNotFound {
-                path: path.as_str().to_owned(),
-            })
-        })
+        existing_in(self.provider, &mut self.root, path)
     }
 
     /// The parent path and name of a non-root `path`.
@@ -400,12 +452,36 @@ impl<'provider> EditTree<'provider> {
                 path: path.as_str().to_owned(),
             }));
         }
+        // `MemoryNodeBuilder.remove()`: the removed node is connected, its
+        // name kept as a missing key; then the parent's `:childOrder`.
+        self.session.update(path);
         let provider = self.provider;
-        let parent = self.existing_node_mut(&parent_path)?;
+        let parent = existing_in(provider, &mut self.root, &parent_path)?;
         detach_child(provider, parent, &name)?;
-        session::remove_from_child_order(provider, parent, &name)?;
+        child_order::remove_from_child_order(
+            provider,
+            &mut self.session,
+            parent,
+            &parent_path,
+            &name,
+        )?;
         Ok(())
     }
+}
+
+/// The overlay node at `path` below `root`, entering it (and its
+/// ancestors) into the overlay; refused when the node does not exist.
+pub(crate) fn existing_in<'node>(
+    provider: &dyn SegmentProvider,
+    root: &'node mut EditedNode,
+    path: &ContentPath,
+) -> EditResult<&'node mut EditedNode> {
+    let segments: Vec<&str> = path.segments().collect();
+    enter(provider, root, &segments)?.ok_or_else(|| {
+        EditError::refused(EditProblem::NodeNotFound {
+            path: path.as_str().to_owned(),
+        })
+    })
 }
 
 /// Removes child `name` from `parent`, returning it as an overlay node:
@@ -505,9 +581,10 @@ pub(crate) fn mixins_of(provider: &dyn SegmentProvider, node: &EditedNode) -> Re
     }
 }
 
-/// The names of an overlay node's children, hidden ones included: the
-/// base node's in stored order, then the ones the batch added.
-pub(crate) fn child_names_of(
+/// The names of an overlay node's children, hidden ones included, in no
+/// order the session layer gives them ([`EditTree::child_names`] is that
+/// order): the base node's that remain, then the ones the batch added.
+pub(crate) fn present_child_names(
     provider: &dyn SegmentProvider,
     node: &EditedNode,
 ) -> Result<Vec<String>> {

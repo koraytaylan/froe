@@ -267,3 +267,75 @@ fn a_dry_run_keeps_no_binary_content_in_memory() {
         "only node and index records stay in memory, {kept} segments were kept"
     );
 }
+
+#[test]
+fn a_copy_splits_the_batch_into_commits_published_by_one_head_move() {
+    let scratch = Scratch::new("save-boundary");
+    write_edit_fixture(&scratch.0);
+    let journal_before = crate::journal::read_journal(&scratch.0.join("journal.log"))
+        .unwrap()
+        .len();
+    let outcome = apply_edit(
+        &scratch.0,
+        operations(&[
+            SET_TITLE,
+            r#"{"op":"copy","from":"/content/page","to":"/content/copy"}"#,
+            r#"{"op":"set","path":"/content/page","property":"jcr:title","value":{"type":"String","value":"Later"}}"#,
+        ]),
+        EditOptions::default(),
+    )
+    .unwrap();
+    assert!(outcome.moved_the_head());
+    assert_eq!(
+        crate::journal::read_journal(&scratch.0.join("journal.log"))
+            .unwrap()
+            .len(),
+        journal_before + 1
+    );
+    // The copy saw the title saved before it, not the one set after.
+    assert_eq!(
+        title(&scratch.0, "/content/copy").as_deref(),
+        Some("Welcome")
+    );
+    assert_eq!(title(&scratch.0, "/content/page").as_deref(), Some("Later"));
+    let paths: Vec<&str> = outcome
+        .staged
+        .changes
+        .iter()
+        .map(|change| change.path.as_str())
+        .collect();
+    assert_eq!(paths, ["/content", "/content/copy", "/content/page"]);
+}
+
+#[test]
+fn a_segment_whose_commit_fails_refuses_the_batch_even_if_a_later_one_repairs_it() {
+    // I-5b: Oak stops at the failing save; one commit would have passed.
+    let add = |name: &str| {
+        format!(
+            r#"{{"op":"add-node","path":"/content/{name}","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"5f0c8a1e-2b3d-4c5e-8f60-718293a4b5c6"}}}}}}"#
+        )
+    };
+    let (first, second) = (add("a"), add("b"));
+    let copy = r#"{"op":"copy","from":"/content/page","to":"/content/copy"}"#;
+    let remove = r#"{"op":"remove-node","path":"/content/b"}"#;
+    let scratch = Scratch::new("failing-segment");
+    write_edit_fixture(&scratch.0);
+    plan_edit(
+        &scratch.0,
+        &operations(&[&first, &second, remove]),
+        &EditOptions::default(),
+    )
+    .unwrap();
+    let Err(EditError::Refused { problem, .. }) = plan_edit(
+        &scratch.0,
+        &operations(&[&first, &second, copy, remove]),
+        &EditOptions::default(),
+    ) else {
+        panic!("the failing segment was accepted");
+    };
+    let EditProblem::Refused { rule, details, .. } = &problem else {
+        panic!("{problem}");
+    };
+    assert_eq!(*rule, "IndexUpdate");
+    assert!(details.contains("constraint 30"), "{details}");
+}

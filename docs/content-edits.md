@@ -110,11 +110,6 @@ refused whole, before anything is published, naming the rule and the path
   unique key;
 - autocreated values froe cannot determine (`jcr:created`, `jcr:createdBy`,
   …) — supply them in the batch;
-- a reorder whose result would depend on an order Oak does not pin (a
-  `:childOrder` missing children);
-- a `copy` placed after an operation that changed its source or its target
-  parent: Oak commits a workspace copy on its own, from the stored state,
-  so put copies first;
 - new binary content in a store that uses an external blob store.
 
 ### If something goes wrong
@@ -131,6 +126,20 @@ An edit batch is a file of JSON lines: one operation per line, blank lines
 skipped. The batch is one commit — every operation applies or none does —
 and each operation sees the effect of the ones before it, as successive JCR
 `Session` calls before one `save()` do.
+
+A `copy` is a save boundary: Oak's `Workspace.copy` commits on its own, so
+froe stands for `save()` before it and continues the batch from the copy's
+commit. Every commit check runs at each boundary — a batch whose earlier
+part Oak would refuse to save is refused, even if a later operation would
+have repaired it — and the head still moves once, at the end. After the
+boundary, a node the batch added or copied is ordinary stored content: a
+later `move` or `rename` of it records its `:source-path`.
+
+Where an operation rebuilds a `:childOrder` from children it does not list
+(`order-before … null`, a move into or a rename under an orderable parent),
+the unlisted children come in the order Oak's session gives them: the ones
+the batch has not touched in stored order, then the touched ones in Java
+`HashMap` order, as Oak's session builder keeps them.
 
 ## Operations
 

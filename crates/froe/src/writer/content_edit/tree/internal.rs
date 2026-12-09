@@ -23,7 +23,9 @@ impl<'provider> EditTree<'provider> {
             registry: NodeTypeRegistry::new(&NodeState::new(provider, root))?,
             root: EditedNode::stored(root),
             new_binaries_refused: false,
-            copied: Vec::new(),
+            batch_head: head,
+            session: super::SessionBuilder::default(),
+            boundary: super::SegmentState::Fresh,
         })
     }
 

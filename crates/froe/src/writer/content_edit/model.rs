@@ -627,3 +627,38 @@ pub enum Operation {
         mixins: Vec<String>,
     },
 }
+
+impl Operation {
+    /// Whether the JCR call this operation stands for commits on its own
+    /// rather than joining the session's pending changes: a *save
+    /// boundary* (`write-session-semantics.md` §0). `Workspace.copy` reads
+    /// the persisted head and commits, so the operations before it are
+    /// saved first and the ones after it start from its commit.
+    #[must_use]
+    pub fn commits_on_its_own(&self) -> bool {
+        matches!(self, Operation::Copy { .. })
+    }
+}
+
+/// The batch cut at its save boundaries: the ranges of `operations` Oak
+/// commits one by one, in order. An operation that commits on its own is a
+/// range by itself; the transient operations between two of them form one
+/// range, saved together.
+#[must_use]
+pub(crate) fn save_segments(operations: &[Operation]) -> Vec<std::ops::Range<usize>> {
+    let mut segments = Vec::new();
+    let mut start = 0;
+    for (index, operation) in operations.iter().enumerate() {
+        if operation.commits_on_its_own() {
+            if start < index {
+                segments.push(start..index);
+            }
+            segments.push(index..index + 1);
+            start = index + 1;
+        }
+    }
+    if start < operations.len() {
+        segments.push(start..operations.len());
+    }
+    segments
+}

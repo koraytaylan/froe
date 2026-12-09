@@ -2,6 +2,15 @@
 //! content, run the hooks over what was written, maintain the synchronous
 //! indexes, write their storage. Nothing is published here.
 //!
+//! A batch is cut at its save boundaries (`write-session-semantics.md`
+//! §0): each segment — the transient operations between two boundaries, or
+//! a `copy`, which commits on its own — is resolved over the head the
+//! previous segment committed, written, checked by the hooks and indexed
+//! exactly as an Oak commit would be, and its result is the next segment's
+//! base. A segment Oak's commit would fail refuses the whole batch. The
+//! last segment's head is the one the caller publishes, so the batch is
+//! still one head move.
+//!
 //! The same sequence serves the lockless dry run — written into memory
 //! over a read-only store ([`StagedSegments`]) — and the apply under the
 //! lock, written into the store's fresh archives. Each writer is finished
@@ -9,9 +18,11 @@
 //! read, or referenced by a later segment, once its segment is in the
 //! store.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::{Arc, RwLock};
 
+use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::content::template::{Template, read_template};
 use crate::content::value::read_string;
@@ -22,9 +33,9 @@ use crate::segment::record::RecordIdentifier;
 use crate::segment::view::{SegmentBytes, SegmentView};
 use crate::writer::content_edit::hooks::Hooks;
 use crate::writer::content_edit::index_maintenance::{IndexReport, maintain};
-use crate::writer::content_edit::model::Operation;
+use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
 use crate::writer::content_edit::problem::EditResult;
-use crate::writer::content_edit::tree::{ContentChange, EditTree, WrittenBinary};
+use crate::writer::content_edit::tree::{ChangeScope, ContentChange, EditTree, WrittenBinary};
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::BuiltSegment;
 
@@ -35,7 +46,9 @@ pub struct StagedBatch {
     pub head_before: RecordIdentifier,
     /// The super-root to publish; `None` when the batch changes nothing.
     pub head_after: Option<RecordIdentifier>,
-    /// Every content change, in path order.
+    /// Every content change from `head_before` to `head_after`, in path
+    /// order: across save boundaries, each path once, with its record
+    /// before the batch and after it.
     pub changes: Vec<ContentChange>,
     /// The synchronous index deltas and the definitions left to lanes.
     pub index: IndexReport,
@@ -43,8 +56,9 @@ pub struct StagedBatch {
     pub binaries: Vec<WrittenBinary>,
 }
 
-/// Resolves, writes and checks `operations` over `head`. `new_writer`
-/// opens a writer whose records `provider` can read once it is finished.
+/// Resolves, writes and checks `operations` over `head`, segment by
+/// segment. `new_writer` opens a writer whose records `provider` can read
+/// once it is finished.
 pub(crate) fn stage<Sink: SegmentSink>(
     provider: &dyn SegmentProvider,
     head: RecordIdentifier,
@@ -52,41 +66,198 @@ pub(crate) fn stage<Sink: SegmentSink>(
     refuse_new_binaries: bool,
     new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
 ) -> EditResult<StagedBatch> {
-    let mut tree = EditTree::new(provider, head)?;
-    if refuse_new_binaries {
-        tree.refuse_new_binaries();
+    let batch = Batch {
+        provider,
+        head,
+        operations,
+        refuse_new_binaries,
+    };
+    let mut base = head;
+    let mut commits = Vec::new();
+    for segment in save_segments(operations) {
+        if let Some(commit) = batch.commit_segment(base, segment, new_writer)? {
+            base = commit.head;
+            commits.push(commit);
+        }
     }
-    for (index, operation) in operations.iter().enumerate() {
-        tree.apply(index, operation)?;
-    }
-    let mut writer = new_writer()?;
-    let Some(written) = tree.write(&mut writer)? else {
+    batch.combine(base, commits)
+}
+
+/// The batch being staged.
+struct Batch<'batch> {
+    provider: &'batch dyn SegmentProvider,
+    head: RecordIdentifier,
+    operations: &'batch [Operation],
+    refuse_new_binaries: bool,
+}
+
+/// What one segment's commit wrote.
+struct SegmentCommit {
+    head: RecordIdentifier,
+    changes: Vec<ContentChange>,
+    index: IndexReport,
+    binaries: Vec<WrittenBinary>,
+}
+
+impl Batch<'_> {
+    /// One Oak commit: the `segment`'s operations over `base`, written,
+    /// checked by the hooks, with the synchronous indexes maintained.
+    /// `None` when the segment changes nothing.
+    fn commit_segment<Sink: SegmentSink>(
+        &self,
+        base: RecordIdentifier,
+        segment: Range<usize>,
+        new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
+    ) -> EditResult<Option<SegmentCommit>> {
+        let provider = self.provider;
+        let mut tree = EditTree::new(provider, base)?;
+        tree.set_batch_head(self.head);
+        if self.refuse_new_binaries {
+            tree.refuse_new_binaries();
+        }
+        for index in segment {
+            tree.apply(index, &self.operations[index])?;
+        }
+        let mut writer = new_writer()?;
+        let Some(written) = tree.write(&mut writer)? else {
+            writer.finish()?;
+            return Ok(None);
+        };
         writer.finish()?;
-        return Ok(StagedBatch {
-            head_before: head,
+        drop(tree);
+
+        Hooks::new(provider, written.root)?.check(&written.changes)?;
+
+        let (index_tree, index) = maintain(provider, base, written.root, &written.changes)?;
+        let mut writer = new_writer()?;
+        let indexed = index_tree.write(&mut writer)?;
+        writer.finish()?;
+        Ok(Some(SegmentCommit {
+            head: indexed.map_or(written.head, |indexed| indexed.head),
+            changes: written.changes,
+            index,
+            binaries: written.binaries,
+        }))
+    }
+
+    /// The batch's result from its segments' commits, `head_after` the
+    /// last one's head.
+    fn combine(
+        &self,
+        head_after: RecordIdentifier,
+        commits: Vec<SegmentCommit>,
+    ) -> EditResult<StagedBatch> {
+        let mut staged = StagedBatch {
+            head_before: self.head,
             head_after: None,
             changes: Vec::new(),
             index: IndexReport::default(),
             binaries: Vec::new(),
-        });
-    };
-    writer.finish()?;
-    drop(tree);
+        };
+        if commits.is_empty() {
+            return Ok(staged);
+        }
+        staged.head_after = Some(head_after);
+        staged.changes = if commits.len() == 1 {
+            commits[0].changes.clone()
+        } else {
+            let lists: Vec<&[ContentChange]> = commits
+                .iter()
+                .map(|commit| commit.changes.as_slice())
+                .collect();
+            net_changes(self.provider, self.head, head_after, &lists)?
+        };
+        for commit in commits {
+            absorb_index_report(&mut staged.index, commit.index);
+            staged.binaries.extend(commit.binaries);
+        }
+        Ok(staged)
+    }
+}
 
-    Hooks::new(provider, written.root)?.check(&written.changes)?;
+/// The changes several successive commits make, as one change list from
+/// `head_before` to `head_after`: every path any commit changed, a subtree
+/// change subsuming the changes below it, each with the record the path
+/// held before the first commit and holds after the last, in path order.
+/// A path that ends where it began is dropped.
+pub(crate) fn net_changes(
+    provider: &dyn SegmentProvider,
+    head_before: RecordIdentifier,
+    head_after: RecordIdentifier,
+    lists: &[&[ContentChange]],
+) -> Result<Vec<ContentChange>> {
+    let mut scopes: BTreeMap<String, (ContentPath, ChangeScope)> = BTreeMap::new();
+    for change in lists.iter().flat_map(|list| list.iter()) {
+        scopes
+            .entry(change.path.as_str().to_owned())
+            .and_modify(|(_, scope)| {
+                if change.scope == ChangeScope::Subtree {
+                    *scope = ChangeScope::Subtree;
+                }
+            })
+            .or_insert_with(|| (change.path.clone(), change.scope));
+    }
+    let subtrees: Vec<ContentPath> = scopes
+        .values()
+        .filter(|(_, scope)| *scope == ChangeScope::Subtree)
+        .map(|(path, _)| path.clone())
+        .collect();
+    let root_before = content_root(provider, head_before)?;
+    let root_after = content_root(provider, head_after)?;
+    let mut changes = Vec::new();
+    for (path, scope) in scopes.into_values() {
+        if subtrees
+            .iter()
+            .any(|subtree| *subtree != path && path.is_same_or_descendant_of(subtree))
+        {
+            continue;
+        }
+        let before = crate::writer::content_edit::snapshot::node_at(root_before, &path)?
+            .map(|node| node.record_identifier());
+        let after = crate::writer::content_edit::snapshot::node_at(root_after, &path)?
+            .map(|node| node.record_identifier());
+        if before != after {
+            changes.push(ContentChange {
+                path,
+                before,
+                after,
+                scope,
+            });
+        }
+    }
+    Ok(changes)
+}
 
-    let (index_tree, index) = maintain(provider, head, written.root, &written.changes)?;
-    let mut writer = new_writer()?;
-    let indexed = index_tree.write(&mut writer)?;
-    writer.finish()?;
-    let head_after = indexed.map_or(written.head, |indexed| indexed.head);
-    Ok(StagedBatch {
-        head_before: head,
-        head_after: Some(head_after),
-        changes: written.changes,
-        index,
-        binaries: written.binaries,
-    })
+fn content_root(provider: &dyn SegmentProvider, head: RecordIdentifier) -> Result<NodeState<'_>> {
+    NodeState::new(provider, head)
+        .child_node("root")?
+        .ok_or_else(|| crate::error::Error::InvalidFormat {
+            details: "the super-root has no \"root\" child node".to_owned(),
+        })
+}
+
+/// Folds a later commit's index report into the batch's: each
+/// definition's entries in commit order, the lane and skip lists merged.
+fn absorb_index_report(batch: &mut IndexReport, later: IndexReport) {
+    for delta in later.maintained {
+        match batch
+            .maintained
+            .iter_mut()
+            .find(|existing| existing.path == delta.path)
+        {
+            Some(existing) => {
+                existing.removed.extend(delta.removed);
+                existing.added.extend(delta.added);
+            }
+            None => batch.maintained.push(delta),
+        }
+    }
+    batch.on_lane.extend(later.on_lane);
+    batch.on_lane.sort();
+    batch.on_lane.dedup();
+    batch.skipped.extend(later.skipped);
+    batch.skipped.sort();
+    batch.skipped.dedup();
 }
 
 type StagedSegment = (Arc<ParsedSegment>, Arc<Vec<u8>>);

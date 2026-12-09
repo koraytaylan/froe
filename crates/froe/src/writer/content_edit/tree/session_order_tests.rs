@@ -1,0 +1,369 @@
+//! Save boundaries and in-session child order, reproduced rather than
+//! refused (`write-session-semantics.md` §0, §4, §5): the cases plan 0011
+//! refused as `R-copy` and `R-child-order`, each now checked against the
+//! order Oak's session builder produces.
+//!
+//! The expected orders are computed independently of the production model:
+//! untouched names by the map-record sort of §4.2, touched names by the
+//! closed form of §4.3 over the JDK-verified spread hash.
+
+use crate::content::node::PropertyValues;
+use crate::hashing::{compare_utf16_strings, map_entry_hash};
+use crate::java_hash::spread_hash;
+use crate::segment::record::RecordIdentifier;
+use crate::writer::content_edit::fixture::{Node, apply, node, operations, standard_types, store};
+use crate::writer::content_edit::model::save_segments;
+use crate::writer::content_edit::node_types::value_text;
+use crate::writer::content_edit::problem::{EditError, EditProblem};
+use crate::writer::content_edit::tree::EditTree;
+use crate::writer::memory_segments::MemorySegments;
+
+fn content() -> (MemorySegments, RecordIdentifier) {
+    let mut bag = Node::typed("nt:unstructured");
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+        bag = bag.child(name, Node::typed("nt:folder"));
+    }
+    let mut mixin_ordered = Node::typed("nt:folder").mixin("mix:orderable");
+    for name in ["k1", "k2", "k3", "k4", "k5"] {
+        mixin_ordered = mixin_ordered.child(name, Node::typed("nt:folder"));
+    }
+    let unlisted = Node::typed("nt:unstructured")
+        .child("p", Node::typed("nt:folder"))
+        .child("q", Node::typed("nt:folder"))
+        .child("r", Node::typed("nt:folder"))
+        .names(":childOrder", &["p"]);
+    let plain = Node::typed("nt:folder")
+        .child(
+            "x",
+            Node::typed("nt:folder").child("deep", Node::typed("nt:folder")),
+        )
+        .child("y", Node::typed("nt:folder"));
+    store(
+        &standard_types(),
+        vec![(
+            "content",
+            Node::typed("sling:Folder")
+                .child("bag", bag)
+                .child("mixin-ordered", mixin_ordered)
+                .child("unlisted", unlisted)
+                .child("plain", plain),
+        )],
+    )
+}
+
+fn texts(
+    store: &MemorySegments,
+    head: RecordIdentifier,
+    at: &str,
+    name: &str,
+) -> Option<Vec<String>> {
+    let property = node(store, head, at)?.property(name).unwrap()?;
+    Some(match property.values {
+        PropertyValues::Single(value) => vec![value_text(&value)],
+        PropertyValues::Multiple(values) => values.iter().map(value_text).collect(),
+    })
+}
+
+fn order(store: &MemorySegments, head: RecordIdentifier, at: &str) -> Option<Vec<String>> {
+    texts(store, head, at, ":childOrder")
+}
+
+fn applied(lines: &[&str]) -> (MemorySegments, RecordIdentifier) {
+    let (mut store, head) = content();
+    let written = apply(&mut store, head, lines).unwrap().unwrap();
+    (store, written.head)
+}
+
+fn set(path: &str) -> String {
+    format!(
+        r#"{{"op":"set","path":"{path}","property":"p","value":{{"type":"String","value":"1"}}}}"#
+    )
+}
+
+/// §4.2: a written child map enumerates by unsigned map hash, then name.
+fn base_order(names: &[&str]) -> Vec<String> {
+    let mut names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    names.sort_by(|first, second| {
+        map_entry_hash(first)
+            .cmp(&map_entry_hash(second))
+            .then_with(|| compare_utf16_strings(first, second))
+    });
+    names
+}
+
+/// §4.3's closed form: the existing names of `touched` (in insertion
+/// order) as `new HashMap<>(nodes)` iterates them.
+fn touched_order(touched: &[&str], existing: &[&str]) -> Vec<String> {
+    // Capacity doubles past three quarters full; the copy is presized to
+    // the smallest power of two at least `ceil(count / 0.75)`.
+    let count = touched.len();
+    let mut capacity: i32 = 16;
+    while count * 4 > capacity as usize * 3 {
+        capacity *= 2;
+    }
+    let copied = (count * 4).div_ceil(3).next_power_of_two() as i32;
+    let mut keyed: Vec<(i32, i32, usize)> = touched
+        .iter()
+        .enumerate()
+        .map(|(position, name)| {
+            let hash = spread_hash(name);
+            (hash & (copied - 1), hash & (capacity - 1), position)
+        })
+        .collect();
+    keyed.sort_unstable();
+    keyed
+        .into_iter()
+        .map(|(_, _, position)| touched[position])
+        .filter(|name| existing.contains(name))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn touched_children_follow_the_untouched_ones_in_hash_map_order() {
+    // I-4a: writes touch f, b, the new node and the removed d; a is
+    // untouched until it is reordered to the end.
+    let (store, head) = applied(&[
+        &set("/content/bag/f"),
+        &set("/content/bag/b"),
+        r#"{"op":"add-node","path":"/content/bag/new","primaryType":"nt:folder"}"#,
+        r#"{"op":"remove-node","path":"/content/bag/d"}"#,
+        r#"{"op":"order-before","path":"/content/bag/a","before":null}"#,
+    ]);
+    let mut expected = base_order(&["c", "e", "g", "h"]);
+    expected.extend(touched_order(&["f", "b", "new", "d"], &["f", "b", "new"]));
+    expected.push("a".to_owned());
+    // The touched names are not where the base order would put them.
+    let mut untouched = base_order(&["b", "c", "e", "f", "g", "h", "new"]);
+    untouched.push("a".to_owned());
+    assert_ne!(expected, untouched);
+    assert_eq!(order(&store, head, "/content/bag"), Some(expected));
+}
+
+#[test]
+fn a_move_flushes_the_session_and_resets_the_order() {
+    // I-4b: the move's source-path walk reaches the root, which discards
+    // every touched name; only the move's own writes touch afterwards.
+    let (store, head) = applied(&[
+        &set("/content/bag/f"),
+        &set("/content/bag/b"),
+        r#"{"op":"add-node","path":"/content/bag/new","primaryType":"nt:folder"}"#,
+        r#"{"op":"move","from":"/content/plain/y","to":"/content/bag/zz"}"#,
+        r#"{"op":"order-before","path":"/content/bag/a","before":null}"#,
+    ]);
+    let mut expected = base_order(&["b", "c", "d", "e", "f", "g", "h", "new"]);
+    expected.push("zz".to_owned());
+    expected.push("a".to_owned());
+    assert_eq!(order(&store, head, "/content/bag"), Some(expected));
+}
+
+#[test]
+fn a_move_into_a_parent_with_unlisted_children_rebuilds_its_order() {
+    // Plan 0011 refused this (R-child-order): q and r are unlisted.
+    let (store, head) =
+        applied(&[r#"{"op":"move","from":"/content/plain/x","to":"/content/unlisted/x"}"#]);
+    let mut expected = vec!["p".to_owned()];
+    expected.extend(base_order(&["q", "r"]));
+    expected.push("x".to_owned());
+    assert_eq!(order(&store, head, "/content/unlisted"), Some(expected));
+}
+
+#[test]
+fn order_before_an_unlisted_sibling_uses_the_builder_order() {
+    // Plan 0011 refused this (R-child-order).
+    let (store, head) =
+        applied(&[r#"{"op":"order-before","path":"/content/unlisted/r","before":"q"}"#]);
+    assert_eq!(
+        order(&store, head, "/content/unlisted"),
+        Some(vec!["p".to_owned(), "r".to_owned(), "q".to_owned()])
+    );
+    let (store, head) =
+        applied(&[r#"{"op":"order-before","path":"/content/unlisted/p","before":null}"#]);
+    let mut expected = base_order(&["q", "r"]);
+    expected.push("p".to_owned());
+    assert_eq!(order(&store, head, "/content/unlisted"), Some(expected));
+}
+
+#[test]
+fn a_rename_under_a_mixin_orderable_parent_keeps_its_base_position() {
+    // I-4c: no :childOrder, so the position comes from the base order.
+    let original = base_order(&["k1", "k2", "k3", "k4", "k5"]);
+    let renamed = &original[0];
+    let line =
+        format!(r#"{{"op":"rename","path":"/content/mixin-ordered/{renamed}","name":"zz"}}"#);
+    let (store, head) = applied(&[&line]);
+    let mut expected = original.clone();
+    expected[0] = "zz".to_owned();
+    assert_eq!(
+        order(&store, head, "/content/mixin-ordered"),
+        Some(expected)
+    );
+}
+
+#[test]
+fn a_copy_of_a_source_with_unlisted_children_orders_them_by_the_store() {
+    // Plan 0011 refused this (R-child-order): the copy's :childOrder lists
+    // the source's listed children, then the unlisted ones in stored order.
+    let (store, head) =
+        applied(&[r#"{"op":"copy","from":"/content/unlisted","to":"/content/plain/u2"}"#]);
+    let mut expected = vec!["p".to_owned()];
+    expected.extend(base_order(&["q", "r"]));
+    assert_eq!(order(&store, head, "/content/plain/u2"), Some(expected));
+}
+
+#[test]
+fn a_copy_after_edits_copies_the_saved_state() {
+    // Plan 0011 refused a copy after an edit of its source (R-copy). The
+    // operations before the copy are saved first, so it copies them.
+    let (store, head) = applied(&[
+        r#"{"op":"set","path":"/content/plain/x","property":"t","value":{"type":"String","value":"v"}}"#,
+        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
+        r#"{"op":"set","path":"/content/plain/x","property":"t","value":{"type":"String","value":"later"}}"#,
+    ]);
+    assert_eq!(
+        texts(&store, head, "/content/plain/x2", "t"),
+        Some(vec!["v".to_owned()])
+    );
+    assert_eq!(
+        texts(&store, head, "/content/plain/x", "t"),
+        Some(vec!["later".to_owned()])
+    );
+}
+
+#[test]
+fn a_node_copied_or_added_before_a_save_boundary_moves_as_persisted_content() {
+    // I-5a. Plan 0011 refused moving a copy in the same batch (R-copy).
+    let (mut store, head) = content();
+    let written = apply(
+        &mut store,
+        head,
+        &[
+            r#"{"op":"set","path":"/content/plain/x","property":"t","value":{"type":"String","value":"v"}}"#,
+            r#"{"op":"add-node","path":"/content/plain/fresh","primaryType":"nt:folder"}"#,
+            r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
+            r#"{"op":"move","from":"/content/plain/x2","to":"/content/plain/x3"}"#,
+            r#"{"op":"move","from":"/content/plain/x3/deep","to":"/content/plain/deep"}"#,
+            r#"{"op":"rename","path":"/content/plain/fresh","name":"fresh2"}"#,
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    let new = written.head;
+    assert!(node(&store, new, "/content/plain/x2").is_none());
+    assert_eq!(
+        texts(&store, new, "/content/plain/x3", "t"),
+        Some(vec!["v".to_owned()])
+    );
+    assert_eq!(
+        texts(&store, new, "/content/plain/x3", ":source-path"),
+        Some(vec!["/content/plain/x2".to_owned()])
+    );
+    // Moved below an ancestor moved in the same segment: the ancestor's
+    // annotation, extended.
+    assert_eq!(
+        texts(&store, new, "/content/plain/deep", ":source-path"),
+        Some(vec!["/content/plain/x2/deep".to_owned()])
+    );
+    // Added in the first segment, so no longer transiently added.
+    assert_eq!(
+        texts(&store, new, "/content/plain/fresh2", ":source-path"),
+        Some(vec!["/content/plain/fresh".to_owned()])
+    );
+    // The net change list: x2 came and went, so it is not listed.
+    let paths: Vec<&str> = written
+        .changes
+        .iter()
+        .map(|change| change.path.as_str())
+        .collect();
+    assert!(!paths.contains(&"/content/plain/x2"));
+    assert!(paths.contains(&"/content/plain/x3"));
+    for change in &written.changes {
+        let reached = node(&store, new, change.path.as_str()).map(|node| node.record_identifier());
+        assert_eq!(reached, change.after, "{}", change.path);
+        let stored = node(&store, head, change.path.as_str()).map(|node| node.record_identifier());
+        assert_eq!(stored, change.before, "{}", change.path);
+    }
+}
+
+#[test]
+fn a_head_test_after_a_copy_names_the_batch_head() {
+    let (mut store, head) = content();
+    let test_head = format!(r#"{{"op":"test","head":"{head}"}}"#);
+    apply(
+        &mut store,
+        head,
+        &[
+            r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
+            &test_head,
+        ],
+    )
+    .unwrap()
+    .unwrap();
+}
+
+#[test]
+fn the_batch_is_cut_around_every_copy() {
+    let lines = [
+        &set("/content/bag/a") as &str,
+        r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#,
+        r#"{"op":"copy","from":"/content/plain/y","to":"/content/plain/y2"}"#,
+        &set("/content/bag/b"),
+        &set("/content/bag/c"),
+    ];
+    assert_eq!(save_segments(&operations(&lines)), [0..1, 1..2, 2..3, 3..5]);
+    assert_eq!(
+        save_segments(&operations(&[lines[1]])),
+        std::iter::once(0..1).collect::<Vec<_>>()
+    );
+    assert!(save_segments(&[]).is_empty());
+}
+
+#[test]
+fn one_tree_refuses_a_copy_that_is_not_its_only_operation() {
+    let (store, head) = content();
+    for lines in [
+        [
+            set("/content/bag/a"),
+            r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#.to_owned(),
+        ],
+        [
+            r#"{"op":"copy","from":"/content/plain/x","to":"/content/plain/x2"}"#.to_owned(),
+            set("/content/bag/a"),
+        ],
+    ] {
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let Err(EditError::Refused { operation, problem }) =
+            EditTree::resolve(&store, head, &operations(&lines))
+        else {
+            panic!("{lines:?} resolved in one tree");
+        };
+        assert_eq!(operation, Some(1));
+        assert!(
+            matches!(
+                problem,
+                EditProblem::Refused {
+                    rule: "save-boundary",
+                    ..
+                }
+            ),
+            "{problem}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_into_its_own_subtree_is_refused() {
+    // I-5c: Oak recurses until StackOverflowError.
+    let (mut store, head) = content();
+    let Err(EditError::Refused { problem, .. }) = apply(
+        &mut store,
+        head,
+        &[r#"{"op":"copy","from":"/content/plain","to":"/content/plain/x/inside"}"#],
+    ) else {
+        panic!("the copy was accepted");
+    };
+    assert!(
+        matches!(problem, EditProblem::IntoItself { .. }),
+        "{problem}"
+    );
+}

@@ -5,7 +5,7 @@
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
-use crate::writer::content_edit::model::{ContentPath, Operation};
+use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
 use crate::writer::content_edit::snapshot::node_at;
 use crate::writer::content_edit::tree::{EditTree, WrittenContent};
 use crate::writer::content_edit::{EditResult, parse_operation};
@@ -585,21 +585,59 @@ pub(crate) fn path(text: &str) -> ContentPath {
     ContentPath::parse(text).unwrap()
 }
 
-/// Resolves and writes `lines` over `store`, merging what was written
-/// into it.
+/// Resolves and writes `lines` over `store`, segment by segment as the
+/// pipeline cuts a batch at its save boundaries, merging what was written
+/// into it. No hook runs: the tree's own effects are what is under test.
 pub(crate) fn apply(
     store: &mut MemorySegments,
     head: RecordIdentifier,
     lines: &[&str],
 ) -> EditResult<Option<WrittenContent>> {
-    let (written, segments) = {
-        let tree = EditTree::resolve(store, head, &operations(lines))?;
-        let mut writer = writer();
-        let written = tree.write(&mut writer)?;
-        (written, writer.finish()?)
-    };
-    store.segments.extend(segments.segments);
-    Ok(written)
+    let operations = operations(lines);
+    let mut base = head;
+    let mut commits: Vec<WrittenContent> = Vec::new();
+    for segment in save_segments(&operations) {
+        let (written, segments) = {
+            let mut tree = EditTree::new(store, base)?;
+            tree.set_batch_head(head);
+            for index in segment {
+                tree.apply(index, &operations[index])?;
+            }
+            let mut writer = writer();
+            let written = tree.write(&mut writer)?;
+            (written, writer.finish()?)
+        };
+        store.segments.extend(segments.segments);
+        if let Some(written) = written {
+            base = written.head;
+            commits.push(written);
+        }
+    }
+    if commits.len() <= 1 {
+        return Ok(commits.pop());
+    }
+    let lists: Vec<&[crate::writer::content_edit::tree::ContentChange]> = commits
+        .iter()
+        .map(|commit| commit.changes.as_slice())
+        .collect();
+    let changes = crate::writer::content_edit::pipeline::net_changes(store, head, base, &lists)?;
+    let last = commits
+        .pop()
+        .unwrap_or_else(|| unreachable!("two or more commits"));
+    Ok(Some(WrittenContent {
+        changes,
+        nodes_written: commits
+            .iter()
+            .map(|commit| commit.nodes_written)
+            .sum::<usize>()
+            + last.nodes_written,
+        binaries: commits
+            .into_iter()
+            .flat_map(|commit| commit.binaries)
+            .chain(last.binaries)
+            .collect(),
+        ..last
+    }))
 }
 
 pub(crate) fn node<'store>(
