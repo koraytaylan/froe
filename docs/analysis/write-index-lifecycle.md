@@ -1,0 +1,843 @@
+# Index-definition lifecycle inside a synchronous commit
+
+Behaviour-exact specification of what Oak's synchronous `IndexUpdate` does, in
+the same commit, when a JCR `Session.save()` (or the commit of a
+`Workspace.copy`) adds, changes, removes, moves or copies index definitions, or
+merely meets a definition whose stored state asks for action — written so that
+each `IndexUpdate` refusal plan 0011 still carries (R-reindex, R-disabler,
+R-nested-definition, R-index-content, R-sync-counter, R-no-property-names,
+R-hybrid, R-mount) can be replaced by a reproduction or confirmed as a commit
+Oak itself cannot make.
+
+Every behaviour below is given one disposition:
+
+* **reproduce** — Oak accepts the commit and acts; froe writes the same bytes
+  (or, where Oak draws a random number or reads the clock, a value Oak itself
+  could have written, stated as such);
+* **Oak fails** — Oak's commit throws; the head does not move; froe refuses
+  the batch with the same failure class and names Oak's exception;
+* **leave to the lane** — the commit writes nothing; an asynchronous lane
+  acts later from the checkpoint→head difference, whoever wrote the head;
+* **decision** — Oak acts, but reproducing it needs a capability this
+  document does not specify; the open choice is listed under "Questions for the
+  user" with a recommended default.
+
+## Sources and revisions
+
+Oak Java is cited as `<module>` and a path below
+`src/main/java/org/apache/jackrabbit/oak/`. The revision read is the one
+[`README.md`](README.md) pins, commit `4984c4cf26a7ca58ae9ce12c63190b7f492bda78`.
+The consumer build is Oak 1.90.0 (tag `jackrabbit-oak-1.90.0`, commit
+`995c2628c9954e1b2232ac65616471111b336ce4`); **every cited file was diffed
+against the tag and the 1.90.0 behaviour is the one specified.** In
+`oak-lucene` 1.90.0 the `oak-search` classes are embedded in the bundle (the
+jar in the image carries `plugins/index/search/**`), so `oak-search` citations
+are to the code the image runs.
+
+| File | Differs between 1.90.0 and trunk in what this document specifies? |
+| --- | --- |
+| `oak-core` `plugins/index/IndexUpdate.java` | yes — trunk's `diff.index` merge (`DiffIndex.applyDiffIndexChanges`) does not exist in 1.90.0; nothing else in the methods cited differs |
+| `oak-core` `plugins/index/property/PropertyIndexEditor.java`, `PropertyIndexEditorProvider.java` | yes — trunk's `FT_OAK-12125` no-op sentinel for a missing `propertyNames`; 1.90.0 throws (§8, F-6) |
+| `oak-search` `plugins/index/search/spi/editor/FulltextIndexEditor.java`, `…/FulltextIndexEditorContext.java`; `oak-lucene` `…/lucene/writer/DefaultIndexWriter.java`, `…/writer/MultiplexingIndexWriter.java`, `…/hybrid/LocalIndexWriterFactory.java` | yes — trunk splits `deleteDocuments` into `deleteDocumentTree`/`deleteDocument` and adds the `FT_OAK-12193`/`FT_OAK-12244` type-change tracking. These change only what a *persisted* Lucene writer receives (§6.6); the hybrid callback path (`propertyUpdated`) and `LocalIndexWriter` (deletes dropped, `close` returns `false`) are unchanged |
+| `oak-search` `plugins/index/search/IndexDefinition.java`, `PropertyDefinition.java` | trunk adds fields (`maxTagLength`, `weightNull`, …) unrelated to `sync`, `unique`, `valuePattern`, `supportsSyncOrNRTIndexing`, `getIndexDefinitionState`, `updateDefinition` |
+| `oak-core` `IndexUpdateProvider.java`, `IndexUtils.java`, `upgrade/IndexDisabler.java`, `property/Multiplexers.java`, `property/OrderedPropertyIndexEditorProvider.java`, `property/ValuePattern.java`, `property/strategy/ContentMirrorStoreStrategy.java`, `property/strategy/UniqueEntryStoreStrategy.java`, `reference/ReferenceEditor.java`, `reference/ReferenceEditorProvider.java`, `counter/NodeCounterEditor.java`, `counter/NodeCounterEditorProvider.java`; `oak-lucene` `LuceneIndexEditorProvider.java`, `LuceneIndexEditorContext.java`, `property/*.java`; `oak-search` `ReindexOperations.java`; `oak-store-spi` `spi/state/ReadOnlyBuilder.java`, `plugins/memory/*`, `spi/commit/EditorDiff.java`, `spi/commit/VisibleEditor.java`; `oak-store-composite` `composite/MountInfoProviderService.java` | identical |
+
+Builds on, and does not repeat:
+
+* [`write-content-edits.md`](write-content-edits.md) — the hook chain, the
+  edit shapes as diffs, the incremental property-family maintenance (**CE §n**);
+* [`index-definitions.md`](index-definitions.md) — discovery, lanes, the
+  reindex bookkeeping, `corrupt`, missing providers, the disabler, stored
+  definitions, hybrid detection (**ID §n**);
+* [`index-property-storage.md`](index-property-storage.md) — storage layouts,
+  key derivation, path filters, type predicates, the reference index, the
+  counter's SipHash chain, the approximate counter (**IPS §n**);
+* [`index-lucene-storage.md`](index-lucene-storage.md) — Lucene directories in
+  the repository (**ILS §n**).
+
+The Sling side was read from the pinned image: the `oak_tar` feature
+(`org.apache.sling.starter-14-oak_tar.slingosgifeature`), the `OSGI-INF/*.xml`
+descriptors of its 1.90.0 jars, and `bin/launch.sh`. Neither the feature nor
+the launcher nor the interop environment sets any of the system properties
+read below (`oak.indexUpdate.ignoreReindexFlags`,
+`oak.indexUpdate.failOnMissingIndexProvider`, `oak.countHashed`,
+`oak.index.useCounterOld`, `oak.multiplexing.readOnlyPrivateUniqueIndex`,
+`oak.lucene.disableStoredIndexDefinition`), so all take their defaults.
+
+---
+
+## 1. What a session can do to a definition, and who reacts
+
+### 1.1 The session's reach
+
+A definition is ordinary content: a node of primary type
+`oak:QueryIndexDefinition` (`> oak:Unstructured`, `- type (STRING) mandatory`,
+`- async (STRING)`, `- reindex (BOOLEAN) IGNORE` —
+`oak-core` `src/main/resources/org/apache/jackrabbit/oak/builtin_nodetypes.cnd`)
+under a node named `oak:index`. `oak:Unstructured` is not orderable and has no
+autocreated items. A session can therefore
+
+* add a definition under any `oak:index` (adding the `oak:index` node itself
+  where the parent's type allows it — `nt:unstructured` does; `mix:indexable`
+  declares `+ oak:index (nt:base) = nt:unstructured`), with any visible
+  properties and children (`TypeEditor` enforcing `type` mandatory, CE §5.1);
+* set, change or remove any **visible** property of a definition —
+  `type`, `async`, `reindex`, `reindex-async`, `reindexCount`, `corrupt`,
+  `supersedes`, `propertyNames`, `seed`, `refresh`, …;
+* remove a definition, or any subtree containing one;
+* move or rename a definition or a subtree containing one, which carries the
+  hidden children along (`MemoryNodeBuilder.moveTo`, CE §5.5);
+* copy a subtree containing one with `Workspace.copy`, which **drops every
+  hidden child and hidden property** (CE §5.6.1).
+
+It can **never** create, change or remove a hidden item (`:index`,
+`:property-index`, `:status`, `:data`, `:index-definition`,
+`:disableIndexesOnNextCycle`, `:oak:mount-*`): `AbstractMutableTree.addChild` /
+`setProperty` check `!isHidden(…)` (CE §3.12, R-hidden). Hidden state is only
+ever written by hooks — for this document, by `IndexUpdate` and the editors it
+runs — or carried along by a move.
+
+### 1.2 The index-editor providers in the pinned image
+
+A scan of every jar in the image for classes implementing
+`plugins/index/IndexEditorProvider` finds exactly these (besides the
+`CompositeIndexEditorProvider` and `WhiteboardIndexEditorProvider`
+aggregators), all registered under `oak_tar` (CE §1.4):
+
+| `type` | Provider (1.90.0) | Returns an editor in the synchronous cycle |
+| --- | --- | --- |
+| `property` | `oak-core` `plugins/index/property/PropertyIndexEditorProvider` | always (`new PropertyIndexEditor(definition, root, callback, mountInfoProvider)`) |
+| `reference` | `oak-core` `plugins/index/reference/ReferenceEditorProvider` | always |
+| `counter` | `oak-core` `plugins/index/counter/NodeCounterEditorProvider` | always (`COUNT_HASH` is `true` by default, `USE_OLD_COUNTER` `false`, so `NodeCounterEditor`) |
+| `ordered` | `oak-core` `plugins/index/property/OrderedPropertyIndexEditorProvider` | never (`null`, after a rate-limited deprecation warning) |
+| `lucene` | `oak-lucene` `plugins/index/lucene/LuceneIndexEditorProvider` (hybrid on: `setIndexingQueue(documentQueue)` ran, CE §1.4) | see §6.4–6.6 |
+
+There is **no** provider for `disabled`, `elasticsearch`, `nodetype` (the
+node-type index is a `property` definition) or any other value. The mount
+information provider is `Mounts.defaultMountInfoProvider()`:
+`oak-store-composite` `composite/MountInfoProviderService.registerMountInfoProvider`
+takes it when no `MountInfoConfig` has paths, and the feature configures none
+(`hasNonDefaultMounts()` is `false`, §7).
+
+### 1.3 Where definitions are consulted
+
+`IndexUpdate.enter(before, after)` runs at the root and at every node the
+commit's diff enters through `childNodeAdded` or `childNodeChanged` — never
+inside a deleted subtree (`childNodeDeleted` creates no `IndexUpdate`), never at
+a hidden node (`VisibleEditor` filters it out first, ID §5.6). At each such
+node — the definitions' **owner** — `collectIndexEditors` reads
+`builder.getChildNode("oak:index")` and judges every child (CE §3.6.1, ID §1.1).
+The **root's** definitions are therefore consulted on every commit; a nested
+owner's only when the diff enters that owner.
+
+---
+
+## 2. The per-definition procedure, exactly
+
+`oak-core` `plugins/index/IndexUpdate.collectIndexEditors(definitions, before)`,
+for each `name` of `definitions.getChildNodeNames()` (order: §2.6), with
+`definition = definitions.getChildNode(name)`, `async = null` (synchronous
+cycle) and `indexPath = owner + "/oak:index/" + name` (`getIndexPath`; `/oak:index/name` at the root):
+
+| Step | Test / action | Outcome |
+| --- | --- | --- |
+| S1 | `isIncluded(null, definition)`: no `async` property, or `async` read **converting** to `STRINGS` contains `nrt` or `sync` | not included → **untouched by the commit** (leave to the lane) |
+| S2 | `type = definition.getString("type")` (strict `STRING`) is `null` | skipped, nothing written |
+| S3 | `definition.getName("jcr:primaryType")` (strict `NAME`) ≠ `oak:QueryIndexDefinition` | skipped (rate-limited warning), nothing written |
+| S4 | `shouldReindex(definition, before, name)` (ID §5.1) | a boolean; may **throw** (§8 F-1) |
+| S5 | `corrupt` present **and** not reindexing | `getValue(Type.DATE)` evaluated (may throw, §8 F-2); then skipped (`CorruptIndexHandler.NOOP`), nothing written |
+| S6 | `editor = provider.getIndexEditor(type, definition, root, callback)` | provider side effects (§2.3) happen here, before any branch; an `IllegalStateException` is caught → definition skipped for this commit, nothing more written; any other exception fails the commit |
+| S7 | `editor == null` | if the definition has an `async` property → only a rate-limited log; else `MissingIndexProviderStrategy.onMissingIndex` (§2.4) |
+| S8 | `editor != null && shouldReindex` | §2.5 |
+| S9 | `editor != null && !shouldReindex` | `getAsyncLaneName(definition.getNodeState(), indexPath)` evaluated **first** (may throw, §8 F-3); if it is `null` (no `async`), `IndexDisabler.disableOldIndexes` (§5); the editor joins the incremental set |
+
+After the loop, `enter` runs **one** traversal
+`EditorDiff.process(VisibleEditor.wrap(CompositeEditor(reindex editors)), MISSING_NODE, after)`
+over the owner's subtree, rethrowing its `CommitFailedException`, and only then
+calls `enter(before, after)` on the incremental editors.
+
+### 2.1 Who reaches which branch
+
+`shouldReindex` returns `false` whenever `isMatchingIndexMode` fails — i.e.
+whenever the definition has an `async` property, whatever its values (ID §2.2,
+§5.1; the `elasticsearch` exemption is moot, no provider exists). Hence in the
+synchronous cycle:
+
+| Definition | Reindex branch reachable? | Incremental branch |
+| --- | --- | --- |
+| no `async` | yes | yes, disabler runs |
+| `async` containing `nrt`/`sync` | **never** — a new definition or `reindex = true` is ignored by the sync cycle; the lane reindexes it | yes, disabler **not** run (lane name non-null) |
+| `async` without `nrt`/`sync` | not selected (S1) | — |
+
+### 2.2 The commit's state, as seen by the editors
+
+`IndexUpdateProvider.getRootEditor(before, after, builder, info)`
+(`oak-core` `plugins/index/IndexUpdateProvider.java`) receives the state the
+earlier hooks produced as `after` and `builder = after.builder()`. Every reindex
+traversal and every incremental diff reads **`after`**, an immutable state;
+every write `IndexUpdate` and its editors make goes to `builder`. Consequences
+froe must keep:
+
+* **No editor sees another index's writes, or `IndexUpdate`'s own definition
+  rewrites.** A property index whose `propertyNames` contains `reindex`, `type`
+  or `reindexCount` indexes the values the session committed, not the values
+  `IndexUpdate` writes back (`reindex = false`, `type = disabled`, …). froe
+  must index the post-earlier-hooks state, never its own post-`IndexUpdate`
+  state.
+* **`IndexDisabler` reads the superseded indexes from `builder.getBaseState()`**
+  (= `after`) and writes through `builder` (§5).
+* The definition's base state (`definition.getBaseState()`) is its state in
+  `after`; that is what `ReindexOperations` clones (§6.6) and what
+  `disableOldIndexes` compares against.
+
+### 2.3 Side effects of `getIndexEditor` (step S6)
+
+These happen for every definition reaching S6, **whichever branch follows**
+(including the `reindex-async` switch, which discards the editor):
+
+| `type` | Writes at S6 |
+| --- | --- |
+| `property` | none. The constructor reads `propertyNames` unguarded (§8 F-6), builds `PathFilter.from(definition)` (its `IllegalStateException` for an empty or relative include set — ID §4 — is caught at S6: **the definition is silently not maintained in this commit**) and `new ValuePattern(definition)` (`Pattern.compile`, whose `PatternSyntaxException` is **not** caught: §8 F-7) |
+| `reference` | none |
+| `counter` | if `seed` is absent: `seed = UUID.randomUUID().getMostSignificantBits()` as a `LONG`, and **this commit** hashes with the full 64-bit value; if present, `seed.getValue(LONG).intValue()` (IPS §9.1). `resolution`/`seed` multi-valued → `IllegalStateException` → caught → skipped |
+| `ordered` | none (returns `null`) |
+| `lucene`, no `async` | `LuceneIndexEditorContext` → `FulltextIndexEditorContext.createIndexDefinition(…, asyncIndexing = true)`: `seed` (random `LONG`) if absent; `:index-definition` clone + `creationTimestamp` (`DATE`, now) if absent or `refresh = true` (then `refresh` removed); clone's `seed` corrected otherwise (ID §6.2); and, for a definition of the old format, `IndexDefinition.updateDefinition` rewrites it (§6.6) |
+| `lucene`, `async` with `nrt`/`sync` | none to the repository except through the property callback later (§6.5); but an old-format definition makes the constructor call `updateDefinition` on a `ReadOnlyBuilder` → §8 F-9 |
+
+### 2.4 Missing provider (S7)
+
+Reached for a definition **without** `async` whose type has no provider:
+anything but the five of §1.2. `IndexUpdate.MissingIndexProviderStrategy.onMissingIndex`:
+
+* `disabled` and `ordered` → return (nothing written);
+* `reindex` reads (converting) `true` → return;
+* otherwise, because `IndexUpdateProvider`'s constructor calls
+  `setFailOnMissingIndexProvider(false)` explicitly (the system property is
+  overridden), **`reindex` is set to the `BOOLEAN` `true`** and a warning logged.
+
+The commit writes that one property and nothing else for the definition; every
+later commit finds the flag set and writes nothing. **Disposition: reproduce**
+(replaces the "type with no provider" half of R-reindex). Note that the
+`reindex = true` is the *only* outcome — no `reindexCount`, no hidden-child
+removal, no disabler flag (those need a non-null editor).
+
+### 2.5 The reindex branch (S8)
+
+Exactly ID §5.2, restated as froe's obligations:
+
+1. **The `reindex-async` switch.** If `definition.getBoolean("reindex-async")`
+   (strict `BOOLEAN` `true`) and `definition.getString("async")` is `null` —
+   always the case here, §2.1 — write `async = "async-reindex"` (`STRING`) and
+   nothing else: `reindex`, `reindex-async`, `reindexCount`, hidden children
+   and `corrupt` stay as they are, and no rebuild runs. From the next commit
+   on the definition is not selected by the synchronous cycle (S1); its rebuild
+   belongs to the `async-reindex` lane, which under Sling runs only when the
+   `PropertyIndexAsyncReindexMBean` is invoked (`oak-core` `Oak.java`
+   registers `PropertyIndexAsyncReindex` over
+   `new AsyncIndexUpdate(ASYNC_REINDEX_VALUE, …)`). **Reproduce.**
+2. Otherwise, in this order on the definition builder:
+   `reindex = false` (`BOOLEAN`); `reindexCount = old + 1` (`LONG`; old read
+   converting, default 0 — may throw, §8 F-1); remove every hidden child whose
+   strict `BOOLEAN` `retainNodeInReindex` is not `true` (`removeIndexState`);
+   remove `corrupt` (its `getValue(DATE)` is evaluated for the log line — §8
+   F-2); register the editor for the reindex traversal.
+3. In both cases `IndexDisabler.markDisableFlagIfRequired(indexPath, definition)`
+   (§5.1).
+4. The reindex traversal (once per owner, all reindexed definitions together):
+   `EditorDiff.process(VisibleEditor.wrap(composite), MISSING_NODE, after)` —
+   every visible property of every visible node of the **owner's** subtree in
+   `after` reported as added, every visible child as `childNodeAdded`, hidden
+   items invisible. Because the traversal starts at `MISSING_NODE`, each
+   provider's root editor sees `enter(MISSING_NODE, after)`, which switches the
+   reference editor to `isReindex` (no `newIds` tracking) and the fulltext editor
+   to reindex mode (§6.6).
+
+**What the rebuild leaves, per provider** (scoped to the owner, paths
+owner-relative — §4):
+
+| `type` | Result | froe |
+| --- | --- | --- |
+| `property` (mirror) | `:index` recreated, holding exactly plan 0007's rebuild of this definition over the owner's subtree; an empty `:index` if nothing matched (`checkUniquenessConstraints` on the root editor's `leave` calls `definition.child(":index")`) | reproduce with the rebuild |
+| `property`, `unique = true` | the same with the unique strategy; a key reached twice during the traversal is caught (`getExistingKeys` sees the first insert) and the commit **fails**: `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated property <propertyNames as a Java Set> having value <key>: <first path>")` | reproduce; Oak fails on a duplicate |
+| `reference` | `:references` / `:weakreferences` created lazily for every `REFERENCE` / `WEAKREFERENCE` value (strong ones under the owner-relative path `/jcr:system/jcr:versionStorage…` excluded); no integrity check (no removals) | reproduce (IPS §8.3) |
+| `counter` | `:index` rebuilt by `NodeCounterEditor` over the owner's subtree with this commit's seed (§2.3), resolution and bit mask (IPS §9) — possibly **no `:index` at all** (IPS §9.5) | reproduce (§6.3) |
+| `lucene`, no `async` | a full persisted Lucene index under `:data` plus `:status`, `:index-definition`, `:version` | **decision** (§6.6, Q1) |
+
+The output of a successful property or reference rebuild is independent of the
+traversal order: a mirror tree is a function of its `(key, path)` set, a valid
+unique index has one value per key, and the reference strategy is the mirror.
+Only the approximate counter's `:count_*` draws (IPS §11) depend on order and
+chance, and they are excluded from every comparison.
+
+### 2.6 Iteration order of the definitions, and why it matters once
+
+`definitions.getChildNodeNames()` on a builder nobody has modified yet is the
+child order of the owner's `oak:index` node in `after` — a `SegmentNodeState`,
+since every earlier `EditorHook` returns `builder.getNodeState()`, which a
+`SegmentNodeBuilder` writes to segments. That order is the template's single
+child, or the map record's order (record-layer §7: by hash, ties by name).
+`ModifiedNodeState.getChildNodeNames` (`oak-store-spi`) shortcuts to the base
+order while no child is modified, and the iterable is taken before the loop
+writes anything.
+
+The order is observable in exactly one place: when `disableOldIndexes` (S9)
+sets a sibling's `type` to `disabled` or rewrites its `declaringNodeTypes`, a
+sibling **already judged** earlier in the loop keeps its editor (built from the
+old values) for this commit, while one judged later reads the new values (a
+`disabled` one is skipped). froe must walk definitions in this order.
+
+### 2.7 The order of writes within one owner
+
+At an owner: S1–S9 for every definition in order (S6 side effects, S7 flags,
+§2.5 rewrites, §5 disabler writes); then the reindex traversal; then the
+incremental editors' `enter`, the diff below the owner, and on the way out each
+incremental editor's `leave` (`:index` creation, uniqueness check, reference
+updates, counter `:cnt` updates, hybrid uniqueness validation). Owners are
+visited in diff order, the root first. As with CE §4.7, the bytes depend only
+on the final entry sets, so froe may compute everything first and write each
+definition's storage once — provided the §2.6 order is honoured and the
+failures of §8 are detected before the head moves.
+
+---
+
+## 3. What each session action causes in the same commit
+
+All for a definition **selected** by S1–S3 at an owner the diff enters.
+"Rebuild" means §2.5 step 2–4.
+
+| Session action | `IndexUpdate` in the same commit | Disposition |
+| --- | --- | --- |
+| add a definition (no `async`) whose owner existed before, under its `oak:index` | `before.getChildNode("oak:index").hasChildNode(name)` is false and the new node has no hidden child → **rebuild** even if the session set `reindex = false` | reproduce |
+| add a definition inside an added subtree (owner new) | `before` is `MISSING_NODE` at the owner → the same: rebuild | reproduce |
+| add an `nrt`/`sync` definition | never rebuilt by the sync cycle (§2.1); incremental from this commit on; the lane builds it | reproduce the incremental part (property, reference, counter types); Lucene: §6.5 |
+| add an async-only definition | untouched | leave to the lane |
+| set `reindex = true` (or it is already pending in the head) | rebuild (or the `async-reindex` switch if `reindex-async = true`) | reproduce |
+| set `reindex-async = true` without `reindex` | nothing until a reindex is triggered | reproduce |
+| change other properties (`propertyNames`, `declaringNodeTypes`, `unique`, path filters, `valuePattern`, `entryCount`, …) without `reindex` | **no rebuild**; the definition as it stands in `after` drives this commit's incremental maintenance (S6 reads `builder`, i.e. `after`); entries made under the old configuration stay | reproduce |
+| change `type` | judged by the new type: `disabled`/`ordered` → inert; another provider's type → its editor from now on, existing hidden storage reused as is, no rebuild unless new by name; unknown type → `reindex = true` (§2.4) | reproduce |
+| add or remove `async` | changes selection (S1) from this commit on; no rebuild in the sync cycle | reproduce |
+| set `corrupt` | definition skipped (S5) unless reindexing; a rebuild removes it | reproduce |
+| remove a definition | no `IndexUpdate` action: it is no longer among the children; its hidden storage goes with the node. Other editors see the removal of its visible nodes (e.g. a node-type index declaring `oak:QueryIndexDefinition`) | reproduce |
+| remove, then re-add under the same name in one save | **not new** (the name is in `before`), and the re-added node has no hidden child → **no rebuild**; maintained incrementally from an empty storage (`:index` created empty on the root editor's `leave`) | reproduce |
+| rename or move a definition within the same `oak:index` (or to another owner) | new by name at its destination; its hidden storage moved along → `hasAnyHiddenNodes` → **no rebuild**; maintained incrementally with the moved storage. A definition whose storage had no hidden child (a `reference` index with no references yet, a counter with no hits, a property index… never — `:index` always exists) **is** rebuilt | reproduce |
+| move a subtree containing nested definitions | see §4.4 | reproduce / Oak fails (§8 F-8) |
+| `Workspace.copy` of a subtree containing definitions | the copy drops hidden children and properties (CE §5.6.1) → every copied definition is new and hidden-free → **rebuilt in the copy's own commit**, `reindexCount` = copied value + 1; `reindex`, `seed`, `supersedes` copied as visible properties; `:disableIndexesOnNextCycle` dropped | reproduce |
+| remove a subtree containing nested definitions | no `IndexUpdate` is created inside a deleted subtree; only the enclosing owners' editors remove their entries for the subtree (including the definitions' visible nodes) | reproduce |
+
+**R-index-content** (any edit at or below an `oak:index`, or a subtree
+operation carrying one) is therefore replaced by these rows. What remains
+refused is only what §8 lists as Oak failures and what §6.6 leaves to Q1.
+
+---
+
+## 4. Nested definitions
+
+### 4.1 Scoping
+
+A definition under `/a/b/oak:index/x` has owner `/a/b`. Its editors are created
+at the owner's `IndexUpdate` and entered with the owner's `(before, after)`;
+the diff then feeds them the owner's children by name. Every provider's root
+editor starts its path at `"/"` (`PropertyIndexEditor`, `ReferenceEditor`,
+`NodeCounterEditor`, `FulltextIndexEditor` constructors all set `path = "/"` or
+`name = "/"`), so **every path these editors compute is relative to the owner,
+written with a leading `/`**. Concretely:
+
+| What | Nested at owner `/a/b`, node `/a/b/c/d` |
+| --- | --- |
+| path filter (`includedPaths`, `excludedPaths`) | evaluated on `/c/d`; `includedPaths = ["/c"]` means `/a/b/c` |
+| mirror entry | `:index/<key>/c/d` with `match = true` |
+| unique entry | `:index/<key>` with `entry = ["/c/d"]` |
+| reference entry | `:references/<uuid>/c/d/<property>` (stored without the leading `/`, `ReferenceEditor.put`) |
+| reference version-store exclusion | `isVersionStorePath("/c/d")` — the owner-relative path is compared with `/jcr:system/jcr:versionStorage`, so the exclusion only ever bites for root-owned definitions |
+| counter tree | `:index/c/d` with `:cnt` (IPS §9.4), hashed from the owner (`SipHash(seed)` at the owner, then child names) |
+| hybrid `:property-index` paths | `/c/d` (§6.5) |
+| node-type predicate (`declaringNodeTypes`) | `TypePredicate(root, …)` over the **repository** root `after` — not scoped |
+| `indexPath` (logs, Lucene, disabler) | `/a/b/oak:index/x` |
+
+`IndexDisabler` paths in `supersedes` are resolved from the **repository
+root** (`IndexDisabler.child(rootBuilder, path)`), whatever the owner.
+
+### 4.2 Several definitions
+
+Each selected definition is independent: its own storage, its own uniqueness
+set, its own reference maps and integrity check. A node under several owners is
+indexed once per covering definition, each with its own relative path. A
+reference integrity check (`ReferenceEditor.checkReferentialIntegrity`) runs
+per reference definition over its own storage: removing a referenced node fails
+(`OakIntegrity0001`) if **any** selected reference definition whose owner the
+diff enters holds a strong reference to it — so a nested reference index can
+fail a commit the root one would not, and vice versa (only definitions whose
+owner the diff enters are consulted, CE §5.2).
+
+### 4.3 When a nested definition is consulted
+
+Only when the diff enters its owner: a change at or below the owner, an added
+subtree containing it, or a move/copy destination containing it. A change
+outside the owner never reaches it; a deletion of the owner never consults it.
+**R-nested-definition** is therefore replaced by: maintain every selected
+nested definition whose owner the batch's diff enters, scoped as §4.1.
+
+### 4.4 Moves: the owner enters with `before = MISSING_NODE`
+
+When a moved (or added) subtree contains an owner whose definition has hidden
+storage (so §2.5 does not rebuild it), the owner's `IndexUpdate` and its
+incremental editors are entered with `enter(MISSING_NODE, after)` and the whole
+owner subtree is diffed as additions. Per provider:
+
+| `type` | Effect in that commit | Disposition |
+| --- | --- | --- |
+| `property` mirror | every `(key, relative path)` re-inserted into the moved `:index`: structurally unchanged (counter draws aside) | reproduce |
+| `property` unique | each key re-inserted: `entry` becomes `[path]` followed by the old values ≠ `path` — unchanged for a clean index; each re-inserted key is checked and passes | reproduce |
+| `reference` | the root editor sees `MISSING_NODE` → `isReindex = true`; every reference re-inserted; no ids tracked, no integrity check fires | reproduce |
+| `counter` | every `childNodeAdded` hit is counted **again** on top of the moved `:cnt` values — the moved counter doubles | reproduce (Oak's arithmetic, deterministic) |
+| `lucene` no `async` | the fulltext editor enters reindex mode on the moved directory | decision (Q1) |
+| `lucene` with `nrt`/`sync` | `FulltextIndexEditor.enter` sees `MISSING_NODE` at its root → `enableReindexMode()` → `ReindexOperations.apply` → `setProperty` on the `ReadOnlyBuilder` → **`UnsupportedOperationException`** | **Oak fails** (§8 F-8) |
+
+At the move source nothing of the nested definition is consulted (§3, remove).
+
+---
+
+## 5. `supersedes` and the disabler in a synchronous commit
+
+`oak-core` `plugins/index/upgrade/IndexDisabler.java`, `rootBuilder` being the
+`IndexUpdate` root builder. ID §5.5 gives the reads; here is when each phase
+writes in a synchronous commit.
+
+### 5.1 Raising the flag (reindex branch, §2.5 step 3)
+
+For a definition rebuilt in this commit — or switched to `async-reindex` — with
+`supersedes` (read converting to `STRINGS`): if any entry names an index that
+exists in `after` (`rootBuilder.getBaseState()`) and whose `type` does not read
+strictly as the `STRING` `disabled`, or a `/path/@type` entry whose type is in
+that index's `declaringNodeTypes` (converting to `NAMES`), write the hidden
+`:disableIndexesOnNextCycle = true` (`BOOLEAN`) on the definition. Nothing is
+disabled in this commit. **Reproduce.**
+
+### 5.2 Acting on it (incremental branch, S9; no `async` only)
+
+On a later commit in which the definition reaches S9 — for a root-owned
+definition **any** later synchronous commit, whoever makes it — if `supersedes`
+exists, the builder's flag reads strictly `true` **and** the flag also reads
+true in `definition.getBaseState()` (i.e. it was stored before this commit),
+then for each `supersedes` entry, in its stored order:
+
+* plain path: if `child(rootBuilder, path).exists()` (walked from the
+  repository root on the builder) → set `type = "disabled"` (`STRING`);
+* `/path/@type`: if the index exists and has `declaringNodeTypes`, and the type
+  is in it → rewrite `declaringNodeTypes` as `NAMES` holding the remaining
+  names in **Java `HashSet` iteration order** (`SetUtils.toSet` → `new HashSet<>()`,
+  elements added in stored order; iteration by bucket index
+  `(h ^ (h >>> 16)) & (capacity − 1)` over `String.hashCode()`, capacity 16
+  doubling when the size exceeds 0.75 × capacity, chain order within a bucket
+  being insertion order).
+
+If at least one entry was acted on, remove `:disableIndexesOnNextCycle`;
+otherwise it stays and the same test runs on every later commit, writing
+nothing. The written `type`/`declaringNodeTypes` take effect immediately for
+siblings judged later in the same loop (§2.6). The disabled index's storage is
+left as it is. **Reproduce** — this replaces R-disabler.
+
+Two consequences froe must state to its users and its tests:
+
+* the flag Oak raises in commit *n* is acted on by commit *n + 1* whatever that
+  commit is — under a running Sling, usually a background write, not the next
+  operator save;
+* an `nrt`/`sync` definition never runs the disabler in the sync cycle (S9's
+  lane test), and an async definition never in the sync cycle at all; their
+  flags are acted on by their lane.
+
+---
+
+## 6. Per provider
+
+### 6.1 `property` (mirror and unique)
+
+Incremental: CE §4.1–4.4 and 4.6–4.7, unchanged, applied per selected
+definition at its owner with owner-relative paths (§4.1). Rebuild: plan 0007's
+builder applied to the owner's subtree with relative paths and the relative path
+filter. Mount-decorated children: §7.
+
+### 6.2 `reference`
+
+Incremental: CE §4.5 and §5.2 per definition and owner. Rebuild: §2.5 table.
+
+### 6.3 `counter`, when selected (no `async`, or `async` with `nrt`/`sync`)
+
+`NodeCounterEditor` (`oak-core` `plugins/index/counter/NodeCounterEditor.java`),
+`COUNT_HASH` on:
+
+* `childNodeAdded(name)` / `childNodeDeleted(name)`: `h = SipHash(parentHash, name.hashCode())`,
+  the root's hash being `SipHash(seed)`; if `(h.hashCode() & bitMask) == 0`,
+  `countOffsets[defaultMount] += ±(bitMask + 1)`; the child editor descends
+  (deleted subtrees included, each deleted descendant tested the same way);
+  `childNodeChanged` descends without counting; properties are ignored;
+* `leave` (every node with a non-empty offset map): read `:cnt` (`LONG`, default
+  0) on the mirrored builder `:index/<relative path>` (created through `child`
+  on the way), add the offset; if the result is ≤ 0 remove `:cnt` — the node is
+  **never** removed, because `getChildNodeCount(1) >= 0` is always true — else
+  set `:cnt`. IPS §9.2–9.4 give the SipHash chain and the layout;
+* `getIndexEditor` writes a random `seed` when absent (§2.3; Q2).
+
+The incremental counter is deterministic given the seed actually used in that
+commit. **Reproduce** (replaces R-sync-counter). A definition with `async`
+containing `nrt`/`sync` is counted by the sync cycle too (the provider ignores
+`async`), and additionally by its lane.
+
+### 6.4 `ordered`, `disabled`, unknown types
+
+`ordered`: editor `null`; `onMissingIndex` ignores it; a `reindex = true` on it
+stays forever; nothing written — **inert**. `disabled`: `shouldReindex` false,
+no provider, ignored — **inert**. Any other type without `async`: §2.4
+(**reproduce** the flag); with `nrt`/`sync`: log only — **inert**.
+
+### 6.5 `lucene` with `async` containing `nrt` or `sync` (hybrid / NRT)
+
+`LuceneIndexEditorProvider.getIndexEditor` (1.90.0), synchronous cycle,
+`nrtIndexingEnabled` true, `supportsSyncOrNRTIndexing(definition)` true:
+
+1. `isReindexing()` is always false here (§2.1).
+2. `commitContext` — present for every session commit (`oak-core`
+   `core/MutableRoot.commit` puts a `SimpleCommitContext` into the info map).
+3. writer factory `LocalIndexWriterFactory`: `updateDocument` queues a
+   `LuceneDoc` in the commit's `LuceneDocumentHolder`; `deleteDocuments` drops
+   the delete; `close` returns **`false`** — so `closeWriter` writes no
+   `:status`. The queued documents reach `NRTIndex` (a local, non-repository
+   directory) through `LocalIndexObserver` after the commit. **Nothing of the
+   NRT/sync document path is persisted in the repository**, whether `async`
+   holds `nrt` or `sync` (`isSyncIndexingEnabled` only selects how the queue is
+   drained).
+4. the `IndexDefinition` used: the `IndexTracker`'s for `indexPath` if it has
+   one with a matching node-type registry, else
+   `LuceneIndexDefinition.newLuceneBuilder(root, definition.getNodeState(), indexPath).build()` —
+   which, not being in reindex mode, uses the **stored `:index-definition`**
+   when present (`IndexDefinition.getIndexDefinitionState`). For froe, which
+   runs where no tracker exists, the equivalent is the stored definition if
+   present, else the definition node, evaluated against `after`'s node types.
+   A tracker holding an older *unstored* definition is the one residual way a
+   running Oak can differ; it requires `:index-definition` to be absent.
+5. if that definition `hasSyncPropertyDefinitions()` (a rule with a property
+   definition whose `sync` or `unique` is true, or a `nodeTypeIndex` rule with
+   `sync` — ID §6.3; `IndexDefinition.IndexingRule` adds synthetic
+   `jcr:primaryType`/`jcr:mixinTypes` definitions with `sync` for the latter),
+   a `PropertyIndexUpdateCallback(indexPath, definition, root)` is created over
+   the **original, writable** builder;
+6. the definition builder handed to the editor context is replaced by
+   `new ReadOnlyBuilder(definition.getNodeState())`.
+
+So the only repository writes are the hybrid callback's. **This replaces R-hybrid
+with: reproduce `:property-index`**, plus the Oak failures F-8, F-9, F-10.
+
+#### 6.5.1 When the callback fires
+
+`FulltextIndexEditor.propertyAdded/Changed/Deleted` → `propertyUpdated(before,
+after)` (`oak-search` `plugins/index/search/spi/editor/FulltextIndexEditor.java`):
+only at a node whose path the definition's path filter returns `INCLUDE` for and
+that has an applicable indexing rule (`getApplicableIndexingRule(current)`,
+`current` = after, or before inside a deleted subtree); `pd =
+indexingRule.getConfig(propertyName)`; if non-null,
+`callback.propertyUpdated(path, propertyName, pd, before, after)`. Additionally,
+for each aggregate matcher that aggregates the property through a
+`PropertyInclude`, `propertyUpdated(matcherRootPath, matchedPath + "/" + name, pd, …)`.
+A deleted node fires nothing unless an aggregate matcher keeps the editor
+descending (`childNodeDeleted` returns `null` when the matcher state is empty).
+`path` is the editor's owner-relative path (§4.1). froe needs plan 0010's rule
+and aggregate evaluation to decide this.
+
+#### 6.5.2 What the callback writes
+
+`oak-lucene` `plugins/index/lucene/property/PropertyIndexUpdateCallback.propertyUpdated`,
+for `pd.sync` true only:
+
+* `beforeKeys`/`afterKeys` = `PropertyIndexUtil.encode(PropertyValues.create(p), pd.valuePattern)`
+  of each side (nothing for `BINARY` or an empty array) — the property family's
+  key derivation, IPS §4–§5 — then the shared keys removed from both; if both are
+  empty, nothing.
+* `getIndexNode(propertyRelativePath, unique)`:
+  `:property-index` (created; **if new in this commit**, `retainNodeInReindex = true`
+  `BOOLEAN`) → child `name = propertyRelativePath.replace('/', '_')`.
+  * non-unique: that child, if new, gets `head = "1"` and
+    `storageType = "contentMirror"` (`STRING`s); the target is its child named
+    by `head` (read strictly; a missing `head` → `NullPointerException` from
+    `requireNonNull`, §8 F-11);
+  * unique: that child, if new, gets `storageType = "unique"`; the target is the
+    child itself.
+* non-unique: `ContentMirrorStoreStrategy.update(target, path, …, Set.of(), afterKeys)` —
+  **insertions only, before-keys ignored** (no pruning, ever, in the commit):
+  `<head bucket>/<key>/<path elements…>` with `match = true`, plus counter draws
+  on the bucket and key nodes;
+* unique: `UniqueEntryStoreStrategy(":index", nb -> nb.setProperty("jcr:created", updateTime))`
+  `.update(target, path, …, beforeKeys, afterKeys)` — CE §4.3's remove-then-insert
+  (`remove` drops the key node whenever `entry` has ≤ 1 value, whatever it is),
+  and after **every insert** `jcr:created = updateTime` as a `LONG` on the key
+  node, `updateTime = Clock.SIMPLE.getTime()` (`System.currentTimeMillis()`,
+  no noise by default) taken **once when the callback is constructed**, i.e.
+  once per definition per commit. Counter draws on the property node. The keys
+  are recorded for validation.
+
+Bucket switching (`BucketSwitcher`), stale-bucket removal and unique-entry
+expiry (`PropertyIndexCleaner`, `UniqueIndexCleaner`) run only in the async
+lane: **leave to the lane**.
+
+#### 6.5.3 Uniqueness validation
+
+On the root fulltext editor's `leave`, `callback.done()` →
+`UniquenessConstraintValidator.validate()`: for every recorded
+`(propertyRelativePath, key)`:
+
+1. paths = `PropertyIndexQuery` (the builder's `:property-index/<name>/<key>`
+   `entry` values; it asserts `storageType = "unique"` and **creates** the key
+   node through `child` if absent — and if that node has no `entry`,
+   `getProperty("entry").getValue(…)` throws `NullPointerException`, F-11)
+   chained with `LuceneIndexPropertyQuery` — a `TermQuery(propertyRelativePath, key)`
+   against the tracker's searcher for `indexPath`, top 10 hits, each hit's
+   stored path; empty when the tracker has no index node;
+2. de-duplicated (`toLinkedSet`); if more than one, filtered to paths that
+   exist in `after` **resolved from the repository root** and carry the value at
+   `propertyRelativePath` (for a nested definition the owner-relative paths are
+   resolved from the root — a quirk froe reproduces);
+3. more than one left → `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated for property [<rel>] with value [<key>] for index [<indexPath>]. Indexed paths [<paths>]")`.
+
+The second store needs a term lookup over the persisted Lucene index in the
+head (the state a freshly started Oak's tracker opens): see Q3.
+
+### 6.6 `lucene` without `async` (persisted synchronous Lucene)
+
+With no `async`, `supportsSyncOrNRTIndexing` is false, so the provider takes
+the `DefaultIndexWriterFactory` branch (`MultiplexingIndexWriter` over the
+default mount → `DefaultIndexWriter` on `:data`, suggester `:suggest-data`) and
+the context is created with `asyncIndexing = true`. In the synchronous commit
+this means:
+
+* §2.3's definition bookkeeping on every commit that selects it (random
+  `seed`, `:index-definition` + `creationTimestamp`, `refresh` handling,
+  old-format rewrite by `updateDefinition`, whose new `indexRules` are built from
+  `HashSet`s);
+* a rebuild (§2.5): `removeIndexState` (after S6 wrote `:index-definition`, so
+  that clone is removed again), then `enableReindexMode` →
+  `ReindexOperations.apply(indexDefnRewritten)` → `:version`, a fresh
+  `:index-definition` cloned from the definition's **base** state (`after`,
+  without an S6-injected `seed`), `:status/uid` (time-increasing epoch ms); the
+  writer is opened even with no documents (ILS §7.3); on close `:status`
+  `lastUpdated` (`DATE`, now), `indexedNodes`, `reindexCompletionTimestamp`
+  (ID §6.1);
+* incrementally: a writer opens — and a new Lucene commit is persisted, with
+  `:status` rewritten — as soon as the editor updates a document (a node with
+  an applicable rule whose indexed property changed, or an added one), deletes
+  one (**every** `childNodeDeleted` outside a deleted parent and not excluded
+  by the path filter calls `deleteDocuments`, rule or no rule), marks an
+  aggregate root dirty, or the suggester's update interval has elapsed while a
+  writer is open.
+
+Reproducing the incremental case needs Lucene's incremental `IndexWriter`
+semantics (segment generations, buffered deletes and `.del` files, the
+`CommitMitigatingTieredMergePolicy` merges, OakDirectory file naming), which no
+froe specification covers; the rebuild case is plan 0010's offline reindex
+with the in-commit bookkeeping above. **Decision: Q1.** Neither the fixture nor
+Sling's `LuceneIndexRepositoryInitializer` creates such a definition.
+
+---
+
+## 7. Composite-mount storage children (`:oak:mount-*`) on a non-composite store
+
+With the default mount information provider, `Multiplexers.getStrategies`
+(`oak-core` `plugins/index/property/Multiplexers.java`) returns the single
+`:index` strategy without looking at the definition's children; the reference
+editor, the uniqueness count (`getFirstDuplicate`) and the counter
+(`getBuilder(defaultMount)` → `:index`) likewise touch only the default node;
+`MultiplexingIndexWriter` opens only `:data` (and `:suggest-data`).
+Consequently a definition carrying `:oak:<mount>-index`, `:oak:<mount>-data` or
+similar children:
+
+* incrementally — **those children are never read or written**; maintenance is
+  exactly as without them;
+* on a rebuild — `removeIndexState` **removes** them (hidden, not flagged
+  `retainNodeInReindex`);
+* they count as hidden children for `hasAnyHiddenNodes`, so a definition that
+  is new by name but carries one (moved in) is not rebuilt.
+
+**Reproduce** — this replaces R-mount. (On a composite store the strategies
+differ; froe does not write composite stores.) No JCR call can create these
+children, so only unit tests and stores written elsewhere exercise this.
+
+---
+
+## 8. What Oak cannot commit
+
+Each is a commit Oak 1.90.0 rejects in the pinned image; froe refuses the batch
+before the head moves, naming the exception. "Every commit" means every commit
+whose diff enters the owner — for a root-owned definition, literally every
+commit, so the repository cannot be written through JCR at all until the
+definition is fixed by a means that bypasses the hook (froe is not one: it must
+refuse too).
+
+| # | Condition (selected definition, owner entered) | Oak's failure |
+| --- | --- | --- |
+| F-1 | a definition without `async` whose `reindex` is multi-valued (read after the mode gate), or (rebuild branch) whose `reindexCount` is multi-valued or not convertible to `LONG` | `IllegalStateException` ("Type must be an array type" — `SegmentPropertyState.getValue`) or `NumberFormatException`, unchecked, out of `shouldReindex` / `incrementReIndexCount` |
+| F-2 | `corrupt` multi-valued or a `STRING` not parseable as ISO 8601, when skipped (S5) or cleared (§2.5) | `IllegalStateException` / `IllegalArgumentException("Not a date string: …")` (`oak-store-spi` `plugins/value/Conversions`) |
+| F-3 | an editor is returned, no rebuild, and `async` holds no lane name (only `nrt`/`sync`) or two lane names | `IllegalArgumentException("No valid async name found…" / "Multiple async names found…")` from `IndexUtils.getAsyncLaneName` at S9 (ID §2.1) |
+| F-4 | a `property` definition rebuilt with a key reached twice, or incrementally a touched key left with two `entry` values | `OakConstraint0030` (CE §4.3, §2.5) |
+| F-5 | removal of a node still strongly referenced per a consulted reference definition | `OakIntegrity0001` (CE §5.2, §4.2) |
+| F-6 | 1.90.0: a `property` definition without `propertyNames` | `NullPointerException` from the `PropertyIndexEditor` constructor (S6, not caught) — R-no-property-names, now classified as an Oak failure |
+| F-7 | `valuePattern` (property definition, or any Lucene property definition of an NRT definition) not a valid Java regex | `PatternSyntaxException` from `ValuePattern` at S6, not caught (the regex dialect is the separate regex specification's subject; that document decides validity) |
+| F-8 | an `nrt`/`sync` Lucene definition at an owner entered with `before = MISSING_NODE` (inside an added, moved or copied subtree) | `UnsupportedOperationException` (`ReadOnlyBuilder.unsupported()`) from `ReindexOperations.apply` via `FulltextIndexEditor.enter` |
+| F-9 | an `nrt`/`sync` Lucene definition whose effective (§6.5 item 4) state has no `indexRules` (old format) | `UnsupportedOperationException` from `IndexDefinition.updateDefinition` on the `ReadOnlyBuilder` in the `FulltextIndexEditorContext` constructor |
+| F-10 | hybrid unique validation finds two valid paths | `OakConstraint0030` (§6.5.3) |
+| F-11 | hybrid: a mirror property node without `head`; or a recorded unique key whose node has no `entry` at validation (e.g. a key inserted by one node and removed, in a later diff position, by another node whose value had never been indexed) | `NullPointerException` |
+| F-12 | an `IllegalArgumentException` or other unchecked exception building an NRT Lucene definition (`LuceneIndexDefinition…build()`, e.g. a malformed property definition), or from `getIndexEditor` of any provider other than an `IllegalStateException` | the exception, unchecked |
+
+An unchecked exception propagates out of `CommitHook.processCommit` through
+`SegmentNodeStore.merge` (`LockBasedScheduler.schedule` wraps only
+`InterruptedException` and `SegmentOverflowException`) and `Session.save()`;
+`revisions.setHead` is never reached.
+
+Not failures, and therefore **not** to be refused: an `IllegalStateException`
+inside `getIndexEditor` (definition skipped for the commit, S6); a missing or
+non-`STRING` `type`, or a wrong `jcr:primaryType` (S2, S3); `reindex` as a
+`STRING` other than `"true"` (converts to `false`).
+
+---
+
+## 9. What froe must compute, refusal by refusal
+
+| Current refusal | Replacement |
+| --- | --- |
+| R-reindex — `reindex` pending | rebuild per §2.5 (property, unique, reference, counter) with the definition rewrite and the disabler flag; `async-reindex` switch when `reindex-async`; for `nrt`/`sync` definitions: **no** sync action (§2.1); Lucene without `async`: Q1 |
+| R-reindex — no provider | write `reindex = true` (§2.4); inert once set |
+| R-disabler | §5.2, honouring §2.6 order |
+| R-nested-definition | scoped maintenance and rebuild (§4) |
+| R-index-content | §3; rebuilds for new definitions (whole owner subtree — at the root, the whole repository); §4.4 for moves |
+| R-sync-counter | §6.3 incremental counter; rebuild via the counter builder; `seed` per Q2 |
+| R-no-property-names | keep, reclassified as F-6 |
+| R-hybrid | §6.5 `:property-index` maintenance; uniqueness per Q3 |
+| R-mount | §7 |
+| R-value-pattern | valid patterns: reproduce under the regex specification; invalid: F-7 |
+
+New capabilities this needs, beyond plan 0011's current incremental path:
+
+1. **An owner-scoped rebuild** of property, unique, reference and counter
+   definitions: plan 0007's builders run over the owner's subtree of the
+   post-earlier-hooks state, with owner-relative paths and path filters, the
+   global node-type registry, and the uniqueness failure of §2.5.
+2. **Owner-scoped incremental maintenance**: CE §4 parameterised by owner.
+3. **The incremental counter** of §6.3.
+4. **The definition rewrites**: `reindex`, `reindexCount`, hidden-child removal
+   (retain flag read strictly), `corrupt` removal, `async = "async-reindex"`,
+   `:disableIndexesOnNextCycle`, the disabler's writes (with Java `HashSet`
+   order), the missing-provider flag.
+5. **Lucene rule and aggregate evaluation** for hybrid definitions (from plan
+   0010), over the stored definition, and the `:property-index` writes.
+6. **The §8 predicates**, evaluated before the head moves.
+7. A **rebuild cost report**: a new root-owned definition makes froe's commit
+   traverse the whole repository, as Oak's does.
+
+---
+
+## 10. Interop cases
+
+The `content_edit` phase (`crates/froe-cli/tests/interop/phase_content_edit.rs`)
+applies one batch through the JSP probe (JCR calls, one `save()`, `Workspace.copy`
+as its own commit) and through `froe apply` to copies of the same stopped store,
+then compares digest lines naming the edited subtree. Two adjustments make it
+cover lifecycle cases:
+
+* **Names.** Put nested definitions under `/content/froe-edits/…/oak:index/…`
+  (already inside the filter) and name root definitions `/oak:index/froe-edits-*`;
+  widen the line filter's needle from `content/froe-edits` to `froe-edits`.
+  Index on property names used nowhere else (`froeLifecycleMarker`, …) so a
+  root-level rebuild's lines for content Sling wrote while booting carry no
+  marker and do not appear. Entry lines `…/:index/<key>/content/froe-edits/…`
+  match; key-node lines do not, which is fine (their only content is
+  `:count_*`).
+* **Volatile values** — compare presence and type, not value: `seed` when the
+  batch does not set it, `jcr:created` under `:property-index`, `:count_*`
+  (already removed). Lucene `:status`/`:data` stay out of scope with Q1.
+* **Sling's own commits.** On the Oak side, background commits after the probe's
+  save also run `IndexUpdate` on root-owned definitions. A case whose outcome
+  differs between "the batch" and "the batch plus any later commit" (only the
+  disabler, §5.2) must run a second batch on both sides and compare after it.
+
+| # | Batch (both sides) | Expected (both sides) |
+| --- | --- | --- |
+| L1 | add `/oak:index/froe-edits-marker` (`property`, `propertyNames = [froeLifecycleMarker]` as `NAME[]`) and nodes under `/content/froe-edits` carrying the marker, some pre-existing | rebuild: `reindex = false`, `reindexCount = 1`, `:index` entries for every marked node |
+| L2 | same definition nested at `/content/froe-edits/scope/oak:index/marker`, `includedPaths = ["/in"]`, marked nodes inside and outside `scope/in` | owner-relative entries for `scope/in/**` only |
+| L3 | on L1's store: `reindex = true` plus a content change | full rebuild, `reindexCount = 2` |
+| L4 | L1 with `unique = true` and two nodes sharing a value; then a variant without the duplicate | first: both fail `OakConstraint0030`, head unmoved; second: unique entries |
+| L5 | on L1's store: change `propertyNames` to `[froeOtherMarker]`, change content carrying both markers | no rebuild; only new-name keys added for changed nodes; old entries kept |
+| L6 | remove the root and the nested definition | storage gone; nothing else changes |
+| L7 | remove then re-add `/oak:index/froe-edits-marker` in one save | no rebuild; empty `:index` plus this batch's changes; `reindexCount` as the batch sets it |
+| L8 | rename `/oak:index/froe-edits-marker` → `froe-edits-renamed`; move `/content/froe-edits/scope` (L2) to `/content/froe-edits/scope2` | no rebuild of either; entries unchanged (owner-relative); `reindexCount` unchanged |
+| L9 | `Workspace.copy` of `/content/froe-edits/scope` | the copy's definition rebuilt in the copy commit; `reindexCount` = source + 1 |
+| L10 | add-node of a subtree containing a nested definition with `reindex = false` | rebuilt anyway, `reindex = false`, `reindexCount = 1` |
+| L11 | add `/oak:index/froe-edits-unknown` with `type = froeNoSuchType` | `reindex = true` written; a second batch writes nothing more |
+| L12 | add a property definition with `reindex = true`, `reindex-async = true` | `async = "async-reindex"`; no `:index`; flags unchanged |
+| L13 | add `froe-edits-new` with `supersedes = ["/oak:index/froe-edits-marker"]`; second batch: any content edit | after batch 1: rebuilt, `:disableIndexesOnNextCycle = true`; after batch 2: `froe-edits-marker/type = "disabled"`, flag removed |
+| L14 | nested `counter` definition with `seed` and `resolution = 1` set by the batch, then a second batch adding and removing nodes under the owner | identical `:index`/`:cnt` trees after each batch |
+| L15 | nested sync `counter` subtree moved (after L14) | `:cnt` values doubled as §4.4 |
+| L16 | nested reference definition; a reference inside the owner to a node; remove the target | the nested definition's entry; `OakIntegrity0001` both sides |
+| L17 | Lucene definition with `async = ["async","nrt"]`, an `nt:unstructured` rule with property definitions `froeSync` (`propertyIndex`, `sync`) and `froeUnique` (`propertyIndex`, `unique`); then set those properties on nodes | `:property-index` with `retainNodeInReindex`, `froeSync/head = "1"`, bucket entries, `froeUnique/<key>/entry`; `jcr:created` present as `LONG` |
+| L18 | L17's definition, a second node taking an existing `froeUnique` value | `OakConstraint0030` both sides |
+| L19 | add-node of a subtree containing an `nrt` Lucene definition | `UnsupportedOperationException` both sides (F-8) |
+| L20 | add a property definition with `async = ["nrt"]` | `IllegalArgumentException` both sides (F-3) |
+| L21 | add a property definition without `propertyNames` | `NullPointerException` both sides (F-6) |
+| L22 | set `corrupt` (a valid date) on L1's definition plus a marked node | the node not indexed, `corrupt` kept; then `reindex = true`: `corrupt` removed, rebuilt |
+
+Cases needing a hidden child the probe cannot create (`:oak:mount-*` for §7,
+a pending `:disableIndexesOnNextCycle` with no `supersedes` match) are unit
+tests against stores froe writes directly.
+
+---
+
+## 11. Invariants
+
+1. froe judges definitions at exactly the owners Oak's diff enters, in the
+   §2.6 order, with the §2 procedure; selection, newness and hidden-child tests
+   read `before` and `after` exactly as cited.
+2. Every editor reads the post-earlier-hooks state; no editor sees another
+   definition's or `IndexUpdate`'s writes.
+3. Every path an owner-scoped editor writes is relative to the owner; the node-type
+   registry and the disabler's paths are global.
+4. A rebuild of a selected property, unique, reference or counter definition is
+   byte-identical (counter draws aside) to Oak's in-commit rebuild over the
+   same owner subtree; a duplicate unique key fails it.
+5. Nothing hidden that Oak preserves is touched: incremental maintenance never
+   removes `:oak:mount-*`, `:property-index` or any other hidden child; a rebuild
+   removes exactly the hidden children without a strict `retainNodeInReindex = true`.
+6. A batch that would make Oak throw (§8) is refused before the head moves.
+7. Random and clock-derived values (`seed` when absent, `jcr:created` on hybrid
+   unique entries, `:count_*`, Lucene `:status`) are values Oak could have
+   written, never copies of an unrelated store's values.
+
+---
+
+## Questions for the user
+
+1. **Persisted synchronous Lucene (a `lucene` definition with no `async`).**
+   Oak writes a full Lucene commit into `:data` inside the JCR commit, both when
+   the definition is created or reindexed and on every later commit that touches
+   a document it covers (§6.6). Reproducing the later commits needs an
+   incremental Lucene writer specification that does not exist. *Recommended
+   default:* keep refusing, under a renamed **R-sync-lucene**, every batch in
+   which such a definition would write (creation, reindex, §2.3 bookkeeping, or
+   any §6.6 incremental trigger), and commission a separate incremental-writer
+   specification only if real stores carry such definitions — neither the
+   fixture nor Sling creates one.
+2. **Values Oak draws or reads from the clock in the commit**: a counter
+   definition's `seed` when absent, and `jcr:created` on hybrid unique entries.
+   *Recommended default:* draw the seed from a cryptographic random source as
+   the most significant 64 bits of a version-4 UUID (Oak's distribution), use
+   froe's wall-clock epoch milliseconds once per definition per commit for
+   `jcr:created`, and print both in `froe apply`'s report so an operator can see
+   them.
+3. **Hybrid uniqueness second store.** Exact validation (§6.5.3) needs a term
+   lookup in the persisted Lucene index (block-tree terms, postings, live docs,
+   the stored path field); froe's Lucene code is writer-side. *Recommended
+   default:* implement that read-only lookup and reproduce; until it exists,
+   refuse batches that insert a key into a hybrid unique property while the
+   definition's `:data` holds any document. A repository scan is not an
+   equivalent: Oak accepts duplicates its Lucene index has not seen yet.
+4. **Whole-repository rebuilds inside `froe apply`.** A new root-owned
+   definition, a pending `reindex = true` on one, or a copied definition makes
+   the commit traverse the whole repository (or owner subtree), exactly as Oak
+   does. *Recommended default:* reproduce it, show "rebuilds `<indexPath>` over
+   `<owner>`" in the dry-run plan, and require no flag beyond the existing
+   `--yes`.

@@ -108,6 +108,13 @@ Write-path specifications:
 | [`write-commit-path.md`](write-commit-path.md) | Node builder, merge, and checkpoint operations |
 | [`write-backup-restore-recovery.md`](write-backup-restore-recovery.md) | Backup, restore, and journal recovery |
 | [`write-content-edits.md`](write-content-edits.md) | The commit-hook chain a JCR save runs under the Sling launcher, each hook's disposition for content edits, incremental property-family index maintenance, and move, copy and child-order semantics |
+| [`write-versioning.md`](write-versioning.md) | Version storage, check-in, check-out, the frozen node, the version hooks per edit shape, and the automatic new version a content edit creates |
+| [`write-access-control.md`](write-access-control.md) | Access-control policies, `PermissionHook` and the permission store, principal-based policies, and the access-control operations |
+| [`write-user-management.md`](write-user-management.md) | Users, groups and system users as the image's `UserManager` writes them, membership, passwords, and the user validators |
+| [`write-index-lifecycle.md`](write-index-lifecycle.md) | Index definitions changed inside a synchronous commit: reindex, nested definitions, the disabler, hybrid `:property-index`, counters and mounts |
+| [`write-session-semantics.md`](write-session-semantics.md) | The session layer: save boundaries, autocreated values, mixin removal, primary-type changes, child order, locks, atomic counters and value constraints |
+| [`java-regex.md`](java-regex.md) | `java.util.regex` syntax and matching, exact, with a 524-case corpus verified in the pinned image's JVM |
+| [`write-registration-and-blobs.md`](write-registration-and-blobs.md) | `/jcr:system` edits, namespace, node-type and privilege registration, and new binaries in a file data store |
 
 Facts in these documents cite the Java file and constant they came from.
 Where the official documentation and the code disagree, the code is
