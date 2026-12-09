@@ -526,7 +526,7 @@ pub(crate) struct JavaHashSet {
     not(test),
     expect(
         dead_code,
-        reason = "the access-control and user tasks of plan 0012 are the first production callers"
+        reason = "the user tasks of plan 0012 are the first production callers of the methods access control does not use"
     )
 )]
 impl JavaHashSet {

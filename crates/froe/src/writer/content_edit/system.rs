@@ -109,7 +109,10 @@ pub(crate) fn check_operation_paths(operation: &Operation) -> EditResult<()> {
         | Operation::SetMixins { path, .. }
         | Operation::SetPrimaryType { path, .. }
         | Operation::Lock { path, .. }
-        | Operation::Unlock { path } => vec![(Some(path.clone()), Some(path))],
+        | Operation::Unlock { path }
+        | Operation::AccessControl {
+            path: Some(path), ..
+        } => vec![(Some(path.clone()), Some(path))],
         Operation::AddNode { path, .. } => vec![(path.parent(), Some(path))],
         Operation::OrderBefore { path, .. } => {
             vec![(path.parent(), path.parent().as_ref().map(|_| path))]

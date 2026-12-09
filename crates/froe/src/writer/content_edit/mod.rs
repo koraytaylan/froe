@@ -17,6 +17,7 @@
 //! named. What needs the store (node types, existence, references, index
 //! constraints) is judged when the batch is planned against it.
 
+mod access_control;
 mod changes;
 #[cfg(test)]
 pub(crate) mod fixture;
@@ -39,6 +40,7 @@ mod system;
 mod tree;
 mod version;
 
+pub use access_control::permission_store::{PermissionChange, PermissionChangeKind};
 pub use format::{
     EditFormatError, FormatProblem, MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH, parse_batch,
     parse_node_spec, parse_operation, parse_property, print_node_spec, print_operation,
@@ -46,10 +48,10 @@ pub use format::{
 };
 pub use index_maintenance::{DefinitionDelta, IndexEntry, IndexReport};
 pub use model::{
-    ALL_QUERY_OPERATORS, BinarySource, ChildDefinitionTemplate, Condition, ContentPath, NodeSpec,
-    NodeTypeSource, NodeTypeTemplate, OnParentVersion, Operation, PathProblem,
-    PropertyDefinitionTemplate, TypedProperty, TypedValue, ValueProblem, VersionAction,
-    canonical_decimal, validate_item_name,
+    ALL_QUERY_OPERATORS, AccessControlEntry, BinarySource, ChildDefinitionTemplate, Condition,
+    ContentPath, NodeSpec, NodeTypeSource, NodeTypeTemplate, OnParentVersion, Operation,
+    PathProblem, PolicyAction, PrincipalEntry, PrincipalPolicyAction, PropertyDefinitionTemplate,
+    TypedProperty, TypedValue, ValueProblem, VersionAction, canonical_decimal, validate_item_name,
 };
 pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
 pub use pipeline::StagedBatch;

@@ -477,6 +477,7 @@ fn print_staged(
             sanitize_terminal_text(&event.path)
         );
     }
+    print_permissions(staged);
     for value in &staged.generated {
         println!(
             "generated {}/@{} {}: {}",
@@ -572,6 +573,48 @@ fn json_binaries(json: &mut String, staged: &StagedBatch) {
 }
 
 /// The JSON `versioning` array: what versioning did, in commit order.
+/// What `PermissionHook` wrote into the permission store: one line per
+/// principal and access-controlled path (`write-access-control.md` §3).
+fn print_permissions(staged: &StagedBatch) {
+    for change in &staged.permissions {
+        let path = if change.path.is_empty() {
+            "(repository)"
+        } else {
+            change.path.as_str()
+        };
+        let entries = match change.kind {
+            froe::writer::content_edit::PermissionChangeKind::Written => {
+                format!(": {} entries", change.entries)
+            }
+            froe::writer::content_edit::PermissionChangeKind::Removed => String::new(),
+        };
+        println!(
+            "permission {} {} at {}{entries}",
+            change.kind.name(),
+            sanitize_terminal_text(&change.principal),
+            sanitize_terminal_text(path)
+        );
+    }
+}
+
+fn json_permissions(json: &mut String, staged: &StagedBatch) {
+    json.push_str(",\"permissions\":[");
+    for (index, change) in staged.permissions.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"kind\":{},\"principal\":{},\"path\":{},\"entries\":{}}}",
+            json_string(change.kind.name()),
+            json_string(&change.principal),
+            json_string(&change.path),
+            change.entries
+        );
+    }
+    json.push(']');
+}
+
 fn json_versioning(json: &mut String, staged: &StagedBatch) {
     json.push_str(",\"versioning\":[");
     for (index, event) in staged.versioning.iter().enumerate() {
@@ -667,6 +710,7 @@ fn json_report(
     json_index_lifecycle(&mut json, staged);
     json_binaries(&mut json, staged);
     json_versioning(&mut json, staged);
+    json_permissions(&mut json, staged);
     json.push_str(",\"generated\":[");
     for (index, value) in staged.generated.iter().enumerate() {
         if index > 0 {

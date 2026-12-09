@@ -34,6 +34,9 @@ use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
 use crate::segment::record::RecordIdentifier;
 use crate::segment::view::{SegmentBytes, SegmentView};
+use crate::writer::content_edit::access_control::permission_store::{
+    PermissionChange, permission_hook,
+};
 use crate::writer::content_edit::hooks::Hooks;
 use crate::writer::content_edit::index_maintenance::{IndexReport, maintain};
 use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
@@ -70,6 +73,9 @@ pub struct StagedBatch {
     /// check-ins with their version names, restores, labels — in commit
     /// order (`write-versioning.md` §5.6).
     pub versioning: Vec<VersionEvent>,
+    /// What `PermissionHook` wrote and removed in the permission store, in
+    /// commit order (`write-access-control.md` §3).
+    pub permissions: Vec<PermissionChange>,
 }
 
 /// Where a batch's new binary content goes (`write-registration-and-blobs.md`
@@ -218,6 +224,7 @@ struct SegmentCommit {
     index: IndexReport,
     binaries: Vec<WrittenBinary>,
     generated: Vec<GeneratedValue>,
+    permissions: Vec<PermissionChange>,
 }
 
 impl Batch<'_> {
@@ -364,6 +371,7 @@ impl Batch<'_> {
             )?
             .check(&written.changes)?,
         };
+        crate::writer::content_edit::access_control::validator::validate(before, after)?;
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         let added_privileges = commit::validate_privileges(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
@@ -418,8 +426,9 @@ impl Batch<'_> {
     }
 
     /// The end of [`Self::complete_commit`]: the synchronous indexes over
-    /// `changes`, then the writes no index sees — `VersionablePathHook`'s
-    /// and `JcrAllCommitHook`'s.
+    /// `changes`, then the writes no index sees — `VersionablePathHook`'s,
+    /// `PermissionHook`'s (`write-access-control.md` §3) and
+    /// `JcrAllCommitHook`'s.
     #[expect(
         clippy::too_many_arguments,
         reason = "the commit's state is handed over as the hooks leave it"
@@ -471,6 +480,19 @@ impl Batch<'_> {
                 changes = net_changes(provider, base, head, &[&changes, &recorded.changes])?;
             }
         }
+        let mut permissions = Vec::new();
+        if let Some((tree, written)) = permission_hook(
+            provider,
+            head,
+            content_root(provider, base)?.record_identifier(),
+            root,
+        )? {
+            permissions = written;
+            if let Some(hooked) = write_tree(&tree, new_writer)? {
+                (head, root) = (hooked.head, hooked.root);
+                changes = net_changes(provider, base, head, &[&changes, &hooked.changes])?;
+            }
+        }
         if !added_privileges.is_empty() {
             let tree = commit::update_jcr_all(provider, head, root, added_privileges)?;
             if let Some(updated) = write_tree(&tree, new_writer)? {
@@ -484,6 +506,7 @@ impl Batch<'_> {
             index,
             binaries,
             generated,
+            permissions,
         })
     }
 
@@ -502,6 +525,7 @@ impl Batch<'_> {
             binaries: Vec::new(),
             generated: Vec::new(),
             versioning: std::mem::take(&mut self.versioning.borrow_mut().events),
+            permissions: Vec::new(),
         };
         if commits.is_empty() {
             return Ok(staged);
@@ -520,6 +544,7 @@ impl Batch<'_> {
             absorb_index_report(&mut staged.index, commit.index);
             staged.binaries.extend(commit.binaries);
             staged.generated.extend(commit.generated);
+            staged.permissions.extend(commit.permissions);
         }
         Ok(staged)
     }

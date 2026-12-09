@@ -254,6 +254,10 @@ impl EditTree<'_> {
                 format!("invalid name {new_name}"),
             )
         })?;
+        // `JackrabbitNode.rename` is an `ItemWriteOperation` on the node
+        // itself: a protected node is refused (`write-access-control.md`
+        // §5.1).
+        self.check_not_protected(path)?;
         self.check_relocation(path, &to)?;
         let next = if self.parent_is_orderable(&parent_path)? {
             // `parent.getNodes()`: hidden children are not siblings.

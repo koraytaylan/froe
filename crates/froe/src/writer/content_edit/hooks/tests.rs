@@ -128,6 +128,10 @@ fn ordinary_edits_pass_every_hook() {
         vec![
             r#"{"op":"set","path":"/content/counter","property":"oak:increment","value":{"type":"Long","value":1}}"#,
         ],
+        // A subtree holding a policy is moved or removed as any other:
+        // `PermissionHook` follows it (`write-access-control.md` §3.7).
+        vec![r#"{"op":"remove-node","path":"/content/secured"}"#],
+        vec![r#"{"op":"move","from":"/content/secured","to":"/content/moved"}"#],
     ] {
         assert_eq!(rule(&lines), "accepted", "{lines:?}");
     }
@@ -143,14 +147,6 @@ fn each_refusal_predicate_fires_by_name() {
         (
             r#"{"op":"set","path":"/jcr:system/rep:permissionStore/x","property":"p","value":{"type":"String","value":"v"}}"#,
             "R-permission-store",
-        ),
-        (
-            r#"{"op":"remove-node","path":"/content/secured"}"#,
-            "R-access-control",
-        ),
-        (
-            r#"{"op":"move","from":"/content/secured","to":"/content/moved"}"#,
-            "R-access-control",
         ),
         (
             r#"{"op":"set","path":"/content/user","property":"p","value":{"type":"String","value":"v"}}"#,

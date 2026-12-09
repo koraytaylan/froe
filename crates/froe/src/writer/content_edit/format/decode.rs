@@ -3,6 +3,7 @@
 use std::io::BufRead;
 use std::path::PathBuf;
 
+mod access_control;
 mod registration;
 mod version;
 
@@ -499,11 +500,12 @@ fn decode_operation(value: Json) -> Decoded<Operation> {
     Ok(operation)
 }
 
-/// A registration or version operation `name`, or the refusal of an
+/// A registration, version or access-control operation `name`, or the refusal of an
 /// unknown one.
 fn decode_extension(name: &str, fields: &mut Fields) -> Decoded<Operation> {
     registration::decode_registration(name, fields)
         .or_else(|| version::decode_version(name, fields))
+        .or_else(|| access_control::decode_access_control(name, fields))
         .unwrap_or_else(|| {
             Err(Located::at(
                 "op",

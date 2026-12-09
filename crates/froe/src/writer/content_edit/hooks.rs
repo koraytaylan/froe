@@ -4,8 +4,9 @@
 //! Each hook is either reproduced as a check — `TypeEditor`,
 //! `NameValidator`, `ConflictValidator` — or stood in for by a refusal
 //! predicate of §3.12 when froe would have to write what the hook writes
-//! (the permission store, the authorizable caches) or
-//! cannot evaluate what it evaluates. A refusal names its rule and the
+//! (the authorizable caches) or cannot evaluate what it evaluates.
+//! Access-control content is the access-control code's: its validators and
+//! `PermissionHook` run in the pipeline (`write-access-control.md`). A refusal names its rule and the
 //! path; every predicate may refuse more than Oak would reject, never
 //! less (invariant 1).
 //!
@@ -35,23 +36,12 @@ use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
 use name_validator::NameValidator;
 pub(crate) use type_editor::{EffectiveType, TypeEditor, is_valid_uuid};
 
-/// The access-control node types (`AC_NODETYPE_NAMES` and the
-/// principal-based ones), matched with their subtypes.
-const ACCESS_CONTROL_TYPES: [&str; 8] = [
-    "rep:Policy",
-    "rep:ACL",
-    "rep:ACE",
-    "rep:GrantACE",
-    "rep:DenyACE",
-    "rep:Restrictions",
-    "rep:PrincipalPolicy",
-    "rep:PrincipalEntry",
-];
-
-/// The names of access-control policy nodes.
+/// The names of access-control policy nodes, whose content and whose
+/// access-controlled node the access-control code owns
+/// (`write-access-control.md` §5.2).
 const ACCESS_CONTROL_NAMES: [&str; 3] = ["rep:policy", "rep:repoPolicy", "rep:principalPolicy"];
 
-/// The mixins whose addition or removal changes access control.
+/// The mixins that declare a policy child.
 const ACCESS_CONTROL_MIXINS: [&str; 3] = [
     "rep:AccessControllable",
     "rep:RepoAccessControllable",
@@ -153,10 +143,15 @@ impl<'provider> Hooks<'provider> {
     /// (`write-session-semantics.md` §8.2).
     pub(crate) fn check(&self, changes: &[ContentChange]) -> EditResult<BTreeMap<String, String>> {
         let mut ancestors = BTreeSet::new();
+        let mut owned_ancestors = BTreeSet::new();
         for change in changes {
+            let access_control = is_access_control_content(&change.path);
             let mut parent = change.path.parent();
             while let Some(path) = parent {
                 parent = path.parent();
+                if !access_control {
+                    owned_ancestors.insert(path.as_str().to_owned());
+                }
                 ancestors.insert(path.as_str().to_owned());
             }
             if change.scope == ChangeScope::Subtree
@@ -191,7 +186,7 @@ impl<'provider> Hooks<'provider> {
                     self.after_parent(&path)?.as_ref(),
                 )?;
             }
-            self.check_ancestor(&path, &defaults)?;
+            self.check_ancestor(&path, &defaults, owned_ancestors.contains(path.as_str()))?;
         }
         Ok(defaults)
     }
@@ -312,8 +307,14 @@ impl<'provider> Hooks<'provider> {
             return Ok(());
         }
         let name = path.name().unwrap_or("");
+        let access_control_only = match (&change.before, &change.after) {
+            (Some(before), Some(after)) => changes_only_access_control(before, after)?,
+            _ => false,
+        };
         for state in [&change.before, &change.after].into_iter().flatten() {
-            self.check_state(path, name, state)?;
+            if !access_control_only {
+                self.check_state(path, name, state)?;
+            }
             if change.before.is_none() || change.after.is_none() {
                 // Every node of an arrived or departed subtree.
                 for property in state.stored_properties()? {
@@ -340,24 +341,6 @@ impl<'provider> Hooks<'provider> {
                     "ConflictValidator fails a commit carrying rep:MergeConflict",
                 ));
             }
-            let before_mixins = match &change.before {
-                Some(before) => before.template()?.mixin_types.clone(),
-                None => Vec::new(),
-            };
-            for mixin in ACCESS_CONTROL_MIXINS {
-                let had = before_mixins.iter().any(|existing| existing == mixin);
-                let has = template
-                    .mixin_types
-                    .iter()
-                    .any(|existing| existing == mixin);
-                if had != has {
-                    return Err(EditError::rule(
-                        "R-access-control",
-                        path.as_str(),
-                        format!("{mixin} added or removed"),
-                    ));
-                }
-            }
         }
         if let (Some(before), Some(after)) = (&change.before, &change.after) {
             for property in changed_properties(before, after)? {
@@ -377,8 +360,8 @@ impl<'provider> Hooks<'provider> {
     }
 
     /// The type- and name-based predicates for one state of a reported
-    /// node: R-access-control, R-authorizable. A node without a
-    /// primary type is judged by its mixins (`TypeEditor` defaults it).
+    /// node: R-authorizable. A node without a primary type is judged by
+    /// its mixins (`TypeEditor` defaults it).
     fn check_state(
         &self,
         path: &ContentPath,
@@ -402,22 +385,6 @@ impl<'provider> Hooks<'provider> {
             }
             Ok(false)
         };
-        if ACCESS_CONTROL_NAMES.contains(&name) {
-            return Err(EditError::rule(
-                "R-access-control",
-                path.as_str(),
-                "an access-control policy node; PermissionHook would rewrite the permission store",
-            ));
-        }
-        for access_control in ACCESS_CONTROL_TYPES {
-            if is_type(access_control)? {
-                return Err(EditError::rule(
-                    "R-access-control",
-                    path.as_str(),
-                    format!("a node of type {access_control}"),
-                ));
-            }
-        }
         Self::check_authorizable(path, name, &is_type)
     }
 
@@ -452,12 +419,15 @@ impl<'provider> Hooks<'provider> {
 
     /// The predicates the diff applies to the nodes it passes through: a
     /// valid effective type (`TypeEditor` computes one for every changed
-    /// node), no authorizable ancestor. A checked-in versionable ancestor
-    /// is `VersionEditor`'s (`write-versioning.md` §4.1).
+    /// node), no authorizable ancestor — unless only access-control content
+    /// changed below it (`write-access-control.md` §5.2). A checked-in
+    /// versionable ancestor is `VersionEditor`'s (`write-versioning.md`
+    /// §4.1).
     fn check_ancestor(
         &self,
         path: &ContentPath,
         defaults: &BTreeMap<String, String>,
+        owned: bool,
     ) -> EditResult<()> {
         let Some(node) = self.after_node(path)? else {
             return Ok(());
@@ -470,9 +440,41 @@ impl<'provider> Hooks<'provider> {
                 || primary == type_name
                 || template.mixin_types.iter().any(|mixin| mixin == type_name))
         };
-        Self::check_authorizable(path, path.name().unwrap_or(""), &is_type)?;
+        if owned {
+            Self::check_authorizable(path, path.name().unwrap_or(""), &is_type)?;
+        }
         Ok(())
     }
+}
+
+/// Whether `path` is at or below a policy node: content the
+/// access-control code writes and validates itself.
+fn is_access_control_content(path: &ContentPath) -> bool {
+    path.segments()
+        .any(|segment| ACCESS_CONTROL_NAMES.contains(&segment))
+}
+
+/// Whether a node's only changes are a policy-declaring mixin added or
+/// removed (and its `:childOrder`): the change `setPolicy` or a principal
+/// policy makes on the access-controlled node, which no authorizable rule
+/// judges (`write-access-control.md` §4.5, §5.2).
+fn changes_only_access_control(before: &NodeState<'_>, after: &NodeState<'_>) -> Result<bool> {
+    for property in changed_properties(before, after)? {
+        if property != "jcr:mixinTypes" && property != ":childOrder" {
+            return Ok(false);
+        }
+    }
+    let before_mixins = before.template()?.mixin_types.clone();
+    let after_mixins = after.template()?.mixin_types.clone();
+    Ok(before_mixins
+        .iter()
+        .filter(|mixin| !after_mixins.contains(mixin))
+        .chain(
+            after_mixins
+                .iter()
+                .filter(|mixin| !before_mixins.contains(mixin)),
+        )
+        .all(|mixin| ACCESS_CONTROL_MIXINS.contains(&mixin.as_str())))
 }
 
 /// The names of the properties added, changed or removed between two

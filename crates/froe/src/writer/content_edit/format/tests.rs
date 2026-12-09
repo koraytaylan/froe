@@ -604,3 +604,38 @@ fn registration_operations_print_and_parse_back() {
         assert_eq!(parse_operation(&line).unwrap(), operation, "line: {line}");
     }
 }
+
+#[test]
+fn access_control_operations_print_and_parse_back() {
+    let lines = [
+        r#"{"op":"add-ace","path":"/content","principal":"a","allow":true,"privileges":["jcr:read"],"restrictions":{"rep:glob":{"type":"String","value":"/x"},"rep:ntNames":{"type":"Name","values":["nt:file"]}}}"#,
+        r#"{"op":"remove-ace","path":null,"principal":"a","allow":false,"privileges":["jcr:all"]}"#,
+        r#"{"op":"order-ace","path":"/content","entry":{"principal":"a","allow":true,"privileges":["jcr:read"]},"before":null}"#,
+        r#"{"op":"order-ace","path":"/content","entry":{"principal":"a","allow":true,"privileges":["jcr:read"]},"before":{"principal":"b","allow":false,"privileges":["jcr:write"]}}"#,
+        r#"{"op":"set-acl","path":"/","entries":[]}"#,
+        r#"{"op":"set-acl","path":"/","entries":[{"principal":"a","allow":true,"privileges":["jcr:read","jcr:write"]}]}"#,
+        r#"{"op":"remove-acl","path":"/content"}"#,
+        r#"{"op":"add-principal-entry","principal":"s","effectivePath":"/content","privileges":["jcr:read"],"restrictions":{"rep:glob":{"type":"String","value":"/x"}}}"#,
+        r#"{"op":"remove-principal-entry","principal":"s","effectivePath":null,"privileges":["jcr:read"]}"#,
+        r#"{"op":"order-principal-entry","principal":"s","entry":{"effectivePath":null,"privileges":["jcr:read"]},"before":null}"#,
+        r#"{"op":"set-principal-policy","principal":"s","entries":[{"effectivePath":"/","privileges":["jcr:read"]}]}"#,
+        r#"{"op":"remove-principal-policy","principal":"s"}"#,
+    ];
+    for line in lines {
+        let operation = parse_operation(line).unwrap();
+        let printed = print_operation(&operation);
+        assert_eq!(
+            parse_operation(&printed).unwrap(),
+            operation,
+            "line: {printed}"
+        );
+    }
+    for line in [
+        r#"{"op":"add-ace","principal":"a","allow":true,"privileges":["jcr:read"]}"#,
+        r#"{"op":"add-ace","path":"/content","principal":"a","allow":"yes","privileges":["jcr:read"]}"#,
+        r#"{"op":"remove-acl","path":"/content","extra":1}"#,
+        r#"{"op":"add-principal-entry","principal":"s","privileges":["jcr:read"]}"#,
+    ] {
+        assert!(parse_operation(line).is_err(), "{line}");
+    }
+}

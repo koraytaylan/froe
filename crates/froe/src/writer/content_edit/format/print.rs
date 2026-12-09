@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+mod access_control;
 mod registration;
 mod version;
 
@@ -300,6 +301,12 @@ pub fn print_operation(operation: &Operation) -> String {
             push_path_field(&mut buffer, "path", path);
         }
         Operation::Version { path, action } => version::push_version(&mut buffer, path, action),
+        Operation::AccessControl { path, action } => {
+            access_control::push_policy(&mut buffer, path.as_ref(), action);
+        }
+        Operation::PrincipalPolicy { principal, action } => {
+            access_control::push_principal_policy(&mut buffer, principal, action);
+        }
         registration => {
             let printed = registration::push_registration(&mut buffer, registration);
             debug_assert!(printed, "every other operation is printed above");

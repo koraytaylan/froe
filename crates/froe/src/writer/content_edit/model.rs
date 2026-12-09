@@ -11,9 +11,11 @@ use std::path::PathBuf;
 use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
 
+mod access_control;
 mod registration;
 mod version;
 
+pub use access_control::{AccessControlEntry, PolicyAction, PrincipalEntry, PrincipalPolicyAction};
 pub use registration::{
     ALL_QUERY_OPERATORS, ChildDefinitionTemplate, NodeTypeSource, NodeTypeTemplate,
     OnParentVersion, PropertyDefinitionTemplate,
@@ -696,6 +698,24 @@ pub enum Operation {
         is_abstract: bool,
         /// The declared aggregate privilege names, in JCR form.
         aggregates: Vec<String>,
+    },
+    /// An access-control edit of a node-based policy
+    /// (`write-access-control.md` §5.2): the policy is read, changed and
+    /// written back with `setPolicy`, or removed.
+    AccessControl {
+        /// The access-controlled node; `None` for the repository-level
+        /// policy.
+        path: Option<ContentPath>,
+        /// What is done to the policy.
+        action: PolicyAction,
+    },
+    /// An access-control edit of a system user's principal-based policy
+    /// (`write-access-control.md` §4, §5.2).
+    PrincipalPolicy {
+        /// The principal's name.
+        principal: String,
+        /// What is done to the policy.
+        action: PrincipalPolicyAction,
     },
 }
 

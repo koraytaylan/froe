@@ -26,6 +26,7 @@
 //! the previous segment committed. A `copy` commits on its own, so it is
 //! always the only operation of its tree; the pipeline splits the batch.
 
+pub(crate) mod access_control;
 mod binary;
 mod child_order;
 mod commit_writes;
@@ -334,6 +335,18 @@ impl<'provider> EditTree<'provider> {
                 "a registration commits through the registry's own root: the pipeline \
                  performs it, not an edit tree",
             )),
+            Operation::AccessControl { path, action } => {
+                crate::writer::content_edit::access_control::policies::edit_policy(
+                    self,
+                    path.as_ref(),
+                    action,
+                )
+            }
+            Operation::PrincipalPolicy { principal, action } => {
+                crate::writer::content_edit::access_control::principal::edit_principal_policy(
+                    self, principal, action,
+                )
+            }
             Operation::Version { .. } => Err(EditError::rule(
                 "save-boundary",
                 "/",

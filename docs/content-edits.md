@@ -59,7 +59,7 @@ does. Every writing command takes:
 | `--dry-run` | Plan read-only, without the lock, and print every change, every index entry the batch would add or remove, the asynchronous indexes that will catch up, and the binaries it would write. Nothing is written and no lock file is created. |
 | `--yes` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
-| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries, what versioning did, and every generated value. |
+| `--output json` | Print the outcome as one JSON object: the heads, the changes, each maintained index's added and removed entries, the lanes, the binaries, what versioning did, what the permission store gained and lost (`permissions`), and every generated value. |
 | `--user ID` | The session user Oak would write for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`. |
 | `--now DATE` | The instant every autocreated date gets, as a JCR date (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
 | `--time-zone ZONE` | The zone autocreated dates are written in: `UTC`, `Z` or `±hh:mm`. Default `UTC`, or the zone of `--now`. |
@@ -159,6 +159,61 @@ created or removed, check-out, check-in (with the version's name),
 restore and label change is listed as a `version` line (the JSON
 `versioning` array).
 
+### Access control
+
+Policies are edited through the access-control manager's calls
+([specification](analysis/write-access-control.md) §5.2): `add-ace`,
+`remove-ace`, `order-ace`, `set-acl` and `remove-acl` on a node's ACL
+(`"path": null` is the repository-level policy on the root), and the
+principal-based family on a system user's policy below
+`/home/users/system/sling`. Each reads the policy as Oak's manager does,
+edits it, and writes it back as `setPolicy` does: the whole ACL is
+rewritten, merged entries included, every entry named by its position
+(`allow`, `deny1`, `allow2`, …) and its `rep:privileges` in Oak's order.
+The commit runs Oak's `AccessControlValidator` and `PolicyValidator`, and
+then `PermissionHook`: the permission store under
+`/jcr:system/rep:permissionStore/default` follows every ACL the batch
+adds, changes or removes — directly, or inside a moved, renamed, copied
+or removed subtree, or with a dropped `rep:AccessControllable` — with
+Oak's hashed paths, collision nodes and `rep:numPermissions` counters.
+The store is written after the index stage, so nothing there is indexed;
+each principal's change is listed as a `permission` line (the JSON
+`permissions` array). Policy nodes stay protected: generic operations on
+them are refused as the session refuses them.
+
+Refused, naming the rule:
+
+- **R-ac-api**: a call Oak's manager throws on — a missing node, a target
+  that is itself access-control content, an empty, unknown or abstract
+  privilege, an empty principal, a restriction Oak does not support (or any
+  at the repository level), no policy to remove, an entry to remove or
+  order that the policy does not hold;
+- **R-ac-not-controllable**: a `rep:policy` child without the mixin, or a
+  mixin type not registered;
+- **R-ac-principal**: a principal-based edit for a name that is no system
+  user at or below `/home/users/system/sling`;
+- **R-ac-validator**: the batch's end state fails Oak's validators, named
+  by Oak's code (`OakAccessControl0001`–`0013`, `0030`–`0039`,
+  `OakConstraint0021`);
+- **R-ac-root**: the root's policy and the repository policy both lose
+  principals in one batch — Oak keeps only one removal, in an order froe
+  does not reproduce; save them in two batches;
+- **R-ac-collision**: removing a permission-store hash node that holds two
+  or more collision children, whose promotion Oak leaves to an enumeration
+  order froe does not reproduce;
+- **R-ac-workspace**: the permission root of workspace `default` is
+  missing.
+
+```json
+{"op":"add-ace","path":"/content/site","principal":"editors","allow":true,"privileges":["jcr:read","jcr:write"],"restrictions":{"rep:glob":{"type":"String","value":"/x"}}}
+{"op":"remove-ace","path":"/content/site","principal":"editors","allow":true,"privileges":["jcr:read","jcr:write"],"restrictions":{"rep:glob":{"type":"String","value":"/x"}}}
+{"op":"order-ace","path":"/content/site","entry":{"principal":"b","allow":false,"privileges":["jcr:write"]},"before":{"principal":"a","allow":true,"privileges":["jcr:read"]}}
+{"op":"set-acl","path":null,"entries":[{"principal":"admins","allow":true,"privileges":["jcr:namespaceManagement"]}]}
+{"op":"remove-acl","path":"/content/site"}
+{"op":"add-principal-entry","principal":"my-service","effectivePath":"/content","privileges":["jcr:read"]}
+{"op":"remove-principal-policy","principal":"my-service"}
+```
+
 ### What happens to indexes
 
 froe runs the index stage of Oak's commit (`IndexUpdate`) over the batch, at
@@ -215,10 +270,9 @@ refused whole, before anything is published, naming the rule and the path
   the namespace mappings — is edited as content, under the same checks;
 - a registration after a content operation of the batch
   (**R-registration-order**);
-- access-control content (policies, ACLs,
-  ACEs) — including a moved, copied or removed subtree that merely contains
-  it — authorizables, users, groups and tokens, and external identity
-  properties;
+- authorizables, users, groups and tokens, and external identity
+  properties (access-control content is edited — see
+  [Access control](#access-control));
 - with `--no-auto-version`, an edit Oak refuses because of a checked-in
   node: a `set`, `remove-property` or `set-mixins` (`VersionException`), or
   a change the commit's read-only rule rejects (`OakVersion0001`,
@@ -319,6 +373,16 @@ the batch has not touched in stored order, then the touched ones in Java
 | `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel` on the node's history |
 | `remove-version-label` | `path`, `label` | `VersionHistory.removeVersionLabel` |
 | `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking its predecessors and successors and dropping its labels |
+| `add-ace` | `path` (or `null`), `principal`, `allow`, `privileges`, optional `restrictions` | `JackrabbitAccessControlList.addEntry` on the node's policy (merging as Oak does), then `setPolicy` |
+| `remove-ace` | as `add-ace` | Remove the first equal entry, then `setPolicy` |
+| `order-ace` | `path`, `entry`, `before` (entry or `null` for last) | `orderBefore`, then `setPolicy` |
+| `set-acl` | `path`, `entries` (may be empty) | Replace every entry, adding each given one in order, then `setPolicy` |
+| `remove-acl` | `path` | `removePolicy`: the ACL goes, the mixin stays |
+| `add-principal-entry` | `principal`, `effectivePath` (or `null`), `privileges`, optional `restrictions` | Append an entry to the system user's principal-based policy, then `setPolicy` |
+| `remove-principal-entry` | as `add-principal-entry` | Remove the equal entry, then `setPolicy` |
+| `order-principal-entry` | `principal`, `entry`, `before` | `orderBefore`, then `setPolicy` |
+| `set-principal-policy` | `principal`, `entries` | Replace every entry, then `setPolicy` |
+| `remove-principal-policy` | `principal` | `removePolicy` on the system user |
 
 Each registration is its own commit, as Oak's registry calls are: the
 registrations come first in a batch, each sees the ones before it, and the
