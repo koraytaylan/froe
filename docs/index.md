@@ -531,11 +531,13 @@ nothing registers is refused naming `Codec.forName`'s
   the definition belongs on first. A property-family definition parked
   there is still rebuilt, from the head: its replay is idempotent where a
   fulltext one is not;
-* an `analyzers` node that builds what froe does not reproduce
-  (`R-analysis-gap`: a Hunspell dictionary Lucene refuses to parse, a
-  Hunspell factory without `affix`). Every other `analyzers` node is
-  built as Oak builds it — by `class`, or from tokenizer, char-filter and
-  filter factories — and one Oak fails to build fails the run with Oak's
+* an analyzer whose tokens Lucene would invert into what froe does not
+  write (`R-analysis-gap`: a payload, a negative position increment, or
+  an `IllegalArgumentException` mid-document, which Oak keeps as a
+  half-inverted, deleted document). Every `analyzers` node is built as
+  Oak builds it — by `class`, or from tokenizer, char-filter and filter
+  factories — and one Oak fails to build, a malformed Hunspell dictionary
+  or a factory without `affix` included, fails the run with Oak's
   exception.
 
 A `tika` child's `maxExtractLength` and `mimeTypes` are read as Oak reads

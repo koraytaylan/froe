@@ -5,7 +5,6 @@
 use crate::writer::content_edit::fixture::Node;
 use crate::writer::content_edit::problem::{EditError, EditProblem};
 
-use super::lifecycle_lucene_tests::synchronous_lucene;
 use super::lifecycle_tests::{commit, failure, node, repository};
 
 /// A file node below `/content` with `jcr:mimeType` and a `jcr:data` read
@@ -32,7 +31,7 @@ fn add_file(name: &str, mime: &str, content: &[u8]) -> Vec<String> {
 
 fn try_files(files: &[(&str, &str, &[u8])]) -> String {
     let (mut store, head) = repository(
-        vec![("lucene", synchronous_lucene())],
+        vec![("lucene", binary_lucene(None))],
         Node::typed("nt:unstructured"),
     );
     let lines: Vec<String> = files
@@ -254,7 +253,8 @@ fn a_payload_froes_postings_writer_cannot_store_is_refused_by_name() {
 }
 
 /// Oak's editor opens no writer for a change its path filter only
-/// traverses or excludes, so `:data` and `:status` stay as they were.
+/// traverses or excludes, nor for an included node no rule makes a document
+/// of, so `:data` and `:status` stay as they were.
 #[test]
 fn a_change_outside_the_included_paths_leaves_the_index_alone() {
     let definition = binary_lucene(None).multiple(
@@ -271,7 +271,12 @@ fn a_change_outside_the_included_paths_leaves_the_index_alone() {
     let add = |path: &str| {
         format!(r#"{{"op":"add-node","path":"{path}","primaryType":"nt:unstructured"}}"#)
     };
-    let (head, _) = commit(&mut store, head, &[&add("/content/in/a")]).unwrap();
+    let titled = |path: &str| {
+        format!(
+            r#"{{"op":"add-node","path":"{path}","primaryType":"nt:unstructured","properties":{{"jcr:title":{{"type":"String","value":"t"}}}}}}"#
+        )
+    };
+    let (head, _) = commit(&mut store, head, &[&titled("/content/in/a")]).unwrap();
     let records = |store: &_, head| {
         let definition = node(store, head, "/oak:index/lucene");
         [":data", ":status"].map(|name| {
@@ -286,7 +291,11 @@ fn a_change_outside_the_included_paths_leaves_the_index_alone() {
     let (head, _) = commit(
         &mut store,
         head,
-        &[&add("/content/out/b"), &add("/content/elsewhere")],
+        &[
+            &add("/content/out/b"),
+            &add("/content/elsewhere"),
+            &add("/content/in/untitled"),
+        ],
     )
     .unwrap();
     assert_eq!(records(&store, head), before);
@@ -306,9 +315,222 @@ fn a_change_outside_the_included_paths_leaves_the_index_alone() {
         })
     };
     let first = status(&store, head);
-    let (head, _) = commit(&mut store, head, &[&add("/content/in/c")]).unwrap();
+    let (head, _) = commit(&mut store, head, &[&titled("/content/in/c")]).unwrap();
     assert_ne!(records(&store, head), before);
     // An incremental commit keeps the `uid` and the reindex completion
     // time `configureUniqueId` and the reindex wrote.
     assert_eq!(status(&store, head), first);
+}
+
+/// `indexedNodes` counts the documents one commit gave Oak's writer — the
+/// editor context starts it at zero — not the documents the index holds.
+#[test]
+fn an_incremental_commit_records_the_nodes_it_indexed_not_the_index_size() {
+    let titled = |path: &str, title: &str| {
+        format!(
+            r#"{{"op":"add-node","path":"{path}","primaryType":"nt:unstructured","properties":{{"jcr:title":{{"type":"String","value":"{title}"}}}}}}"#
+        )
+    };
+    let (mut store, head) = repository(
+        vec![("lucene", binary_lucene(None))],
+        Node::typed("nt:unstructured"),
+    );
+    let indexed_nodes = |store: &_, head| {
+        node(store, head, "/oak:index/lucene")
+            .child_node(":status")
+            .unwrap()
+            .expect("written")
+            .property("indexedNodes")
+            .unwrap()
+            .map(|property| property.values)
+    };
+    let long = |value: i64| {
+        Some(crate::content::node::PropertyValues::Single(
+            crate::content::PropertyValue::Long(value),
+        ))
+    };
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[
+            &titled("/content/a", "alpha"),
+            &titled("/content/b", "beta"),
+            &titled("/content/c", "gamma"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(indexed_nodes(&store, head), long(3));
+    // One title changed: one document, though the index holds three.
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[&super::lifecycle_tests::set_line(
+            "/content/b",
+            "jcr:title",
+            "String",
+            r#""delta""#,
+        )],
+    )
+    .unwrap();
+    assert_eq!(indexed_nodes(&store, head), long(1));
+    // A removal opens the writer and indexes nothing.
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[r#"{"op":"remove-node","path":"/content/c"}"#],
+    )
+    .unwrap();
+    assert_eq!(indexed_nodes(&store, head), long(0));
+    // The only indexed property removed: `indexIfSinglePropertyRemoved`
+    // makes the update a document.
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[r#"{"op":"remove-property","path":"/content/a","property":"jcr:title"}"#],
+    )
+    .unwrap();
+    assert_eq!(indexed_nodes(&store, head), long(1));
+}
+
+/// A writing data store keeping records of four bytes and more, a stop
+/// word list past the segment store's inline limit (the stop word, then
+/// filler words), and a text binary holding the same words after `okapi`.
+fn data_store_and_files() -> (
+    crate::writer::content_edit::tree::DataStore,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    use std::fmt::Write as _;
+
+    use crate::writer::content_edit::tree::{DataStore, DataStoreOptions};
+
+    let scratch =
+        std::env::temp_dir().join(format!("froe-analyzer-data-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("datastore")).unwrap();
+    let data_store = DataStore::open(
+        &DataStoreOptions {
+            directory: scratch.join("datastore"),
+            min_record_length: 4,
+            length_in_id: false,
+        },
+        &[],
+    )
+    .unwrap()
+    .writing();
+    let words = scratch.join("stop.txt");
+    let mut content = String::from("zebra\n");
+    for filler in 0..3000 {
+        writeln!(content, "filler{filler}").unwrap();
+    }
+    std::fs::write(&words, &content).unwrap();
+    let text = scratch.join("text.txt");
+    // A charset the image's detection finds, as in the vectors above.
+    std::fs::write(&text, format!("<meta charset=\"UTF-8\"> okapi {content}")).unwrap();
+    (data_store, words, text)
+}
+
+/// An analyzer resource and a binary the batch wrote to its data store are
+/// read from it by the index pass — in automatic versioning's trial too,
+/// whose store only hashes.
+#[test]
+fn analyzer_resources_and_binaries_in_the_data_store_are_read_from_it() {
+    use crate::writer::content_edit::pipeline::{NewBinaries, StagedSegments, stage};
+    use crate::writer::content_edit::session::values::SessionValues;
+    use crate::writer::record_writer::RecordWriter;
+
+    let (data_store, words, text) = data_store_and_files();
+    let analyzer = Node::typed("nt:unstructured")
+        .child(
+            "tokenizer",
+            Node::typed("nt:unstructured").string("name", "Whitespace"),
+        )
+        .child(
+            "filters",
+            Node::typed("nt:unstructured").child(
+                "Stop",
+                Node::typed("nt:unstructured")
+                    .string("words", "stop.txt")
+                    .child(
+                        "stop.txt",
+                        Node::typed("nt:unstructured")
+                            .child("jcr:content", Node::typed("nt:unstructured")),
+                    ),
+            ),
+        );
+    let (mut store, head) = repository(
+        vec![("lucene", binary_lucene(Some(analyzer)))],
+        Node::typed("nt:unstructured"),
+    );
+    let resource = "/oak:index/lucene/analyzers/default/filters/Stop/stop.txt/jcr:content";
+    let lines = [
+        format!(
+            r#"{{"op":"set","path":"{resource}","property":"jcr:data","value":{{"type":"Binary","value":{{"file":"{}"}}}}}}"#,
+            words.display()
+        ),
+        r#"{"op":"set","path":"/oak:index/lucene","property":"reindex","value":{"type":"Boolean","value":true}}"#.to_owned(),
+        r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"zebra crossing"}}}"#.to_owned(),
+        r#"{"op":"add-node","path":"/content/text","primaryType":"nt:unstructured","properties":{"jcr:mimeType":{"type":"String","value":"text/plain"}}}"#.to_owned(),
+        format!(
+            r#"{{"op":"set","path":"/content/text","property":"jcr:data","value":{{"type":"Binary","value":{{"file":"{}"}}}}}}"#,
+            text.display()
+        ),
+    ];
+    let borrowed: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let operations = crate::writer::content_edit::fixture::operations(&borrowed);
+    let session = SessionValues::new("admin", super::lifecycle_tests::NOW.to_owned());
+    let (staged, written) = {
+        let segments = StagedSegments::new(&store);
+        let staged = stage(
+            &segments,
+            head,
+            &operations,
+            NewBinaries::DataStore(&data_store),
+            &session,
+            true,
+            &mut || {
+                Ok(RecordWriter::new(
+                    segments.sink(),
+                    crate::writer::content_edit::fixture::GENERATION,
+                ))
+            },
+        );
+        (staged, segments.into_written())
+    };
+    super::tests::absorb(&mut store, written);
+    let staged = staged.expect("the resource is read from the data store");
+    let head = staged.head_after.unwrap();
+    let data = node(&store, head, resource)
+        .property("jcr:data")
+        .unwrap()
+        .unwrap();
+    assert!(
+        format!("{:?}", data.values).contains("External"),
+        "the resource went to the data store: {:?}",
+        data.values
+    );
+    let definition = node(&store, head, "/oak:index/lucene");
+    let read =
+        crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene").unwrap();
+    let paths = |field: &str, term: &str| {
+        crate::index::lucene::term_lookup::stored_paths_for_term(
+            &store,
+            &definition,
+            &read,
+            field,
+            term,
+            10,
+        )
+        .unwrap()
+    };
+    assert_eq!(paths("full:jcr:title", "crossing"), ["/content/a"]);
+    assert!(
+        paths("full:jcr:title", "zebra").is_empty(),
+        "the stop word was read and applied"
+    );
+    // A binary the batch wrote to the data store is extracted from it.
+    assert_eq!(paths(":fulltext", "okapi"), ["/content/text"]);
+    if let Some(scratch) = words.parent() {
+        let _ = std::fs::remove_dir_all(scratch);
+    }
 }

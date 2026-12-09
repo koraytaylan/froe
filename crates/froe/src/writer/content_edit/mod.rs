@@ -38,7 +38,7 @@ mod session_tests;
 mod snapshot;
 mod system;
 mod tree;
-pub(crate) use tree::external_content;
+pub(crate) use tree::{DataStore, external_content};
 mod users;
 mod version;
 

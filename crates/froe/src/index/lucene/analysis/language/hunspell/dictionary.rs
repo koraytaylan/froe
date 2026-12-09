@@ -23,13 +23,15 @@
 
 use std::collections::HashMap;
 
-use super::charset::{self, CharsetError};
+use super::charset::{self, CharsetError, Decoded};
 use super::text::{
     equals, fold, read_lines, split_commas, split_whitespace, starts_with, to_lower_case_root, trim,
 };
-use crate::index::lucene::analysis::language::args::parse_int;
+use crate::index::lucene::analysis::custom::{
+    JavaException, java_parse_int, pattern_syntax_message,
+};
 use crate::index::lucene::analysis::language::{BuildError, MatchVersion};
-use crate::regex::Pattern;
+use crate::regex::{Pattern, RegexError};
 
 /// One affix rule.
 #[derive(Debug)]
@@ -73,15 +75,87 @@ enum FlagFormat {
     Numeric,
 }
 
-fn refuse(message: impl Into<String>) -> BuildError {
-    BuildError::Configuration {
-        message: message.into(),
-    }
+/// The class `HunspellStemFilterFactory.inform` catches and wraps.
+pub(super) const PARSE_EXCEPTION: &str = "java.text.ParseException";
+
+/// What the dictionary's Java code throws.
+fn thrown(exception: JavaException) -> BuildError {
+    BuildError::Java(exception)
 }
 
-/// `Integer.parseInt` over units.
+/// `new ParseException(message, offset)`: its message is the message.
+fn parse_exception(message: &[u16]) -> BuildError {
+    thrown(JavaException::with_units(PARSE_EXCEPTION, message))
+}
+
+/// `ArrayIndexOutOfBoundsException` reading `array[index]`.
+fn array_index(index: i64, length: usize) -> JavaException {
+    JavaException::array_index_out_of_bounds(format!(
+        "Index {index} out of bounds for length {length}"
+    ))
+}
+
+/// `args[index]` of a `split` result.
+fn argument<'a>(arguments: &[&'a [u16]], index: usize) -> Result<&'a [u16], BuildError> {
+    arguments
+        .get(index)
+        .copied()
+        .ok_or_else(|| thrown(array_index(index as i64, arguments.len())))
+}
+
+/// UTF-16 units of a Rust string.
+fn units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+/// `Integer.parseInt` over units, with Java's `NumberFormatException`.
 fn integer(text: &[u16]) -> Result<i32, BuildError> {
-    parse_int(&String::from_utf16_lossy(text))
+    if let Ok(text) = String::from_utf16(text) {
+        return java_parse_int(&text).map_err(thrown);
+    }
+    // An unpaired surrogate is never a digit; the message quotes the units
+    // as they are.
+    let mut message = units("For input string: \"");
+    message.extend_from_slice(text);
+    message.push(u16::from(b'"'));
+    Err(thrown(JavaException::with_units(
+        "java.lang.NumberFormatException",
+        &message,
+    )))
+}
+
+/// `BufferedReader.readLine` over what a reporting reader decoded: the
+/// lines it returns, then — where the decoder threw — the exception the
+/// read after them throws. A last line with no terminator is not
+/// returned before a failure: `readLine` needs the next read to end it.
+struct Lines<'a> {
+    lines: std::vec::IntoIter<&'a [u16]>,
+    failure: Option<JavaException>,
+}
+
+impl<'a> Lines<'a> {
+    fn new(decoded: &'a Decoded) -> Self {
+        let mut lines = read_lines(&decoded.text);
+        let terminated = matches!(decoded.text.last(), None | Some(0x0a | 0x0d));
+        if decoded.failure.is_some() && !terminated {
+            lines.pop();
+        }
+        Self {
+            lines: lines.into_iter(),
+            failure: decoded.failure.clone(),
+        }
+    }
+
+    /// `readLine()`: `None` at the end of the stream.
+    fn read_line(&mut self) -> Result<Option<&'a [u16]>, BuildError> {
+        match self.lines.next() {
+            Some(line) => Ok(Some(line)),
+            None => match &self.failure {
+                Some(failure) => Err(thrown(failure.clone())),
+                None => Ok(None),
+            },
+        }
+    }
 }
 
 impl FlagFormat {
@@ -91,7 +165,12 @@ impl FlagFormat {
             Self::Single => Ok(raw.to_vec()),
             Self::Long => {
                 if raw.len() % 2 == 1 {
-                    return Err(refuse("String index out of range: odd long flag"));
+                    // `rawFlags.charAt(i + 1)` one past the end.
+                    return Err(thrown(JavaException::string_index_out_of_bounds(format!(
+                        "Index {} out of bounds for length {}",
+                        raw.len(),
+                        raw.len()
+                    ))));
                 }
                 Ok(raw
                     .chunks(2)
@@ -113,12 +192,12 @@ impl FlagFormat {
         }
     }
 
-    /// `parseFlag`: the first flag, refused when there is none.
+    /// `parseFlag`: `parseFlags(rawFlag)[0]`.
     fn parse_flag(self, raw: &[u16]) -> Result<u16, BuildError> {
         self.parse_flags(raw)?
             .first()
             .copied()
-            .ok_or_else(|| refuse("Index 0 out of bounds for length 0"))
+            .ok_or_else(|| thrown(array_index(0, 0)))
     }
 }
 
@@ -142,13 +221,8 @@ impl Dictionary {
     ) -> Result<Self, BuildError> {
         let (encoding, rest) = encoding_line(affix)?;
         let charset = charset::for_name(&encoding).map_err(|error| match error {
-            CharsetError::Unknown => refuse(format!("Unsupported charset: {encoding}")),
+            CharsetError::Unknown => thrown(charset::unknown_charset(&encoding)),
         })?;
-        let decode = |bytes: &[u8]| {
-            charset
-                .decode(bytes)
-                .ok_or_else(|| refuse("Input length = 1 (the charset decoder reported)"))
-        };
         let mut dictionary = Self {
             words: HashMap::new(),
             prefixes: HashMap::new(),
@@ -162,9 +236,9 @@ impl Dictionary {
             alias_count: 0,
             strict,
         };
-        dictionary.read_affixes(&decode(rest)?, &mut reader)?;
+        dictionary.read_affixes(&charset.decode_until_failure(rest), &mut reader)?;
         for bytes in dictionaries {
-            dictionary.read_words(&decode(bytes)?, &reader)?;
+            dictionary.read_words(&charset.decode_until_failure(bytes), &reader)?;
         }
         Ok(dictionary)
     }
@@ -192,9 +266,9 @@ impl Dictionary {
         }
     }
 
-    fn read_affixes(&mut self, text: &[u16], reader: &mut AffixReader) -> Result<(), BuildError> {
-        let mut lines = read_lines(text).into_iter();
-        while let Some(line) = lines.next() {
+    fn read_affixes(&mut self, text: &Decoded, reader: &mut AffixReader) -> Result<(), BuildError> {
+        let mut lines = Lines::new(text);
+        while let Some(line) = lines.read_line()? {
             if starts_with(line, "AF") {
                 reader.parse_alias(line)?;
             } else if starts_with(line, "PFX") {
@@ -222,13 +296,13 @@ impl Dictionary {
         }
     }
 
-    fn read_words(&mut self, text: &[u16], reader: &AffixReader) -> Result<(), BuildError> {
-        let mut lines = read_lines(text).into_iter();
+    fn read_words(&mut self, text: &Decoded, reader: &AffixReader) -> Result<(), BuildError> {
+        let mut lines = Lines::new(text);
         let count = lines
-            .next()
-            .ok_or_else(|| refuse("Cannot parse null string: null"))?;
+            .read_line()?
+            .ok_or_else(|| thrown(JavaException::number_format("Cannot parse null string")))?;
         integer(count)?;
-        for line in lines {
+        while let Some(line) = lines.read_line()? {
             let (entry, flags) = match line.iter().rposition(|&unit| unit == u16::from(b'/')) {
                 None => (line, Vec::new()),
                 Some(separator) => {
@@ -255,9 +329,12 @@ impl Dictionary {
 
 /// `getFlagParsingStrategy`: the text from the sixth unit on.
 fn flag_format(line: &[u16]) -> Result<FlagFormat, BuildError> {
-    let kind = line
-        .get(5..)
-        .ok_or_else(|| refuse("begin 5, end 4, length 4"))?;
+    let kind = line.get(5..).ok_or_else(|| {
+        thrown(JavaException::string_index_out_of_bounds(format!(
+            "Range [5, {length}) out of bounds for length {length}",
+            length = line.len()
+        )))
+    })?;
     if equals(kind, "num") {
         Ok(FlagFormat::Numeric)
     } else if equals(kind, "UTF-8") {
@@ -265,9 +342,11 @@ fn flag_format(line: &[u16]) -> Result<FlagFormat, BuildError> {
     } else if equals(kind, "long") {
         Ok(FlagFormat::Long)
     } else {
-        Err(refuse(format!(
-            "Unknown flag type: {}",
-            String::from_utf16_lossy(kind)
+        let mut message = units("Unknown flag type: ");
+        message.extend_from_slice(kind);
+        Err(thrown(JavaException::with_units(
+            "java.lang.IllegalArgumentException",
+            &message,
         )))
     }
 }
@@ -291,22 +370,24 @@ fn encoding_line(affix: &[u8]) -> Result<(String, &[u8]), BuildError> {
         }
         if line.is_empty() || line[0] == u16::from(b'#') || trim(&line).is_empty() {
             if end_of_file {
-                return Err(refuse(
-                    "Unable to load hunspell data! (Unexpected end of affix file.)",
-                ));
+                return Err(parse_exception(&units("Unexpected end of affix file.")));
             }
             continue;
         }
         if line.len() < 4 {
-            return Err(refuse(format!("begin 0, end 4, length {}", line.len())));
+            return Err(thrown(JavaException::string_index_out_of_bounds(format!(
+                "Range [0, 4) out of bounds for length {}",
+                line.len()
+            ))));
         }
         if equals(&line[..4], "SET ") {
             return Ok((String::from_utf16_lossy(trim(&line[4..])), &affix[at..]));
         }
-        return Err(refuse(format!(
-            "Unable to load hunspell data! (The first non-comment line in the affix file must be a 'SET charset', was: '{}')",
-            String::from_utf16_lossy(&line)
-        )));
+        let mut message =
+            units("The first non-comment line in the affix file must be a 'SET charset', was: '");
+        message.extend_from_slice(&line);
+        message.push(u16::from(b'\''));
+        return Err(parse_exception(&message));
     }
 }
 
@@ -314,19 +395,23 @@ impl AffixReader {
     /// `parseAlias`.
     fn parse_alias(&mut self, line: &[u16]) -> Result<(), BuildError> {
         let arguments = split_whitespace(line);
-        let value = arguments
-            .get(1)
-            .ok_or_else(|| refuse("Index 1 out of bounds"))?;
+        let value = argument(&arguments, 1)?;
         match &mut self.aliases {
             None => {
-                let count = usize::try_from(integer(value)?)
-                    .map_err(|_| refuse("NegativeArraySizeException"))?;
+                let count = integer(value)?;
+                let count = usize::try_from(count).map_err(|_| {
+                    thrown(JavaException::new(
+                        "java.lang.NegativeArraySizeException",
+                        count.to_string(),
+                    ))
+                })?;
                 self.aliases = Some(vec![None; count]);
             }
             Some(aliases) => {
+                let length = aliases.len();
                 let slot = aliases
                     .get_mut(self.alias_count)
-                    .ok_or_else(|| refuse("Index out of bounds: more AF lines than declared"))?;
+                    .ok_or_else(|| thrown(array_index(self.alias_count as i64, length)))?;
                 *slot = Some(value.to_vec());
                 self.alias_count += 1;
             }
@@ -341,45 +426,48 @@ impl AffixReader {
             return self.format.parse_flags(part);
         }
         let id = integer(part)?;
-        let alias = usize::try_from(i64::from(id) - 1)
+        let aliases = self.aliases.as_deref().unwrap_or_default();
+        // `aliases[id - 1]` in `int` arithmetic; the
+        // `IndexOutOfBoundsException` becomes the cause of an
+        // `IllegalArgumentException`.
+        let index = id.wrapping_sub(1);
+        let alias = usize::try_from(index)
             .ok()
-            .and_then(|index| self.aliases.as_ref()?.get(index))
-            .ok_or_else(|| refuse(format!("Bad flag alias number:{id}")))?
+            .and_then(|index| aliases.get(index))
+            .ok_or_else(|| {
+                thrown(
+                    JavaException::illegal_argument(format!("Bad flag alias number:{id}"))
+                        .caused_by(array_index(i64::from(index), aliases.len())),
+                )
+            })?
             .as_ref()
-            .ok_or_else(|| refuse("NullPointerException: an alias declared but never given"))?;
+            // A declared alias no `AF` line gave: `parseFlags(null)`.
+            .ok_or_else(|| thrown(JavaException::null_pointer()))?;
         self.format.parse_flags(alias)
     }
 
     /// `parseAffix`: the header, then its rule lines.
-    fn parse_affixes<'a>(
+    fn parse_affixes(
         &self,
         header: &[u16],
-        lines: &mut impl Iterator<Item = &'a [u16]>,
+        lines: &mut Lines<'_>,
         prefix: bool,
     ) -> Result<Vec<Affix>, BuildError> {
         let arguments = split_whitespace(header);
-        let cross_product = equals(
-            arguments
-                .get(2)
-                .ok_or_else(|| refuse("Index 2 out of bounds"))?,
-            "Y",
-        );
-        let count = integer(
-            arguments
-                .get(3)
-                .ok_or_else(|| refuse("Index 3 out of bounds"))?,
-        )?;
+        let cross_product = equals(argument(&arguments, 2)?, "Y");
+        let count = integer(argument(&arguments, 3)?)?;
         let mut affixes = Vec::new();
         for _ in 0..count.max(0) {
+            // `line.split(…)` on the `null` past the end.
             let line = lines
-                .next()
-                .ok_or_else(|| refuse("NullPointerException: the affix file ends inside a rule"))?;
+                .read_line()?
+                .ok_or_else(|| thrown(JavaException::null_pointer()))?;
             let rule = split_whitespace(line);
             if rule.len() < 5 {
                 if self.strict {
-                    return Err(refuse(
-                        "Unable to load hunspell data! (The affix file contains a rule with less than five elements)",
-                    ));
+                    return Err(parse_exception(&units(
+                        "The affix file contains a rule with less than five elements",
+                    )));
                 }
                 continue;
             }
@@ -416,8 +504,17 @@ impl AffixReader {
         } else {
             format!(".*{condition}")
         };
-        let condition = Pattern::compile(&source)
-            .map_err(|error| refuse(format!("affix condition {source:?}: {error}")))?;
+        let condition = Pattern::compile(&source).map_err(|error| match error {
+            RegexError::Syntax(syntax) => thrown(JavaException::new(
+                "java.util.regex.PatternSyntaxException",
+                pattern_syntax_message(syntax.description(), syntax.index(), &source),
+            )),
+            // Past the port's bounds, where Java's outcome depends on its
+            // stack: refused.
+            other => BuildError::Configuration {
+                message: format!("affix condition {source:?}: {other}"),
+            },
+        })?;
         Ok(Affix {
             flag,
             strip,

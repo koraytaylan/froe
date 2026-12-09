@@ -456,15 +456,21 @@ impl Batch<'_> {
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<SegmentCommit> {
         let provider = self.provider;
-        let mut index_values = self.session.clone();
-        let (index_tree, index) = maintain(
+        // The index pass reads binaries as the content pass wrote them: a
+        // new or existing data-store record through the batch's store.
+        let mut index_values = self.session.clone().with_data_store(self.data_store());
+        let analyzer_resources =
+            crate::index::lucene::documents::custom_analyzers::with_data_store(self.data_store());
+        let maintained = maintain(
             provider,
             base,
             root,
             &changes,
             &mut index_values,
             new_writer,
-        )?;
+        );
+        drop(analyzer_resources);
+        let (index_tree, index) = maintained?;
         generated.extend(index_values.take_log());
         if let Some(indexed) = write_tree(&index_tree, new_writer)? {
             (head, root) = (indexed.head, indexed.root);

@@ -64,6 +64,8 @@ pub use version::Version;
 
 /// The crate's one Thai word iterator, shared with `language::thai`.
 pub(crate) use filters::ThaiWordBreaker;
+pub(crate) use filters::syntax_message as pattern_syntax_message;
+pub(crate) use java::parse_int as java_parse_int;
 /// The bundle's class-path files, shared with `language::resources`.
 pub(crate) use resources::classpath_resource;
 

@@ -31,6 +31,7 @@ mod counter;
 mod disabler;
 mod fulltext;
 mod hybrid;
+mod indexed_nodes;
 mod lifecycle;
 mod old_format;
 mod property;

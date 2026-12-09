@@ -833,20 +833,27 @@ naming the condition rather than comparing a weakened pair. The attempt it
 passed on goes into `canonical-index-lucene.txt` beside the property phase's
 own verdict, and into the run record.
 
-**One difference is declared.** The phase runs `--binary-text marker`,
-which extracts no text (the content_edit phase covers Oak's extraction).
-Under it froe indexes Oak's own `TextExtractionError` where Oak indexed a
-binary's extracted text, so the comparison removes that at the **posting
-level from both sides before any statistic is derived**: for each affected
-document and field the postings, the stored value and the norm go, terms
-left with no postings go, and each surviving term's document and total
-frequencies are recomputed from what remains. Which documents those are is
-derived twice and the two must agree exactly — from froe's own index, as the
-documents whose `:fulltext` carries the marker term, and from the store, as
-every node the definition includes that carries a binary property the rule
-indexes fulltext and a `jcr:mimeType`. An exclusion wider than the binaries
-would hide a real difference; one narrower would fail on a difference that
-is declared.
+**Nothing is declared different.** The phase runs `--binary-text oak`:
+froe extracts each binary's text with its port of the image's Tika, as
+Oak's own rebuild does, and the enumerations are compared whole — the
+extracted text, the `TextExtractionError` documents and every statistic
+derived from them included. The phase asserts that some definition in the
+fixture carries a binary at all, so that the extraction is compared rather
+than vacuously absent.
+
+**Runs of 2026-12-10 (Sling 14 / Oak 1.90.0 image, Podman on macOS
+arm64), with `--binary-text oak`: no comparison reached.** Two runs, the
+phase in 1310 s and 1546 s, each failed on this condition on all three
+attempts: Oak's extracted `/oak:index/lucene` held two segments, `_0`
+carrying two or three deletions and `_1` the replacements, for
+`/oak:index/lucene`, `/oak:index/interopLucene` and
+`/content/interop/variant` every time. The lane's cycle after the rebuild
+re-indexes the two definitions (the rebuild's own commit changed them) before
+the container stops. froe's side was not reached, so nothing is yet known
+about `--binary-text oak` on this phase; the condition is the oracle's, and
+closing it (stopping the lane after the rebuild, or accepting an index whose
+deletions are exactly those replacements) is a decision for the phase, not a
+retry count.
 
 Then:
 
@@ -1030,6 +1037,13 @@ unit regression: froe rebuilt a synchronous definition (and rewrote its
 `:status` from the host clock with a fresh `uid` on every rebuild;
 and froe refused, as offsets going backwards, a `WordDelimiter`
 catenation on `:fulltext`, which indexes no offsets.
+
+**Re-run (2026-12-10, after `indexedNodes`, the writer-open rule and the
+data store read by the index pass):** the phase in 1904 s (31 min 44 s),
+on the same fixture. 232 cases, the one decided refusal
+`R-version-op-order` again, 12 541 in-scope digest lines identical, the
+nine synchronous Lucene indexes 796 enumerated lines identical, and the
+data store variant 8 294 lines identical with the two records Oak's.
 
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.

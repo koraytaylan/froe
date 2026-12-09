@@ -8,6 +8,7 @@ mod core;
 mod filtering;
 mod folding;
 mod java_pattern;
+pub(crate) use java_pattern::syntax_message;
 mod language_case;
 mod language_filters;
 mod miscellaneous;

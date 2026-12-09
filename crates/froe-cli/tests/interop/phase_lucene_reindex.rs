@@ -24,12 +24,11 @@
 //! while any segment carries a deletion, and fails naming the condition
 //! rather than comparing a weakened pair.
 //!
-//! **One difference is declared.** The phase runs `--binary-text marker`,
-//! which extracts no text, so froe indexes Oak's own `TextExtractionError` where
-//! Oak indexed a binary's extracted text. `lucene_enumeration.rs` removes
-//! that at the posting level from **both** sides before any statistic is
-//! derived, and the phase asserts the removal covers exactly the documents
-//! the fixture's binaries are on.
+//! **Nothing is declared different.** The phase runs `--binary-text oak`,
+//! so froe extracts every binary's text through its port of the image's
+//! Tika exactly as Oak's rebuild did, and the two enumerations are compared
+//! whole. The phase asserts the fixture still carries binaries Oak's rule
+//! indexes, so the extraction is exercised rather than vacuously equal.
 
 use std::collections::BTreeMap;
 
@@ -79,14 +78,14 @@ pub(crate) fn lucene_reindex() {
     reset_to_what_oak_started_from(&froe_store, &rebuilt.store, &names);
 
     let before = digest_store(&froe_store);
-    eprintln!("  froe index reindex --yes --binary-text marker");
+    eprintln!("  froe index reindex --yes --binary-text oak");
     let summary = froe(&[
         "index",
         "reindex",
         froe_store.to_str().expect("utf-8"),
         "--yes",
         "--binary-text",
-        "marker",
+        "oak",
         "--work-directory",
         work.to_str().expect("utf-8"),
     ]);
@@ -101,7 +100,7 @@ pub(crate) fn lucene_reindex() {
         froe_dump.to_str().expect("utf-8"),
     ]);
 
-    let exclusions = assert_every_definition_enumerates_identically(
+    let binaries = assert_every_definition_enumerates_identically(
         judge,
         &Comparison {
             store: &rebuilt.store,
@@ -116,9 +115,9 @@ pub(crate) fn lucene_reindex() {
     // per-definition assertion would make that a failure instead of the
     // coverage it is.
     assert!(
-        exclusions > 0,
-        "no definition in the fixture carries a binary at all, so the one declared \
-         difference is never exercised and the exclusion proves nothing"
+        binaries > 0,
+        "no definition in the fixture carries a binary at all, so froe's extraction is \
+         never compared with Oak's"
     );
     assert_every_definition_node_matches(&rebuilt.store, &froe_store, &names);
     assert_digest_delta(
@@ -467,20 +466,14 @@ fn record_canonical_verdict(attempt: usize) {
 // The content oracle
 // ---------------------------------------------------------------------------
 
-/// Oak's `TEXT_EXTRACTION_ERROR`, as the analyzed term it becomes.
-///
-/// The marker is one run of letters, so the standard tokenizer keeps it
-/// whole and the lower-case filter folds it: one term, and one that occurs
-/// nowhere else in the fixture.
-const MARKER_TERM: &str = "textextractionerror";
-
 /// Both indexes enumerated by the judge, re-keyed by document path, and
-/// compared — with the declared binary difference removed from each first.
+/// compared whole. Returns how many of the compared documents carry a
+/// binary's extracted text, which the caller requires to be positive.
 pub(crate) fn assert_every_definition_enumerates_identically(
     judge: &Judge,
     comparison: &Comparison<'_>,
 ) -> usize {
-    let mut exclusions = 0usize;
+    let mut binaries = 0usize;
     let oak = dumped_index_directories(comparison.oak_dump);
     let froe_directories = dumped_index_directories(comparison.froe_dump);
     let by_path: BTreeMap<&str, &Path> = froe_directories
@@ -523,23 +516,16 @@ pub(crate) fn assert_every_definition_enumerates_identically(
         let oak_enumeration = enumerate(judge, &oak_directory.path, &enumerations, "oak.txt");
         let froe_enumeration = enumerate(judge, froe_directory, &enumerations, "froe.txt");
 
-        let mut theirs = lucene_enumeration::Enumeration::parse(&oak_enumeration);
-        let mut ours = lucene_enumeration::Enumeration::parse(&froe_enumeration);
-        let excluded = assert_the_binary_exclusion_is_exactly_the_binaries(
-            &ours,
-            comparison.store,
-            definition,
-        );
-        exclusions += excluded.len();
-        theirs.exclude_binary_text(&excluded);
-        ours.exclude_binary_text(&excluded);
+        let theirs = lucene_enumeration::Enumeration::parse(&oak_enumeration);
+        let ours = lucene_enumeration::Enumeration::parse(&froe_enumeration);
+        let carrying = binary_bearing_documents(comparison.store, definition).len();
+        binaries += carrying;
 
         match lucene_enumeration::compare("oak", &theirs, "froe", &ours) {
             Ok(lines) => eprintln!(
-                "    {definition}: {} documents, {lines} enumerated lines, identical outside \
-                 {} declared binary exclusion(s)",
+                "    {definition}: {} documents ({carrying} carrying a binary's text), \
+                 {lines} enumerated lines, identical",
                 ours.document_count(),
-                excluded.len()
             ),
             Err(difference) => panic!(
                 "{definition}: froe's rebuild enumerates differently from Oak's own rebuild \
@@ -548,7 +534,7 @@ pub(crate) fn assert_every_definition_enumerates_identically(
         }
         assert_a_wrong_position_increment_is_caught(&theirs, &ours);
     }
-    exclusions
+    binaries
 }
 
 /// One `enumerate` run, returning what it wrote.
@@ -564,46 +550,10 @@ pub(crate) fn enumerate(judge: &Judge, index: &Path, into: &Path, name: &str) ->
     std::fs::read_to_string(into.join(name)).expect("read the enumeration the judge wrote")
 }
 
-/// The documents froe's own index says a binary went to, checked against
-/// the nodes the store says carry one.
-///
-/// Two independent derivations of the same set. froe's is the marker term
-/// in the index it wrote — the one term `--binary-text marker` adds.
-/// The store's is every node the definition includes that carries a binary
-/// property with a `jcr:mimeType`, plus, for each aggregate include that
-/// names a relative node, the including node under `fullnode:<path>`. They
-/// must agree exactly: a marker on a document the store says holds no
-/// binary would be froe indexing something Oak never did, and a
-/// binary-bearing node with no marker would be an exclusion that hides a
-/// real difference.
-fn assert_the_binary_exclusion_is_exactly_the_binaries(
-    ours: &lucene_enumeration::Enumeration,
-    store: &Path,
-    definition: &str,
-) -> lucene_enumeration::BinaryExclusion {
-    let declared = ours.documents_carrying_the_marker(&hexadecimal(MARKER_TERM.as_bytes()));
-    let from_the_store = binary_bearing_documents(store, definition);
-    assert_eq!(
-        declared, from_the_store,
-        "{definition}: the documents froe marked as carrying a binary's text are not the \
-         documents the store says carry a binary. An exclusion wider than the binaries \
-         would hide a real difference, and one narrower would fail on a difference that is \
-         declared."
-    );
-    declared
-}
-
-/// Every document the definition makes that a binary's text reaches, and
-/// the field it reaches it under.
-///
-/// `:fulltext` for the node's own binary, which is the shape this fixture
-/// has. A `relativeNode` aggregate include would put an aggregated child's
-/// binary text under `fullnode:<include path>` on the *including* node's
-/// document instead, and a non-relative include would add it to that
-/// node's own `:fulltext`; neither is reachable here, and the assertion
-/// below refuses to guess rather than silently under-computing the set if
-/// the fixture ever gains that combination.
-fn binary_bearing_documents(store: &Path, definition: &str) -> lucene_enumeration::BinaryExclusion {
+/// Every document the definition makes from a node carrying a binary its
+/// rule indexes fulltext: the coverage the comparison needs to say
+/// anything about froe's extraction.
+fn binary_bearing_documents(store: &Path, definition: &str) -> std::collections::BTreeSet<String> {
     let repository = froe::Repository::open(store).expect("open the fixture");
     let root = repository.content_root().expect("content root");
     let node = repository
@@ -621,17 +571,14 @@ fn binary_bearing_documents(store: &Path, definition: &str) -> lucene_enumeratio
     )
     .expect("read the definition's indexing rules");
 
-    let mut affected = lucene_enumeration::BinaryExclusion::new();
-    let mut aggregating = false;
+    let mut affected = std::collections::BTreeSet::new();
     let mut walk = vec![("/".to_owned(), root)];
     while let Some((path, node)) = walk.pop() {
-        if let Ok(Some(rule)) = rules.applicable_rule(&node) {
-            aggregating |= rule.aggregate.has_node_aggregates();
-            if model.path_filter.filter(&path) == PathVerdict::Include
-                && carries_indexed_binary(&node, rule.rule())
-            {
-                affected.insert((path.clone(), lucene_enumeration::FULLTEXT_FIELD.to_owned()));
-            }
+        if let Ok(Some(rule)) = rules.applicable_rule(&node)
+            && model.path_filter.filter(&path) == PathVerdict::Include
+            && carries_indexed_binary(&node, rule.rule())
+        {
+            affected.insert(path.clone());
         }
         for (name, child) in node.child_node_entries().expect("read children") {
             if name.starts_with(':') {
@@ -648,14 +595,6 @@ fn binary_bearing_documents(store: &Path, definition: &str) -> lucene_enumeratio
             walk.push((child_path, child));
         }
     }
-    assert!(
-        !aggregating || affected.is_empty(),
-        "{definition} both aggregates node content and indexes a binary, so a binary's text \
-         reaches an including node's document as well as its own. The exclusion this phase \
-         computes covers only the node's own :fulltext, and would hide the including \
-         node's difference rather than declare it — extend it before this fixture combines \
-         the two."
-    );
     affected
 }
 
@@ -691,15 +630,6 @@ fn carries_indexed_binary(
             && rule.config_of(&property.name).ok().flatten().is_some_and(
                 froe::index::lucene::documents::rules::PropertyDefinition::fulltext_enabled,
             )
-    })
-}
-
-/// Hexadecimal, as the judge renders a term.
-fn hexadecimal(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut rendered, byte| {
-        let _ = write!(rendered, "{byte:02x}");
-        rendered
     })
 }
 

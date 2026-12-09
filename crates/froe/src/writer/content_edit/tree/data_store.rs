@@ -97,6 +97,58 @@ pub(crate) struct DataStore {
     min_record_length: u64,
     length_in_id: bool,
     writes: bool,
+    /// Where a store that only hashes keeps the records it would have
+    /// written, so the same run can read them back — the index cycle of a
+    /// trial or a dry run extracts a new binary's text and reads a new
+    /// analyzer resource. Outside the data store, and removed with the
+    /// last clone.
+    shadow: Option<std::sync::Arc<Shadow>>,
+}
+
+/// A private scratch directory of records a hashing store computed.
+#[derive(Debug)]
+struct Shadow {
+    root: PathBuf,
+}
+
+impl Shadow {
+    fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Shadow {
+            root: std::env::temp_dir().join(format!(
+                "froe-data-store-shadow-{}-{:08x}{:08x}",
+                std::process::id(),
+                crate::writer::identifier_generator::random_u32(),
+                crate::writer::identifier_generator::random_u32()
+            )),
+        })
+    }
+
+    /// The shadow copy of record `name`.
+    fn record(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    /// Opens the shadow copy of a record being hashed.
+    fn create(&self) -> Result<(PathBuf, File)> {
+        std::fs::create_dir_all(&self.root).map_err(|error| with_path(&self.root, &error))?;
+        let path = self.root.join(format!(
+            "tmp{}{}.tmp",
+            crate::writer::identifier_generator::random_u32(),
+            crate::writer::identifier_generator::random_u32()
+        ));
+        let file = File::options()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| with_path(&path, &error))?;
+        Ok((path, file))
+    }
+}
+
+impl Drop for Shadow {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
 }
 
 /// The rule every data-store refusal is reported under.
@@ -137,6 +189,7 @@ impl DataStore {
             min_record_length: u64::from(options.min_record_length),
             length_in_id: options.length_in_id,
             writes: false,
+            shadow: Some(Shadow::new()),
         };
         data_store.check_existing(&existing_identifiers(archives), &named)?;
         Ok(data_store)
@@ -146,6 +199,7 @@ impl DataStore {
     pub(crate) fn writing(&self) -> Self {
         DataStore {
             writes: true,
+            shadow: None,
             ..self.clone()
         }
     }
@@ -155,6 +209,7 @@ impl DataStore {
     pub(crate) fn hashing(&self) -> Self {
         DataStore {
             writes: false,
+            shadow: Some(Shadow::new()),
             ..self.clone()
         }
     }
@@ -225,20 +280,40 @@ impl DataStore {
         } else if self.writes {
             self.add_record(prefix, rest)?
         } else {
-            let mut sha = Sha256::new();
-            sha.update(prefix);
-            let length = prefix.len() as u64
-                + stream(rest, |chunk| {
-                    sha.update(chunk);
-                    Ok(())
-                })?;
-            (lower_hex(&sha.finish()), length)
+            self.hash_record(prefix, rest)?
         };
         Ok(if self.length_in_id {
             format!("{name}#{length}")
         } else {
             name
         })
+    }
+
+    /// A record's name and length without writing it to the data store;
+    /// its bytes go to the shadow, when there is one.
+    fn hash_record(&self, prefix: &[u8], rest: &mut dyn Read) -> Result<(String, u64)> {
+        let mut sha = Sha256::new();
+        sha.update(prefix);
+        let Some(shadow) = &self.shadow else {
+            let length = prefix.len() as u64
+                + stream(rest, |chunk| {
+                    sha.update(chunk);
+                    Ok(())
+                })?;
+            return Ok((lower_hex(&sha.finish()), length));
+        };
+        let (temporary, mut file) = shadow.create()?;
+        file.write_all(prefix)?;
+        let length = prefix.len() as u64
+            + stream(rest, |chunk| {
+                sha.update(chunk);
+                file.write_all(chunk)
+            })?;
+        drop(file);
+        let name = lower_hex(&sha.finish());
+        std::fs::rename(&temporary, shadow.record(&name))
+            .map_err(|error| with_path(&temporary, &error))?;
+        Ok((name, length))
     }
 
     /// The prefix [`Self::identifier`] needs.
@@ -506,6 +581,12 @@ fn record_file(
     let name = record_name(identifier).ok_or_else(|| {
         ExternalBlobProblem::Unreadable(format!("{identifier} names no data-store record"))
     })?;
+    if let Some(shadow) = &data_store.shadow {
+        let shadowed = shadow.record(name);
+        if shadowed.is_file() {
+            return Ok(shadowed);
+        }
+    }
     Ok(record_path(&data_store.root, name))
 }
 

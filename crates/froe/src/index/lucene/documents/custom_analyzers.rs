@@ -105,6 +105,12 @@ fn analyzer_node(node: &NodeState<'_>, definition_path: &str) -> IndexResult<Ana
 }
 
 /// A binary resource's bytes: `getValue(Type.BINARY).getNewStream()`.
+///
+/// An external binary is read as every other binary of the batch is: an
+/// in-memory `0x` id carries its bytes, any other id is a record of the
+/// data store the batch names ([`with_data_store`]). Without one froe
+/// cannot know the deployment's blob store, which is
+/// `R-external-blob-store`'s decision.
 fn binary_content(
     node: &NodeState<'_>,
     binary: &BinaryValue,
@@ -117,18 +123,49 @@ fn binary_content(
             node.provider(),
             *record_identifier,
         )?),
-        BinaryValue::External { blob_identifier } => {
-            crate::writer::content_edit::external_content(None, blob_identifier).map_err(
-                |problem| IndexError::UnsupportedDefinition {
-                    definition_path: definition_path.to_owned(),
-                    feature: format!(
-                        "an analyzer resource is the external binary {blob_identifier}, which \
-                         froe cannot read here: {problem:?}"
-                    ),
-                },
+        BinaryValue::External { blob_identifier } => DATA_STORE.with(|data_store| {
+            crate::writer::content_edit::external_content(
+                data_store.borrow().as_ref(),
+                blob_identifier,
             )
-        }
+            .map_err(|problem| IndexError::Refused {
+                path: definition_path.to_owned(),
+                rule: "R-external-blob-store",
+                reason: format!(
+                    "an analyzer resource is the external binary {blob_identifier}, which \
+                     froe reads only from the data store the batch names: {problem:?}"
+                ),
+            })
+        }),
     }
+}
+
+thread_local! {
+    /// The data store the running batch names, for analyzer resources.
+    static DATA_STORE: std::cell::RefCell<Option<crate::writer::content_edit::DataStore>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Restores the data store an outer scope named when dropped.
+pub(crate) struct DataStoreScope {
+    previous: Option<crate::writer::content_edit::DataStore>,
+}
+
+impl Drop for DataStoreScope {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        DATA_STORE.with(|data_store| *data_store.borrow_mut() = previous);
+    }
+}
+
+/// Names the data store analyzer resources are read from on this thread
+/// until the returned scope is dropped. The definition reads that build
+/// analyzers happen on the thread that stages the batch.
+pub(crate) fn with_data_store(
+    data_store: Option<&crate::writer::content_edit::DataStore>,
+) -> DataStoreScope {
+    let previous = DATA_STORE.with(|current| current.replace(data_store.cloned()));
+    DataStoreScope { previous }
 }
 
 /// `Type.getName()` of a single-valued type.

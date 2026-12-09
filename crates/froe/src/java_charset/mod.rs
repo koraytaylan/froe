@@ -303,6 +303,25 @@ impl Charset {
         }
         reader.failure().map_or(Ok(out), Err)
     }
+
+    /// What [`Self::decode_reporting`]'s reads returned before the one that
+    /// threw, and what it threw.
+    pub(crate) fn decode_reporting_prefix(
+        self,
+        bytes: &[u8],
+        availability: stream::Availability,
+    ) -> (Vec<u16>, Option<CoderResult>) {
+        let mut reader = stream::StreamDecoder::new(
+            stream::ByteStream::new(bytes, availability),
+            self.new_reporting_decoder(),
+        );
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut buffer = [0_u16; 8192];
+        while let Some(count) = reader.read(&mut buffer, 0, 8192) {
+            out.extend_from_slice(&buffer[..count]);
+        }
+        (out, reader.failure())
+    }
 }
 
 /// Every charset's lower-cased names, with its canonical name.

@@ -888,9 +888,24 @@ now rebuilds for an included change or a non-excluded removal only. Its
 existing `uid` and otherwise draws one, `lastUpdated` is the commit's
 time, and `reindexCompletionTimestamp` is written on a reindex alone —
 an incremental commit keeps the one it found. Each is a generated value
-(`:status/<name>` at the definition). Still unlike Oak: an incremental
-commit's `indexedNodes` is the rebuilt index's document count, where
-Oak's counts the documents that commit's editor made.
+(`:status/<name>` at the definition).
+
+*Correction (plan 0012) — `indexedNodes` and when the writer opens.*
+`indexedNodes` is `FulltextIndexEditor`'s per-commit counter, not the
+index's size: `leave` counts a node when it is new or a property its rule
+indexes changed (or a descendant an aggregate reaches changed), and
+`makeDocument` returns a document — on an update, only one whose fields
+went dirty, after `indexIfSinglePropertyRemoved`. froe counts exactly
+that (`index_maintenance::indexed_nodes`, walking the aggregates as the
+hybrid maintenance does and asking the document maker the same
+question), and writes it in place of the rebuilt index's document count.
+A commit that makes no document and removes nothing opens no writer in
+Oak, so `:data` and `:status` are left alone; froe now leaves them alone
+too. Still unlike Oak's incremental writer: froe rebuilds the whole
+index from the head where it writes at all, so a document Oak's
+incremental update leaves behind (the `:path`-only document after a
+node's last indexed property is removed, a stale document an update
+that made no field dirty keeps) is not reproduced.
 
 *Correction (plan 0012) — a definition without `indexRules` on this path.*
 Reproduced rather than refused, from `oak-search` 1.90.0:

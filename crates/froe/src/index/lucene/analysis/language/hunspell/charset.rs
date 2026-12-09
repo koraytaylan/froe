@@ -17,7 +17,8 @@
 //! answers differently for other cuts: it chooses its decoder from the
 //! bytes of the read that brings the first non-ASCII byte.
 
-use crate::java_charset::{self, Availability};
+use crate::index::lucene::analysis::custom::JavaException;
+use crate::java_charset::{self, Availability, CoderResult};
 
 /// A charset of the image's JVM.
 #[derive(Clone, Copy, Debug)]
@@ -37,12 +38,77 @@ pub(super) fn for_name(name: &str) -> Result<Charset, CharsetError> {
         .ok_or(CharsetError::Unknown)
 }
 
+/// What `Charset.forName` throws for a name no charset answers to:
+/// `checkName` runs only then, and refuses an empty name or one with a
+/// character outside `[A-Za-z0-9]` (`-+:_.` allowed past the first) as
+/// `IllegalCharsetNameException`; a legal name is
+/// `UnsupportedCharsetException`. Both carry the name as their message.
+pub(super) fn unknown_charset(name: &str) -> JavaException {
+    let legal = !name.is_empty()
+        && name.chars().enumerate().all(|(at, character)| {
+            character.is_ascii_alphanumeric() || (at > 0 && "-+:_.".contains(character))
+        });
+    let class = if legal {
+        "java.nio.charset.UnsupportedCharsetException"
+    } else {
+        "java.nio.charset.IllegalCharsetNameException"
+    };
+    JavaException::new(class, name)
+}
+
+/// What a reporting reader hands out before it throws.
+pub(super) struct Decoded {
+    /// Every unit the reads returned before the one that threw.
+    pub(super) text: Vec<u16>,
+    /// `MalformedInputException` or `UnmappableCharacterException`, which
+    /// the read after `text` throws.
+    pub(super) failure: Option<JavaException>,
+}
+
 impl Charset {
     /// Decodes a whole stream as an `InputStreamReader` over
     /// `newDecoder()` reads it: `None` where Java's reader throws a
     /// `CharacterCodingException`.
+    #[cfg(test)]
     pub(super) fn decode(self, bytes: &[u8]) -> Option<Vec<u16>> {
         self.0.decode_reporting(bytes, Availability::Remaining).ok()
+    }
+
+    /// Decodes a stream as a `BufferedReader` fills from it — reads of
+    /// 8,192 units, a read that meets malformed or unmappable input
+    /// throwing and returning none of what it decoded — so that the lines
+    /// before the failure are read, and the failure is thrown, exactly
+    /// where Java's `readLine` meets them.
+    pub(super) fn decode_until_failure(self, bytes: &[u8]) -> Decoded {
+        match self
+            .0
+            .decode_reporting_prefix(bytes, Availability::Remaining)
+        {
+            (text, None) => Decoded {
+                text,
+                failure: None,
+            },
+            (text, Some(result)) => {
+                let (class, length) = match result {
+                    CoderResult::Unmappable(length) => {
+                        ("java.nio.charset.UnmappableCharacterException", length)
+                    }
+                    CoderResult::Malformed(length) => {
+                        ("java.nio.charset.MalformedInputException", length)
+                    }
+                    CoderResult::Underflow | CoderResult::Overflow => {
+                        ("java.nio.charset.MalformedInputException", 0)
+                    }
+                };
+                Decoded {
+                    text,
+                    failure: Some(JavaException::new(
+                        class,
+                        format!("Input length = {length}"),
+                    )),
+                }
+            }
+        }
     }
 }
 

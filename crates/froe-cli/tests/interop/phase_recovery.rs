@@ -609,13 +609,10 @@ fn run_record_lucene_reindex_phase(canonical_lucene: &str) -> String {
          \x20             document's own :path first: Lucene's document numbers record\n\
          \x20             the order a writer added documents in, which Oak's editor\n\
          \x20             takes from a node's map order and froe's walk takes sorted,\n\
-         \x20             and which no query can observe. The one declared difference\n\
-         \x20             is the binary text froe does not extract: under\n\
-         \x20             --binary-text marker it indexes Oak's own TextExtractionError\n\
-         \x20             where Oak indexed a binary's text, and the exclusion is\n\
-         \x20             applied at the posting level to both sides before any\n\
-         \x20             statistic is derived, over exactly the documents the store\n\
-         \x20             says carry a binary. The extracted index was checked to\n\
+         \x20             and which no query can observe. Nothing is declared\n\
+         \x20             different: froe ran --binary-text oak, extracting every\n\
+         \x20             binary's text through its port of the image's Tika as Oak's\n\
+         \x20             rebuild did. The extracted index was checked to\n\
          \x20             carry no deletion in any segments_N first ({canonical_lucene}),\n\
          \x20             because a lane cycle between Oak's rebuild and the stop\n\
          \x20             updates a document as a delete and an add and the judge's\n\

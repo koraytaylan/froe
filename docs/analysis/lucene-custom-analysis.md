@@ -835,10 +835,15 @@ OSGi run.
 The module is wired into the document maker
 (`documents/custom_analyzers.rs`, `analysis/mod.rs`): a definition's
 `analyzers` node is read in node-state order (`STRING`, other types as
-their text, inline binaries as bytes, a multi-value as `<TYPE>S`) and its
-`default` built with the definition's rules; a build failure is Oak's
-exception (the definition fails), what the port refuses is
-`R-analysis-gap`. Each field's value runs through `analyze_capped` with a
+their text, inline binaries as bytes, a binary in an external blob store
+read through the content edit's `--data-store` as any other binary is —
+`R-external-blob-store` without one —, a multi-value as `<TYPE>S`) and
+its `default` built with the definition's rules; a build failure is
+Oak's exception (the definition fails, a malformed Hunspell dictionary
+and a factory without `affix` included: `ParseException` wrapped as
+`HunspellStemFilterFactory.inform` wraps it, the runtime exceptions
+`HunspellDictionary` lets through as themselves, a missing `affix` as
+the `NullPointerException` of `openResource(null)`). Each field's value runs through `analyze_capped` with a
 `ComponentCache` the analyzer keeps across fields (Lucene's
 `ReuseStrategy`), capped at `maxFieldLength` as `LimitTokenCountFilter`
 caps it (`consumeAllTokens` false); the `:ancestors` path hierarchy,

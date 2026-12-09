@@ -18,28 +18,14 @@
 //! fields with the same options, the same terms with the same statistics,
 //! the same postings with the same frequencies, positions and offsets, the
 //! same stored values, doc values and norms, over the same documents.
-//!
-//! It also owns the **declared binary difference**. Under `--binary-text
-//! marker` froe extracts no text, so where Oak indexed a binary's extracted text froe indexed the
-//! `TextExtractionError` marker under `--binary-text marker`. The exclusion
-//! is applied at the posting level, to both sides, before any statistic is
-//! derived: for each affected document and field the postings, the stored
-//! value and the norm go, terms left with no postings go, and each
-//! surviving term's document and total frequencies are recomputed from what
-//! remains.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Oak's `FieldNames.PATH`, the stored field every document carries.
 pub(crate) const PATH_FIELD: &str = ":path";
 
-/// Oak's `FieldNames.FULLTEXT`, the field a node-scope binary's text goes
-/// to.
+/// Oak's `FieldNames.FULLTEXT`, the node-scope fulltext field.
 pub(crate) const FULLTEXT_FIELD: &str = ":fulltext";
-
-/// Oak's `FieldNames.createFullTextFieldName` prefix, which a
-/// `relativeNode` aggregate include writes under instead.
-pub(crate) const RELATIVE_NODE_FIELD_PREFIX: &str = "fullnode:";
 
 /// One parsed enumeration, keyed by document path rather than by Lucene's
 /// document number.
@@ -76,10 +62,6 @@ struct StoredValue {
     field: String,
     rendered: String,
 }
-
-/// What the binary exclusion removes: a document's path and the field Oak
-/// added that binary's text to.
-pub(crate) type BinaryExclusion = BTreeSet<(String, String)>;
 
 impl Enumeration {
     /// Parses one `enumerate` output.
@@ -185,50 +167,6 @@ impl Enumeration {
     /// Every document's path.
     pub(crate) fn document_paths(&self) -> &[String] {
         &self.paths
-    }
-
-    /// The documents whose `:fulltext` — or `fullnode:<path>` — carries
-    /// froe's extraction-error marker, paired with that field.
-    ///
-    /// This is froe's own declaration of where a binary went, read out of
-    /// the index it wrote rather than assumed from the content: the marker
-    /// is the one term `--binary-text marker` adds and nothing else in the
-    /// fixture contains it.
-    pub(crate) fn documents_carrying_the_marker(&self, marker_term: &str) -> BinaryExclusion {
-        let mut affected = BinaryExclusion::new();
-        for ((field, term), postings) in &self.terms {
-            let fulltext = field == FULLTEXT_FIELD || field.starts_with(RELATIVE_NODE_FIELD_PREFIX);
-            if !fulltext || term != marker_term {
-                continue;
-            }
-            for path in postings.postings.keys() {
-                affected.insert((path.clone(), field.clone()));
-            }
-        }
-        affected
-    }
-
-    /// Removes the declared binary difference from this enumeration.
-    ///
-    /// Posting level, and before any statistic is derived: the postings go,
-    /// then the stored value and the norm of the same field on the same
-    /// document, then every term the removal left with no postings, and
-    /// each surviving term's frequencies are recomputed from what remains
-    /// rather than carried over.
-    pub(crate) fn exclude_binary_text(&mut self, excluded: &BinaryExclusion) {
-        for (path, field) in excluded {
-            for ((term_field, _), term) in &mut self.terms {
-                if term_field == field {
-                    term.postings.remove(path);
-                }
-            }
-            if let Some(values) = self.stored.get_mut(path) {
-                values.retain(|value| &value.field != field);
-            }
-            self.norms.remove(&(field.clone(), path.clone()));
-            self.doc_values.remove(&(field.clone(), path.clone()));
-        }
-        self.terms.retain(|_, term| !term.postings.is_empty());
     }
 
     /// The canonical rendering: one line per fact, ordered by what the fact

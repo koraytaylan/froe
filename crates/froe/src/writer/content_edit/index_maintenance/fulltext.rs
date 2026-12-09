@@ -3,7 +3,11 @@
 //! `:data` inside the JCR commit, on its rebuild and on every later commit
 //! that touches a document it covers. froe rebuilds it **whole**, with plan
 //! 0010's offline reindex over the owner's subtree of the commit's result,
-//! whenever the commit reindexes it or changes content below its owner.
+//! whenever the commit reindexes it, or Oak's editor would open its writer
+//! for the commit: a node it makes a document for, or a removal its path
+//! filter does not exclude. `:status/indexedNodes` is then the number of
+//! documents Oak's editor makes in this commit ([`IndexedNodes`]), not the
+//! rebuilt index's size.
 //! The rules are read as the synchronous editor reads them
 //! ([`IndexingRules::read_for_synchronous_editor`]): `sync`, `unique` and
 //! `compatVersion` 1 are built, which plan 0010's offline reindex refuses.
@@ -19,8 +23,8 @@
 //! `TextExtractionError`. The definition's `analyzers` node builds its
 //! default analyzer. What remains refused is named: `R-tika-undecidable`
 //! and `R-tika-gap` for a parse, `R-tika-config` for a custom
-//! `tika/config.xml`, `R-analysis-gap` for an analyzer froe does not build,
-//! and Oak's own failures as Oak's exceptions.
+//! `tika/config.xml`, `R-analysis-gap` for tokens froe's writer does not
+//! invert as Lucene does, and Oak's own failures as Oak's exceptions.
 
 use std::sync::Arc;
 
@@ -52,6 +56,7 @@ use crate::writer::index::lucene_reindex::{
 };
 use crate::writer::record_writer::SegmentSink;
 
+use super::indexed_nodes::{IndexedNodes, Subject};
 use super::lifecycle::Judgement;
 use super::old_format::{self, INDEX_RULES};
 use super::providers::{Definition, Editor, ILLEGAL_STATE_EXCEPTION, Provided, index_failure};
@@ -213,6 +218,7 @@ fn rules_failure(index_path: &str, error: IndexError) -> EditResult<Provided> {
         {
             Err(refusal("R-java-stack-depth", index_path, feature.clone()))
         }
+        IndexError::Refused { rule, reason, .. } => Err(refusal(rule, index_path, reason)),
         IndexError::UnsupportedDefinition { feature, .. } => Err(refusal(
             "R-analysis-gap",
             index_path,
@@ -418,11 +424,13 @@ fn update_definition<Sink: SegmentSink>(
     Ok(rewritten)
 }
 
-/// The incremental side: whether a document could have changed.
+/// The incremental side: what the editor saw change, and whether Oak's
+/// writer deletes anything.
 pub(super) struct FulltextMaintenance<'judged, 'provider> {
     judgement: &'judged Judgement<'provider>,
     editor: &'judged FulltextEditor,
-    dirty: bool,
+    deletes: bool,
+    indexed: IndexedNodes<'provider>,
 }
 
 impl<'judged, 'provider> FulltextMaintenance<'judged, 'provider> {
@@ -433,39 +441,72 @@ impl<'judged, 'provider> FulltextMaintenance<'judged, 'provider> {
         Self {
             judgement,
             editor,
-            dirty: false,
+            deletes: false,
+            indexed: IndexedNodes::default(),
         }
     }
 
-    /// A change below the owner, outside its `oak:index`, that reaches
-    /// Oak's writer: a node the path filter includes (`FulltextIndexEditor`
-    /// computes an indexing rule only for `INCLUDE`, so an added or changed
-    /// node it merely traverses makes no document), or a removed one it does
-    /// not exclude (`childNodeDeleted` deletes the subtree's documents for a
-    /// traversed path too). Without either, Oak opens no writer and leaves
-    /// `:data` and `:status` as they were.
-    pub(super) fn node_changed(&mut self, change: &NodeChange<'_>, relative: &str) {
+    /// A change below the owner, outside its `oak:index`. A removed node
+    /// the path filter does not exclude opens Oak's writer
+    /// (`childNodeDeleted` deletes the subtree's documents, for a traversed
+    /// path too); anything else opens it only through a document
+    /// `addOrUpdate` writes, which [`IndexedNodes`] counts.
+    pub(super) fn node_changed(&mut self, change: &NodeChange<'provider>, relative: &str) {
         if relative == "/oak:index" || relative.starts_with("/oak:index/") {
             return;
         }
-        match self.editor.definition.path_filter.filter(relative) {
-            PathVerdict::Include => self.dirty = true,
-            PathVerdict::Traverse if change.after.is_none() => self.dirty = true,
-            PathVerdict::Traverse | PathVerdict::Exclude => {}
+        self.indexed.node_changed(change, relative);
+        if change.after.is_none()
+            && !change.is_hidden()
+            && self.editor.definition.path_filter.filter(relative) != PathVerdict::Exclude
+        {
+            self.deletes = true;
         }
     }
 
-    /// The whole rebuild, when a document could have changed.
+    /// The whole rebuild, when Oak's writer was opened, and the commit's
+    /// own `indexedNodes`.
+    ///
+    /// `closeWriter` writes `:data` and `:status` only when the writer
+    /// changed the index — a document written or a subtree deleted. A
+    /// commit that changes only what no rule indexes opens no writer, and
+    /// both stay as they were.
     pub(super) fn leave<Sink: SegmentSink>(
         self,
-        cycle: &mut Cycle<'_, '_>,
+        cycle: &mut Cycle<'_, 'provider>,
         new_writer: &mut NewWriter<'_, Sink>,
-        owner: &Owner<'_>,
+        owner: &Owner<'provider>,
     ) -> EditResult<()> {
-        if self.dirty {
-            rebuild_whole(cycle, new_writer, owner, self.judgement, self.editor, false)?;
-        }
-        Ok(())
+        let counted = self.indexed.count(
+            cycle,
+            new_writer,
+            owner,
+            Subject {
+                rules: &self.editor.rules,
+                path_filter: &self.editor.definition.path_filter,
+                index_path: &self.judgement.index_path,
+            },
+        );
+        // The rebuild's own failure, where there is one, is the commit's.
+        let indexed = match counted {
+            Ok(0) if !self.deletes => return Ok(()),
+            Ok(indexed) => indexed,
+            Err(error) => {
+                rebuild_whole(cycle, new_writer, owner, self.judgement, self.editor, false)?;
+                return Err(error);
+            }
+        };
+        rebuild_whole(cycle, new_writer, owner, self.judgement, self.editor, false)?;
+        let mut status = self.judgement.segments.clone();
+        status.push(":status".to_owned());
+        write_property(
+            &mut cycle.tree,
+            &status,
+            "indexedNodes",
+            Some(TypedProperty::single(TypedValue::Long(
+                i64::try_from(indexed).unwrap_or(i64::MAX),
+            ))),
+        )
     }
 }
 

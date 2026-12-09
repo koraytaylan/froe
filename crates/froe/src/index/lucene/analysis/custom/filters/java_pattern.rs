@@ -16,7 +16,7 @@ const CASE_INSENSITIVE_PREFIX: &str = "(?iu)";
 
 /// `PatternSyntaxException.getMessage()` on the image's JVM (line
 /// separator `\n`).
-fn syntax_message(description: &str, index: i64, pattern: &str) -> String {
+pub(crate) fn syntax_message(description: &str, index: i64, pattern: &str) -> String {
     let mut message = description.to_owned();
     if index >= 0 {
         message.push_str(" near index ");

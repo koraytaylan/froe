@@ -198,6 +198,10 @@ pub enum BuildError {
         /// The resource name as the factory resolved it.
         name: String,
     },
+    /// What the factory's Java code throws while it reads its resources,
+    /// exactly: the Hunspell dictionary's `ParseException`s (wrapped as
+    /// the factory wraps them) and the runtime exceptions it lets through.
+    Java(crate::index::lucene::analysis::custom::JavaException),
 }
 
 impl fmt::Display for BuildError {
@@ -208,6 +212,7 @@ impl fmt::Display for BuildError {
             }
             Self::Configuration { message } => formatter.write_str(message),
             Self::MissingResource { name } => write!(formatter, "resource not found: {name}"),
+            Self::Java(exception) => write!(formatter, "{exception}"),
         }
     }
 }

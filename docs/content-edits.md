@@ -534,7 +534,9 @@ exception or commit-failure code:
   a lock on a node that is not lockable or already locked, an unlock of a
   node that is not locked, a version operation on a node locked by another
   session (`LockException`; `R-lock`); a stored binary whose content Oak
-  cannot read when it converts or measures it (`IllegalArgumentException`).
+  cannot read when it converts or measures it (`IllegalArgumentException`),
+  or extracts it for a synchronous `lucene` definition (the segment
+  store's own read failure; `R-store`).
 - **Commit hooks**: `TypeEditor` (`CommitFailedException` type
   `Constraint`, including every value constraint, and code 1 for a node it
   validates in full that has no primary type), `NameValidator` (type
@@ -617,7 +619,7 @@ not yet build what Oak writes for them:
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
 | `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
-| `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
+| `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
 | `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
@@ -625,7 +627,7 @@ not yet build what Oak writes for them:
 | `R-tika-undecidable` | A binary under a synchronous `lucene` definition whose parse in the image would hit a limit of the consumer JVM rather than an answer of the content: stack depth, heap, wall clock (Oak's 60 s extraction timeout), a PDFBox hang, a state left by an earlier parse in the same JVM (`IptcAnpaParser`'s static format), or the deployment's filesystem; the refusal names which | Oak's text, or its `TextExtractionError`, depends on that JVM, not on the binary |
 | `R-tika-gap` | A binary whose parse reaches a case froe's Tika port records as not reproduced; the refusal names it | Not yet built: Oak indexes these |
 | `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
-| `R-analysis-gap` | An `analyzers` node that builds what froe does not reproduce (a Hunspell dictionary or affix file Lucene refuses to parse, a Hunspell factory without `affix`, an analyzer resource in an external blob store), or an analyzer throwing `IllegalArgumentException` mid-document; the refusal names it | Not yet built: Oak's result is an exception chain or a half-inverted, deleted document froe does not model |
+| `R-analysis-gap` | An analyzer whose tokens Lucene 4.7.2 would invert into what froe does not write: a non-empty payload, a negative position increment, offsets going backwards on a field indexing them, or an `IllegalArgumentException` thrown mid-document; the refusal names it. The same rule also names two decided cases: an n-gram tokenizer buffer whose allocation depends on the consumer JVM's heap, and a mapping file looked up on the deployment's file system | Not yet built: Oak writes payloads, or keeps a half-inverted, deleted document (the two decided cases depend on the consumer JVM and deployment) |
 
 ## Malformed input
 

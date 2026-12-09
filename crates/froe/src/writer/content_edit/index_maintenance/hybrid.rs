@@ -14,9 +14,9 @@
 //! second store of the uniqueness check is [`stored_paths_for_term`] over
 //! the persisted `:data`.
 
-mod aggregates;
+pub(super) mod aggregates;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::content::node::{NodeState, PropertyState};
@@ -24,7 +24,6 @@ use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
 use crate::index::lucene::documents::rules::{IndexingRule, IndexingRules, PropertyDefinition};
 use crate::index::lucene::term_lookup::stored_paths_for_term;
-use crate::index::path_filter::PathVerdict;
 use crate::index::property::key_encoding::keys_for_property;
 use crate::index::{IndexError, converting_strings};
 use crate::java_hash::JavaHashSet;
@@ -34,7 +33,7 @@ use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::snapshot::node_at;
 use crate::writer::content_edit::tree::internal::property_at;
 
-use self::aggregates::{Level, Step};
+use self::aggregates::{Level, Walk};
 use super::lifecycle::Judgement;
 use super::providers::{Definition, Editor, ILLEGAL_STATE_EXCEPTION, Provided, index_failure};
 use super::storage;
@@ -163,6 +162,7 @@ fn rules_failure(
         IndexError::UnsupportedDefinition { feature, .. } if is_nesting_beyond_bound(error) => {
             refusal("R-java-stack-depth", index_path, feature.clone())
         }
+        IndexError::Refused { rule, reason, .. } => refusal(rule, index_path, reason.clone()),
         other => index_failure(index_path, other),
     }
 }
@@ -184,9 +184,8 @@ pub(super) struct HybridMaintenance<'judged, 'provider> {
     unique_keys: Vec<UniqueKey>,
     added: Vec<storage::IndexEntry>,
     removed: Vec<storage::IndexEntry>,
-    /// The editors of the walk below the owner, by owner-relative path;
-    /// `None` where Oak creates none.
-    levels: BTreeMap<String, Option<Rc<Level<'judged>>>>,
+    /// The editors of the walk below the owner.
+    walk: Walk<'judged>,
 }
 
 impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
@@ -213,7 +212,12 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
             unique_keys: Vec::new(),
             added: Vec::new(),
             removed: Vec::new(),
-            levels: BTreeMap::new(),
+            walk: Walk::new(
+                &editor.rules,
+                &editor.definition.path_filter,
+                &judgement.index_path,
+                &owner.path,
+            ),
         })
     }
 
@@ -223,55 +227,8 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
         cycle: &Cycle<'_, '_>,
         relative: &str,
     ) -> EditResult<Option<Rc<Level<'judged>>>> {
-        if let Some(level) = self.levels.get(relative) {
-            return Ok(level.clone());
-        }
-        let editor: &'judged HybridEditor = self.editor;
-        let index_path = self.judgement.index_path.clone();
-        let verdict = editor.definition.path_filter.filter(relative);
-        let path = relative
-            .split('/')
-            .filter(|segment| !segment.is_empty())
-            .fold(self.owner.path.clone(), |path, segment| {
-                path.stored_child(segment)
-            });
-        let after = node_at(cycle.commit.after_root, &path)?;
-        let before = node_at(cycle.commit.before_root, &path)?;
-        let level = match relative.rfind('/') {
-            _ if relative == "/" => {
-                let rule = match (&after, verdict) {
-                    (Some(node), PathVerdict::Include) => editor
-                        .rules
-                        .applicable_rule(node)
-                        .map_err(|error| index_failure(&index_path, &error))?,
-                    _ => None,
-                };
-                Some(Rc::new(Level::root(rule, relative)))
-            }
-            Some(at) => {
-                let parent_relative = if at == 0 { "/" } else { &relative[..at] };
-                let parent = self.level(cycle, parent_relative)?;
-                match (parent, after.as_ref().or(before.as_ref())) {
-                    (Some(parent), Some(node)) if verdict != PathVerdict::Exclude => {
-                        let step = Step {
-                            name: &relative[at + 1..],
-                            relative,
-                            node,
-                            removed: after.is_none(),
-                            included: verdict == PathVerdict::Include,
-                        };
-                        Level::child(&parent, &editor.rules, &index_path, step, || {
-                            editor.rules.applicable_rule(node)
-                        })?
-                        .map(Rc::new)
-                    }
-                    _ => None,
-                }
-            }
-            None => None,
-        };
-        self.levels.insert(relative.to_owned(), level.clone());
-        Ok(level)
+        self.walk
+            .level(cycle.commit.before_root, cycle.commit.after_root, relative)
     }
 
     /// `propertyAdded/Changed/Deleted` at one reported node.

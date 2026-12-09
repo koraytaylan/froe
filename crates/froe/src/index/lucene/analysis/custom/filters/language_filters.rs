@@ -159,6 +159,7 @@ impl LanguageFilterFactory {
                 .failure
                 .into_inner()
                 .unwrap_or_else(|| AnalysisError::Unsupported(format!("resource {name}")))),
+            Err(BuildError::Java(exception)) => Err(exception.into()),
             Err(error) => Err(refused(self.name, &error)),
         }
     }
@@ -166,9 +167,10 @@ impl LanguageFilterFactory {
 
 impl TokenFilterFactory for LanguageFilterFactory {
     fn create(&self, input: Box<dyn TokenStream>) -> AnalysisResult<Box<dyn TokenStream>> {
-        let filter = self
-            .build(&self.resources)
-            .map_err(|error| refused(self.name, &error))?;
+        let filter = self.build(&self.resources).map_err(|error| match error {
+            BuildError::Java(exception) => exception.into(),
+            other => refused(self.name, &other),
+        })?;
         Ok(Box::new(LanguageTokenFilter::new(input, filter)))
     }
 
@@ -228,16 +230,17 @@ fn read_arguments(
 fn constructor_refusal(name: &str, error: BuildError) -> JavaException {
     match error {
         BuildError::Configuration { message } => JavaException::illegal_argument(message),
+        BuildError::Java(exception) => exception,
         other => JavaException::refusal(format!("the {name} factory: {other}")),
     }
 }
 
-/// A refusal of `language::build` after the constructor: Lucene refuses
-/// too (a Hunspell dictionary it cannot parse, an affix file never
-/// named), but the exception chain it raises is not modelled.
+/// A refusal of `language::build` after the constructor that is not one
+/// of Java's exceptions: an affix condition past the regular-expression
+/// port's bounds, where Java's outcome depends on its stack.
 fn refused(name: &str, error: &BuildError) -> AnalysisError {
     AnalysisError::Unsupported(format!(
-        "the {name} factory refuses its resources ({error}); the exception Lucene raises for it is not modelled"
+        "the {name} factory's resources reach past what froe decides ({error})"
     ))
 }
 

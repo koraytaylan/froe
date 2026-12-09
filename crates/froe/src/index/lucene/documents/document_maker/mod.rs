@@ -44,6 +44,7 @@ mod facet_build;
 mod function;
 mod ordered;
 mod similarity;
+mod update_check;
 
 use facet_build::{build_facets, pending_facet_field};
 
@@ -181,13 +182,7 @@ impl<'definition> DocumentMaker<'definition> {
         path: &str,
         rule: &AppliedRule<'_>,
     ) -> IndexResult<Option<MadeDocument>> {
-        let mut state = DocumentState::new(path);
-        state.add(string_field(PATH_FIELD, path, true));
-        self.index_properties(node, path, rule, &mut state)?;
-        self.index_aggregates(node, rule, &mut state)?;
-        Self::index_null_markers(node, rule, &mut state)?;
-        self.index_function_restrictions(node, path, rule, &mut state)?;
-        Self::index_not_null_markers(node, rule, &mut state)?;
+        let mut state = self.fields_before_the_update_check(node, path, rule)?;
         Self::add_node_name_field(path, rule, &mut state);
         // The empty-document check, which stands **between** the node-name
         // field and everything below it: a rule that does not index every

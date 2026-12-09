@@ -22,8 +22,8 @@ recursive `HunspellStemmer`), not the FST rewrite of Lucene 4.8.
 ## 1. The factory (`mod.rs`)
 
 In order: `luceneMatchVersion` is required (`assureMatchVersion`);
-`dictionary` is required; `affix` is read with `get` (absent is refused
-only when `inform` opens it); `ignoreCase` (default false) and
+`dictionary` is required; `affix` is read with `get` (absent, `inform`
+opens `null`: a `NullPointerException`); `ignoreCase` (default false) and
 `strictAffixParsing` (default true) are booleans (`"true"` in any case is
 true, anything else false); `recursionCap` is `getInt` (default 2; a
 non-integer is refused; negative values are accepted and allow no
@@ -210,10 +210,24 @@ as Shift_JIS and the last as EUC-JP, and so does froe.
   takes `&str`: a lone surrogate in a stripped word is replaced by U+FFFD
   before matching, and a match the port gives up on (its complexity
   bound) counts as no match.
-* **Integers** are parsed as ASCII; Java's `parseInt` also accepts other
-  Unicode decimal digits.
-* **Messages** of refusals follow Java's exception text where one exists
-  but are not byte-identical.
+* **Integers** in the affix and dictionary files are parsed by
+  `Integer.parseInt`'s port, other Unicode decimal digits included.
+* **Exceptions** are Java's own, class, message and cause, checked
+  against the image's `HunspellStemFilterFactory.inform` (the
+  `oak-lucene` 1.90.0 jar on Temurin 21.0.10) over 33 malformed inputs:
+  a `ParseException` (no `SET` line, a short rule under
+  `strictAffixParsing`) rethrown as `IOException("Unable to load hunspell
+  data! [dictionary=…,affix=…]")`, every runtime exception
+  (`StringIndexOutOfBoundsException`, `ArrayIndexOutOfBoundsException`,
+  `NumberFormatException`, `NegativeArraySizeException`,
+  `IllegalArgumentException` for an unknown `FLAG` or a bad alias with its
+  cause, `PatternSyntaxException`, `UnsupportedCharsetException`,
+  `IllegalCharsetNameException`, `NullPointerException`) as itself, a
+  `MalformedInputException` where the reporting reader meets it — after
+  the lines it decoded in earlier 8,192-unit reads — and, without an
+  `affix` argument, the message-less `NullPointerException` of
+  `openResource(null)`. Oak's `init` wraps the `IOException`s in its
+  `IllegalArgumentException`.
 * **Buffer capacity** (§5) depends, in Oak, on everything the same
   reused `TokenStream` processed before — earlier values, earlier filters
   in the chain that wrote longer terms, and which thread's reused

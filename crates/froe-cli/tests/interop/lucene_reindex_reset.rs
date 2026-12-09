@@ -57,7 +57,7 @@ pub(crate) fn assert_the_lane_reset_lets_oak_rebuild_from_scratch(
         "--index",
         &definition,
         "--binary-text",
-        "marker",
+        "oak",
         "--work-directory",
         work.to_str().expect("utf-8"),
     ]);
@@ -170,7 +170,7 @@ fn assert_froe_matches_the_from_scratch_rebuild(
         "--index",
         definition,
         "--binary-text",
-        "marker",
+        "oak",
         "--work-directory",
         work.to_str().expect("utf-8"),
     ]);
