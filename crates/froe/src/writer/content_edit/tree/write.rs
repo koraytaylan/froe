@@ -15,6 +15,7 @@ use crate::writer::record_writer::{
     PropertyToWrite, PropertyValuesToWrite, RecordWriter, SegmentSink,
 };
 
+use super::data_store::DataStore;
 use super::{EditTree, EditedChild, EditedNode};
 
 /// How much of the content a [`ContentChange`] covers.
@@ -74,6 +75,11 @@ pub struct WrittenBinary {
     pub length: u64,
     /// The CRC32 (IEEE, as `java.util.zip.CRC32`) of those bytes.
     pub crc32: u32,
+    /// The external blob id the segment stores, when the binary went to a
+    /// data store: a record's `<sha-256>#<length>` or an in-memory `0x…`
+    /// id (`write-registration-and-blobs.md` §6.5). `None` for a binary
+    /// kept in segments.
+    pub blob_identifier: Option<String>,
 }
 
 impl EditTree<'_> {
@@ -82,6 +88,16 @@ impl EditTree<'_> {
     pub fn write<Sink: SegmentSink>(
         &self,
         writer: &mut RecordWriter<Sink>,
+    ) -> Result<Option<WrittenContent>> {
+        self.write_with_data_store(writer, None)
+    }
+
+    /// [`Self::write`], new binaries of at least 16 512 bytes going to
+    /// `data_store` when one is given.
+    pub(crate) fn write_with_data_store<Sink: SegmentSink>(
+        &self,
+        writer: &mut RecordWriter<Sink>,
+        data_store: Option<&DataStore>,
     ) -> Result<Option<WrittenContent>> {
         if self.is_unchanged() {
             return Ok(None);
@@ -93,6 +109,7 @@ impl EditTree<'_> {
             nodes_written: 0,
             binaries: Vec::new(),
             current: None,
+            data_store,
         };
         let root = context.write_node(&ContentPath::root(), self.root(), None, false)?;
         let mut super_root_edits = ChildEdits::new();
@@ -125,6 +142,8 @@ struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     binaries: Vec<WrittenBinary>,
     /// The property being written, for naming its binaries.
     current: Option<(ContentPath, String)>,
+    /// Where binaries of at least 16 512 bytes go, if not to segments.
+    data_store: Option<&'write DataStore>,
 }
 
 impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
@@ -275,14 +294,14 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
     }
 
     fn write_binary(&mut self, source: &BinarySource) -> Result<RecordIdentifier> {
-        let (record, length, crc32) = match source {
+        let stored = match source {
             // Checked against the store when the operation resolved.
             BinarySource::Preserved { record, .. } => return Ok(*record),
             BinarySource::External { identifier } => {
                 return self.writer.write_external_binary_identifier(identifier);
             }
             BinarySource::Inline(bytes) => {
-                super::binary::write_stream(self.writer, bytes.as_slice())?
+                super::binary::write_binary_value(self.writer, bytes.as_slice(), self.data_store)?
             }
             BinarySource::File(path) => {
                 let file = std::fs::File::open(path).map_err(|error| {
@@ -291,7 +310,11 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
                         format!("{}: {error}", path.display()),
                     ))
                 })?;
-                super::binary::write_stream(self.writer, std::io::BufReader::new(file))?
+                super::binary::write_binary_value(
+                    self.writer,
+                    std::io::BufReader::new(file),
+                    self.data_store,
+                )?
             }
         };
         let (path, property) = self
@@ -301,9 +324,10 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
         self.binaries.push(WrittenBinary {
             path,
             property,
-            length,
-            crc32,
+            length: stored.length,
+            crc32: stored.crc32,
+            blob_identifier: stored.blob_identifier,
         });
-        Ok(record)
+        Ok(stored.record)
     }
 }

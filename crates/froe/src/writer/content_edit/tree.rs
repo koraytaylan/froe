@@ -29,6 +29,7 @@
 mod binary;
 mod child_order;
 mod commit_writes;
+mod data_store;
 pub(crate) mod internal;
 mod locks;
 mod session;
@@ -62,6 +63,8 @@ use crate::writer::content_edit::snapshot::typed_property;
 
 pub(crate) use binary::uses_external_blob_store;
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
+pub(crate) use data_store::DataStore;
+pub use data_store::{DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions};
 pub(crate) use session_builder::SessionBuilder;
 pub use write::{ChangeScope, ContentChange, WrittenBinary, WrittenContent};
 

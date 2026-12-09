@@ -11,7 +11,10 @@
 //!    from the lockless plan survives, so the preview is safe to show and
 //!    unsafe to use. `--expect-head` is checked against the locked head.
 //! 3. [`PreparedEdit::apply`] rechecks the directory fingerprint and the
-//!    lock's path identity, writes the batch into fresh archives, verifies
+//!    lock's path identity, writes the batch into fresh archives — with a
+//!    data store named, its new records first, each fsynced before the
+//!    segment naming it is written (`write-registration-and-blobs.md`
+//!    §6.5) — verifies
 //!    the new records through the open session, publishes with one
 //!    `compare_and_set_head` and one flush, and verifies again from a fresh
 //!    reopen. A failure before the flush leaves the store as it was plus
@@ -25,10 +28,12 @@ use crate::error::Error;
 use crate::segment::record::RecordIdentifier;
 use crate::store::Repository;
 use crate::writer::content_edit::model::Operation;
-use crate::writer::content_edit::pipeline::{StagedBatch, StagedSegments, stage};
+use crate::writer::content_edit::pipeline::{NewBinaries, StagedBatch, StagedSegments, stage};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::session::values::{DEFAULT_USER, SessionValues, host_now};
-use crate::writer::content_edit::tree::{ChangeScope, uses_external_blob_store};
+use crate::writer::content_edit::tree::{
+    ChangeScope, DataStore, DataStoreOptions, uses_external_blob_store,
+};
 use crate::writer::maintenance::{
     DirectoryFingerprint, canonical_repository_directory, directory_fingerprint,
     validate_apply_environment, validate_apply_identity, validate_metadata_source_apply_identity,
@@ -41,6 +46,9 @@ use crate::writer::store_writer::WritableRepository;
 
 /// Fired once the lock is held and the batch replanned under it.
 const AFTER_LOCK: &str = "content-edit.after-lock";
+/// Fired once a batch has written its data-store records, fsynced, and
+/// before the head moves.
+const AFTER_DATA_STORE_WRITE: &str = "content-edit.after-data-store-write";
 /// Fired after every record is written and verified, before the head moves.
 const BEFORE_HEAD_PUBLISH: &str = "content-edit.before-head-publish";
 /// Fired between `compare_and_set_head`, which changes nothing on disk, and
@@ -82,6 +90,14 @@ pub struct EditOptions {
     pub now: Option<i64>,
     /// The zone autocreated dates are written in, in minutes east of UTC.
     pub time_zone_offset_minutes: i32,
+    /// The `FileDataStore` new binaries of at least 16 512 bytes go to
+    /// (`write-registration-and-blobs.md` §6.8). Without one, binaries stay
+    /// in segments, and a store whose archives show external references
+    /// refuses new binary content. A store configured with a data store
+    /// that holds no external reference yet looks like an inline one: name
+    /// the data store for it, or froe keeps new binaries in segments, which
+    /// Oak reads as well.
+    pub data_store: Option<DataStoreOptions>,
 }
 
 impl Default for EditOptions {
@@ -91,6 +107,7 @@ impl Default for EditOptions {
             user: DEFAULT_USER.to_owned(),
             now: None,
             time_zone_offset_minutes: 0,
+            data_store: None,
         }
     }
 }
@@ -129,8 +146,8 @@ pub struct EditPlan {
     pub directory: PathBuf,
     /// The batch, staged.
     pub staged: StagedBatch,
-    /// Whether the store keeps binaries in an external blob store, so new
-    /// binary content is refused.
+    /// Whether the store's archives show an external blob store; new
+    /// binary content then needs a named data store.
     pub external_blob_store: bool,
 }
 
@@ -154,17 +171,41 @@ fn check_expected_head(head: RecordIdentifier, options: &EditOptions) -> EditRes
     }
 }
 
-/// The plan of a batch over an open read-only store, written into memory.
+/// Where new binaries go: `data_store` when one is named, nowhere when the
+/// store uses an external blob store and none is, else segments.
+fn new_binaries(external_blob_store: bool, data_store: Option<&DataStore>) -> NewBinaries<'_> {
+    match data_store {
+        Some(data_store) => NewBinaries::DataStore(data_store),
+        None if external_blob_store => NewBinaries::Refused,
+        None => NewBinaries::Segments,
+    }
+}
+
+/// The named data store, checked against the store, hashing only.
+fn open_data_store(
+    repository: &Repository,
+    options: &EditOptions,
+) -> EditResult<Option<DataStore>> {
+    options
+        .data_store
+        .as_ref()
+        .map(|data_store| DataStore::open(data_store, repository.archives()))
+        .transpose()
+}
+
+/// The plan of a batch over an open read-only store, written into memory;
+/// data-store ids are computed, no record written.
 fn plan_over(
     directory: &Path,
     repository: &Repository,
     operations: &[Operation],
     options: &EditOptions,
+    data_store: Option<&DataStore>,
 ) -> EditResult<EditPlan> {
     let head = repository.head_record_identifier();
     check_expected_head(head, options)?;
     let staged_segments = StagedSegments::new(repository);
-    let refuse = uses_external_blob_store(repository.archives());
+    let external = uses_external_blob_store(repository.archives());
     let generation = GarbageCollectionGeneration {
         generation: 0,
         full_generation: 0,
@@ -175,14 +216,14 @@ fn plan_over(
         &staged_segments,
         head,
         operations,
-        refuse,
+        new_binaries(external, data_store),
         &session,
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )?;
     Ok(EditPlan {
         directory: directory.to_owned(),
         staged,
-        external_blob_store: refuse,
+        external_blob_store: external,
     })
 }
 
@@ -196,7 +237,14 @@ pub fn plan_edit(
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
     let repository = Repository::open(&directory)?;
-    plan_over(&directory, &repository, operations, options)
+    let data_store = open_data_store(&repository, options)?;
+    plan_over(
+        &directory,
+        &repository,
+        operations,
+        options,
+        data_store.as_ref(),
+    )
 }
 
 /// A batch planned under the repository lock, ready to apply.
@@ -208,6 +256,7 @@ pub struct PreparedEdit {
     fingerprint: DirectoryFingerprint,
     certified_archive_number: u32,
     repository_lock: Arc<RepositoryLock>,
+    data_store: Option<DataStore>,
 }
 
 /// What an applied batch did.
@@ -250,7 +299,14 @@ impl PreparedEdit {
         repository_lock.validate_path_identity(&directory)?;
 
         let repository = Repository::open(&directory)?;
-        let plan = plan_over(&directory, &repository, &operations, &options)?;
+        let data_store = open_data_store(&repository, &options)?;
+        let plan = plan_over(
+            &directory,
+            &repository,
+            &operations,
+            &options,
+            data_store.as_ref(),
+        )?;
         drop(repository);
         probe(AFTER_LOCK)?;
         let fingerprint = directory_fingerprint(&directory)?;
@@ -265,6 +321,7 @@ impl PreparedEdit {
             fingerprint,
             certified_archive_number,
             repository_lock,
+            data_store,
         })
     }
 
@@ -342,16 +399,24 @@ impl PreparedEdit {
             }));
         }
         let generation = store.writing_generation()?;
-        let refuse = self.plan.external_blob_store;
+        let data_store = self.data_store.as_ref().map(DataStore::writing);
         let session = self.options.session_values()?;
         let staged = stage(
             store,
             head_before,
             &self.operations,
-            refuse,
+            new_binaries(self.plan.external_blob_store, data_store.as_ref()),
             &session,
             &mut || Ok(store.record_writer(generation)),
         )?;
+        if staged.binaries.iter().any(|binary| {
+            binary
+                .blob_identifier
+                .as_deref()
+                .is_some_and(|identifier| !identifier.starts_with("0x"))
+        }) {
+            probe(AFTER_DATA_STORE_WRITE)?;
+        }
         let Some(head_after) = staged.head_after else {
             return Ok(staged);
         };

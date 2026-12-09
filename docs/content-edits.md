@@ -63,6 +63,9 @@ does. Every writing command takes:
 | `--user ID` | The session user Oak would write for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`. |
 | `--now DATE` | The instant every autocreated date gets, as a JCR date (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
 | `--time-zone ZONE` | The zone autocreated dates are written in: `UTC`, `Z` or `±hh:mm`. Default `UTC`, or the zone of `--now`. |
+| `--data-store DIR` | The `FileDataStore` root (its `path`) new binaries of at least 16 512 bytes go to — see [Binaries in a data store](#binaries-in-a-data-store). |
+| `--data-store-min-record-length N` | With `--data-store`: content up to `N` bytes gets an in-memory `0x…` id instead of a record (the data store's `minRecordLength`). Default `4096`. |
+| `--data-store-length-in-id true\|false` | With `--data-store`: whether ids end in `#<length>` (`encodeLengthInId`); must agree with the ids the store already holds. Default `true`. |
 
 What a successful edit prints:
 
@@ -76,6 +79,29 @@ head moved: 4b0f…:00001a2c -> 8c31…:00000158
 
 Relative binary file paths in a batch file are resolved against the batch
 file's directory (standard input: the current directory).
+
+### Binaries in a data store
+
+The data store's configuration is not recorded in the segment store, so
+froe infers it: a store whose archives reference external binaries refuses
+new binary content unless `--data-store` names the `FileDataStore` root.
+A store configured with a data store that holds no external reference yet
+looks like one without; name the data store for it too, or froe keeps new
+binaries in segments, which Oak reads equally
+([specification](analysis/write-registration-and-blobs.md) §6).
+
+With `--data-store`, as Oak's segment writer and data store blob store do:
+a binary under 16 512 bytes stays in a segment; one up to the minimum
+record length gets an in-memory `0x…` id and no file; a larger one is
+stored at `DIR/ab/cd/ef/<sha-256>` and named `<sha-256>#<length>`. The
+record is written to a temporary file in `DIR`, fsynced and linked into
+place — an existing record is never rewritten, only its modification time
+advanced — and every record is durable before the head moves. A failed
+batch can leave records nothing references, which Oak's data store garbage
+collection removes and a retry reuses. `--dry-run` prints each id without
+writing. froe follows no symbolic link below `DIR`, and refuses a
+directory holding none of the records the store references. S3 and Azure
+data stores are refused: Oak itself cannot open them without the service.
 
 ### What the session generates
 
@@ -180,7 +206,8 @@ refused whole, before anything is published, naming the rule and the path
   where Java's outcome depends on its stack; the length of a binary in an
   external blob store), and a node without a primary type that Oak's
   commit would validate without reporting it;
-- new binary content in a store that uses an external blob store.
+- new binary content in a store that uses an external blob store, unless
+  `--data-store` names it.
 
 ### If something goes wrong
 

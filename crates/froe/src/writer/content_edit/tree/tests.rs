@@ -508,6 +508,7 @@ fn a_file_binary_is_streamed_and_reported() {
             property: "data".to_owned(),
             length: bytes.len() as u64,
             crc32: crate::checksum::crc32(&bytes),
+            blob_identifier: None,
         }]
     );
 

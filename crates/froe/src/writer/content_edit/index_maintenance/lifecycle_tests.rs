@@ -26,9 +26,14 @@ pub(super) fn commit(
     let session = SessionValues::new("admin", NOW.to_owned());
     let (staged, written) = {
         let segments = StagedSegments::new(store);
-        let staged = stage(&segments, head, &operations, false, &session, &mut || {
-            Ok(RecordWriter::new(segments.sink(), fixture::GENERATION))
-        });
+        let staged = stage(
+            &segments,
+            head,
+            &operations,
+            crate::writer::content_edit::pipeline::NewBinaries::Segments,
+            &session,
+            &mut || Ok(RecordWriter::new(segments.sink(), fixture::GENERATION)),
+        );
         (staged, segments.into_written())
     };
     absorb(store, written);

@@ -1,0 +1,353 @@
+//! The data store, behaviour by behaviour of
+//! `write-registration-and-blobs.md` §6, and end to end through the
+//! operation.
+
+use std::path::{Path, PathBuf};
+
+use super::{DataStore, DataStoreOptions, record_name, record_path};
+use crate::content::value::{BinaryValue, read_binary_content, read_binary_value};
+use crate::sha256::{Sha256, lower_hex};
+use crate::store::Repository;
+use crate::writer::content_edit::fixture::{operations, writer};
+use crate::writer::content_edit::operation_tests::{Scratch, write_edit_fixture};
+use crate::writer::content_edit::problem::EditProblem;
+use crate::writer::content_edit::tree::binary::write_binary_value;
+use crate::writer::content_edit::{EditError, EditOptions, apply_edit, plan_edit};
+
+fn content(length: usize) -> Vec<u8> {
+    (0..length).map(|index| (index % 251) as u8).collect()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    let mut sha = Sha256::new();
+    sha.update(bytes);
+    lower_hex(&sha.finish())
+}
+
+fn data_store(root: &Path, min_record_length: u32, length_in_id: bool) -> DataStore {
+    DataStore::open(
+        &DataStoreOptions {
+            directory: root.to_owned(),
+            min_record_length,
+            length_in_id,
+        },
+        &[],
+    )
+    .unwrap()
+    .writing()
+}
+
+/// Every file below `root`, relative.
+fn files_below(root: &Path) -> Vec<PathBuf> {
+    fn walk(root: &Path, directory: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if std::fs::symlink_metadata(&path).unwrap().is_dir() {
+                walk(root, &path, found);
+            } else {
+                found.push(path.strip_prefix(root).unwrap().to_owned());
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, root, &mut found);
+    found.sort();
+    found
+}
+
+fn refused_rule(error: &EditError) -> (&'static str, String) {
+    let EditError::Refused { problem, .. } = error else {
+        panic!("not a refusal: {error}");
+    };
+    let EditProblem::Refused { rule, details, .. } = problem else {
+        panic!("not a rule refusal: {problem:?}");
+    };
+    (rule, details.clone())
+}
+
+#[test]
+fn each_length_class_lands_where_oak_puts_it() {
+    let scratch = Scratch::new("data-store-classes");
+    let store = data_store(&scratch.0, 20_000, true);
+    let mut writer = writer();
+    let mut written = Vec::new();
+    for length in [0usize, 16_511, 16_512, 20_000, 20_001, 300_000] {
+        let bytes = content(length);
+        let stored = write_binary_value(&mut writer, bytes.as_slice(), Some(&store)).unwrap();
+        assert_eq!(stored.length, length as u64);
+        assert_eq!(stored.crc32, crate::checksum::crc32(&bytes));
+        written.push((bytes, stored));
+    }
+    let segments = writer.finish().unwrap();
+    for (bytes, stored) in &written {
+        let value = read_binary_value(&segments, stored.record).unwrap();
+        match bytes.len() {
+            // Below the segment writer's inline threshold: a value record.
+            0 | 16_511 => {
+                assert!(matches!(value, BinaryValue::Inline { .. }));
+                assert_eq!(stored.blob_identifier, None);
+                assert_eq!(
+                    &read_binary_content(&segments, stored.record).unwrap(),
+                    bytes
+                );
+            }
+            // Up to the minimum record length: an in-memory id, no file.
+            16_512 | 20_000 => {
+                let expected = format!("0x{}#{}", lower_hex(bytes), bytes.len());
+                assert_eq!(stored.blob_identifier.as_deref(), Some(expected.as_str()));
+                let BinaryValue::External { blob_identifier } = value else {
+                    panic!("an in-memory id is an external blob id record");
+                };
+                assert_eq!(blob_identifier, expected);
+            }
+            // Above it: a record at its SHA-256 path.
+            _ => {
+                let name = sha256(bytes);
+                let expected = format!("{name}#{}", bytes.len());
+                assert_eq!(stored.blob_identifier.as_deref(), Some(expected.as_str()));
+                let BinaryValue::External { blob_identifier } = value else {
+                    panic!("a record id is an external blob id record");
+                };
+                assert_eq!(blob_identifier, expected);
+                let path = scratch
+                    .0
+                    .join(&name[0..2])
+                    .join(&name[2..4])
+                    .join(&name[4..6])
+                    .join(&name);
+                assert_eq!(&std::fs::read(path).unwrap(), bytes);
+            }
+        }
+    }
+    // Two records, and no temporary file left in the root.
+    assert_eq!(
+        files_below(&scratch.0).len(),
+        2,
+        "{:?}",
+        files_below(&scratch.0)
+    );
+}
+
+#[test]
+fn the_default_minimum_sends_every_large_binary_to_a_record_and_can_drop_the_length() {
+    let scratch = Scratch::new("data-store-default");
+    let store = data_store(&scratch.0, super::DEFAULT_MIN_RECORD_LENGTH, false);
+    let bytes = content(16_512);
+    let mut writer = writer();
+    let stored = write_binary_value(&mut writer, bytes.as_slice(), Some(&store)).unwrap();
+    assert_eq!(stored.blob_identifier, Some(sha256(&bytes)));
+}
+
+#[test]
+fn an_existing_record_is_kept_touched_and_length_checked() {
+    let scratch = Scratch::new("data-store-existing");
+    let store = data_store(&scratch.0, 4096, true);
+    let bytes = content(50_000);
+    let name = sha256(&bytes);
+    let path = record_path(&scratch.0, &name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    std::fs::File::open(&path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let mut writer = writer();
+    let stored = write_binary_value(&mut writer, bytes.as_slice(), Some(&store)).unwrap();
+    assert_eq!(stored.blob_identifier, Some(format!("{name}#50000")));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    assert!(
+        modified > std::time::SystemTime::now(),
+        "the record was touched ahead"
+    );
+    assert_eq!(files_below(&scratch.0).len(), 1, "no temporary file left");
+
+    // Another length at the same name is Oak's "SHA-256 collision".
+    std::fs::write(&path, b"short").unwrap();
+    let error = write_binary_value(&mut writer, bytes.as_slice(), Some(&store))
+        .expect_err("a collision was accepted");
+    assert!(error.to_string().contains("SHA-256 collision"), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"short", "never overwritten");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_inside_the_root_is_never_followed() {
+    let scratch = Scratch::new("data-store-link");
+    let root = scratch.0.join("root");
+    let outside = scratch.0.join("outside");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let bytes = content(30_000);
+    let name = sha256(&bytes);
+    std::os::unix::fs::symlink(&outside, root.join(&name[0..2])).unwrap();
+    let store = data_store(&root, 4096, true);
+    let mut writer = writer();
+    let error = write_binary_value(&mut writer, bytes.as_slice(), Some(&store))
+        .expect_err("a linked directory was followed");
+    assert!(error.to_string().contains("follows no link"), "{error}");
+    assert!(files_below(&outside).is_empty(), "nothing written outside");
+    // Only the link itself remains in the root.
+    assert_eq!(files_below(&root), [PathBuf::from(&name[0..2])]);
+}
+
+#[test]
+fn hashing_only_computes_the_id_and_writes_nothing() {
+    let scratch = Scratch::new("data-store-hash-only");
+    let store = DataStore::open(&DataStoreOptions::new(&scratch.0), &[]).unwrap();
+    let bytes = content(70_000);
+    let mut writer = writer();
+    let stored = write_binary_value(&mut writer, bytes.as_slice(), Some(&store)).unwrap();
+    assert_eq!(
+        stored.blob_identifier,
+        Some(format!("{}#70000", sha256(&bytes)))
+    );
+    assert!(files_below(&scratch.0).is_empty());
+}
+
+#[test]
+fn the_configuration_is_checked_against_the_store() {
+    let scratch = Scratch::new("data-store-configuration");
+    let refused = |options: DataStoreOptions| {
+        refused_rule(&DataStore::open(&options, &[]).expect_err("accepted")).1
+    };
+    let mut options = DataStoreOptions::new(scratch.0.join("missing"));
+    assert!(refused(options.clone()).contains("--data-store"));
+    std::fs::write(scratch.0.join("file"), b"").unwrap();
+    options.directory = scratch.0.join("file");
+    assert!(refused(options.clone()).contains("not a directory"));
+    options.directory = scratch.0.clone();
+    options.min_record_length = u32::MAX;
+    assert!(refused(options.clone()).contains("Java"));
+
+    let store = DataStore::open(&DataStoreOptions::new(&scratch.0), &[]).unwrap();
+    let name = "a".repeat(64);
+    let with_length = [format!("{name}#100")];
+    // A store whose ids carry no length, against the default form.
+    let error = store
+        .check_existing(std::slice::from_ref(&name), "here")
+        .expect_err("a mismatched id form was accepted");
+    assert!(refused_rule(&error).1.contains("--data-store-length-in-id"));
+    // A directory without any of the store's records: not its data store.
+    let error = store
+        .check_existing(&with_length, "here")
+        .expect_err("a foreign directory was accepted");
+    assert!(refused_rule(&error).1.contains("cloud data store"));
+    let path = record_path(&scratch.0, &name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"").unwrap();
+    store.check_existing(&with_length, "here").unwrap();
+    // In-memory ids name no file.
+    store
+        .check_existing(&["0x00#1".to_owned()], "here")
+        .unwrap();
+    assert_eq!(record_name("0x00#1"), None);
+    assert_eq!(record_name("../../etc#1"), None);
+    assert_eq!(
+        record_name(&format!("{}#7", "b".repeat(40))).map(str::len),
+        Some(40)
+    );
+}
+
+/// A batch line setting `property` of `/content/page` from `file`.
+fn set_binary(property: &str, file: &Path) -> String {
+    format!(
+        r#"{{"op":"set","path":"/content/page","property":"{property}","value":{{"type":"Binary","value":{{"file":"{}"}}}}}}"#,
+        file.display()
+    )
+}
+
+#[test]
+fn a_batch_writes_its_records_and_a_store_with_references_then_needs_the_data_store() {
+    let scratch = Scratch::new("data-store-operation");
+    let store = scratch.0.join("store");
+    let data_store = scratch.0.join("datastore");
+    std::fs::create_dir_all(&data_store).unwrap();
+    write_edit_fixture(&store);
+    let bytes = content(100_000);
+    let file = scratch.0.join("data.bin");
+    std::fs::write(&file, &bytes).unwrap();
+    let with_data_store = EditOptions {
+        data_store: Some(DataStoreOptions::new(&data_store)),
+        ..EditOptions::default()
+    };
+    let identifier = format!("{}#100000", sha256(&bytes));
+
+    // The dry run names the id and writes nothing.
+    let plan = plan_edit(
+        &store,
+        &operations(&[&set_binary("data", &file)]),
+        &with_data_store,
+    )
+    .unwrap();
+    assert_eq!(
+        plan.staged.binaries[0].blob_identifier.as_deref(),
+        Some(identifier.as_str())
+    );
+    assert!(!plan.external_blob_store);
+    assert!(files_below(&data_store).is_empty());
+
+    let outcome = apply_edit(
+        &store,
+        operations(&[&set_binary("data", &file)]),
+        with_data_store.clone(),
+    )
+    .unwrap();
+    assert!(outcome.moved_the_head());
+    assert_eq!(files_below(&data_store).len(), 1);
+    let repository = Repository::open(&store).unwrap();
+    let page = repository.node_at_path("/content/page").unwrap().unwrap();
+    let values = format!("{:?}", page.property("data").unwrap().unwrap().values);
+    assert!(values.contains(&identifier), "{values}");
+    assert!(super::super::uses_external_blob_store(
+        repository.archives()
+    ));
+    drop(repository);
+
+    // Now the archives show an external blob store: without the data
+    // store, a new binary is refused, naming the option.
+    let error = apply_edit(
+        &store,
+        operations(&[&set_binary("other", &file)]),
+        EditOptions::default(),
+    )
+    .expect_err("a new binary was accepted without the data store");
+    let (rule, details) = refused_rule(&error);
+    assert_eq!(rule, "R-external-blob-store");
+    assert!(details.contains("--data-store"), "{details}");
+    // The wrong id form, or a directory that is not the store's, too.
+    let error = plan_edit(
+        &store,
+        &operations(&[&set_binary("other", &file)]),
+        &EditOptions {
+            data_store: Some(DataStoreOptions {
+                length_in_id: false,
+                ..DataStoreOptions::new(&data_store)
+            }),
+            ..EditOptions::default()
+        },
+    )
+    .expect_err("a mismatched id form was accepted");
+    assert!(refused_rule(&error).1.contains("length"));
+    let elsewhere = scratch.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let error = plan_edit(
+        &store,
+        &operations(&[&set_binary("other", &file)]),
+        &EditOptions {
+            data_store: Some(DataStoreOptions::new(&elsewhere)),
+            ..EditOptions::default()
+        },
+    )
+    .expect_err("a foreign directory was accepted");
+    assert!(refused_rule(&error).1.contains("cloud data store"));
+    // With it, the same content reuses its record.
+    apply_edit(
+        &store,
+        operations(&[&set_binary("other", &file)]),
+        with_data_store,
+    )
+    .unwrap();
+    assert_eq!(files_below(&data_store).len(), 1);
+}

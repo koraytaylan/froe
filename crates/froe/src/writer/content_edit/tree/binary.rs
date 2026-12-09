@@ -4,10 +4,13 @@
 //! holds the whole value: the stream is read in bounded chunks, counted and
 //! checksummed on the way.
 //!
-//! A store configured with an external blob store would keep a large new
-//! binary in the blob store, not in a segment; froe cannot write there, so
-//! a batch adding new binary content to such a store is refused. Existing
-//! external references are carried by identity.
+//! A store configured with an external blob store keeps a large new binary
+//! in the blob store, not in a segment. With a `FileDataStore` named
+//! ([`super::data_store`]), a binary of at least 16 512 bytes goes there
+//! and the segment holds its id (`write-registration-and-blobs.md` §6.5);
+//! without one, a store whose archives show external references refuses
+//! new binary content (§6.2, **R-external-blob-store**). Existing external
+//! references are carried by identity.
 
 use std::io::Read;
 
@@ -17,9 +20,10 @@ use crate::segment::record::RecordIdentifier;
 use crate::tar_archive::TarArchiveReader;
 use crate::writer::content_edit::model::{BinarySource, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditResult};
-use crate::writer::record_writer::{RecordWriter, SegmentSink};
+use crate::writer::record_writer::{MEDIUM_VALUE_LIMIT, RecordWriter, SegmentSink};
 
 use super::EditTree;
+use super::data_store::DataStore;
 
 /// Counts and checksums what passes through.
 struct Measured<Inner> {
@@ -52,6 +56,60 @@ pub(super) fn write_stream<Sink: SegmentSink>(
     Ok((record, measured.length, measured.checksum.finish()))
 }
 
+/// A binary written by [`write_binary_value`].
+#[derive(Debug)]
+pub(super) struct StoredBinary {
+    /// The value record: inline content or an external id.
+    pub(super) record: RecordIdentifier,
+    /// The content length.
+    pub(super) length: u64,
+    /// The content's CRC32.
+    pub(super) crc32: u32,
+    /// The external id, when the binary went to the data store.
+    pub(super) blob_identifier: Option<String>,
+}
+
+/// Streams `reader` into a binary value: into the segment, or with a data
+/// store, from 16 512 bytes on into an external id (§6.5).
+pub(super) fn write_binary_value<Sink: SegmentSink>(
+    writer: &mut RecordWriter<Sink>,
+    reader: impl Read,
+    data_store: Option<&DataStore>,
+) -> Result<StoredBinary> {
+    let Some(data_store) = data_store else {
+        let (record, length, crc32) = write_stream(writer, reader)?;
+        return Ok(StoredBinary {
+            record,
+            length,
+            crc32,
+            blob_identifier: None,
+        });
+    };
+    let mut measured = Measured {
+        inner: reader,
+        length: 0,
+        checksum: Crc32::new(),
+    };
+    let wanted = data_store.prefix_length().max(MEDIUM_VALUE_LIMIT as u64);
+    let mut prefix = Vec::new();
+    (&mut measured).take(wanted).read_to_end(&mut prefix)?;
+    let (record, blob_identifier) = if prefix.len() < MEDIUM_VALUE_LIMIT {
+        (writer.write_binary_content(&prefix)?, None)
+    } else {
+        let identifier = data_store.identifier(&prefix, &mut measured)?;
+        (
+            writer.write_external_binary_identifier(&identifier)?,
+            Some(identifier),
+        )
+    };
+    Ok(StoredBinary {
+        record,
+        length: measured.length,
+        crc32: measured.checksum.finish(),
+        blob_identifier,
+    })
+}
+
 /// Whether the store's archives record external binary references — the
 /// mark of a repository configured with an external blob store.
 #[must_use]
@@ -76,8 +134,8 @@ impl EditTree<'_> {
     }
 
     /// The checks a new binary value needs before anything is written: the
-    /// store keeps binaries in segments, and a file source is a readable
-    /// regular file.
+    /// store can take new binaries (in segments, or in a named data store),
+    /// and a file source is a readable regular file.
     pub(super) fn check_new_binaries(&self, property: &TypedProperty) -> EditResult<()> {
         for value in property.values() {
             let TypedValue::Binary(source) = value else {
@@ -111,8 +169,10 @@ impl EditTree<'_> {
                 return Err(EditError::rule(
                     "R-external-blob-store",
                     "/",
-                    "the store keeps binaries in an external blob store, which froe cannot \
-                     write to; existing binaries can be carried by record or blob identifier",
+                    "the store keeps binaries in an external blob store: name its FileDataStore \
+                     root with --data-store (a cloud data store, S3 or Azure, cannot be written \
+                     offline, as Oak itself cannot open it without the service); existing \
+                     binaries can be carried by record or blob identifier",
                 ));
             }
         }

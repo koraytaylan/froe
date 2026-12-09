@@ -37,7 +37,7 @@ use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
 use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
 use crate::writer::content_edit::tree::{
-    ChangeScope, CommitWrites, ContentChange, EditTree, WrittenBinary, commit_writes,
+    ChangeScope, CommitWrites, ContentChange, DataStore, EditTree, WrittenBinary, commit_writes,
 };
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::BuiltSegment;
@@ -62,6 +62,19 @@ pub struct StagedBatch {
     pub generated: Vec<GeneratedValue>,
 }
 
+/// Where a batch's new binary content goes (`write-registration-and-blobs.md`
+/// §6.2, §6.5).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NewBinaries<'data_store> {
+    /// Into segments: the store shows no external blob store.
+    Segments,
+    /// Nowhere: the store uses an external blob store and none is named,
+    /// so new binary content is refused (**R-external-blob-store**).
+    Refused,
+    /// From 16 512 bytes on, into this `FileDataStore`.
+    DataStore(&'data_store DataStore),
+}
+
 /// Resolves, writes and checks `operations` over `head`, segment by
 /// segment, with the session's user and clock from `session`. `new_writer`
 /// opens a writer whose records `provider` can read once it is finished.
@@ -69,7 +82,7 @@ pub(crate) fn stage<Sink: SegmentSink>(
     provider: &dyn SegmentProvider,
     head: RecordIdentifier,
     operations: &[Operation],
-    refuse_new_binaries: bool,
+    new_binaries: NewBinaries<'_>,
     session: &SessionValues,
     new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
 ) -> EditResult<StagedBatch> {
@@ -77,7 +90,7 @@ pub(crate) fn stage<Sink: SegmentSink>(
         provider,
         head,
         operations,
-        refuse_new_binaries,
+        new_binaries,
         session,
     };
     let mut base = head;
@@ -96,7 +109,7 @@ struct Batch<'batch> {
     provider: &'batch dyn SegmentProvider,
     head: RecordIdentifier,
     operations: &'batch [Operation],
-    refuse_new_binaries: bool,
+    new_binaries: NewBinaries<'batch>,
     session: &'batch SessionValues,
 }
 
@@ -124,7 +137,7 @@ impl Batch<'_> {
         let mut tree = EditTree::new(provider, base)?;
         tree.set_batch_head(self.head);
         tree.set_session_values(self.session.clone());
-        if self.refuse_new_binaries {
+        if matches!(self.new_binaries, NewBinaries::Refused) {
             tree.refuse_new_binaries();
         }
         for index in segment {
@@ -132,7 +145,11 @@ impl Batch<'_> {
         }
         let mut generated = tree.take_generated();
         let mut writer = new_writer()?;
-        let Some(written) = tree.write(&mut writer)? else {
+        let data_store = match self.new_binaries {
+            NewBinaries::DataStore(data_store) => Some(data_store),
+            NewBinaries::Segments | NewBinaries::Refused => None,
+        };
+        let Some(written) = tree.write_with_data_store(&mut writer, data_store)? else {
             writer.finish()?;
             return Ok(None);
         };

@@ -15,9 +15,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use froe::writer::content_edit::{
-    BinarySource, ChangeScope, DEFAULT_USER, EditError, EditOptions, EditPlan, NodeSpec, Operation,
-    PreparedEdit, StagedBatch, TypedProperty, TypedValue, parse_batch, parse_now, parse_operation,
-    parse_time_zone, plan_edit,
+    BinarySource, ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions,
+    EditError, EditOptions, EditPlan, NodeSpec, Operation, PreparedEdit, StagedBatch,
+    TypedProperty, TypedValue, parse_batch, parse_now, parse_operation, parse_time_zone, plan_edit,
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
@@ -60,6 +60,32 @@ pub(crate) struct EditFlags {
     /// `UTC` unless `--now` names one.
     #[arg(long, value_name = "ZONE")]
     pub(crate) time_zone: Option<String>,
+    /// The `FileDataStore` root new binaries of at least 16 512 bytes go
+    /// to, as Oak's data store blob store writes them. Required to add
+    /// binaries to a store whose archives reference an external blob
+    /// store; give it too for a data-store-configured store that holds no
+    /// external reference yet.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) data_store: Option<std::path::PathBuf>,
+    /// Content up to this many bytes gets an in-memory `0x` id rather than
+    /// a data store record (the data store's `minRecordLength`).
+    #[arg(
+        long,
+        value_name = "BYTES",
+        default_value_t = DEFAULT_MIN_RECORD_LENGTH,
+        requires = "data_store"
+    )]
+    pub(crate) data_store_min_record_length: u32,
+    /// Whether data store ids end in `#<length>` (the data store's
+    /// `encodeLengthInId`).
+    #[arg(
+        long,
+        value_name = "BOOL",
+        default_value_t = true,
+        action = clap::ArgAction::Set,
+        requires = "data_store"
+    )]
+    pub(crate) data_store_length_in_id: bool,
     /// How to print the outcome.
     #[arg(long, value_enum, default_value = "text")]
     pub(crate) output: EditOutput,
@@ -243,6 +269,11 @@ pub(crate) fn run_edit(
     let mut options = EditOptions {
         expect_head,
         user: flags.user.clone(),
+        data_store: flags.data_store.as_ref().map(|directory| DataStoreOptions {
+            directory: directory.clone(),
+            min_record_length: flags.data_store_min_record_length,
+            length_in_id: flags.data_store_length_in_id,
+        }),
         ..EditOptions::default()
     };
     if let Some(text) = &flags.now {
@@ -406,8 +437,13 @@ fn print_staged(
     }
     print_index_lifecycle(staged);
     for binary in &staged.binaries {
+        let stored = binary
+            .blob_identifier
+            .as_deref()
+            .map(|identifier| format!(", blob {}", sanitize_terminal_text(identifier)))
+            .unwrap_or_default();
         println!(
-            "binary   {}/@{}: {} bytes, crc32 {:08x}",
+            "binary   {}/@{}: {} bytes, crc32 {:08x}{stored}",
             sanitize_terminal_text(binary.path.as_str()),
             sanitize_terminal_text(&binary.property),
             binary.length,
@@ -480,6 +516,29 @@ fn json_index_lifecycle(json: &mut String, staged: &StagedBatch) {
             "{{\"path\":{},\"action\":{}}}",
             json_string(&action.path),
             json_string(&action.action)
+        );
+    }
+    json.push(']');
+}
+
+/// The `binaries` member of the JSON outcome.
+fn json_binaries(json: &mut String, staged: &StagedBatch) {
+    json.push_str(",\"binaries\":[");
+    for (index, binary) in staged.binaries.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            *json,
+            "{{\"path\":{},\"property\":{},\"length\":{},\"crc32\":\"{:08x}\",\"blob_id\":{}}}",
+            json_string(binary.path.as_str()),
+            json_string(&binary.property),
+            binary.length,
+            binary.crc32,
+            binary
+                .blob_identifier
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), json_string)
         );
     }
     json.push(']');
@@ -558,21 +617,8 @@ fn json_report(
     }
     json.push(']');
     json_index_lifecycle(&mut json, staged);
-    json.push_str(",\"binaries\":[");
-    for (index, binary) in staged.binaries.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"property\":{},\"length\":{},\"crc32\":\"{:08x}\"}}",
-            json_string(binary.path.as_str()),
-            json_string(&binary.property),
-            binary.length,
-            binary.crc32
-        );
-    }
-    json.push_str("],\"generated\":[");
+    json_binaries(&mut json, staged);
+    json.push_str(",\"generated\":[");
     for (index, value) in staged.generated.iter().enumerate() {
         if index > 0 {
             json.push(',');

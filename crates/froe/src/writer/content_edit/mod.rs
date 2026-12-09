@@ -54,4 +54,7 @@ pub use session::values::{
     DEFAULT_USER, GeneratedKind, GeneratedValue, host_now, parse_now, parse_time_zone,
 };
 pub use snapshot::{node_at, node_spec, typed_property};
-pub use tree::{ChangeScope, ContentChange, EditTree, WrittenBinary, WrittenContent};
+pub use tree::{
+    ChangeScope, ContentChange, DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions, EditTree,
+    WrittenBinary, WrittenContent,
+};

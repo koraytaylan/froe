@@ -94,6 +94,7 @@ pub(crate) mod parallel;
 pub mod progress;
 pub mod regex;
 pub mod segment;
+pub(crate) mod sha256;
 pub mod store;
 pub mod tar_archive;
 pub mod tooling;

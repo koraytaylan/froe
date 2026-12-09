@@ -456,3 +456,82 @@ pub(crate) fn the_session_flags_are_checked_and_the_generated_values_reported() 
     }
     assert_eq!(head(&store), head_before);
 }
+
+#[test]
+pub(crate) fn a_large_binary_goes_to_the_named_data_store() {
+    let (directory, store) = edit_store("edit-data-store");
+    let data_store = directory.path.join("datastore");
+    std::fs::create_dir_all(&data_store).expect("create the data store");
+    let file = directory.path.join("data.bin");
+    let content: Vec<u8> = (0..20_000u32).map(|index| (index % 13) as u8).collect();
+    std::fs::write(&file, &content).expect("write the binary");
+    let arguments = |extra: &[&'static str]| {
+        let mut arguments = vec![
+            "set".to_owned(),
+            "/content/page".to_owned(),
+            "data".to_owned(),
+            file.to_str().expect("path").to_owned(),
+            "--type".to_owned(),
+            "Binary".to_owned(),
+            "--data-store".to_owned(),
+            data_store.to_str().expect("path").to_owned(),
+        ];
+        arguments.extend(extra.iter().map(|argument| (*argument).to_owned()));
+        arguments
+    };
+    let record_count = || {
+        let mut count = 0;
+        let mut pending = vec![data_store.clone()];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory).expect("read the data store") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+    let head_before = head(&store);
+    let dry = arguments(&["--dry-run", "--output", "json"]);
+    let dry: Vec<&str> = dry.iter().map(String::as_str).collect();
+    let run = froe(&dry, &store, None);
+    assert!(run.success, "{}", run.stderr);
+    assert!(run.stdout.contains("#20000\""), "{}", run.stdout);
+    assert_eq!(record_count(), 0, "the dry run wrote a record");
+    assert_eq!(head(&store), head_before);
+
+    // An in-memory id with a minimum record length above the content.
+    let inline = arguments(&["--dry-run", "--data-store-min-record-length", "20000"]);
+    let inline: Vec<&str> = inline.iter().map(String::as_str).collect();
+    let run = froe(&inline, &store, None);
+    assert!(run.success, "{}", run.stderr);
+    assert!(run.stdout.contains("blob 0x000102"), "{}", run.stdout);
+
+    let apply = arguments(&["--yes"]);
+    let apply: Vec<&str> = apply.iter().map(String::as_str).collect();
+    let run = froe(&apply, &store, None);
+    assert!(run.success, "{}", run.stderr);
+    assert!(run.stdout.contains("#20000"), "{}", run.stdout);
+    assert_eq!(record_count(), 1);
+    assert_ne!(head(&store), head_before);
+
+    // The record-length flags need the data store.
+    let run = froe(
+        &[
+            "set",
+            "/content/page",
+            "jcr:title",
+            "x",
+            "--dry-run",
+            "--data-store-length-in-id",
+            "false",
+        ],
+        &store,
+        None,
+    );
+    assert!(!run.success);
+    assert!(run.stderr.contains("--data-store"), "{}", run.stderr);
+}

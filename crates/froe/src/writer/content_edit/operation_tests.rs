@@ -252,7 +252,7 @@ fn a_dry_run_keeps_no_binary_content_in_memory() {
         &staged_segments,
         repository.head_record_identifier(),
         &operations(&[&line]),
-        false,
+        crate::writer::content_edit::pipeline::NewBinaries::Segments,
         &crate::writer::content_edit::session::values::SessionValues::default(),
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )
