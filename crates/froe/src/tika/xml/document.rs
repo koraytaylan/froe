@@ -337,8 +337,6 @@ impl Parser<'_, '_> {
         Ok(true)
     }
 
-    // WP13 cut-over: R42 StAX code removed unread
-
     /// `DTDDriver.next()` for the internal subset.
     fn dtd_driver(&mut self) -> Result<Event> {
         self.entity_handler = super::state::EntityHandler::None;
@@ -788,8 +786,7 @@ impl Parser<'_, '_> {
             let entity = self.cur()?.name.clone();
             self.check_declared_entity_limit(false, &entity, 1)?;
             self.content_buffer.push(u16::from(c));
-            self.emit_characters(&[u16::from(c)])?;
-            self.built_in_handled = true;
+            self.deliver_built_in(u16::from(c))?;
             self.state = State::BuiltInRefs;
             return Ok(());
         }

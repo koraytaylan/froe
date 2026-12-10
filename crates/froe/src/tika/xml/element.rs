@@ -18,7 +18,7 @@ impl Parser<'_, '_> {
             return self.scan_start_element11();
         }
         let Some(mut element) = self.scan_qname(NameType::ElementStart)? else {
-            // WP13 cut-over: R42 StAX code removed unread; R41 recycled-name refusal removed unread
+            return fatal("ElementUnterminated");
         };
         self.element_qname = element.clone();
         if self.bind_namespaces {
@@ -123,7 +123,7 @@ impl Parser<'_, '_> {
     /// `XMLNSDocumentScannerImpl.scanAttribute(attributes)`.
     fn scan_attribute(&mut self) -> Result<()> {
         let Some(mut name) = self.scan_qname(NameType::AttributeName)? else {
-            // WP13 cut-over: R42 StAX code removed unread; R41 recycled-name refusal removed unread
+            return fatal("EqRequiredInAttribute");
         };
         self.skip_spaces()?;
         if !self.skip_char(b'=', Some(NameType::Attribute))? {
@@ -135,6 +135,7 @@ impl Parser<'_, '_> {
         let is_ns_decl = self.bind_namespaces
             && (prefix == "xmlns" || (prefix.is_empty() && name.local == "xmlns"));
         let value = self.scan_attribute_value(check_entities, is_ns_decl)?;
+        self.check_stax_namespace_uri(&prefix, &name.local, &value)?;
         if is_ns_decl {
             self.declare_namespace(&mut name, &prefix, &value)?;
         }

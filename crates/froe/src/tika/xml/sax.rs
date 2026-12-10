@@ -170,10 +170,31 @@ pub(crate) fn parse_dom(
     run(&mut parser)
 }
 
-// WP13 cut-over: R42 StAX code removed unread
+/// The `XMLStreamReader` Tika's `ParseContext.getXMLInputFactory()` makes
+/// (the JDK's own `StAX` reader) run over `bytes` to the end, its events
+/// delivered as SAX calls: elements, `characters` (`CDATA` sections between
+/// `start_cdata` and `end_cdata`), and whitespace in DTD-declared element
+/// content as `ignorable_whitespace`.
+///
+/// The reader differs from [`parse`]'s parser where spec-jdk-xml.md §3
+/// says: the default entity expansion limit, external DTDs and entities
+/// refused, and buffers of its own rather than the thread's recycled ones.
+/// Written clean-room from that spec and probes.
+///
+/// # Errors
+///
+/// [`SaxError::Parse`] where `next()` throws an `XMLStreamException`
+/// (everything delivered before stays delivered), [`SaxError::Handler`]
+/// and [`SaxError::Other`] as for [`parse`].
+pub(crate) fn parse_stax(bytes: &[u8], handler: &mut dyn ContentHandler) -> Result<(), SaxError> {
+    let mut stream = SliceStream::new(bytes);
+    let mut parser = Parser::new(Rewindable::new(&mut stream), handler);
+    parser.stax = true;
+    run(&mut parser)
+}
 
 /// Scans the document with `parser`.
-fn run(parser: &mut Parser<'_, '_>) -> Result<(), SaxError> {
+pub(super) fn run(parser: &mut Parser<'_, '_>) -> Result<(), SaxError> {
     let result = parser
         .setup_document_entity()
         .and_then(|()| parser.determine_doc_version())

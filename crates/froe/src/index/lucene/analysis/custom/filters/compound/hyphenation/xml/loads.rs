@@ -18,10 +18,6 @@ use super::chars;
 use super::input::Scanner;
 use super::reads::Loaded;
 
-// WP13 cut-over: R41 name limit removed unread
-
-// WP13 cut-over: R41 name limit removed unread
-
 /// How the characters ahead meet a `scanData` delimiter.
 enum Delimiter {
     /// All of it.
@@ -49,10 +45,6 @@ impl Scanner<'_> {
     pub(super) fn set_scan(&self, scan: Scan) -> Scan {
         self.scan.replace(scan)
     }
-
-    // WP13 cut-over: R41 name limit removed unread
-
-    // WP13 cut-over: R41 name limit removed unread
 
     /// The innermost entity's position in its units.
     pub(super) fn position(&self) -> usize {

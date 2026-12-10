@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 
 use super::input::{Reader, Rewindable};
+use super::limits::Limits;
+pub(super) use super::limits::{ELEMENT_ATTRIBUTE_LIMIT, MAX_NAME_LIMIT};
 use super::sax::ContentHandler;
 use super::{Error, Result};
 
@@ -314,16 +316,6 @@ impl Namespaces {
     }
 }
 
-// WP13 cut-over: R41 limit item removed unread
-
-// WP13 cut-over: R41 limit item removed unread
-// WP13 cut-over: R41 limit item removed unread
-// WP13 cut-over: R41 limit item removed unread
-// WP13 cut-over: R41 limit item removed unread
-// WP13 cut-over: R41 limit item removed unread
-// WP13 cut-over: R41 limit item removed unread
-// WP13 cut-over: R41 limit item removed unread
-
 /// One parse.
 #[allow(
     clippy::struct_excessive_bools,
@@ -394,7 +386,9 @@ pub(super) struct Parser<'p, 's> {
     pub(super) in_cdata_section: bool,
     /// `fCreateEntityRefNodes`: references in content stay unexpanded.
     pub(super) entity_reference_nodes: bool,
-    // WP13 cut-over: R42 StAX code removed unread
+    /// Whether this is the `StAX` reader Tika's `ParseContext` makes
+    /// (spec-jdk-xml.md §3), not `parseSAX`'s pooled parser.
+    pub(super) stax: bool,
 }
 
 impl<'p, 's> Parser<'p, 's> {
@@ -409,7 +403,7 @@ impl<'p, 's> Parser<'p, 's> {
             entities: HashMap::new(),
             entity_handler: EntityHandler::None,
             entity_reference_nodes: false,
-            // WP13 cut-over: R42 StAX code removed unread
+            stax: false,
             limits: Limits::default(),
             offset: 0,
             newlines: 0,

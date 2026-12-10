@@ -32,6 +32,11 @@ const BUFFER: usize = 8192;
 /// `Entity.ScannedEntity.DEFAULT_XMLDECL_BUFFER_SIZE`: the longest read
 /// until the declaration is read, and the stream's first read.
 const DECLARATION_CHUNK: usize = 28;
+/// The refusal of a UCS-2 odd last byte whose partner is a byte this
+/// reader never wrote: the thread's recycled buffer holds an earlier
+/// parse's byte there (spec-jdk-xml.md §4, written clean-room).
+const RECYCLED_PAIRING: &str = "a UCS-2 stream of odd length whose last byte pairs with a byte \
+     an earlier parse left in the thread's recycled reader buffer";
 
 /// The reader, as far as reads go.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -343,7 +348,9 @@ impl Reads {
                 if let Some(byte) = read {
                     buffer[got] = Some(bytes[byte]);
                 } else {
-                    // WP13 cut-over: R41 recycled-buffer refusal removed unread
+                    let Some(pairing) = buffer[got] else {
+                        return Err(Loaded::Refused(Unsupported(RECYCLED_PAIRING.to_owned())));
+                    };
                     buffer[got + 1] = Some(0);
                     let last = bytes[bytes.len() - 1];
                     self.tail = Some(match order {
@@ -508,8 +515,7 @@ impl Model {
 
     /// Keeps a failed load's exception for the next use.
     pub(super) fn defer(&mut self, loaded: Loaded) {
-        // WP13 cut-over: R41 recycled-buffer refusal removed unread
-        ) {
+        if !matches!(loaded, Loaded::More | Loaded::End) {
             self.failure = Some(loaded);
         }
     }

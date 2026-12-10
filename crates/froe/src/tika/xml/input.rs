@@ -628,7 +628,27 @@ fn read_ucs(
         }
         count += missing;
     } else if count & 1 != 0 {
-        // WP13 cut-over: R41 recycled-buffer refusal removed unread; R42 fresh-buffer pairing removed unread
+        // An odd count takes one more byte. At the end there is none: the
+        // last unit pairs the odd byte with what the buffer holds after it,
+        // and a zero lands one further on. A byte this reader never wrote
+        // there is an earlier parse's (the thread's recycled buffer; a
+        // `StAX` reader's own buffer counts as written, all zeros), so the
+        // outcome is refused (spec-jdk-xml.md §3.4, §4; written clean-room).
+        let byte = context.read_byte()?;
+        if byte == -1 {
+            if count >= *written {
+                return Err(Error::Undecidable(
+                    crate::tika::Undecidable::JvmHistory,
+                    "a UCS-2 odd last byte pairs with a byte an earlier parse left in the \
+                     recycled buffer"
+                        .into(),
+                ));
+            }
+            store(buffer, written, count + 1, 0)?;
+        } else {
+            store(buffer, written, count, byte as u8)?;
+        }
+        count += 1;
     }
     let chars = count >> shift;
     for i in 0..chars {

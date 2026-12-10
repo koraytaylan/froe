@@ -1,16 +1,12 @@
 //! `XMLEntityManager` and the reading half of `XMLEntityScanner`: the
-//! entity stack, buffer loads, readers, encoding changes and the
-//! `jdk.xml` limits.
+//! entity stack, buffer loads, readers and encoding changes (the
+//! `jdk.xml` limits are counted in `super::limits`).
 
 use super::chars;
 use super::encodings;
 use super::input::{BUFFER_SIZE, JavaReader, ReadContext, Reader};
 use super::java_reader::{self, BufferedReader, InputStreamReader};
-use super::state::{
-    ENTITY_EXPANSION_LIMIT, ENTITY_REPLACEMENT_LIMIT, Entity, EntityDecl, EntityHandler,
-    MAX_NAME_LIMIT, NameType, PARAMETER_ENTITY_SIZE_LIMIT, Parser, STAX_ENTITY_EXPANSION_LIMIT,
-    TOTAL_ENTITY_SIZE_LIMIT,
-};
+use super::state::{Entity, EntityDecl, EntityHandler, Parser};
 use super::{Error, Result};
 
 /// `Entity.ScannedEntity.DEFAULT_INTERNAL_BUFFER_SIZE`.
@@ -18,8 +14,6 @@ const INTERNAL_BUFFER_SIZE: usize = 1024;
 /// `XMLEntityManager.DEFAULT_XMLDECL_BUFFER_SIZE`: the load size while
 /// chunks may not be read.
 const XMLDECL_LOAD: usize = 64;
-
-// WP13 cut-over: R41 limit code removed unread
 
 impl Parser<'_, '_> {
     /// `fCurrentEntity`.
@@ -121,14 +115,6 @@ impl Parser<'_, '_> {
         Ok(changed)
     }
 
-    // WP13 cut-over: R41 limit code removed unread
-
-    // WP13 cut-over: R41 limit code removed unread
-
-    // WP13 cut-over: R41 limit code removed unread
-
-    // WP13 cut-over: R41 limit code removed unread
-
     /// Pushes `entity` as the current one (`setupCurrentEntity`'s end).
     fn push_entity(&mut self, entity: Entity) {
         if let Some(current) = self.current.take() {
@@ -145,7 +131,9 @@ impl Parser<'_, '_> {
             return self.handler_end_entity(name, true, false);
         };
         let text = match decl {
-            // WP13 cut-over: R42 StAX code removed unread
+            // The `StAX` reader reads an external entity from the file
+            // system (spec-jdk-xml.md §3.2, as probed).
+            EntityDecl::External { .. } if self.stax => return Err(Self::deployment_file()),
             EntityDecl::External { .. } => {
                 // External entities are never read: Tika turns off
                 // external general and parameter entities.
@@ -175,15 +163,9 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: None,
-            // WP13 cut-over: R42 StAX code removed unread
+            fresh: self.stax,
         });
-        self.limits.expansion += 1;
-        // WP13 cut-over: R41 limit code removed unread
-            ENTITY_EXPANSION_LIMIT
-        };
-        if self.limits.expansion > limit {
-            return Err(Error::Fatal("EntityExpansionLimit".into()));
-        }
+        self.count_expansion()?;
         self.handler_start_entity(name, false);
         Ok(())
     }
@@ -242,11 +224,11 @@ impl Parser<'_, '_> {
             }
             [0x00, 0x00, 0x00, 0x3C] => {
                 self.stream.reset();
-                // WP13 cut-over: R42 StAX code removed unread
+                ("ISO-10646-UCS-4", Reader::ucs(true, true, self.stax))
             }
             [0x3C, 0x00, 0x00, 0x00] => {
                 self.stream.reset();
-                // WP13 cut-over: R42 StAX code removed unread
+                ("ISO-10646-UCS-4", Reader::ucs(true, false, self.stax))
             }
             [0x00, 0x00, 0x3C, 0x00] | [0x00, 0x3C, 0x00, 0x00] => {
                 return Err(Error::Fatal("EncodingByteOrderUnsupported".into()));
@@ -284,7 +266,7 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: Some(encoding.into()),
-            // WP13 cut-over: R42 StAX code removed unread
+            fresh: self.stax,
         });
         Ok(())
     }
@@ -301,8 +283,22 @@ impl Parser<'_, '_> {
             if upper == "UTF-16" {
                 return Ok(());
             }
-            // WP13 cut-over: R42 StAX code removed unread
+            // A UCS name keeps the byte order the UTF-16 detection found.
+            let four = match upper.as_str() {
+                "ISO-10646-UCS-4" => true,
+                "ISO-10646-UCS-2" => false,
+                _ => return self.switch_reader(encoding),
+            };
+            let big_endian = current == "UTF-16BE";
+            let reader = Reader::ucs(four, big_endian, self.stax);
+            self.cur_mut()?.reader = reader;
+            return Ok(());
         }
+        self.switch_reader(encoding)
+    }
+
+    /// The current entity read from here on by `createReader(encoding)`.
+    fn switch_reader(&mut self, encoding: &str) -> Result<()> {
         let reader = Self::create_reader(encoding)?;
         let entity = self.cur_mut()?;
         entity.reader = reader;

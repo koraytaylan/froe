@@ -27,12 +27,16 @@ mod entity;
 mod input;
 mod java_reader;
 pub(crate) mod leaf;
+mod limits;
+#[cfg(test)]
+mod limits_probe_tests;
 mod markup;
 mod pipeline;
 pub(crate) mod sax;
 mod scanner;
 mod scanner11;
 mod state;
+mod stax;
 
 use crate::tika::sink::Halt;
 use sax::SaxError;
