@@ -120,11 +120,11 @@ fn record_path(identifier: &str) -> String {
 }
 
 /// `FDS-2`'s files on both sides: the same names; each an in-memory `0x`
-/// id or a record on both sides, of the same length; the same id where
-/// the file holds neither the committing clock nor a hash order (the rest
-/// differ by those alone, as the synchronous cases compare them); and each
-/// of froe's records in froe's data store. Returns froe's record paths of
-/// the files that may differ, which Oak's data store need not hold.
+/// id or a record on both sides, of the same length; the same id — a
+/// descriptor (`.si`) aside, whose bytes agree but for the `timestamp`
+/// diagnostic ([`crate::content_edit_lucene_incremental::comparable`]);
+/// and each of froe's records in froe's data store. Returns froe's record
+/// paths of descriptors, which Oak's data store need not hold.
 fn lucene_files_agree(froe_store: &Path, oak_store: &Path, froe_data_store: &Path) -> Vec<String> {
     let ours = lucene_identifiers(froe_store);
     let theirs = lucene_identifiers(oak_store);
@@ -143,10 +143,26 @@ fn lucene_files_agree(froe_store: &Path, oak_store: &Path, froe_data_store: &Pat
             (in_memory(oak), length(oak)),
             "{LUCENE}/:data/{name}: froe stored {identifier}, Oak {oak}"
         );
-        if crate::content_edit_lucene_incremental::varies(name) {
-            if !in_memory(identifier) {
-                varying.push(record_path(identifier));
-            }
+        let is_descriptor = std::path::Path::new(name)
+            .extension()
+            .is_some_and(|extension| extension == "si");
+        if is_descriptor && in_memory(identifier) {
+            // An in-memory id carries the bytes before its `#length`.
+            let content = |id: &str| -> Vec<u8> {
+                let (hex, length) = id[2..].rsplit_once('#').expect("an id with its length");
+                let length: usize = length.parse().expect("a length");
+                (0..length)
+                    .map(|at| u8::from_str_radix(&hex[2 * at..2 * at + 2], 16).expect("hex"))
+                    .collect()
+            };
+            let comparable = crate::content_edit_lucene_incremental::comparable;
+            assert!(
+                comparable(name, &content(identifier)) == comparable(name, &content(oak)),
+                "{LUCENE}/:data/{name}: froe's bytes differ from Oak's beyond the timestamp"
+            );
+        } else if is_descriptor {
+            // A record named by its digest: its `timestamp` makes it froe's.
+            varying.push(record_path(identifier));
         } else {
             assert_eq!(identifier, oak, "{LUCENE}/:data/{name}: the ids differ");
         }
@@ -402,6 +418,17 @@ pub(crate) fn run(start: &Path, work: &Path) -> (usize, usize) {
             );
             runner.run(
                 &Case::saved("FDS-2", &lucene_batch())
+                    .flag("--data-store")
+                    .flag(data_store_flag),
+            );
+            // `ReindexOperations.apply` clones the definition's base state,
+            // so FDS-2's commit leaves `:index-definition` without the
+            // `seed` it drew; the next commit's `createIndexDefinition`
+            // copies it there. Oak's booted repository commits on its own
+            // (Sling's discovery heartbeat) before the store is read, so
+            // froe's side makes one more commit too.
+            runner.run(
+                &Case::saved("FDS-3", &[set(&root(), "settled", &string("yes"))])
                     .flag("--data-store")
                     .flag(data_store_flag),
             );
