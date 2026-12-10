@@ -18,7 +18,7 @@ use crate::error::Result;
 use crate::hashing::map_entry_hash;
 use crate::java_name;
 use crate::segment::record::RecordIdentifier;
-use crate::writer::record_writer::{RecordWriter, SegmentSink};
+use crate::writer::record_writer::{ChildNodesToWrite, RecordWriter, SegmentSink};
 
 /// `MapRecord.BUCKETS_PER_LEVEL`.
 const BUCKETS: usize = 32;
@@ -98,6 +98,69 @@ pub(crate) fn update_map<Sink: SegmentSink>(
     let node = bucket(provider, Some(Node::Stored(base)), entries, 0)?
         .unwrap_or_else(|| unreachable!("level 0 always has a map"));
     write(writer, node)
+}
+
+/// The children of a node whose stored map `map` (entries `stored`) Oak's
+/// writer updates in place: `writeNode` keeps a map while
+/// `ModifiedNodeState.getChildNodeCount` — the stored size, less the
+/// removed names it finds, plus the added ones — stays above one, and
+/// otherwise writes the template of `getChildNodeEntries()`.
+pub(crate) fn updated_children<Sink: SegmentSink>(
+    provider: &dyn SegmentProvider,
+    writer: &mut RecordWriter<Sink>,
+    map: RecordIdentifier,
+    stored: &[raw::RawEntry],
+    edits: &crate::writer::commit::ChildEdits,
+) -> Result<ChildNodesToWrite> {
+    let mut count = stored.len() as i64;
+    for (name, edit) in edits {
+        let exists = raw::entry(provider, map, name)?.is_some();
+        match (edit, exists) {
+            (None, true) => count -= 1,
+            (Some(_), false) => count += 1,
+            _ => {}
+        }
+    }
+    if count > 1 {
+        let changes = edits
+            .iter()
+            .map(|(name, edit)| (name.clone(), *edit))
+            .collect();
+        let updated = update_map(provider, writer, map, changes)?;
+        return Ok(ChildNodesToWrite::ManyExistingMap(updated));
+    }
+    if count < 1 {
+        return Ok(ChildNodesToWrite::Zero);
+    }
+    // `Template`: the first of `getChildNodeNames()` — the stored names no
+    // edit names, then the edited children that remain — and the child
+    // `getChildNode` finds by it. A count of one over entries the edits
+    // all removed (two of one key counted once) leaves no name: Oak's
+    // `iterator().next()` throws (observed: JspRun E5).
+    let name = stored
+        .iter()
+        .map(|entry| entry.name.clone())
+        .find(|name| !edits.contains_key(name))
+        .or_else(|| {
+            edits
+                .iter()
+                .find_map(|(name, edit)| edit.map(|_| name.clone()))
+        });
+    let Some(name) = name else {
+        return Err(crate::error::Error::IndexingStopped {
+            rule: None,
+            exception: Some("java.util.NoSuchElementException".to_owned()),
+            details: String::new(),
+        });
+    };
+    let node = match edits.get(&name) {
+        Some(Some(node)) => *node,
+        _ => raw::entry(provider, map, &name)?.map_or_else(
+            || unreachable!("a stored name finds an entry"),
+            |entry| entry.value,
+        ),
+    };
+    Ok(ChildNodesToWrite::One { name, node })
 }
 
 /// `writeMapBucket(base, entries, level)`.

@@ -172,7 +172,9 @@ fn resulting_children<Sink: SegmentSink>(
         ExistingChildren::Many { map } => {
             let stored = crate::content::map::raw::entries(provider, map)?;
             if crate::content::map::raw::is_irregular(&stored) {
-                return updated_children(provider, writer, map, &stored, edits);
+                return crate::writer::oak_map_update::updated_children(
+                    provider, writer, map, &stored, edits,
+                );
             }
             stored
                 .into_iter()
@@ -200,53 +202,6 @@ fn resulting_children<Sink: SegmentSink>(
     })
 }
 
-/// The children of a node whose stored map `map` (entries `stored`) Oak's
-/// writer updates in place: `writeNode` keeps a map while
-/// `ModifiedNodeState.getChildNodeCount` — the stored size, less the
-/// removed names it finds, plus the added ones — stays above one, and
-/// otherwise writes the template of `getChildNodeEntries()`.
-fn updated_children<Sink: SegmentSink>(
-    provider: &dyn SegmentProvider,
-    writer: &mut RecordWriter<Sink>,
-    map: RecordIdentifier,
-    stored: &[crate::content::map::raw::RawEntry],
-    edits: &ChildEdits,
-) -> Result<ChildNodesToWrite> {
-    let mut count = stored.len() as i64;
-    for (name, edit) in edits {
-        let exists = crate::content::map::raw::entry(provider, map, name)?.is_some();
-        match (edit, exists) {
-            (None, true) => count -= 1,
-            (Some(_), false) => count += 1,
-            _ => {}
-        }
-    }
-    if count > 1 {
-        let changes = edits
-            .iter()
-            .map(|(name, edit)| (name.clone(), *edit))
-            .collect();
-        let updated = crate::writer::oak_map_update::update_map(provider, writer, map, changes)?;
-        return Ok(ChildNodesToWrite::ManyExistingMap(updated));
-    }
-    // `getChildNodeEntries()`: the stored entries no edit names, then the
-    // edited children that remain.
-    let mut entries: Vec<(String, RecordIdentifier)> = stored
-        .iter()
-        .filter(|entry| !edits.contains_key(&entry.name))
-        .map(|entry| (entry.name.clone(), entry.value))
-        .collect();
-    entries.extend(
-        edits
-            .iter()
-            .filter_map(|(name, edit)| edit.map(|node| (name.clone(), node))),
-    );
-    Ok(match (count, entries.into_iter().next()) {
-        (1, Some((name, node))) => ChildNodesToWrite::One { name, node },
-        _ => ChildNodesToWrite::Zero,
-    })
-}
-
 /// What a rewrite changes about a node: its properties as well as its
 /// children.
 ///
@@ -264,6 +219,9 @@ pub(crate) struct NodeEdits {
     pub(crate) property_removals: Vec<String>,
     /// Children to add, replace or remove.
     pub(crate) child_edits: ChildEdits,
+    /// The child map to write in place of the one `child_edits` make of
+    /// the base's: the map as Oak's writes of a session left it.
+    pub(crate) child_map: Option<RecordIdentifier>,
 }
 
 /// Rewrites a node with edits to its properties *and* its children,
@@ -358,7 +316,10 @@ pub(crate) fn rewrite_node_with_type_and_edits<Sink: SegmentSink>(
     // requirement from the next reader of this code.
     crate::writer::record_writer::sort_properties_for_template(&mut properties);
 
-    let children = resulting_children(provider, writer, parts.children, &edits.child_edits)?;
+    let children = match edits.child_map {
+        Some(map) => ChildNodesToWrite::ManyExistingMap(map),
+        None => resulting_children(provider, writer, parts.children, &edits.child_edits)?,
+    };
     let primary_type = type_edits.primary_type.or(parts.primary_type.as_deref());
     let mixin_types = type_edits
         .mixin_types

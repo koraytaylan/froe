@@ -1,370 +1,237 @@
-//! `RIFFReader` and the two readers built on it, `WaveExtensibleFileReader`
-//! and `WaveFloatFileReader` (JDK 21.0.10 `com.sun.media.sound`).
+//! The two `AudioSystem` readers that walk a RIFF file chunk by chunk: the
+//! `WAVE_FORMAT_EXTENSIBLE` reader and the IEEE-float WAVE reader, first
+//! and second in the provider chain.
 //!
-//! A `RIFFReader` reads through its parent and keeps how much of its chunk
-//! is left (`avail`); only the root `RIFF` reader and its current chunk are
-//! ever alive, so the port keeps their two counters, the root's first. A
-//! chunk is finished — skipped to its end — before the next is read.
+//! Written clean-room from `docs/clean-room/spec-java-sound.md` §2.2.1–2.2.3,
+//! Microsoft's "Multimedia Programming Interface and Data Specifications
+//! 1.0" and its `WAVEFORMATEXTENSIBLE` documentation, and the
+//! `javax.sound.sampled` Javadoc, checked against black-box probes of the
+//! pinned image (`tests/fixtures/clean-room/wp17-sound/SoundProbe.java`).
+//! No JDK or prior-port source consulted.
 
 use super::stream::{Read, Stream, Thrown};
 use super::{Encoding, Format};
 
-/// `RIFFReader`'s initial `avail` (`MAX_UNSIGNED_INT`).
-const MAX_AVAIL: u64 = 0xFFFF_FFFF;
-/// `WaveFileFormat.WAVE_FORMAT_IEEE_FLOAT`.
-const WAVE_FORMAT_IEEE_FLOAT: i64 = 3;
-/// `WaveFileFormat.WAVE_FORMAT_EXTENSIBLE`.
-const WAVE_FORMAT_EXTENSIBLE: i64 = 0xFFFE;
-/// `SUBTYPE_PCM` and `SUBTYPE_IEEE_FLOAT` after their first field.
-const GUID_TAIL: [i64; 10] = [
-    0x0000, 0x0010, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+/// The tail every Microsoft `KSDATAFORMAT_SUBTYPE_*` GUID shares, after
+/// its first 32-bit field: `-0000-0010-8000-00AA00389B71`.
+const SUBTYPE_TAIL: [u8; 12] = [
+    0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
 ];
-/// `channelnames`.
-const CHANNEL_NAMES: [&str; 18] = [
+
+/// Speaker names for the channel-mask bits, from bit 0 upward.
+const SPEAKERS: [&str; 18] = [
     "FL", "FR", "FC", "LF", "BL", "BR", "FLC", "FLR", "BC", "SL", "SR", "TC", "TFL", "TFC", "TFR",
     "TBL", "TBC", "TBR",
 ];
 
-/// The root reader and its current chunk.
-struct Riff<'s, 'a> {
-    stream: &'s mut Stream<'a>,
-    /// `avail` of the root, then of the chunk if one is open.
-    avail: Vec<u64>,
-    /// The open chunk's four-character code.
-    chunk_code: Vec<u8>,
+/// A cursor over the file whose reads stop at `limit` (the end of the
+/// enclosing chunk) or at the end of the data, whichever comes first.
+struct Cursor<'a> {
+    data: &'a [u8],
+    position: usize,
 }
 
-impl Riff<'_, '_> {
-    /// `read()` at `level`.
-    fn byte(&mut self, level: usize) -> Read<Option<u8>> {
-        if self.avail[level] == 0 {
+impl Cursor<'_> {
+    fn bytes(&mut self, count: usize, limit: usize) -> Read<&[u8]> {
+        let end = self.position.checked_add(count).ok_or(Thrown::Eof)?;
+        if end > limit.min(self.data.len()) {
+            return Err(Thrown::Eof);
+        }
+        let start = self.position;
+        self.position = end;
+        Ok(&self.data[start..end])
+    }
+
+    fn u16(&mut self, limit: usize) -> Read<u16> {
+        let bytes = self.bytes(2, limit)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn u32(&mut self, limit: usize) -> Read<u32> {
+        let bytes = self.bytes(4, limit)?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    /// Opens a chunk inside `limit`: zero bytes before it are passed over;
+    /// `None` when nothing else is left.
+    fn open(&mut self, limit: usize) -> Read<Option<Header>> {
+        let end = limit.min(self.data.len());
+        while self.position < end && self.data[self.position] == 0 {
+            self.position += 1;
+        }
+        if self.position >= limit {
             return Ok(None);
         }
-        let byte = if level == 0 {
-            self.stream.byte()
-        } else {
-            self.byte(level - 1)?
-        };
-        match byte {
-            None => self.avail[level] = 0,
-            Some(_) => self.avail[level] -= 1,
+        let mut id = [0; 4];
+        id.copy_from_slice(self.bytes(4, limit)?);
+        let size = self.u32(limit)? as usize;
+        let body = self.position;
+        let end = body.saturating_add(size);
+        let mut form = None;
+        if &id == b"RIFF" || &id == b"LIST" {
+            let mut kind = [0; 4];
+            kind.copy_from_slice(self.bytes(4, end.min(limit))?);
+            form = Some(kind);
         }
-        Ok(byte)
-    }
-
-    /// `read(b, off, length)` of the parent of `level`.
-    fn parent_read(&mut self, level: usize, length: usize) -> Read<Option<usize>> {
-        if level == 0 {
-            Ok(self.stream.read(length))
-        } else {
-            self.read(level - 1, length)
-        }
-    }
-
-    /// `read(b, off, length)` at `level`.
-    fn read(&mut self, level: usize, length: usize) -> Read<Option<usize>> {
-        if self.avail[level] == 0 {
-            return Ok(None);
-        }
-        if length as u64 > self.avail[level] {
-            let available = usize::try_from(self.avail[level]).unwrap_or(usize::MAX);
-            let read = self.parent_read(level, available)?;
-            self.avail[level] = 0;
-            return Ok(read);
-        }
-        let read = self.parent_read(level, length)?;
-        match read {
-            None => self.avail[level] = 0,
-            Some(count) => self.avail[level] -= count as u64,
-        }
-        Ok(read)
-    }
-
-    /// `readFully(b, off, length)` at `level`: the bytes it read.
-    fn read_fully(&mut self, level: usize, mut length: usize) -> Read<Vec<u8>> {
-        let start = self.stream.position();
-        while length > 0 {
-            match self.read(level, length)? {
-                None => return Err(Thrown::Eof),
-                Some(count) => length -= count,
-            }
-        }
-        Ok(self.stream.data()[start..self.stream.position()].to_vec())
-    }
-
-    /// `skip(count)` at `level`.
-    fn skip(&mut self, level: usize, count: i64) -> Read<i64> {
-        if count <= 0 || self.avail[level] == 0 {
-            return Ok(0);
-        }
-        let avail = i64::try_from(self.avail[level]).unwrap_or(i64::MAX);
-        let mut remaining = count.min(avail);
-        while remaining > 0 {
-            let skipped = if level == 0 {
-                self.stream.skip(remaining)?
-            } else {
-                self.skip(level - 1, remaining)?
-            };
-            let mut skipped = skipped.min(remaining);
-            if skipped == 0 {
-                let byte = if level == 0 {
-                    self.stream.byte()
-                } else {
-                    self.byte(level - 1)?
-                };
-                if byte.is_none() {
-                    self.avail[level] = 0;
-                    break;
-                }
-                skipped = 1;
-            } else if skipped < 0 {
-                self.avail[level] = 0;
-                break;
-            }
-            remaining -= skipped;
-            self.avail[level] -= skipped.cast_unsigned();
-        }
-        Ok(count - remaining)
-    }
-
-    /// `readUnsignedByte` at `level`.
-    fn unsigned_byte(&mut self, level: usize) -> Read<i64> {
-        self.byte(level)?.map(i64::from).ok_or(Thrown::Eof)
-    }
-
-    /// `readUnsignedShort` at `level` (little-endian).
-    fn unsigned_short(&mut self, level: usize) -> Read<i64> {
-        let low = self.byte(level)?;
-        let high = self.byte(level)?;
-        match (low, high) {
-            (Some(low), Some(high)) => Ok(i64::from(low) | (i64::from(high) << 8)),
-            _ => Err(Thrown::Eof),
-        }
-    }
-
-    /// `readUnsignedInt` at `level` (little-endian).
-    fn unsigned_int(&mut self, level: usize) -> Read<i64> {
-        let mut bytes = [None; 4];
-        for byte in &mut bytes {
-            *byte = self.byte(level)?;
-        }
-        let mut value = 0;
-        for (shift, byte) in bytes.iter().enumerate() {
-            value |= i64::from(byte.ok_or(Thrown::Eof)?) << (8 * shift);
-        }
-        Ok(value)
-    }
-
-    /// The `RIFFReader(stream)` constructor at `level`: the chunk code (empty
-    /// when the parent ends in null padding), a `RIFF` or `LIST` chunk's
-    /// type, and its size, which becomes its `avail`.
-    fn open(&mut self, level: usize) -> Read<(Vec<u8>, Option<Vec<u8>>, u64)> {
-        self.avail.truncate(level);
-        self.avail.push(MAX_AVAIL);
-        let first = loop {
-            match self.byte(level)? {
-                None => {
-                    self.avail[level] = 0;
-                    return Ok((Vec::new(), None, 0));
-                }
-                Some(0) => {}
-                Some(byte) => break byte,
-            }
-        };
-        let mut code = vec![first];
-        code.extend(self.read_fully(level, 3)?);
-        let size = self.unsigned_int(level)?.cast_unsigned();
-        self.avail[level] = size;
-        let mut kind = None;
-        if code == b"RIFF" || code == b"LIST" {
-            kind = Some(self.read_fully(level, 4)?);
-        }
-        Ok((code, kind, size))
-    }
-
-    /// `hasNextChunk`, finishing the open chunk first.
-    fn has_next_chunk(&mut self) -> Read<bool> {
-        self.finish_chunk()?;
-        Ok(self.avail[0] != 0)
-    }
-
-    /// `finish` of the open chunk.
-    fn finish_chunk(&mut self) -> Read<()> {
-        if self.avail.len() > 1 && self.avail[1] != 0 {
-            let avail = i64::try_from(self.avail[1]).unwrap_or(i64::MAX);
-            self.skip(1, avail)?;
-        }
-        Ok(())
-    }
-
-    /// `nextChunk`: opens the next chunk and answers its size.
-    fn next_chunk(&mut self) -> Read<u64> {
-        self.finish_chunk()?;
-        let (code, _, size) = self.open(1)?;
-        self.chunk_code = code;
-        Ok(size)
+        Ok(Some(Header { id, form, end }))
     }
 }
 
-/// Opens the root, checks `RIFF`/`WAVE`, and walks the chunks up to `data`,
-/// reading each `fmt ` chunk with `read_format`; answers the fields the
-/// last `fmt ` chunk gave.
-fn walk(
-    stream: &mut Stream<'_>,
-    read_format: impl Fn(&mut Riff<'_, '_>) -> Read<Vec<i64>>,
-) -> Read<Vec<i64>> {
-    let mut riff = Riff {
-        stream,
-        avail: Vec::new(),
-        chunk_code: Vec::new(),
+/// A chunk's header: its id, its form type for `RIFF` and `LIST`, and
+/// where its data ends.
+struct Header {
+    id: [u8; 4],
+    form: Option<[u8; 4]>,
+    end: usize,
+}
+
+/// Walks a `RIFF`/`WAVE` file to its `data` chunk, handing each `fmt `
+/// chunk to `parse` (which reads it with the chunk's end as its limit).
+fn walk<T>(data: &[u8], mut parse: impl FnMut(&mut Cursor<'_>, usize) -> Read<T>) -> Read<T> {
+    let mut cursor = Cursor { data, position: 0 };
+    let Some(root) = cursor.open(usize::MAX)? else {
+        return Err(Thrown::Unsupported);
     };
-    let (code, kind, _) = riff.open(0)?;
-    if code != b"RIFF" || kind.as_deref() != Some(b"WAVE".as_slice()) {
+    if &root.id != b"RIFF" || root.form != Some(*b"WAVE") {
         return Err(Thrown::Unsupported);
     }
-    let mut fields = None;
-    let mut data_found = false;
-    while riff.has_next_chunk()? {
-        riff.next_chunk()?;
-        if riff.chunk_code == b"fmt " {
-            fields = Some(read_format(&mut riff)?);
-        }
-        if riff.chunk_code == b"data" {
-            data_found = true;
+    let mut format = None;
+    while cursor.position < root.end {
+        let Some(chunk) = cursor.open(root.end)? else {
             break;
+        };
+        let limit = chunk.end.min(root.end);
+        match &chunk.id {
+            b"fmt " => format = Some(parse(&mut cursor, limit)?),
+            b"data" => return format.ok_or(Thrown::Unsupported),
+            _ => {}
         }
+        if limit > data.len() {
+            return Err(Thrown::Eof);
+        }
+        cursor.position = cursor.position.max(limit);
     }
-    match fields {
-        Some(fields) if data_found => Ok(fields),
-        _ => Err(Thrown::Unsupported),
-    }
+    Err(Thrown::Unsupported)
 }
 
-/// `WaveExtensibleFileReader.getAudioFileFormatImpl`.
-pub(super) fn wave_extensible(stream: &mut Stream<'_>) -> Read<Format> {
-    let fields = walk(stream, |riff| {
-        if riff.unsigned_short(1)? != WAVE_FORMAT_EXTENSIBLE {
-            return Err(Thrown::Unsupported);
-        }
-        let channels = riff.unsigned_short(1)?;
-        let sample_rate = riff.unsigned_int(1)?;
-        riff.unsigned_int(1)?;
-        let frame_size = riff.unsigned_short(1)?;
-        let bits = riff.unsigned_short(1)?;
-        if riff.unsigned_short(1)? != 22 {
-            return Err(Thrown::Unsupported);
-        }
-        let valid_bits = riff.unsigned_short(1)?;
-        if valid_bits > bits {
-            return Err(Thrown::Unsupported);
-        }
-        let channel_mask = riff.unsigned_int(1)?;
-        // `GUID.read`.
-        let mut fields = vec![
-            channels,
-            sample_rate,
-            frame_size,
-            bits,
-            valid_bits,
-            channel_mask,
-        ];
-        fields.push(riff.unsigned_int(1)?);
-        fields.push(riff.unsigned_short(1)?);
-        fields.push(riff.unsigned_short(1)?);
-        for _ in 0..8 {
-            fields.push(riff.unsigned_byte(1)?);
-        }
-        Ok(fields)
-    })?;
-    let [
+/// The `fmt ` fields both readers share, after the format tag.
+struct Common {
+    channels: u16,
+    sample_rate: u32,
+    block_align: u16,
+    bits: u16,
+}
+
+fn common(cursor: &mut Cursor<'_>, limit: usize) -> Read<Common> {
+    let channels = cursor.u16(limit)?;
+    let sample_rate = cursor.u32(limit)?;
+    cursor.u32(limit)?;
+    let block_align = cursor.u16(limit)?;
+    let bits = cursor.u16(limit)?;
+    Ok(Common {
         channels,
         sample_rate,
-        frame_size,
+        block_align,
         bits,
-        valid_bits,
-        channel_mask,
-        sub_type,
-        tail @ ..,
-    ] = fields.as_slice()
-    else {
-        return Err(Thrown::Unsupported);
-    };
-    let encoding = match (*sub_type, tail == GUID_TAIL) {
-        (1, true) if *bits == 8 => Encoding::PcmUnsigned,
-        (1, true) => Encoding::PcmSigned,
-        (3, true) => Encoding::PcmFloat,
+    })
+}
+
+/// The extensible reader: `fmt ` with format tag `0xFFFE`.
+pub(super) fn wave_extensible(stream: &mut Stream<'_>) -> Read<Format> {
+    struct Extensible {
+        common: Common,
+        valid_bits: u16,
+        mask: u32,
+        subtype: u32,
+        tail: [u8; 12],
+    }
+    let parsed = walk(stream.data(), |cursor, limit| {
+        if cursor.u16(limit)? != 0xFFFE {
+            return Err(Thrown::Unsupported);
+        }
+        let common = common(cursor, limit)?;
+        if cursor.u16(limit)? != 22 {
+            return Err(Thrown::Unsupported);
+        }
+        let valid_bits = cursor.u16(limit)?;
+        if valid_bits > common.bits {
+            return Err(Thrown::Unsupported);
+        }
+        let mask = cursor.u32(limit)?;
+        let subtype = cursor.u32(limit)?;
+        let mut tail = [0; 12];
+        tail.copy_from_slice(cursor.bytes(12, limit)?);
+        Ok(Extensible {
+            common,
+            valid_bits,
+            mask,
+            subtype,
+            tail,
+        })
+    })?;
+    let common = &parsed.common;
+    // The GUID's last eight bytes are stored as they are; its 16-bit
+    // fields little-endian.
+    let tail_matches = parsed.tail == SUBTYPE_TAIL;
+    let encoding = match parsed.subtype {
+        1 if tail_matches && common.bits == 8 => Encoding::PcmUnsigned,
+        1 if tail_matches => Encoding::PcmSigned,
+        3 if tail_matches => Encoding::PcmFloat,
         _ => return Err(Thrown::Unsupported),
     };
-    // `dataSize / audioformat.getFrameSize()`.
-    if *frame_size == 0 {
+    if common.block_align == 0 {
         return Err(Thrown::Failed("ArithmeticException: / by zero".to_owned()));
     }
-    let mut properties = Vec::new();
-    if *channel_mask != 0 {
-        properties.push(("channelOrder", channel_order(*channel_mask)));
-        properties.push(("channelMask", channel_mask.to_string()));
+    // The order the image's `properties()` map iterates in.
+    let mut properties = vec![("validBitsPerSample", parsed.valid_bits.to_string())];
+    if parsed.mask != 0 {
+        let names: Vec<String> = (0..32)
+            .filter(|bit| parsed.mask & (1 << bit) != 0)
+            .map(|bit| match SPEAKERS.get(bit) {
+                Some(name) => (*name).to_owned(),
+                None => format!("w{}", bit + 1),
+            })
+            .collect();
+        properties.push(("channelOrder", names.join(" ")));
+        properties.push(("channelMask", parsed.mask.to_string()));
     }
-    properties.push(("validBitsPerSample", valid_bits.to_string()));
     Ok(Format {
         content_type: Some("audio/vnd.wave"),
-        channels: i32::try_from(*channels).unwrap_or(0),
-        sample_rate: long_to_float(*sample_rate),
-        bits: i32::try_from(*bits).unwrap_or(0),
+        channels: i32::from(common.channels),
+        sample_rate: rate(common.sample_rate),
+        bits: i32::from(common.bits),
         encoding,
         properties,
     })
 }
 
-/// Java's `long` to `float` conversion of an unsigned 32-bit value.
-fn long_to_float(value: i64) -> f32 {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "Java's long to float conversion rounds the same way"
-    )]
-    let value = value as f32;
-    value
-}
-
-/// `decodeChannelMask` of a non-zero mask.
-fn channel_order(mask: i64) -> String {
-    let mut names = Vec::new();
-    for bit in 0..64 {
-        if mask & (1 << bit) != 0 {
-            names.push(
-                CHANNEL_NAMES
-                    .get(bit)
-                    .map_or_else(|| format!("w{}", bit + 1), |name| (*name).to_owned()),
-            );
-        }
-    }
-    names.join(" ")
-}
-
-/// `WaveFloatFileReader.getAudioFileFormatImpl`.
+/// The float reader: `fmt ` with format tag 3.
 pub(super) fn wave_float(stream: &mut Stream<'_>) -> Read<Format> {
-    let fields = walk(stream, |riff| {
-        if riff.unsigned_short(1)? != WAVE_FORMAT_IEEE_FLOAT {
+    let common = walk(stream.data(), |cursor, limit| {
+        if cursor.u16(limit)? != 3 {
             return Err(Thrown::Unsupported);
         }
-        let channels = riff.unsigned_short(1)?;
-        let sample_rate = riff.unsigned_int(1)?;
-        riff.unsigned_int(1)?;
-        let frame_size = riff.unsigned_short(1)?;
-        if frame_size == 0 {
+        let common = common(cursor, limit)?;
+        if common.block_align == 0 {
             return Err(Thrown::Unsupported);
         }
-        let bits = riff.unsigned_short(1)?;
-        Ok(vec![channels, sample_rate, bits])
+        Ok(common)
     })?;
-    let [channels, sample_rate, bits] = fields.as_slice() else {
-        return Err(Thrown::Unsupported);
-    };
     Ok(Format {
         content_type: Some("audio/vnd.wave"),
-        channels: i32::try_from(*channels).unwrap_or(0),
-        sample_rate: long_to_float(*sample_rate),
-        bits: i32::try_from(*bits).unwrap_or(0),
+        channels: i32::from(common.channels),
+        sample_rate: rate(common.sample_rate),
+        bits: i32::from(common.bits),
         encoding: Encoding::PcmFloat,
         properties: Vec::new(),
     })
+}
+
+/// An unsigned 32-bit rate as the nearest `float`.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Java's long-to-float conversion"
+)]
+fn rate(value: u32) -> f32 {
+    value as f32
 }

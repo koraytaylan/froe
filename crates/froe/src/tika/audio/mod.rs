@@ -24,9 +24,13 @@
 //! `channelMask` and `validBitsPerSample`; no reader sets file properties.
 //! A MIDI file reads as 44.1 kHz 16-bit stereo PCM.
 
+mod aiff;
+mod au;
 mod riff;
 mod stream;
-mod sun;
+#[cfg(test)]
+mod tests;
+mod wave;
 
 use super::jlang::float_to_string;
 use super::metadata::Metadata;
@@ -144,10 +148,10 @@ fn audio_file_format(content: &[u8]) -> Step<Option<Format>> {
     let readers: [fn(&mut Stream<'_>) -> Read<Format>; 6] = [
         riff::wave_extensible,
         riff::wave_float,
-        sun::wave,
+        wave::wave,
         soft_midi,
-        sun::au,
-        sun::aiff,
+        au::au,
+        aiff::aiff,
     ];
     for reader in readers {
         match reader(&mut Stream::new(content)) {

@@ -73,6 +73,7 @@ pub(super) fn scan<'provider>(
                     path: path.clone(),
                     before: None,
                     after: Some(node),
+                    walked_parent: None,
                 },
                 parent.as_ref(),
             )?;
