@@ -84,6 +84,41 @@ $ cargo test -p froe-cli --features interop -- --ignored --test-threads=1 phase_
 $ cargo test -p froe-cli --features interop -- --ignored phase_baseline::read
 ```
 
+**Recorded chain (2026-12-10, plan 0012 task 1212; Sling 14 / Oak 1.90.0
+image by digest, Podman on macOS arm64).** One fresh `generate`, then every
+phase in `interop_full`'s order, each in its own `cargo test --release …
+--exact` process against the recorded fixture (the chain does not fit one
+hour's deadline). Every phase passed. Seconds are the test's own:
+
+| Phase | s | Result |
+| --- | ---: | --- |
+| generate | 158 | 52 945 nodes in the digest baseline |
+| read | 1 | digest identical to the baseline |
+| judge_smoke | 46 | 8 349 documents |
+| index_inventory | 37 | 26 definitions agree; 8 349 documents clean |
+| property_reindex | 800 | 53 digest lines differ, all in scope |
+| lucene_dump | 36 | 24 and 8 349 documents agreed |
+| lucene_import | 409 | 41 and 42 digest lines differ, all in scope |
+| lucene_writer_conformance | 25 | 8 312 documents, 157 944 dump lines identical |
+| lucene_reindex | 800 | 8 365 documents, 149 644 lines and 24 documents, 1 986 lines identical |
+| content_edit | 1 293 | 252 cases, 12 796 digest lines identical (rerun below) |
+| commit | 174 | 2 nodes added, nothing else |
+| checkpoint | 1 | |
+| compact | 181 | 26 473 digest lines differ, all in scope |
+| compact_tail | 184 | 26 473, all in scope |
+| checkpoint_removal | 174 | |
+| cleanup | 202 | 26 473, all in scope |
+| journal_retention | 185 | |
+| compact_convergence | 179 | |
+| version_history_purge | 334 | digest identical (53 113 nodes) |
+| repair | 336 | digest identical (53 040 nodes) |
+| backup | 173 | digest identical (79 418 nodes) |
+| recover | 185 | digest identical (79 418 nodes) |
+
+`content_edit`'s first run showed one refusal named differently from Oak's
+(see its section); after the fix it was rerun on a fresh `generate` (182
+s) and passed in 1 554 s with 12 805 digest lines identical.
+
 Tests are `#[ignore]`d by default so they don't run in the normal
 `cargo test` gate. The `interop` feature flag gates compilation; without
 it the test file is empty.
@@ -1109,6 +1144,25 @@ on the same fixture. 232 cases, the one decided refusal
 `R-version-op-order` again, 12 541 in-scope digest lines identical, the
 nine synchronous Lucene indexes 796 enumerated lines identical, and the
 data store variant 8 294 lines identical with the two records Oak's.
+
+**Chain run (2026-12-10, plan 0012 task 1212):** the phase gained the
+versioning case 19 (`V-19-checked-in-over-checked-out`, refused by both
+with `IllegalStateException: Mandatory jcr:predecessors property is
+empty`; `V-19-checked-out-over-checked-in`, saved) and the administrator
+move (`U-refused-move-admin`, `OakConstraint0027` on both sides). Its first
+run, inside the chain below, passed with 252 cases and 12 796 digest lines
+identical, but the log showed `U-refused-copy` refused by Oak with the
+unique `principalName` index's `OakConstraint0030` and by froe with
+`UserValidator`'s 21: froe ran the security validators before the
+synchronous indexes, where Oak runs them after `IndexUpdate` and
+`VersionablePathHook` (`write-content-edits.md` §1.6). Fixed, with a unit
+regression, and the case now asserts both codes. The rerun, on a fresh
+`generate` (182 s): the phase in 1554 s (25 min 54 s); 252 cases — 173
+saved by both, 78 refused by both, one refused by froe's decision
+`R-version-op-order` — with no finding; 12 805 in-scope digest lines
+identical; the eleven synchronous Lucene indexes 1 037 enumerated lines
+identical and the 55 incrementally updated directory files Oak's; the data
+store variant 8 483 lines identical with the two records Oak's.
 
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.

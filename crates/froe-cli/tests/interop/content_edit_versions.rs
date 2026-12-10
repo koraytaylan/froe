@@ -121,6 +121,10 @@ pub(crate) fn setup(port: u16) {
         format!(r#""v15":{}"#, versionable("")),
         format!(r#""v16":{}"#, versionable("")),
         format!(r#""v18":{}"#, versionable("")),
+        format!(r#""v19a":{}"#, versionable("")),
+        format!(r#""v19b":{}"#, versionable("")),
+        format!(r#""v19c":{}"#, versionable("")),
+        format!(r#""v19d":{}"#, versionable("")),
         format!(r#""v20":{}"#, versionable("")),
         format!(r#""v21":{}"#, versionable("")),
         format!(r#""v21u":{}"#, versionable("")),
@@ -142,7 +146,9 @@ pub(crate) fn setup(port: u16) {
         .join("\n"),
     );
     let mut lines = Vec::new();
-    for name in ["v4", "v8i", "v10b", "v11b", "v12", "v12b", "v15", "v23b"] {
+    for name in [
+        "v4", "v8i", "v10b", "v11b", "v12", "v12b", "v15", "v19b", "v19c", "v23b",
+    ] {
         lines.push(probe_line("checkin", &[&at(name)]));
     }
     for _ in 0..2 {
@@ -312,6 +318,7 @@ fn run_part_3(r: &mut Runner) {
         .versioning(&[("checkout", &at("v15"))], &[("checkin", &at("v15"))]),
     );
     explicit_cases(r);
+    replacement_cases(r);
     r.run(
         &Case::saved(
             "V-20",
@@ -351,6 +358,7 @@ fn run_part_3(r: &mut Runner) {
         "v15",
         "v16",
         "v18",
+        "v19c",
         "v20",
         "v21",
     ] {
@@ -417,6 +425,23 @@ fn explicit_cases(r: &mut Runner) {
         &[remove_version(&v18, "jcr:rootVersion")],
         "",
         "",
+    ));
+}
+
+/// Case 19: a versionable removed and another moved onto its path in one
+/// save (§4.5). A checked-in node moved over a checked-out one makes the
+/// save check it in, which fails with an `IllegalStateException` (its
+/// `jcr:predecessors` is empty); the reverse checks the moved node out.
+fn replacement_cases(r: &mut Runner) {
+    r.run(&Case::refused(
+        "V-19-checked-in-over-checked-out",
+        &[remove(&at("v19a")), move_to(&at("v19b"), &at("v19a"))],
+        "IllegalStateException",
+        "IllegalStateException",
+    ));
+    r.run(&Case::saved(
+        "V-19-checked-out-over-checked-in",
+        &[remove(&at("v19c")), move_to(&at("v19d"), &at("v19c"))],
     ));
 }
 

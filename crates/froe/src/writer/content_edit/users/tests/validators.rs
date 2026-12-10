@@ -425,3 +425,27 @@ fn generic_operations_meet_the_session_protection_and_the_validators() {
         )],
     );
 }
+
+/// A copied user keeps its principal name under a fresh `jcr:uuid`:
+/// `IndexUpdate` (the unique `principalName` index) runs before the
+/// security validators (`write-content-edits.md` §1.6), so the image
+/// refuses with `OakConstraint0030`, not `UserValidator`'s 21 (interop case
+/// `U-refused-copy`).
+#[test]
+fn a_copied_user_meets_the_unique_index_before_the_validator() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let (rule, details) = refusal(run(
+        &staged,
+        head,
+        &[&format!(
+            r#"{{"op":"copy","from":"{SLINGSHOT_PATH}","to":"/home/users/froe-copied"}}"#
+        )],
+    ));
+    assert_eq!(rule, "IndexUpdate", "{details}");
+    assert!(
+        details.contains("constraint 30") && details.contains("rep:principalName"),
+        "{details}"
+    );
+}

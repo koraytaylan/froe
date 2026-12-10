@@ -122,4 +122,34 @@ with the guard disabled.
 
 ### Verification report
 
+**`interop_full` chain (task 1212, 2026-12-10, pinned Sling 14 / Oak 1.90.0
+image by digest).** A fresh `generate` (158 s, 52 945-node baseline), then
+all 21 phases in `interop_full`'s order, each its own process on the
+recorded fixture; every phase passed (per-phase seconds and counts in
+`docs/interop.md`, "Recorded chain"). `content_edit` now includes
+versioning case 19 (both directions) and the administrator move
+(`OakConstraint0027`): 252 cases, 12 796 in-scope digest lines identical
+on the first run.
+
+That run's log showed one refusal froe named differently from Oak:
+`U-refused-copy`, Oak `OakConstraint0030` (unique `principalName` index),
+froe `UserValidator` 21. froe ran `AccessControlValidator`,
+`UserValidator` and `PrivilegeValidator` before the synchronous indexes;
+Oak runs the security validators after `IndexUpdate` and
+`VersionablePathHook` (`write-content-edits.md` §1.6). Fixed in
+`pipeline.rs` (their verdict is raised after the index pass), regression
+`users::tests::validators::a_copied_user_meets_the_unique_index_before_the_validator`;
+the interop case now asserts both codes. Rerun on a fresh `generate`:
+`content_edit` passed in 1 554 s, 252 cases (173 saved, 78 refused by
+both, one `R-version-op-order`), no finding, 12 805 digest lines, 1 037
+synchronous Lucene enumeration lines and 8 483 data-store lines identical.
+
+Refusals both sides make whose wording still differs (recorded, not
+changed here): `R-refused-permission-store` — a `set` on
+`/jcr:system/rep:permissionStore` fails Oak's session property-definition
+check, while froe's operation-level `R-permission-store` (Constraint 41)
+answers first; `I-5c` — Oak's `StackOverflowError` on a copy into itself,
+froe's decided cycle refusal; `L19` — Oak's `ReadyOnlyBuilderException`,
+named by froe as its supertype `UnsupportedOperationException`.
+
 ### Review
