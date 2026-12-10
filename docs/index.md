@@ -699,6 +699,20 @@ it. The regression that holds it to that compares a file snapshot of the
 store before and after, `repo.lock` included, and a second test runs a dump
 while another process holds the lock.
 
+**Which definitions.** Unnarrowed, the dump takes every `lucene`
+definition Oak's index path service lists — the same enumeration
+`froe index list` makes, nested definitions such as
+`/content/site/oak:index/search` included when the nodetype index declares
+`oak:QueryIndexDefinition`. When it does not, or cannot answer, only
+`/oak:index`'s children are dumped and the dump warns, on standard error,
+that the non-root definitions were not enumerated, exactly as `list` does.
+`--index` takes a definition's **full path**, nested or not, and resolves
+it directly without consulting the path service, as oak-run's
+`--index-paths` does. A nested definition's folder is named the way
+oak-run names it — the last three path elements with `oak:index` dropped,
+so `/content/site/oak:index/search` gives `site_search` — and its
+`index-details.txt` carries the full path.
+
 ### 6.1 What it writes
 
 ```

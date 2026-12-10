@@ -566,6 +566,17 @@ pub(crate) fn assert_synchronous_indexes_enumerate_identically(
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("create the enumeration directory");
     let mut compared = 0;
+    // Every synchronous definition, the nested one included: the dump
+    // selects a nested definition by its full path, as oak-run's
+    // `--index-paths` does, so it is enumerated like the root ones.
+    let definitions: Vec<(String, String)> = SYNCHRONOUS
+        .iter()
+        .map(|name| (synchronous_path(name), name.replace('/', "_")))
+        .chain(std::iter::once((
+            crate::content_edit_lucene_documents::nested_definition(),
+            "nested".to_owned(),
+        )))
+        .collect();
     let dump = |store: &Path, side: &str| {
         let output = directory.join(format!("{side}-dump"));
         let mut arguments = vec![
@@ -575,9 +586,9 @@ pub(crate) fn assert_synchronous_indexes_enumerate_identically(
             "--output".to_owned(),
             output.to_str().expect("utf-8").to_owned(),
         ];
-        for name in SYNCHRONOUS {
+        for (path, _) in &definitions {
             arguments.push("--index".to_owned());
-            arguments.push(synchronous_path(name));
+            arguments.push(path.clone());
         }
         let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
         froe(&borrowed);
@@ -585,17 +596,15 @@ pub(crate) fn assert_synchronous_indexes_enumerate_identically(
     };
     let oak_indexes = dump(oak_store, "oak");
     let froe_indexes = dump(froe_store, "froe");
-    for name in SYNCHRONOUS {
-        let path = synchronous_path(name);
+    for (path, flattened) in &definitions {
         let find = |indexes: &[crate::phase_lucene_reindex::DumpedIndex]| {
             indexes
                 .iter()
-                .find(|index| index.index_path == path)
+                .find(|index| &index.index_path == path)
                 .unwrap_or_else(|| panic!("{path} was not dumped"))
                 .path
                 .clone()
         };
-        let flattened = name.replace('/', "_");
         let oak_text = crate::phase_lucene_reindex::enumerate(
             judge,
             &find(&oak_indexes),
@@ -650,8 +659,9 @@ pub(crate) fn is_synchronous_index_data(path: &str) -> bool {
 pub(crate) fn report_synchronous_indexes(froe_store: &Path, oak_store: &Path, work: &Path) {
     let lines = assert_synchronous_indexes_enumerate_identically(froe_store, oak_store, work);
     eprintln!(
-        "  {} synchronous Lucene indexes: {lines} enumerated lines identical",
-        SYNCHRONOUS.len()
+        "  {} synchronous Lucene indexes, the nested one included: {lines} enumerated \
+         lines identical",
+        SYNCHRONOUS.len() + 1
     );
     let files =
         crate::content_edit_lucene_incremental::assert_directories_agree(froe_store, oak_store);

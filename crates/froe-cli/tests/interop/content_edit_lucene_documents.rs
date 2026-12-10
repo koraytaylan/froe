@@ -13,10 +13,10 @@
 //!   missing (no `:nullProps`);
 //! - an aggregated multi-valued `BINARIES`, read as text.
 //!
-//! The root definitions are among [`crate::content_edit_lucene::SYNCHRONOUS`]
-//! and enumerated document by document; the nested one cannot be dumped
-//! (the dump selects `/oak:index` children), so its directory is compared
-//! file by file ([`assert_nested_directory_agrees`]).
+//! The root definitions are among [`crate::content_edit_lucene::SYNCHRONOUS`];
+//! they and the nested one, dumped by its full path, are enumerated
+//! document by document. The nested directory is also compared file by
+//! file ([`assert_nested_directory_agrees`]).
 
 use std::collections::BTreeMap;
 
