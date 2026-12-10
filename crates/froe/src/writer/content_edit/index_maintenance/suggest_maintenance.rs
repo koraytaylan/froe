@@ -467,8 +467,26 @@ pub(super) fn write_directory<Sink: SegmentSink>(
             }
         }
     }
-    for (name, path) in files.written {
-        directory.add_file(name, std::fs::File::open(path).map_err(crate::Error::from)?)?;
+    // The definition's path, and the file's property below it — as the
+    // generated values name `:data/timestamp`: a hidden node is no
+    // content path.
+    let (definition_path, directory_name) = at.rsplit_once('/').unwrap_or(("/", at));
+    let path = ContentPath::parse(definition_path).unwrap_or_else(|_| ContentPath::root());
+    for (name, file) in files.written {
+        // `OakDirectory.createOutput` draws the key; the file's flush
+        // stamps `System.currentTimeMillis()`, the commit's clock.
+        let key = cycle
+            .values
+            .unique_key(&path, &format!("{directory_name}/{name}/uniqueKey"))?;
+        let last_modified = cycle
+            .values
+            .epoch_time(&path, &format!("{directory_name}/{name}/jcr:lastModified"));
+        directory.add_file_drawn(
+            name,
+            std::fs::File::open(file).map_err(crate::Error::from)?,
+            key,
+            last_modified,
+        )?;
     }
     let mut blobs = directory.take_blobs();
     let record = directory.finish()?;
@@ -481,11 +499,6 @@ pub(super) fn write_directory<Sink: SegmentSink>(
             .unwrap_or(usize::MAX)
     };
     blobs.sort_by_key(|blob| position(&blob.name));
-    // The definition's path, and the file's property below it — as the
-    // generated values name `:data/timestamp`: a hidden node is no
-    // content path.
-    let (definition_path, directory_name) = at.rsplit_once('/').unwrap_or(("/", at));
-    let path = ContentPath::parse(definition_path).unwrap_or_else(|_| ContentPath::root());
     for blob in blobs {
         cycle
             .report
@@ -561,23 +574,23 @@ fn external_directory_guards(
         ));
     }
     if let Some(marked) = active_deletion_marking(cycle, at, existing)? {
-        return Err(EditError::rule(
-            ACTIVE_DELETION_RULE,
-            at,
-            format!(
-                "{marked} is marked unsafeForActiveDeletion: the deployment's deleted-blob \
-                 collector was flagged (ActiveDeletedBlobCollectorMBean), and whether the \
-                 running JVM still holds the flag — which marks every file Oak writes — is not \
-                 in the store"
-            ),
-        ));
+        return Err(EditError::rule(ACTIVE_DELETION_RULE, at, marked));
     }
     Ok(())
 }
 
 /// The first Lucene `:data` file — of the directory being written, then of
-/// each `/oak:index` definition — that carries `unsafeForActiveDeletion =
-/// true`.
+/// every index path `ActiveDeletedBlobCollectorMBeanImpl` marks — that
+/// carries `unsafeForActiveDeletion = true`.
+///
+/// `markCurrentIndexFilesUnsafeForActiveDeletion` walks
+/// `IndexPathService.getIndexPaths()` ([`crate::index::definition::index_paths`]:
+/// every `oak:QueryIndexDefinition` the node-type index lists, or the
+/// root's when it does not declare the type) and marks each child of
+/// `:data` of those whose `type` is `lucene`. Where the path service
+/// throws (the node-type index unusable), the marking throws after the
+/// flag was raised and leaves no trace, so whether it is up cannot be read
+/// from the store at all: that is refused too.
 fn active_deletion_marking(
     cycle: &Cycle<'_, '_>,
     at: &str,
@@ -602,12 +615,39 @@ fn active_deletion_marking(
     if let Some(existing) = existing
         && let Some(found) = marked(existing, at)?
     {
-        return Ok(Some(found));
+        return Ok(Some(marked_text(&found)));
     }
-    let Some(definitions) = cycle.commit.after_root.child_node("oak:index")? else {
-        return Ok(None);
+    let root = &cycle.commit.before_root;
+    let paths = match crate::index::definition::index_paths(root) {
+        Ok(paths) => paths,
+        Err(
+            error @ (crate::index::IndexError::NodeTypeIndexUnusable { .. }
+            | crate::index::IndexError::NodeTypeIndexHasNoData { .. }),
+        ) => {
+            return Ok(Some(format!(
+                "{error}: Oak's index path service throws there, so the deleted-blob \
+                 collector's MBean marks no file when it raises its flag, and whether the \
+                 running JVM holds that flag — which marks every file Oak writes — cannot be \
+                 read from the store"
+            )));
+        }
+        Err(error) => {
+            return Err(crate::writer::content_edit::problem::EditError::from(
+                crate::writer::index::property_collector::index_error_to_store_error(error),
+            ));
+        }
     };
-    for (name, definition) in definitions.child_node_entries()? {
+    for path in paths {
+        let mut node = Some(*root);
+        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+            node = match node {
+                Some(parent) => parent.child_node(segment)?,
+                None => None,
+            };
+        }
+        let Some(definition) = node else {
+            continue;
+        };
         let lucene = definition.property("type")?.is_some_and(|property| {
             matches!(&property.values, PropertyValues::Single(value) if value.as_text().as_deref() == Some("lucene"))
         });
@@ -615,12 +655,21 @@ fn active_deletion_marking(
             continue;
         }
         if let Some(data) = definition.child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?
-            && let Some(found) = marked(&data, &format!("/oak:index/{name}/:data"))?
+            && let Some(found) = marked(&data, &format!("{path}/:data"))?
         {
-            return Ok(Some(found));
+            return Ok(Some(marked_text(&found)));
         }
     }
     Ok(None)
+}
+
+/// The refusal's details for a marked file.
+fn marked_text(file: &str) -> String {
+    format!(
+        "{file} is marked unsafeForActiveDeletion: the deployment's deleted-blob collector \
+         was flagged (ActiveDeletedBlobCollectorMBean), and whether the running JVM still \
+         holds the flag — which marks every file Oak writes — is not in the store"
+    )
 }
 
 /// `OakDirectory.PROP_UNSAFE_FOR_ACTIVE_DELETION`.

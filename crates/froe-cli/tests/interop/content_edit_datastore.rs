@@ -44,6 +44,126 @@ fn root() -> String {
     format!("{EDITED}/fds")
 }
 
+/// The synchronous Lucene definition `FDS-2` adds: its files go to the data
+/// store at every size. Its `:data` is compared by [`lucene_files_agree`],
+/// not by the scoped digest.
+pub(crate) const LUCENE: &str = "/oak:index/froe-edits-fds-lucene";
+
+/// `FDS-2`: a synchronous Lucene definition over three titled nodes, added
+/// with them, so the commit's reindex writes its files through the data
+/// store — every file small enough to stay within `minRecordLength`
+/// whenever Lucene deletes it before the commit.
+fn lucene_batch() -> Vec<String> {
+    let included = format!("{}/lucene", root());
+    let titled = |name: &str, title: &str| {
+        format!(
+            r#""{name}":{{"primaryType":"nt:unstructured","properties":{{"jcr:title":{}}}}}"#,
+            string(title)
+        )
+    };
+    let rules = concat!(
+        r#""indexRules":{"primaryType":"nt:unstructured","children":{"nt:unstructured":{"primaryType":"nt:unstructured","children":{"properties":{"primaryType":"nt:unstructured","children":{"#,
+        r#""title":{"primaryType":"nt:unstructured","properties":{"name":{"type":"String","value":"jcr:title"},"propertyIndex":{"type":"Boolean","value":true},"analyzed":{"type":"Boolean","value":true}}}"#,
+        r#"}}}}}}"#
+    );
+    vec![
+        add_with(
+            &included,
+            &format!(
+                r#""primaryType":"nt:unstructured","children":{{{},{},{}}}"#,
+                titled("a", "zebra crossing"),
+                titled("b", "okapi plains"),
+                titled("c", "zebra okapi")
+            ),
+        ),
+        add_with(
+            LUCENE,
+            &format!(
+                r#""primaryType":"oak:QueryIndexDefinition","properties":{{"type":{},"compatVersion":{},"includedPaths":{}}},"children":{{{rules}}}"#,
+                string("lucene"),
+                typed("Long", "2"),
+                typed_values("String", &format!("\"{included}\""))
+            ),
+        ),
+    ]
+}
+
+/// Each `:data` file of [`LUCENE`] by name, with the external id its
+/// `jcr:data` holds.
+fn lucene_identifiers(store: &Path) -> BTreeMap<String, String> {
+    let repository = froe::Repository::open(store).expect("open the store");
+    let data = repository
+        .node_at_path(&format!("{LUCENE}/:data"))
+        .expect("resolve :data")
+        .unwrap_or_else(|| panic!("{LUCENE} has no :data"));
+    let mut identifiers = BTreeMap::new();
+    for (name, file) in data.child_node_entries().expect("list :data") {
+        let property = file
+            .property("jcr:data")
+            .expect("read jcr:data")
+            .unwrap_or_else(|| panic!("{name} has no jcr:data"));
+        let identifier = match &property.values {
+            froe::content::node::PropertyValues::Single(froe::PropertyValue::Binary(
+                froe::BinaryValue::External { blob_identifier },
+            )) => blob_identifier.clone(),
+            other => panic!("{LUCENE}/:data/{name} is not in the data store: {other:?}"),
+        };
+        identifiers.insert(name, identifier);
+    }
+    identifiers
+}
+
+/// A record id's file below a data store root.
+fn record_path(identifier: &str) -> String {
+    let hash = identifier.split('#').next().unwrap_or_default();
+    format!("{}/{}/{}/{hash}", &hash[0..2], &hash[2..4], &hash[4..6])
+}
+
+/// `FDS-2`'s files on both sides: the same names; each an in-memory `0x`
+/// id or a record on both sides, of the same length; the same id where
+/// the file holds neither the committing clock nor a hash order (the rest
+/// differ by those alone, as the synchronous cases compare them); and each
+/// of froe's records in froe's data store. Returns froe's record paths of
+/// the files that may differ, which Oak's data store need not hold.
+fn lucene_files_agree(froe_store: &Path, oak_store: &Path, froe_data_store: &Path) -> Vec<String> {
+    let ours = lucene_identifiers(froe_store);
+    let theirs = lucene_identifiers(oak_store);
+    assert_eq!(
+        ours.keys().collect::<Vec<_>>(),
+        theirs.keys().collect::<Vec<_>>(),
+        "{LUCENE}/:data: froe's files (left) are not Oak's (right)"
+    );
+    let mut varying = Vec::new();
+    for (name, identifier) in &ours {
+        let oak = &theirs[name];
+        let in_memory = |id: &str| id.starts_with("0x");
+        let length = |id: &str| id.rsplit_once('#').map(|(_, length)| length.to_owned());
+        assert_eq!(
+            (in_memory(identifier), length(identifier)),
+            (in_memory(oak), length(oak)),
+            "{LUCENE}/:data/{name}: froe stored {identifier}, Oak {oak}"
+        );
+        if crate::content_edit_lucene_incremental::varies(name) {
+            if !in_memory(identifier) {
+                varying.push(record_path(identifier));
+            }
+        } else {
+            assert_eq!(identifier, oak, "{LUCENE}/:data/{name}: the ids differ");
+        }
+        if !in_memory(identifier) {
+            assert!(
+                froe_data_store.join(record_path(identifier)).is_file(),
+                "{LUCENE}/:data/{name}: froe's record {identifier} is not in its data store"
+            );
+        }
+    }
+    assert!(
+        ours.values().all(|identifier| identifier.contains('#')),
+        "{LUCENE}/:data: an id without its length"
+    );
+    varying
+}
+
 /// `length` bytes no compressor shortens, the same on every run.
 fn bytes(length: usize, seed: u64) -> Vec<u8> {
     let mut state = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
@@ -252,6 +372,10 @@ pub(crate) fn run(start: &Path, work: &Path) -> (usize, usize) {
         set(&root(), "at", &binary(&bytes(16_512, 2))),
         set(&root(), "large", &binary(&bytes(300_000, 3))),
         set(&root(), "again", &binary(&present())),
+        // `createBinary` writes the record of a value the same save then
+        // replaces: both sides keep it.
+        set(&root(), "replaced", &binary(&bytes(18_000, 4))),
+        set(&root(), "replaced", &binary(&bytes(19_000, 5))),
     ];
     let oak = work.join("oak");
     with_data_store(
@@ -276,29 +400,71 @@ pub(crate) fn run(start: &Path, work: &Path) -> (usize, usize) {
                     .flag("--data-store")
                     .flag(data_store_flag),
             );
+            runner.run(
+                &Case::saved("FDS-2", &lucene_batch())
+                    .flag("--data-store")
+                    .flag(data_store_flag),
+            );
             assert!(runner.findings.is_empty(), "{}", runner.findings.join("\n"));
         },
     );
     let compared =
         assert_scoped_digests_equal(&froe.join("segmentstore"), &oak.join("segmentstore"));
-    let ours = tree(&froe.join("datastore"));
-    let theirs = tree(&oak.join("datastore"));
+    let varying = lucene_files_agree(
+        &froe.join("segmentstore"),
+        &oak.join("segmentstore"),
+        &froe.join("datastore"),
+    );
+    let added = records_agree(
+        &froe.join("datastore"),
+        &oak.join("datastore"),
+        seeded_records.len(),
+        &varying,
+    );
+    (compared, added)
+}
+
+/// Every record froe's data store holds is Oak's, byte for byte — but the
+/// records of `varying` Lucene files — and the batch added some. Returns
+/// how many.
+fn records_agree(froe: &Path, oak: &Path, seeded: usize, varying: &[String]) -> usize {
+    let ours = tree(froe);
+    let theirs = tree(oak);
     // Oak's boot puts records of its own (Sling's installer and content
     // loader) in the data store on every start; the content compared above
-    // references none of them. Every record froe holds must be Oak's, byte
-    // for byte, and the batch must have added some.
+    // references none of them.
     let missing: Vec<&String> = ours
         .iter()
         .filter(|(path, record)| theirs.get(*path) != Some(*record))
+        .filter(|(path, _)| !varying.contains(path))
         .map(|(path, _)| path)
         .collect();
     assert!(
         missing.is_empty(),
         "froe's data store records Oak lacks: {missing:?}"
     );
-    let added = ours.len() - seeded_records.len();
+    let added = ours.len() - seeded;
     assert!(added > 0, "the batch put no record in the data store");
-    (compared, added)
+    replaced_record_kept(&ours, &theirs);
+    added
+}
+
+/// `createBinary` wrote the record of the value the same save replaced:
+/// both data stores keep it.
+fn replaced_record_kept(
+    ours: &BTreeMap<String, (u64, u64)>,
+    theirs: &BTreeMap<String, (u64, u64)>,
+) {
+    let content = bytes(18_000, 4);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.hash(&mut hasher);
+    let replaced = (content.len() as u64, hasher.finish());
+    for (side, records) in [("froe", ours), ("Oak", theirs)] {
+        assert!(
+            records.values().any(|record| *record == replaced),
+            "{side} kept no record of the binary the save replaced"
+        );
+    }
 }
 
 /// Copies a directory tree.

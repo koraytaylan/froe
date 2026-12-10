@@ -176,6 +176,22 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
     /// **once**, after the whole file — not per chunk, which is what the
     /// buffered form does.
     pub fn add_file(&mut self, name: &str, reader: impl Read) -> Result<()> {
+        let mut key = [0u8; UNIQUE_KEY_SIZE as usize];
+        crate::writer::identifier_generator::random_bytes(&mut key)?;
+        self.add_file_drawn(name, reader, key, epoch_milliseconds())
+    }
+
+    /// [`Self::add_file`] with the values `OakDirectory` draws given: the
+    /// `uniqueKey` bytes from its `SecureRandom`, and `jcr:lastModified`
+    /// from `System.currentTimeMillis()` — so a content edit's plan, its
+    /// apply and a replay write one directory.
+    pub(crate) fn add_file_drawn(
+        &mut self,
+        name: &str,
+        reader: impl Read,
+        key: [u8; UNIQUE_KEY_SIZE as usize],
+        last_modified: i64,
+    ) -> Result<()> {
         if self.files.contains_key(name) {
             return Err(Error::InvalidFormat {
                 details: format!(
@@ -185,8 +201,6 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
             });
         }
 
-        let mut key = [0u8; UNIQUE_KEY_SIZE as usize];
-        crate::writer::identifier_generator::random_bytes(&mut key)?;
         let mut key_text = String::with_capacity(key.len() * 2);
         for byte in &key {
             use std::fmt::Write as _;
@@ -214,8 +228,7 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
                 name: "jcr:lastModified".to_owned(),
                 property_type: PropertyType::Long,
                 values: PropertyValuesToWrite::Single(
-                    self.writer
-                        .write_string(&epoch_milliseconds().to_string())?,
+                    self.writer.write_string(&last_modified.to_string())?,
                 ),
             },
             PropertyToWrite {
@@ -280,4 +293,29 @@ fn epoch_milliseconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
+}
+
+/// `R-external-blob-store` for the offline commands, which take no data
+/// store: in a store whose archives reference external binaries — the mark
+/// of a deployment with a blob store — Oak's Lucene provider writes every
+/// index file through `BlobStoreBlobFactory` into that blob store
+/// (`index-lucene-storage.md` §4), so froe does not write `what` into
+/// segments instead.
+pub(crate) fn refuse_in_external_blob_store(
+    repository: &crate::store::Repository,
+    what: &str,
+) -> Result<()> {
+    if crate::writer::content_edit::uses_external_blob_store(repository.archives()) {
+        return Err(Error::IndexingStopped {
+            rule: Some("R-external-blob-store"),
+            exception: None,
+            details: format!(
+                "R-external-blob-store: {what}: the store keeps binaries in an external blob \
+                 store, where Oak writes every Lucene index file (BlobStoreBlobFactory); the \
+                 offline index commands take no data store, so froe does not write the files \
+                 into segments instead"
+            ),
+        });
+    }
+    Ok(())
 }

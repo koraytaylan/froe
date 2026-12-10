@@ -765,7 +765,12 @@ it to the open-scoped tokens. Any session can therefore unlock any lock by
 
 **Oak enforces no lock on writes.** No session write path checks
 `isLocked()` (only `Session.hasCapability` consults it), and no commit hook
-does (WCE §3.9). A locked node is edited like any other.
+does (WCE §3.9). A locked node is edited like any other. The one exception is
+the version manager: `checkout` and `restore` call `checkNotLocked`, which
+fails a node locked — itself, or by a deep lock on a lockable ancestor — with
+`LockException("Node at <path> is locked")` unless the session holds a token
+for that very path (`write-versioning.md` §5.7); `checkin`, labels and
+`removeVersion` do not look.
 
 `jcr:lockOwner`/`jcr:lockIsDeep` as ordinary properties: `mix:lockable`
 defines both **protected**, so `setProperty`/`remove` on a lockable node are
@@ -790,7 +795,9 @@ definitions (e.g. `nt:unstructured`'s) and Oak accepts them like any property.
 §10.1: setting `jcr:lockOwner` on a non-lockable `nt:unstructured` node is
 accepted, as in Oak. (The interop refusal case that expects `R-lock` for
 exactly that edit, `assert_refusals_leave_the_head`, asserts a refusal Oak would
-not make and must change.)
+not make and must change.) The version operations' R-lock is withdrawn too:
+`checkout` and `restore` of a locked node fail with Oak's `LockException`, the
+other version operations ignore locks (`write-versioning.md` §5.7).
 
 ---
 
@@ -1210,8 +1217,8 @@ outside froe's scope: **R-system**, **R-hidden**, **R-version**,
 | **R-child-order** | reproduced by the order model (§4); a `:childOrder` that is not `NAMES` is read as Oak reads it (plan 0012) — `getValue(NAMES)` converts it in `addChild`/`remove`, `getNames` and `getChildNames` ignore it |
 | **R-type-constraint** | reproduced (§9); `STRING`/`URI` with the java-regex engine |
 | **R-atomic-counter** | reproduced (§7) |
-| **R-lock** | `lock`/`unlock` ops and §10.1's protection rule (§6) |
-| **R-no-primary** | reproduced (§8); kept only for the repository scan (`write-registration-and-blobs.md` §3.4) |
+| **R-lock** | `lock`/`unlock` ops and §10.1's protection rule (§6); version operations: `checkNotLocked`'s `LockException` for `checkout`/`restore` (`write-versioning.md` §5.7) |
+| **R-no-primary** | reproduced (§8), the repository scan included (`write-registration-and-blobs.md` §3.4) |
 | **R-identity-properties** | reduces to §10.1 plus `set-primary-type` (§3) |
 
 ### 12.3 Corrections to WCE

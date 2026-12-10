@@ -41,6 +41,19 @@ fn data_store(name: &str, min_record_length: u32) -> (DataStore, std::path::Path
     (data_store, scratch)
 }
 
+/// `/oak:index/nodetype`, usable and not declaring
+/// `oak:QueryIndexDefinition`: the index path service lists the root's
+/// definitions (`IndexPathServiceImpl.getIndexPaths`, its first branch).
+pub(super) fn nodetype() -> (&'static str, Node) {
+    (
+        "nodetype",
+        Node::typed("oak:QueryIndexDefinition")
+            .string("type", "property")
+            .names("propertyNames", &["jcr:primaryType"])
+            .names("declaringNodeTypes", &["nt:folder"]),
+    )
+}
+
 /// Stages `lines` over `head` with new binaries going as `new_binaries`
 /// says, and keeps the segments it wrote.
 fn stage_lines(
@@ -128,7 +141,7 @@ fn refusal(result: EditResult<StagedBatch>) -> (&'static str, String) {
 fn every_lucene_file_goes_to_the_data_store_whatever_its_size() {
     let (data_store, scratch) = data_store("small", 4096);
     let (mut store, head) = repository(
-        vec![("lucene", binary_lucene(None))],
+        vec![("lucene", binary_lucene(None)), nodetype()],
         Node::typed("nt:unstructured"),
     );
     let staged = stage_lines(
@@ -226,7 +239,7 @@ fn a_file_past_the_minimum_record_length_is_a_record_read_back_from_the_store() 
     // compound file of them past it.
     let (data_store, scratch) = data_store("record", 1024);
     let (mut store, head) = repository(
-        vec![("lucene", binary_lucene(None))],
+        vec![("lucene", binary_lucene(None)), nodetype()],
         Node::typed("nt:unstructured"),
     );
     let lines: Vec<String> = (0..12)
@@ -290,7 +303,7 @@ fn a_file_past_the_minimum_record_length_is_a_record_read_back_from_the_store() 
 fn a_deleted_file_a_record_would_hold_is_refused() {
     let (data_store, scratch) = data_store("transient", 4);
     let (mut store, head) = repository(
-        vec![("lucene", binary_lucene(None))],
+        vec![("lucene", binary_lucene(None)), nodetype()],
         Node::typed("nt:unstructured"),
     );
     let (rule, details) = refusal(stage_lines(
@@ -309,7 +322,7 @@ fn a_deleted_file_a_record_would_hold_is_refused() {
 #[test]
 fn an_unnamed_external_blob_store_refuses_lucene_files() {
     let (mut store, head) = repository(
-        vec![("lucene", binary_lucene(None))],
+        vec![("lucene", binary_lucene(None)), nodetype()],
         Node::typed("nt:unstructured"),
     );
     let (rule, _) = refusal(stage_lines(
@@ -338,7 +351,11 @@ fn a_store_marked_unsafe_for_active_deletion_is_refused() {
             ),
         );
     let (mut store, head) = repository(
-        vec![("lucene", binary_lucene(None)), ("other", other)],
+        vec![
+            nodetype(),
+            ("lucene", binary_lucene(None)),
+            ("other", other),
+        ],
         Node::typed("nt:unstructured"),
     );
     let (rule, details) = refusal(stage_lines(
@@ -356,6 +373,7 @@ fn a_store_marked_unsafe_for_active_deletion_is_refused() {
     // never consulted (`DeletedBlobCollector.NOOP`).
     let (mut store, head) = repository(
         vec![
+            nodetype(),
             ("lucene", binary_lucene(None)),
             (
                 "other",
@@ -373,5 +391,73 @@ fn a_store_marked_unsafe_for_active_deletion_is_refused() {
         NewBinaries::Segments,
     )
     .unwrap();
+    let _ = std::fs::remove_dir_all(scratch);
+}
+
+/// The blob-id tracker's order: a content binary's record when its
+/// `createBinary` call runs, then the commit's index files as the Lucene
+/// provider writes them inside the commit, in close order.
+#[test]
+fn index_files_follow_the_content_binaries_the_session_created() {
+    let (data_store, scratch) = data_store("order", 4096);
+    let content = scratch.join("content.bin");
+    let bytes: Vec<u8> = (0..20_000u32).map(|at| (at * 7 % 251) as u8).collect();
+    std::fs::write(&content, &bytes).unwrap();
+    let (mut store, head) = repository(
+        vec![("lucene", binary_lucene(None)), nodetype()],
+        Node::typed("nt:unstructured"),
+    );
+    let set = format!(
+        r#"{{"op":"set","path":"/content/a","property":"blob","value":{{"type":"Binary","value":{{"file":"{}"}}}}}}"#,
+        content.display()
+    );
+    let staged = stage_lines(
+        &mut store,
+        head,
+        &[&titled("a", "zebra crossing"), &set],
+        NewBinaries::DataStore(&data_store),
+    )
+    .unwrap();
+    let index: Vec<String> = staged
+        .binaries
+        .iter()
+        .filter(|binary| binary.path.as_str() == "/oak:index/lucene")
+        .map(|binary| binary.blob_identifier.clone().unwrap())
+        .collect();
+    assert_eq!(index.len(), 5);
+    let content_id = staged
+        .binaries
+        .iter()
+        .find(|binary| binary.property == "blob")
+        .and_then(|binary| binary.blob_identifier.clone())
+        .unwrap();
+    assert!(content_id.ends_with("#20000"), "{content_id}");
+    let mut expected = vec![content_id];
+    expected.extend(index);
+    assert_eq!(staged.created_binaries, expected);
+    let _ = std::fs::remove_dir_all(scratch);
+}
+
+/// Without a usable node-type index Oak's index path service throws, so
+/// the deleted-blob collector's `MBean` marks nothing when it raises its
+/// flag: whether the flag is up cannot be read from the store.
+#[test]
+fn a_store_whose_index_paths_oak_cannot_list_is_refused() {
+    let (data_store, scratch) = data_store("unlisted", 4096);
+    let (mut store, head) = repository(
+        vec![("lucene", binary_lucene(None))],
+        Node::typed("nt:unstructured"),
+    );
+    let (rule, details) = refusal(stage_lines(
+        &mut store,
+        head,
+        &[&titled("a", "zebra crossing")],
+        NewBinaries::DataStore(&data_store),
+    ));
+    assert_eq!(rule, super::suggest_maintenance::ACTIVE_DELETION_RULE);
+    assert!(
+        details.contains("/oak:index/nodetype is absent"),
+        "{details}"
+    );
     let _ = std::fs::remove_dir_all(scratch);
 }

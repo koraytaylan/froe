@@ -143,6 +143,44 @@ fn run_part_2(r: &mut Runner) {
             ),
         ],
     ));
+    // Two keys duplicated in one incremental batch: Oak reports the first
+    // of `keysToCheckForUniqueness`, a `HashSet`, in Java's iteration
+    // order — "c" (bucket 3) before "b0" (bucket 14).
+    let both = format!(
+        r#""primaryType":"nt:unstructured","properties":{{"froeUniqueMarker":{}}}"#,
+        typed_values("String", r#""b0","c""#)
+    );
+    r.run(&Case::refused(
+        "L4c",
+        &[
+            add_with(&format!("{x}/u3"), &both),
+            add_with(&format!("{x}/u4"), &both),
+        ],
+        "having value c: ",
+        "having value c: ",
+    ));
+    // The same in a reindex, with keys sharing one hash code: "BB" and
+    // "Aa" stay in value order in Oak's key sets, so "BB" is reported.
+    let colliding = format!(
+        r#""primaryType":"nt:unstructured","properties":{{"froeCollidingMarker":{}}}"#,
+        typed_values("String", r#""BB","Aa""#)
+    );
+    r.run(&Case::refused(
+        "L4d",
+        &[
+            add_with(
+                &definition("colliding"),
+                &property_definition(
+                    &["froeCollidingMarker"],
+                    r#""unique":{"type":"Boolean","value":true}"#,
+                ),
+            ),
+            add_with(&format!("{x}/c1"), &colliding),
+            add_with(&format!("{x}/c2"), &colliding),
+        ],
+        "having value BB: ",
+        "having value BB: ",
+    ));
     r.run(&Case::saved(
         "L5",
         &[

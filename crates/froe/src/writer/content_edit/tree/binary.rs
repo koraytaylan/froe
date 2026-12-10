@@ -110,6 +110,80 @@ pub(super) fn write_binary_value<Sink: SegmentSink>(
     })
 }
 
+/// The data-store ids `ValueFactory.createBinary` gives the new binary
+/// values `operation` sets, in the order the JCR calls that stand for it
+/// create them (`write-registration-and-blobs.md` §6.5): a `set`'s values
+/// in order; an `add-node`'s properties in order, then its children's,
+/// depth first. A binary of at least 16 512 bytes is written to
+/// `data_store` there and then — `SegmentWriter.writeStream` hands it to
+/// the blob store — whether or not the value is still in the tree when the
+/// session saves; a shorter one stays in a segment and has no id.
+pub(crate) fn create_binaries(
+    operation: &crate::writer::content_edit::model::Operation,
+    data_store: &DataStore,
+) -> Result<Vec<String>> {
+    use crate::writer::content_edit::model::{NodeSpec, Operation};
+
+    fn property_ids(
+        property: &TypedProperty,
+        data_store: &DataStore,
+        ids: &mut Vec<String>,
+    ) -> Result<()> {
+        for value in property.values() {
+            let TypedValue::Binary(source) = value else {
+                continue;
+            };
+            let identifier = match source {
+                BinarySource::Inline(bytes) => create_binary(bytes.as_slice(), data_store)?,
+                BinarySource::File(path) => {
+                    let file = std::fs::File::open(path).map_err(|error| {
+                        crate::error::Error::InputOutput(std::io::Error::new(
+                            error.kind(),
+                            format!("{}: {error}", path.display()),
+                        ))
+                    })?;
+                    create_binary(std::io::BufReader::new(file), data_store)?
+                }
+                BinarySource::Preserved { .. } | BinarySource::External { .. } => None,
+            };
+            ids.extend(identifier);
+        }
+        Ok(())
+    }
+
+    fn spec_ids(spec: &NodeSpec, data_store: &DataStore, ids: &mut Vec<String>) -> Result<()> {
+        for (_, property) in &spec.properties {
+            property_ids(property, data_store, ids)?;
+        }
+        for (_, child) in &spec.children {
+            spec_ids(child, data_store, ids)?;
+        }
+        Ok(())
+    }
+
+    let mut ids = Vec::new();
+    match operation {
+        Operation::Set { property, .. } => property_ids(property, data_store, &mut ids)?,
+        Operation::AddNode { node, .. } => spec_ids(node, data_store, &mut ids)?,
+        _ => {}
+    }
+    Ok(ids)
+}
+
+/// `SegmentWriter.writeStream` over `reader` with `data_store` as the blob
+/// store: the data-store id of a binary of at least 16 512 bytes, written
+/// (or, for a run that only hashes, computed); `None` for a shorter one.
+fn create_binary(reader: impl Read, data_store: &DataStore) -> Result<Option<String>> {
+    let mut reader = reader;
+    let wanted = data_store.prefix_length().max(MEDIUM_VALUE_LIMIT as u64);
+    let mut prefix = Vec::new();
+    (&mut reader).take(wanted).read_to_end(&mut prefix)?;
+    if prefix.len() < MEDIUM_VALUE_LIMIT {
+        return Ok(None);
+    }
+    data_store.identifier(&prefix, &mut reader).map(Some)
+}
+
 /// Whether the store's archives record external binary references — the
 /// mark of a repository configured with an external blob store.
 #[must_use]

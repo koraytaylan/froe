@@ -179,8 +179,9 @@ properties and children.
   any source property is copied, and `jcr:frozenPrimaryType`,
   `jcr:frozenUuid`, `jcr:versionableUuid` and `jcr:childVersionHistory`
   have no default — `RepositoryException("Unable to auto-create value for
-  …")` (`write-versioning.md` §4.7). froe names that failure; the copies Oak
-  accepts stay refused by plan 0012's policy, **R-copy-version-storage**.
+  …")` (`write-versioning.md` §4.7). froe names that failure, and copies
+  what Oak accepts (a `jcr:versionLabels` node, an empty intermediate) as
+  Oak copies it.
 
 ### 1.3 What the commit chain refuses under `/jcr:system`
 
@@ -597,11 +598,44 @@ node anywhere whose primary type is missing, a mixin, or abstract (except as
 its parent's default), or whose mixin is missing, not a mixin, or abstract,
 fails the scan (codes 1, 2, 5, 6, 7). A node without `jcr:primaryType` gets
 `effective.getDefaultType(name)` **written** into the commit's builder (code 4
-if none) — the candidates are iterated in the compiled registry's builder
-order, so froe reproduces the write when all candidate default types agree and
-refuses (**R-no-primary**) otherwise. **Correction (plan 0012):** the
-candidates are those of the first non-empty definition list (named before
-residual, types in order); the root's missing primary type is code 1.
+if none) — the candidates are iterated in the order of the registry
+`TypeRegistration.apply` leaves in memory. **Correction (plan 0012):** that
+order is reproduced, and R-no-primary withdrawn. Every compiled definition list
+(`rep:namedChildNodeDefinitions/<name>`, `rep:residualChildNodeDefinitions`) is
+a `MemoryNodeBuilder` child whose `MutableNodeState.nodes` is a fresh
+`HashMap` (`validateAndCompileType` removes and recreates it); its snapshot's
+`getChildNodeEntries` iterates a `HashMap` copy with the same keys. So a list
+iterates as a `java.util.HashMap` into which its keys (the required types) were
+put in this order: the type's own definitions, in compile order, each
+`jcr:requiredPrimaryTypes` value not yet present; then, for each supertype
+`mergeSupertypes` merges (declared order, then `nt:base`), the supertype's keys
+the type lacks, in the supertype's own iteration order (`mergeSubtree` either
+copies the supertype's list into a fresh map or adds the missing keys one by
+one — the same sequence). `compile` records those sequences and the scan's
+registry reorders each list by them (`NodeTypeRegistry::in_memory`); the first
+definition with a default (named before residual, types in order) wins, as
+`getDefaultType` returns it. The root's missing primary type is code 1.
+
+The property definition lists (`rep:namedPropertyDefinitions/<escaped name>`,
+`rep:residualPropertyDefinitions`, keyed by `STRING`, `LONGS`, …) are built the
+same way — `setChildNode(key, …)` of a key already present keeps its place, as
+`HashMap.put` does — and their order is recorded too: `getDefinition` returns
+the **first mandatory** named definition in that order when no key matches
+(OAK-822). `getDefinition`'s key lookups and `isValidChildNode` do not depend
+on the order.
+
+**Every commit that changes the types, scanning or not.** `TypeEditorProvider`
+hands the in-memory registry (`afterTypes = registration.apply(builder)`) to
+the ordinary `TypeEditor` too, so froe's hooks read the recorded order whenever
+`compile` ran (`Hooks::with_definition_orders`), not only in the scan. Which
+commits that reaches: registry calls are save boundaries, each its own commit,
+and item edits below `/jcr:nodeTypes` are refused (R-system-protected), so a
+commit that changes the types carries only the registry call's own writes. Every
+node those write has a primary type (`nt:nodeType`, `nt:propertyDefinition`,
+`nt:childNodeDefinition`, the namespace and privilege nodes), so
+`getDefaultType` is never asked there; `getDefinition`'s mandatory fallback is,
+when a built-in definition type was re-registered with two mandatory
+definitions of one name — reproduced by the same order.
 
 ### 3.5 Re-registration and unregistration
 
@@ -918,6 +952,16 @@ For a new binary of length `L` in a store with a named file data store:
   root, digest, `rename` into place (or touch an existing record, checking
   its length) — then a `BLOB_ID` record `"<hex>#<L>"`.
 
+*When* (plan 0012 review): `ValueFactory.createBinary` → `Root.createBlob`
+→ `SegmentWriter.writeStream` writes the record when the value is created,
+not when the session saves, so a value the same save replaces or removes
+keeps its record, and so does a save that changes nothing. froe writes
+each new binary value's record as its operation applies (`set`: values in
+order; `add-node`: properties in order, then children depth first — the
+calls the edit probe makes), and lists the ids in that order
+(`StagedBatch::created_binaries`); the final tree's write finds them in
+place. A batch that changes nothing writes those records and moves no head.
+
 **Lucene index files** follow another rule (*corrected, plan 0012*): the
 Lucene provider's `BlobStoreBlobFactory` hands every index file to
 `writeBlob` whatever its length, so with a named data store every
@@ -975,7 +1019,9 @@ deduplicated record's included; a failure is logged, not thrown).
 froe reproduces the append (`tree/blob_id_tracker.rs`) when the store
 directory is named `segmentstore`, a sibling `blobids` directory exists, and
 the store has a `:clusterId`: after the data store's records are durable
-and before the head moves, it writes the batch's record ids as one closed
+and before the head moves, it writes the batch's record ids — every
+`createBinary` call's, in call order, duplicates and replaced values
+included (§6.5) — as one closed
 generation `blob-<id>.<millis>.gen` (`millis` = the session's clock,
 bumped past any existing name), through a temporary name and an atomic
 link. As in Oak a failure to write is not the commit's failure. Without
@@ -1029,7 +1075,7 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | `NodeTypeExistsException`, `NoSuchNodeTypeException`, invalid name | §3.1, §3.2, §3.7 | session layer |
 | `NT-33`, `NT-34`, `NT-35` | unknown required type, name mismatch, missing supertype | `Constraint 33`, `CONSTRAINT 34`, `35` |
 | `TypeEditor` codes | registry nodes, scan (§3.4) | `CONSTRAINT 1`–`55` |
-| **R-no-primary** (narrowed) | scan meets a node without a primary type whose parent's first non-empty definition list gives more than one default (the scan's types come from `TypeRegistration`'s in-memory registry, in hash-map order); a typeless node with no default is `CONSTRAINT 1` (plan 0012) | — |
+| ~~R-no-primary~~ (removed: reproduced, §3.4) | the scan takes the first default in the in-memory registry's `HashMap` order; a typeless node with no default is `CONSTRAINT 1` (plan 0012) | — |
 | **R-type-constraint** (narrowed) | as WCE §5.1.5, minus literal-word constraints (§3.3) | — |
 | `PRIV-1`, `PRIV-41`…`53` | §4.1, §4.3 | `Privilege 1`, `CONSTRAINT 41`–`53` |
 | stored privilege bits Oak cannot read (plan 0012) | `PrivilegeBits.getInstance` over `getValue(LONG, i)` | `NumberFormatException`, `IllegalArgumentException` (one negative value) |

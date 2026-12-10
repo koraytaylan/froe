@@ -145,6 +145,48 @@ pub(crate) fn run(r: &mut Runner) {
             remove(&format!("{}/c", root())),
         ],
     ));
+    r.run(&Case::saved("LI-large-segment", &large_segment()));
+}
+
+/// A first commit whose segment file outgrows one 256 KiB bulk segment, a
+/// save boundary, and a commit whose incremental session reads that file
+/// back: 100 000 distinct terms over 400 nodes, each title short.
+fn large_segment() -> Vec<String> {
+    let mut batch: Vec<String> = (0..400_u32)
+        .map(|node| {
+            let words: Vec<String> = (node * 250..(node + 1) * 250)
+                .map(|word| {
+                    let mut value = word.wrapping_mul(2_654_435_761);
+                    (0..7)
+                        .map(|_| {
+                            let letter = char::from(b'a' + (value % 26) as u8);
+                            value /= 26;
+                            letter
+                        })
+                        .collect()
+                })
+                .collect();
+            add_with(
+                &format!("{}/large{node}", root()),
+                &format!(
+                    r#""primaryType":"nt:unstructured","properties":{{"jcr:title":{}}}"#,
+                    string(&words.join(" "))
+                ),
+            )
+        })
+        .collect();
+    batch.push(copy(
+        &format!("{}/large0", root()),
+        &format!("{}/copied", root()),
+    ));
+    batch.push(add_with(
+        &format!("{}/later", root()),
+        &format!(
+            r#""primaryType":"nt:unstructured","properties":{{"jcr:title":{}}}"#,
+            string("okapi after the boundary")
+        ),
+    ));
+    batch
 }
 
 /// One directory of a definition, read through `OakDirectory`: each file
@@ -182,7 +224,7 @@ fn read_directory(store: &Path, definition_path: &str, child: &str) -> BTreeMap<
 }
 
 /// A file that holds the committing clock or a hash set's order.
-fn varies(name: &str) -> bool {
+pub(crate) fn varies(name: &str) -> bool {
     std::path::Path::new(name)
         .extension()
         .is_some_and(|extension| extension == "si" || extension == "cfs" || extension == "cfe")

@@ -244,6 +244,12 @@ fn binaries(r: &mut Runner) {
         .cycle()
         .take(20_000)
         .collect();
+    // Past one 256 KiB bulk segment, which the index pass reads back.
+    let huge: Vec<u8> = "okapi crossing number "
+        .bytes()
+        .cycle()
+        .take(300_000)
+        .collect();
     synchronous_case(
         r,
         "LU-binaries",
@@ -259,6 +265,7 @@ fn binaries(r: &mut Runner) {
             file("charset", "text/plain;charset=UTF-8", "Declared zebra \u{20ac}\n".as_bytes(), ""),
             file("csv", "text/csv", b"a,b\nzebra,1\n", ""),
             file("big", "text/plain", &big, ""),
+            file("huge", "text/plain", &huge, ""),
             file("pdf", "application/pdf", &pdf("PDF zebra text"), ""),
             file("odt", "application/vnd.oasis.opendocument.text", &odt("Open document zebra"), ""),
             file("broken", "application/pdf", b"%PDF-1.4 truncated", ""),
@@ -619,6 +626,10 @@ pub(crate) fn assert_synchronous_indexes_enumerate_identically(
 /// and [`crate::content_edit_lucene_incremental::assert_directories_agree`]
 /// compare instead.
 pub(crate) fn is_synchronous_index_data(path: &str) -> bool {
+    let fds = format!("{}/:data", crate::content_edit_datastore::LUCENE);
+    if path == fds || path.starts_with(&format!("{fds}/")) {
+        return true;
+    }
     SYNCHRONOUS.iter().any(|name| {
         [":data", ":suggest-data"].iter().any(|child| {
             let data = format!("{}/{child}", synchronous_path(name));

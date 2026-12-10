@@ -225,7 +225,7 @@ fn a_store_changed_between_prepare_and_apply_is_refused_before_any_write() {
 }
 
 #[test]
-fn a_dry_run_keeps_no_binary_content_in_memory() {
+fn a_dry_run_keeps_binary_content_out_of_memory_and_reads_it_back() {
     use crate::writer::content_edit::pipeline::{StagedSegments, stage};
     use crate::writer::record_writer::RecordWriter;
     use crate::writer::segment_builder::GarbageCollectionGeneration;
@@ -260,14 +260,39 @@ fn a_dry_run_keeps_no_binary_content_in_memory() {
     .unwrap();
     std::fs::remove_file(&binary).unwrap();
     assert_eq!(staged.binaries.len(), 1);
-    let (kept, dropped) = staged_segments.counts();
+    let (kept, spilled) = staged_segments.counts();
     assert!(
-        dropped >= 12,
-        "3 MiB of binary content fills at least twelve bulk segments, {dropped} were dropped"
+        spilled >= 12,
+        "3 MiB of binary content fills at least twelve bulk segments, {spilled} were spilled"
     );
     assert!(
         kept <= 4,
         "only node and index records stay in memory, {kept} segments were kept"
+    );
+    // Every spilled byte reads back, as a later stage of the batch reads it.
+    let page = crate::content::node::NodeState::new(&staged_segments, staged.head_after.unwrap())
+        .child_node("root")
+        .unwrap()
+        .unwrap()
+        .child_node("content")
+        .unwrap()
+        .unwrap()
+        .child_node("page")
+        .unwrap()
+        .unwrap();
+    let crate::content::node::PropertyValues::Single(
+        crate::content::property::PropertyValue::Binary(
+            crate::content::value::BinaryValue::Inline {
+                record_identifier, ..
+            },
+        ),
+    ) = page.property("data").unwrap().unwrap().values
+    else {
+        panic!("data is an inline binary");
+    };
+    assert!(
+        crate::content::value::read_binary_content(&staged_segments, record_identifier).unwrap()
+            == content
     );
 }
 

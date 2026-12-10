@@ -506,6 +506,12 @@ nothing registers is refused naming `Codec.forName`'s
 
 **What is refused, by name, before anything is written:**
 
+* any Lucene definition in a store whose archives reference external
+  binaries (`R-external-blob-store`): there Oak's Lucene provider writes
+  every index file into the deployment's blob store, at every size
+  ([`index-lucene-storage.md`](analysis/index-lucene-storage.md) §4), and
+  `froe index` takes no data store, so it does not write the files into
+  segments instead (`froe index import` refuses the same store);
 * `similarityTags`, `useInSimilarity`, `dynamicBoost`, `function` — each
   writes a field this version does not produce;
 * `compatVersion 1`, which names its analyzed fields without the `full:`
@@ -731,6 +737,10 @@ froe index import REPOSITORY --input DIRECTORY [--index PATH]… [--dry-run] [--
 
 `--input` is a `<…>/index-dumps` directory: the one `froe index dump`
 wrote, or the one an oak-run out-of-band build produced.
+
+A store whose archives reference external binaries is refused
+(`R-external-blob-store`): Oak's importer writes the files into the
+deployment's blob store, and the command takes no data store.
 
 The flow is `froe compact`'s. `--dry-run` plans read-only without the lock
 and prints what a run would do. Otherwise the run prepares under the lock,

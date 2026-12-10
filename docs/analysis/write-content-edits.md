@@ -429,9 +429,10 @@ than reproduced:
   `jcr:primaryType` is absent or not a single `NAME`.
   **Correction (plan 0012):** the session edits reproduce the default
   write (`write-session-semantics.md` §8), and a typeless node `TypeEditor`
-  validates in full fails with code 1; R-no-primary remains only for the
-  repository scan after a node-type registration
-  (`write-registration-and-blobs.md` §3.4).
+  validates in full fails with code 1; the repository scan after a
+  node-type registration takes the first default in the in-memory registry's
+  hash order (`write-registration-and-blobs.md` §3.4), so R-no-primary is
+  withdrawn.
 
 #### 3.4.5 `ConflictValidator` — reproduce
 
@@ -616,15 +617,22 @@ predicate must also cover subtree operations that merely *contain* them.
 > `rep:externalId` or `rep:externalPrincipalNames`, and any subtree operation
 > whose subtree carries either.
 
-### 3.9 Locks — no hook; refusal kept as policy
+### 3.9 Locks — no hook
 
 No commit hook acts on `jcr:lockOwner` or `jcr:lockIsDeep`: `VersionEditor`
-only exempts them, and the Sling `ExtraSlingContent` initializer merely indexes
-`jcr:lockOwner` (`jcrLockOwner`, a synchronous property index). Their
-protection is a JCR session-layer rule, not a commit check. SCOPE.md's refusal
-of lock properties is **confirmed as policy** — froe does not emulate the
-session's lock manager — but its stated basis is corrected: Oak's commit would
-accept the edit and index it.
+only exempts them (after asking their on-parent-version action), and the Sling
+`ExtraSlingContent` initializer merely indexes `jcr:lockOwner` (`jcrLockOwner`,
+a synchronous property index). Their protection is a JCR session-layer rule,
+not a commit check.
+
+> **Correction (plan 0012).** The policy refusal R-lock is withdrawn. froe
+> offers `lock`/`unlock` and applies the session's protection rule to the lock
+> properties (protected on a `mix:lockable` node, ordinary properties
+> elsewhere; `write-session-semantics.md` §6, §10.1). The only place Oak's
+> lock manager refuses anything else is the version manager:
+> `VersionManagerImpl.checkNotLocked` fails `checkout` and `restore` of a node
+> locked without the session's token with `LockException("Node at <path> is
+> locked")`, which froe reproduces (`write-versioning.md` §5.7).
 
 ### 3.10 `RepoStateCheckHook`, `ChangeCollector` and friends
 
@@ -643,7 +651,7 @@ Already covered: inert (§3.4.6, §3.5).
 | **R-system-protected** | an item edit at or below `/jcr:system/{jcr:versionStorage, jcr:activities, jcr:configurations, jcr:nodeTypes, rep:privileges}` — for `add-node` its parent, for `move` its source or its destination's parent, for `copy` its destination's parent (replaces **R-system**, [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §1.4) | session protection; `VersionStorageEditor` |
 | **R-permission-store** | any change at or below `/jcr:system/rep:permissionStore` | `PermissionStoreValidator` (`Constraint 41`) |
 | **R-hidden** | any operation naming a hidden (`:`-prefixed) property or node, at any path segment | `ConflictHook`; the session layer refuses them too (`AbstractMutableTree.addChild`/`setProperty`: `checkArgument(!isHidden(…))`) |
-| **R-no-primary** | §3.4.4 — after plan 0012, only the repository scan's disagreeing defaults | `TypeEditor` default-type write |
+| ~~R-no-primary~~ | §3.4.4 — removed: reproduced (plan 0012) | `TypeEditor` default-type write |
 | **R-merge-conflict** | §3.4.5 | `ConflictValidator` |
 | **R-atomic-counter** | §3.4.7 | `AtomicCounterEditor` |
 | **R-version** | §3.2 | `VersionHook`, `VersionablePathHook` |
@@ -655,7 +663,7 @@ Already covered: inert (§3.4.6, §3.5).
 | **R-type-constraint** | §5.1.5 | `TypeEditor` value constraints froe does not evaluate |
 | **R-copy** | §5.6.3 | `Workspace.copy` effects froe does not reproduce |
 | **R-identity-properties** | `set`/`remove-property` of `jcr:primaryType`, `jcr:mixinTypes` or `jcr:uuid` | session-layer semantics (§5.7) |
-| **R-lock** | `jcr:lockOwner`, `jcr:lockIsDeep` | policy, §3.9 |
+| ~~**R-lock**~~ | withdrawn: `lock`/`unlock`, the session's protection rule, and `checkNotLocked`'s `LockException` for `checkout`/`restore` (§3.9) | — |
 
 ---
 
@@ -747,14 +755,30 @@ adds to `keysToCheckForUniqueness` every after key that **already exists** in
 `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated property … having value …")`
 if any count exceeds 1.
 
-The check froe reproduces: **after all deltas of the batch are applied, refuse
-if any key in the union of the batch's after-key sets has more than one
-`entry` value.** This is equivalent to Oak's rule for every diff order: a key
-inserted twice in one commit is caught at the second insert (the first made it
-exist), a key moved from one path to another ends with one value whichever of
-removal and insertion the diff reports first, and a key not touched by the
-batch is never checked — so a pre-existing duplicate elsewhere does not fail the
-batch.
+Which keys fail does not depend on the diff order: a key inserted twice in one
+commit is caught at the second insert (the first made it exist), a key moved
+from one path to another ends with one value whichever of removal and insertion
+the diff reports first, and a key not touched by the batch is never checked —
+so a pre-existing duplicate elsewhere does not fail the batch. **Which key is
+reported** does: `getFirstDuplicate` returns the first key of
+`keysToCheckForUniqueness`, a `HashSet<String>`, in its iteration order, as
+`key + ": " + query(key)` — the key's `entry` values joined by `", "`, newest
+first. froe replays the check (plan 0012): the per-node key sets are the
+`HashSet`s Oak builds (`ValuePatternUtil.read`, then `PropertyIndexUtil.encode`,
+added in the diff's property order — the type properties, then the after
+state's template order, then the deleted ones; `getMatchingKeys` in
+`propertyNames` order on a type change), each node's update is taken in the
+order its editor `leave`s (`MapRecord.compare` order of the path's names,
+children before parents), starting from the key nodes' `entry` values before
+the batch; `getExistingKeys` collects the after keys that exist at that moment
+into a `HashSet`, whose iteration adds them to `keysToCheckForUniqueness`; the
+first key there with two or more values is reported. Two keys duplicated in one
+batch, "b0" and "c", report "c" (bucket 3 of 16, before "b0" in bucket 14) —
+interop case L4c. A reindex (§4.1 rebuild) replays the same check from an empty
+`:index`: each node is an addition, so its `afterKeys` are its indexed
+properties' keys in `getProperties` order (`getMatchingKeys` under a node-type
+predicate, the added `jcr:primaryType` being a type change); "BB" and "Aa",
+which share a hash code, report "BB" — interop case L4d.
 
 ### 4.4 Counters on the property family
 
@@ -781,7 +805,14 @@ itself can produce:
   batches.
 
 SCOPE.md asks for the second, and this document specifies it as the call-site
-table above. It sits in tension with IPS §13 invariant 1 ("a rebuild writes
+table above. *Settled (plan 0012 review):* the draws come from one
+`java.util.Random` per batch — Oak's `RANDOM` is one static generator too —
+seeded by a generated `counter-seed` (pinned on a replay, drawn from the
+operating system otherwise); the gates are its `nextInt` and each
+`:count_<uuid>` name its next two `nextLong`s as a version 4 UUID. The
+apply replays its plan's seed, so plan, apply and a `--generated` replay
+write the same counters, byte for byte. A rebuild's builders draw from the
+same generator. It sits in tension with IPS §13 invariant 1 ("a rebuild writes
 none"), which was written for rebuilds; the choice for incremental edits is
 recorded as an open question (§7) for the safety case to settle. Either way the
 interop comparison excludes `:count_*` by prefix (IPS §11).
@@ -1277,7 +1308,9 @@ refused (**R-identity-properties**): the session layer turns those into
    indexing: the walks of §2 are needed whether or not an index definition can
    index a node in the subtree, contrary to ARCHITECTURE.md's safety-case
    resource note.
-9. **Lock properties: no hook** — the refusal stands as policy (§3.9).
+9. **Lock properties: no hook** — the session protects them on lockable
+   nodes, and the version manager's `checkNotLocked` fails `checkout` and
+   `restore` of a locked node with `LockException`; R-lock is withdrawn (§3.9).
 10. **Atomic counters, merge-conflict mixins, nodes without a primary type**
     need named refusals (§3.4).
 11. **`TypeEditor` value constraints** froe will not evaluate need a named

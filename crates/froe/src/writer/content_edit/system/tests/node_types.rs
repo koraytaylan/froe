@@ -368,10 +368,10 @@ fn a_scan_writes_a_typeless_nodes_default_onto_its_parent() {
     );
 }
 
-/// **R-no-primary**: the scan meets a typeless node whose parent's
-/// definitions offer two default types; Oak picks one in a hash order.
-#[test]
-fn a_scan_meeting_disagreeing_default_types_is_refused() {
+/// The scan's default for a typeless node, written onto its parent, when
+/// `ex:Holder` declares `holder_definitions` and its supertype `ex:Base`
+/// declares `base_definitions`.
+fn scanned_default(holder_definitions: &str, base_definitions: &str) -> Vec<String> {
     use crate::writer::content_edit::fixture::Node;
     let content = Node::typed("nt:unstructured").child(
         "holder",
@@ -383,18 +383,95 @@ fn a_scan_meeting_disagreeing_default_types_is_refused() {
     let head = apply(
         &staged,
         head,
-        &[&cnd_line(
+        &[&cnd_line(&format!(
             "<ex='http://example.com/ns/1.0'>\n\
              [ex:Kid] > nt:unstructured\n\
              [ex:Other] > nt:unstructured\n\
-             [ex:Holder] > nt:base\n  + * (nt:base) = ex:Kid\n  + * (ex:Other) = ex:Other\n\
-             [ex:Unused] > nt:unstructured",
-        )],
+             [ex:Zed] > nt:unstructured\n\
+             [ex:Base] > nt:base{base_definitions}\n\
+             [ex:Holder] > ex:Base{holder_definitions}\n\
+             [ex:Unused] > nt:unstructured"
+        ))],
     );
-    let (rule, _, details) = refusal(run(
+    let head = apply(
         &staged,
         head,
-        &operations(&[r#"{"op":"unregister-node-types","names":["ex:Unused"]}"#]),
-    ));
-    assert_eq!(rule, "R-no-primary", "{details}");
+        &[r#"{"op":"unregister-node-types","names":["ex:Unused"]}"#],
+    );
+    values(&staged, head, "/content/holder", "jcr:primaryType")
+}
+
+/// The scan reads the registry `TypeRegistration` rebuilt in memory, whose
+/// residual definitions iterate in `HashMap` order: of `nt:base` (bucket
+/// 11 of 16) and `ex:Other` (bucket 2), `ex:Other` comes first — as the
+/// image's `java.util.HashMap` iterates them — so its default is taken.
+#[test]
+fn a_scan_takes_the_first_default_in_the_in_memory_registrys_hash_order() {
+    assert_eq!(
+        scanned_default(
+            "\n  + * (nt:base) = ex:Kid\n  + * (ex:Other) = ex:Other",
+            ""
+        ),
+        ["ex:Other"]
+    );
+}
+
+/// `ex:Other` and `ex:Zed` share bucket 2: the key put first comes first —
+/// the type's own definition, then the supertype's merged one.
+#[test]
+fn within_one_bucket_a_types_own_definition_precedes_a_merged_one() {
+    assert_eq!(
+        scanned_default("\n  + * (ex:Other) = ex:Other", "\n  + * (ex:Zed) = ex:Zed"),
+        ["ex:Other"]
+    );
+    assert_eq!(
+        scanned_default("\n  + * (ex:Zed) = ex:Zed", "\n  + * (ex:Other) = ex:Other"),
+        ["ex:Zed"]
+    );
+}
+
+/// The order the registry `TypeRegistration` leaves in memory iterates
+/// `ex:P`'s named property definitions of `ex:p`, declared by
+/// `definitions`.
+fn property_order(definitions: &str) -> Vec<String> {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&cnd_line(&format!(
+            "<ex='http://example.com/ns/1.0'>\n[ex:P] > nt:base{definitions}"
+        ))],
+    );
+    let root = crate::writer::content_edit::system::content_root(&staged, head)
+        .unwrap()
+        .record_identifier();
+    let (_, orders) =
+        crate::writer::content_edit::system::commit::compile_types(&staged, head, root).unwrap();
+    orders["ex:P"]["rep:namedPropertyDefinitions/ex:p"].clone()
+}
+
+/// Property definition lists iterate as the image's `java.util.HashMap`
+/// does: `DATE` (bucket 1 of 16) before `LONG` (15) whatever the
+/// declaration order; `LONG` and `NAME` share bucket 15, so the key put
+/// first — compiled from the definition child the type node's stored order
+/// reaches first — comes first, and swapping the declarations swaps them.
+#[test]
+fn property_definition_lists_iterate_in_the_in_memory_hash_order() {
+    for definitions in [
+        "\n  - ex:p (LONG) mandatory\n  - ex:p (DATE) mandatory",
+        "\n  - ex:p (DATE) mandatory\n  - ex:p (LONG) mandatory",
+    ] {
+        assert_eq!(property_order(definitions), ["DATE", "LONG"]);
+    }
+    let name_declared_first =
+        property_order("\n  - ex:p (NAME) mandatory\n  - ex:p (LONG) mandatory");
+    let long_declared_first =
+        property_order("\n  - ex:p (LONG) mandatory\n  - ex:p (NAME) mandatory");
+    assert_eq!(name_declared_first.len(), 2);
+    assert_eq!(
+        name_declared_first,
+        long_declared_first.into_iter().rev().collect::<Vec<_>>()
+    );
 }

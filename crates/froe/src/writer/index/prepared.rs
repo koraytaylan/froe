@@ -254,6 +254,10 @@ fn plan_lucene(
     options: &ReindexOptions,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ReindexAction> {
+    crate::writer::index::lucene_directory::refuse_in_external_blob_store(
+        repository,
+        &selected.definition.path,
+    )?;
     let definition_node =
         crate::content::node::NodeState::new(repository, selected.definition_record);
     let mut warnings = Vec::new();

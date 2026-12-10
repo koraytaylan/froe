@@ -18,29 +18,26 @@
 //! read, or referenced by a later segment, once its segment is in the
 //! store.
 
+mod staged_segments;
 mod versioning;
 
+pub(crate) use staged_segments::StagedSegments;
+
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::{Arc, RwLock};
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
-use crate::content::template::{Template, read_template};
-use crate::content::value::read_string;
 use crate::error::Result;
-use crate::segment::identifier::SegmentIdentifier;
-use crate::segment::parsed_segment::ParsedSegment;
 use crate::segment::record::RecordIdentifier;
-use crate::segment::view::{SegmentBytes, SegmentView};
 use crate::writer::content_edit::access_control::permission_store::{
     PermissionChange, permission_hook,
 };
 use crate::writer::content_edit::hooks::Hooks;
 use crate::writer::content_edit::index_maintenance::{IndexReport, maintain};
 use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
-use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
 use crate::writer::content_edit::system::{commit, content_root, registration};
 use crate::writer::content_edit::tree::{
@@ -50,7 +47,6 @@ use crate::writer::content_edit::tree::{
 use crate::writer::content_edit::users::UserEvent;
 use crate::writer::content_edit::version::{CheckedIn, VersionClock, VersionEvent};
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
-use crate::writer::segment_builder::BuiltSegment;
 
 /// What a batch produced, before publication.
 #[derive(Clone, Debug)]
@@ -67,6 +63,12 @@ pub struct StagedBatch {
     pub index: IndexReport,
     /// The binaries written from files or inline content.
     pub binaries: Vec<WrittenBinary>,
+    /// With a data store named, the ids every `ValueFactory.createBinary`
+    /// call of the batch drew for a binary of at least 16 512 bytes, in
+    /// call order: the records the batch writes and the lines the blob-id
+    /// tracker gets, a value replaced before its save included
+    /// (`write-registration-and-blobs.md` §6.5, §6.7).
+    pub created_binaries: Vec<String>,
     /// Every value the session or a commit generated — identifiers, times,
     /// the user id, counter values — in the order they were drawn.
     pub generated: Vec<GeneratedValue>,
@@ -121,8 +123,8 @@ pub(crate) fn stage<Sink: SegmentSink>(
         clock: VersionClock::new(start, offset),
         versioning: RefCell::new(Versioning::default()),
         users: RefCell::new(Vec::new()),
+        created: RefCell::new(Vec::new()),
     };
-    crate::writer::content_edit::version::operations::check_operation_order(operations)?;
     let mut base = head;
     let mut commits = Vec::new();
     let mut segments = save_segments(operations).into_iter().peekable();
@@ -151,8 +153,28 @@ pub(crate) fn stage<Sink: SegmentSink>(
         commits.extend(produced);
         segments.next();
     }
-    let content: Vec<Range<usize>> = segments.collect();
-    base = batch.commit_content(base, &content, auto_version, &mut commits, new_writer)?;
+    // The rest, cut at each explicit version operation: the content
+    // between two of them is one phase of automatic versioning
+    // (`write-versioning.md` §5.4), whose *S₀* is the state the operation
+    // before it left; the operation commits on its own after the phase's
+    // check-ins.
+    let mut phase: Vec<Range<usize>> = Vec::new();
+    for segment in segments {
+        if operations[segment.start].is_version_operation() {
+            base = batch.commit_content(base, &phase, auto_version, &mut commits, new_writer)?;
+            phase.clear();
+            let produced = batch
+                .commit_version_operation(base, segment.start, new_writer)
+                .map_err(|error| error.at_operation(segment.start))?;
+            if let Some(last) = produced.last() {
+                base = last.head;
+            }
+            commits.extend(produced);
+        } else {
+            phase.push(segment);
+        }
+    }
+    base = batch.commit_content(base, &phase, auto_version, &mut commits, new_writer)?;
     let staged = batch.combine(base, commits)?;
     session.check_pins()?;
     Ok(staged)
@@ -171,6 +193,10 @@ struct Batch<'batch> {
     versioning: RefCell<Versioning>,
     /// What the user-management calls reported, in operation order.
     users: RefCell<Vec<UserEvent>>,
+    /// The data-store ids the batch's `createBinary` calls drew, in call
+    /// order — a commit that changes nothing, or a value replaced before
+    /// the save, included.
+    created: RefCell<Vec<String>>,
 }
 
 /// What the version code carries from one commit to the next.
@@ -241,10 +267,18 @@ impl Batch<'_> {
         }
         tree.set_checked_in_policy(self.checked_in_policy());
         let copied_from = self.copied_from(base, &segment)?;
-        let first = segment.start;
+        let mut created = self.created.borrow_mut();
         for index in segment {
-            tree.apply(index, &self.operations[index])?;
+            let operation = &self.operations[index];
+            tree.apply(index, operation)?;
+            if let Some(data_store) = self.data_store() {
+                created.extend(
+                    crate::writer::content_edit::tree::create_binaries(operation, data_store)
+                        .map_err(|error| EditError::from(error).at_operation(index))?,
+                );
+            }
         }
+        drop(created);
         self.record_checked_in(tree.take_checked_in());
         self.users.borrow_mut().extend(tree.take_user_events());
         let generated = tree.take_generated();
@@ -256,15 +290,14 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        let commit = self.complete_commit(
+        self.complete_commit(
             base,
             written,
             generated,
             &CommitKind::Session { copied_from },
             new_writer,
-        )?;
-        self.check_copy_source(first)?;
-        Ok(Some(commit))
+        )
+        .map(Some)
     }
 
     /// The commits of the registration operation at `index` over `base`
@@ -335,8 +368,10 @@ impl Batch<'_> {
         let (mut head, mut root) = (written.head, written.root);
 
         let types = commit::TypeChanges::between(&before, &after)?;
+        let mut orders = None;
         if types.any() {
-            let tree = commit::compile_types(provider, head, root)?;
+            let (tree, compiled_orders) = commit::compile_types(provider, head, root)?;
+            orders = Some(compiled_orders);
             if let Some(compiled) = write_tree(&tree, new_writer)? {
                 (head, root) = (compiled.head, compiled.root);
                 lists.push(compiled.changes);
@@ -360,6 +395,7 @@ impl Batch<'_> {
         let hooks = |root, scan| {
             Hooks::new(provider, registry_root, root, scan)
                 .map(|hooks| hooks.with_data_store(self.data_store()))
+                .map(|hooks| hooks.with_definition_orders(orders.as_ref()))
         };
         let mut defaults = match kind {
             // A history call's write is version storage's own, completed
@@ -388,10 +424,8 @@ impl Batch<'_> {
         let security = security_validators(before, after);
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
-            let registry_root = NodeState::new(provider, registry_root);
-            for (path, default) in commit::scan_repository(after, &registry_root, &modified)? {
-                defaults.entry(path).or_insert(default);
-            }
+            let scanned = orders.take().unwrap_or_default();
+            commit::scan_repository(after, registry_root, scanned, &modified, &mut defaults)?;
         }
 
         let mut values = self.session.clone();
@@ -480,8 +514,16 @@ impl Batch<'_> {
         let (index_tree, mut index) = maintained?;
         generated.extend(index_values.take_log());
         // The index files the commit wrote to the data store, after the
-        // content's binaries: Oak writes those as the session sets them,
-        // the index files inside the commit.
+        // content's binaries: Oak's `createBinary` calls write those as
+        // the session's operations run, the Lucene provider writes the
+        // index files inside this commit — before the next save's
+        // operations create theirs. The tracker takes both in that order.
+        self.created.borrow_mut().extend(
+            index
+                .blobs
+                .iter()
+                .filter_map(|blob| blob.blob_identifier.clone()),
+        );
         let mut binaries = binaries;
         binaries.append(&mut index.blobs);
         if let Some(indexed) = write_tree(&index_tree, new_writer)? {
@@ -557,6 +599,7 @@ impl Batch<'_> {
             changes: Vec::new(),
             index: IndexReport::default(),
             binaries: Vec::new(),
+            created_binaries: std::mem::take(&mut self.created.borrow_mut()),
             generated: Vec::new(),
             versioning: std::mem::take(&mut self.versioning.borrow_mut().events),
             permissions: Vec::new(),
@@ -683,129 +726,4 @@ fn absorb_index_report(batch: &mut IndexReport, later: IndexReport) {
     batch.skipped.dedup();
     batch.rebuilt.extend(later.rebuilt);
     batch.actions.extend(later.actions);
-}
-
-type StagedSegment = (Arc<ParsedSegment>, Arc<Vec<u8>>);
-
-/// Segments written in memory over a read-only store: the dry run's
-/// target, read back through the same provider interface as the store.
-///
-/// Bulk segments — binary content, up to 256 KiB each — are counted and
-/// dropped rather than kept: no stage after the content write reads binary
-/// bytes (a binary contributes no index key, and its length lives in the
-/// data segment's value record), so the dry run's memory is bounded by the
-/// node records it writes, not by the size of the binaries in the batch.
-pub(crate) struct StagedSegments<'base> {
-    base: &'base dyn SegmentProvider,
-    written: RwLock<HashMap<SegmentIdentifier, StagedSegment>>,
-    discarded: RwLock<HashSet<SegmentIdentifier>>,
-}
-
-impl<'base> StagedSegments<'base> {
-    pub(crate) fn new(base: &'base dyn SegmentProvider) -> Self {
-        Self {
-            base,
-            written: RwLock::new(HashMap::new()),
-            discarded: RwLock::new(HashSet::new()),
-        }
-    }
-
-    /// How many segments are held in memory, and how many bulk segments
-    /// were written and dropped.
-    #[cfg(test)]
-    pub(crate) fn counts(&self) -> (usize, usize) {
-        (
-            self.written
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len(),
-            self.discarded
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len(),
-        )
-    }
-
-    /// What was written, so a test can move it into a memory store and
-    /// chain commits over it.
-    #[cfg(test)]
-    pub(crate) fn into_written(self) -> Vec<(SegmentIdentifier, Arc<ParsedSegment>, Vec<u8>)> {
-        self.written
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .into_iter()
-            .map(|(identifier, (parsed, bytes))| {
-                let bytes = Arc::try_unwrap(bytes).unwrap_or_else(|shared| shared.as_ref().clone());
-                (identifier, parsed, bytes)
-            })
-            .collect()
-    }
-
-    /// The sink a [`RecordWriter`] writes into.
-    pub(crate) fn sink(&self) -> StagedSink<'_, 'base> {
-        StagedSink { staged: self }
-    }
-}
-
-/// Writes into [`StagedSegments`].
-pub(crate) struct StagedSink<'staged, 'base> {
-    staged: &'staged StagedSegments<'base>,
-}
-
-impl SegmentSink for StagedSink<'_, '_> {
-    fn write_segment(&mut self, segment: BuiltSegment) -> Result<()> {
-        if segment.identifier.is_bulk_segment() {
-            self.staged
-                .discarded
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(segment.identifier);
-            return Ok(());
-        }
-        let parsed = Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?);
-        self.staged
-            .written
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(segment.identifier, (parsed, Arc::new(segment.bytes)));
-        Ok(())
-    }
-}
-
-impl SegmentProvider for StagedSegments<'_> {
-    fn segment(&self, segment_identifier: SegmentIdentifier) -> Result<SegmentView<'_>> {
-        if let Some((structure, bytes)) = self
-            .written
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&segment_identifier)
-        {
-            return Ok(SegmentView {
-                structure: Arc::clone(structure),
-                bytes: SegmentBytes::Shared(Arc::clone(bytes)),
-            });
-        }
-        if self
-            .discarded
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(&segment_identifier)
-        {
-            return Err(crate::error::Error::InvalidFormat {
-                details: format!(
-                    "binary segment {segment_identifier} was written by the dry run and not kept \
-                     in memory"
-                ),
-            });
-        }
-        self.base.segment(segment_identifier)
-    }
-
-    fn string(&self, record_identifier: RecordIdentifier) -> Result<Arc<str>> {
-        read_string(self, record_identifier).map(Arc::from)
-    }
-
-    fn template(&self, record_identifier: RecordIdentifier) -> Result<Arc<Template>> {
-        read_template(self, record_identifier).map(Arc::new)
-    }
 }

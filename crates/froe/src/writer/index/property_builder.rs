@@ -28,7 +28,7 @@
 //! the first version of this builder wrote none and what the interop query
 //! probe found when it did not.
 
-use super::approximate_counter::ApproximateCounter;
+use super::approximate_counter::{ApproximateCounter, CounterRandom, OsEntropy};
 use crate::PropertyType;
 use crate::error::{Error, Result};
 use crate::index::property::unique::ENTRY_PROPERTY_NAME;
@@ -85,17 +85,29 @@ pub struct MirrorBuilder<'writer, Sink: SegmentSink> {
     levels: Vec<OpenLevel>,
     /// The `:index` node's own approximate counters.
     counter: ApproximateCounter,
+    /// Where the counters' draws come from.
+    random: Box<dyn CounterRandom + 'writer>,
     accounting: BuilderAccounting,
 }
 
 impl<'writer, Sink: SegmentSink> MirrorBuilder<'writer, Sink> {
     /// An empty builder writing through `writer`.
     pub fn new(writer: &'writer mut RecordWriter<Sink>) -> Self {
+        Self::with_counter_random(writer, Box::new(OsEntropy))
+    }
+
+    /// An empty builder writing through `writer`, its counters drawn from
+    /// `random`.
+    pub(crate) fn with_counter_random(
+        writer: &'writer mut RecordWriter<Sink>,
+        random: Box<dyn CounterRandom + 'writer>,
+    ) -> Self {
         Self {
             writer,
             root_children: Vec::new(),
             levels: Vec::new(),
             counter: ApproximateCounter::default(),
+            random,
             accounting: BuilderAccounting::default(),
         }
     }
@@ -111,7 +123,7 @@ impl<'writer, Sink: SegmentSink> MirrorBuilder<'writer, Sink> {
         // `ContentMirrorStoreStrategy.insert` adjusts the counter on the
         // `:index` node and then on the key node, before descending. Both
         // calls happen per insert, whatever the descent does.
-        self.counter.record_one_insert();
+        self.counter.record_one_insert(&mut *self.random);
 
         // Level 0 is always the key node; a different key closes everything.
         if self.levels.first().map(|level| level.name.as_str()) != Some(key) {
@@ -144,7 +156,7 @@ impl<'writer, Sink: SegmentSink> MirrorBuilder<'writer, Sink> {
             addressed.matched = true;
         }
         if let Some(key_level) = self.levels.first_mut() {
-            key_level.counter.record_one_insert();
+            key_level.counter.record_one_insert(&mut *self.random);
         }
         Ok(())
     }
@@ -159,7 +171,7 @@ impl<'writer, Sink: SegmentSink> MirrorBuilder<'writer, Sink> {
     pub fn finish(mut self) -> Result<(RecordIdentifier, BuilderAccounting)> {
         self.close_to_depth(0)?;
         let children = std::mem::take(&mut self.root_children);
-        let properties = self.counter.properties(self.writer)?;
+        let properties = self.counter.properties(self.writer, &mut *self.random)?;
         let record = self
             .writer
             .write_node(None, &[], &child_nodes(&children), &properties)?;
@@ -216,7 +228,7 @@ impl<'writer, Sink: SegmentSink> MirrorBuilder<'writer, Sink> {
         } else {
             Vec::new()
         };
-        properties.extend(level.counter.properties(self.writer)?);
+        properties.extend(level.counter.properties(self.writer, &mut *self.random)?);
         let record = self
             .writer
             // No primary type: Oak's own strategies set none.
@@ -252,17 +264,29 @@ pub struct UniqueBuilder<'writer, Sink: SegmentSink> {
     /// counter *before* `index.child(key)` and never again, so the key node
     /// carries none.
     counter: ApproximateCounter,
+    /// Where the counters' draws come from.
+    random: Box<dyn CounterRandom + 'writer>,
     accounting: BuilderAccounting,
 }
 
 impl<'writer, Sink: SegmentSink> UniqueBuilder<'writer, Sink> {
     /// An empty builder writing through `writer`.
     pub fn new(writer: &'writer mut RecordWriter<Sink>) -> Self {
+        Self::with_counter_random(writer, Box::new(OsEntropy))
+    }
+
+    /// An empty builder writing through `writer`, its counters drawn from
+    /// `random`.
+    pub(crate) fn with_counter_random(
+        writer: &'writer mut RecordWriter<Sink>,
+        random: Box<dyn CounterRandom + 'writer>,
+    ) -> Self {
         Self {
             writer,
             children: Vec::new(),
             open: None,
             counter: ApproximateCounter::default(),
+            random,
             accounting: BuilderAccounting::default(),
         }
     }
@@ -270,7 +294,7 @@ impl<'writer, Sink: SegmentSink> UniqueBuilder<'writer, Sink> {
     /// Adds the entry for `path` under `key`, refusing a second distinct
     /// path.
     pub fn push(&mut self, key: &str, path: &str) -> Result<()> {
-        self.counter.record_one_insert();
+        self.counter.record_one_insert(&mut *self.random);
         match &mut self.open {
             Some((open_key, paths)) if open_key == key => {
                 if paths.iter().all(|existing| existing != path) {
@@ -302,7 +326,7 @@ impl<'writer, Sink: SegmentSink> UniqueBuilder<'writer, Sink> {
     /// Finishes the subtree and returns the `:index` node's record.
     pub fn finish(mut self) -> Result<(RecordIdentifier, BuilderAccounting)> {
         self.close_open()?;
-        let properties = self.counter.properties(self.writer)?;
+        let properties = self.counter.properties(self.writer, &mut *self.random)?;
         let record =
             self.writer
                 .write_node(None, &[], &child_nodes(&self.children), &properties)?;

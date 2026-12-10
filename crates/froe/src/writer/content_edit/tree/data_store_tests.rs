@@ -416,3 +416,181 @@ fn a_batch_appends_its_record_ids_to_the_blob_id_tracker() {
         format!("{}#30000\n", sha256(&record))
     );
 }
+
+/// A store in Oak's layout with a tracker and a data store: the segment
+/// store, the tracker directory and the data store.
+fn tracked_store(scratch: &Scratch) -> (PathBuf, PathBuf, PathBuf) {
+    use crate::writer::content_edit::fixture::{Node, disk_store, standard_types};
+    let home = scratch.0.join("repository");
+    let (store, tracker, data_store) = (
+        home.join("segmentstore"),
+        home.join("blobids"),
+        home.join("datastore"),
+    );
+    std::fs::create_dir_all(&tracker).unwrap();
+    std::fs::create_dir_all(&data_store).unwrap();
+    disk_store(
+        &store,
+        &standard_types(),
+        vec![
+            (
+                ":clusterConfig",
+                Node::default().string(":clusterId", "4c7e1d2a-0b9f-4a55-9c1e-2f6d8a3b5e70"),
+            ),
+            (
+                "content",
+                Node::typed("nt:unstructured").child("page", Node::typed("nt:unstructured")),
+            ),
+        ],
+    );
+    (store, tracker, data_store)
+}
+
+/// The tracker's lines, every generation in name order.
+fn tracked_lines(tracker: &Path) -> Vec<String> {
+    files_below(tracker)
+        .iter()
+        .flat_map(|generation| {
+            std::fs::read_to_string(tracker.join(generation))
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// `ValueFactory.createBinary` writes a binary of at least 16 512 bytes to
+/// the data store, and `writeBlob` hands its id to the tracker, when the
+/// value is created — not when the session saves. A value the same save
+/// replaces leaves its record and its tracker line, in creation order; a
+/// batch whose save changes nothing leaves them too.
+#[test]
+fn every_created_binary_leaves_its_record_and_tracker_line() {
+    let scratch = Scratch::new("created-binaries");
+    let (store, tracker, data_store) = tracked_store(&scratch);
+    let (first, second) = (content(20_000), content(16_512));
+    let (first_file, second_file) = (scratch.0.join("a.bin"), scratch.0.join("b.bin"));
+    std::fs::write(&first_file, &first).unwrap();
+    std::fs::write(&second_file, &second).unwrap();
+    let options = EditOptions {
+        data_store: Some(DataStoreOptions::new(&data_store)),
+        ..EditOptions::default()
+    };
+    let replaced = [set_binary("p", &first_file), set_binary("p", &second_file)];
+    let replaced: Vec<&str> = replaced.iter().map(String::as_str).collect();
+    let planned = plan_edit(&store, &operations(&replaced), &options).unwrap();
+    let (first_id, second_id) = (
+        format!("{}#20000", sha256(&first)),
+        format!("{}#16512", sha256(&second)),
+    );
+    assert_eq!(
+        planned.staged.created_binaries,
+        [first_id.clone(), second_id.clone()]
+    );
+    assert!(
+        files_below(&data_store).is_empty(),
+        "the dry run writes no record"
+    );
+
+    apply_edit(&store, operations(&replaced), options.clone()).unwrap();
+    let records = |data_store: &Path| {
+        files_below(data_store)
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(
+        records(&data_store),
+        [sha256(&first), sha256(&second)].into_iter().collect()
+    );
+    assert_eq!(
+        tracked_lines(&tracker),
+        [first_id.clone(), second_id.clone()]
+    );
+
+    // Set and removed in one save: no commit, the record and line kept.
+    let third = content(40_000);
+    let third_file = scratch.0.join("c.bin");
+    std::fs::write(&third_file, &third).unwrap();
+    let transient = [
+        set_binary("q", &third_file),
+        r#"{"op":"remove-property","path":"/content/page","property":"q"}"#.to_owned(),
+    ];
+    let transient: Vec<&str> = transient.iter().map(String::as_str).collect();
+    let outcome = apply_edit(&store, operations(&transient), options).unwrap();
+    assert!(!outcome.moved_the_head());
+    assert!(records(&data_store).contains(&sha256(&third)));
+    assert_eq!(
+        tracked_lines(&tracker),
+        [first_id, second_id, format!("{}#40000", sha256(&third))]
+    );
+}
+
+/// The apply creates exactly the binaries the confirmed plan showed: a
+/// file that changed between the plan under the lock and the write is
+/// refused before the head moves.
+#[test]
+fn binaries_created_under_the_lock_other_than_the_plans_are_refused() {
+    let scratch = Scratch::new("created-binaries-changed");
+    let (store, _tracker, data_store) = tracked_store(&scratch);
+    let file = scratch.0.join("a.bin");
+    std::fs::write(&file, content(20_000)).unwrap();
+    let options = EditOptions {
+        data_store: Some(DataStoreOptions::new(&data_store)),
+        ..EditOptions::default()
+    };
+    let prepared = crate::writer::content_edit::PreparedEdit::prepare(
+        &store,
+        operations(&[&set_binary("p", &file)]),
+        options,
+    )
+    .unwrap();
+    std::fs::write(&file, content(21_000)).unwrap();
+    let error = prepared
+        .apply()
+        .expect_err("a binary the plan never showed was created");
+    assert!(
+        error.to_string().contains("created other binaries"),
+        "{error}"
+    );
+}
+
+/// The offline Lucene commands take no data store: in a store whose
+/// archives reference external binaries, where Oak's Lucene provider
+/// writes every index file into the blob store, `froe index reindex` (its
+/// Lucene arm) and `froe index import` refuse instead of writing the files
+/// into segments (`index-lucene-storage.md` §4). A store without
+/// references is left to them.
+#[test]
+fn offline_lucene_writes_into_a_store_with_an_external_blob_store_are_refused() {
+    use crate::writer::index::lucene_directory::refuse_in_external_blob_store;
+
+    let scratch = Scratch::new("data-store-offline-lucene");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    refuse_in_external_blob_store(&Repository::open(&store).unwrap(), "/oak:index/lucene")
+        .expect("a store without references is left to the offline commands");
+
+    let data_store = scratch.0.join("datastore");
+    std::fs::create_dir_all(&data_store).unwrap();
+    let file = scratch.0.join("data.bin");
+    std::fs::write(&file, content(100_000)).unwrap();
+    apply_edit(
+        &store,
+        operations(&[&set_binary("data", &file)]),
+        EditOptions {
+            data_store: Some(DataStoreOptions::new(&data_store)),
+            ..EditOptions::default()
+        },
+    )
+    .unwrap();
+    let error =
+        refuse_in_external_blob_store(&Repository::open(&store).unwrap(), "/oak:index/lucene")
+            .expect_err("Lucene files were let into a store with an external blob store");
+    let text = error.to_string();
+    assert!(
+        text.starts_with("R-external-blob-store: /oak:index/lucene: "),
+        "{text}"
+    );
+}

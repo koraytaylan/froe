@@ -406,9 +406,10 @@ froe refuses:
   copier uploaded it — a record and a tracker line, or nothing — is thread
   scheduling (`R-lucene-transient-upload`); within `minRecordLength` an
   upload leaves no trace, and froe goes on;
-* a write while a Lucene `:data` file — of the directory written or of an
-  `/oak:index` definition — carries `unsafeForActiveDeletion = true`
-  (`R-lucene-active-deletion`, below).
+* a write while a Lucene `:data` file — of the directory written or of any
+  index path the MBean marks — carries `unsafeForActiveDeletion = true`, or
+  while those index paths cannot be listed (`R-lucene-active-deletion`,
+  below).
 
 **`unsafeForActiveDeletion`** (`OakDirectory.java:220-223`): `createOutput`
 sets it on the new file node, after `uniqueKey` and `blobSize`, when
@@ -418,17 +419,35 @@ collector (`deletedBlobsCollectionEnabled` defaults to true and the image
 configures nothing else), whose flag is a volatile field, false at JVM
 start, set and cleared only through `ActiveDeletedBlobCollectorMBean`
 (`flagActiveDeletionUnsafeForCurrentState`, `flagActiveDeletionSafe`).
-Setting it also marks every current Lucene `:data` file of every index
-path. So the output depends on the running JVM's history: froe writes files
-as the flag's JVM-start value leaves them and refuses when the store shows
-the flag was ever raised. A definition outside `/oak:index` whose own files
-are unmarked is not consulted.
+Setting it also marks the current files:
+`markCurrentIndexFilesUnsafeForActiveDeletion` walks
+`IndexPathService.getIndexPaths()` — every `oak:QueryIndexDefinition` the
+node-type index lists when it declares that type, otherwise `/oak:index`'s
+children of that type, and a `checkState` failure when
+`/oak:index/nodetype` is not a `property` index — and sets the property on
+every child of `:data` of each path whose `type` is `lucene`
+(`:suggest-data` is not marked). So the output depends on the running
+JVM's history: froe writes files as the flag's JVM-start value leaves them
+and refuses when any file those paths cover (froe lists them with Oak's
+own enumeration, `index::definition::index_paths`), or the directory
+written, carries the mark. Where the paths cannot be listed (the node-type
+index unusable, or declaring the type with no data), the MBean throws
+after raising the flag and marks nothing, so the store cannot show the flag
+at all: refused too. What remains assumed is a flag raised while no Lucene
+`:data` file existed on any index path and none was written since.
 
 **Not written.** `OakDirectory.deleteFile` reports a deleted file's
 non-`0x` id to the `BlobDeletionCallback`, which appends it to
 `<index dir>/deleted-blobs` on the deployment's file system, outside the
-store; froe writes nothing there. The offline `froe index` commands take no
-data store and write Lucene files into segments.
+store; froe writes nothing there.
+
+**Offline.** `froe index reindex` (its Lucene arm) and `froe index import`
+take no data store. In a store whose archives reference external binaries
+Oak's async indexer and its importer (`LuceneIndexImporter.copyDirectory`,
+given the blob store) write the files into the blob store, so both refuse
+at plan time (`R-external-blob-store`) rather than write them into
+segments; `froe apply --data-store` writes a synchronous definition's files
+as above.
 
 ## 5. The consistency check
 

@@ -137,6 +137,10 @@ pub(crate) fn build_plan(
     repository: &Repository,
     options: &LuceneImportOptions,
 ) -> Result<LuceneImportPlan> {
+    crate::writer::index::lucene_directory::refuse_in_external_blob_store(
+        repository,
+        "importing Lucene index files",
+    )?;
     let input = options.input();
     let info = read_indexer_info(input)?;
     let local = read_local_directories(input)?;
