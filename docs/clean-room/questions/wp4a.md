@@ -38,3 +38,40 @@ the spec, the probe won (process.md §2.3), recorded under Corrections.
 | Spec statement | Probe and case id | Observed behaviour | Spec amended |
 |---|---|---|---|
 | §2.1.2: "`utf_8` [resolves] because `UTF_8` is one [an alias]" | `CharsetTablesProbe names`, `for-name/1932` and `reader-name/6` in `src/java_charset/data/names.tsv` | `Charset.forName("utf_8")` throws `java.nio.charset.UnsupportedCharsetException: utf_8`; `new InputStreamReader(in, "utf_8")` throws `java.io.UnsupportedEncodingException: utf_8`. `UTF_8` is not among the image's aliases of `UTF-8`. | Yes: §2.1.2 amended by the dirty-room analyst, 2026-12-10. The implementation follows the probe. |
+
+## Follow-up: `BufferedReader` rewrite (2026-12-10, fresh session)
+
+No questions were asked. `BufferedReaderProbe.java` (a scripted `Reader`
+logging every `read`/`ready()` call; `buffered-reader.tsv.gz` and
+`buffered-reader-fuzz-seed-20261212.tsv.gz`) settled the points spec
+§2.5 leaves open:
+
+- **Refill.** One `read` of the reader below into the whole free part of
+  the store, repeated while it answers 0. After the end (-1) every later
+  call that needs units asks the reader again; nothing remembers the end.
+  (Whether a read of exactly 8,192 units goes direct or through a refill
+  is not observable: both ask the reader below for 8,192.)
+- **Mark.** `mark(n)` keeps the marked units across a refill while fewer
+  than `n` units were read past the mark; a refill at or beyond `n`
+  invalidates it. A refill that keeps a marked stretch moves it to the
+  store's front and reads only into the space left; when `n` exceeds the
+  store's size the store grows to `n` at that refill. `reset()` keeps the
+  mark (it can be reset to again). Messages: `Stream not marked`, `Mark
+  invalid` (spec's "verify by probe" confirmed). A set mark disables the
+  direct read.
+- **`\r` then `\n`.** A line ended at `\r` makes the next `read()`,
+  `read(cbuf…)`, `readLine()`, `skip()` and `ready()` drop a `\n` that
+  comes next, even when it arrives with a later refill. `ready()` with the
+  store empty in that state asks the reader below `ready()`, refills only
+  if it says true, and then answers from the store or a second `ready()`
+  call. `mark` records that state and `reset` restores it.
+- **`skip(n)`** consumes across refills until `n` units or the end,
+  without consulting `ready()`.
+- **Exceptions** of the reader below propagate unchanged; units a bulk
+  read had already gathered in that call are lost.
+
+## Corrections (follow-up)
+
+| Spec statement | Probe and case id | Observed behaviour | Spec amended |
+|---|---|---|---|
+| §2.5.3: "while fewer than `len` units were delivered and the underlying reader is `ready()`, it repeats" | `BufferedReaderProbe`, `buffered-reader-fuzz-seed-20261212.tsv.gz` `fuzz/0`, `fuzz/41`; `buffered-reader.tsv.gz` `pick/360` | A step that delivers 0 units (the reader below answering 0 to a direct read) ends the loop at once, without a `ready()` call; a first step of 0 returns 0. | No (for the analyst). The implementation follows the probe. |
