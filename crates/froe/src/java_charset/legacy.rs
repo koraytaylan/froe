@@ -15,20 +15,15 @@ use crate::java_charset_legacy as earlier;
 pub(super) struct LegacyDecoder(earlier::CharsetDecoder);
 
 impl LegacyDecoder {
-    /// A fresh decoder for the charset `name`, reporting when `report`.
+    /// A fresh decoder for the charset whose canonical name is `name`,
+    /// reporting when `report`.
     ///
     /// # Panics
     ///
-    /// If the earlier port lacks the charset: it has every one of the
-    /// image's.
+    /// If the earlier port lacks the charset: it has every multi-byte one
+    /// of the image's.
     pub(super) fn new(name: &str, report: bool) -> Self {
-        let charset = earlier::Charset::for_name(name)
-            .unwrap_or_else(|| panic!("the earlier charset port has no {name}"));
-        Self(if report {
-            charset.new_reporting_decoder()
-        } else {
-            charset.new_decoder()
-        })
+        Self(earlier::decoder(name, report))
     }
 
     pub(super) fn decode(

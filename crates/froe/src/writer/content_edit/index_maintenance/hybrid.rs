@@ -201,7 +201,7 @@ impl UniqueKeys {
     /// `afterKeys`, otherwise the path's set, created on first use, takes
     /// each key.
     fn put_all(&mut self, relative_path: &str, keys: &JavaHashSet) {
-        if keys.len() == 0 {
+        if keys.is_empty() {
             return;
         }
         if !self.map.contains_key(relative_path) {
@@ -412,7 +412,7 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
             before_keys.remove(key);
             after_keys.remove(key);
         }
-        if before_keys.len() == 0 && after_keys.len() == 0 {
+        if before_keys.is_empty() && after_keys.is_empty() {
             return Ok(());
         }
         let node_name = name.replace('/', "_");

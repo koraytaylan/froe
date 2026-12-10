@@ -116,3 +116,24 @@ pub(crate) fn hex_units(text: &str) -> Vec<u16> {
         .map(|at| u16::from_str_radix(&text[at..at + 4], 16).expect("hex"))
         .collect()
 }
+
+/// The multi-byte families still decoded by the earlier port, through this
+/// module's driver: replacement of a truncated end, a supplementary
+/// character, and the character ISCII91 holds back, which `decode(ByteBuffer)`
+/// flushes and an `InputStreamReader` drops.
+#[test]
+fn the_earlier_port_families_decode_through_the_driver() {
+    use super::{Availability, Charset};
+    let charset = |name| Charset::for_name(name).expect("a charset of the image");
+    assert_eq!(
+        charset("Shift_JIS").decode_complete(&[0x82, 0xa0, 0x82]),
+        [0x3042, 0xfffd]
+    );
+    assert_eq!(
+        charset("GB18030").decode_complete(&[0x90, 0x30, 0x81, 0x30]),
+        [0xd800, 0xdc00]
+    );
+    let iscii = charset("x-ISCII91");
+    assert_eq!(iscii.decode_complete(&[0x41, 0xa1]), [0x41, 0x0901]);
+    assert_eq!(iscii.decode(&[0x41, 0xa1], Availability::Remaining), [0x41]);
+}

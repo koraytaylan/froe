@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::java_map::JavaHashMap;
+use super::KeyedHashMap;
 
 use super::document::CosParser;
 use super::lexer::{is_digit, is_end_of_name, is_whitespace, latin1};
@@ -452,7 +452,7 @@ impl CosParser<'_> {
         };
         // The table is not changed while it is iterated.
         let snapshot = table.clone();
-        let mut corrected: JavaHashMap<ObjectKey, ObjectKey> = JavaHashMap::new();
+        let mut corrected: KeyedHashMap<ObjectKey, ObjectKey> = KeyedHashMap::new();
         let mut valid = HashSet::new();
         for (key, offset) in snapshot.entries() {
             if offset < 0 {
@@ -461,27 +461,27 @@ impl CosParser<'_> {
             match self.find_object_key(key, offset, &snapshot)? {
                 None => return Ok(false),
                 Some(found) if found != key => {
-                    corrected.put(key, found);
+                    corrected.insert(key, found);
                 }
                 Some(_) => {
                     valid.insert(key);
                 }
             }
         }
-        let mut pointers: JavaHashMap<ObjectKey, i64> = JavaHashMap::new();
+        let mut pointers: KeyedHashMap<ObjectKey, i64> = KeyedHashMap::new();
         for (original, found) in corrected.entries() {
             if !valid.contains(&found)
                 && let Some(&offset) = snapshot.get(&original)
             {
-                pointers.put(found, offset);
+                pointers.insert(found, offset);
             }
         }
         if let Some(table) = self.resolver.table() {
             for original in corrected.keys() {
-                table.remove(&original);
+                table.remove(original);
             }
             for (found, offset) in pointers.entries() {
-                table.put(found, offset);
+                table.insert(found, offset);
             }
         }
         Ok(true)
@@ -494,7 +494,7 @@ impl CosParser<'_> {
         &mut self,
         key: ObjectKey,
         offset: i64,
-        table: &JavaHashMap<ObjectKey, i64>,
+        table: &KeyedHashMap<ObjectKey, i64>,
     ) -> PdfResult<Option<ObjectKey>> {
         if offset < MINIMUM_SEARCH_OFFSET {
             return Ok(None);
@@ -511,7 +511,7 @@ impl CosParser<'_> {
         &mut self,
         mut key: ObjectKey,
         offset: i64,
-        table: &JavaHashMap<ObjectKey, i64>,
+        table: &KeyedHashMap<ObjectKey, i64>,
     ) -> PdfResult<Option<ObjectKey>> {
         self.lexer.source.seek(offset)?;
         self.lexer.skip_white_spaces()?;

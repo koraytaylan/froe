@@ -6,9 +6,9 @@ use std::collections::HashMap;
 
 use super::lexer::{Kind, Lexer, Token};
 use super::{ProgramEncoding, Type1Program, built_in_order};
+use crate::java_hash::JavaHashSet;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font::charstring::Number;
-use crate::tika::pdf::font::java_hash::JavaHashOrder;
 
 /// `EEXEC_KEY`.
 const EEXEC_KEY: u32 = 55665;
@@ -154,15 +154,15 @@ fn array_to_numbers(value: &[Token]) -> PdfResult<Vec<Number>> {
 /// `readFontInfo(fontInfo)`: each entry in the `HashMap`'s order, for the
 /// exceptions its conversions throw.
 fn read_font_info(dictionary: &[(String, Vec<Token>)]) -> PdfResult<()> {
-    let mut order = JavaHashOrder::new();
+    let mut order = JavaHashSet::new();
     let mut values: HashMap<&str, &[Token]> = HashMap::new();
     for (key, value) in dictionary {
-        order.put(key.as_str());
+        order.insert(key.as_str());
         values.insert(key, value);
     }
-    for key in order.keys() {
+    for key in order.iter() {
         let value = values.get(key).copied().unwrap_or_default();
-        match *key {
+        match key {
             "version" | "Notice" | "FullName" | "FamilyName" | "Weight" => {
                 first(value)?;
             }

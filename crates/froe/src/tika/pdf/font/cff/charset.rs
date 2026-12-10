@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 
-use super::super::java_hash::JavaHashOrder;
 use super::tables::{
     EXPERT_CHARSET, EXPERT_ENCODING, EXPERT_SUBSET_CHARSET, ISO_ADOBE_CHARSET, STANDARD_ENCODING,
     STANDARD_STRINGS,
 };
+use crate::java_hash::JavaHashSet;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font_data::encoding::Encoding;
 
@@ -160,7 +160,7 @@ impl Charset {
 #[derive(Debug)]
 pub(super) struct CffEncoding {
     /// The codes, in the order `codeToName` (a `HashMap(250)`) iterates.
-    order: JavaHashOrder<i32>,
+    order: JavaHashSet<i32>,
     /// `codeToName`.
     names: HashMap<i32, String>,
 }
@@ -169,7 +169,7 @@ impl CffEncoding {
     /// An empty encoding.
     pub(super) fn new() -> Self {
         Self {
-            order: JavaHashOrder::with_capacity(250),
+            order: JavaHashSet::with_initial_capacity(250),
             names: HashMap::new(),
         }
     }
@@ -196,7 +196,7 @@ impl CffEncoding {
     /// `add(code, sid, name)`: `codeToName.put(code, name)`.
     pub(super) fn add(&mut self, code: i32, name: &str) {
         if self.names.insert(code, name.to_owned()).is_none() {
-            self.order.put(code);
+            self.order.insert(code);
         }
     }
 
@@ -204,7 +204,7 @@ impl CffEncoding {
     /// iteration order.
     pub(super) fn to_type1_encoding(&self) -> Encoding {
         let mut encoding = Encoding::new("built-in (Type 1)");
-        for code in self.order.keys() {
+        for code in self.order.iter() {
             if let Some(name) = self.names.get(code) {
                 encoding.add(*code, name);
             }
