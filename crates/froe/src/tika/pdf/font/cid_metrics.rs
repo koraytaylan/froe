@@ -10,12 +10,12 @@
 //! port refuses (past [`LOAD_LIMIT`] distinct CIDs). Summing the widths
 //! for the average (`widths.values()` in `HashMap` order) simulates the
 //! map: the CIDs in the order they first went in, through
-//! [`JavaHashOrder`].
+//! [`JavaHashSet`].
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::java_hash::JavaHashOrder;
 use super::values::{element, int_value, lookup};
+use crate::java_hash::JavaHashSet;
 use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
 
 /// The most distinct CIDs a map may hold before the port refuses: about
@@ -168,13 +168,13 @@ impl<V: Copy> RangeMap<V> {
 
     /// The keys in the order `keySet()` (and `values()`) iterates them.
     pub(crate) fn hash_order(&self) -> Vec<i32> {
-        let mut order = JavaHashOrder::new();
+        let mut order = JavaHashSet::new();
         for &(first, last) in &self.first_puts {
             for cid in first..=last {
-                order.put(cid);
+                order.insert(cid);
             }
         }
-        order.keys().copied().collect()
+        order.iter().copied().collect()
     }
 }
 

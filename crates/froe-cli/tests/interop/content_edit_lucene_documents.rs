@@ -316,8 +316,8 @@ pub(crate) fn is_nested_index_data(path: &str) -> bool {
 }
 
 /// The nested definition's `:data` holds the files Oak's holds: the same
-/// names and lengths, and the same bytes where no clock or hash set
-/// enters. Returns how many files were compared.
+/// names and lengths, and the same bytes, a `.si`'s `timestamp`
+/// diagnostic aside. Returns how many files were compared.
 pub(crate) fn assert_nested_directory_agrees(froe_store: &Path, oak_store: &Path) -> usize {
     let path = nested_definition();
     let theirs = crate::content_edit_lucene_incremental::read_directory(oak_store, &path, ":data");
@@ -334,13 +334,12 @@ pub(crate) fn assert_nested_directory_agrees(froe_store: &Path, oak_store: &Path
         shape(&theirs),
         "{path}/:data: froe's files (left) are not Oak's (right)"
     );
+    let comparable = crate::content_edit_lucene_incremental::comparable;
     for (file, bytes) in &ours {
-        if !crate::content_edit_lucene_incremental::varies(file) {
-            assert!(
-                *bytes == theirs[file],
-                "{path}/:data/{file}: froe's bytes differ from Oak's"
-            );
-        }
+        assert!(
+            comparable(file, bytes) == comparable(file, &theirs[file]),
+            "{path}/:data/{file}: froe's bytes differ from Oak's"
+        );
     }
     ours.len()
 }

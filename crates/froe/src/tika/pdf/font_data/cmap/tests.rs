@@ -347,6 +347,14 @@ fn java_text_conversions() {
         (9_999_999.0, "9999999.0"),
         (100.0, "100.0"),
         (0.012_5, "0.0125"),
+        // Probed in the image (clean-room WP2 corpus): a tie between two
+        // shortest candidates takes the even one, and the smallest
+        // subnormal keeps two digits.
+        (
+            f64::from_bits(0x4315_7A64_A4D2_830D),
+            "1.5113867978753952E15",
+        ),
+        (f64::from_bits(1), "4.9E-324"),
     ] {
         assert_eq!(double_to_string(value), expected);
     }

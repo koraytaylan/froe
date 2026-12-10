@@ -1,6 +1,10 @@
-//! Java's integer parsing: `Long.parseLong` and `Integer.parseInt` over
-//! every Unicode BMP decimal digit, not just ASCII, with Java's own
-//! overflow behaviour at the signed boundaries.
+//! Java's decimal integer parsing over UTF-16 text, wherever froe reads a
+//! number the way Oak does: `Long.parseLong` and `Integer.parseInt`
+//! accept every Unicode BMP decimal digit (`Character.digit(char, 10)`),
+//! not just ASCII, and refuse a value outside the type.
+//! [`parse_java_i32`] is the crate's one implementation,
+//! [`crate::java_number`]; [`big_decimal_long_value`] is
+//! `BigDecimal.longValue()` of a canonical decimal.
 
 use super::split::JavaSplitFields;
 
@@ -74,8 +78,8 @@ pub(crate) fn parse_java_i32(value: &[u16]) -> Option<i32> {
 /// `BigDecimal.longValue()` of a canonical decimal: the integral part,
 /// truncated toward zero, reduced to its low 64 bits as
 /// `BigInteger.longValue()` does (two's complement of the magnitude when
-/// negative), or `None` for text that is not a decimal. A scale of −64 or less leaves no low bit set
-/// (`10^64` is a multiple of `2^64`), which is the JDK's own shortcut.
+/// negative), or `None` for text that is not a decimal. A scale of −64 or
+/// less leaves no low bit set, because `10^64` is a multiple of `2^64`.
 pub(crate) fn big_decimal_long_value(text: &str) -> Option<i64> {
     let (mantissa, exponent) = match text.find(['e', 'E']) {
         Some(at) => (&text[..at], text[at + 1..].parse::<i64>().ok()?),

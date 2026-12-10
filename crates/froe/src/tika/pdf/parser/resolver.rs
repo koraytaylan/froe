@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::java_map::JavaHashMap;
+use super::KeyedHashMap;
 use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfResult};
 
 /// `XrefTrailerObj`: one section.
@@ -12,7 +12,7 @@ struct Section {
     /// Its trailer (a stream's dictionary for an xref stream).
     trailer: Option<Dictionary>,
     /// Its entries: offset, or the negated object stream number.
-    table: JavaHashMap<ObjectKey, i64>,
+    table: KeyedHashMap<ObjectKey, i64>,
 }
 
 /// The merged result of `setStartxref`.
@@ -21,7 +21,7 @@ pub(crate) struct Resolved {
     /// The merged trailer.
     pub(crate) trailer: Dictionary,
     /// The merged table.
-    pub(crate) table: JavaHashMap<ObjectKey, i64>,
+    pub(crate) table: KeyedHashMap<ObjectKey, i64>,
 }
 
 /// `XrefTrailerResolver`.
@@ -72,7 +72,7 @@ impl XrefTrailerResolver {
             position,
             Section {
                 trailer: None,
-                table: JavaHashMap::new(),
+                table: KeyedHashMap::new(),
             },
         );
         self.current = Some(position);
@@ -89,7 +89,7 @@ impl XrefTrailerResolver {
         if let Some(section) = self.current_section()
             && !section.table.contains_key(&key)
         {
-            section.table.put(key, offset);
+            section.table.insert(key, offset);
         }
     }
 
@@ -136,7 +136,7 @@ impl XrefTrailerResolver {
         }
         let mut resolved = Resolved {
             trailer: Dictionary::new(),
-            table: JavaHashMap::new(),
+            table: KeyedHashMap::new(),
         };
         for position in sequence {
             let section = &self.sections[&position];
@@ -152,7 +152,7 @@ impl XrefTrailerResolver {
     }
 
     /// `getXrefTable()` of the resolved trailer.
-    pub(crate) fn table(&mut self) -> Option<&mut JavaHashMap<ObjectKey, i64>> {
+    pub(crate) fn table(&mut self) -> Option<&mut KeyedHashMap<ObjectKey, i64>> {
         self.resolved.as_mut().map(|resolved| &mut resolved.table)
     }
 

@@ -351,6 +351,14 @@ longer exists, `UserUtil.isType` answers false, and creation proceeds.
 >   write order, so a stored value comes first — one of Oak's draws, the
 >   one the image showed in every run of TIE1–TIE6 — and `getEntry`'s
 >   interpolation search finds the entry its probe lands on).
+>   A later commit over such a map keeps both entries where it writes a
+>   diff record (one changed child) or leaves a bucket as it is, and keeps
+>   one entry per decoded key where it rebuilds a leaf — the later stored
+>   one unless the key changed (observed with JspRun D1–D9; froe's
+>   `writer::oak_map_update`, tests in `users/tests/duplicate_keys.rs`).
+>   The probe's division by `qH - pH` never meets zero, whatever the
+>   leaf: the bounds keep `pH <= h <= qH`, and the probe after either
+>   bound reaches `h` ends the search before the other can.
 >
 > Which calls flush, read in Oak 1.90.0 and observed in the image with
 > `JspRun` (plain Oak, Sling's `importBehavior` `besteffort`): every

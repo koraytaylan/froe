@@ -6,7 +6,6 @@
 use super::double_byte::Tables;
 use super::single_byte::UNMAPPABLE;
 use super::tables::{self, Row};
-use super::unicode::push_supplementary;
 use super::{ByteBuf, CharBuf, CoderResult, DecodeLoop};
 
 /// `HKSCS.Decoder.b2Min`, `b2Max`.
@@ -97,4 +96,10 @@ impl DecodeLoop for Hkscs {
         }
         CoderResult::Underflow
     }
+}
+
+/// `Character.highSurrogate(cp)`, `lowSurrogate(cp)`.
+fn push_supplementary(dst: &mut CharBuf<'_>, code_point: u32) {
+    dst.put((((code_point - 0x10000) >> 10) + 0xd800) as u16);
+    dst.put((((code_point - 0x10000) & 0x3ff) + 0xdc00) as u16);
 }

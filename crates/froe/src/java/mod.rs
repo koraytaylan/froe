@@ -34,16 +34,6 @@
 
 mod break_iterator;
 mod casing;
-/// The shared clean-room vector harness (`tests/clean_room/`), compiled
-/// once into the unit tests.
-#[cfg(test)]
-#[allow(
-    unreachable_pub,
-    clippy::pedantic,
-    reason = "the shared test-binary harness, compiled into the unit tests"
-)]
-#[path = "../../tests/clean_room/mod.rs"]
-pub(crate) mod clean_room;
 mod floating;
 mod iso8601;
 mod numbers;

@@ -15,9 +15,7 @@ use std::collections::HashSet;
 use super::character::{self, Stored};
 use super::normalizer::{Form, normalize_code_points, normalize_utf16};
 
-use crate::java::clean_room;
-
-use clean_room::{Case, Outcome};
+use crate::clean_room::{self, Case, Outcome};
 
 const LAST: u32 = 0x10_FFFF;
 

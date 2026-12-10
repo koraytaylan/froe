@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::java_map::JavaHashMap;
+use super::KeyedHashMap;
 use super::lexer::{Lexer, latin1};
 use super::number::java_parse_float;
 use super::resolver::XrefTrailerResolver;
@@ -33,7 +33,7 @@ pub(crate) struct CosParser<'a> {
     /// `xrefTrailerResolver`.
     pub(crate) resolver: XrefTrailerResolver,
     /// `bfSearchCOSObjectKeyOffsets`.
-    pub(crate) bf_objects: Option<JavaHashMap<ObjectKey, i64>>,
+    pub(crate) bf_objects: Option<KeyedHashMap<ObjectKey, i64>>,
     /// `lastEOFMarker`.
     pub(crate) last_eof_marker: Option<i64>,
     /// `bfSearchXRefTablesOffsets`.

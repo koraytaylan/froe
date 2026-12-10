@@ -6,7 +6,7 @@
 
 use super::to_lower_case;
 
-use crate::java::clean_room;
+use crate::clean_room;
 
 use clean_room::{Case, Outcome};
 
