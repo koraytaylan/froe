@@ -21,7 +21,7 @@ use super::normalizer::{Form, normalize_code_points, normalize_utf16};
     reason = "the shared test-binary harness, compiled into the unit tests"
 )]
 #[path = "../../../tests/clean_room/mod.rs"]
-mod clean_room;
+pub(crate) mod clean_room;
 
 use clean_room::{Case, Outcome};
 

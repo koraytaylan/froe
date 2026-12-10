@@ -1,0 +1,10 @@
+# The data the regex engine is built from; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE               OUTPUT                     ARGS
+RegexDataProbe.java   data-scripts.tsv           scripts
+RegexDataProbe.java   data-blocks.tsv.gz         blocks
+RegexDataProbe.java   data-names.tsv.gz          names
+RegexDataProbe.java   data-lookups.tsv           lookups
+RegexDataProbe.java   data-casing.tsv            casing
+RegexDataProbe.java   data-graph.tsv.gz          graph
+RegexDataProbe.java   data-graph-fuzz-seed-20261213.tsv.gz   graph-fuzz 20261213 20000
