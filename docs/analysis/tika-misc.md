@@ -76,6 +76,14 @@ name, or removed), `AvgCharacterWidth` (fontbox's f32 average, JDK
 `FontUnderlineThickness`; the body is `h1 Comments` and one paragraph per
 comment.
 
+`StartCharMetrics` sizes `new ArrayList(count)` before it reads a metric:
+a negative count is `IllegalArgumentException`; a count of
+`Integer.MAX_VALUE - 1` or more is `OutOfMemoryError: Requested array size
+exceeds VM limit` whatever the heap (the image's HotSpot, probed: `- 2` is
+`Java heap space` under `-Xmx64m`); an `Object[]` past 64 MiB below that
+is `Undecidable::Heap`. The `Error` matters where the AFM is embedded: it
+fails the container, which swallows an exception.
+
 ## DBFParser
 
 `DBFFileHeader` (version byte → MIME parameters, `IllegalArgument` on an

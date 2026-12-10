@@ -148,11 +148,13 @@ impl Embedded {
         let picture = match self.state {
             State::Nothing => None,
             // `new RTFObjDataParser(...)`: the class links against POI,
-            // which the image lacks, so it throws `NoClassDefFoundError`,
-            // a `LinkageError` nothing in Tika catches.
+            // which the image lacks, so it throws `NoClassDefFoundError`
+            // (for POI's `Ole10NativeException`, as the image reports for
+            // every object), a `LinkageError` nothing in Tika catches.
             State::ObjectData => {
                 return Err(Halt::failed(
-                    "NoClassDefFoundError: RTFObjDataParser needs Apache POI",
+                    "java.lang.NoClassDefFoundError: \
+                     org/apache/poi/poifs/filesystem/Ole10NativeException",
                 ));
             }
             State::Picture => Some(self.picture()),

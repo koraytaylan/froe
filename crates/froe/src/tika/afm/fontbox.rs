@@ -9,8 +9,11 @@
 //! every truncated file ends in "Unknown AFM key". Every exception the
 //! parse can throw (`IOException`, `NumberFormatException`,
 //! `NoSuchElementException`, `IllegalArgumentException` for a negative
-//! count, `OutOfMemoryError` for a huge one) makes Oak index
-//! `TextExtractionError`, so they are one failure here.
+//! count) makes Oak index `TextExtractionError`, so they are one failure
+//! here. A huge `StartCharMetrics` count is apart: `new ArrayList(count)`
+//! throws `OutOfMemoryError` — an `Error`, which escapes a container's
+//! parse where an exception does not — past the JVM's array limit, and
+//! below it whatever the heap decides.
 
 use crate::tika::javanum::{parse_float, parse_int};
 
@@ -47,13 +50,33 @@ impl FontMetrics {
     }
 }
 
-/// The parse failed (the message is for diagnostics only).
-pub(super) struct Failure(pub(super) String);
+/// How the parse failed.
+pub(super) enum Failure {
+    /// An exception (the message is for diagnostics only).
+    Thrown(String),
+    /// `new ArrayList(count)` past the JVM's array limit: the pinned
+    /// image's `HotSpot` refuses `Object[]` lengths of `Integer.MAX_VALUE -
+    /// 1` and more whatever its heap.
+    ArrayLimit,
+    /// `new ArrayList(count)`, an allocation of this many bytes the
+    /// JVM's heap decides.
+    Heap(u64),
+}
 
 type Parsed<T> = Result<T, Failure>;
 
+/// The longest `Object[]` the pinned image's `HotSpot` allocates: longer
+/// fails with `OutOfMemoryError: Requested array size exceeds VM limit`
+/// (probed: `Integer.MAX_VALUE - 1` and `Integer.MAX_VALUE` do, `- 2` is
+/// left to the heap).
+const LONGEST_ARRAY: i32 = i32::MAX - 2;
+
+/// The largest allocation taken to succeed in any heap the image may
+/// run with (as `midi::smf` takes it); past it the heap decides.
+const ALLOCATION_LIMIT: u64 = 64 << 20;
+
 fn fail<T>(message: impl Into<String>) -> Parsed<T> {
-    Err(Failure(message.into()))
+    Err(Failure::Thrown(message.into()))
 }
 
 /// The byte stream the parser reads.
@@ -267,8 +290,15 @@ pub(super) fn parse(input: &mut Input<'_>) -> Parsed<FontMetrics> {
                 if count < 0 {
                     return fail("IllegalArgumentException: Illegal Capacity");
                 }
-                // A count far beyond what the input can hold fails either
-                // way: at the allocation or at the end of the stream.
+                // `new ArrayList(count)`: an `Object[count]` of compressed
+                // references, before any metric is read.
+                if count > LONGEST_ARRAY {
+                    return Err(Failure::ArrayLimit);
+                }
+                let bytes = 16 + 4 * u64::from(count.unsigned_abs());
+                if bytes > ALLOCATION_LIMIT {
+                    return Err(Failure::Heap(bytes));
+                }
                 let mut widths = Vec::new();
                 for _ in 0..count {
                     widths.push(char_metric(input)?);

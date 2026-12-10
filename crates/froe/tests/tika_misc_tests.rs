@@ -85,6 +85,58 @@ fn afm_matches_the_images_tika() {
     tika_leaf::check_corpus("afm", froe::tika::afm::parse_afm, 0, true);
 }
 
+/// A `StartCharMetrics` count sizes `new ArrayList(count)` before any
+/// metric is read. The image's JVM refuses `Object[]` lengths of
+/// `Integer.MAX_VALUE - 1` and more with `OutOfMemoryError: Requested
+/// array size exceeds VM limit` whatever its heap (probed: `- 2` gives
+/// `Java heap space` under `-Xmx64m`); an array over 64 MiB is left to the
+/// heap; a smaller one is allocated and the truncated file fails as usual.
+#[test]
+fn a_huge_char_metrics_count_fails_as_the_jvm_does() {
+    use froe::java_charset::JdkCharsets;
+    use froe::tika::{ExtractionError, Metadata, Options, Undecidable};
+    let parse = |count: i64| {
+        let content = format!("StartFontMetrics 4.1\nStartCharMetrics {count}\nEndFontMetrics\n");
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        froe::tika::afm::parse_afm(
+            content.as_bytes(),
+            "application/x-font-adobe-metric",
+            &mut Metadata::new(),
+            options,
+        )
+    };
+    for count in [2_147_483_647, 2_147_483_646] {
+        let failed = parse(count).expect_err("throws");
+        assert!(failed.is_java_error(), "{count}: {failed:?}");
+        assert_eq!(
+            failed,
+            ExtractionError::Failed {
+                reason: "java.lang.OutOfMemoryError: Requested array size exceeds VM limit".into()
+            }
+        );
+    }
+    for count in [2_147_483_645, 16_777_213] {
+        assert!(
+            matches!(
+                parse(count),
+                Err(ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                })
+            ),
+            "{count}"
+        );
+    }
+    let failed = parse(16_777_212).expect_err("throws");
+    assert!(
+        matches!(failed, ExtractionError::Failed { .. }) && !failed.is_java_error(),
+        "{failed:?}"
+    );
+}
+
 #[test]
 fn dbf_matches_the_images_tika() {
     tika_leaf::check_corpus("dbf", froe::tika::dbf::parse_dbf, 0, true);

@@ -2,9 +2,11 @@
 pinned image decided (`OakParse`, scratch harness). Each picture ends where
 its text ends, past the detector's 64 KiB prefix; a name without `-ok` has
 its picture's CRC corrupted, so the zip stream throws at the read past the
-picture's data. Also: XLZ archives of 47 and 48 `.xlf` entries (the 48th
-nests `SecureContentHandler` 100 deep) and an ODT whose picture is an ODT
-whose own picture fails.
+picture's data. Also: CHM pictures (read whole, so `new HtmlParser()`'s
+NoClassDefFoundError follows even a failing read) and ODTs holding them;
+XLZ archives of 47 and 48 `.xlf` entries (the 48th nests
+`SecureContentHandler` 100 deep); and an ODT whose picture is an ODT whose
+own picture fails.
 
 Run with Python 3.9: `python3 odf-picture-reads.py` (writes the zip beside it).
 """
@@ -194,9 +196,19 @@ field = b'WORD'.ljust(11, b'\0') + b'C' + bytes(4) + bytes([16, 0]) + bytes(14)
 dbf = header + field + b'\r' + b''.join(b' ' + (b'word%05d' % i).ljust(16) for i in range(rows)) + b'\x1a'
 emit('dbf', 'dbf', dbf, both=False)
 
+# CHM: a file the extractor reads, after which `new HtmlParser()` throws
+# NoClassDefFoundError, and one whose ITSF version it refuses; and ODTs
+# holding the refused one's packages as their picture.
+chm = zipfile.ZipFile(FIX + '/chm.zip').read('0000.bin') + bytes(range(256)) * 300
+emit('chm', 'chm', chm)
+emit('chm-v9', 'chm', chm[:4] + bytes([9, 0, 0, 0]) + chm[8:])
+for name in ('chm-v9', 'chm-v9-ok'):
+    package(f'{out}/{name}-in-odt.odt', 'Pictures/a.odt', open(f'{out}/{name}.odt', 'rb').read(), False)
+
 KEEP = ['dbf.odt', 'afm-nl.odt', 'afm-nonl.odt', 'anpa-70k.odt', 'anpa-70k-ok.odt', 'anpa-512k-ok.odt',
         'anpa-600k.odt', 'midi.odt', 'mif-crlf.odt', 'wp-par.odt', 'nested-xlz.odt',
-        'xlz-47.xlz', 'xlz-48.xlz', 'odt-in-odt.odt']
+        'xlz-47.xlz', 'xlz-48.xlz', 'odt-in-odt.odt', 'chm.odt', 'chm-ok.odt', 'chm-v9.odt',
+        'chm-v9-ok.odt', 'chm-v9-in-odt.odt', 'chm-v9-ok-in-odt.odt']
 target = os.path.join(FIX, 'odf-picture-reads.zip')
 with zipfile.ZipFile(target, 'w') as z:
     for name in KEEP:

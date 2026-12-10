@@ -39,7 +39,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, stream: BlobStr
         } => {
             set_type(document, &content_type, encoding);
             Err(Halt::failed(
-                "NoClassDefFoundError: org/apache/commons/csv/CSVFormat",
+                "java.lang.NoClassDefFoundError: org/apache/commons/csv/CSVFormat",
             ))
         }
         TextAndCsv::Threw => Err(Halt::failed("IOException: the zip entry's read threw")),

@@ -95,7 +95,8 @@ fn parse_document(content: &[u8], document: &mut Document<'_>, options: Options<
     }
     if legacy::reaches_ex_guid(content) {
         return Err(Fault::thrown(
-            "NoClassDefFoundError: org/apache/poi/openxml4j/exceptions/InvalidOperationException",
+            "java.lang.NoClassDefFoundError: \
+             org/apache/poi/openxml4j/exceptions/InvalidOperationException",
         ));
     }
     legacy::dump_strings(content, document)

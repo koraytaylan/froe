@@ -1,0 +1,300 @@
+0000	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0001	org.apache.tika.exception.TikaException: can't copy beyond array length
+0002	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0003	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0004	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0005	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0006	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0007	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0008	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0009	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0010	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0011	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0012	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0013	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0014	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0015	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0016	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0017	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0018	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0019	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0020	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0021	org.apache.tika.exception.TikaException: can't copy beyond array length
+0022	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0023	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0024	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0025	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0026	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0027	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0028	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0029	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0030	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0031	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0032	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0033	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0034	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0035	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0036	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0037	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0038	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0039	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0040	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0041	org.apache.tika.parser.chm.exception.ChmParsingException: unsupported chm format
+0042	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0043	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0044	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0045	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0046	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0047	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0048	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0049	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0050	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0051	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0052	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0053	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0054	org.apache.tika.parser.chm.exception.ChmParsingException: window size / resetInterval should be more than 1
+0055	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0056	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0057	org.apache.tika.exception.TikaException: can't copy beyond array length
+0058	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0059	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0060	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0061	org.apache.tika.exception.TikaException: can't copy beyond array length
+0062	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0063	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0064	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0065	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0066	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0067	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0068	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0069	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0070	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0071	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0072	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0073	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0074	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0075	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0076	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0077	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0078	org.apache.tika.exception.TikaException: can't copy beyond array length
+0079	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0080	org.apache.tika.exception.TikaException: can't copy beyond array length
+0081	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0082	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0083	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0084	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0085	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0086	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0087	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0088	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0089	org.apache.tika.exception.TikaException: can't copy beyond array length
+0090	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0091	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0092	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0093	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0094	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0095	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0096	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0097	org.apache.tika.exception.TikaException: can't copy beyond array length
+0098	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0099	org.apache.tika.exception.TikaException: can't copy beyond array length
+0100	org.apache.tika.exception.TikaException: can't copy beyond array length
+0101	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0102	org.apache.tika.exception.TikaException: can't copy beyond array length
+0103	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0104	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0105	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0106	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0107	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0108	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0109	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0110	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0111	org.apache.tika.exception.TikaException: seems not valid file
+0112	org.apache.tika.exception.TikaException: org.apache.tika.parser.chm.accessor.ChmPmglHeader we only know how to deal with a 0x14 byte structures
+0113	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0114	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0115	org.apache.tika.exception.TikaException: can't copy beyond array length
+0116	org.apache.tika.exception.TikaException: can't copy beyond array length
+0117	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0118	org.apache.tika.exception.TikaException: can't copy beyond array length
+0119	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0120	org.apache.tika.exception.TikaException: Unexpected RuntimeException from org.apache.tika.parser.chm.ChmParser@662b4c69
+0121	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0122	org.apache.tika.exception.TikaException: can't copy beyond array length
+0123	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0124	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0125	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0126	org.apache.tika.exception.TikaException: can't copy beyond array length
+0127	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0128	org.apache.tika.parser.chm.exception.ChmParsingException: unsupported chm format
+0129	org.apache.tika.exception.TikaException: Bad PMGLheader.FreeSpace=-2
+0130	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0131	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0132	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0133	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0134	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0135	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0136	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0137	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0138	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0139	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0140	org.apache.tika.exception.TikaException: can't copy beyond array length
+0141	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0142	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0143	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0144	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0145	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0146	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0147	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0148	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0149	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0150	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0151	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0152	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0153	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0154	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0155	org.apache.tika.parser.chm.exception.ChmParsingException: we want at least 0x18 bytes
+0156	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0157	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0158	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0159	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0160	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0161	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0162	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0163	org.apache.tika.exception.TikaException: can't copy beyond array length
+0164	org.apache.tika.exception.TikaException: unknown v3 header lenght
+0165	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0166	org.apache.tika.exception.TikaException: seems not valid file
+0167	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0168	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0169	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0170	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0171	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0172	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0173	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0174	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0175	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0176	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0177	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0178	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0179	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0180	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0181	org.apache.tika.exception.TikaException: seems not valid file
+0182	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0183	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0184	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0185	org.apache.tika.exception.TikaException: can't copy beyond array length
+0186	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0187	org.apache.tika.exception.TikaException: can't copy beyond array length
+0188	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0189	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0190	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0191	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0192	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0193	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0194	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0195	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0196	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0197	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0198	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0199	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0200	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0201	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0202	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0203	org.apache.tika.parser.chm.exception.ChmParsingException: window size / resetInterval should be more than zero
+0204	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0205	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0206	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0207	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0208	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0209	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0210	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0211	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0212	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0213	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0214	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0215	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0216	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0217	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0218	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0219	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0220	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0221	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0222	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0223	org.apache.tika.exception.TikaException: can't copy beyond array length
+0224	org.apache.tika.exception.TikaException: can't copy beyond array length
+0225	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0226	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0227	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0228	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0229	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0230	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0231	org.apache.tika.parser.chm.exception.ChmParsingException: unsupported chm format
+0232	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0233	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0234	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0235	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0236	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0237	org.apache.tika.parser.chm.exception.ChmParsingException: we want at least 0x18 bytes
+0238	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0239	org.apache.tika.exception.TikaException: can't copy beyond array length
+0240	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0241	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0242	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0243	org.apache.tika.exception.TikaException: Bad PMGLheader.FreeSpace=-2
+0244	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0245	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0246	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0247	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0248	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0249	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0250	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0251	org.apache.tika.exception.TikaException: can't copy beyond array length
+0252	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0253	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0254	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0255	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0256	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0257	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0258	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0259	org.apache.tika.exception.TikaException: seems not valid file
+0260	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0261	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0262	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0263	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0264	org.apache.tika.exception.TikaException: can't copy beyond array length
+0265	org.apache.tika.exception.TikaException: can't copy beyond array length
+0266	org.apache.tika.exception.TikaException: can't copy beyond array length
+0267	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0268	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0269	org.apache.tika.exception.TikaException: can't copy beyond array length
+0270	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0271	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0272	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0273	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0274	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0275	org.apache.tika.parser.chm.exception.ChmParsingException: !=ChmConstants.CHM_VER_1
+0276	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0277	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0278	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0279	org.apache.tika.exception.TikaException: can't copy beyond array length
+0280	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0281	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0282	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0283	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0284	org.apache.tika.exception.TikaException: seems not valid file
+0285	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0286	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0287	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0288	org.apache.tika.parser.chm.exception.ChmParsingException: unsupported chm format
+0289	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0290	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0291	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0292	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0293	org.apache.tika.exception.TikaException: can't copy beyond array length
+0294	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0295	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0296	org.apache.tika.exception.TikaException: seems not valid file
+0297	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0298	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
+0299	java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema
