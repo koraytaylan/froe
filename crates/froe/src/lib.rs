@@ -84,6 +84,17 @@
 #[cfg(test)]
 extern crate self as froe;
 
+// The clean-room differential harness (`tests/clean_room/`), shared by the
+// integration tests and the unit-test parity suites.
+#[cfg(test)]
+#[allow(
+    unreachable_pub,
+    clippy::pedantic,
+    reason = "the shared test-binary harness, compiled into the unit tests"
+)]
+#[path = "../tests/clean_room/mod.rs"]
+pub(crate) mod clean_room;
+
 pub(crate) mod cache;
 pub mod checksum;
 pub mod content;

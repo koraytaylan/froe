@@ -75,8 +75,8 @@ fn copy_of_in_launch<K: StoredKey + Clone>(set: &JavaHashSet<K>, salt: u32) -> V
 #[cfg(test)]
 mod tests {
     use super::{copy_of_in_launch, set_of, set_of_in_launch};
+    use crate::clean_room;
     use crate::java_hash::JavaHashSet;
-    use crate::java_hash::probe_tests::clean_room;
 
     /// One recorded row: `Set.of` or `Set.copyOf`, its keys, its order.
     struct Row {

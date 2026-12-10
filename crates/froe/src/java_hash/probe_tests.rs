@@ -13,14 +13,7 @@ use super::concurrent_set::ConcurrentHashSet;
 use super::{JavaHashMap, JavaHashSet, StoredKey};
 use crate::tika::pdf::cos::ObjectKey;
 
-#[path = "../../tests/clean_room/mod.rs"]
-#[allow(
-    unreachable_pub,
-    reason = "the harness is shared with the integration tests"
-)]
-pub(super) mod clean_room;
-
-use clean_room::{Case, Outcome, VectorFile};
+use crate::clean_room::{self, Case, Outcome, VectorFile};
 
 const HAND_PICKED: &str = "wp3-hash-collections/hash-order.tsv.gz";
 const FUZZ: &str = "wp3-hash-collections/hash-order-fuzz-seed-20261210.tsv.gz";

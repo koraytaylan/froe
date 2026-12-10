@@ -51,7 +51,7 @@ pub(crate) fn append_map<K, V>(
 #[cfg(test)]
 mod tests {
     use super::{append_collection, append_map};
-    use crate::java_hash::probe_tests::clean_room;
+    use crate::clean_room;
     use crate::java_hash::{JavaHashMap, JavaHashSet};
     use crate::tika::jlang::double_to_string;
 
