@@ -288,8 +288,13 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   EUC-JP and `Shift_JIS`, preferring the one that reads further, then
   `looksLikeJapanese`: a cut after the first byte of a pair can turn
   EUC-JP into `Shift_JIS`. The port parses with the whole-stream decode;
-  when the reads give other characters, it parses again with what they
-  gave (`hyphenation::load`, at most 16 runs).
+  when a reader's reads give other characters, it parses again with what
+  they gave (`hyphenation::load`), keyed by the reader's occurrence (the
+  how-manieth cut-dependent reader the parse opened), not by its bytes:
+  two readers of one stream can decide differently. The runs settle: up
+  to the first reader whose reads diverge a run is Java's parse, so the
+  next one reads that reader as Java does and diverges, if at all, at a
+  later one; a parse opens finitely many readers. Nothing is refused.
 * **Where a reader error surfaces.** `RewindableInputStream` first returns
   the sniffed bytes (4 minus any byte order mark; 3 for UTF-8, 4 for UTF-16
   and UCS with an argument, otherwise 0), then reads 28 bytes, then one
@@ -542,7 +547,8 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     the two trees are resolved exactly: `data/image/files/` lists them and
     carries each readable one up to where a UTF-8 scan must stop (the first
     malformed sequence or character XML forbids, plus a margin for the
-    reads under way), 4.08 MB in all.
+    reads under way), and whole one with markup (`<`, `&`) before that
+    point, 4.10 MB in all.
   * The network: `http:`, `https:`, `ftp:` and `file:` URLs with a host
     (an FTP connection) once they parse; past the parse, what happens
     depends on the deployment's network, proxies and the JVM options
@@ -578,19 +584,39 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   it installs — not the definition's or the content's, so froe does not
   carry them (111,102 entries, 215 MB) and refuses the read, naming the
   entry.
-* **Unreachable** (kept as refusals, never met): what only an external
-  subset, a parameter entity or an external entity's bytes can hold, which
-  come from the image's files or its module image (a `jar:` entry is
-  refused first), and none of which holds it. `image_files_load_as_in_the_image`
-  reads every file and every non-class resource (each module's
-  `module-info.class` standing for its class files) in all six contexts
-  and meets none: the external subset ending inside a declaration or an
-  ignored section (where Xerces reads on in the document), `<!ENTITY%`,
-  a parameter entity reference naming the entity a declaration declares
-  or inside an entity value, a read past the carried bytes (so no file
-  needs more of its bytes carried), a partly carried file read with a
-  reader other than UTF-8 or switching encodings. Every class file starts
-  with `CA FE`, a malformed UTF-8 sequence at its first byte. A system
+* **Impossible, and proven so** (no refusal: the port asserts them, each
+  `expect` or assertion with a `# Panics` proof): what only an external
+  subset, an external parameter entity or an external entity's text can
+  hold. That text is a resource of the image — a file of its JDK or
+  bundles, a directory listing, a module image resource, the bundled
+  `hyphenation.dtd` — since every other load is refused, as decided,
+  before its text is read. So what a grammar can make of it is fixed by
+  the resource, unless the grammar can steer its parse:
+  * In the DTD a grammar steers external text only through a reference
+    in it — a parameter entity reference (the grammar's own declarations
+    come first and win), a conditional section's keyword, an entity
+    reference in an attribute default. `external_dtd_text_meets_no_reference`
+    reads every resource as the external subset and as a parameter
+    entity, XML 1.0 and 1.1, and meets none before the parse stops; those
+    that parse to their end (`config.dtd` of `java.xml.crypto`, the
+    bundled DTD) end outside markup. So the scanner never reads, outside
+    the internal subset, `<!ENTITY%`, a parameter entity reference naming
+    the entity a declaration declares or inside an entity value, a
+    conditional section, or an external subset ending inside a
+    declaration or an ignored section (where Xerces reads on in the
+    document) (`subset::EXTERNAL_TEXT`).
+  * A partly carried file is read with `UTF8Reader` and holds no markup up
+    to and including the first malformed sequence or character XML
+    forbids, where any parse of it stops
+    (`partly_carried_resources_hold_no_markup_before_their_stop`; the four
+    that held markup there, `legal/java.desktop/freetype.md` and three
+    `.properties` resources, are now carried whole). So none begins with
+    a text declaration switching its reader, and as a general entity it is
+    character data no grammar steers: the six contexts
+    `image_files_load_as_in_the_image` reads (each module's
+    `module-info.class` standing for its class files, which all start with
+    `CA FE`, malformed at the first byte) are all its parses, and none
+    reads past the carried bytes. A system
   identifier with a surrogate never reaches the expansion:
   `scanExternalID` rejects any surrogate in a system literal, a pair
   included (`InvalidCharInSystemID`). The bundled `hyphenation.dtd` is
@@ -823,10 +849,16 @@ Hunspell affix condition alike. What is refused:
     earlier parses on the thread filled;
   * a directory listing whose order the file system decides;
   * a `jar:` URL's jar file copied into a temporary file (a jar file that
-    is not a local `file:` one).
+    is not a local `file:` one);
+  * an entry of a jar archive the deployment ships — its JDK's `jmods`
+    and `lib` archives, its OSGi bundles: the deployment's classes and
+    files (§3).
 
-  Not carried (Oak indexes these): an entry of a jar archive the image
-  ships (§3 gives the archives and what carrying them would take).
+  Every `R-hyphenation-xml` refusal names one of these. Nothing the port
+  lacks is refused under it: `x-JISAutoDetect` reads are followed until
+  they settle, and what only external DTD text or a partly carried file
+  could hold is proven impossible and asserted, not refused (§3,
+  "Impossible, and proven so").
 
 Exception messages are UTF-16 as Java's are: a message quoting an unpaired
 surrogate (a float payload, a mapping rule's key, a class name) is kept

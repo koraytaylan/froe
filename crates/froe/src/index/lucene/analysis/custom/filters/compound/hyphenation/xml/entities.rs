@@ -126,7 +126,7 @@ impl Scanner<'_> {
                 let offset = failure.offset.checked_sub(setup.skip)?;
                 Some((offset, surrogate_bits(failure.bits)))
             });
-            let decoded = decode::decode_carried(rest, &setup.reader, eager)?;
+            let decoded = decode::decode_carried(rest, &setup.reader, eager);
             let cut = decoded
                 .error
                 .as_ref()
@@ -252,6 +252,11 @@ impl Scanner<'_> {
 
     /// `setEncoding` for the innermost external entity: the rest of it read
     /// with the declared encoding's reader.
+    ///
+    /// # Panics
+    ///
+    /// For a partly carried file, which cannot be: none begins with a text
+    /// declaration (`super::decode::decode_carried`).
     fn switch_entity_encoding(&mut self, name: &str) -> Result<(), XmlError> {
         let (at, source) = self.entity_source();
         let Some(source) = source else {
@@ -262,12 +267,10 @@ impl Scanner<'_> {
             Declared::Fatal(message) => return Err(self.fatal(message)),
             Declared::Switch(reader) => reader,
         };
-        if self.entity_truncated() {
-            return Err(Unsupported(format!(
-                "a file the image's data carries in part, read on in the encoding {name}"
-            ))
-            .into());
-        }
+        assert!(
+            !self.entity_truncated(),
+            "a partly carried file begins with no text declaration"
+        );
         let byte = source.starts.get(at).copied().unwrap_or(source.bytes.len());
         let bytes = &source.bytes[byte..];
         let rest = decode::decode(bytes, &reader);

@@ -30,12 +30,13 @@ in `files/listing.txt`.
 
 ### `contents.bin`
 
-The carried bytes, in line order, 4,184,644 bytes in all: each resource up
+The carried bytes, in line order, 4,212,394 bytes in all: each resource up
 to where a UTF-8 scan must stop (its first malformed sequence or character
 XML forbids, plus 64 bytes), past that to an eager failure the reads under
-way could reach, a resource whose first bytes select another reader whole
-up to 64 KiB, and nothing past 1 MiB, as `ImageFiles` carries a file. 222
-resources are carried whole. A read past the carried bytes is refused.
+way could reach, a resource with markup (`<` or `&`) up to that stop whole,
+a resource whose first bytes select another reader whole up to 64 KiB, and
+nothing past 1 MiB, as `ImageFiles` carries a file. 219 resources are
+carried whole. No parse reads past the carried bytes (`custom::filters::compound::hyphenation::xml::sweep`).
 
 The resources are the image's Temurin JDK's (GPLv2 with the Classpath
 Exception).

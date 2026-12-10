@@ -13,7 +13,6 @@
 //! `arrangeCapacity`) loads after what the buffer holds, or first moves
 //! the rest to its start when the string would not fit.
 
-use super::Unsupported;
 use super::XmlError;
 use super::chars;
 use super::input::Scanner;
@@ -130,27 +129,37 @@ impl Scanner<'_> {
     }
 
     /// What a load gives, raised.
+    ///
+    /// # Panics
+    ///
+    /// At a read past the bytes the image's data carries of a file, which
+    /// no grammar makes. A partly carried file is read with `UTF8Reader`
+    /// and holds no markup (`<`, `&`) up to its first malformed sequence or
+    /// character XML forbids
+    /// (`super::sweep::partly_carried_resources_hold_no_markup_before_their_stop`),
+    /// so no grammar steers its parse: read as a general entity it is
+    /// character data, in the DTD it is text the grammar does not reach
+    /// into (`super::subset::EXTERNAL_TEXT`). Its parse in each of the six
+    /// contexts a file is read in is the one
+    /// `super::sweep::image_files_load_as_in_the_image` runs, and none
+    /// reads past the carried bytes.
     pub(super) fn raise(&self, loaded: Loaded) -> Result<bool, XmlError> {
         match loaded {
             Loaded::More => Ok(true),
             Loaded::End => Ok(false),
             Loaded::Failed(message) => Err(self.decode_failure(&message)),
             Loaded::Refused(refusal) => Err(refusal.into()),
-            Loaded::Truncated => Err(Unsupported(self.truncation()).into()),
+            Loaded::Truncated => unreachable!(
+                "no parse reads past the bytes the image's data carries: {}",
+                self.truncation()
+            ),
             Loaded::Diverged {
-                charset,
+                occurrence,
                 bytes,
                 units,
             } => {
-                if super::decode::remember(charset, &bytes, units) {
-                    Err(XmlError::Rerun)
-                } else {
-                    Err(Unsupported(format!(
-                        "the {} reads of an entity that do not settle on one decoding",
-                        charset.name()
-                    ))
-                    .into())
-                }
+                super::decode::remember(occurrence, &bytes, units);
+                Err(XmlError::Rerun)
             }
         }
     }

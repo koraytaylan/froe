@@ -20,8 +20,9 @@ import java.util.*;
  * gets) stops at the first malformed sequence or character XML does not allow; the bytes up to there
  * and 64 more are carried, and up to four bytes past UTF8Reader's first eager failure (a four-byte
  * sequence beyond U+10FFFF) when that lies within the reads that could be under way there. A file
- * whose first bytes select another reader (UTF-16, UCS-4, EBCDIC) is carried whole up to 64 KiB. No
- * file is carried past 1 MiB. The walk stays on the root file system: /proc, /sys, /dev and other
+ * with markup ('<' or '&') up to that stop is carried whole: a grammar's own declarations can steer
+ * how far the parse of such a file reads. A file whose first bytes select another reader (UTF-16,
+ * UCS-4, EBCDIC) is carried whole up to 64 KiB. No file is carried past 1 MiB. The walk stays on the root file system: /proc, /sys, /dev and other
  * mounts are listed, their content not.
  */
 public class ImageFiles {
@@ -97,6 +98,9 @@ public class ImageFiles {
     static int carried(byte[] bytes) {
         if (otherReader(bytes)) return Math.min(bytes.length, OTHER_READER_LIMIT);
         int stop = stop(bytes);
+        for (int at = 0; at <= stop && at < bytes.length; at++) {
+            if (bytes[at] == '<' || bytes[at] == '&') return bytes.length;
+        }
         int carried = Math.min(bytes.length, stop + MARGIN);
         int eager = eagerUtf8(bytes);
         if (eager >= 0 && eager < stop + 4 * 8192 + 32) carried = Math.max(carried, Math.min(bytes.length, eager + 4));

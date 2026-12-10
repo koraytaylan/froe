@@ -538,22 +538,29 @@ impl<'handler> Scanner<'handler> {
 
     /// Whether the innermost entity has no more characters (a malformed
     /// sequence next raising instead).
+    ///
+    /// # Panics
+    ///
+    /// At the end of a partly carried file without a model, or of an
+    /// external subset inside a declaration, neither of which can be: a
+    /// partly carried file is read with `UTF8Reader`, which always has one
+    /// (`super::decode::decode_carried`), and no external subset ends inside
+    /// markup ([`super::subset::EXTERNAL_TEXT`]).
     pub(super) fn at_end(&self) -> Result<bool, XmlError> {
         self.leave_finished_parameters()?;
         if !self.exhausted()? {
             return Ok(false);
         }
         let entity = self.top();
-        if let Some(refusal) = entity.truncated.as_ref().filter(|_| entity.model.is_none()) {
-            return Err(Unsupported(refusal.clone()).into());
-        }
-        if entity.kind == EntityKind::Subset && self.markup_depth > entity.markup_depth {
-            return Err(Unsupported(
-                "the external subset ending inside a declaration, where Xerces reads on in the document"
-                    .to_owned(),
-            )
-            .into());
-        }
+        assert!(
+            entity.truncated.is_none() || entity.model.is_some(),
+            "a partly carried file is read with UTF8Reader, which has a model"
+        );
+        assert!(
+            entity.kind != EntityKind::Subset || self.markup_depth <= entity.markup_depth,
+            "{}",
+            super::subset::EXTERNAL_TEXT
+        );
         Ok(true)
     }
 

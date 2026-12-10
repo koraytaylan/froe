@@ -47,13 +47,16 @@ four directories above them. 52 KB.
 
 ### `files/contents.bin`
 
-The carried bytes, 4,081,503 bytes in all: each readable file of the JDK
+The carried bytes, 4,100,395 bytes in all: each readable file of the JDK
 and the bundles up to where a UTF-8 scan of it must stop (its first
 malformed sequence or character XML forbids, plus a margin for the reads
-under way), as `ImageFiles` carried it: 120 of the 507 files whole, the
-other 387 (binaries and archives, mostly) up to that point.
+under way), a file with markup (`<` or `&`) up to that stop whole, as
+`ImageFiles` carried it: 121 of the 507 files whole, the other 386
+(binaries and archives, mostly) up to that point.
 
-A read past the carried bytes is refused, never guessed.
+No parse reads past the carried bytes: what a grammar can make of a
+partly carried file is fixed by the file, which holds no markup before its
+stop (`custom::filters::compound::hyphenation::xml::sweep`).
 
 The files are the image's own: the Temurin JDK (GPLv2 with the Classpath
 Exception) and the Apache Sling and Oak bundles (Apache-2.0).

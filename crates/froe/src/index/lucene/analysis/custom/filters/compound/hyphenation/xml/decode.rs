@@ -15,9 +15,8 @@
 //! as the read meeting its first non-ASCII byte decides.
 
 use super::super::super::super::super::charsets::{CharsetLookup, JavaCharsets, JavaDecoder};
-use super::Unsupported;
 use crate::java_charset::Charset;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 /// `Entity.ScannedEntity.DEFAULT_XMLDECL_BUFFER_SIZE`: the first unbuffered
@@ -147,17 +146,23 @@ pub(super) fn decode(bytes: &[u8], reader: &Reader) -> Decoded {
 /// characters before the cut (a sequence the cut splits is not an error),
 /// and the file's first eager `UTF8Reader` failure past the cut, at
 /// `eager` with its message, if nothing fails before.
+///
+/// # Panics
+///
+/// If `reader` is not `UTF8Reader`, which cannot be: `ImageFiles` carries
+/// a file whose first bytes select another reader whole up to 64 KiB, and
+/// none is larger; no partly carried file holds markup before its stop,
+/// so none begins with a text declaration naming another encoding
+/// (`super::sweep::partly_carried_resources_hold_no_markup_before_their_stop`).
 pub(super) fn decode_carried(
     bytes: &[u8],
     reader: &Reader,
     eager: Option<(usize, String)>,
-) -> Result<Decoded, Unsupported> {
-    if !matches!(reader, Reader::Utf8) {
-        return Err(Unsupported(
-            "a file the image's data carries in part, read with a reader other than UTF-8"
-                .to_owned(),
-        ));
-    }
+) -> Decoded {
+    assert!(
+        matches!(reader, Reader::Utf8),
+        "a partly carried file is read with UTF8Reader"
+    );
     let mut decoded = decode_utf8(bytes);
     if decoded
         .error
@@ -175,7 +180,7 @@ pub(super) fn decode_carried(
             eager: true,
         });
     }
-    Ok(decoded)
+    decoded
 }
 /// `InputStreamReader`: no error, and no offsets but for single-byte
 /// charsets, where they are the units'.
@@ -363,8 +368,8 @@ fn utf8_sequence(bytes: &[u8]) -> Result<(u32, usize), (String, bool)> {
 /// `x-JISAutoDetect`, which the set of charsets leaves undecided because
 /// its decoder depends on where the reads cut the stream, is read here:
 /// `super::reads` follows Xerces' reads, and a parse whose reads chose
-/// another decoder than the whole-stream guess is run again with what they
-/// chose ([`redecoded`]).
+/// another decoder than the one this run used is run again with what they
+/// chose ([`redecoded`], [`remember`]).
 pub(super) fn java_reader(
     charsets: &dyn JavaCharsets,
     name: &str,
@@ -386,38 +391,77 @@ pub(super) fn java_reader(
 /// The charset whose decoding depends on the reads' cuts.
 pub(super) const CUT_DEPENDENT: &str = "x-JISAutoDetect";
 
-/// Characters by charset name and bytes.
-type Decodings = HashMap<(&'static str, Vec<u8>), Vec<u16>>;
+/// The bytes a cut-dependent reader read and the characters its reads
+/// gave, by the reader's occurrence: the how-manieth such reader the parse
+/// opened.
+type Decodings = HashMap<usize, (Vec<u8>, Vec<u16>)>;
 
 thread_local! {
-    /// What Xerces' reads made of a cut-dependent stream in an earlier run
-    /// of the parse under way, by charset and bytes.
-    static REDECODED: RefCell<Decodings> =
-        RefCell::new(HashMap::new());
+    /// What Xerces' reads made of each cut-dependent reader's stream in an
+    /// earlier run of the parse under way.
+    static REDECODED: RefCell<Decodings> = RefCell::new(HashMap::new());
+    /// How many cut-dependent readers this run opened.
+    static OPENED: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The characters an earlier run's reads gave for `bytes` in `charset`.
+/// The characters an earlier run's reads gave for the cut-dependent reader
+/// about to open over `bytes`: decoding comes before its model opens it
+/// ([`open_occurrence`]), so it is the occurrence after those opened.
 fn redecoded(charset: Charset, bytes: &[u8]) -> Option<Vec<u16>> {
-    REDECODED.with(|map| map.borrow().get(&(charset.name(), bytes.to_vec())).cloned())
+    if charset.name() != CUT_DEPENDENT {
+        return None;
+    }
+    let occurrence = OPENED.with(Cell::get);
+    REDECODED.with(|map| {
+        map.borrow()
+            .get(&occurrence)
+            .filter(|(read, _)| read == bytes)
+            .map(|(_, units)| units.clone())
+    })
 }
 
-/// Keeps what the reads gave for the next run; `false` when that run
-/// already had it (the reads would not settle).
-pub(super) fn remember(charset: Charset, bytes: &[u8], units: Vec<u16>) -> bool {
+/// Counts a cut-dependent reader the parse opens: its occurrence.
+pub(super) fn open_occurrence() -> usize {
+    OPENED.with(|opened| {
+        let occurrence = opened.get();
+        opened.set(occurrence + 1);
+        occurrence
+    })
+}
+
+/// Keeps what the reads of the cut-dependent reader `occurrence` gave over
+/// `bytes`, for the next run.
+///
+/// # Panics
+///
+/// If this run already decoded that reader as its reads give, which cannot
+/// be: a reader's reads diverge only from characters other than the ones
+/// this run decoded it with ([`redecoded`]), so what they gave differs from
+/// what was kept. The runs therefore settle: up to the first reader whose
+/// reads diverge, a run is Java's parse (every earlier reader read as its
+/// reads give, the same readers opened in the same order), so the next run
+/// reads that reader as Java does and diverges, if at all, at a later one;
+/// a parse opens finitely many readers.
+pub(super) fn remember(occurrence: usize, bytes: &[u8], units: Vec<u16>) {
     REDECODED.with(|map| {
         let mut map = map.borrow_mut();
-        let key = (charset.name(), bytes.to_vec());
-        if map.get(&key) == Some(&units) {
-            return false;
-        }
-        map.insert(key, units);
-        true
-    })
+        let previous = map.insert(occurrence, (bytes.to_vec(), units));
+        assert!(
+            previous.as_ref() != map.get(&occurrence),
+            "a cut-dependent reader's reads diverge only from the characters this run decoded it with"
+        );
+    });
+}
+
+/// Starts a run of the parse: no cut-dependent reader opened yet.
+pub(super) fn start_run() {
+    OPENED.with(|opened| opened.set(0));
 }
 
 /// Forgets what earlier parses' reads gave.
 pub(super) fn forget() {
     REDECODED.with(|map| map.borrow_mut().clear());
+    start_run();
 }
 
 /// Why `InputStreamReader` gave no reader.
@@ -426,4 +470,36 @@ pub(super) enum JavaReaderError {
     Missing,
     /// A charset whose decoding the port cannot decide: the reason.
     Undecidable(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CUT_DEPENDENT, forget, open_occurrence, redecoded, remember, start_run};
+    use crate::java_charset::Charset;
+
+    /// Two readers over the same bytes whose reads decide differently keep
+    /// their own characters: the runs settle where a key by bytes would
+    /// make them alternate.
+    #[test]
+    fn each_cut_dependent_reader_keeps_what_its_reads_gave() {
+        let charset = Charset::for_name(CUT_DEPENDENT).expect("the image's charset");
+        forget();
+        remember(0, b"same", vec![1]);
+        remember(1, b"same", vec![2]);
+        start_run();
+        assert_eq!(redecoded(charset, b"same"), Some(vec![1]));
+        assert_eq!(open_occurrence(), 0);
+        assert_eq!(redecoded(charset, b"same"), Some(vec![2]));
+        assert_eq!(open_occurrence(), 1);
+        assert_eq!(redecoded(charset, b"same"), None);
+        forget();
+    }
+
+    #[test]
+    #[should_panic(expected = "diverge only from the characters this run decoded it with")]
+    fn a_reader_whose_reads_gave_what_it_was_decoded_with_cannot_diverge() {
+        forget();
+        remember(0, b"same", vec![1]);
+        remember(0, b"same", vec![1]);
+    }
 }

@@ -6,12 +6,12 @@
 
 use std::rc::Rc;
 
+use super::XmlError;
 use super::chars;
 use super::dtd::{EntityDeclaration, ParameterEntity};
 use super::entities::ExternalReference;
 use super::input::{EntityKind, Scanner, dtd_driver_end};
 use super::loads::Scan;
-use super::{Unsupported, XmlError};
 
 /// `MSG_MARKUP_NOT_RECOGNIZED_IN_DTD`.
 pub(super) const MARKUP_NOT_RECOGNIZED: &str = "The markup declarations contained or pointed to by the document type declaration must be well-formed.";
@@ -122,6 +122,7 @@ impl Scanner<'_> {
     /// is read from its first character, an external one after its text
     /// declaration. A reference to an open one is `RecursiveReference`.
     pub(super) fn start_parameter_entity(&mut self, name: &[u16]) -> Result<(), XmlError> {
+        self.note_external_markup();
         let display = |name: &[u16]| format!("%{}", text(name));
         let open: Vec<Vec<u16>> = self.parameter_entity_names();
         let found = open.iter().rposition(|entity| entity == name);
@@ -497,6 +498,12 @@ impl Scanner<'_> {
 
     /// `scanEntityDecl`; the internal subset allows no parameter entity
     /// reference in it.
+    ///
+    /// # Panics
+    ///
+    /// At a parameter entity reference after `<!ENTITY` outside the
+    /// internal subset, which no grammar reaches
+    /// ([`super::subset::EXTERNAL_TEXT`]).
     fn scan_entity_declaration(&mut self) -> Result<(), XmlError> {
         const SPACE: &str = "White space is required after \"<!ENTITY\" in the entity declaration.";
         let internal = self.scanning_internal_subset();
@@ -504,11 +511,8 @@ impl Scanner<'_> {
         if !internal && self.peek()? == Some(u16::from(b'%')) {
             let declares = self.peek_at(1).is_some_and(super::input::is_space);
             if !saw_space || !declares {
-                return Err(Unsupported(
-                    "a parameter entity reference naming the entity a declaration declares"
-                        .to_owned(),
-                )
-                .into());
+                self.note_external_markup();
+                unreachable!("{}", super::subset::EXTERNAL_TEXT);
             }
         }
         if !saw_space {
@@ -728,6 +732,12 @@ impl Scanner<'_> {
 
     /// What stops `scanLiteral` in an entity value: a reference, a
     /// surrogate, an invalid character, or markup taken as it is.
+    ///
+    /// # Panics
+    ///
+    /// At a parameter entity reference in an entity value outside the
+    /// internal subset, which no grammar reaches
+    /// ([`super::subset::EXTERNAL_TEXT`]).
     fn scan_entity_value_markup(
         &mut self,
         unit: u16,
@@ -764,11 +774,8 @@ impl Scanner<'_> {
                 return Err(self.expected(parameter_semicolon(&name)));
             }
             if !self.scanning_internal_subset() {
-                return Err(Unsupported(
-                    "a parameter entity reference in an entity value outside the internal subset"
-                        .to_owned(),
-                )
-                .into());
+                self.note_external_markup();
+                unreachable!("{}", super::subset::EXTERNAL_TEXT);
             }
             return Err(self.fatal(format!(
                 "The parameter entity reference \"%{};\" cannot occur within markup in the internal subset of the DTD.",

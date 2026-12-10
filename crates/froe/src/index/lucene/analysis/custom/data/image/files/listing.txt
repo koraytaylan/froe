@@ -163,7 +163,7 @@
 38 SSEMBLY_EXCEPTION l 777 0 0 -> ../java.base/ASSEMBLY_EXCEPTION
 37 LICENSE l 777 0 0 -> ../java.base/LICENSE
 37 colorimaging.md f 444 0 0 167 167
-37 freetype.md f 444 0 0 30422 11530
+37 freetype.md f 444 0 0 30422 30422
 37 giflib.md f 444 0 0 1646 1646
 37 harfbuzz.md f 444 0 0 3628 3628
 37 jpeg.md f 444 0 0 3474 3474

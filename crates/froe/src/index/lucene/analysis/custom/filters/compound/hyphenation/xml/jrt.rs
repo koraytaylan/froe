@@ -79,6 +79,14 @@ fn resources() -> &'static HashMap<String, Resource> {
     })
 }
 
+/// Every resource, by `module/name`, in no order.
+#[cfg(test)]
+pub(super) fn all() -> impl Iterator<Item = (&'static str, &'static Resource)> {
+    resources()
+        .iter()
+        .map(|(name, resource)| (name.as_str(), resource))
+}
+
 /// `findLocation(module, name)`: the resource `/module/name`, if any.
 pub(super) fn find(module: &str, name: &str) -> Option<&'static Resource> {
     resources().get(&format!("{module}/{name}"))

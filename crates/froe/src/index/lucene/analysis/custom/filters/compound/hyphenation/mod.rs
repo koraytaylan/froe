@@ -15,10 +15,6 @@ use crate::java_charset::JdkCharsets;
 pub(crate) use tree::HyphenationTree;
 use xml::XmlError;
 
-/// How often a grammar is parsed again for a cut-dependent charset: each
-/// run settles at least one more entity's reads.
-const MAX_RUNS: usize = 16;
-
 /// `HyphenationTree.loadPatterns(InputSource)` over a resource's bytes:
 /// the stream, the factory's `encoding` (`null` letting the parser
 /// decide) and the resource name as system identifier, which expands
@@ -36,9 +32,10 @@ pub(crate) fn load(
     let user_directory = xml::user_directory_uri(USER_DIRECTORY);
     xml::forget_reads();
     // `x-JISAutoDetect` chooses its decoder from where Xerces' reads cut
-    // the stream: a parse whose reads chose another than the guess runs
-    // again with the characters they gave, until the reads agree.
-    let mut runs = 0;
+    // the stream: a parse whose reads chose another than the run used runs
+    // again with the characters they gave, until the reads agree. Each run
+    // reads one more of the parse's cut-dependent readers as Java does
+    // (`xml::decode::remember`), so the runs end.
     let (tree, parsed) = loop {
         let mut tree = HyphenationTree::new();
         let parsed = {
@@ -52,8 +49,7 @@ pub(crate) fn load(
                 &mut handler,
             )
         };
-        runs += 1;
-        if !matches!(parsed, Err(XmlError::Rerun)) || runs > MAX_RUNS {
+        if !matches!(parsed, Err(XmlError::Rerun)) {
             break (tree, parsed);
         }
     };
@@ -61,12 +57,7 @@ pub(crate) fn load(
     let mut tree = tree;
     match parsed {
         Ok(()) => {}
-        Err(XmlError::Rerun) => {
-            return Err(AnalysisError::Unsupported(format!(
-                "{}{system_id}: x-JISAutoDetect reads that do not settle on one decoding",
-                crate::index::lucene::analysis::custom::HYPHENATION_GRAMMAR_PREFIX
-            )));
-        }
+        Err(XmlError::Rerun) => unreachable!("the loop above runs a rerun again"),
         Err(XmlError::Fatal(fatal)) => return Err(sax_failure(fatal).into()),
         Err(XmlError::Handler(exception)) => return Err(exception.into()),
         Err(XmlError::Unsupported(xml::Unsupported(what))) => {

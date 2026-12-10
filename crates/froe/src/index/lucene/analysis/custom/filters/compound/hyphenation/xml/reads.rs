@@ -22,7 +22,7 @@
 //! recycled contents never show: every load writes what it keeps.
 
 use super::Unsupported;
-use super::decode::{ByteOrder, Decoded, ReadPlan, Reader};
+use super::decode::{self, ByteOrder, CUT_DEPENDENT, Decoded, ReadPlan, Reader};
 use super::java_reads::JavaReads;
 use crate::java_charset::Charset;
 
@@ -58,10 +58,11 @@ pub(super) enum Loaded {
     /// A read past the bytes the image's data carries.
     Truncated,
     /// A cut-dependent JDK decoder whose reads gave other characters than
-    /// the whole-stream guess: all of them, for the parse to run again.
+    /// the run decoded it with: all of them, for the parse to run again.
     Diverged {
-        /// The charset.
-        charset: Charset,
+        /// The reader's occurrence among the cut-dependent readers the run
+        /// opened (`super::decode::open_occurrence`).
+        occurrence: usize,
         /// The bytes its reader reads.
         bytes: Vec<u8>,
         /// The characters the reads give.
@@ -168,10 +169,14 @@ struct Reads {
     odd: Option<(Vec<u8>, Vec<Option<u8>>)>,
     /// The unit the odd byte and its pairing byte make, once read.
     tail: Option<u16>,
-    /// A JDK reader, its bytes and the characters the whole-stream decode
-    /// gave.
-    java: Option<(JavaReads, Vec<u8>, Vec<u16>)>,
+    /// A JDK reader, its bytes, the characters the run decoded it with and,
+    /// for a cut-dependent one, its occurrence.
+    java: Option<JavaState>,
 }
+
+/// A JDK reader, its bytes, the characters the run decoded it with and,
+/// for a cut-dependent one, its occurrence.
+type JavaState = (JavaReads, Vec<u8>, Vec<u16>, Option<usize>);
 
 /// The entity's buffer and its reader.
 pub(super) struct Model {
@@ -226,6 +231,7 @@ impl Reads {
                     JavaReads::new(charset),
                     bytes.to_vec(),
                     decoded.units.clone(),
+                    (charset.name() == CUT_DEPENDENT).then(decode::open_occurrence),
                 )),
                 _ => None,
             },
@@ -280,11 +286,18 @@ impl Reads {
         }
     }
 
-    /// `InputStreamReader.read`: the units it gives, which must be the
-    /// whole-stream decode's; when a cut-dependent decoder gave others, the
-    /// rest read on and all of them handed back.
+    /// `InputStreamReader.read`: the units it gives, which must be the ones
+    /// the run decoded the reader with; when a cut-dependent decoder gave
+    /// others, the rest read on and all of them handed back.
+    ///
+    /// # Panics
+    ///
+    /// If a decoder other than `x-JISAutoDetect` gives other units, which
+    /// cannot be: every other decoder of the image keeps its state across
+    /// reads, so its reads give the whole-stream decode
+    /// (`crate::java_charset`).
     fn read_java(&mut self, length: usize) -> Result<usize, Loaded> {
-        let Some((reader, bytes, expected)) = self.java.as_mut() else {
+        let Some((reader, bytes, expected, occurrence)) = self.java.as_mut() else {
             return Ok(0);
         };
         let Some(units) = reader.read(&mut self.stream, bytes, length) else {
@@ -298,7 +311,8 @@ impl Reads {
                 all.extend(more);
             }
             return Err(Loaded::Diverged {
-                charset: reader.charset,
+                occurrence: occurrence
+                    .expect("only x-JISAutoDetect's decoding depends on where the reads cut"),
                 bytes: bytes.clone(),
                 units: all,
             });

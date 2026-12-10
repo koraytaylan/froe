@@ -88,7 +88,7 @@ pub(crate) enum XmlError {
     /// Something the port does not reproduce.
     Unsupported(Unsupported),
     /// A cut-dependent JDK reader's reads chose another decoding than the
-    /// whole-stream guess: the parse runs again with what they gave.
+    /// run read it with: the parse runs again with what they gave.
     Rerun,
 }
 
@@ -164,6 +164,7 @@ pub(crate) fn parse(
     charsets: &dyn JavaCharsets,
     handler: &mut dyn Handler,
 ) -> Result<(), XmlError> {
+    decode::start_run();
     let units: Vec<u16> = system_id.encode_utf16().collect();
     let expanded = system_id::expand_system_id(&units, user_directory)?;
     let setup = setup::setup(bytes, encoding, charsets)?;

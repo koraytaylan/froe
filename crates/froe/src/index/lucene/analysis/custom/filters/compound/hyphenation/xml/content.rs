@@ -620,6 +620,7 @@ impl Scanner<'_> {
                 value.extend(self.scan_character_reference()?);
                 return Ok(());
             }
+            self.note_external_markup();
             let entity = self.scan_entity_name()?;
             if let Some(unit) = built_in(&entity) {
                 value.push(unit);

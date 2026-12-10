@@ -197,6 +197,12 @@ fn listing() -> &'static HashMap<String, Entry> {
     ENTRIES.get_or_init(parse_listing)
 }
 
+/// Every path the listing holds, in no order.
+#[cfg(test)]
+pub(crate) fn listed_paths() -> impl Iterator<Item = &'static str> {
+    listing().keys().map(String::as_str)
+}
+
 /// What opening a path gives.
 #[derive(Debug)]
 pub(crate) enum Opened {

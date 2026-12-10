@@ -18,7 +18,6 @@ const BYTE_BUFFER: usize = 8192;
 
 /// One `InputStreamReader` over the entity's stream.
 pub(super) struct JavaReads {
-    pub(super) charset: Charset,
     decoder: CharsetDecoder,
     buffer: Vec<u8>,
     position: usize,
@@ -30,7 +29,6 @@ impl JavaReads {
     /// `new InputStreamReader(stream, charset)`.
     pub(super) fn new(charset: Charset) -> Self {
         Self {
-            charset,
             decoder: charset.new_decoder(),
             buffer: vec![0; BYTE_BUFFER],
             position: 0,

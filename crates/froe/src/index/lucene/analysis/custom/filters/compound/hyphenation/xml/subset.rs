@@ -2,15 +2,45 @@
 //! (`scanDTDExternalSubset`) and conditional sections
 //! (`scanConditionalSect`).
 
+use super::XmlError;
 use super::declarations::MARKUP_NOT_RECOGNIZED;
 use super::entities::ExternalReference;
 use super::input::{EntityKind, Scanner};
-use super::{Unsupported, XmlError};
+
+/// Why the scanner meets no parameter entity reference, conditional
+/// section or entity reference outside the internal subset, and no
+/// external subset ending inside markup. Outside the internal subset it
+/// reads only external DTD text — the external subset, an external
+/// parameter entity — or an internal parameter entity a reference in that
+/// text names. That text is a resource of the image (a file of its JDK or
+/// bundles, a directory listing, a module image resource, the bundled
+/// `hyphenation.dtd`); every other load is refused before its text is
+/// read. None holds such a reference or section before its parse stops,
+/// and each that parses to its end ends outside markup:
+/// `sweep::external_dtd_text_meets_no_reference` reads them all in every
+/// context. So no grammar steers that text, and no reference in it names
+/// a grammar's parameter entity.
+pub(super) const EXTERNAL_TEXT: &str = "external DTD text is the image's own, holding no reference, conditional section or open markup at its end (sweep::external_dtd_text_meets_no_reference)";
+
+thread_local! {
+    /// Whether a parse met a parameter entity reference, conditional
+    /// section or entity reference outside the internal subset, for
+    /// `sweep::external_dtd_text_meets_no_reference`.
+    pub(super) static EXTERNAL_MARKUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// `IncludeSectUnterminated`.
 const INCLUDE_UNTERMINATED: &str = "The included conditional section must end with \"]]>\".";
 
 impl Scanner<'_> {
+    /// Notes, in tests, a parameter entity reference, conditional section
+    /// or entity reference met outside the internal subset ([`EXTERNAL_TEXT`]).
+    pub(super) fn note_external_markup(&self) {
+        if cfg!(test) && !self.scanning_internal_subset() {
+            EXTERNAL_MARKUP.with(|seen| seen.set(true));
+        }
+    }
+
     /// The external subset the DOCTYPE names, after its `>`: opened on top
     /// of the document, its text declaration and declarations read to its
     /// end. An included section still open there is reported where the
@@ -51,6 +81,7 @@ impl Scanner<'_> {
     /// `scanConditionalSect` after `<![`: `INCLUDE [` opens a section whose
     /// declarations are read on; `IGNORE [` skips to its matching `]]>`.
     pub(super) fn scan_conditional_section(&mut self) -> Result<(), XmlError> {
+        self.note_external_markup();
         self.skip_markup_separator()?;
         let include = if self.skip_string("INCLUDE")? {
             true
@@ -72,6 +103,12 @@ impl Scanner<'_> {
 
     /// The ignored section's characters, nested `<![` counted, up to the
     /// `]]>` that closes it; they are not checked.
+    ///
+    /// # Panics
+    ///
+    /// At the external subset's end inside the section, which no grammar
+    /// reaches: no conditional section is read at all
+    /// ([`EXTERNAL_TEXT`]).
     fn skip_ignored_section(&mut self) -> Result<(), XmlError> {
         let initial = self.include_depth;
         loop {
@@ -93,13 +130,7 @@ impl Scanner<'_> {
                     }
                 }
             } else {
-                if self.peek()?.is_none() {
-                    return Err(Unsupported(
-                        "an ignored section the external subset's end leaves open, where Xerces reads on in the document"
-                            .to_owned(),
-                    )
-                    .into());
-                }
+                assert!(self.peek()?.is_some(), "{}", EXTERNAL_TEXT);
                 self.advance();
             }
         }
