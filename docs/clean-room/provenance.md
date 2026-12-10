@@ -15,8 +15,8 @@ wait for the package to land.
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
-| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
+| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -611,7 +611,23 @@ Copy this section for each work package.
   the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
   tests and the node-type import tests pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Follow-up after merge:** the dirty-room analyst folded `questions/wp5.md`
+  into `spec-java-io-text.md` §2.3, and §5 now names
+  `stream_tokenizer/tests.rs` instead of the deleted port's tests.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `writer/content_edit/system/stream_tokenizer.rs` and the
+    `Token::Quoted` change in `cnd.rs`.
+  - **Compared against:** the deleted R18 port as of `8b72dff^`, and the
+    OpenJDK `jdk-21.0.10+7` source of `java.io.StreamTokenizer`.
+  - **Result:** no region needs an independent rewrite.
+    - The quirks it keeps are the ones spec §2.3 and the probes pin.
+    - Its decomposition and names are its own.
+    - The names it shares with the old port are the CND caller's API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
 
 ## WP16 — AWT geometry (R52–R53)
 
@@ -688,4 +704,31 @@ Copy this section for each work package.
   font tests and `tika_pdf_tests` (the pdf-font and pdf-text packs) pass
   unchanged.
 - **Contamination incidents:** none beyond the incidental exposure above.
-- **Similarity review:** pending.
+- **Follow-up after merge:**
+  - The dirty-room analyst folded `questions/wp16.md` into
+    `spec-java-awt-geom.md` §2.1–§2.2. §5 now names `geom/tests.rs` and
+    the `charstring.rs` self-append tests instead of the deleted port's
+    test.
+  - **The exposure, weighed.** The `Segment` enum the session saw carried
+    nothing beyond the three kinds that spec §2.2 names.
+  - **The `charstring.rs` module doc.** It was written with the R53 port
+    and explained the self-append failure through the JDK's internals. It
+    is rewritten in observable terms, pointing at spec §2.2. Nothing else
+    left in `charstring.rs` is R53-derived: the rest is the FontBox
+    handler (keep-classified), which calls the `Shape` API.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/pdf/font/geom.rs`, and the callers
+    `charstring.rs`, `mapper.rs` and `type1c.rs`.
+  - **Compared against:** the deleted R52 port and the R53 region as of
+    `ee40875^`, and the OpenJDK `jdk-21.0.10+7` sources of
+    `AffineTransform` and `Path2D`.
+  - **Result:** no region needs an independent rewrite.
+    - The width mapping implements spec §2.1's classes and term table.
+    - The segment model implements spec §2.2's rules, including the
+      append count formula. Its likeness to the old `Shape` is the spec's
+      model and the callers' method names, not copied structure.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
