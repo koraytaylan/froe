@@ -84,10 +84,11 @@ fn handle_entry(
     } else if name.contains("MasterSpreads") || name.contains("Spreads/Spread") {
         let master = name.contains("MasterSpreads");
         let page_count = extract(entry, document, options)?;
-        // `Integer.parseInt(embeddedMeta.get("PageCount"))`.
+        // `Integer.parseInt(embeddedMeta.get("PageCount"))`; JDK 21's
+        // message for a null argument carries no `: null` suffix.
         let Some(page_count) = page_count else {
             return Err(Halt::failed(
-                "java.lang.NumberFormatException: Cannot parse null string: null",
+                "java.lang.NumberFormatException: Cannot parse null string",
             ));
         };
         match support::parse_int(&page_count) {
