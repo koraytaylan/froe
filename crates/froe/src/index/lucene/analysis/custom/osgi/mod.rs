@@ -318,25 +318,6 @@ fn bundle_entry(id: u32, name: &str) -> Option<&'static [u8]> {
     })
 }
 
-/// `BuiltinClassLoader.findResource` over the modules of these loaders: a
-/// package's `.class` files (any file of an open package), or a misc
-/// resource outside every package.
-fn builtin_resource(name: &str, loaders: &[Loader]) -> Option<&'static [u8]> {
-    let tables = tables();
-    let package = name
-        .rfind('/')
-        .map_or(String::new(), |at| name[..at].replace('/', "."));
-    if let Some((loader, _)) = tables.jdk_packages.get(&package) {
-        let class = name.strip_suffix(".class")?;
-        return (loaders.contains(loader) && tables.jdk_classes.contains_key(class))
-            .then_some(CLASS_FILE_HEAD);
-    }
-    JDK_FILES
-        .iter()
-        .find(|(entry, _)| *entry == name)
-        .filter(|_| loaders.contains(&Loader::Boot))
-        .map(|(_, bytes)| *bytes)
-}
 
 /// `ClassLoader.getResourceAsStream(name)` on `oak-lucene`'s loader: the
 /// bytes, or `None` for Java's `null`.
