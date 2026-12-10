@@ -31,7 +31,7 @@ use crate::error::Result;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::changes::{NodeChange, for_each_node_change};
 use crate::writer::content_edit::model::{ContentPath, Operation};
-use crate::writer::content_edit::node_types::NodeTypeRegistry;
+use crate::writer::content_edit::node_types::{DefinitionOrders, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
 
@@ -86,6 +86,18 @@ impl<'provider> Hooks<'provider> {
             registration,
             data_store: None,
         })
+    }
+
+    /// These hooks reading the registry `TypeRegistration.apply` left in
+    /// memory, whose definition lists iterate in `orders`, when the commit
+    /// changed the types: `TypeEditorProvider` hands that registry to the
+    /// `TypeEditor` of every such commit, scanning or not
+    /// (`write-registration-and-blobs.md` §3.4).
+    pub(crate) fn with_definition_orders(mut self, orders: Option<&DefinitionOrders>) -> Self {
+        if let Some(orders) = orders {
+            self.registry = self.registry.with_orders(orders.clone());
+        }
+        self
     }
 
     /// These hooks reading the length of an existing external binary from

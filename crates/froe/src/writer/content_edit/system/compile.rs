@@ -15,8 +15,8 @@
 //! supertypes' subtype lists. `rep:mixinSubtypes` is never reset, only
 //! appended to.
 //!
-//! Alongside, it records the order each child-node definition list
-//! receives its keys in, which is what the in-memory registry's `HashMap`s
+//! Alongside, it records the order each definition list receives its keys
+//! in (a key put again keeps its place, as `HashMap.put` keeps it), which is what the in-memory registry's `HashMap`s
 //! iterate by (§3.4): a type's own definitions in compile order, then each
 //! merged supertype's keys it lacks, in that supertype's iteration order.
 
@@ -24,7 +24,8 @@ use std::collections::BTreeMap;
 
 use crate::java_hash::JavaHashMap;
 use crate::writer::content_edit::node_types::{
-    DefinitionOrders, RESIDUAL_CHILDREN_LIST, named_children_list,
+    DefinitionOrders, RESIDUAL_CHILDREN_LIST, RESIDUAL_PROPERTIES_LIST, named_children_list,
+    named_properties_list,
 };
 use crate::writer::content_edit::problem::{EditError, EditResult};
 
@@ -188,7 +189,7 @@ impl Compilation<'_> {
                 continue;
             };
             if child.starts_with("jcr:propertyDefinition") {
-                compile_property(node_type, name, &definition);
+                compile_property(node_type, name, &definition, lists);
             } else if child.starts_with("jcr:childNodeDefinition") {
                 compile_child(node_type, name, &definition, &registered, lists)?;
             }
@@ -369,7 +370,12 @@ fn escaped(name: &str) -> &str {
 }
 
 /// `validateAndCompilePropertyDefinition`.
-fn compile_property(node_type: &mut MemoryNode, type_name: &str, definition: &MemoryNode) {
+fn compile_property(
+    node_type: &mut MemoryNode,
+    type_name: &str,
+    definition: &MemoryNode,
+    lists: &mut BTreeMap<String, Vec<String>>,
+) {
     let name = definition.name("jcr:name").map(str::to_owned);
     let protected = definition.boolean("jcr:protected");
     let multiple = definition.boolean("jcr:multiple");
@@ -397,6 +403,14 @@ fn compile_property(node_type: &mut MemoryNode, type_name: &str, definition: &Me
             required
         }
     };
+    let list = match &name {
+        Some(name) => named_properties_list(escaped(name)),
+        None => RESIDUAL_PROPERTIES_LIST.to_owned(),
+    };
+    let sequence = lists.entry(list).or_default();
+    if !sequence.contains(&key) {
+        sequence.push(key.clone());
+    }
     let container = match &name {
         Some(name) => {
             let named = node_type.child(NAMED_PROPERTIES);

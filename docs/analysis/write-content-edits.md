@@ -774,7 +774,11 @@ the batch; `getExistingKeys` collects the after keys that exist at that moment
 into a `HashSet`, whose iteration adds them to `keysToCheckForUniqueness`; the
 first key there with two or more values is reported. Two keys duplicated in one
 batch, "b0" and "c", report "c" (bucket 3 of 16, before "b0" in bucket 14) —
-interop case L4c.
+interop case L4c. A reindex (§4.1 rebuild) replays the same check from an empty
+`:index`: each node is an addition, so its `afterKeys` are its indexed
+properties' keys in `getProperties` order (`getMatchingKeys` under a node-type
+predicate, the added `jcr:primaryType` being a type change); "BB" and "Aa",
+which share a hash code, report "BB" — interop case L4d.
 
 ### 4.4 Counters on the property family
 

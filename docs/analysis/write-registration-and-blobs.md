@@ -616,6 +616,27 @@ registry reorders each list by them (`NodeTypeRegistry::in_memory`); the first
 definition with a default (named before residual, types in order) wins, as
 `getDefaultType` returns it. The root's missing primary type is code 1.
 
+The property definition lists (`rep:namedPropertyDefinitions/<escaped name>`,
+`rep:residualPropertyDefinitions`, keyed by `STRING`, `LONGS`, …) are built the
+same way — `setChildNode(key, …)` of a key already present keeps its place, as
+`HashMap.put` does — and their order is recorded too: `getDefinition` returns
+the **first mandatory** named definition in that order when no key matches
+(OAK-822). `getDefinition`'s key lookups and `isValidChildNode` do not depend
+on the order.
+
+**Every commit that changes the types, scanning or not.** `TypeEditorProvider`
+hands the in-memory registry (`afterTypes = registration.apply(builder)`) to
+the ordinary `TypeEditor` too, so froe's hooks read the recorded order whenever
+`compile` ran (`Hooks::with_definition_orders`), not only in the scan. Which
+commits that reaches: registry calls are save boundaries, each its own commit,
+and item edits below `/jcr:nodeTypes` are refused (R-system-protected), so a
+commit that changes the types carries only the registry call's own writes. Every
+node those write has a primary type (`nt:nodeType`, `nt:propertyDefinition`,
+`nt:childNodeDefinition`, the namespace and privilege nodes), so
+`getDefaultType` is never asked there; `getDefinition`'s mandatory fallback is,
+when a built-in definition type was re-registered with two mandatory
+definitions of one name — reproduced by the same order.
+
 ### 3.5 Re-registration and unregistration
 
 * **Re-registration** (`allowUpdate`): §3.2 rewrites the type node in place;

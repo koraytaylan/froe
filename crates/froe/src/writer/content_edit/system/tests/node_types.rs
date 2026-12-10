@@ -429,3 +429,49 @@ fn within_one_bucket_a_types_own_definition_precedes_a_merged_one() {
         ["ex:Zed"]
     );
 }
+
+/// The order the registry `TypeRegistration` leaves in memory iterates
+/// `ex:P`'s named property definitions of `ex:p`, declared by
+/// `definitions`.
+fn property_order(definitions: &str) -> Vec<String> {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&cnd_line(&format!(
+            "<ex='http://example.com/ns/1.0'>\n[ex:P] > nt:base{definitions}"
+        ))],
+    );
+    let root = crate::writer::content_edit::system::content_root(&staged, head)
+        .unwrap()
+        .record_identifier();
+    let (_, orders) =
+        crate::writer::content_edit::system::commit::compile_types(&staged, head, root).unwrap();
+    orders["ex:P"]["rep:namedPropertyDefinitions/ex:p"].clone()
+}
+
+/// Property definition lists iterate as the image's `java.util.HashMap`
+/// does: `DATE` (bucket 1 of 16) before `LONG` (15) whatever the
+/// declaration order; `LONG` and `NAME` share bucket 15, so the key put
+/// first — compiled from the definition child the type node's stored order
+/// reaches first — comes first, and swapping the declarations swaps them.
+#[test]
+fn property_definition_lists_iterate_in_the_in_memory_hash_order() {
+    for definitions in [
+        "\n  - ex:p (LONG) mandatory\n  - ex:p (DATE) mandatory",
+        "\n  - ex:p (DATE) mandatory\n  - ex:p (LONG) mandatory",
+    ] {
+        assert_eq!(property_order(definitions), ["DATE", "LONG"]);
+    }
+    let name_declared_first =
+        property_order("\n  - ex:p (NAME) mandatory\n  - ex:p (LONG) mandatory");
+    let long_declared_first =
+        property_order("\n  - ex:p (LONG) mandatory\n  - ex:p (NAME) mandatory");
+    assert_eq!(name_declared_first.len(), 2);
+    assert_eq!(
+        name_declared_first,
+        long_declared_first.into_iter().rev().collect::<Vec<_>>()
+    );
+}

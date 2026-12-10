@@ -272,3 +272,33 @@ fn f4_a_rebuild_duplicate_lists_the_paths_in_oaks_traversal_order() {
         )
     );
 }
+
+/// "BB" and "Aa" share a hash code (2112), so one bucket: Oak's `afterKeys`
+/// (`ValuePatternUtil.read`, then `encode`, both `HashSet`s) keeps them in
+/// value order, and `keysToCheckForUniqueness` with them — the image's
+/// JDK iterates `[BB, Aa]` — so the reindex reports "BB", not the key that
+/// sorts first.
+#[test]
+fn f4_a_rebuild_reports_the_first_duplicate_in_oaks_key_set_order() {
+    let values = |node: Node| node.multiple("p", PropertyType::String, &["BB", "Aa"]);
+    let content = Node::typed("nt:unstructured")
+        .child("x", values(Node::typed("nt:unstructured")))
+        .child("y", values(Node::typed("nt:unstructured")));
+    let (mut store, head) = repository(
+        vec![(
+            "odd",
+            property_definition(&["p"])
+                .boolean("unique", true)
+                .boolean("reindex", true),
+        )],
+        content,
+    );
+    let details = match commit(&mut store, head, &[&touch()]) {
+        Err(crate::writer::content_edit::problem::EditError::Refused {
+            problem: crate::writer::content_edit::problem::EditProblem::Refused { details, .. },
+            ..
+        }) => details,
+        other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
+    };
+    assert!(details.contains("having value BB: "), "{details}");
+}
