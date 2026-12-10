@@ -11,7 +11,7 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean. Rewritten by a fresh session (see "WP4a follow-up"); its review pending |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Clean (dirty-room analyst, 2026-12-10), after the `buffered.rs` finding was resolved by a fresh session's rewrite (see "WP4a follow-up") |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -354,7 +354,20 @@ Copy this section for each work package.
   (`IllegalArgumentException: Read-ahead limit < 0`), out-of-range
   `read` offsets, `close()` (`IOException: Stream closed` after it); seen
   once by a scratch probe, not committed.
-- **Similarity review:** pending.
+- **Spec follow-up:** the dirty-room analyst folded this session's points
+  and its §2.5.3 correction into `spec-java-charsets.md` §2.5 (items 1–5)
+  on 2026-12-10.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** the new `java_charset/buffered.rs`.
+  - **Compared against:** the OpenJDK `jdk-21.0.10+7` source of
+    `java.io.BufferedReader`, on the points the earlier finding raised.
+  - **Result:** the finding against the first `buffered.rs` is resolved,
+    and no region needs an independent rewrite. The identifiers and the
+    decomposition are the session's own. The orderings the model keeps
+    are the ones the logged-call probes pin.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here, because clean-room sessions read this file (process.md §6).
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 

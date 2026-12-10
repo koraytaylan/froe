@@ -441,28 +441,50 @@ read past its end.
 ### 2.5 `BufferedReader` behaviour
 
 1. 8192-unit buffer, filled by one `read` of the underlying reader into
-   the whole free buffer.
+   the whole free buffer, repeated while that read answers 0. After the
+   end (-1) every later call that needs units asks the reader again;
+   nothing remembers the end. (Probed, WP4a follow-up:
+   `BufferedReaderProbe.java`, `buffered-reader.tsv.gz`,
+   `buffered-reader-fuzz-seed-20261212.tsv.gz`; a scripted reader logs
+   every `read` and `ready()` call.)
 2. `read()` returns the next unit, filling when empty; -1 at end.
-3. `read(cbuf, off, len)`: if the buffer is empty, `len >= 8192` and no
-   mark is set, it reads directly from the underlying reader; otherwise
-   it copies from the buffer (filling if empty). Then, while fewer than
-   `len` units were delivered and the underlying reader is `ready()`, it
-   repeats. Returns -1 only if nothing was available at all.
+   `skip(n)` consumes across fills until `n` units or the end, without
+   consulting `ready()`.
+3. `read(cbuf, off, len)`: if the buffer is empty, `len >= 8192`, no
+   mark is set and no `\n` is owed to a line that ended at `\r` (item 5),
+   it reads directly from the underlying reader; otherwise it copies from
+   the buffer (filling if empty). Then, while the last step delivered at
+   least one unit, fewer than `len` units were delivered and the
+   underlying reader is `ready()`, it repeats. A step that delivers 0
+   units (the reader below answering 0 to a direct read) ends the loop at
+   once **without** a `ready()` call; a first step of 0 returns 0
+   (probed: `fuzz/0`, `fuzz/41`, `pick/360`). Returns -1 only if nothing
+   was available at all. Whether a read of exactly 8192 units goes direct
+   or through a fill is not observable: both ask the reader below for
+   8192. An exception of the reader below propagates unchanged, and the
+   units this call had already gathered are lost.
 4. `mark(limit)` / `reset()`: reset returns to the mark if the mark is
    still valid; a mark becomes invalid only when a fill happens after
    `limit` or more units have been read past it (so with `mark(1)`,
    reading one unit and resetting always works if no fill happened in
-   between). When the limit exceeds the buffer size the buffer grows to
-   the limit. `reset()` without a valid mark throws
-   `IOException("Mark invalid")`, and with no mark ever set
-   `IOException("Stream not marked")` (verify messages by probe). MIF
-   relies on this (`tika/mif/mod.rs`, `docs/analysis/tika-docs.md`
-   "Version").
+   between). A fill that keeps a marked stretch moves it to the buffer's
+   front and reads only into the space left; when the limit exceeds the
+   buffer size the buffer grows to the limit at that fill. `reset()`
+   keeps the mark, so it can be reset to again. `reset()` without a valid
+   mark throws `IOException("Mark invalid")`, and with no mark ever set
+   `IOException("Stream not marked")` (both probed). MIF relies on this
+   (`tika/mif/mod.rs`, `docs/analysis/tika-docs.md` "Version").
 5. `readLine()`: a line ends at `\n`, `\r`, or `\r\n` (Javadoc); the
    terminator is not returned; a final line without a terminator is
    returned; no empty line after a final terminator; `null` at end.
    A `\r` at the end of one fill followed by `\n` at the start of the
-   next is still one terminator.
+   next is still one terminator. More generally, a line ended at `\r`
+   makes the next `read()`, `read(cbuf…)`, `readLine()`, `skip()` and
+   `ready()` drop a `\n` that comes next, even when it arrives with a
+   later fill. In that state `ready()` with an empty buffer asks the
+   reader below `ready()`, fills only if it says true, and then answers
+   from the buffer or a second `ready()` call. `mark` records the state
+   and `reset` restores it.
 6. Tika's `AutoDetectReader` pattern used by froe: `mark(1)`, read one
    unit, `reset()` unless it was U+FEFF.
 
