@@ -628,25 +628,7 @@ fn read_ucs(
         }
         count += missing;
     } else if count & 1 != 0 {
-        // `fBuffer[++count]`: the byte lands one past the slot the last
-        // character reads, which keeps what the buffer held before.
-        let stale = count;
-        let known = stale < *written;
-        count += 1;
-        let byte = context.read_byte()?;
-        store(
-            buffer,
-            written,
-            count,
-            if byte == -1 { 0 } else { byte as u8 },
-        )?;
-        if !known {
-            return Err(Error::Undecidable(
-                crate::tika::Undecidable::JvmHistory,
-                "UCSReader's odd UCS-2 byte count reads a byte the thread's recycled buffer holds"
-                    .into(),
-            ));
-        }
+        // WP13 cut-over: R41 recycled-buffer refusal removed unread; R42 fresh-buffer pairing removed unread
     }
     let chars = count >> shift;
     for i in 0..chars {

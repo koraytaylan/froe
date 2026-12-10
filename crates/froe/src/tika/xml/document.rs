@@ -337,14 +337,7 @@ impl Parser<'_, '_> {
         Ok(true)
     }
 
-    /// A `StAX` reader loads the external subset after the internal one,
-    /// and the image's `accessExternalDTD` refuses every protocol.
-    fn refuse_external_dtd(&self) -> Result<()> {
-        if self.stax && self.has_external_dtd {
-            return fatal("AccessExternalDTD");
-        }
-        Ok(())
-    }
+    // WP13 cut-over: R42 StAX code removed unread
 
     /// `DTDDriver.next()` for the internal subset.
     fn dtd_driver(&mut self) -> Result<Event> {

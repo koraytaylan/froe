@@ -314,31 +314,15 @@ impl Namespaces {
     }
 }
 
-/// `XMLLimitAnalyzer` with the image's `XMLSecurityManager` limits under
-/// secure processing (`entityExpansionLimit` set to 20 by Tika).
-#[derive(Default)]
-pub(super) struct Limits {
-    pub(super) expansion: i64,
-    pub(super) total_entity_size: i64,
-    pub(super) entity_replacement: i64,
-    pub(super) parameter_sizes: HashMap<String, i64>,
-    pub(super) parameter_max: i64,
-}
+// WP13 cut-over: R41 limit item removed unread
 
-/// Tika's `MAX_ENTITY_EXPANSIONS`.
-pub(super) const ENTITY_EXPANSION_LIMIT: i64 = 20;
-/// `jdk.xml.entityExpansionLimit`'s default, which a `StAX` reader keeps.
-pub(super) const STAX_ENTITY_EXPANSION_LIMIT: i64 = 64_000;
-/// `jdk.xml.elementAttributeLimit`.
-pub(super) const ELEMENT_ATTRIBUTE_LIMIT: usize = 10_000;
-/// `jdk.xml.totalEntitySizeLimit`.
-pub(super) const TOTAL_ENTITY_SIZE_LIMIT: i64 = 50_000_000;
-/// `jdk.xml.maxParameterEntitySizeLimit`.
-pub(super) const PARAMETER_ENTITY_SIZE_LIMIT: i64 = 1_000_000;
-/// `jdk.xml.entityReplacementLimit`.
-pub(super) const ENTITY_REPLACEMENT_LIMIT: i64 = 3_000_000;
-/// `jdk.xml.maxXMLNameLimit`.
-pub(super) const MAX_NAME_LIMIT: usize = 1000;
+// WP13 cut-over: R41 limit item removed unread
+// WP13 cut-over: R41 limit item removed unread
+// WP13 cut-over: R41 limit item removed unread
+// WP13 cut-over: R41 limit item removed unread
+// WP13 cut-over: R41 limit item removed unread
+// WP13 cut-over: R41 limit item removed unread
+// WP13 cut-over: R41 limit item removed unread
 
 /// One parse.
 #[allow(
@@ -410,11 +394,7 @@ pub(super) struct Parser<'p, 's> {
     pub(super) in_cdata_section: bool,
     /// `fCreateEntityRefNodes`: references in content stay unexpanded.
     pub(super) entity_reference_nodes: bool,
-    /// The `StAX` reader `XMLInputFactory.newFactory()` makes for
-    /// `XMLReaderUtils.getXMLInputFactory()`: fresh buffers, the JDK's
-    /// own entity expansion limit, and external DTDs and entities refused
-    /// by `accessExternalDTD`.
-    pub(super) stax: bool,
+    // WP13 cut-over: R42 StAX code removed unread
 }
 
 impl<'p, 's> Parser<'p, 's> {
@@ -429,7 +409,7 @@ impl<'p, 's> Parser<'p, 's> {
             entities: HashMap::new(),
             entity_handler: EntityHandler::None,
             entity_reference_nodes: false,
-            stax: false,
+            // WP13 cut-over: R42 StAX code removed unread
             limits: Limits::default(),
             offset: 0,
             newlines: 0,

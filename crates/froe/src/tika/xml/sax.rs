@@ -170,26 +170,7 @@ pub(crate) fn parse_dom(
     run(&mut parser)
 }
 
-/// The events `XMLStreamReader.next()` returns for the reader
-/// `XMLReaderUtils.getXMLInputFactory()` creates (the JDK's SJSXP, which
-/// drives the same Xerces scanner): entity references replaced, a new
-/// reader's fresh buffers, the JDK's limit of 64000 entity expansions, and
-/// any external DTD or entity refused, as the image's `accessExternalDTD`
-/// refuses them. Character data, CDATA sections and element-content
-/// whitespace (`SPACE`) arrive as [`ContentHandler::characters`],
-/// [`ContentHandler::start_cdata`] and
-/// [`ContentHandler::ignorable_whitespace`].
-///
-/// # Errors
-///
-/// As [`parse`]: [`SaxError::Parse`] where `next()` throws an
-/// `XMLStreamException`.
-pub(crate) fn parse_stax(bytes: &[u8], handler: &mut dyn ContentHandler) -> Result<(), SaxError> {
-    let mut stream = SliceStream::new(bytes);
-    let mut parser = Parser::new(Rewindable::new(&mut stream), handler);
-    parser.stax = true;
-    run(&mut parser)
-}
+// WP13 cut-over: R42 StAX code removed unread
 
 /// Scans the document with `parser`.
 fn run(parser: &mut Parser<'_, '_>) -> Result<(), SaxError> {

@@ -19,16 +19,7 @@ const INTERNAL_BUFFER_SIZE: usize = 1024;
 /// chunks may not be read.
 const XMLDECL_LOAD: usize = 64;
 
-/// A limit `checkLimit` adds to.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Limit {
-    /// `GENERAL_ENTITY_SIZE_LIMIT` (no limit, but it adds to the total).
-    General,
-    /// `MAX_NAME_LIMIT`.
-    Name,
-    /// `ENTITY_REPLACEMENT_LIMIT`.
-    Replacement,
-}
+// WP13 cut-over: R41 limit code removed unread
 
 impl Parser<'_, '_> {
     /// `fCurrentEntity`.
@@ -130,78 +121,13 @@ impl Parser<'_, '_> {
         Ok(changed)
     }
 
-    /// `checkLimit(limit, entity, offset, length)`.
-    pub(super) fn check_limit(&mut self, limit: Limit, length: usize) -> Result<()> {
-        match limit {
-            Limit::General => self.limits.total_entity_size += length as i64,
-            Limit::Name => {
-                if length > MAX_NAME_LIMIT {
-                    return Err(Error::Fatal("MaxXMLNameLimit".into()));
-                }
-            }
-            Limit::Replacement => {
-                self.limits.entity_replacement += length as i64;
-                if self.limits.entity_replacement > ENTITY_REPLACEMENT_LIMIT {
-                    return Err(Error::Fatal("EntityReplacementLimit".into()));
-                }
-            }
-        }
-        if self.limits.total_entity_size > TOTAL_ENTITY_SIZE_LIMIT {
-            return Err(Error::Fatal("TotalEntitySizeLimit".into()));
-        }
-        Ok(())
-    }
+    // WP13 cut-over: R41 limit code removed unread
 
-    /// `XMLScanner.checkEntityLimit(isPEDecl, name, len)`.
-    pub(super) fn check_declared_entity_limit(
-        &mut self,
-        parameter: bool,
-        name: &str,
-        length: usize,
-    ) -> Result<()> {
-        if parameter {
-            let size = self
-                .limits
-                .parameter_sizes
-                .entry(format!("%{name}"))
-                .or_insert(0);
-            *size += length as i64;
-            let size = *size;
-            self.limits.parameter_max = self.limits.parameter_max.max(size);
-            self.limits.total_entity_size += length as i64;
-            if self.limits.parameter_max > PARAMETER_ENTITY_SIZE_LIMIT {
-                return Err(Error::Fatal("MaxEntitySizeLimit".into()));
-            }
-        } else {
-            self.limits.total_entity_size += length as i64;
-        }
-        if self.limits.total_entity_size > TOTAL_ENTITY_SIZE_LIMIT {
-            return Err(Error::Fatal("TotalEntitySizeLimit".into()));
-        }
-        Ok(())
-    }
+    // WP13 cut-over: R41 limit code removed unread
 
-    /// `checkEntityLimit(nt, entity, offset, length)`.
-    pub(super) fn check_entity_limit(&mut self, nt: Option<NameType>, length: usize) -> Result<()> {
-        if !self.current.as_ref().is_some_and(|entity| entity.is_ge) {
-            return Ok(());
-        }
-        if nt != Some(NameType::Reference) {
-            self.check_limit(Limit::General, length)?;
-        }
-        if matches!(nt, Some(NameType::ElementStart | NameType::AttributeName)) {
-            self.check_node_count()?;
-        }
-        Ok(())
-    }
+    // WP13 cut-over: R41 limit code removed unread
 
-    /// `checkNodeCount(fCurrentEntity)`.
-    pub(super) fn check_node_count(&mut self) -> Result<()> {
-        if self.current.as_ref().is_some_and(|entity| entity.is_ge) {
-            self.check_limit(Limit::Replacement, 1)?;
-        }
-        Ok(())
-    }
+    // WP13 cut-over: R41 limit code removed unread
 
     /// Pushes `entity` as the current one (`setupCurrentEntity`'s end).
     fn push_entity(&mut self, entity: Entity) {
@@ -219,9 +145,7 @@ impl Parser<'_, '_> {
             return self.handler_end_entity(name, true, false);
         };
         let text = match decl {
-            EntityDecl::External { .. } if self.stax => {
-                return Err(Error::Fatal("AccessExternalEntity".into()));
-            }
+            // WP13 cut-over: R42 StAX code removed unread
             EntityDecl::External { .. } => {
                 // External entities are never read: Tika turns off
                 // external general and parameter entities.
@@ -251,12 +175,10 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: None,
-            fresh: self.stax,
+            // WP13 cut-over: R42 StAX code removed unread
         });
         self.limits.expansion += 1;
-        let limit = if self.stax {
-            STAX_ENTITY_EXPANSION_LIMIT
-        } else {
+        // WP13 cut-over: R41 limit code removed unread
             ENTITY_EXPANSION_LIMIT
         };
         if self.limits.expansion > limit {
@@ -320,11 +242,11 @@ impl Parser<'_, '_> {
             }
             [0x00, 0x00, 0x00, 0x3C] => {
                 self.stream.reset();
-                ("ISO-10646-UCS-4", Reader::ucs(true, true, self.stax))
+                // WP13 cut-over: R42 StAX code removed unread
             }
             [0x3C, 0x00, 0x00, 0x00] => {
                 self.stream.reset();
-                ("ISO-10646-UCS-4", Reader::ucs(true, false, self.stax))
+                // WP13 cut-over: R42 StAX code removed unread
             }
             [0x00, 0x00, 0x3C, 0x00] | [0x00, 0x3C, 0x00, 0x00] => {
                 return Err(Error::Fatal("EncodingByteOrderUnsupported".into()));
@@ -362,7 +284,7 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: Some(encoding.into()),
-            fresh: self.stax,
+            // WP13 cut-over: R42 StAX code removed unread
         });
         Ok(())
     }
@@ -379,11 +301,7 @@ impl Parser<'_, '_> {
             if upper == "UTF-16" {
                 return Ok(());
             }
-            if upper == "ISO-10646-UCS-4" || upper == "ISO-10646-UCS-2" {
-                let four = upper == "ISO-10646-UCS-4";
-                self.cur_mut()?.reader = Reader::ucs(four, current == "UTF-16BE", self.stax);
-                return Ok(());
-            }
+            // WP13 cut-over: R42 StAX code removed unread
         }
         let reader = Self::create_reader(encoding)?;
         let entity = self.cur_mut()?;

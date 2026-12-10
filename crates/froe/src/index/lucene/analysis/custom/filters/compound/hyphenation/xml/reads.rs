@@ -343,12 +343,7 @@ impl Reads {
                 if let Some(byte) = read {
                     buffer[got] = Some(bytes[byte]);
                 } else {
-                    let Some(pairing) = buffer[got] else {
-                        return Err(Loaded::Refused(Unsupported(format!(
-                            "a UCS-2 stream of an odd byte count ({} bytes) whose last read pairs its odd byte with a byte no read of the reader wrote there: a recycled buffer's, which an earlier parse on the thread left",
-                            bytes.len()
-                        ))));
-                    };
+                    // WP13 cut-over: R41 recycled-buffer refusal removed unread
                     buffer[got + 1] = Some(0);
                     let last = bytes[bytes.len() - 1];
                     self.tail = Some(match order {
@@ -513,9 +508,7 @@ impl Model {
 
     /// Keeps a failed load's exception for the next use.
     pub(super) fn defer(&mut self, loaded: Loaded) {
-        if matches!(
-            loaded,
-            Loaded::Failed(_) | Loaded::Refused(_) | Loaded::Truncated | Loaded::Diverged { .. }
+        // WP13 cut-over: R41 recycled-buffer refusal removed unread
         ) {
             self.failure = Some(loaded);
         }
