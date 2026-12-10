@@ -17,6 +17,7 @@
 
 mod curve;
 mod interpolate;
+mod libm;
 mod link;
 mod lut;
 mod mpe;
@@ -29,7 +30,7 @@ mod tags;
 mod transform;
 mod types;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 pub(super) use profile::Profile;
 pub(super) use transform::Transform;
@@ -40,6 +41,26 @@ const MESSAGE_LIMIT: usize = 255;
 thread_local! {
     /// The message of the first error since the native call began.
     static PENDING: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Whether a read went beyond a table since [`evaluate`] began.
+    static BEYOND: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What a run of [`evaluate`] met besides its value.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Run {
+    /// It called glibc's `exp`, `log`, `pow` or `log10`.
+    pub(super) libm: bool,
+    /// C would have read memory beyond a table.
+    pub(super) beyond: bool,
+}
+
+/// Runs `body` with glibc's FMA builds (`fused`) or its SSE2 ones, and
+/// tells what it met.
+pub(super) fn evaluate<T>(fused: bool, body: impl FnOnce() -> T) -> (T, Run) {
+    let previous = BEYOND.with(|beyond| beyond.replace(false));
+    let (value, libm) = libm::with_variant(fused, body);
+    let beyond = BEYOND.with(|cell| cell.replace(previous || cell.get()));
+    (value, Run { libm, beyond })
 }
 
 /// `cmsSignalError(ContextID, code, text)` through the JDK's
@@ -72,8 +93,11 @@ fn finish() -> Option<String> {
 }
 
 /// A read C makes beyond a table, which only a profile `LittleCMS` itself
-/// let through could drive; C reads whatever is there, the port reads 0.
-fn out_of_bounds() {}
+/// let through could drive: C reads whatever is there, the port reads 0
+/// and [`evaluate`] reports it.
+fn out_of_bounds() {
+    BEYOND.with(|beyond| beyond.set(true));
+}
 
 /// `_cmsTagSignature2String`: the four bytes as C characters, up to a NUL.
 fn signature_text(signature: u32) -> String {

@@ -1226,6 +1226,8 @@ public class GenPdfDct {
         // 10. crafted ICC profiles that reach LittleCMS (own seed, so the
         // sections above are unchanged)
         crafted();
+        // 11. the real profiles the image holds, beyond the JDK's own five
+        realProfiles();
         out.flush();
         System.out.println("TOTAL " + vectors + " " + counts);
         List<Map.Entry<String, Integer>> l = new ArrayList<>(msgs.entrySet());
@@ -1901,6 +1903,71 @@ public class GenPdfDct {
                 }
             }
         });
+    }
+
+    // ------------------------------------------------------------ real ICC profiles
+
+    /** {@code p} as the APP2 chunks of at most 65519 bytes an encoder writes. */
+    static byte[] app2All(byte[] p) {
+        int max = 65519, count = (p.length + max - 1) / max;
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (int i = 0; i < count; i++) {
+            int off = i * max;
+            o.writeBytes(app2(i + 1, count, p, off, Math.min(max, p.length - off)));
+        }
+        return o.toByteArray();
+    }
+
+    /**
+     * Section 11: PDFBox's own ISOcoated_v2_300_bas.icc (a 1 MB v2 CMYK
+     * printer profile of lut16 tags, the only ICC file in the image beyond
+     * the JDK's) and jdk21u's test/jdk/java/awt/color/ICC_Profile/
+     * ValidateICCHeaderData/invalidSRGB.icc (the JDK's sRGB.pf with a zero
+     * profile class), each embedded whole, then the first fuzzed.
+     */
+    static void realProfiles() {
+        Random rr = new Random(20261212L);
+        Map<String, byte[]> ps = new LinkedHashMap<>();
+        tryGen("real ISOcoated", () -> {
+            try (InputStream in = COSName.class.getResourceAsStream("/org/apache/pdfbox/resources/icc/ISOcoated_v2_300_bas.icc")) {
+                ps.put("isocoated", in.readAllBytes());
+            }
+        });
+        tryGen("real invalidSRGB", () -> {
+            java.nio.file.FileSystem jrt = java.nio.file.FileSystems.getFileSystem(java.net.URI.create("jrt:/"));
+            byte[] p = java.nio.file.Files.readAllBytes(jrt.getPath("/modules/java.desktop/sun/java2d/cmm/profiles/sRGB.pf"));
+            Arrays.fill(p, 12, 16, (byte) 0);
+            ps.put("invalid_srgb", p);
+        });
+        for (Map.Entry<String, byte[]> e : ps.entrySet()) {
+            tryGen("real md5 " + e.getKey(), () -> info.println("# real " + e.getKey() + " " + e.getValue().length + " md5 " + hex(md5(e.getValue()))));
+            String[] targets = e.getKey().equals("isocoated") ? new String[] {"eicc0_cmyk", "eicc0_ycc"}
+                : new String[] {"eicc0_ycc", "eicc0_rgb", "eicc0_gray", "eicc0_cmyk"};
+            for (String t : targets) {
+                tryGen("real " + e.getKey() + " " + t, () -> {
+                    byte[] b = bases.get(t);
+                    byte[] p = e.getValue();
+                    int at = afterApp0(b);
+                    String id = base("ereal_" + e.getKey() + "_" + t.substring(6), ins(b, at, app2All(p)), "real ICC " + e.getKey() + " on " + t);
+                    vec("@" + id, bases.get(id));
+                    if (!e.getKey().equals("isocoated")) {
+                        return;
+                    }
+                    byte[] d0 = bases.get(id);
+                    for (int i = 0; i < 30; i++) {
+                        byte[] d = d0.clone();
+                        int n = 1 + rr.nextInt(3);
+                        for (int k = 0; k < n; k++) {
+                            // header and tag table, then a lut16's header, then anywhere
+                            int off = i < 10 ? rr.nextInt(300) : i < 20 ? 1408 + rr.nextInt(52) : rr.nextInt(p.length);
+                            int chunk = off / 65519;
+                            d[at + chunk * (4 + 14) + 18 + off] ^= (byte) (1 + rr.nextInt(255));
+                        }
+                        dvec(id, d, "real ICC fuzz");
+                    }
+                });
+            }
+        }
     }
 
     static void probes(Map<String, String> named) {

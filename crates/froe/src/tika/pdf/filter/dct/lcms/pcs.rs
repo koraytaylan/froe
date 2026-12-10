@@ -83,7 +83,7 @@ fn lab_f(t: f64) -> f64 {
     if t <= limit {
         (841.0 / 108.0) * t + (16.0 / 116.0)
     } else {
-        t.powf(1.0 / 3.0)
+        super::libm::pow(t, 1.0 / 3.0)
     }
 }
 
