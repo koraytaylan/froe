@@ -24,8 +24,9 @@
 //!   answers its "Not a JPEG file" failure and refuses
 //!   ([`PdfError::Unsupported`]) what libjpeg would parse (see [`dct`]).
 //!
-//! Outputs beyond [`MAXIMUM_DECODED`] (the JVM's heap would decide) and a
-//! TIFF predictor over empty rows (`PDFBox` loops forever) are refused too.
+//! Outputs beyond [`MAXIMUM_DECODED`] (the JVM's heap would decide:
+//! [`Undecidable::Heap`]) and a TIFF predictor over empty rows (`PDFBox`
+//! loops forever: [`Undecidable::Hang`]) are decided refusals.
 //! That loop is reachable: a 721-byte PDF whose page content is
 //! `/FlateDecode` with `/Predictor 2 /Columns 0` never finishes
 //! `PDFTextStripper`. Oak extracts a binary of at most 16384 bytes
@@ -41,6 +42,7 @@ mod predictor;
 #[cfg(test)]
 mod tests;
 
+use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult, Stream};
 use predictor::Sink;
 
@@ -48,14 +50,20 @@ use predictor::Sink;
 /// beyond it the JVM's heap, not `PDFBox`, decides the outcome.
 pub(crate) const MAXIMUM_DECODED: usize = 256 << 20;
 
-/// [`PdfError::Unsupported`] when `length` is beyond [`MAXIMUM_DECODED`].
+/// A decided refusal ([`Undecidable::Heap`]) when `length` is beyond
+/// [`MAXIMUM_DECODED`].
 fn check_size(length: usize) -> PdfResult<()> {
     if length > MAXIMUM_DECODED {
-        return Err(PdfError::Unsupported(format!(
-            "a decoded stream beyond {MAXIMUM_DECODED} bytes: the JVM heap decides"
+        return Err(heap(&format!(
+            "a decoded stream beyond {MAXIMUM_DECODED} bytes"
         )));
     }
     Ok(())
+}
+
+/// The decided refusal for an allocation only the JVM's heap decides.
+fn heap(what: &str) -> PdfError {
+    PdfError::Undecidable(Undecidable::Heap, format!("{what}: the JVM heap decides"))
 }
 
 /// The filter instances `FilterFactory` holds.

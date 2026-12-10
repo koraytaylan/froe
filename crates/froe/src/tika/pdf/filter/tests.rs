@@ -263,7 +263,7 @@ fn a_tiff_predictor_over_empty_rows_is_refused() {
     );
     assert!(matches!(
         decode_stream(&stream, &Objects::default()),
-        Err(PdfError::Unsupported(_))
+        Err(PdfError::Undecidable(crate::tika::Undecidable::Hang, _))
     ));
 }
 

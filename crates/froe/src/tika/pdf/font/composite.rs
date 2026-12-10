@@ -8,7 +8,7 @@ use super::descriptor::Descriptor;
 use super::mapper::uni_name;
 use super::values::{element, get_name, lookup};
 use super::{
-    Base, CMapHandle, Font, Kind, SpaceCode, base_font_name, char_string, is_io, read_cmap,
+    Base, CMapHandle, Font, Kind, SpaceCode, base_font_name, char_string, is_io, read_cmap, units,
 };
 use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
 use crate::tika::pdf::font_data::cmap::{CMap, predefined_cmap};
@@ -261,18 +261,18 @@ impl Type0 {
     }
 
     /// `toUnicode(code)`.
-    pub(crate) fn to_unicode(&self, base: &Base, code: i32) -> PdfResult<Option<String>> {
+    pub(crate) fn to_unicode(&self, base: &Base, code: i32) -> PdfResult<Option<Vec<u16>>> {
         if let Some(unicode) = base.to_unicode(code)? {
             return Ok(Some(unicode));
         }
         if base.to_unicode.is_some() && !self.predefined {
-            return char_string(code).map(Some);
+            return Ok(Some(char_string(code)));
         }
         if (self.predefined || self.descendant_cjk)
             && let Some(ucs2) = self.ucs2
         {
             let cid = self.code_to_cid(code)?;
-            return Ok(ucs2.to_unicode(cid).map(str::to_owned));
+            return Ok(ucs2.to_unicode(cid).map(units));
         }
         if self.descendant.is_type2()
             && let Some(cmap) = self.descendant.program()?.unicode_cmap()
@@ -285,7 +285,7 @@ impl Type0 {
                 cid
             };
             if let Some(&first) = cmap.char_codes(glyph).as_deref().and_then(<[i32]>::first) {
-                return char_string(first).map(Some);
+                return Ok(Some(char_string(first)));
             }
         }
         // The warning names `codeToCID(code)`, which throws without a CMap.
@@ -326,8 +326,13 @@ impl Type0 {
             cid = ucs2.to_cid(i32::from(b' '));
         }
         if cid == -1 {
-            if base.to_unicode.is_some() {
-                return Err(PdfError::Unsupported("CMap.getCodesFromUnicode".to_owned()));
+            // `toUnicodeCMap.getCodesFromUnicode(" ")`.
+            if let Some(codes) = base
+                .to_unicode
+                .as_ref()
+                .and_then(|cmap| cmap.codes_for_space())
+            {
+                return Ok(SpaceCode::Bytes(codes.to_vec()));
             }
             cid = 0;
         }
@@ -340,10 +345,14 @@ impl Type0 {
 }
 
 /// `unicode.codePointAt(0)`.
-fn first_code_point(unicode: &str) -> PdfResult<u32> {
-    unicode.chars().next().map(u32::from).ok_or_else(|| {
-        PdfError::Runtime(
+fn first_code_point(unicode: &[u16]) -> PdfResult<u32> {
+    match unicode {
+        [] => Err(PdfError::Runtime(
             "StringIndexOutOfBoundsException: Index 0 out of bounds for length 0".to_owned(),
-        )
-    })
+        )),
+        [high @ 0xD800..=0xDBFF, low @ 0xDC00..=0xDFFF, ..] => {
+            Ok(0x1_0000 + ((u32::from(*high) - 0xD800) << 10) + (u32::from(*low) - 0xDC00))
+        }
+        [unit, ..] => Ok(u32::from(*unit)),
+    }
 }

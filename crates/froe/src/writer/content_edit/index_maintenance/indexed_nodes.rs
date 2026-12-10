@@ -13,7 +13,17 @@
 //! which a descendant where an include ended raises for its root when a
 //! changed property's name is one the include `aggregatesProperty`.
 //! `addOrUpdate` returns `true` when `makeDocument` returns a document
-//! ([`DocumentMaker::yields_document`]).
+//! ([`DocumentMaker::document_outcome`]) whose inversion does not throw an
+//! `IllegalArgumentException`.
+//!
+//! Such a document is Lucene's to keep deleted, and `updateDocument` never
+//! applies its delete term, so the document an earlier commit wrote for
+//! the path stays live (checked in the image: `m:old` still matches after
+//! the failed update). froe rebuilds the index from the commit's result and
+//! cannot carry that earlier document, so a failing document for a node
+//! that existed before the commit is refused
+//! ([`STALE_DOCUMENT`]); one for a new node leaves nothing behind and is
+//! built.
 //!
 //! The walk is Oak's: hidden nodes and properties are invisible
 //! (`VisibleEditor`), an editor exists where [`Walk`] says one does — a
@@ -23,12 +33,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::node::{NodeState, PropertyState};
-use crate::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
-use crate::index::lucene::documents::document_maker::DocumentMaker;
+use crate::index::lucene::documents::binaries::BinaryTextPolicy;
+use crate::index::lucene::documents::document_maker::{DocumentMaker, DocumentOutcome};
 use crate::index::lucene::documents::rules::IndexingRules;
 use crate::index::path_filter::PathFilter;
 use crate::writer::content_edit::changes::NodeChange;
-use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::problem::{EditError, EditResult};
+
+/// The rule refusing an incremental commit in which a node that existed
+/// before gets a document whose inversion throws an
+/// `IllegalArgumentException`: Oak leaves the path's earlier document live.
+pub(super) const STALE_DOCUMENT: &str = "R-analysis-stale-document";
 use crate::writer::record_writer::{ChildNodesToWrite, SegmentSink};
 
 use super::hybrid::aggregates::Walk;
@@ -74,6 +89,7 @@ impl<'provider> IndexedNodes<'provider> {
             rules,
             path_filter,
             index_path,
+            policy,
         } = subject;
         let commit = cycle.commit;
         let mut walk = Walk::new(rules, path_filter, index_path, &owner.path);
@@ -117,11 +133,7 @@ impl<'provider> IndexedNodes<'provider> {
                 slot.insert(modified);
             }
         }
-        let maker = DocumentMaker::new(
-            index_path,
-            rules,
-            BinaryTextPolicy::new(BinaryTextFallback::Skip),
-        );
+        let maker = DocumentMaker::new(index_path, rules, policy.clone());
         let mut missing = None;
         let mut indexed = 0u64;
         for (relative, modified) in changed {
@@ -138,11 +150,24 @@ impl<'provider> IndexedNodes<'provider> {
                 Some(node) => node,
                 None => *missing.get_or_insert(missing_node(commit.provider, new_writer)?),
             };
-            if maker
-                .yields_document(&node, &path, &rule, before.is_some(), &modified)
+            match maker
+                .document_outcome(&node, &path, &rule, before.is_some(), &modified)
                 .map_err(|error| index_failure(index_path, &error))?
             {
-                indexed += 1;
+                DocumentOutcome::Indexed => indexed += 1,
+                DocumentOutcome::Deleted(failure) if before.is_some() => {
+                    return Err(EditError::rule(
+                        STALE_DOCUMENT,
+                        index_path,
+                        format!(
+                            "the document for {path} throws {} inverting {}, so Lucene's \
+                             updateDocument leaves the document an earlier commit wrote for it \
+                             live, which froe's rebuild does not carry",
+                            failure.error, failure.field
+                        ),
+                    ));
+                }
+                DocumentOutcome::Deleted(_) | DocumentOutcome::None => {}
             }
         }
         Ok(indexed)
@@ -158,6 +183,10 @@ pub(super) struct Subject<'definition> {
     pub(super) path_filter: &'definition PathFilter,
     /// Its path.
     pub(super) index_path: &'definition str,
+    /// The commit's own binary text: a document whose inversion throws an
+    /// `IllegalArgumentException` is not counted, and a binary's text is
+    /// inverted with the rest.
+    pub(super) policy: &'definition BinaryTextPolicy,
 }
 
 /// The visible properties whose state differs across the commit.

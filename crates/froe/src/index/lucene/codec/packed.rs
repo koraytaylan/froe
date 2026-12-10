@@ -8,11 +8,11 @@
 //! delta-encodes each block against its own minimum, and a monotonic one
 //! for a stream that only increases.
 //!
-//! **froe writes the `PACKED` format only.** `PACKED_SINGLE_BLOCK` is what
-//! Lucene's `fastestFormatAndBits` selects for 1, 2 and 4 bits under a
-//! speed-weighted budget; the reader dispatches on the format id the
-//! enclosing format recorded, so a `PACKED`-only writer is valid everywhere.
-//! A recorded choice, not an oversight — §10.3.
+//! The writers that name their format write `PACKED`, as Lucene's do. The
+//! one that lets `fastestFormatAndBits` choose — `Lucene41`'s `ForUtil` —
+//! gets `PACKED_SINGLE_BLOCK` for 1, 2 and 4 bits, the widths that fill a
+//! long with no bit to spare ([`for_util_format`]), and froe writes those
+//! blocks in that format too ([`write_packed_single_block`]) — §10.3.
 
 use std::io::Write;
 
@@ -24,6 +24,24 @@ pub const PACKED_VERSION_CURRENT: i32 = 1;
 
 /// `PackedInts.Format.PACKED.getId()`.
 pub const FORMAT_PACKED: i32 = 0;
+
+/// `PackedInts.Format.PACKED_SINGLE_BLOCK.getId()`.
+pub const FORMAT_PACKED_SINGLE_BLOCK: i32 = 1;
+
+/// The format `ForUtil`'s constructor gets from
+/// `PackedInts.fastestFormatAndBits(128, bits, PackedInts.COMPACT)`.
+///
+/// With no overhead allowed, the widths of 8, 16 and 32 bits keep
+/// `PACKED`, every other width but 1, 2 and 4 has no single-block form
+/// without wasted bits, and those three have one with none: 64, 32 and 16
+/// values to a long.
+#[must_use]
+pub const fn for_util_format(bits_per_value: u32) -> i32 {
+    match bits_per_value {
+        1 | 2 | 4 => FORMAT_PACKED_SINGLE_BLOCK,
+        _ => FORMAT_PACKED,
+    }
+}
 
 /// `AbstractBlockPackedWriter.MIN_BLOCK_SIZE`.
 pub const MIN_BLOCK_SIZE: usize = 64;
@@ -98,6 +116,34 @@ pub fn write_packed<Sink: Write>(
         }
     }
     output.write_bytes(&buffer)
+}
+
+/// Writes `values` in the `PACKED_SINGLE_BLOCK` format: whole longs of
+/// `64 / bits_per_value` values each, the first value in the long's least
+/// significant bits, every long big-endian.
+///
+/// This is `BulkOperationPackedSingleBlock.encode`, which `ForUtil`'s
+/// encoders run for the widths [`for_util_format`] gives that format; the
+/// width must divide 64.
+pub fn write_packed_single_block<Sink: Write>(
+    output: &mut CodecOutput<Sink>,
+    values: &[u64],
+    bits_per_value: u32,
+) -> Result<()> {
+    if bits_per_value == 0 || 64 % bits_per_value != 0 || bits_per_value == 64 {
+        return Err(crate::error::Error::InvalidFormat {
+            details: format!("{bits_per_value} bits per value has no single-block form"),
+        });
+    }
+    let per_long = (64 / bits_per_value) as usize;
+    for chunk in values.chunks(per_long) {
+        let mut long = 0u64;
+        for (at, value) in chunk.iter().enumerate() {
+            long |= value << (at as u32 * bits_per_value);
+        }
+        output.write_bytes(&long.to_be_bytes())?;
+    }
+    Ok(())
 }
 
 /// `BlockPackedWriter`: one self-describing block per call.

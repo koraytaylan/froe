@@ -210,17 +210,128 @@ fn parsed_cmaps_match_the_image() {
 #[test]
 fn every_resource_is_indexed() {
     let names = predefined::resource_names();
-    assert_eq!(names.len(), 100);
+    assert_eq!(names.len(), 274);
     assert!(
-        names.contains(&"Identity-H") && names.contains(&"CMap.class"),
+        names.contains(&"org/apache/fontbox/cmap/Identity-H")
+            && names.contains(&"org/apache/fontbox/cmap/CMap.class")
+            && names.contains(&"org/"),
         "{names:?}"
     );
     let identity = predefined_cmap("Identity-H").unwrap();
     assert_eq!(identity.to_cid(0x1234), 0x1234);
-    assert!(matches!(
-        predefined_cmap("../afm/Courier.afm"),
-        Err(crate::tika::pdf::cos::PdfError::Unsupported(_))
-    ));
+}
+
+/// The resources whose parse maps a code to a space are the four UCS-2
+/// `CMap`s, whose codes are all two bytes (checked against the jar's files
+/// by `raw_files_parse_as_the_derived_data`), and `getCodesFromUnicode`
+/// answers the last such code.
+#[test]
+fn space_codes_are_two_bytes() {
+    let mut spaced = Vec::new();
+    for name in predefined::resource_names() {
+        if let Ok(cmap) = predefined::external_cmap(&format!("/{name}"))
+            && cmap.space_mapping() != -1
+        {
+            spaced.push((name, cmap.codes_for_space().map(<[u8]>::to_vec)));
+        }
+    }
+    let prefix = "org/apache/fontbox/cmap/Adobe-";
+    assert_eq!(
+        spaced,
+        [
+            (&*format!("{prefix}CNS1-UCS2"), Some(vec![0x44, 0x62])),
+            (&*format!("{prefix}GB1-UCS2"), Some(vec![0x56, 0x6F])),
+            (&*format!("{prefix}Japan1-UCS2"), Some(vec![0x32, 0xA0])),
+            (&*format!("{prefix}Korea1-UCS2"), Some(vec![0x47, 0x4F])),
+        ]
+    );
+    let parsed = parse_cmap(b"1 begincodespacerange <00> <ff> endcodespacerange\n2 beginbfchar <20> <0020> <0003> <0020> endbfchar\n1 beginbfrange <0005> <0006> <0041> endbfrange").unwrap();
+    assert_eq!(parsed.codes_for_space(), Some(&[0x00, 0x03][..]));
+    assert_eq!(parsed.space_mapping(), 3);
+}
+
+/// Resource names as the image's Felix resolves them for `CMapParser`
+/// (`cmapprobe.jsp` in the running container).
+#[test]
+fn resource_names_resolve_as_in_the_image() {
+    use crate::tika::Undecidable;
+    use crate::tika::pdf::cos::PdfError;
+    let identity = predefined::external_cmap("Identity-H").unwrap();
+    for alias in [
+        "/org/apache/fontbox/cmap/Identity-H",
+        "//org/apache/fontbox/cmap/Identity-H",
+    ] {
+        assert!(std::ptr::eq(
+            predefined::external_cmap(alias).unwrap(),
+            identity
+        ));
+        // Cached under the name it declares, `Identity-H`: the same map.
+        assert!(std::ptr::eq(predefined_cmap(alias).unwrap(), identity));
+    }
+    // Directories read as empty streams: a `CMap` without a name, which
+    // `getPredefinedCMap` cannot cache.
+    for directory in [
+        "",
+        "/org/apache/fontbox/cmap",
+        "/org/apache/fontbox/",
+        "/org",
+    ] {
+        let empty = predefined::external_cmap(directory).unwrap();
+        assert_eq!(empty.name(), None, "{directory:?}");
+        assert_eq!(
+            predefined_cmap(directory),
+            Err(PdfError::Runtime(
+                "java.lang.NullPointerException".to_owned()
+            ))
+        );
+    }
+    let fails = |name: &str, message: &str| {
+        assert_eq!(
+            predefined::external_cmap(name).map(|_| ()),
+            Err(PdfError::Io(message.to_owned())),
+            "{name:?}"
+        );
+    };
+    fails(
+        "/org/apache/fontbox/afm/AFMParser.class",
+        "Error: expected hex character and not \0:0",
+    );
+    fails(
+        "/org/apache/fontbox/unicode/Scripts.txt",
+        "Invalid number '15.1.0.'",
+    );
+    fails("/META-INF/MANIFEST.MF", "Invalid number '1759167057735'");
+    fails(
+        "CMapParser.class",
+        "Error: expected hex character and not \0:0",
+    );
+    fails(
+        "/org/apache/fontbox/cff/CFFParser.class",
+        "Error: expected the end of a dictionary.",
+    );
+    for absent in [
+        "//",
+        "../cmap/Identity-H",
+        "./Identity-H",
+        "Identity-H/",
+        "x/y",
+        "NoSuchCMap",
+    ] {
+        fails(
+            absent,
+            &format!("Error: Could not find referenced cmap stream {absent}"),
+        );
+    }
+    for outside in [
+        "/java/lang/Object.class",
+        "/org/apache/commons/logging/Log.class",
+        "/x",
+    ] {
+        assert!(matches!(
+            predefined::external_cmap(outside),
+            Err(PdfError::Undecidable(Undecidable::Deployment, _))
+        ));
+    }
 }
 
 #[test]
@@ -256,6 +367,9 @@ fn raw_files_parse_as_the_derived_data() {
     let directory = std::env::var("FROE_FONTBOX_CMAP_DIR").unwrap();
     let mut compared = 0;
     for name in predefined::resource_names() {
+        let Some(name) = name.strip_prefix("org/apache/fontbox/cmap/") else {
+            continue;
+        };
         let path = std::path::Path::new(&directory).join(name);
         let Ok(data) = std::fs::read(&path) else {
             continue;

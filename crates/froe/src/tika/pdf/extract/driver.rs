@@ -95,8 +95,12 @@ impl TextOutput for Extraction<'_, '_, '_> {
         self.paragraph_end()
     }
 
-    fn write_string(&mut self, text: &str) -> PdfResult<()> {
-        self.characters(text)
+    fn write_string(&mut self, text: &[u16]) -> PdfResult<()> {
+        // `xhtml.characters(text)`: nothing for an empty string.
+        if text.is_empty() {
+            return Ok(());
+        }
+        Ok(self.document.characters(text)?)
     }
 
     fn write_word_separator(&mut self) -> PdfResult<()> {

@@ -185,12 +185,7 @@ fn augmented_field(name: String, confidence: f64) -> Field {
     let mut field = Field::indexed(
         name,
         IndexOptions::Documents,
-        vec![Token {
-            bytes: b"1".to_vec(),
-            position_increment: 1,
-            start_offset: 0,
-            end_offset: 1,
-        }],
+        vec![Token::new(b"1".to_vec(), 1, 0, 1)],
     );
     field.omit_norms = false;
     field.final_offset = 1;

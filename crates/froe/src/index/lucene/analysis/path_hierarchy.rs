@@ -11,7 +11,7 @@
 //! `/content/interop/page` reaches this chain as `/content/interop` and
 //! yields `/content` and `/content/interop`.
 
-use super::{EndState, Staged, StagedToken, Token, units_to_string};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken, units_to_string};
 
 /// `PathHierarchyTokenizerFactory`'s default delimiter, which is also its
 /// default replacement.

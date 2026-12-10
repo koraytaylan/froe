@@ -28,10 +28,9 @@ import org.apache.fontbox.util.BoundingBox;
  * Writes the data froe's PDF port ships in crates/froe/src/tika/pdf/font_data/, derived
  * from the image's own FontBox/PDFBox 2.0.35 jars and its JDK 21:
  *
- *   predefined.bin  every resource FontBox's CMapParser.getExternalCMap can open (each
- *                   non-class entry of the jar's org/apache/fontbox/cmap/ directory and the
- *                   class files there too), parsed by the image's CMapParser, as described
- *                   in cmap/predefined.rs;
+ *   predefined.bin  every resource of FontBox's jar CMapParser.getExternalCMap can open
+ *                   (each entry, by its full name; a directory as an empty stream), parsed
+ *                   by the image's CMapParser, as described in cmap/predefined.rs;
  *   standard14.txt  the FontMetrics AFMParser.parse(true) yields for the 14 AFM files;
  *   tables.rs       the encoding tables of org.apache.pdfbox.pdmodel.font.encoding;
  *   hex_digits.rs, directionality.rs, presentation_forms.rs, diacritics.rs
@@ -69,21 +68,35 @@ public class PdfFontDataTables {
 
     // ---------------------------------------------------------------- CMaps
 
-    /** The resource names of the jar's cmap directory (files only), sorted. */
+    /** The cmap directory, which relative resource names start from. */
+    static final String CMAP_DIRECTORY = "org/apache/fontbox/cmap/";
+
+    /**
+     * Every entry of the jar (directories as stored, with their trailing slash), sorted: what
+     * CMapParser.getExternalCMap can open inside FontBox's bundle, by a name relative to the
+     * cmap directory or by an absolute one (the image's Felix answers a directory with an
+     * empty stream).
+     */
     static List<String> cmapResources() throws IOException {
         TreeSet<String> names = new TreeSet<>();
         try (JarFile jar = new JarFile(FONTBOX)) {
             Enumeration<JarEntry> entries = jar.entries();
-            String prefix = "org/apache/fontbox/cmap/";
             while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (name.startsWith(prefix) && !entry.isDirectory() && name.indexOf('/', prefix.length()) < 0) {
-                    names.add(name.substring(prefix.length()));
-                }
+                names.add(entries.nextElement().getName());
             }
         }
         return new ArrayList<>(names);
+    }
+
+    /** The bytes of a jar entry (empty for a directory). */
+    static byte[] entryBytes(String name) throws IOException {
+        try (JarFile jar = new JarFile(FONTBOX)) {
+            JarEntry entry = jar.getJarEntry(name);
+            if (entry.isDirectory()) return new byte[0];
+            try (InputStream in = jar.getInputStream(entry)) {
+                return in.readAllBytes();
+            }
+        }
     }
 
     static Object field(Object target, String name) throws Exception {
@@ -290,11 +303,9 @@ public class PdfFontDataTables {
 
     /** The resource a CMap's text names with usecmap, if any. */
     static String usecmap(String name) throws IOException {
-        try (InputStream in = CMapParser.class.getResourceAsStream(name)) {
-            String text = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("/(\\S+)\\s+usecmap").matcher(text);
-            return m.find() ? m.group(1) : null;
-        }
+        String text = new String(entryBytes(name), StandardCharsets.ISO_8859_1);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/(\\S+)\\s+usecmap").matcher(text);
+        return m.find() ? CMAP_DIRECTORY + m.group(1) : null;
     }
 
     /**
@@ -311,9 +322,10 @@ public class PdfFontDataTables {
         Map<String, Object> outcomes = new java.util.HashMap<>();
         for (String name : names) {
             try {
-                CMap cmap = new CMapParser().parsePredefined(name);
+                // parsePredefined: the resource's stream, strict mode off.
+                CMap cmap = new CMapParser(false).parse(new java.io.ByteArrayInputStream(entryBytes(name)));
                 states.put(name, state(cmap));
-                if (cmap.getName() != null && !cmap.getName().equals(name)) {
+                if (cmap.getName() != null && !name.equals(CMAP_DIRECTORY + cmap.getName())) {
                     System.err.println("note: " + name + " is named " + cmap.getName());
                 }
             } catch (IOException e) {
@@ -328,7 +340,8 @@ public class PdfFontDataTables {
             State state = states.get(name);
             if (state != null) {
                 out.write(0);
-                String baseName = name.endsWith(".class") ? null : usecmap(name);
+                boolean cmapFile = name.startsWith(CMAP_DIRECTORY) && name.indexOf('.') < 0;
+                String baseName = cmapFile ? usecmap(name) : null;
                 State base = baseName == null ? null : states.get(baseName);
                 if (base != null && !(covers(base.unicode, state.unicode) && covers(base.cids, state.cids))) {
                     System.err.println("note: " + name + " not written relative to " + baseName);

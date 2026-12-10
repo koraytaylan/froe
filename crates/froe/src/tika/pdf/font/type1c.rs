@@ -69,7 +69,7 @@ pub(super) fn load(dictionary: &Dictionary, objects: &Objects) -> PdfResult<Font
     };
     simple.read_encoding(&base, objects, subclass, &mut |_| {
         Ok(match (&generic, afm) {
-            (Generic::Embedded(program), _) => match program.type1_encoding()? {
+            (Generic::Embedded(program), _) => match program.type1_encoding() {
                 Some(encoding) => SimpleEncoding::Owned(encoding),
                 None => SimpleEncoding::standard(),
             },

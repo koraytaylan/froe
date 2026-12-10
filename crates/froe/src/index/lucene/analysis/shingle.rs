@@ -15,7 +15,7 @@
 
 use std::collections::VecDeque;
 
-use super::{EndState, Staged, StagedToken, Token};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken};
 
 /// `ShingleFilter.DEFAULT_MIN_SHINGLE_SIZE`.
 const MINIMUM_SHINGLE_SIZE: usize = 2;

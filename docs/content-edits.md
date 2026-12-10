@@ -605,9 +605,10 @@ Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on diff order, stack
 depth or a Java hash collision under one in a billion, because Oak
 itself cannot write the target, or because reproducing it would mean
-reproducing a JVM limit of the consumer's. `R-tika-gap` and
-`R-analysis-gap` are different: Oak accepts those commits, and froe does
-not yet build what Oak writes for them:
+reproducing a JVM limit of the consumer's. `R-tika-gap`,
+`R-analysis-stale-document` and part of `R-hyphenation-xml` are
+different: Oak accepts those commits, and froe does not yet build what Oak
+writes for them:
 
 | Rule | Refused | Why |
 |---|---|---|
@@ -627,7 +628,9 @@ not yet build what Oak writes for them:
 | `R-tika-undecidable` | A binary under a synchronous `lucene` definition whose parse in the image would hit a limit of the consumer JVM rather than an answer of the content: stack depth, heap, wall clock (Oak's 60 s extraction timeout), a PDFBox hang, a state left by an earlier parse in the same JVM (`IptcAnpaParser`'s static format), or the deployment's filesystem; the refusal names which | Oak's text, or its `TextExtractionError`, depends on that JVM, not on the binary |
 | `R-tika-gap` | A binary whose parse reaches a case froe's Tika port records as not reproduced; the refusal names it | Not yet built: Oak indexes these |
 | `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
-| `R-analysis-gap` | An analyzer whose tokens Lucene 4.7.2 would invert into what froe does not write: a non-empty payload, a negative position increment, offsets going backwards on a field indexing them, or an `IllegalArgumentException` thrown mid-document; the refusal names it. The same rule also names two decided cases: an n-gram tokenizer buffer whose allocation depends on the consumer JVM's heap, and a mapping file looked up on the deployment's file system | Not yet built: Oak writes payloads, or keeps a half-inverted, deleted document (the two decided cases depend on the consumer JVM and deployment) |
+| `R-analysis-undecidable` | An analyzer whose answer in the image depends on the consumer JVM or deployment: an n-gram tokenizer buffer whose allocation depends on the heap, a mapping file looked up on the deployment's file system, a regular expression or Hunspell affix condition past the depth Java's thread stack reaches, a class whose failing static initialiser answers by the JVM's history; the refusal names which | Oak's tokens, or its exception, depend on that JVM or deployment, not on the definition and the content |
+| `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer) or what the XML port does not follow (`XML11EntityScanner`'s loads, a name past `jdk.xml.maxXMLNameLimit`, URL protocols other than `file:`); the refusal names which | Decided for the first group; the second is not yet built, and Oak indexes it |
+| `R-analysis-stale-document` | An incremental commit giving a node that existed before it a document whose inversion throws an `IllegalArgumentException` (a negative position increment, offsets going backwards, a payload encoder's `NumberFormatException`, …) | Not yet built: Lucene's `updateDocument` never applies the failed document's delete term, so the document an earlier commit wrote for the path stays live, which froe's rebuild from the commit's result does not carry. A new node's failing document, and every failing document of a rebuild, are built: Lucene keeps them deleted, with their partial postings, as froe does |
 
 ## Malformed input
 

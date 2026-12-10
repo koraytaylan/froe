@@ -93,9 +93,9 @@ fn unescape(line: &str) -> String {
 #[derive(Debug, PartialEq, Eq)]
 struct Tuple {
     term: String,
-    position_increment: u32,
-    start_offset: u32,
-    end_offset: u32,
+    position_increment: i32,
+    start_offset: i32,
+    end_offset: i32,
     token_type: String,
 }
 
@@ -119,8 +119,8 @@ struct Block {
     head: Vec<Tuple>,
     elided: usize,
     tail: Vec<Tuple>,
-    end_position_increment: u32,
-    end_offset: u32,
+    end_position_increment: i32,
+    end_offset: i32,
 }
 
 fn decode(hexadecimal: &str) -> String {
@@ -322,7 +322,7 @@ fn suggest_analyzed_returns_the_field_to_the_definitions_analyzer() {
 #[test]
 fn worked_example_of_oaks_analyzer() {
     let produced = plain().tokens(ORDINARY_FIELD, "Foo-Bar's 3rd j2se PowerShot");
-    let tuples: Vec<(String, u32, u32, u32)> = produced
+    let tuples: Vec<(String, i32, i32, i32)> = produced
         .tokens
         .iter()
         .map(|token| {
@@ -356,7 +356,7 @@ fn worked_example_of_the_path_hierarchy_chain() {
         ..AnalyzerSettings::default()
     });
     let produced = analyzer.tokens(field_names::ANCESTORS, "/content/interop");
-    let tuples: Vec<(String, u32, u32, u32)> = produced
+    let tuples: Vec<(String, i32, i32, i32)> = produced
         .tokens
         .iter()
         .map(|token| {
@@ -382,7 +382,7 @@ fn worked_example_of_the_path_hierarchy_chain() {
 #[test]
 fn worked_example_of_the_shingle_chain() {
     let produced = plain().tokens(field_names::SPELLCHECK, "Foo Bar");
-    let tuples: Vec<(String, u32, u32, u32, String)> = produced
+    let tuples: Vec<(String, i32, i32, i32, String)> = produced
         .tokens
         .iter()
         .map(|token| {
@@ -409,7 +409,7 @@ fn worked_example_of_the_shingle_chain() {
 #[test]
 fn worked_example_of_the_suggest_chain() {
     let produced = plain().tokens(field_names::SUGGEST, "one\ntwo");
-    let terms: Vec<(String, u32, u32, u32)> = produced
+    let terms: Vec<(String, i32, i32, i32)> = produced
         .tokens
         .iter()
         .map(|token| {

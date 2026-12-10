@@ -2,9 +2,12 @@
 //! opens them (`getClass().getResourceAsStream(name)`, relative to
 //! `org/apache/fontbox/cmap/`), and `CMapManager.getPredefinedCMap`.
 //!
-//! `predefined.bin` holds, for every file in that directory of the image's
-//! `fontbox-2.0.35.jar` (the 97 `CMap`s, `package.html` and the package's
-//! class files), what the image's `CMapParser.parsePredefined` made of it.
+//! `predefined.bin` holds, for every entry of the image's
+//! `fontbox-2.0.35.jar` by its full path (directories included: Felix
+//! answers them as empty streams), what the image's
+//! `new CMapParser(false).parse` makes of its bytes — what
+//! `parsePredefined` does with the stream ([`external_cmap`] resolves the
+//! name as Felix does).
 //! `tests/fixtures/tika/generator/PdfFontDataTables.java` wrote it in the
 //! image's JVM (`tests/fixtures/tika/pdf-font-data/README.md`). Layout,
 //! integers as LEB128 varints (`zz`: zigzag-encoded `int`), strings as a
@@ -64,12 +67,13 @@ enum Outcome {
 /// The resources, read from [`DATA`] once.
 fn resources() -> &'static [Resource] {
     static RESOURCES: OnceLock<Vec<Resource>> = OnceLock::new();
-    RESOURCES.get_or_init(|| index(DATA).unwrap_or_default())
+    RESOURCES.get_or_init(|| index(DATA).expect("predefined.bin decodes"))
 }
 
-/// The data is not what the generator writes.
+/// The data is not what the generator writes: a build defect, which the
+/// tests (they decode every resource) rule out.
 fn corrupt() -> PdfError {
-    PdfError::Unsupported("corrupt predefined CMap data".to_owned())
+    panic!("predefined.bin is not what PdfFontDataTables.java writes")
 }
 
 /// A cursor over [`DATA`].
@@ -218,6 +222,13 @@ fn decode(body: &[u8]) -> PdfResult<CMap> {
     read_unicode(&mut reader, &mut cmap.char_to_unicode)?;
     read_cids(&mut reader, &mut cmap.code_to_cid)?;
     read_ranges(&mut reader, base, &mut cmap)?;
+    // Only the `Adobe-*-UCS2` files map codes to Unicode, every code two
+    // bytes (`<XXXX>`), so the space's codes are its mapping's two bytes
+    // (`space_codes_are_two_bytes`).
+    if cmap.space_mapping != -1 {
+        let [_, _, high, low] = cmap.space_mapping.to_be_bytes();
+        cmap.space_codes = Some(vec![high, low]);
+    }
     Ok(cmap)
 }
 
@@ -312,39 +323,86 @@ fn read_ranges(reader: &mut Reader<'_>, base: Option<&CMap>, cmap: &mut CMap) ->
     Ok(())
 }
 
-/// `CMapParser.getExternalCMap(name)` then `parse`: the resource's parse,
-/// or the `IOException` for a name the jar does not hold. A name with a
-/// `/` (or an empty one) could resolve outside the directory, which the
-/// port does not reproduce.
-pub(super) fn external_cmap(name: &str) -> PdfResult<&'static CMap> {
-    if name.is_empty() || name.contains('/') {
-        return Err(PdfError::Unsupported(format!(
-            "CMap resource name {name:?}"
-        )));
+/// The directory relative resource names start from (`CMapParser`'s
+/// package).
+const CMAP_DIRECTORY: &str = "org/apache/fontbox/cmap/";
+
+/// Where `getResourceAsStream(name)` on `CMapParser` looks in the image:
+/// `Class.resolveName` (a leading `/` dropped, else the package's
+/// directory prepended), then Felix's `getResourceLocal` (another leading
+/// `/` dropped, but a bare `/` is the bundle root, which has no stream).
+/// `None` for the root.
+fn resolve(name: &str) -> Option<String> {
+    let path = match name.strip_prefix('/') {
+        Some(absolute) => absolute.to_owned(),
+        None => format!("{CMAP_DIRECTORY}{name}"),
+    };
+    if path == "/" {
+        return None;
     }
-    let index = resources()
+    Some(
+        path.strip_prefix('/')
+            .map_or_else(|| path.clone(), str::to_owned),
+    )
+}
+
+/// `CMapParser.getExternalCMap(name)` then `parse`: the parse of the
+/// `FontBox` jar entry the name resolves to (`ZipFile.getEntry`, which also
+/// finds a directory named without its slash; a directory reads as an
+/// empty stream), or the `IOException` for one it does not hold. Probed in
+/// the image's `OSGi` container (`cmapprobe.jsp`): a resource outside
+/// `FontBox`'s own packages is found by Felix's delegation — the JDK's
+/// classes through boot delegation, an imported package's bundle, the
+/// launcher's class path — which the deployment decides.
+pub(super) fn external_cmap(name: &str) -> PdfResult<&'static CMap> {
+    let not_found = || {
+        PdfError::Io(format!(
+            "Error: Could not find referenced cmap stream {name}"
+        ))
+    };
+    let path = resolve(name).ok_or_else(not_found)?;
+    let resources = resources();
+    let directory = format!("{path}/");
+    let index = resources
         .iter()
-        .position(|resource| resource.name == name)
-        .ok_or_else(|| {
-            PdfError::Io(format!(
-                "Error: Could not find referenced cmap stream {name}"
-            ))
-        })?;
-    parsed(index)
+        .position(|resource| resource.name == path)
+        .or_else(|| {
+            (!path.ends_with('/'))
+                .then(|| {
+                    resources
+                        .iter()
+                        .position(|resource| resource.name == directory)
+                })
+                .flatten()
+        });
+    match index {
+        Some(index) => parsed(index),
+        None if path.starts_with("org/apache/fontbox/") => Err(not_found()),
+        None => Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Deployment,
+            format!("CMap resource {name:?} outside FontBox: the deployment's classes decide"),
+        )),
+    }
 }
 
 /// `CMapManager.getPredefinedCMap(name)`. The manager caches a parse under
 /// the name the `CMap` declares: a resource that declares none makes the
-/// cache throw `NullPointerException`. (Every shipped `CMap` declares its
-/// own file name; one declaring another name would make the JVM-wide
-/// cache order-dependent, which the port refuses.)
+/// cache throw `NullPointerException`. Another name than the one asked
+/// for (a `FontBox` `CMap` asked for by its absolute path) caches it for
+/// that name, which the JVM's earlier parses would then see; the port
+/// accepts it when that name's own parse is the same `CMap`, and refuses
+/// the order-dependent rest (no `FontBox` entry declares such a name).
 pub(super) fn predefined(name: &str) -> PdfResult<&'static CMap> {
     let cmap = external_cmap(name)?;
     match cmap.name() {
         Some(declared) if declared == name => Ok(cmap),
-        Some(declared) => Err(PdfError::Unsupported(format!(
-            "predefined CMap {name} declares the name {declared}"
-        ))),
+        Some(declared) => match external_cmap(declared) {
+            Ok(own) if own == cmap => Ok(cmap),
+            _ => Err(PdfError::Undecidable(
+                crate::tika::Undecidable::JvmHistory,
+                format!("predefined CMap {name} declares the name {declared}"),
+            )),
+        },
         None => Err(PdfError::Runtime(
             "java.lang.NullPointerException".to_owned(),
         )),

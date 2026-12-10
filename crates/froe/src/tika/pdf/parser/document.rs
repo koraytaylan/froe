@@ -294,6 +294,7 @@ impl<'a> CosParser<'a> {
                     .into(),
             ));
         };
+        SecurityHandler::check_filter(encrypt, &self.pool)?;
         let document_id = match self.pool.lookup(&trailer, "ID")? {
             Some(Object::Array(array)) => Some(array),
             _ => None,

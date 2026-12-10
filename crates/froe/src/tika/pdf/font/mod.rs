@@ -126,13 +126,15 @@ fn is_argument_or_unsupported(error: &PdfError) -> bool {
     .any(|name| class.ends_with(name))
 }
 
-/// `new String(new char[] { (char) code })`: a lone surrogate has no
-/// `String`, which the port refuses.
-fn char_string(code: i32) -> PdfResult<String> {
-    let bytes = code.to_le_bytes();
-    char::from_u32(u32::from(u16::from_le_bytes([bytes[0], bytes[1]])))
-        .map(String::from)
-        .ok_or_else(|| PdfError::Unsupported("a Unicode mapping to a lone surrogate".to_owned()))
+/// `new String(new char[] { (char) code })`: one UTF-16 unit, a lone
+/// surrogate included.
+fn char_string(code: i32) -> Vec<u16> {
+    vec![code as u16]
+}
+
+/// A `String` from a table (a `CMap`'s or a glyph list's) as UTF-16 units.
+fn units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
 }
 
 /// The name a font is known by: `BaseFont` (`getNameAsString`).
@@ -254,7 +256,7 @@ impl Base {
 
     /// `PDFont.toUnicode(code)`: the `ToUnicode` `CMap`, an identity one
     /// answering the code itself.
-    fn to_unicode(&self, code: i32) -> PdfResult<Option<String>> {
+    fn to_unicode(&self, code: i32) -> PdfResult<Option<Vec<u16>>> {
         let Some(cmap) = &self.to_unicode else {
             return Ok(None);
         };
@@ -263,9 +265,9 @@ impl Base {
             .is_some_and(|name| name.starts_with("Identity-"))
             && (self.to_unicode_is_name.clone()? || !cmap.has_unicode_mappings())
         {
-            return char_string(code).map(Some);
+            return Ok(Some(char_string(code)));
         }
-        Ok(cmap.to_unicode(code).map(str::to_owned))
+        Ok(cmap.to_unicode(code).map(units))
     }
 
     /// `PDFont.getAverageFontWidth`: the mean of the positive `Widths`.
@@ -438,17 +440,18 @@ impl Font {
     }
 
     /// `toUnicode(code)`.
-    pub(crate) fn to_unicode(&self, code: i32) -> PdfResult<Option<String>> {
+    pub(crate) fn to_unicode(&self, code: i32) -> PdfResult<Option<Vec<u16>>> {
         self.unicode(code, false)
     }
 
     /// `toUnicode(code, LegacyPDFStreamEngine.GLYPHLIST)`.
-    pub(crate) fn to_unicode_with_glyph_list(&self, code: i32) -> PdfResult<Option<String>> {
+    pub(crate) fn to_unicode_with_glyph_list(&self, code: i32) -> PdfResult<Option<Vec<u16>>> {
         self.unicode(code, true)
     }
 
-    /// `toUnicode` with the Adobe list or `GLYPHLIST` as the custom list.
-    fn unicode(&self, code: i32, legacy: bool) -> PdfResult<Option<String>> {
+    /// `toUnicode` with the Adobe list or `GLYPHLIST` as the custom list,
+    /// as the Java string's UTF-16 units.
+    fn unicode(&self, code: i32, legacy: bool) -> PdfResult<Option<Vec<u16>>> {
         match &self.kind {
             Kind::Type0(font) => font.to_unicode(&self.base, code),
             Kind::Type1(font) => font.simple.to_unicode(&self.base, code, legacy),
