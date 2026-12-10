@@ -15,6 +15,7 @@ wait for the package to land.
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
 
 ## Detail template
 
@@ -559,3 +560,96 @@ Copy this section for each work package.
     dirty-room analyst and the coordinator, not here, because clean-room
     sessions read this file (process.md §6: findings go back only as
     "rewrite region X independently").
+
+## WP4b — Charsets part B
+
+- **Spec:** spec-java-charsets.md, part B (§2.3.4–§2.3.17: the
+  double-byte, EUC, ISO-2022, GB18030, HKSCS, IBM-EUC, ISCII, JIS X 0213
+  and `x-JISAutoDetect` families; REPLACE/REPORT, flush, and the order of
+  "error versus full output" under REPORT).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Cut-over:** the first commit `git rm`'d `crates/froe/src/java_charset_legacy/`
+  (with `data/charsets.bin`), unread, and stubbed `java_charset/legacy.rs`.
+  The second commit deleted that stub and routed every multi-byte charset
+  to the new decoders.
+- **Sources consulted:**
+  - the spec, process.md, harness.md and the WP0 harness code;
+  - `questions/wp4a.md`, the WP4a section of this file (current form
+    only), and inventory §1 rows R16–R17 and §4 (for paths only);
+  - the WP4a module (`java_charset/`), which WP4b builds on, and the
+    WP4a probes (`CharsetTablesProbe.java`, `ReaderProbe.java`). The
+    scenario code of `ReaderProbe.java` is copied into
+    `MultiByteReaderProbe.java`;
+  - the Java SE 21 Javadoc of `Charset`, `CharsetDecoder`, `CoderResult`
+    and `InputStreamReader`, and the public descriptions of ISO-2022
+    (RFC 1468, RFC 1922, RFC 1557), EUC and GB18030 (from general
+    knowledge, none fetched);
+  - black-box probes of the pinned image (listed below).
+- **Attestation:** the implementer consulted no input forbidden by
+  process.md §2.1, apart from the incidental exposure listed next:
+  - no OpenJDK source;
+  - no body or history of an R-entry file (`java_charset_legacy/**` was
+    deleted unopened);
+  - neither `GenerateCharsetTables.java` nor any quarantined document;
+  - no dirty-room tool;
+  - no reflection in probes (both pass `lint-probes.sh`).
+- **Incidental exposure:**
+  - To update a stale path, the implementer read
+    `crates/froe/tests/fixtures/java_charset/README.md`. Its old
+    mapping-table section names JDK decoder fields and classes, as the
+    reflection generator dumped them.
+  - The read came after the decoders were written and passing, so it
+    shaped nothing. The section was replaced with a short "retired" note.
+- **Questions asked:** none. Two corrections (§2.3.12 katakana range,
+  §2.3.14 ISCII unmapped and `EF`/`F0` bytes) and two open points (ISCII
+  `reset()`; `Big5` after `x-Big5-Solaris`) are logged in `questions/wp4b.md`.
+- **Design (the implementer's own):**
+  - Every charset is a set of per-state step tables. A table maps each
+    byte path to "need more", "mapped to these units", "malformed or
+    unmappable n", or "shift", each with a flag for overflow-first.
+  - The tables are walked by one loop (`java_charset/steps.rs`). Small
+    state models give the shifting families their state: EBCDIC SO/SI,
+    ISO-2022-JP, -CN and -KR (`multi_byte.rs`).
+  - x-ISCII91 is the probed state machine (`iscii.rs`).
+  - x-JISAutoDetect follows spec §2.3.15 over the ISO-2022-JP, EUC-JP and
+    Shift_JIS step tables (`jis_auto.rs`).
+- **Probe programs:**
+  - `crates/froe/tests/fixtures/clean-room/wp4b-charsets/MultiByteProbe.java`
+    (modes `trie`, `gb18030`, `machine`, `cases`, `iscii`, `fuzz`, and
+    exploration modes);
+  - `MultiByteReaderProbe.java`.
+
+  Both use public API only.
+- **Vector and data files** (all from `wp4b-charsets/vectors.manifest`):
+  - `src/java_charset/data/multi-byte.tsv`: 6,978 rows. These are the
+    step tables of 58 charsets: every state of the shifting families, and
+    paths up to 4 bytes. About 2.4 MB, included in the binary.
+  - `src/java_charset/data/gb18030.tsv`: 354 rows (the GB18030 trie, and
+    its four-byte forms by linear index);
+  - `src/java_charset/data/iscii.tsv`: 217 states of x-ISCII91;
+  - `cases.tsv.gz`: 12,301 cases (hand-picked inputs for every charset,
+    each split at every point);
+  - `iscii-pairs.tsv.gz`: 65,792 cases (every x-ISCII91 byte and byte
+    pair, with the `InputStreamReader` result);
+  - `fuzz-seed-20261212.tsv.gz`: 20,000 cases, seed 20261212;
+  - `reader.tsv.gz`: 20,680 cases (15 charsets, `InputStreamReader` and
+    `BufferedReader`, REPLACE and REPORT, errors and sequences cut by the
+    8192-byte buffer, logged stream calls).
+- **Full fuzz run (not committed):** `MultiByteProbe fuzz 8812026 1000000`
+  (1,000,000 cases, seed 8812026, 32 MB gzipped), compared through
+  `FROE_WP4B_FUZZ` on 2026-12-10.
+  - **Result:** 24 divergences, all in `Big5`; the other 982,731 cases
+    match.
+  - **Cause:** in each of the 24 cases the image decoded one of
+    `F9 D6`–`F9 DC` to a character. That happens only after the same JVM
+    has decoded with `x-Big5-Solaris`; the fuzz run had done so by case
+    118.
+  - **froe's choice:** it implements a fresh JVM's `Big5`, which matches
+    the step tables, `hashes.tsv` and the other 17,245 `Big5` fuzz cases.
+    The cases are listed in `questions/wp4b.md` (O2).
+- **Existing fixtures:** unchanged and passing. These are `hashes.tsv`,
+  `malformed.tsv`, `roundtrip.tsv`, the WP4a corpora, `jdk-decoders.txt`,
+  and the Hunspell, Tika and hyphenation suites.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.

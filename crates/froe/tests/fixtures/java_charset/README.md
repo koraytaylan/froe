@@ -5,25 +5,14 @@ Everything here comes from the JVM of the pinned image
 (Eclipse Temurin 21.0.10+7, 173 charsets). See
 `docs/analysis/java-charsets.md` for what the port covers.
 
-## Mapping tables — `crates/froe/src/java_charset_legacy/data/charsets.bin`
+## Mapping tables (retired)
 
-`GenerateCharsetTables.java` dumps, by reflection, the decoding state of
-every charset of the running JVM — names and aliases, decoder class, and
-each decoder's `b2c` / `b2cSB` / `b2cSupp` arrays, ranges and flags, plus a
-few probe results (`decodeDouble` of `GB18030`, `SJIS_0213`, `MS932_0213`,
-`IBM29626C`) — into one binary file (`FROEJCS1` records; format in
-`src/java_charset/tables.rs`). Encoder-side fields are filtered out.
-From `crates/froe`:
-
-```sh
-timeout 580 podman run --rm --network none --entrypoint java \
-  -v $PWD/tests/fixtures/java_charset:/w:ro -v $PWD/src/java_charset/data:/out \
-  docker.io/apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9 \
-  --add-opens java.base/sun.nio.cs=ALL-UNNAMED \
-  --add-opens jdk.charsets/sun.nio.cs.ext=ALL-UNNAMED \
-  --add-opens java.base/java.nio.charset=ALL-UNNAMED \
-  /w/GenerateCharsetTables.java /out/charsets.bin
-```
+`charsets.bin`, which `GenerateCharsetTables.java` dumped by reflection, was
+deleted with the earlier multi-byte port in WP4b. The decoders now load
+probe-generated data (public API only); see
+`tests/fixtures/clean-room/wp4a-charsets/vectors.manifest` and
+`tests/fixtures/clean-room/wp4b-charsets/vectors.manifest`. The generator
+is kept only until the coordinator decides its removal.
 
 ## Vectors — `hashes.tsv`, `malformed.tsv`, `roundtrip.tsv`
 
