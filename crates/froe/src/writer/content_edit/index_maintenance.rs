@@ -35,6 +35,7 @@ mod fulltext_reindex;
 mod hybrid;
 mod indexed_nodes;
 mod lifecycle;
+mod node_text;
 mod old_format;
 mod property;
 mod providers;
@@ -43,6 +44,8 @@ mod references;
 mod storage;
 mod suggest_maintenance;
 
+#[cfg(test)]
+mod data_store_lucene_tests;
 #[cfg(test)]
 mod definition_settings_tests;
 #[cfg(test)]
@@ -136,6 +139,9 @@ pub struct IndexReport {
     pub rebuilt: Vec<RebuiltIndex>,
     /// What `IndexUpdate` wrote into definitions.
     pub actions: Vec<DefinitionAction>,
+    /// The Lucene index files written through the data store, in write
+    /// order; the commit moves them to its binaries, after its content's.
+    pub blobs: Vec<crate::writer::content_edit::WrittenBinary>,
 }
 
 /// One node the commit's diff enters whose `oak:index` holds definitions:

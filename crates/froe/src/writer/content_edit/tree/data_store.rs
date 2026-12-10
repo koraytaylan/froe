@@ -316,6 +316,11 @@ impl DataStore {
         Ok((name, length))
     }
 
+    /// The longest content kept in an in-memory `0x` id.
+    pub(crate) fn min_record_length(&self) -> u64 {
+        self.min_record_length
+    }
+
     /// The prefix [`Self::identifier`] needs.
     pub(crate) fn prefix_length(&self) -> u64 {
         self.min_record_length + 1
@@ -542,6 +547,27 @@ pub(crate) fn external_content(
     std::fs::read(&path).map_err(|error| {
         ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
     })
+}
+
+/// Where the content of the existing external binary `identifier` is, for
+/// a reader that seeks: an in-memory `0x` id's bytes, or the path of its
+/// record in the named data store.
+pub(crate) enum ExternalSource {
+    /// An in-memory id's content.
+    InMemory(Vec<u8>),
+    /// A data-store record file.
+    Record(PathBuf),
+}
+
+/// [`external_content`] without reading a record: its path instead.
+pub(crate) fn external_source(
+    data_store: Option<&DataStore>,
+    identifier: &str,
+) -> std::result::Result<ExternalSource, ExternalBlobProblem> {
+    if let Some(content) = in_memory_content(identifier) {
+        return Ok(ExternalSource::InMemory(content));
+    }
+    Ok(ExternalSource::Record(record_file(data_store, identifier)?))
 }
 
 /// `DataStoreBlobStore.getBlobLength`: the length a `#length` id carries,

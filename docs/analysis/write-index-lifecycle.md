@@ -657,6 +657,17 @@ On the root fulltext editor's `leave`, `callback.done()` →
    surviving paths are listed in `HashSet` order;
 3. more than one left → `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated for property [<rel>] with value [<key>] for index [<indexPath>]. Indexed paths [<paths>]")`.
 
+   *Correction (plan 0012):* `validate` walks the keys in the order of
+   `UniquenessConstraintValidator.uniqueKeys`, a commons-collections4
+   `HashSetValuedHashMap` (an outer `HashMap` of 16, each property's
+   `HashSet` of 3): `add` does `putAll(propertyRelativePath, afterKeys)`,
+   and `afterKeys` is `getValueKeys`'s `HashSet` (built from
+   `ValuePatternUtil.read`'s and `encode`'s hash sets, the keys kept in
+   `before` removed). The first violated key in that order is the one
+   named: for the keys `only, other, b, Ab, BB, ab, Aa` of one value it is
+   `BB` (the pinned image, `F5Probe`). froe iterates the same sets
+   (`java_hash`); interop case `L18b`.
+
 The second store needs a term lookup over the persisted Lucene index in the
 head (the state a freshly started Oak's tracker opens): see Q3.
 
@@ -1260,7 +1271,7 @@ refuse too).
 | --- | --- | --- |
 | F-1 | a definition without `async` whose `reindex` is multi-valued (read after the mode gate), or (rebuild branch) whose `reindexCount` is multi-valued or not convertible to `LONG` | `IllegalStateException` ("Type must be an array type" — `SegmentPropertyState.getValue`) or `NumberFormatException`, unchecked, out of `shouldReindex` / `incrementReIndexCount` |
 | F-2 | `corrupt` multi-valued or a `STRING` not parseable as ISO 8601, when skipped (S5) or cleared (§2.5) | `IllegalStateException` / `IllegalArgumentException("Not a date string: …")` (`oak-store-spi` `plugins/value/Conversions`) |
-| F-3 | an editor is returned, no rebuild, and `async` holds no lane name (only `nrt`/`sync`) or two lane names | `IllegalArgumentException("No valid async name found…" / "Multiple async names found…")` from `IndexUtils.getAsyncLaneName` at S9 (ID §2.1) |
+| F-3 | an editor is returned, no rebuild, and `async` holds no lane name (only `nrt`/`sync`) or two lane names | `IllegalArgumentException("No valid async name found for index [<path>], definition <state>" / "Multiple async names found for index [<path>], definition <state>")` from `IndexUtils.getAsyncLaneName` at S9 (ID §2.1). *Plan 0012:* `<state>` is `AbstractNodeState.toString` of the stored definition: `{ `, its properties in the template's order as `name = value` (`[a, b]` for an array, `Double.toString`, `BigDecimal.toString`, `{n bytes}` for a binary, `[n binaries]` for binaries), then its children in the map's order — `name = { ... }` for one with children, `name : { … }` for a leaf — at most `oak.children.cap` (100, its default) of them before `...`, separated by `, `, then ` }` (the pinned image, `F5Probe`; interop case `L18c`) |
 | F-4 | a `property` definition rebuilt with a key reached twice, or incrementally a touched key left with two `entry` values | `OakConstraint0030` (CE §4.3, §2.5) |
 | F-5 | removal of a node still strongly referenced per a consulted reference definition | `OakIntegrity0001` (CE §5.2, §4.2) |
 | F-6 | 1.90.0: a `property` definition without `propertyNames` | `NullPointerException` from the `PropertyIndexEditor` constructor (S6, not caught) — R-no-property-names, now classified as an Oak failure |
@@ -1367,6 +1378,8 @@ cover lifecycle cases:
 | L16 | nested reference definition; a reference inside the owner to a node; remove the target | the nested definition's entry; `OakIntegrity0001` both sides |
 | L17 | Lucene definition with `async = ["async","nrt"]`, an `nt:unstructured` rule with property definitions `froeSync` (`propertyIndex`, `sync`) and `froeUnique` (`propertyIndex`, `unique`); then set those properties on nodes | `:property-index` with `retainNodeInReindex`, `froeSync/head = "1"`, bucket entries, `froeUnique/<key>/entry`; `jcr:created` present as `LONG` |
 | L18 | L17's definition, a second node taking an existing `froeUnique` value | `OakConstraint0030` both sides |
+| L18b | six more `froeUnique` holders (`other`, `b`, `Ab`, `BB`, `ab`, `Aa`), then one node holding all seven values | `OakConstraint0030` both sides, naming `[BB]` (§6.5.3, the `HashSetValuedHashMap` order) |
+| L18c | L17's `async` set to `[nrt]` alone | F-3 both sides: `No valid async name found for index […], definition { …` |
 | L19 | add-node of a subtree containing an `nrt` Lucene definition | `UnsupportedOperationException` both sides (F-8) |
 | L20 | add a property definition with `async = ["nrt"]` | `IllegalArgumentException` both sides (F-3) |
 | L21 | add a property definition without `propertyNames` | `NullPointerException` both sides (F-6) |

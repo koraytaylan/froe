@@ -360,10 +360,75 @@ There is no Lucene-specific encoding below the property: froe's
 costs constant memory.
 
 The alternative factory, `BlobFactory.getBlobStoreBlobFactory(store)`, is
-selected only when the directory is constructed with a
-`GarbageCollectableBlobStore`; it writes to an external data store and stores a
-`BlobStoreBlob` reference. External blob stores stay out of scope, as they are
-for the rest of froe.
+selected when the directory is constructed with a
+`GarbageCollectableBlobStore` (`OakDirectory`, `BufferedOakDirectory`);
+it calls `DataStoreBlobStore.writeBlob(stream, new BlobOptions()
+.setUpload(SYNCHRONOUS))` for **every** file, whatever its size — not from
+the segment writer's 16 512 bytes on — and stores the returned id as an
+external binary. `writeBlob` keeps content of at most `minRecordLength`
+bytes in an in-memory `0x<hex>` id and adds anything longer as a
+`<sha-256>` record, both with `#<length>` when the store records lengths;
+each record id also gets a `BlobIdTracker` line.
+
+**The pinned image wires it.** With `SegmentNodeStoreService`
+`customBlobStore=true` and a `FileDataStore` (the interop data-store
+feature), `LuceneIndexProviderService` binds the `OakFileDataStore`
+registered as `BlobStore` and `GarbageCollectableBlobStore` and passes it
+to `DefaultDirectoryFactory`. In a probe of that configuration
+(`F2Probe`, three titled nodes), `/oak:index/lucene/:data` held `0x…#2579`,
+`0x…#248` and `0x…#36` (`segments.gen`) ids, and the data store held
+Lucene-shaped records no node referenced: the per-format files of a flushed
+compound segment, uploaded before Lucene deleted them.
+
+**Where the uploads come from.** `IndexCopier` is on by default, so the
+directory is a `CopyOnWriteDirectory` over a `BufferedOakDirectory`:
+Lucene writes a local file, and closing it queues a copy task on the
+copier's single thread, which writes the file through the blob factory —
+the one `writeBlob` per file. `BufferedOakDirectory.close` then copies the
+node properties (same id, same `uniqueKey`) into the definition; nothing is
+written twice. The copy task skips a file only if Lucene deleted it before
+the task ran (`deletedFilesLocal`): a compound segment's per-format files,
+a segment merged away, a superseded deletions file. Whether those reach the
+data store is thread scheduling.
+
+**What froe does with `--data-store`.** `OakDirectoryWriter::with_data_store`
+writes every file through the named data store's `writeBlob` rule and stores
+the id; the commit lists each file as a binary after its content's, in
+Lucene's close order (the copier's FIFO order), which is the blob-id
+tracker's order. The directory reader opens `0x` ids from the id and
+records from the named data store (`R-external-blob-store` without one).
+froe refuses:
+
+* a Lucene write in a store that uses an external blob store the batch does
+  not name (`R-external-blob-store`);
+* a write in which a file Lucene deletes before the commit would be a record
+  (content plus its 16 key bytes past `minRecordLength`), since whether the
+  copier uploaded it — a record and a tracker line, or nothing — is thread
+  scheduling (`R-lucene-transient-upload`); within `minRecordLength` an
+  upload leaves no trace, and froe goes on;
+* a write while a Lucene `:data` file — of the directory written or of an
+  `/oak:index` definition — carries `unsafeForActiveDeletion = true`
+  (`R-lucene-active-deletion`, below).
+
+**`unsafeForActiveDeletion`** (`OakDirectory.java:220-223`): `createOutput`
+sets it on the new file node, after `uniqueKey` and `blobSize`, when
+`DeletedBlobCollector.isMarkingForActiveDeletionUnsafe()`. Without a blob
+store the collector is `NOOP` (false); with one it is the active
+collector (`deletedBlobsCollectionEnabled` defaults to true and the image
+configures nothing else), whose flag is a volatile field, false at JVM
+start, set and cleared only through `ActiveDeletedBlobCollectorMBean`
+(`flagActiveDeletionUnsafeForCurrentState`, `flagActiveDeletionSafe`).
+Setting it also marks every current Lucene `:data` file of every index
+path. So the output depends on the running JVM's history: froe writes files
+as the flag's JVM-start value leaves them and refuses when the store shows
+the flag was ever raised. A definition outside `/oak:index` whose own files
+are unmarked is not consulted.
+
+**Not written.** `OakDirectory.deleteFile` reports a deleted file's
+non-`0x` id to the `BlobDeletionCallback`, which appends it to
+`<index dir>/deleted-blobs` on the deployment's file system, outside the
+store; froe writes nothing there. The offline `froe index` commands take no
+data store and write Lucene files into segments.
 
 ## 5. The consistency check
 

@@ -38,7 +38,9 @@ mod session_tests;
 mod snapshot;
 mod system;
 mod tree;
-pub(crate) use tree::{DataStore, external_content};
+pub(crate) use tree::{
+    DataStore, ExternalBlobProblem, ExternalSource, external_content, external_source,
+};
 mod users;
 mod version;
 

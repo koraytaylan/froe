@@ -25,6 +25,13 @@
 //! size costs constant memory, and they implement [`io::Seek`] so that plan
 //! 0008's descriptor readers can reach a per-segment file inside a compound
 //! file at its recorded offset without buffering the whole `.cfs`.
+//!
+//! A file Oak stored through an external blob store (§4: the Lucene
+//! provider's `BlobStoreBlobFactory`, whenever the deployment has a
+//! `GarbageCollectableBlobStore`) is an external id: an in-memory `0x` id
+//! carries its bytes, and any other id is a record of the data store the
+//! running batch names (`custom_analyzers::with_data_store`) — without
+//! one, `R-external-blob-store`.
 
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -191,9 +198,9 @@ pub enum FileEncoding {
 /// One file of a Lucene index directory.
 pub struct OakIndexFile<'provider> {
     provider: &'provider dyn SegmentProvider,
-    /// One entry per stored chunk: the value record and its **stored**
+    /// One entry per stored chunk: where its bytes are and its **stored**
     /// length, which includes the trailing unique key.
-    chunks: Vec<(RecordIdentifier, u64)>,
+    chunks: Vec<(Chunk, u64)>,
     encoding: FileEncoding,
     blob_size: u64,
     unique_key_length: u64,
@@ -240,7 +247,7 @@ impl<'provider> OakIndexFile<'provider> {
         let Some(data) = file_node.property(DATA_PROPERTY)? else {
             return Err(malformed("it has no jcr:data property"));
         };
-        let (encoding, chunks) = read_chunks(&data, &malformed)?;
+        let (encoding, chunks) = read_chunks(&data, definition_path, &malformed)?;
         let length = declared_length(encoding, &chunks, blob_size, unique_key_length, &malformed)?;
 
         Ok(Self {
@@ -318,7 +325,62 @@ impl std::fmt::Debug for OakIndexFile<'_> {
 pub struct OakIndexFileReader<'provider, 'file> {
     file: &'file OakIndexFile<'provider>,
     position: u64,
-    chunk: Option<(usize, BinaryStream<'provider>)>,
+    chunk: Option<(usize, ChunkStream<'provider>)>,
+}
+
+/// Where one stored chunk's bytes are.
+#[derive(Clone)]
+enum Chunk {
+    /// A value record of the segment store.
+    Segment(RecordIdentifier),
+    /// An in-memory `0x` id's bytes.
+    InMemory(std::sync::Arc<[u8]>),
+    /// A record of the named data store.
+    Record(std::path::PathBuf),
+}
+
+/// An open chunk.
+enum ChunkStream<'provider> {
+    Segment(BinaryStream<'provider>),
+    InMemory(io::Cursor<std::sync::Arc<[u8]>>),
+    /// The record file, and the position read to.
+    Record(std::fs::File, u64),
+}
+
+impl ChunkStream<'_> {
+    fn position(&self) -> u64 {
+        match self {
+            Self::Segment(stream) => stream.position(),
+            Self::InMemory(cursor) => cursor.position(),
+            Self::Record(_, position) => *position,
+        }
+    }
+
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Segment(stream) => stream.read(buffer),
+            Self::InMemory(cursor) => cursor.read(buffer),
+            Self::Record(file, position) => {
+                let read = file.read(buffer)?;
+                *position += read as u64;
+                Ok(read)
+            }
+        }
+    }
+
+    fn seek_to(&mut self, offset: u64) -> io::Result<()> {
+        match self {
+            Self::Segment(stream) => stream.seek(SeekFrom::Start(offset)).map(|_| ()),
+            Self::InMemory(cursor) => {
+                cursor.set_position(offset);
+                Ok(())
+            }
+            Self::Record(file, position) => {
+                *position = file.seek(SeekFrom::Start(offset))?;
+                Ok(())
+            }
+        }
+    }
 }
 
 impl<'provider> OakIndexFileReader<'provider, '_> {
@@ -358,7 +420,7 @@ impl<'provider> OakIndexFileReader<'provider, '_> {
         &mut self,
         chunk_index: usize,
         offset_in_chunk: u64,
-    ) -> IndexResult<&mut BinaryStream<'provider>> {
+    ) -> IndexResult<&mut ChunkStream<'provider>> {
         let reopen = match &self.chunk {
             Some((open_index, stream)) => {
                 *open_index != chunk_index || stream.position() != offset_in_chunk
@@ -366,16 +428,23 @@ impl<'provider> OakIndexFileReader<'provider, '_> {
             None => true,
         };
         if reopen {
-            let (record, _) = *self
+            let (chunk, _) = self
                 .file
                 .chunks
                 .get(chunk_index)
                 .ok_or_else(|| self.file.malformed("a chunk is missing"))?;
-            let mut stream =
-                read_binary_stream(self.file.provider, record).map_err(IndexError::Record)?;
-            stream
-                .seek(SeekFrom::Start(offset_in_chunk))
-                .map_err(io_to_index)?;
+            let mut stream = match chunk {
+                Chunk::Segment(record) => ChunkStream::Segment(
+                    read_binary_stream(self.file.provider, *record).map_err(IndexError::Record)?,
+                ),
+                Chunk::InMemory(content) => {
+                    ChunkStream::InMemory(io::Cursor::new(std::sync::Arc::clone(content)))
+                }
+                Chunk::Record(path) => {
+                    ChunkStream::Record(std::fs::File::open(path).map_err(io_to_index)?, 0)
+                }
+            };
+            stream.seek_to(offset_in_chunk).map_err(io_to_index)?;
             self.chunk = Some((chunk_index, stream));
         }
         let (_, stream) = self.chunk.as_mut().expect("the chunk was just opened");
@@ -466,11 +535,11 @@ impl OakIndexFile<'_> {
     /// How many bytes of chunk `index` belong to the file, with its trailing
     /// key excluded.
     fn payload_bytes(&self, index: usize) -> IndexResult<u64> {
-        let (_, stored) = *self
+        let (_, stored) = self
             .chunks
             .get(index)
             .ok_or_else(|| self.malformed("a chunk is missing"))?;
-        let payload = stored
+        let payload = (*stored)
             .checked_sub(self.unique_key_length)
             .ok_or_else(|| self.malformed("a chunk is shorter than its unique key"))?;
         match self.encoding {
@@ -494,19 +563,18 @@ impl OakIndexFile<'_> {
 /// > only refuses to present a silent zero where the store is malformed.
 fn read_chunks(
     data: &PropertyState,
+    definition_path: &str,
     malformed: &impl Fn(&str) -> IndexError,
-) -> IndexResult<(FileEncoding, Vec<(RecordIdentifier, u64)>)> {
+) -> IndexResult<(FileEncoding, Vec<(Chunk, u64)>)> {
     let mut chunks = Vec::new();
     for value in values_of(data) {
         match value {
             crate::content::PropertyValue::Binary(BinaryValue::Inline {
                 length,
                 record_identifier,
-            }) => chunks.push((*record_identifier, *length)),
-            crate::content::PropertyValue::Binary(BinaryValue::External { .. }) => {
-                return Err(malformed(
-                    "its content is in an external blob store, which froe does not read",
-                ));
+            }) => chunks.push((Chunk::Segment(*record_identifier), *length)),
+            crate::content::PropertyValue::Binary(BinaryValue::External { blob_identifier }) => {
+                chunks.push(external_chunk(blob_identifier, definition_path, malformed)?);
             }
             _ => {
                 return Err(malformed(
@@ -523,10 +591,43 @@ fn read_chunks(
     }
 }
 
+/// An external chunk and its stored length, as `DataStoreBlobStore` reads
+/// it: an in-memory id's own bytes, or the named data store's record.
+fn external_chunk(
+    identifier: &str,
+    definition_path: &str,
+    malformed: &impl Fn(&str) -> IndexError,
+) -> IndexResult<(Chunk, u64)> {
+    use crate::writer::content_edit::{ExternalBlobProblem, ExternalSource};
+    match crate::index::lucene::documents::custom_analyzers::scoped_external_source(identifier) {
+        Ok(ExternalSource::InMemory(content)) => {
+            let length = content.len() as u64;
+            Ok((Chunk::InMemory(std::sync::Arc::from(content)), length))
+        }
+        Ok(ExternalSource::Record(path)) => {
+            let length = std::fs::metadata(&path)
+                .map_err(|error| {
+                    malformed(&format!(
+                        "its record {identifier} cannot be read at {}: {error}",
+                        path.display()
+                    ))
+                })?
+                .len();
+            Ok((Chunk::Record(path), length))
+        }
+        Err(ExternalBlobProblem::NoDataStore(details)) => Err(IndexError::Refused {
+            path: definition_path.to_owned(),
+            rule: "R-external-blob-store",
+            reason: format!("a Lucene index file's content is external: {details}"),
+        }),
+        Err(ExternalBlobProblem::Unreadable(details)) => Err(malformed(&details)),
+    }
+}
+
 /// The length Oak computes for each encoding.
 fn declared_length(
     encoding: FileEncoding,
-    chunks: &[(RecordIdentifier, u64)],
+    chunks: &[(Chunk, u64)],
     blob_size: u64,
     unique_key_length: u64,
     malformed: &impl Fn(&str) -> IndexError,
@@ -543,7 +644,7 @@ fn declared_length(
         // because `last.length()` is the *stored* length and so includes the
         // key. An empty array is a zero-length file.
         FileEncoding::Buffered => {
-            let Some((_, last_stored)) = chunks.last().copied() else {
+            let Some(&(_, last_stored)) = chunks.last() else {
                 return Ok(0);
             };
             let chunk_count = chunks.len() as u64;

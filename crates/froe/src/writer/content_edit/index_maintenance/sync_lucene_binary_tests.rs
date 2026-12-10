@@ -505,9 +505,12 @@ fn an_incremental_commit_records_the_nodes_it_indexed_not_the_index_size() {
     assert_eq!(indexed_nodes(&store, head), long(1));
 }
 
-/// A writing data store keeping records of four bytes and more, a stop
-/// word list past the segment store's inline limit (the stop word, then
-/// filler words), and a text binary holding the same words after `okapi`.
+/// A writing data store keeping records past 1 KiB, a stop word list past
+/// the segment store's inline limit (the stop word, then filler words),
+/// and a text binary within 1 KiB, which the data store keeps in its id.
+/// Every file the index's writer deletes stays within the minimum record
+/// length, which `R-lucene-transient-upload` asks of a Lucene write into
+/// a data store: the text's stored copy would not.
 fn data_store_and_files() -> (
     crate::writer::content_edit::tree::DataStore,
     std::path::PathBuf,
@@ -524,7 +527,7 @@ fn data_store_and_files() -> (
     let data_store = DataStore::open(
         &DataStoreOptions {
             directory: scratch.join("datastore"),
-            min_record_length: 4,
+            min_record_length: 1024,
             length_in_id: false,
         },
         &[],
@@ -539,7 +542,7 @@ fn data_store_and_files() -> (
     std::fs::write(&words, &content).unwrap();
     let text = scratch.join("text.txt");
     // A charset the image's detection finds, as in the vectors above.
-    std::fs::write(&text, format!("<meta charset=\"UTF-8\"> okapi {content}")).unwrap();
+    std::fs::write(&text, "<meta charset=\"UTF-8\"> okapi filler").unwrap();
     (data_store, words, text)
 }
 

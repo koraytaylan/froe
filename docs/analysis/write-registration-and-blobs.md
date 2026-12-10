@@ -918,6 +918,16 @@ For a new binary of length `L` in a store with a named file data store:
   root, digest, `rename` into place (or touch an existing record, checking
   its length) — then a `BLOB_ID` record `"<hex>#<L>"`.
 
+**Lucene index files** follow another rule (*corrected, plan 0012*): the
+Lucene provider's `BlobStoreBlobFactory` hands every index file to
+`writeBlob` whatever its length, so with a named data store every
+`:data`/`:suggest-data` file is a `0x…` id or a record, never a segment
+value record, and each record id reaches the tracker (§6.7) after the
+content's, in Lucene's close order. The details, and the files whose upload
+is thread scheduling (**R-lucene-transient-upload**) or depends on the JVM's
+deleted-blob collector (**R-lucene-active-deletion**), are in
+[`index-lucene-storage.md`](index-lucene-storage.md) §4.
+
 Durability is froe's addition, not Oak's: fsync the record and its new
 directories **before** any segment referencing it is written, so a published
 head never references a missing record. A refused or failed batch may leave
@@ -1027,7 +1037,9 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | **R-privilege-depth** (plan 0012) | a stored aggregation deeper than 1024 | — |
 | namespace mapped to the empty URI (plan 0012) | `buildIndexNode` sets a property named `""` | `IllegalArgumentException` *Invalid name* |
 | **R-hash-order** | a simulated hash bucket reaches 9 entries | — |
-| **R-external-blob-store** | new binary ≥ 16 512 bytes, external references present, no `--data-store`; or a cloud data store | — |
+| **R-external-blob-store** | new binary ≥ 16 512 bytes, or a Lucene index file of any size, external references present, no `--data-store`; or a cloud data store | — |
+| **R-lucene-transient-upload** | with `--data-store`, a Lucene file deleted before the commit would be a record (`index-lucene-storage.md` §4) | — |
+| **R-lucene-active-deletion** | with `--data-store`, a Lucene `:data` file is marked `unsafeForActiveDeletion` | — |
 
 ---
 

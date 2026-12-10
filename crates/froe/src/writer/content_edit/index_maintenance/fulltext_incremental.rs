@@ -104,12 +104,24 @@ fn graft_data<Sink: SegmentSink>(
     let existing = judgement
         .node
         .child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?;
+    let files = suggest_maintenance::DirectoryFiles {
+        written: &outcome.written,
+        removed: &outcome.removed,
+        close_order: &outcome.close_order,
+        transient: &outcome.transient,
+    };
+    let at = format!(
+        "{}/{}",
+        judgement.index_path,
+        crate::index::lucene::INDEX_DATA_CHILD_NAME
+    );
     let data = suggest_maintenance::write_directory(
+        cycle,
         new_writer,
+        &at,
         existing.as_ref(),
         definition,
-        &outcome.written,
-        &outcome.removed,
+        &files,
     )?;
     cycle
         .tree

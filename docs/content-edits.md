@@ -496,6 +496,16 @@ collection removes and a retry reuses. `--dry-run` prints each id without
 writing. froe follows no symbolic link below `DIR`, and does not accept a
 directory holding none of the records the store references.
 
+Lucene index files a synchronous `lucene` definition's commit writes go to
+the data store at **every** size, as Oak's Lucene provider writes them
+through the blob store: an in-memory `0x…` id up to the minimum record
+length, a record past it. The commit reports each as a binary, after its
+content's, in the order Lucene closed them, and the blob-id tracker lists
+their records in that order. Files Lucene deletes before the commit and
+a flagged deleted-blob collector are refused (`R-lucene-transient-upload`,
+`R-lucene-active-deletion`;
+[`index-lucene-storage.md`](analysis/index-lucene-storage.md) §4).
+
 ## Generated values and replay
 
 Every value froe draws — identifiers, times, seeds, node names, salts —
@@ -636,7 +646,7 @@ reproducing a JVM limit of the consumer's:
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
 | `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
-| `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
+| `R-external-blob-store` | New binary content — a Lucene index file of any size included — in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
 | `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
@@ -647,6 +657,8 @@ reproducing a JVM limit of the consumer's:
 | `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides, an entry of a jar archive the deployment ships — its JDK's `jmods` and `lib` archives and its OSGi bundles); the refusal names which. Nothing the port lacks is refused under it: `x-JISAutoDetect` reads are followed until they settle, and what only the image's own DTD text or partly carried files could hold is proven impossible | The deployment's file system, network, framework state and installed classes and files, not the definition or the content, decide Oak's answer |
 | `R-lucene-ram-flush` | A commit to a synchronous `lucene` definition whose writer session fills Lucene's 16 MiB RAM buffer (or the deletes' share of it) after one call with compressed object references and after another without | `RamUsageEstimator` sizes the deletes, norms and doc values Lucene counts by the consumer JVM's object reference size — 4 bytes with compressed oops, 8 with a heap past 32 GiB or `-XX:-UseCompressedOops` — which froe cannot see. Where both sizes flush (or apply the deletes) at the same calls, froe writes the segments Oak writes |
 | `R-merge-scheduling` | A commit to a synchronous `lucene` definition with `useInSuggest` whose suggester update is due, whose near-real-time reader chooses a merge, and whose deletes reach a document of that merge's segments; or any commit whose writer fills the RAM buffer before `close` and then finds a merge | Oak's `ConcurrentMergeScheduler` (one thread, as Sling's copy-on-write `IndexCopier` configures it) runs the merge beside the commit's own thread: whether the merge's `_mergeInit` or the writer's `close` applies those deletes first — which decides the segments merged and the commit's `version` — is the consumer JVM's thread scheduling. Every other commit, a merge without such deletes and several merges of one reader included, is written as Oak writes it |
+| `R-lucene-transient-upload` | With `--data-store`, a commit to a synchronous `lucene` definition in which a file Lucene writes and deletes before the commit (a flushed segment's per-format files, a segment merged away, a superseded deletions file) would be a data-store record: its content and 16 key bytes past `minRecordLength` | Oak's copy-on-write directory uploads each closed file on its copier thread and skips it only if Lucene deleted it first, so whether the data store gains the record and the blob-id tracker its line is the consumer JVM's thread scheduling. Within `minRecordLength` an upload leaves no trace, and froe writes what Oak writes |
+| `R-lucene-active-deletion` | With `--data-store`, a commit writing Lucene files while a Lucene `:data` file (of the directory written, or of an `/oak:index` definition) is marked `unsafeForActiveDeletion` | The marking shows the deployment's deleted-blob collector was flagged through its MBean; whether the running JVM still holds that flag, which makes Oak mark every file it writes, is not in the store |
 | `R-merge-mitigated` | A commit to a synchronous `lucene` definition whose `mergePolicy` is `mitigated` (`CommitMitigatingTieredMergePolicy`) that leaves fewer than 20 segments and for which the policy's selection finds a merge; with 20 segments or more, or no merge to find, froe writes what Oak writes | Below 20 segments the policy runs or skips that merge by the documents and megabytes per second it measures on the consumer JVM's wall clock (the pinned image merged or not for one script depending only on how long each commit took) |
 
 ## Malformed input

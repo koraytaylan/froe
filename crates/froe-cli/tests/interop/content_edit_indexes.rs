@@ -408,6 +408,46 @@ fn hybrid_cases(r: &mut Runner) {
         "OakConstraint0030",
         "constraint 30: Uniqueness constraint violated",
     ));
+    // Several keys violated at once: Oak names the first its
+    // `HashSetValuedHashMap` yields, `BB` (`getValueKeys`'s hash sets).
+    let held = ["other", "b", "Ab", "BB", "ab", "Aa"];
+    r.run(&Case::saved(
+        "L18b-holders",
+        &held
+            .iter()
+            .enumerate()
+            .map(|(at, value)| add_with(&format!("{x}/k{at}"), &with("froeUnique", value)))
+            .collect::<Vec<_>>(),
+    ));
+    r.run(&Case::refused(
+        "L18b",
+        &[add_with(
+            &format!("{x}/all"),
+            &format!(
+                r#""primaryType":"nt:unstructured","properties":{{"froeUnique":{}}}"#,
+                typed_values("String", r#""only","other","b","Ab","BB","ab","Aa""#)
+            ),
+        )],
+        "Uniqueness constraint violated for property [froeUnique] with value [BB]",
+        "constraint 30: Uniqueness constraint violated for property [froeUnique] with value [BB]",
+    ));
+    // A lane list with `nrt` alone: `getAsyncLaneName` throws, naming the
+    // definition as `toString` prints it.
+    let hybrid_path = definition("hybrid");
+    let message: &'static str = Box::leak(
+        format!("No valid async name found for index [{hybrid_path}], definition {{ ")
+            .into_boxed_str(),
+    );
+    r.run(&Case::refused(
+        "L18c",
+        &[set(
+            &hybrid_path,
+            "async",
+            &typed_values("String", r#""nrt""#),
+        )],
+        message,
+        message,
+    ));
     r.run(&Case::either(
         "L19",
         &[add_with(

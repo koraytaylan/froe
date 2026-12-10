@@ -461,7 +461,11 @@ impl Batch<'_> {
         let provider = self.provider;
         // The index pass reads binaries as the content pass wrote them: a
         // new or existing data-store record through the batch's store.
-        let mut index_values = self.session.clone().with_data_store(self.data_store());
+        let mut index_values = self
+            .session
+            .clone()
+            .with_data_store(self.data_store())
+            .with_external_blob_store_unnamed(matches!(self.new_binaries, NewBinaries::Refused));
         let analyzer_resources =
             crate::index::lucene::documents::custom_analyzers::with_data_store(self.data_store());
         let maintained = maintain(
@@ -473,8 +477,13 @@ impl Batch<'_> {
             new_writer,
         );
         drop(analyzer_resources);
-        let (index_tree, index) = maintained?;
+        let (index_tree, mut index) = maintained?;
         generated.extend(index_values.take_log());
+        // The index files the commit wrote to the data store, after the
+        // content's binaries: Oak writes those as the session sets them,
+        // the index files inside the commit.
+        let mut binaries = binaries;
+        binaries.append(&mut index.blobs);
         if let Some(indexed) = write_tree(&index_tree, new_writer)? {
             (head, root) = (indexed.head, indexed.root);
             // The index pass rewrites a definition the batch added or

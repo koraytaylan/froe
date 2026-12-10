@@ -187,6 +187,9 @@ pub(crate) struct SessionValues {
     /// The `FileDataStore` existing external binaries are read from when a
     /// conversion needs their content.
     data_store: Option<DataStore>,
+    /// Whether the store uses an external blob store none is named for, so
+    /// new binary content — index files included — has nowhere to go.
+    external_blob_store_unnamed: bool,
     /// Oak's text extraction state — the `ExtractedTextCache`, its
     /// executor and the parser singletons — shared by every commit of the
     /// batch, as one running Oak shares it.
@@ -220,6 +223,7 @@ impl SessionValues {
             log: Vec::new(),
             pins: Arc::default(),
             data_store: None,
+            external_blob_store_unnamed: false,
             extraction: std::sync::Arc::default(),
         }
     }
@@ -240,6 +244,18 @@ impl SessionValues {
     /// The data store existing external binaries are read from.
     pub(crate) fn data_store(&self) -> Option<&DataStore> {
         self.data_store.as_ref()
+    }
+
+    /// This session in a store whose external blob store is not named.
+    pub(crate) fn with_external_blob_store_unnamed(mut self, unnamed: bool) -> Self {
+        self.external_blob_store_unnamed = unnamed;
+        self
+    }
+
+    /// Whether the store's external blob store is not named
+    /// (`NewBinaries::Refused`).
+    pub(crate) fn external_blob_store_unnamed(&self) -> bool {
+        self.external_blob_store_unnamed
     }
 
     /// This session drawing `pinned` (a log a run printed, in order)

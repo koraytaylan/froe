@@ -170,6 +170,20 @@ pub(crate) fn with_data_store(
     DataStoreScope { previous }
 }
 
+/// Where the external binary `identifier` is, through the data store
+/// [`with_data_store`] names on this thread: what the Lucene directory
+/// reader opens a file stored outside the segments from.
+pub(crate) fn scoped_external_source(
+    identifier: &str,
+) -> Result<
+    crate::writer::content_edit::ExternalSource,
+    crate::writer::content_edit::ExternalBlobProblem,
+> {
+    DATA_STORE.with(|data_store| {
+        crate::writer::content_edit::external_source(data_store.borrow().as_ref(), identifier)
+    })
+}
+
 /// `Type.getName()` of a single-valued type.
 const fn type_name(property_type: PropertyType) -> &'static str {
     match property_type {

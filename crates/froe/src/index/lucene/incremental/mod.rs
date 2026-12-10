@@ -140,6 +140,14 @@ pub struct SessionOutcome {
     pub written: BTreeMap<String, PathBuf>,
     /// Files deleted from the directory.
     pub removed: BTreeSet<String>,
+    /// The names of `written` in the order Lucene closed them.
+    pub close_order: Vec<String>,
+    /// Files the session wrote and deleted again before its commit — a
+    /// segment flushed and merged away, a superseded deletions file — by
+    /// name, with their lengths; and each compound segment's per-format
+    /// files, which Lucene writes and deletes once its `.cfs` holds them,
+    /// as the `.cfe` lists them.
+    pub transient: Vec<(String, u64)>,
     /// Whether a new commit point was written.
     pub committed: bool,
     /// The commit's generation afterwards.
@@ -173,10 +181,21 @@ impl SessionOutcome {
     }
 }
 
+/// The order files are closed in, across every scratch directory of the
+/// process: a later write draws a larger stamp.
+static WRITE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The next write's stamp.
+fn next_stamp() -> u64 {
+    WRITE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A file directory under the session's scratch space.
 pub(crate) struct ScratchDirectory {
     path: PathBuf,
     written: BTreeMap<String, PathBuf>,
+    /// When each file of `written` was closed, by stamp.
+    stamps: BTreeMap<String, u64>,
 }
 
 impl ScratchDirectory {
@@ -185,7 +204,19 @@ impl ScratchDirectory {
         Ok(Self {
             path: path.to_path_buf(),
             written: BTreeMap::new(),
+            stamps: BTreeMap::new(),
         })
+    }
+
+    /// The names of `kept`, in the order their files were closed —
+    /// Lucene's order, which Oak's copy-on-write directory uploads them
+    /// in.
+    fn close_order<'name>(&self, kept: impl Iterator<Item = &'name String>) -> Vec<String> {
+        let mut order: Vec<(u64, &String)> = kept
+            .map(|name| (self.stamps.get(name).copied().unwrap_or(u64::MAX), name))
+            .collect();
+        order.sort();
+        order.into_iter().map(|(_, name)| name.clone()).collect()
     }
 }
 
@@ -200,6 +231,7 @@ impl SegmentDirectory for ScratchDirectory {
         write(&mut file)?;
         std::io::Write::flush(&mut file)?;
         self.written.insert(name.to_owned(), path);
+        self.stamps.insert(name.to_owned(), next_stamp());
         Ok(())
     }
 }

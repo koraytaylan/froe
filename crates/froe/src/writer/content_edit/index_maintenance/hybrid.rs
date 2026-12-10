@@ -24,9 +24,9 @@ use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
 use crate::index::lucene::documents::rules::{IndexingRule, IndexingRules, PropertyDefinition};
 use crate::index::lucene::term_lookup::stored_paths_for_term;
-use crate::index::property::key_encoding::keys_for_property;
+use crate::index::property::key_encoding::java_keys_for_property;
 use crate::index::{IndexError, converting_strings};
-use crate::java_hash::JavaHashSet;
+use crate::java_hash::{JavaHashMap, JavaHashSet};
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
@@ -168,11 +168,69 @@ fn rules_failure(
 }
 
 /// A unique key the callback inserted, for the validator.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct UniqueKey {
     relative_path: String,
     key: String,
 }
+
+/// `UniquenessConstraintValidator.uniqueKeys`, a commons-collections4
+/// 4.5.0 `HashSetValuedHashMap`: a `HashMap` presized for 16 from each
+/// property's relative path to a `HashSet` presized for 3
+/// (`DEFAULT_INITIAL_MAP_CAPACITY`, `DEFAULT_INITIAL_SET_CAPACITY`), which
+/// `putAll(key, afterKeys)` fills in `afterKeys`'s order and `entries()`
+/// walks key by key, each key's values in its set's order.
+struct UniqueKeys {
+    map: JavaHashMap<JavaHashSet>,
+}
+
+impl Default for UniqueKeys {
+    fn default() -> Self {
+        Self {
+            map: JavaHashMap::with_initial_capacity(UNIQUE_MAP_CAPACITY),
+        }
+    }
+}
+
+impl UniqueKeys {
+    /// `putAll(propertyRelativePath, afterKeys)`: nothing for an empty
+    /// `afterKeys`, otherwise the path's set, created on first use, takes
+    /// each key.
+    fn put_all(&mut self, relative_path: &str, keys: &JavaHashSet) {
+        if keys.len() == 0 {
+            return;
+        }
+        if !self.map.contains_key(relative_path) {
+            self.map.insert(
+                relative_path.to_owned(),
+                JavaHashSet::with_initial_capacity(UNIQUE_SET_CAPACITY),
+            );
+        }
+        if let Some(set) = self.map.get_mut(relative_path) {
+            for key in keys.iter() {
+                set.insert(key.to_owned());
+            }
+        }
+    }
+
+    /// `entries()`, in the map's order.
+    fn entries(&self) -> Vec<UniqueKey> {
+        self.map
+            .iter()
+            .flat_map(|(relative_path, keys)| {
+                keys.iter().map(move |key| UniqueKey {
+                    relative_path: relative_path.to_owned(),
+                    key: key.to_owned(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// `HashSetValuedHashMap.DEFAULT_INITIAL_MAP_CAPACITY`.
+const UNIQUE_MAP_CAPACITY: usize = 16;
+
+/// `HashSetValuedHashMap.DEFAULT_INITIAL_SET_CAPACITY`.
+const UNIQUE_SET_CAPACITY: usize = 3;
 
 /// One hybrid definition's callback at its owner.
 pub(super) struct HybridMaintenance<'judged, 'provider> {
@@ -181,7 +239,7 @@ pub(super) struct HybridMaintenance<'judged, 'provider> {
     owner: &'judged Owner<'provider>,
     /// `updateTime`, drawn on the first unique insert.
     update_time: Option<i64>,
-    unique_keys: Vec<UniqueKey>,
+    unique_keys: UniqueKeys,
     added: Vec<storage::IndexEntry>,
     removed: Vec<storage::IndexEntry>,
     /// The editors of the walk below the owner.
@@ -209,7 +267,7 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
             editor,
             owner,
             update_time: None,
-            unique_keys: Vec::new(),
+            unique_keys: UniqueKeys::default(),
             added: Vec::new(),
             removed: Vec::new(),
             walk: Walk::new(
@@ -327,22 +385,28 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
         after: Option<&PropertyState>,
     ) -> EditResult<()> {
         let index_path = self.judgement.index_path.clone();
-        let encode = |state: Option<&PropertyState>| -> EditResult<BTreeSet<String>> {
+        // `getValueKeys`: each side's keys in the `HashSet` Oak iterates.
+        let encode = |state: Option<&PropertyState>| -> EditResult<JavaHashSet> {
             match state {
-                Some(state) => keys_for_property(state, &property.value_pattern, &index_path)
-                    .map(|keys| keys.into_iter().collect())
+                Some(state) => java_keys_for_property(state, &property.value_pattern, &index_path)
                     .map_err(|error| index_failure(&index_path, &error)),
-                None => Ok(BTreeSet::new()),
+                None => Ok(JavaHashSet::new()),
             }
         };
         let mut before_keys = encode(before)?;
         let mut after_keys = encode(after)?;
-        let shared: Vec<String> = before_keys.intersection(&after_keys).cloned().collect();
+        // `retainAll` and the two `removeAll`s only remove: what is left
+        // keeps its iteration order.
+        let shared: Vec<String> = before_keys
+            .iter()
+            .filter(|key| after_keys.contains(key))
+            .map(str::to_owned)
+            .collect();
         for key in &shared {
             before_keys.remove(key);
             after_keys.remove(key);
         }
-        if before_keys.is_empty() && after_keys.is_empty() {
+        if before_keys.len() == 0 && after_keys.len() == 0 {
             return Ok(());
         }
         let node_name = name.replace('/', "_");
@@ -370,8 +434,8 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
                 &base,
                 &node_name,
                 relative,
-                before_keys,
-                after_keys,
+                &before_keys,
+                &after_keys,
                 name,
             )?;
         } else {
@@ -397,9 +461,10 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
                 }
             };
             let segments: Vec<&str> = property_node.iter().map(String::as_str).collect();
-            for key in after_keys {
-                storage::insert(&mut cycle.tree, &segments, &head, &key, relative, false)?;
-                self.added.push(storage::IndexEntry::new(key, &absolute));
+            for key in after_keys.iter() {
+                storage::insert(&mut cycle.tree, &segments, &head, key, relative, false)?;
+                self.added
+                    .push(storage::IndexEntry::new(key.to_owned(), &absolute));
             }
         }
         Ok(())
@@ -417,17 +482,19 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
         base: &[String],
         node_name: &str,
         relative: &str,
-        before_keys: BTreeSet<String>,
-        after_keys: BTreeSet<String>,
+        before_keys: &JavaHashSet,
+        after_keys: &JavaHashSet,
         property_name: &str,
     ) -> EditResult<()> {
         let segments: Vec<&str> = base.iter().map(String::as_str).collect();
         let absolute = self.owner.absolute(relative);
-        for key in before_keys {
-            storage::remove(&mut cycle.tree, &segments, node_name, &key, relative, true)?;
-            self.removed.push(storage::IndexEntry::new(key, &absolute));
+        for key in before_keys.iter() {
+            storage::remove(&mut cycle.tree, &segments, node_name, key, relative, true)?;
+            self.removed
+                .push(storage::IndexEntry::new(key.to_owned(), &absolute));
         }
-        for key in after_keys {
+        for key in after_keys.iter() {
+            let key = key.to_owned();
             storage::insert(&mut cycle.tree, &segments, node_name, &key, relative, true)?;
             let time = if let Some(time) = self.update_time {
                 time
@@ -447,21 +514,15 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
                 "jcr:created",
                 Some(TypedProperty::single(TypedValue::Long(time))),
             )?;
-            let unique = UniqueKey {
-                relative_path: property_name.to_owned(),
-                key: key.clone(),
-            };
-            if !self.unique_keys.contains(&unique) {
-                self.unique_keys.push(unique);
-            }
             self.added.push(storage::IndexEntry::new(key, &absolute));
         }
+        self.unique_keys.put_all(property_name, after_keys);
         Ok(())
     }
 
     /// The root editor's `leave`: `UniquenessConstraintValidator.validate`.
     pub(super) fn leave(self, cycle: &mut Cycle<'_, '_>) -> EditResult<()> {
-        for unique in &self.unique_keys {
+        for unique in &self.unique_keys.entries() {
             self.validate(cycle, unique)?;
         }
         if !self.added.is_empty() || !self.removed.is_empty() {

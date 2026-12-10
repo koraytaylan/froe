@@ -89,13 +89,18 @@ pub(super) fn reindex<Sink: SegmentSink>(
         },
         |(_, outcome, _)| outcome.readings.clone(),
     )?;
-    let data_record = suggest_maintenance::write_directory(
-        new_writer,
-        None,
-        definition,
-        &outcome.written,
-        &outcome.removed,
-    )?;
+    let files = suggest_maintenance::DirectoryFiles {
+        written: &outcome.written,
+        removed: &outcome.removed,
+        close_order: &outcome.close_order,
+        transient: &outcome.transient,
+    };
+    let at = format!(
+        "{index_path}/{}",
+        crate::index::lucene::INDEX_DATA_CHILD_NAME
+    );
+    let data_record =
+        suggest_maintenance::write_directory(cycle, new_writer, &at, None, definition, &files)?;
     let mut segment_bytes = 0;
     for file in outcome.written.values() {
         segment_bytes += std::fs::metadata(file).map_err(crate::Error::from)?.len();

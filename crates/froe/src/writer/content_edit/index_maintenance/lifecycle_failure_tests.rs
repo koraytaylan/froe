@@ -272,3 +272,65 @@ fn f4_a_rebuild_duplicate_lists_the_paths_in_oaks_traversal_order() {
         )
     );
 }
+
+/// The refusal's details: Oak's exception and its message.
+fn refusal_details(definition: Node, line: &str) -> String {
+    let (mut store, head) = repository(vec![("odd", definition)], Node::typed("nt:unstructured"));
+    match commit(&mut store, head, &[line]) {
+        Err(crate::writer::content_edit::problem::EditError::Refused {
+            problem: crate::writer::content_edit::problem::EditProblem::Refused { details, .. },
+            ..
+        }) => details,
+        other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
+    }
+}
+
+/// F-3's message ends with `IndexUtils.getAsyncLaneName`'s
+/// `", definition %s"`: the stored definition as `AbstractNodeState.toString`
+/// prints it. The expected text is what 1.90.0's `getAsyncLaneName` threw
+/// in the pinned image over the same definition written to a segment store
+/// (`F5Probe`): template order, `Double.toString`, `BigDecimal.toString`,
+/// `[]` for an empty array, `name = { ... }` for a child with children and
+/// `name : {…}` for a leaf, in the child map's order.
+#[test]
+fn f3_names_the_definition_as_oak_prints_it() {
+    let definition = |lanes: &[&str]| {
+        Node::typed("oak:QueryIndexDefinition")
+            .string("type", "property")
+            .names("propertyNames", &["p"])
+            .multiple("async", PropertyType::String, lanes)
+            .prop("reindexCount", PropertyType::Long, "3")
+            .prop("weight", PropertyType::Double, "1.0E10")
+            .boolean("flag", true)
+            .prop("amount", PropertyType::Decimal, "1.50")
+            .prop("created", PropertyType::Date, "2026-01-01T00:00:00.000Z")
+            .multiple("none", PropertyType::String, &[])
+            .child(":index", Node::default().string("x", "y"))
+            .child("a", Node::default().child("b", Node::default()))
+            .child("c", Node::typed("nt:unstructured"))
+    };
+    let printed = |lanes: &str| {
+        format!(
+            "{{ jcr:primaryType = oak:QueryIndexDefinition, amount = 1.50, propertyNames = [p], \
+             weight = 1.0E10, flag = true, none = [], type = property, async = [{lanes}], \
+             created = 2026-01-01T00:00:00.000Z, reindexCount = 3, a = {{ ... }}, \
+             :index : {{ x = y }}, c : {{ jcr:primaryType = nt:unstructured }} }}"
+        )
+    };
+    assert_eq!(
+        refusal_details(definition(&["nrt"]), &touch()),
+        format!(
+            "IllegalArgumentException: No valid async name found for index [/oak:index/odd], \
+             definition {}",
+            printed("nrt")
+        )
+    );
+    assert_eq!(
+        refusal_details(definition(&["one", "two", "sync"]), &touch()),
+        format!(
+            "IllegalArgumentException: Multiple async names found for index [/oak:index/odd], \
+             definition {}",
+            printed("one, two, sync")
+        )
+    );
+}

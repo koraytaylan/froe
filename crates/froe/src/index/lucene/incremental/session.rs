@@ -381,6 +381,7 @@ impl<'a> Session<'a> {
         // What an apply-all wrote while the writer held the directory.
         let interim = std::mem::replace(&mut self.directory, directory);
         self.directory.written.extend(interim.written);
+        self.directory.stamps.extend(interim.stamps);
         self.global = global;
         let mut deleted = vec![false; usize::try_from(flushed.document_count).unwrap_or(0)];
         for document in &flushed.deleted {
@@ -623,6 +624,7 @@ impl<'a> Session<'a> {
             }
         }
         let mut outcome = self.outcome;
+        outcome.transient = compound_parts(&self.directory.written)?;
         for name in self.places.listing {
             if !kept.contains(name) && name != "segments.gen" {
                 outcome.removed.insert(name.clone());
@@ -632,9 +634,12 @@ impl<'a> Session<'a> {
             if kept.contains(name) {
                 outcome.written.insert(name.clone(), path.clone());
             } else {
+                let length = std::fs::metadata(path)?.len();
+                outcome.transient.push((name.clone(), length));
                 let _ = std::fs::remove_file(path);
             }
         }
+        outcome.close_order = self.directory.close_order(outcome.written.keys());
         let written: Vec<String> = outcome.written.keys().cloned().collect();
         for name in written {
             outcome.removed.remove(&name);
@@ -652,8 +657,43 @@ impl ScratchDirectory {
         Self {
             path: self.path.clone(),
             written: BTreeMap::new(),
+            stamps: BTreeMap::new(),
         }
     }
+}
+
+/// The per-format files of each compound segment the session wrote, by
+/// name, with their lengths, as its `.cfe` lists them: Lucene writes each
+/// one and deletes it once `.cfs` holds it.
+fn compound_parts(written: &BTreeMap<String, std::path::PathBuf>) -> Result<Vec<(String, u64)>> {
+    let lucene = |error: crate::index::lucene::read::LuceneReadError| Error::InvalidFormat {
+        details: error.to_string(),
+    };
+    let mut parts = Vec::new();
+    for (name, path) in written {
+        let Some(segment) = name.strip_suffix(".cfe") else {
+            continue;
+        };
+        let Some(data) = written.get(&format!("{segment}.cfs")) else {
+            continue;
+        };
+        let data_length = std::fs::metadata(data)?.len();
+        let entries = std::fs::File::open(path)?;
+        let length = entries.metadata()?.len();
+        let mut reader = crate::index::lucene::read::Reader::new(entries, name.clone(), length);
+        let table = crate::index::lucene::compound::read_table_of_contents(
+            &mut reader,
+            i64::try_from(data_length).unwrap_or(i64::MAX),
+        )
+        .map_err(lucene)?;
+        for entry in table.entries {
+            parts.push((
+                format!("{segment}{}", entry.name),
+                u64::try_from(entry.length).unwrap_or(0),
+            ));
+        }
+    }
+    Ok(parts)
 }
 
 /// The flush generation of the session's segment `name`.

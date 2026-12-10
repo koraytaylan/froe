@@ -112,7 +112,10 @@ fn assert_build(data: usize, before: Option<usize>, after: usize) {
         timestamp(&si),
     )
     .unwrap();
-    let SuggestBuild::Written { written, removed } = build else {
+    let SuggestBuild::Written {
+        written, removed, ..
+    } = build
+    else {
         panic!("the build failed");
     };
     let mut after_files: BTreeMap<String, Vec<u8>> = previous.files.clone();
@@ -370,7 +373,10 @@ fn replay(script: &str) -> Vec<bool> {
                     si,
                 )
                 .unwrap();
-                let SuggestBuild::Written { written, removed } = build else {
+                let SuggestBuild::Written {
+                    written, removed, ..
+                } = build
+                else {
                     panic!("{script} close {closes}: the build failed");
                 };
                 for name in &removed {

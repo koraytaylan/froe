@@ -151,6 +151,8 @@ pub enum SuggestBuild {
         written: BTreeMap<String, PathBuf>,
         /// Files deleted.
         removed: BTreeSet<String>,
+        /// The names of `written` in the order Lucene closed them.
+        close_order: Vec<String>,
     },
     /// `build` threw before the suggest directory was opened.
     Failed(InversionFailure),
@@ -293,6 +295,7 @@ pub fn build_suggester(
     if let Some(error) = failure {
         return Err(error);
     }
+    let close_order = directory.close_order(directory.written.keys());
     let written = directory.written;
     let removed = places
         .listing
@@ -300,7 +303,11 @@ pub fn build_suggester(
         .filter(|name| !written.contains_key(*name))
         .cloned()
         .collect();
-    Ok(SuggestBuild::Written { written, removed })
+    Ok(SuggestBuild::Written {
+        written,
+        removed,
+        close_order,
+    })
 }
 
 #[cfg(test)]

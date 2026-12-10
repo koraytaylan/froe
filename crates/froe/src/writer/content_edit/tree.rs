@@ -71,7 +71,10 @@ pub(crate) use blob_id_tracker::track_blob_identifiers;
 pub(crate) use child_order::append_to_child_order_of_root_write;
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
 pub use data_store::{DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions};
-pub(crate) use data_store::{DataStore, ExternalBlobProblem, external_content, external_length};
+pub(crate) use data_store::{
+    DataStore, ExternalBlobProblem, ExternalSource, external_content, external_length,
+    external_source,
+};
 pub(crate) use session_builder::SessionBuilder;
 pub use write::{ChangeScope, ContentChange, WrittenBinary, WrittenContent};
 

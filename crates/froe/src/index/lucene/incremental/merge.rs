@@ -322,7 +322,14 @@ fn write_merge(
         java_file_order: true,
     };
     let (_, flushed) = writer.finish_segment(&loose)?;
-    let placed = place_merged(context, segments, &merge_scratch, &flushed, diagnostics);
+    let stamps = directory.stamps.clone();
+    let placed = place_merged(
+        context,
+        segments,
+        (&merge_scratch, &stamps),
+        &flushed,
+        diagnostics,
+    );
     let _ = std::fs::remove_dir_all(&merge_scratch);
     let (compound, files) = placed?;
     let mut file_lengths = BTreeMap::new();
@@ -357,7 +364,7 @@ fn write_merge(
 fn place_merged(
     context: &mut MergeContext<'_>,
     segments: &[LiveSegment],
-    merge_scratch: &Path,
+    (merge_scratch, stamps): (&Path, &BTreeMap<String, u64>),
     flushed: &FlushedSegment,
     diagnostics: Vec<(String, String)>,
 ) -> Result<(bool, Vec<String>)> {
@@ -380,6 +387,9 @@ fn place_merged(
             let target = context.scratch.join(file);
             std::fs::rename(merge_scratch.join(file), &target)?;
             context.directory.written.insert(file.clone(), target);
+            if let Some(stamp) = stamps.get(file) {
+                context.directory.stamps.insert(file.clone(), *stamp);
+            }
         }
         return Ok((false, flushed.files.clone()));
     }

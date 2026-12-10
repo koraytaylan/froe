@@ -64,6 +64,41 @@ pub fn keys_for_property(
     Ok(keys)
 }
 
+/// [`keys_for_property`] as the hash set Oak's
+/// `PropertyIndexUpdateCallback.getValueKeys` holds, in its iteration
+/// order: `ValuePatternUtil.read` gathers the matching values into a
+/// `new HashSet<>()`, `PropertyIndexUtil.encode` iterates that set into a
+/// second one of encoded keys, and `getValueKeys` adds those to a third.
+/// Each set replays JDK 21's `HashSet` ([`crate::java_hash`]), so a key
+/// comes out where Java's iteration puts it.
+pub(crate) fn java_keys_for_property(
+    property: &PropertyState,
+    pattern: &ValuePattern,
+    definition_path: &str,
+) -> IndexResult<crate::java_hash::JavaHashSet> {
+    let mut keys = crate::java_hash::JavaHashSet::new();
+    if property.property_type == PropertyType::Binary {
+        return Ok(keys);
+    }
+    let mut read = crate::java_hash::JavaHashSet::new();
+    for value in values_of(property) {
+        let Some(text) = value.as_text() else {
+            continue;
+        };
+        if pattern.matches(&text, definition_path)? {
+            read.insert(text);
+        }
+    }
+    let mut encoded = crate::java_hash::JavaHashSet::new();
+    for value in read.iter() {
+        encoded.insert(encode_key(value));
+    }
+    for key in encoded.iter() {
+        keys.insert(key.to_owned());
+    }
+    Ok(keys)
+}
+
 /// The key one value is stored under: the empty token, or the value
 /// truncated to 100 UTF-16 code units and URL-encoded.
 #[must_use]

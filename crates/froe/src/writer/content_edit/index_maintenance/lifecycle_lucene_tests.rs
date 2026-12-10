@@ -127,6 +127,50 @@ fn a_hybrid_unique_property_records_entries_and_refuses_a_second_holder() {
     assert_eq!(failure(result), "IndexUpdate constraint 30");
 }
 
+/// Several violated keys: `UniquenessConstraintValidator.validate` throws
+/// at the first entry of its `HashSetValuedHashMap`, whose values come in
+/// the order of `getValueKeys`'s `HashSet`s — here `BB` before `Aa`, which
+/// share a hash code and so a bucket, and before every other key. The
+/// expected message is what 1.90.0's validator threw in the pinned image
+/// for the same keys and entries (`F5Probe`).
+#[test]
+fn a_hybrid_unique_check_reports_the_first_violated_key_in_oaks_order() {
+    let keys = ["only", "other", "b", "Ab", "BB", "ab", "Aa"];
+    let (mut store, head) = repository(
+        vec![("hybrid", hybrid(true))],
+        Node::typed("nt:unstructured"),
+    );
+    // One holder per key, each recorded by the callback.
+    let holders: Vec<String> = keys
+        .iter()
+        .enumerate()
+        .map(|(at, key)| {
+            format!(
+                r#"{{"op":"add-node","path":"/content/h{at}","primaryType":"nt:unstructured","properties":{{"jcr:title":{{"type":"String","value":"{key}"}}}}}}"#
+            )
+        })
+        .collect();
+    let holders: Vec<&str> = holders.iter().map(String::as_str).collect();
+    let (head, _) = commit(&mut store, head, &holders).unwrap();
+    let values: Vec<String> = keys.iter().map(|key| format!("\"{key}\"")).collect();
+    let add = format!(
+        r#"{{"op":"add-node","path":"/content/x","primaryType":"nt:unstructured","properties":{{"jcr:title":{{"type":"String","values":[{}]}}}}}}"#,
+        values.join(",")
+    );
+    let details = match commit(&mut store, head, &[&add]) {
+        Err(EditError::Refused {
+            problem: EditProblem::Refused { details, .. },
+            ..
+        }) => details,
+        other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
+    };
+    assert_eq!(
+        details,
+        "constraint 30: Uniqueness constraint violated for property [jcr:title] with value [BB] \
+         for index [/oak:index/hybrid]. Indexed paths [/content/h4, /content/x]"
+    );
+}
+
 #[test]
 fn a_hybrid_unique_check_ignores_paths_that_no_longer_hold_the_value() {
     let (mut store, head) = repository(

@@ -136,7 +136,7 @@ fn judge<'provider, Sink: SegmentSink>(
     }
     // S9: the lane name first, then the disabler for a synchronous one.
     match &lanes {
-        Some(lanes) => lane_name(lanes, &index_path)?,
+        Some(lanes) => lane_name(lanes, &index_path, &node, cycle.values.data_store())?,
         None => disabler::disable_old_indexes(cycle, &index_path, &segments, &node)?,
     }
     Ok(Some(Judgement {
@@ -237,26 +237,33 @@ pub(super) fn corrupt_date(property: &PropertyState, index_path: &str) -> EditRe
 
 /// `IndexUtils.getAsyncLaneName` at S9: exactly one value besides `nrt`
 /// and `sync`, or the commit fails (F-3).
-fn lane_name(lanes: &PropertyState, index_path: &str) -> EditResult<()> {
+///
+/// The message ends `", definition %s"` with `definition.getNodeState()`:
+/// the definition as `after` stores it, printed by
+/// `AbstractNodeState.toString` ([`node_text`](super::node_text)).
+fn lane_name(
+    lanes: &PropertyState,
+    index_path: &str,
+    definition: &NodeState<'_>,
+    data_store: Option<&crate::writer::content_edit::tree::DataStore>,
+) -> EditResult<()> {
     let mut names: Vec<String> = converting_strings(Some(lanes))
         .into_iter()
         .filter(|lane| lane != "nrt" && lane != "sync")
         .collect();
     names.sort();
     names.dedup();
-    match names.len() {
-        1 => Ok(()),
-        0 => Err(oak_failure(
-            index_path,
-            "IllegalArgumentException",
-            format!("No valid async name found for index [{index_path}]"),
-        )),
-        _ => Err(oak_failure(
-            index_path,
-            "IllegalArgumentException",
-            format!("Multiple async names found for index [{index_path}]"),
-        )),
-    }
+    let message = match names.len() {
+        1 => return Ok(()),
+        0 => "No valid async name found for",
+        _ => "Multiple async names found for",
+    };
+    let definition = super::node_text::node_state_text(definition, data_store, index_path)?;
+    Err(oak_failure(
+        index_path,
+        "IllegalArgumentException",
+        format!("{message} index [{index_path}], definition {definition}"),
+    ))
 }
 
 /// `MissingIndexProviderStrategy.onMissingIndex` (§2.4): flag the

@@ -20,13 +20,28 @@
 //! deviation recorded here — and every comparison against an Oak-written
 //! listing is a set comparison.
 //!
-//! **No `unsafeForActiveDeletion`.** Oak sets it only under a blob-deletion
-//! callback that marks active deletion unsafe, and that callback is a no-op
-//! when the store has no external blob store. froe writes no external blobs,
-//! so the flag would be a claim about a configuration froe does not create.
+//! **Through the data store, when one is named.** With a
+//! `GarbageCollectableBlobStore` bound, Oak's Lucene provider hands its
+//! directories `BlobFactory.getBlobStoreBlobFactory`, so every file — at
+//! any size, not only from the segment writer's 16 512 bytes — is
+//! `DataStoreBlobStore.writeBlob(…, SYNCHRONOUS)`: an in-memory `0x` id up
+//! to the minimum record length, a `<sha-256>#<length>` record above it
+//! (`docs/analysis/index-lucene-storage.md` §4).
+//! `OakDirectoryWriter::with_data_store` does the same and keeps each id
+//! for the blob-id tracker.
+//!
+//! **No `unsafeForActiveDeletion`.** Oak sets it only while the active
+//! deleted-blob collector's flag is up — an `MBean` operation on the running
+//! JVM, with nothing of it in the store until it marks the current files.
+//! froe writes files as the flag's JVM-start default leaves them; a
+//! content edit refuses a commit whose store shows the flag was ever set
+//! (`R-lucene-active-deletion`).
 
 use std::collections::BTreeMap;
 use std::io::Read;
+
+use crate::checksum::Crc32;
+use crate::writer::content_edit::DataStore;
 
 use crate::content::property::PropertyType;
 use crate::error::{Error, Result};
@@ -62,6 +77,40 @@ pub struct OakDirectoryWriter<'writer, Sink: SegmentSink> {
     listing: DirectoryListing,
     /// The written children, by name, which is also the listing's order.
     files: BTreeMap<String, RecordIdentifier>,
+    /// The data store files go to, when one is named.
+    data_store: Option<DataStore>,
+    /// What went to the data store, in write order.
+    blobs: Vec<DirectoryBlob>,
+}
+
+/// One file the directory wrote through the data store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirectoryBlob {
+    /// The file's name.
+    pub name: String,
+    /// The id `DataStoreBlobStore.writeBlob` returned: an in-memory `0x` id
+    /// or a record's `<sha-256>#<length>`.
+    pub identifier: String,
+    /// The stored length: the file and its sixteen key bytes.
+    pub length: u64,
+    /// The CRC32 of those bytes.
+    pub crc32: u32,
+}
+
+/// Counts and checksums what passes through.
+struct Measured<Inner> {
+    inner: Inner,
+    length: u64,
+    checksum: Crc32,
+}
+
+impl<Inner: Read> Read for Measured<Inner> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        self.length += read as u64;
+        self.checksum.update(&buffer[..read]);
+        Ok(read)
+    }
 }
 
 impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
@@ -76,7 +125,48 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
             blob_size,
             listing,
             files: BTreeMap::new(),
+            data_store: None,
+            blobs: Vec::new(),
         }
+    }
+
+    /// Writes every file into `data_store` (none: into segments), as the
+    /// Lucene provider's `BlobStoreBlobFactory` does.
+    #[must_use]
+    pub(crate) fn with_data_store(mut self, data_store: Option<&DataStore>) -> Self {
+        self.data_store = data_store.cloned();
+        self
+    }
+
+    /// What went to the data store so far, in write order.
+    pub(crate) fn take_blobs(&mut self) -> Vec<DirectoryBlob> {
+        std::mem::take(&mut self.blobs)
+    }
+
+    /// One file's stored bytes as a binary value: a segment value record,
+    /// or `DataStoreBlobStore.writeBlob`'s id at any length.
+    fn write_content(&mut self, name: &str, content: impl Read) -> Result<RecordIdentifier> {
+        let Some(data_store) = &self.data_store else {
+            return self.writer.write_binary_stream(content);
+        };
+        let mut measured = Measured {
+            inner: content,
+            length: 0,
+            checksum: Crc32::new(),
+        };
+        let mut prefix = Vec::new();
+        (&mut measured)
+            .take(data_store.prefix_length())
+            .read_to_end(&mut prefix)?;
+        let identifier = data_store.identifier(&prefix, &mut measured)?;
+        let record = self.writer.write_external_binary_identifier(&identifier)?;
+        self.blobs.push(DirectoryBlob {
+            name: name.to_owned(),
+            identifier,
+            length: measured.length,
+            crc32: measured.checksum.finish(),
+        });
+        Ok(record)
     }
 
     /// Adds one file, streaming it.
@@ -105,7 +195,7 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
 
         // The file, then the key: `Read::chain` keeps this streaming, so a
         // file of any size costs one block of memory rather than its length.
-        let value = self.writer.write_binary_stream(reader.chain(&key[..]))?;
+        let value = self.write_content(name, reader.chain(&key[..]))?;
 
         let properties = vec![
             PropertyToWrite {

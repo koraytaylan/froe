@@ -241,6 +241,7 @@ pub(super) enum SuggestUpdate {
     Written {
         written: BTreeMap<String, PathBuf>,
         removed: BTreeSet<String>,
+        close_order: Vec<String>,
     },
     /// `build` threw a `RuntimeException`, which `SuggestHelper` swallows.
     Swallowed,
@@ -312,7 +313,15 @@ pub(super) fn build(
         timestamp,
     )?;
     Ok(match built {
-        SuggestBuild::Written { written, removed } => SuggestUpdate::Written { written, removed },
+        SuggestBuild::Written {
+            written,
+            removed,
+            close_order,
+        } => SuggestUpdate::Written {
+            written,
+            removed,
+            close_order,
+        },
         SuggestBuild::Failed(failure) => match &failure.error {
             AnalysisError::Java(exception) if CHECKED.contains(&exception.class_name.as_str()) => {
                 SuggestUpdate::Failed
@@ -353,14 +362,31 @@ pub(super) fn write_update<Sink: SegmentSink>(
     }
     match update {
         SuggestUpdate::Failed => return Ok(false),
-        SuggestUpdate::Written { written, removed } => {
+        SuggestUpdate::Written {
+            written,
+            removed,
+            close_order,
+        } => {
             let existing = if reindexed {
                 None
             } else {
                 judgement.node.child_node(SUGGEST_DATA)?
             };
-            let record =
-                write_directory(new_writer, existing.as_ref(), definition, written, removed)?;
+            let at = format!("{}/{SUGGEST_DATA}", judgement.index_path);
+            let files = DirectoryFiles {
+                written,
+                removed,
+                close_order,
+                transient: &[],
+            };
+            let record = write_directory(
+                cycle,
+                new_writer,
+                &at,
+                existing.as_ref(),
+                definition,
+                &files,
+            )?;
             cycle.tree.graft(&parent, SUGGEST_DATA, record)?;
         }
         SuggestUpdate::Untouched | SuggestUpdate::Swallowed => {}
@@ -394,36 +420,211 @@ pub(super) fn write_reindexed<Sink: SegmentSink>(
     write_update(cycle, new_writer, judgement, definition, update, &now, true)
 }
 
-/// An `OakDirectory` node: the files of `existing` neither removed nor
-/// replaced kept as they were, each of `written` added.
+/// What a writer session left in a directory.
+pub(super) struct DirectoryFiles<'files> {
+    /// New files, by name, at their scratch paths.
+    pub(super) written: &'files BTreeMap<String, PathBuf>,
+    /// Files deleted.
+    pub(super) removed: &'files BTreeSet<String>,
+    /// The names of `written` in the order Lucene closed them.
+    pub(super) close_order: &'files [String],
+    /// Files Lucene wrote and deleted before the commit, with their
+    /// lengths.
+    pub(super) transient: &'files [(String, u64)],
+}
+
+/// An `OakDirectory` node at `at`: the files of `existing` neither
+/// removed nor replaced kept as they were, each of `written` added —
+/// through the batch's data store when it names one, as the Lucene
+/// provider's `BlobStoreBlobFactory` writes them
+/// (`index-lucene-storage.md` §4). The files the data store received go to
+/// the report's binaries in the order Oak's copy-on-write directory
+/// uploads them: Lucene's close order.
 pub(super) fn write_directory<Sink: SegmentSink>(
+    cycle: &mut Cycle<'_, '_>,
     new_writer: &mut NewWriter<'_, Sink>,
+    at: &str,
     existing: Option<&NodeState<'_>>,
     definition: &IndexDefinition,
-    written: &BTreeMap<String, PathBuf>,
-    removed: &BTreeSet<String>,
+    files: &DirectoryFiles<'_>,
 ) -> EditResult<crate::segment::record::RecordIdentifier> {
+    let data_store = cycle.values.data_store().cloned();
+    if !files.written.is_empty() {
+        external_directory_guards(cycle, at, existing, data_store.as_ref(), files)?;
+    }
     let mut writer = new_writer()?;
     let listing = if definition.lucene.save_directory_listing {
         DirectoryListing::Saved
     } else {
         DirectoryListing::Omitted
     };
-    let mut directory = OakDirectoryWriter::new(&mut writer, definition.lucene.blob_size, listing);
+    let mut directory = OakDirectoryWriter::new(&mut writer, definition.lucene.blob_size, listing)
+        .with_data_store(data_store.as_ref());
     if let Some(existing) = existing {
         for (name, file) in existing.child_node_entries()? {
-            if !removed.contains(&name) && !written.contains_key(&name) {
+            if !files.removed.contains(&name) && !files.written.contains_key(&name) {
                 directory.keep_file(&name, file.record_identifier());
             }
         }
     }
-    for (name, path) in written {
+    for (name, path) in files.written {
         directory.add_file(name, std::fs::File::open(path).map_err(crate::Error::from)?)?;
     }
+    let mut blobs = directory.take_blobs();
     let record = directory.finish()?;
     writer.finish()?;
+    let position = |name: &str| {
+        files
+            .close_order
+            .iter()
+            .position(|closed| closed == name)
+            .unwrap_or(usize::MAX)
+    };
+    blobs.sort_by_key(|blob| position(&blob.name));
+    // The definition's path, and the file's property below it — as the
+    // generated values name `:data/timestamp`: a hidden node is no
+    // content path.
+    let (definition_path, directory_name) = at.rsplit_once('/').unwrap_or(("/", at));
+    let path = ContentPath::parse(definition_path).unwrap_or_else(|_| ContentPath::root());
+    for blob in blobs {
+        cycle
+            .report
+            .blobs
+            .push(crate::writer::content_edit::WrittenBinary {
+                path: path.clone(),
+                property: format!("{directory_name}/{}/jcr:data", blob.name),
+                length: blob.length,
+                crc32: blob.crc32,
+                blob_identifier: Some(blob.identifier),
+            });
+    }
     Ok(record)
 }
+
+/// The rule for an index file Oak's copy-on-write directory may or may not
+/// upload.
+pub(super) const TRANSIENT_UPLOAD_RULE: &str = "R-lucene-transient-upload";
+
+/// The rule for a store whose deleted-blob collector was flagged.
+pub(super) const ACTIVE_DELETION_RULE: &str = "R-lucene-active-deletion";
+
+/// What froe cannot write as Oak would when the files go to a blob store:
+///
+/// * the store keeps binaries in a blob store the batch does not name
+///   (`R-external-blob-store`): Oak writes the files there;
+/// * a file Lucene wrote and deleted before the commit — a flushed
+///   segment's per-format files, a segment merged away — that
+///   `DataStoreBlobStore` would keep as a record: `CopyOnWriteDirectory`
+///   uploads a closed file on its copier thread and skips it only if
+///   Lucene deleted it first, so whether the store gains the record and
+///   the tracker its line is thread scheduling (`R-lucene-transient-upload`);
+///   one within the minimum record length leaves no trace either way;
+/// * a Lucene `:data` file marked `unsafeForActiveDeletion`: the marking
+///   says the running JVM's deleted-blob collector was flagged — an `MBean`
+///   operation, held in memory — and while the flag is up `OakDirectory`
+///   marks every new file too. Whether it still is cannot be read from the
+///   store (`R-lucene-active-deletion`).
+fn external_directory_guards(
+    cycle: &Cycle<'_, '_>,
+    at: &str,
+    existing: Option<&NodeState<'_>>,
+    data_store: Option<&crate::writer::content_edit::DataStore>,
+    files: &DirectoryFiles<'_>,
+) -> EditResult<()> {
+    use crate::writer::content_edit::problem::EditError;
+    if cycle.values.external_blob_store_unnamed() {
+        return Err(EditError::rule(
+            "R-external-blob-store",
+            at,
+            "the store keeps binaries in an external blob store, where Oak's Lucene provider \
+             writes every index file; froe writes there only to a data store the batch names",
+        ));
+    }
+    let Some(data_store) = data_store else {
+        return Ok(());
+    };
+    // `OakIndexFile`: the content and its sixteen key bytes.
+    if let Some((name, length)) = files
+        .transient
+        .iter()
+        .find(|(_, length)| length + 16 > data_store.min_record_length())
+    {
+        return Err(EditError::rule(
+            TRANSIENT_UPLOAD_RULE,
+            at,
+            format!(
+                "Lucene writes {name} ({length} bytes) and deletes it before the commit; \
+                 CopyOnWriteDirectory uploads it to the data store, leaving a record and a \
+                 blob-id tracker line, only if its copier thread reaches it first — thread \
+                 scheduling froe cannot know"
+            ),
+        ));
+    }
+    if let Some(marked) = active_deletion_marking(cycle, at, existing)? {
+        return Err(EditError::rule(
+            ACTIVE_DELETION_RULE,
+            at,
+            format!(
+                "{marked} is marked unsafeForActiveDeletion: the deployment's deleted-blob \
+                 collector was flagged (ActiveDeletedBlobCollectorMBean), and whether the \
+                 running JVM still holds the flag — which marks every file Oak writes — is not \
+                 in the store"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The first Lucene `:data` file — of the directory being written, then of
+/// each `/oak:index` definition — that carries `unsafeForActiveDeletion =
+/// true`.
+fn active_deletion_marking(
+    cycle: &Cycle<'_, '_>,
+    at: &str,
+    existing: Option<&NodeState<'_>>,
+) -> EditResult<Option<String>> {
+    let marked = |directory: &NodeState<'_>, path: &str| -> EditResult<Option<String>> {
+        for (name, file) in directory.child_node_entries()? {
+            let flagged = file
+                .property(UNSAFE_FOR_ACTIVE_DELETION)?
+                .is_some_and(|property| {
+                    matches!(
+                        property.values,
+                        PropertyValues::Single(PropertyValue::Boolean(true))
+                    )
+                });
+            if flagged {
+                return Ok(Some(format!("{path}/{name}")));
+            }
+        }
+        Ok(None)
+    };
+    if let Some(existing) = existing
+        && let Some(found) = marked(existing, at)?
+    {
+        return Ok(Some(found));
+    }
+    let Some(definitions) = cycle.commit.after_root.child_node("oak:index")? else {
+        return Ok(None);
+    };
+    for (name, definition) in definitions.child_node_entries()? {
+        let lucene = definition.property("type")?.is_some_and(|property| {
+            matches!(&property.values, PropertyValues::Single(value) if value.as_text().as_deref() == Some("lucene"))
+        });
+        if !lucene {
+            continue;
+        }
+        if let Some(data) = definition.child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?
+            && let Some(found) = marked(&data, &format!("/oak:index/{name}/:data"))?
+        {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+/// `OakDirectory.PROP_UNSAFE_FOR_ACTIVE_DELETION`.
+const UNSAFE_FOR_ACTIVE_DELETION: &str = "unsafeForActiveDeletion";
 
 /// [`build`] over the index a rebuild just wrote to `segment_directory`,
 /// into a suggest directory the reindex emptied: the near-real-time
