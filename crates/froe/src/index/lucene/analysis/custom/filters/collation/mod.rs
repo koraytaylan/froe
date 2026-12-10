@@ -6,9 +6,9 @@
 //! of `collator.getCollationKey(term).toByteArray()`.
 
 mod collator;
+mod decomposition;
 mod elements;
 mod locales;
-mod normalizer;
 mod pattern;
 mod quotation;
 mod tables;
@@ -23,7 +23,7 @@ use super::super::resources::{MalformedInput, ResourceLoader, decode_utf8};
 use super::super::stream::{Attributes, TokenStream, delegate_to_input};
 use super::super::version::Version;
 use collator::Collator;
-use normalizer::Decomposition;
+use decomposition::Decomposition;
 use pattern::{IDENTICAL, PRIMARY, SECONDARY, TERTIARY};
 
 /// `Collator.getInstance().getCollationKey(text).toByteArray()` in the

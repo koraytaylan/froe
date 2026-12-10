@@ -5,7 +5,7 @@
 //! point through `Character.toLowerCase`. Under a match version before 3.1
 //! (`Java4CharacterUtils`) both work per UTF-16 unit, so a supplementary
 //! character is never folded. No JDK 21 case mapping changes a code
-//! point's plane (`CharacterTable.java` checks it), so folding the probe
+//! point's plane (`java::unicode`'s parity tests check it), so folding the probe
 //! the same way and comparing exactly is the same relation.
 
 use std::collections::HashSet;

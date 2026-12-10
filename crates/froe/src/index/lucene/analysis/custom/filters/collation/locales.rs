@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::super::super::error::JavaException;
 use super::collator::Collator;
-use super::normalizer::Decomposition;
+use super::decomposition::Decomposition;
 use super::tables::{Tables, build};
 
 /// The root bundle's name in the data file.
