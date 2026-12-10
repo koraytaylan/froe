@@ -82,6 +82,7 @@ pub(super) fn parse_picture(
     let entry_stream = EntryStream {
         end,
         position: &position,
+        fills: &stream.fills,
     };
     registry::parse_embedded_entry(document, bytes, &mut metadata, options, &entry_stream)
 }
@@ -126,7 +127,7 @@ fn failing_entry(
         // its failure fails the parse.
         LeafParser::Empty | LeafParser::Absent(_) => end,
         LeafParser::Unlinked(_, missing) => Err(Halt::failed(format!(
-            "NoClassDefFoundError: {}",
+            "java.lang.NoClassDefFoundError: {}",
             missing.replace('.', "/")
         ))),
         LeafParser::TextAndCsv if registry::text_and_csv_finds_no_charset(bytes, metadata) => end,
@@ -135,6 +136,7 @@ fn failing_entry(
             let entry_stream = EntryStream {
                 end: InputEnd::Throws,
                 position: &position,
+                fills: &stream.fills,
             };
             registry::parse_embedded_entry(document, bytes, metadata, options, &entry_stream)?;
             end

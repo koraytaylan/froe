@@ -217,7 +217,7 @@ fn unlinked_class(short_name: &str) -> Option<&'static str> {
         "executable.ExecutableParser" | "image.BPGParser" | "image.ICNSParser" => {
             "org.apache.poi.util.IOUtils"
         }
-        "wordperfect.QuattroProParser" => "org.apache.poi.poifs.filesystem.POIFSFileSystem",
+        "wordperfect.QuattroProParser" => "org.apache.poi.poifs.filesystem.DocumentInputStream",
         "grib.GribParser" => "ucar.nc2.dataset.NetcdfDataset",
         "hdf.HDFParser" | "netcdf.NetCDFParser" => "ucar.nc2.NetcdfFile",
         "image.HeifParser" | "image.WebPParser" => "com.drew.metadata.MetadataException",
@@ -271,7 +271,7 @@ pub(crate) fn run(
         LeafParser::Absent(_) => Ok(()),
         // Oak catches every `Throwable`, `LinkageError` included.
         LeafParser::Unlinked(_, missing) => Err(Halt::failed(format!(
-            "NoClassDefFoundError: {}",
+            "java.lang.NoClassDefFoundError: {}",
             missing.replace('.', "/")
         ))),
         LeafParser::TextAndCsv => {
@@ -325,10 +325,13 @@ pub(crate) fn choose_parser(metadata: &mut Metadata, media_type: &str) -> LeafPa
 }
 
 /// Whether a failure's reason names a Java `Error` (`NoClassDefFoundError`
-/// and the like), which no Tika class catches, rather than an exception.
-fn is_java_error(reason: &str) -> bool {
+/// and the like), which no Tika class catches, rather than an exception:
+/// its first word, up to a colon, is a class name ending in `Error` — not
+/// `Error` alone, which begins messages such as `PDFBox`'s.
+pub(crate) fn is_java_error(reason: &str) -> bool {
     let thrown = reason.split(':').next().unwrap_or_default();
-    !thrown.contains(' ') && thrown.ends_with("Error")
+    let simple = thrown.rsplit('.').next().unwrap_or_default();
+    !thrown.contains(' ') && simple.len() > "Error".len() && simple.ends_with("Error")
 }
 
 /// Whether `TextAndCSVParser.parse` of `content` with `metadata` throws
@@ -399,13 +402,7 @@ fn embedded_body(
             write_limit: None,
             ..options
         };
-        // The embedded stream is a `TikaInputStream` over the container's
-        // bytes or entry, whose `available()` stays positive to the end.
-        let outcome = if parser == LeafParser::TextAndCsv {
-            text_and_csv::parse(content, &mut embedded, BlobStream::Remaining)
-        } else {
-            run(parser, content, &mut embedded, embedded_options)
-        };
+        let outcome = entry::run_over_bytes(parser, content, &mut embedded, embedded_options);
         let events = embedded.take_body_events();
         if raw {
             document.replay_raw(&events)?;

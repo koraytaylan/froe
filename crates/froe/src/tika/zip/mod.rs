@@ -11,10 +11,12 @@
 //! no file and no open container), so the parsers take the
 //! `ZipInputStream` branch and `ZipFile` is never reached.
 
+mod buffered;
 mod stream;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use buffered::{BufferedEntry, Threw};
 pub(crate) use stream::{EntryEnd, ZipEntry, ZipInputStream};
 
 /// Every entry of a well-formed zip archive, as `(name, bytes)` in archive

@@ -105,7 +105,14 @@ over it; entries in archive order (`handleZipStream`):
   holding a space per start tag and the character data, closed in a
   `finally` (a Xerces error is a swallowed `TikaException`; the
   container's write limit or ratio check propagates), and its own newline
-  after it. froe refuses every other parser (PDF, flat ODF, ...). The
+  after it. Every other parser runs as it does at the top level, its
+  reads of the entry followed as `tika-parsers.md` §7 describes; a Java
+  `Error` it throws (`NoClassDefFoundError`, `OutOfMemoryError`) is not
+  swallowed and fails the parse, and the parse of a package holding this
+  one. `ChmParser` catches a failing read's `IOException` in
+  `ChmExtractor`, so a CHM picture fails the package with
+  `NoClassDefFoundError` (TagSoup) unless the extractor refuses its bytes,
+  whose exception is swallowed (`tika-docs.md` §2). The
   entry is read whole first, except where its parser reads nothing past
   the detector's 64 KiB prefix (`EmptyParser`, an absent or unlinked
   parser, `TextAndCSVParser` finding no charset): the rest is then
@@ -249,10 +256,12 @@ No `startDocument`; every entry whose name contains `.xlf` goes to
 `XLIFF12Parser`, which sets `Content-Type` to `application/x-xliff+xml`
 and parses with `XLIFF12ContentHandler` into a new `XHTMLContentHandler`
 wrapped around the parser's own. The inner handler's head goes to the
-outer one: `html`/`head`/`body` vanish there, its `meta` elements open the
-outer head and its title `characters` (even empty) end it — so the outer
-head, then the rest of the inner one, precede the first content, once per
-`.xlf` entry. Block ends get two newlines (the outer handler's and the
+outer one's body: its `html` element ends the outer head (only `head` and
+`frameset` are `XHTMLContentHandler`'s `AUTO` elements), its `head`
+vanishes, its `meta` and `title` elements and newlines pass, and its
+`html` and `body` are never closed — once per `.xlf` entry, so 48 entries
+nest `SecureContentHandler` 100 deep and fail the parse, and an XLZ
+picture writes each inner head. Block ends get two newlines (the outer handler's and the
 inner one's). `file` → `div` with the `original` attribute in an `h1` and
 — a bug kept — the `source-language` value added as `original` metadata;
 `trans-unit` → `div`; `source`/`target` → `p`; characters only inside

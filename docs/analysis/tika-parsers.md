@@ -106,7 +106,7 @@ with the parser's `parse` method read up to its first failure:
 | `microsoft.OldExcelParser` | 5 | fails: POI `OldExcelExtractor` | **exact** (Failed) |
 | `odf.FlatOpenDocumentParser` | 4 | text | **exact** (`flatodf::parse_flat_odf`, [`tika-zipdocs.md`](tika-zipdocs.md)) |
 | `image.HeifParser` | 4 | fails: `com.drew` metadata-extractor | **exact** (Failed) |
-| `chm.ChmParser` | 3 | fails: the extractor throws, or `new HtmlParser()` throws `NoClassDefFoundError` (TagSoup) before any entry is decompressed | **exact** (Failed; `chm::parse_chm`, [`tika-docs.md`](tika-docs.md)) |
+| `chm.ChmParser` | 3 | fails: the extractor throws, or `new HtmlParser()` throws `NoClassDefFoundError` (TagSoup) before any entry is decompressed | **exact** (Failed, with the image's throwable; `chm::parse_chm`, [`tika-docs.md`](tika-docs.md)) |
 | `wordperfect.WordPerfectParser` | 3 | text | **exact** (`wordperfect::parse_wordperfect`, [`tika-docs.md`](tika-docs.md)) |
 | `audio.AudioParser` | 3 | metadata-only head | **exact** (`audio::parse_audio`, [`tika-media.md`](tika-media.md)) |
 | `csv.TextAndCSVParser` (`text/plain`, `text/csv`, `text/tsv`) | 3 | fails ("Failed to detect the character encoding") unless an HTML `<meta charset>` is found or `Content-Type` names a charset: only the HTML encoding detector is loaded; a sniffed table fails (`NoClassDefFoundError`, commons-csv) | **exact** (`registry::text_and_csv` over `tika_text`'s reader, [`tika-text.md`](tika-text.md)), top level and embedded |
@@ -137,7 +137,7 @@ with the parser's `parse` method read up to its first failure:
 | `isatab.ISArchiveParser` | 1 | `STUDY null`, then fails (no encoding detector under `OSGi`) | **exact** (`isatab::parse_isatab`, [`tika-docs.md`](tika-docs.md)) |
 | `microsoft.MSOwnerFileParser` | 1 | text | **exact** (`msowner::parse_ms_owner`, [`tika-misc.md`](tika-misc.md)) |
 | `netcdf.NetCDFParser` | 1 | fails: `ucar` NetCDF | **exact** (Failed) |
-| `wordperfect.QuattroProParser` | 1 | fails: POI `POIFSFileSystem` | **exact** (Failed) |
+| `wordperfect.QuattroProParser` | 1 | fails: POI `DocumentInputStream` | **exact** (Failed) |
 | `xliff.XLIFF12Parser` | 1 | text | **exact** (`xliff`, [`tika-xml.md`](tika-xml.md)) |
 | `xliff.XLZParser` | 1 | text | **exact** (`xlz::parse_xlz`, [`tika-zipdocs.md`](tika-zipdocs.md)) |
 | `mp3.Mp3Parser` | 1 | text (ID3, lyrics); fails with POI `IOUtils` on any MPEG frame | **exact** (`mp3::parse_mp3`, [`tika-media.md`](tika-media.md)) |
@@ -299,11 +299,14 @@ Closed since the first port:
   behaves as follows:
   - JPX and JBIG2 fail (there is no ImageIO reader);
   - CCITTFax is ported;
-  - DCT fails with libjpeg's "Not a JPEG file".
+  - DCT is ported: PDFBox's `DCTFilter` over the JDK's `JPEGImageReader`
+    (its Java metadata parser and state machine) and libjpeg 6b.
 
 What PDF still refuses:
 
-- **DCT data that does start a JPEG.** Decoding it needs libjpeg.
+- **DCT data with an embedded ICC profile that passes the JDK's checks.**
+  LittleCMS then decides whether the profile loads, serialises and
+  converts the pixels, and the port does not reproduce LittleCMS.
 - **Limits the JVM decides** (`Undecidable::Heap` or `StackDepth`, through
   `PdfError::Undecidable`):
   - outputs over 256 MiB;
@@ -407,13 +410,13 @@ outcome depends on something froe cannot know.
 | Cause | Where |
 |---|---|
 | `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values or dynamic constants nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
-| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB; a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
+| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB (a lower bound of its `cmap` maps and glyph arrays, `GSUB` and `name` objects under JDK 21 sizes); a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; an AFM `StartCharMetrics` list (`new ArrayList(count)`) beyond 64 MiB and under the JVM's array limit, past which it is `OutOfMemoryError` whatever the heap; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
 | `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors); SAX only, as the `StAX` reader XFA uses starts fresh (zeroed buffers; a name it fails to scan fails the tag the same way whatever the `QName` held) |
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data that starts a JPEG (libjpeg).
+- **PDF:** DCT data with an embedded ICC profile that reaches LittleCMS.
 
 Closed since: ODF pictures read read by read
 (`odf/picture.rs`, `registry/entry.rs`). The picture's `TikaInputStream`
@@ -425,17 +428,76 @@ takes what it has written along to the next entry's throw. The 20480-char
 bursts the image's read log shows are `CSVSniffer`'s `mark(20000)`, which
 grows `BufferedReader`'s buffer to 20000 chars. The readers follow the
 stream:
-- read by read: `TextAndCSVParser` through `java_charset::stream`, and
-  Xerces through `SliceStream`;
-- flagging their reads past the data: RTF, mbox (8192-byte fills), DBF
-  and AppleSingle;
-- by the bytes they report read: the rest, which read their input whole
-  before writing.
+- read by read: `TextAndCSVParser` and `MIFParser` through
+  `java_charset::stream` (MIF loses the lines of the fill that throws),
+  Xerces through `SliceStream`, and `IptcAnpaParser` through
+  `zip::BufferedEntry`, a model of the JDK `BufferedInputStream` over the
+  entry (its `mark`s, growth and refills, `TikaInputStream.skip`, and
+  reads the inflater's input fills bound): `getSection` catches the throw
+  and comes back empty, and a picture of exactly 512 KiB leaves the `-1`
+  unread, so the body's second read throws `IndexOutOfBoundsException`;
+- flagging their reads past the data: RTF, mbox (8192-byte fills), DBF,
+  AppleSingle, `WPInputStream`'s and `AFMParser`'s byte reads, the JDK's
+  MIDI reader (which stops at the end of the track), `Mp3Parser`'s frame
+  scan, and the `ZipInputStream` of a nested ODF, IDML or XLZ (its
+  512-byte fills); a Java `Error` such a parser meets before that read
+  still escapes (a DBF picture: `NoClassDefFoundError:
+  org/apache/poi/util/IOUtils`, which `getCharset` meets first);
+- by the bytes they report read: the rest, which read their input whole,
+  to the `-1`, before writing (class, TTF, OneNote, CHM, PDF), or write
+  no body text (audio, FLV, JBIG2 images, owner files).
 
-Pinned in the image (`odf-picture-*.odt`): `SecureContentHandler`
-between 1 540 972 and 1 540 974 chars; the text written before the
-failure of text (139 264 picture chars), SVG, mbox and RTF pictures,
-each at the limit either side. Also closed: the `String` API (`tika::parse` and `Document::finish`
+Pinned in the image (`odf-picture-*.odt`, `odf-picture-reads.zip`):
+`SecureContentHandler` between 1 540 972 and 1 540 974 chars; the text
+written before the failure of text (139 264 picture chars), SVG, mbox,
+RTF, AFM (with and without the newline after `EndFontMetrics`), ANPA
+(under and over 512 KiB), MIDI, MIF, WordPerfect and nested XLZ
+pictures, each at the limit either side; intact ANPA pictures of 70 KiB
+and of exactly 512 KiB; and a failing picture inside an ODT picture
+(neither is written; the package parses). Every probe of a read-all-first
+parser (class, TTF, OneNote, MP3) wrote nothing of a failing picture, as
+the rule says. In the same probes, `XLZParser`'s inner
+`XHTMLContentHandler` passes `html` and `body` to the outer one — only
+`head` and `frameset` are `XHTMLContentHandler`'s `AUTO` elements — so an
+inner head lands in the outer body (written when XLZ is a picture) and
+each `.xlf` entry nests two elements deeper: 48 entries meet
+`SecureContentHandler`'s 100 levels, as the image shows. The harness
+`OakParse` writes one head newline fewer than Oak: its class-path
+`DefaultParser` holds the leaves directly, while Oak's, under OSGi, holds
+the bundle's `DefaultParser`, so Oak records one `X-Parsed-By` value more
+(as the corpus outputs `extract.jsp` wrote in the bundle show, and as
+froe does).
+
+Closed since: what a failed parse throws. Oak's
+`FulltextBinaryTextExtractor.parseStringValue0` (disassembled from the
+image's `oak-lucene` bundle) answers the constant `TextExtractionError`
+and caches `ExtractedText.ERROR` for every throwable, `LinkageError` or
+not; the throwable's text reaches only its `INFO` and `DEBUG` log lines,
+never the index or the repository. What does reach Oak's output is its
+class: no Tika class catches a Java `Error`, so an embedded document's
+`Error` fails its container where an exception is swallowed. Every corpus
+check now requires froe's failure to be an `Error` exactly where the
+image's throwable is one (`ExtractionError::is_java_error`, whose test of
+the reason no longer takes PDFBox's `Error: …` messages for one). That
+found two gaps, now closed: `ChmParser` (`chm/extractor.rs` ports
+`ChmExtractor`'s constructor — the ITSF and ITSP headers, the PMGL walk,
+the control data and the reset table — so a file it accepts, or whose zip
+entry's read throws, which it catches, fails with `NoClassDefFoundError`
+and one it refuses with the extractor's exception: the image's throwable
+for all 300 corpus files, and CHM pictures in ODTs and in ODTs inside
+ODTs, probed in the image); and an AFM `StartCharMetrics` count of
+`Integer.MAX_VALUE - 1` or more, which the image's HotSpot refuses with
+`OutOfMemoryError: Requested array size exceeds VM limit` whatever its
+heap (probed). The `Error` texts are the image's `toString()`
+(`java.lang.NoClassDefFoundError: <class>`, probed for every unlinked
+parser, MP3, OneNote, DBF, CSV tables, RTF objects —
+`org/apache/poi/poifs/filesystem/Ole10NativeException` — and
+`QuattroProParser`, whose class is POI's `DocumentInputStream`). Other
+exceptions keep descriptive reasons: their text is diagnostics only, and
+some of the image's carry the parser's identity hash
+(`Unexpected RuntimeException from …@<hash>`), which no port can know.
+
+Also closed: the `String` API (`tika::parse` and `Document::finish`
 return a `JavaString` of UTF-16 units, lone surrogates kept; Oak's path,
 `parse_blob`, already answered units); the detectors' regular
 expressions (the magic and glob patterns run to completion on

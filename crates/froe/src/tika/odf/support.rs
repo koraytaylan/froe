@@ -36,6 +36,9 @@ pub(crate) struct TikaEntry {
     /// How many reads the detector's prefix took (all of them for an entry
     /// that ended within it).
     pub(crate) prefix_reads: usize,
+    /// The entry's output so far at each fill of the inflater's input
+    /// ([`ZipInputStream::fills`]).
+    pub(crate) fills: Vec<u64>,
 }
 
 impl TikaEntry {
@@ -231,6 +234,7 @@ impl Entry<'_, '_> {
             reads: Vec::new(),
             end: Ok(()),
             prefix_reads: 0,
+            fills: Vec::new(),
         };
         let mut chunk = vec![0u8; TIKA_BUFFER];
         let (mut delivered, mut buffer, mut keeping) = (0_usize, 8192_usize, true);
@@ -271,6 +275,7 @@ impl Entry<'_, '_> {
         if entry.prefix_reads == 0 {
             entry.prefix_reads = entry.reads.len();
         }
+        entry.fills = self.zip.fills().to_vec();
         entry
     }
 
@@ -313,6 +318,7 @@ pub(crate) fn each_entry<'d>(
     mut each: impl FnMut(&ZipEntry, &mut Entry<'_, '_>, &mut Document<'d>) -> Step,
 ) -> Step {
     let mut zip = ZipInputStream::new(content);
+    zip.watch_end(Rc::clone(&document.input.past_end));
     let mut next = zip
         .next_entry()
         .map_err(|error| Halt::failed(error.to_string()))?;

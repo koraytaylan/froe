@@ -14,8 +14,8 @@ mod fontbox;
 use super::javanum::float_to_string;
 use super::metadata::{Metadata, Property, TITLE};
 use super::sink::{Document, Halt, Step};
-use super::{ExtractionError, Options};
-use fontbox::{Input, JavaString};
+use super::{ExtractionError, Options, Undecidable};
+use fontbox::{Failure, Input, JavaString};
 
 /// The text the image's Tika writes for an AFM file: `content` parsed as
 /// `media_type` (`application/x-font-adobe-metric`) by
@@ -48,7 +48,19 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     let mut input = Input::new(content);
     let parsed = fontbox::parse(&mut input);
     document.bytes_read = input.position() as u64;
-    let metrics = parsed.map_err(|failure| Halt::failed(format!("AFMParser: {}", failure.0)))?;
+    if input.asked_past() {
+        document.input.past_end.set(true);
+    }
+    let metrics = parsed.map_err(|failure| match failure {
+        Failure::Thrown(message) => Halt::failed(format!("AFMParser: {message}")),
+        Failure::ArrayLimit => {
+            Halt::failed("java.lang.OutOfMemoryError: Requested array size exceeds VM limit")
+        }
+        Failure::Heap(bytes) => Halt::undecidable(
+            Undecidable::Heap,
+            format!("AFMParser: StartCharMetrics allocates an array of {bytes} bytes"),
+        ),
+    })?;
     let mut comments = metrics.comments.clone();
     // `extractCreationDate`.
     if let Some(index) = comments

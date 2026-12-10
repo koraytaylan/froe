@@ -14,6 +14,8 @@ pub(super) struct Pushback<'a> {
     position: usize,
     /// Pushed-back bytes, the next one last.
     pushed: Vec<u8>,
+    /// Whether a read asked past the end of the input.
+    asked_past: bool,
 }
 
 impl<'a> Pushback<'a> {
@@ -23,7 +25,13 @@ impl<'a> Pushback<'a> {
             data,
             position: 0,
             pushed: Vec::new(),
+            asked_past: false,
         }
+    }
+
+    /// Whether a read asked past the end of the input.
+    pub(super) fn asked_past(&self) -> bool {
+        self.asked_past
     }
 
     /// How many input bytes passed the tail.
@@ -36,7 +44,10 @@ impl<'a> Pushback<'a> {
         if let Some(byte) = self.pushed.pop() {
             return Some(byte);
         }
-        let byte = *self.data.get(self.position)?;
+        let Some(&byte) = self.data.get(self.position) else {
+            self.asked_past = true;
+            return None;
+        };
         self.position += 1;
         Some(byte)
     }
@@ -56,7 +67,9 @@ impl<'a> Pushback<'a> {
             };
             bytes.push(byte);
         }
-        let take = (length - bytes.len()).min(self.data.len() - self.position);
+        let wanted = length - bytes.len();
+        let take = wanted.min(self.data.len() - self.position);
+        self.asked_past |= take < wanted;
         bytes.extend_from_slice(&self.data[self.position..self.position + take]);
         self.position += take;
         bytes

@@ -91,8 +91,10 @@ impl Halt {
 /// What a step of a parse returns.
 pub(crate) type Step<T = ()> = Result<T, Halt>;
 
-/// Elements `XHTMLContentHandler` writes itself (`AUTO`).
-const AUTO: &[&str] = &["html", "head", "body", "frameset"];
+/// Elements `XHTMLContentHandler` drops (`AUTO`): it writes them itself.
+/// `html` and `body` are not among them, so a nested handler's pass, and
+/// end the head as any body element does.
+const AUTO: &[&str] = &["head", "frameset"];
 /// Head elements (`HEAD`), which open the head instead of ending it.
 const HEAD: &[&str] = &["title", "link", "base", "meta", "script"];
 /// Elements preceded by a tab (`INDENT`).
@@ -318,6 +320,10 @@ impl<'m> Document<'m> {
 
     /// `startElement`, with the element's `class` attribute.
     pub(crate) fn start_with_class(&mut self, name: &str, class: Option<&str>) -> Step {
+        if name == "frameset" {
+            // `lazyEndHead(true)`: a `frameset` element instead of `body`.
+            return self.lazy_end_head();
+        }
         if AUTO.contains(&name) {
             return Ok(());
         }

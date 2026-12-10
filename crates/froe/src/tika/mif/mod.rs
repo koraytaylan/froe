@@ -26,12 +26,13 @@ mod extractor;
 
 use super::metadata::Metadata;
 use super::oakstream::BlobStream;
-use super::sink::{Document, Halt, Step};
+use super::sink::{Document, Halt, InputEnd, Step};
 use super::{ExtractionError, Options, htmlcharset};
 use crate::java_charset::Charset;
 use crate::java_charset::stream::{Availability, BufferedReader, ByteStream, StreamDecoder};
 use crate::tika_text::html_encoding::charset_for_name;
 use crate::tika_text::media_type::MediaType;
+use std::rc::Rc;
 
 /// `MIFParser`'s class name.
 const CLASS: &str = "org.apache.tika.parser.mif.MIFParser";
@@ -111,10 +112,19 @@ pub(crate) fn parse_from(
         BlobStream::Remaining => Availability::Remaining,
         BlobStream::BlockList => Availability::Zero,
     };
-    let mut reader = BufferedReader::new(StreamDecoder::new(
-        ByteStream::new(content, availability),
-        charset.new_decoder(),
-    ));
+    // Over a zip entry the stream ends, or throws, as the entry does.
+    let entry = document.input.end != InputEnd::Ends;
+    let bytes = if entry {
+        ByteStream::entry(
+            content,
+            document.input.end == InputEnd::Throws,
+            Rc::clone(&document.input.past_end),
+        )
+    } else {
+        ByteStream::new(content, availability)
+    };
+    let mut reader = BufferedReader::new(StreamDecoder::new(bytes, charset.new_decoder()));
+    let threw = |reader: &BufferedReader<'_>| reader.input().threw();
     // `AutoDetectReader`: `mark(1)`, then a leading BOM is read past.
     reader.mark(1);
     if reader.read() != Some(0xFEFF) {
@@ -132,6 +142,9 @@ pub(crate) fn parse_from(
         }
         line.push(unit);
     }
+    if threw(&reader) {
+        return Err(Halt::failed(ENTRY_THREW));
+    }
     if line.is_empty() && !ended {
         return Err(Halt::failed(
             "NullPointerException: the version line is null",
@@ -142,10 +155,16 @@ pub(crate) fn parse_from(
     reader
         .reset()
         .map_err(|_| Halt::failed("IOException: Mark invalid"))?;
+    // Each unit with where the entry's reads stood once it was read.
     let mut text = Vec::new();
+    let mut read_at = Vec::new();
     while let Some(unit) = reader.read() {
         text.push(unit);
+        if entry {
+            read_at.push((reader.input().position() as u64, reader.input().past_end()));
+        }
     }
+    let complete = !threw(&reader);
     // The metadata, before the head.
     document
         .metadata
@@ -154,9 +173,26 @@ pub(crate) fn parse_from(
         .metadata
         .set_name("Content-Type", FIRST_SUPPORTED_TYPE);
     document.bytes_read = content.len() as u64;
-    extractor::extract(&text, document)?;
+    let end_of_data = (content.len() as u64, true);
+    extractor::extract(&text, complete, document, &mut |end, document| {
+        if entry {
+            let (position, past_end) = read_at.get(end).copied().unwrap_or(end_of_data);
+            document.bytes_read = position;
+            document.input.past_end.set(past_end);
+        }
+    })?;
+    if !complete {
+        return Err(Halt::failed(ENTRY_THREW));
+    }
+    if entry {
+        document.bytes_read = end_of_data.0;
+        document.input.past_end.set(true);
+    }
     document.end_document()
 }
+
+/// The `IOException` of a read past a zip entry whose end throws.
+const ENTRY_THREW: &str = "IOException: the zip entry's read threw";
 
 /// `AutoDetectReader.detect`: what the image's one answering encoding
 /// detector (`HtmlEncodingDetector`) finds, else the `charset` parameter

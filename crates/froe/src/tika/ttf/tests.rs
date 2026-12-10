@@ -136,9 +136,8 @@ fn repeated_scripts(scripts: u16, systems: u16, unsorted: bool) -> Vec<u8> {
     gsub
 }
 
-/// A `cmap` whose `records` records all name one format 2 subtable of
-/// 8192 empty subheaders.
-fn repeated_format2(records: u16) -> Vec<u8> {
+/// A `cmap` whose `records` records all name the one subtable `table`.
+fn repeated(records: u16, table: &[u8]) -> Vec<u8> {
     let mut cmap = Vec::new();
     shorts(&mut cmap, &[0, records]);
     let at = 4 + 8 * u32::from(records);
@@ -146,12 +145,41 @@ fn repeated_format2(records: u16) -> Vec<u8> {
         shorts(&mut cmap, &[3, 1]);
         ints(&mut cmap, &[at]);
     }
-    shorts(&mut cmap, &[2, 0, 0]);
-    shorts(&mut cmap, &[8191 * 8; 256]);
-    for index in 0..8192_u16 {
-        shorts(&mut cmap, &[0, 0, 0, (8191 - index) * 8 + 2]);
-    }
+    cmap.extend_from_slice(table);
     cmap
+}
+
+/// A format 2 subtable of 8192 subheaders of `entries` codes each, all
+/// reading glyph 0 from one glyph array.
+fn format2(entries: u16) -> Vec<u8> {
+    let mut table = Vec::new();
+    shorts(&mut table, &[2, 0, 0]);
+    shorts(&mut table, &[8191 * 8; 256]);
+    for index in 0..8192_u16 {
+        shorts(&mut table, &[0, entries, 0, (8191 - index) * 8 + 2]);
+    }
+    table.resize(table.len() + 2 * usize::from(entries), 0);
+    table
+}
+
+/// A format 4 subtable mapping the codes 0 to 65534 to glyphs by delta.
+fn format4_full() -> Vec<u8> {
+    let mut table = Vec::new();
+    shorts(
+        &mut table,
+        &[
+            4, 32, 0, 4, 4, 1, 0, 65534, 0xFFFF, 0, 0, 0xFFFF, 0, 1, 0, 0,
+        ],
+    );
+    table
+}
+
+/// A format 13 subtable mapping every code to glyph 0.
+fn format13_full() -> Vec<u8> {
+    let mut table = Vec::new();
+    shorts(&mut table, &[13, 0]);
+    ints(&mut table, &[28, 0, 1, 0, 0x10_FFFF, 0]);
+    table
 }
 
 /// A `cmap` over a run of `groups` format 12 groups, the last with a
@@ -228,7 +256,7 @@ fn heavy() -> Vec<(&'static str, Vec<u8>, Expect)> {
         ),
         (
             "cmap-format2",
-            font(8, repeated_format2(10_000), None),
+            font(8, repeated(10_000, &format2(0)), None),
             Expect::Parsed,
         ),
         (
@@ -240,6 +268,26 @@ fn heavy() -> Vec<(&'static str, Vec<u8>, Expect)> {
             "cmap-format12-past",
             font(8, overlapping_format12(60_000, 50_000, &past), None),
             Expect::Fails,
+        ),
+        (
+            "cmap-format2-entries",
+            font(8, repeated(40, &format2(256)), None),
+            Expect::Heap,
+        ),
+        (
+            "cmap-format4-entries",
+            font(8, repeated(1500, &format4_full()), None),
+            Expect::Heap,
+        ),
+        (
+            "cmap-format13-entry",
+            font(8, repeated(1, &format13_full()), None),
+            Expect::Parsed,
+        ),
+        (
+            "cmap-format13-entries",
+            font(8, repeated(80, &format13_full()), None),
+            Expect::Heap,
         ),
         (
             "cmap-glyph-arrays",

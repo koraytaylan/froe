@@ -25,4 +25,12 @@ which the image never reaches.
 
 The vectors are stored as `../chm.zip` (deflated, sorted, fixed timestamps:
 `python3 -I mkzip.py <dir with the vectors> ../chm.zip`), which `tests/tika_leaf`
-reads; only this README and the generators stay loose.
+reads; only this README, the generators and `throwables.txt` stay loose.
+
+## Throwables
+
+`throwables.txt` holds, per vector, the `toString()` of what the pinned
+image's `AutoDetectParser` threw (Oak's `tika-config.xml`, the scratch
+`OakParse` harness, JDK 21.0.10): `tests/tika_chm_tests.rs` checks froe's
+reason against it, up to the identity hash in the one
+`Unexpected RuntimeException from …ChmParser@<hash>`.

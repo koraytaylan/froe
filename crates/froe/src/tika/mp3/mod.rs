@@ -121,9 +121,13 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
         };
         handlers[slot] = id3v2::handler(&frame)?;
     }
-    if tail::has_audio_frame(&mut stream)? {
+    let audio_frame = tail::has_audio_frame(&mut stream);
+    if stream.asked_past() {
+        document.input.past_end.set(true);
+    }
+    if audio_frame? {
         return Err(Halt::failed(
-            "NoClassDefFoundError: org/apache/poi/util/IOUtils",
+            "java.lang.NoClassDefFoundError: org/apache/poi/util/IOUtils",
         ));
     }
     document.bytes_read = stream.consumed() as u64;
