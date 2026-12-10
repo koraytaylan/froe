@@ -146,10 +146,10 @@ impl CffFont {
 
     /// A `CFFType1Font`'s encoding as `Type1Encoding.fromFontBox` copies
     /// it (`None` for a `CFFCIDFont`).
-    pub(crate) fn type1_encoding(&self) -> PdfResult<Option<Encoding>> {
+    pub(crate) fn type1_encoding(&self) -> Option<Encoding> {
         match &self.kind {
-            FontKind::Type1 { encoding, .. } => encoding.to_type1_encoding().map(Some),
-            FontKind::Cid { .. } => Ok(None),
+            FontKind::Type1 { encoding, .. } => Some(encoding.to_type1_encoding()),
+            FontKind::Cid { .. } => None,
         }
     }
 

@@ -15,6 +15,8 @@ mod cmap;
 mod data;
 mod font;
 mod gsub;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
@@ -38,7 +40,7 @@ pub fn parse_ttf(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -74,7 +76,7 @@ const MODIFIED: Property = Property::composite(
 const EPOCH_1904: i64 = -2_082_844_800_000;
 
 /// The leaf parser's `parse`, for `registry::run`.
-pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
+pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Options<'_>) -> Step {
     document.bytes_read = content.len() as u64;
     let mut data = Data::new(content);
     data.fixed()?;
@@ -93,7 +95,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             tables.insert(tag, Entry { offset, length });
         }
     }
-    let mut font = Font::new(data, tables, options);
+    let mut font = Font::new(data, tables);
     let tags: Vec<[u8; 4]> = font.tables.keys().copied().collect();
     for &tag in &tags {
         font.table(tag)?;

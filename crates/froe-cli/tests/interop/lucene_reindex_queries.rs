@@ -315,10 +315,7 @@ pub(crate) fn query_a_booted_store_then(
     after: AfterQuerying<'_>,
 ) -> QueryAnswers {
     let volume = PodmanVolume::new(&format!("{container}-volume"));
-    let bootstrap =
-        PodmanContainer::run_detached(&format!("{container}-bootstrap"), port, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    bootstrap_volume(&format!("{container}-bootstrap"), port, &volume.name);
     store_into_volume(store, &volume.name);
 
     let sling = PodmanContainer::run_detached(container, port, &volume.name);

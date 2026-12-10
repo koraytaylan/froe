@@ -174,12 +174,17 @@ kept, because the text depends on them:
   are pushed.
 - A list level outside 0–8 throws `ArrayIndexOutOfBoundsException`, so the
   result is Failed.
-- `\bin` is skipped, up to a 20 MB limit.
+- `\bin` is skipped; inside a picture it is read into the embedded
+  object, and past the 20 MiB limit (`TikaMemoryLimitException`, nothing
+  read) or past the end (`EOFException`, everything read) the exception
+  is recorded as `X-TIKA:EXCEPTION:embedded_stream_exception`, the object
+  is reset, and the parse goes on.
 
 Charsets come from `\ansicpg` and `\fcharset`. Their canonical names are
 resolved as `CharsetUtils.forName` resolves them in the image's JDK; a name
-it cannot resolve falls back to US-ASCII. Decoding is delegated to the
-caller's [`JavaCharsets`](#6-integrator-api).
+it cannot resolve falls back to US-ASCII. Decoding uses the JDK's own
+decoders (`charsets::decode_fixed`); every name the tables give is a
+canonical charset of the image's JDK (a unit test checks them all).
 
 Embedded objects behave as follows:
 
@@ -255,7 +260,11 @@ limits, text and metadata counts):
   bookmarks, AcroForm, annotations, mutations, and an inflation bomb that
   trips `SecureContentHandler`'s ratio check. 3168 comparisons agree, 0
   refused, 0 differ.
-- `pdf-xmp/`: 82 crafted XMP packets. 81 agree, 0 differ; 1 refused only because the test charset table lacks ISO-8859-15.
+- `pdf-xmp/`: 82 crafted XMP packets, all agree.
+- `pdf-gaps/`: 75 documents for embedded files, the AcroForm fixup, XFA,
+  dates and XMP encodings, plus 510 PDFBox and 56 jempbox date vectors.
+  74 agree; 1 refused as `JvmHistory` (an identity hash code in
+  `COSDictionary.toString`).
 - Each layer has its own vectors from the image's PDFBox: `pdf-filter/`
   (4047), `pdf-crypt/` (9 documents, 1519 handlers), `pdf-font-data/`,
   `pdf-parser/` (529 cases, 6 refused), `pdf-font/` (24,720 lines,
@@ -264,9 +273,21 @@ limits, text and metadata counts):
 
 Closed since the first port:
 
-- XMP is parsed as Tika's `XMLReaderUtils.buildDOM` parses it, so
-  comments, CDATA, entity references and DOCTYPEs are handled. Dates
-  follow jempbox under the image's `en_US`/`GMT` defaults.
+- XMP is parsed as Tika's `XMLReaderUtils.buildDOM` parses it, over the
+  Xerces port's lexical events (`sax::parse_dom`): any encoding the image
+  decodes, comments, CDATA sections and empty entity reference nodes.
+- Dates: PDFBox's `DateConverter` and jempbox's, in full, over ports of
+  `GregorianCalendar` (hybrid, lenient and not), `SimpleDateFormat`
+  (English names, `DecimalFormat` numbers, zone names, the default
+  century) and `java.util.TimeZone` (the image's tzdb, `javatime/zones.txt`).
+- Embedded files and file-attachment annotations go through
+  `ParsingEmbeddedDocumentExtractor` (name trees in JDK 21 `HashMap`
+  order, tree bins included); `AcroFormDefaultsProcessor` changes shared
+  objects in place; field value streams, non-ASCII button digits,
+  octal-escaped metadata and `COSBase.toString` are exact.
+- XFA: `XFAExtractor` over the JDK's `StAX` reader (`sax::parse_stax`:
+  fresh buffers, 64000 entity expansions, external DTDs and entities
+  refused by `accessExternalDTD`), then Tika's AcroForm fallback.
 - `cos::Real` keeps the `BigDecimal`'s float, double and `long` values, so
   `COSFloat.intValue` is exact.
 - The brute-force repair paths are ported, including JDK 21's `HashMap`
@@ -308,12 +329,32 @@ What PDF still refuses:
   Oak extracts a blob of up to 16384 bytes in the committing thread with
   no timeout, so the commit would hang, and froe must refuse. A larger
   blob gets `TextExtractionError` after Oak's 60 s timeout.
-- **Other:**
-  - `/Adobe.PubSec` security;
-  - a word whose bidi reversal leaves an unpaired surrogate;
-  - a CJK substitute scored by PANOSE, or an OpenType substitute (neither
-    occurs with the image's fonts);
-  - `COSFloat.toString` in a string context.
+- **Other:** `COSFloat.toString` in a string context.
+
+Reproduced since (each pinned by a vector from the image):
+
+- `/Adobe.PubSec` fails as the image does: without Bouncy Castle,
+  `PDEncryption` throws `NoClassDefFoundError`
+  (`org/bouncycastle/cms/CMSException`); another `/Filter`, a string one
+  in `PDFDocEncoding` included, is "No security handler for filter".
+- Text and Unicode mappings stay Java strings to the handler, unpaired
+  surrogates included; font strings decode as `COSString.getString`.
+- `JavaHashOrder` is JDK 21's `HashMap` with treeified bins, so
+  `HashMap` order holds at any size (CID widths included).
+- Diacritics and presentation forms: `mergeDiacritic` only takes one
+  unit and the NFKC tables cover every unit that reaches them.
+- `getCodesFromUnicode(" ")`: the `CMap` keeps the codes of its last own
+  mapping to a space.
+- Substitutes: the image's fonts are all TrueType and none matches a CJK
+  collection, so neither path occurs.
+- Predefined `CMap` names resolve as Felix resolves `CMapParser`'s
+  resources: a FontBox jar entry (directories as empty streams) or the
+  `IOException`; a resource outside FontBox's packages is the
+  deployment's (`Undecidable::Deployment`).
+- `uniXXXX` glyph names use `Integer.parseInt(_, 16)` (signs, every
+  `Nd` digit, fullwidth letters).
+- A string `/Subtype (Image)` XObject is read as the image's
+  `PDImageXObject` (only `/Filter`).
 
 ## 6. Integrator API
 
@@ -346,8 +387,12 @@ The module is not yet wired into the document maker.
 
 - `decode(canonical_name, bytes) -> Option<Vec<u16>>`, with JDK
   `CodingErrorAction.REPLACE` semantics over the complete input.
-- `None` (a name the image has no charset for) makes the parse
-  `Unsupported`.
+- `None` is a name the image has no charset for. The parsers outside PDF
+  that decode by a fixed name (RTF, MP3, FLV, TrueType, `MSOwnerFile`,
+  mbox, OneNote, MIF) no longer go through the seam: they call
+  `charsets::decode_fixed`, whose every name is pinned by a unit test as
+  a canonical charset of the image's JDK, so no input reaches a missing
+  charset.
 
 Its production implementation is `crate::java_charset::JdkCharsets`
 (§8.5); the tests use it too.
@@ -361,49 +406,63 @@ outcome depends on something froe cannot know.
 
 | Cause | Where |
 |---|---|
-| `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
-| `Heap` | PDF (§5); a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
+| `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values or dynamic constants nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
+| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB; a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
-| `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors) |
+| `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors); SAX only, as the `StAX` reader XFA uses starts fresh (zeroed buffers; a name it fails to scan fails the tag the same way whatever the `QName` held) |
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data that starts a JPEG (libjpeg); `/Adobe.PubSec`; a
-  string `/Subtype (Image)`; an `/Encrypt /Filter` string outside
-  printable ASCII; embedded files and file-attachment annotations; XFA;
-  `AcroFormDefaultsProcessor` changing shared resources; a field value
-  stream's `toTextString`; `Integer.parseInt` of non-ASCII digits (button
-  values, XMP integers, `uniXXXX` glyph names); dates `DateConverter` or
-  jempbox parse outside the canonical forms, the years 1583–9999 or
-  ASCII; an octal-escaped metadata value; an XMP packet in an encoding
-  the port does not decode or whose markup scan disagrees with the parse;
-  `COSFloat`/`COSArray`/`COSDictionary` `toString`; a non-ASCII
-  `PDFDocEncoding` font string; a `HashMap` bin that becomes a tree; the
-  hash order of more than 1M CID widths; a multi-unit diacritic or one
-  without an NFKC entry; text or a Unicode mapping with an unpaired
-  surrogate; `CMap.getCodesFromUnicode`; a CJK substitute scored by
-  PANOSE or an OpenType substitute; predefined `CMap` names with `/` or a
-  mismatched declared name.
-- **ODF and zip containers:** an entry inflating past 256 MiB; ignorable
-  whitespace in a body (only a DTD makes Xerces report it); a picture
-  whose text meets `SecureContentHandler` at a point froe does not know,
-  or whose failing entry a parser reads past the detector's prefix; a
-  user-defined metadata name with an unpaired surrogate.
-- **Other parsers:** RTF `\bin` data past the memory limit or truncated
-  inside a picture (recorded as a metadata exception); an AMF map whose
-  `HashMap` bin became a tree, or an AMF value whose `toString` is not
-  reproduced; `ImageParser` translating an ImageIO name an earlier parse
-  left; `ISArchiveParser` and `MIFParser` with a `Content-Type` charset
-  parameter; `MIFParser` where the first 8192 bytes decode differently
-  alone; ASM's dynamic `ConstantValue`; the work budgets froe sets
-  instead of following loops it cannot bound cheaply (fontbox 50M steps,
-  ASM 20M, OneNote 2M walk visits).
-- **Unreachable in production:** a charset `JdkCharsets` lacks (every
-  name these parsers ask for is in the image), a metadata value with an
-  unpaired surrogate from a document Xerces accepts, and
-  `LeafParser::Other` for a parser but `TextAndCSVParser`.
-- **The `String` API:** `parse` (not `parse_units`) when the write limit
-  splits a surrogate pair.
+- **PDF:** DCT data that starts a JPEG (libjpeg).
+- **ODF pictures, at one read:** froe weighs and limits a picture's text
+  as if the parser had read the whole entry, not read by read. Two narrow
+  bands stay refused. The first is text that meets the container's
+  `SecureContentHandler` when weighed against the entry's start but not
+  against its end; the position moves between the two as the parser
+  reads. The second is a failing entry that the reading parser hands
+  text from under a write limit, where the limit falls within the text
+  the parser may still hold back at the failing read. For
+  `TextAndCSVParser` that is less than 102 464 chars of its total. Other
+  parsers, and pictures inside an embedded document, have no such bound.
+  Outside these bands the outcome is decided:
+  - the zip bomb fires early, or the text passes the limit early: the
+    image's outcome;
+  - no limit, or a limit the whole text does not pass: the container
+    fails at the next `getNextEntry`.
+
+  Pinned in the image (`odf-picture-*.odt`, `ReadLog`): the switch falls
+  at the exact char the read log gives.
+
+Closed since: the `String` API (`tika::parse` and `Document::finish`
+return a `JavaString` of UTF-16 units, lone surrogates kept; Oak's path,
+`parse_blob`, already answered units); the detectors' regular
+expressions (the magic and glob patterns run to completion on
+`crate::regex`, which an adversarial-input test shows finishes every one;
+its depth and length bounds would be `StackDepth` and `Heap`) and
+resource names (`mime/uri.rs` follows `java.net.URI`'s RFC 2396 parser —
+authorities, IPv4 and IPv6 literals with scope ids, and `decode`'s UTF-8
+replacement of malformed escapes — pinned by 33 package names probed in
+the image); a picture whose failing entry a reading parser meets with no
+write limit, or under one its text does not pass; zip entries past 256 MiB (the SAX entries stream, a
+picture whose parser reads nothing past the detector's prefix is inflated
+without being held, and `mimetype`, which `IOUtils.toString` holds whole,
+is `Undecidable::Heap` past 256 MiB); ignorable whitespace in a body
+(`XHTMLContentHandler` writes it, filtered, without starting the body);
+RTF `\bin` in a picture; the AMF `HashMap`'s tree bins and Julian dates;
+`ImageParser`'s name translation (over the metadata Oak hands it); the
+`Content-Type` charset parameter of `MIFParser` and `ISArchiveParser`
+(the latter then fails linking commons-csv); MIF's first fill (froe runs
+the reader); ASM's dynamic constants; the ASM and OneNote work budgets
+(the loops are followed, with cycles and shared subtrees taken
+once where their effect provably repeats; fontbox's became the decided
+`Heap` above). Proved unreachable and turned
+into non-error paths: a charset the image lacks (fixed names, pinned), an
+unpaired surrogate in a metadata value or user-defined name (Xerces fails
+the parse first, pinned against the image), a type no parser lists (Tika's
+own `CompositeParser` lookup, supertypes then the `AutoDetectParser`'s
+fallback `EmptyParser`, which records only itself in `X-Parsed-By`, is
+followed and pinned against the image) and a listed parser froe does not dispatch (`TextAndCsv` is a
+variant; a unit test checks every row).
 
 Metadata values only the head reads (TrueType names, the class title,
 XLIFF and XLZ attributes) keep an unpaired surrogate as U+FFFD
@@ -500,7 +559,8 @@ every registered type (`mime` tests); the two stay separate.
 - `embedded::parse_embedded` (`wordml`, `applefile`, `onenote`, `mbox`)
   calls `parse_embedded_body`, with the container's `Options`.
 - `odf/picture.rs` calls it too. An entry whose data fails past the
-  detector's prefix is reproduced only where no parser reads it.
+  detector's prefix fails the container at the next entry, unless the
+  write limit comes first (§7 gives the band froe refuses).
 - `mbox` hands each message, as `message/rfc822`, to `parse_embedded`.
   The type resolves through `text/x-tika-text-based-message` to
   `text/plain`, so to `TextAndCSVParser`.
@@ -523,11 +583,10 @@ every registered type (`mime` tests); the two stay separate.
   write limit. `TextContentHandler`, FictionBook and DIF write below
   `XHTMLContentHandler`, so the image keeps C1 controls there. The 72 C1
   refusals in `xml` and the one in `dif` now agree.
-- **A UTF-16 result.** A write limit can split a surrogate pair. Oak then
-  indexes a lone surrogate, which a Rust `String` cannot hold. `finish`
-  refuses this today (1 MIF, 12 ODF/flat-ODF and 2 XML vectors). To close
-  it, `parse` must return `Vec<u16>`, or the caller must index the lossy
-  form exactly as Lucene 4.7.2 analyzes a lone surrogate.
+- **A UTF-16 result** — done. A write limit can split a surrogate pair,
+  and Oak then indexes a lone surrogate. `parse` and `finish` return a
+  `JavaString` (UTF-16 units); `to_rust_string` gives a Rust `String`
+  where no surrogate is unpaired.
 
 ### 8.5 Charsets — done
 
@@ -538,7 +597,8 @@ charsets (all 173), and every parser reaches it:
   implementation is `crate::java_charset::JdkCharsets`
   (`CharsetDecoder.decode(ByteBuffer)` with `REPLACE`: one
   `decode(in, out, true)`, `flush`, the output grown to `2n + 1` on
-  overflow). Every parser but the Xerces port uses it.
+  overflow). The PDF port uses it; the other parsers decode their fixed
+  names with `charsets::decode_fixed` or, the Xerces port, incrementally.
 - Xerces reads through `InputStreamReader`, so its chunking and error
   positions depend on an incremental decoder: `xml::decoder`'s
   `StreamDecoder` drives `java_charset`'s `CharsetDecoder` for whatever

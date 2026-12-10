@@ -41,8 +41,8 @@ enum Delimiter {
     Found,
     /// A start of it running to the buffer's end.
     Cut,
-    /// Not it.
-    Absent,
+    /// Not it: the unit at this offset differs.
+    Absent(usize),
 }
 
 /// The scan method in progress, for what a load at the buffer's end keeps.
@@ -89,8 +89,9 @@ impl Scanner<'_> {
 
     /// `checkBeforeLoad`: a name that has `length` characters (from its
     /// colon, once it has one) when it reaches the buffer's end, checked
-    /// before the load; one in an entity a JDK reader reads, whose buffer
-    /// ends are not followed, refused past the limit.
+    /// before the load. Every reader of the image is followed
+    /// (`super::java_reads` for the JDK's); an entity without a model (an
+    /// internal one, or a stand-in charset's) has no buffer end.
     pub(super) fn check_name_before_load(
         &self,
         length: usize,
@@ -98,10 +99,6 @@ impl Scanner<'_> {
     ) -> Result<(), XmlError> {
         match self.at_buffer_end() {
             Some(true) => self.check_name_limit(length, Some(start)),
-            None if length > NAME_LIMIT => Err(Unsupported(
-                "a name longer than jdk.xml.maxXMLNameLimit in an entity a JDK reader reads: where its buffer ends, which the length reported depends on, is not followed".to_owned(),
-            )
-            .into()),
             Some(false) | None => Ok(()),
         }
     }
@@ -127,12 +124,6 @@ impl Scanner<'_> {
         };
         let loaded = {
             let mut model = model.borrow_mut();
-            if self.xml11 && model.reads_chunks() && model.pending() && model.chunk_loads() > 0 {
-                return Err(Unsupported(
-                    "an XML 1.1 entity with a reader error or a UCS-2 odd byte past its first full read: the XML 1.1 entity scanner's loads are not followed".to_owned(),
-                )
-                .into());
-            }
             model.load(offset)
         };
         self.raise(loaded)
@@ -146,6 +137,21 @@ impl Scanner<'_> {
             Loaded::Failed(message) => Err(self.decode_failure(&message)),
             Loaded::Refused(refusal) => Err(refusal.into()),
             Loaded::Truncated => Err(Unsupported(self.truncation()).into()),
+            Loaded::Diverged {
+                charset,
+                bytes,
+                units,
+            } => {
+                if super::decode::remember(charset, &bytes, units) {
+                    Err(XmlError::Rerun)
+                } else {
+                    Err(Unsupported(format!(
+                        "the {} reads of an entity that do not settle on one decoding",
+                        charset.name()
+                    ))
+                    .into())
+                }
+            }
         }
     }
 
@@ -212,9 +218,11 @@ impl Scanner<'_> {
     }
 
     /// `scanData` starting an iteration: at the buffer's end a load, and
-    /// while fewer characters than the delimiter's are left, a load
-    /// keeping them. Whether that many are there.
-    pub(super) fn data_start(&self, length: usize) -> Result<bool, XmlError> {
+    /// while fewer characters than the delimiter's are left (in XML 1.1, no
+    /// more than the delimiter's), a load keeping them. Whether more than
+    /// that are there.
+    pub(super) fn data_start(&self, delimiter: usize) -> Result<bool, XmlError> {
+        let length = if self.xml11 { delimiter + 1 } else { delimiter };
         loop {
             let Some(remaining) = self.buffered() else {
                 return Ok(true);
@@ -307,7 +315,14 @@ impl Scanner<'_> {
                             return Ok(());
                         }
                         Delimiter::Cut => break,
-                        Delimiter::Absent => {}
+                        // `XML11EntityScanner.scanData` steps back one
+                        // character from a mismatch, keeping the start of
+                        // the delimiter matched so far consumed.
+                        Delimiter::Absent(offset) if self.xml11 && offset > 1 => {
+                            data.extend((0..offset).filter_map(|_| self.advance()));
+                            continue;
+                        }
+                        Delimiter::Absent(_) => {}
                     }
                 }
                 if !chars::is_valid_literal(unit, self.xml11) {
@@ -329,7 +344,7 @@ impl Scanner<'_> {
                 return Delimiter::Cut;
             }
             if self.peek_at(offset) != Some(unit) {
-                return Delimiter::Absent;
+                return Delimiter::Absent(offset);
             }
         }
         Delimiter::Found

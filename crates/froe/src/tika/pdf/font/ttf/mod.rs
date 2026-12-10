@@ -23,7 +23,7 @@ pub(crate) use tables::Header;
 
 use super::cff::CffFont;
 use super::java::int_to_float;
-use super::java_hash::{JavaHashOrder, string_hash};
+use super::java_hash::JavaHashOrder;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 
 /// `CmapTable.PLATFORM_UNICODE`.
@@ -122,7 +122,7 @@ fn parse_tables(data: &[u8], open_type: bool, check: bool) -> PdfResult<TrueType
         if length == 0 && tag != "glyf" || offset + length > stream.size() {
             continue;
         }
-        order.put(tag.clone(), string_hash(&tag))?;
+        order.put(tag.clone());
         directory.insert(
             tag,
             Record {
@@ -461,7 +461,7 @@ impl TrueTypeFont {
         {
             return Ok(glyph);
         }
-        if let Some(unicode) = parse_uni_name(name)? {
+        if let Some(unicode) = parse_uni_name(name) {
             return match self.unicode_cmap() {
                 Some(cmap) => Ok(cmap.glyph_id(unicode)),
                 None => Err(PdfError::Runtime(
@@ -485,23 +485,71 @@ impl TrueTypeFont {
     }
 }
 
-/// `TrueTypeFont.parseUniName`: `uniXXXX` (as `Integer.parseInt` reads
-/// four characters in base 16, a sign included) outside the surrogates,
-/// as the `char` Java appends.
-fn parse_uni_name(name: &str) -> PdfResult<Option<i32>> {
-    let Some(digits) = name.strip_prefix("uni") else {
-        return Ok(None);
+/// `TrueTypeFont.parseUniName`: `uniXXXX` (seven UTF-16 units, the last
+/// four read by `Integer.parseInt(_, 16)`) outside the surrogates, as the
+/// `char` Java appends; `None` for Java's -1.
+fn parse_uni_name(name: &str) -> Option<i32> {
+    let units: Vec<u16> = name.encode_utf16().collect();
+    if !name.starts_with("uni") || units.len() != 7 {
+        return None;
+    }
+    let point = parse_hex_int(&units[3..])?;
+    (point <= 0xD7FF || point >= 0xE000).then(|| i32::from(point as u16))
+}
+
+/// `Integer.parseInt(text, 16)` of at most four units (no overflow): an
+/// optional sign then at least one `Character.digit(unit, 16)` digit;
+/// `None` for `NumberFormatException`.
+fn parse_hex_int(text: &[u16]) -> Option<i32> {
+    let (negative, digits) = match text.split_first()? {
+        (&0x2D, rest) => (true, rest),
+        (&0x2B, rest) => (false, rest),
+        _ => (false, text),
     };
-    if name.encode_utf16().count() != 7 {
-        return Ok(None);
+    if digits.is_empty() {
+        return None;
     }
-    if !digits.is_ascii() {
-        return Err(PdfError::Unsupported(
-            "a uniXXXX glyph name with non-ASCII digits".to_owned(),
-        ));
+    let mut value = 0_i32;
+    for &unit in digits {
+        value = value * 16 + i32::from(crate::tika::pdf::font_data::unicode::hex_digit(unit)?);
     }
-    Ok(i32::from_str_radix(digits, 16)
-        .ok()
-        .filter(|&point| point <= 0xD7FF || point >= 0xE000)
-        .map(|point| i32::from(point as u16)))
+    Some(if negative { -value } else { value })
+}
+
+#[cfg(test)]
+mod tests {
+    /// `TrueTypeFont.parseUniName` as the image answers it (`UniName.java`,
+    /// reflection on fontbox 2.0.35): signs, every `Nd` and fullwidth hex
+    /// digit, and a negative value cast to `char`.
+    #[test]
+    fn uni_names_parse_as_java_does() {
+        for (name, expected) in [
+            ("uni0041", 65),
+            ("uni00e9", 233),
+            ("uniD800", -1),
+            ("uniE000", 57_344),
+            ("uni-FFF", 61_441),
+            ("uni+FFF", 4095),
+            ("uni-2800", -1),
+            ("uni+041", 65),
+            ("uni-000", 0),
+            ("uni\u{661}\u{662}\u{663}\u{664}", 4660),
+            ("uni\u{FF21}\u{FF22}\u{FF23}\u{FF24}", 43_981),
+            ("uni0\u{FF41}\u{E51}A", 2586),
+            ("uni--12", -1),
+            ("uni+-12", -1),
+            ("uni 041", -1),
+            ("uni004G", -1),
+            ("uni\u{1F600}AB", -1),
+            ("uni-\u{660}\u{661}\u{662}", 65_518),
+            ("uni-2001", -1),
+            ("uni0041A", -1),
+        ] {
+            assert_eq!(
+                super::parse_uni_name(name).unwrap_or(-1),
+                expected,
+                "{name}"
+            );
+        }
+    }
 }

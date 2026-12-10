@@ -123,7 +123,7 @@ impl Engine<'_> {
     ) -> PdfResult<()> {
         let unicode = font.font.borrow().to_unicode(code)?;
         self.legacy_show_glyph(rendering, font, code, displacement)?;
-        if unicode.as_deref().is_none_or(str::is_empty) {
+        if unicode.as_deref().is_none_or(<[u16]>::is_empty) {
             self.collector.unmapped_characters += 1;
         }
         self.collector.total_characters += 1;
@@ -160,7 +160,7 @@ impl Engine<'_> {
         let space_width_display = space_width(font)? * rendering.scaling_factor_x();
         let mapped = font.font.borrow().to_unicode_with_glyph_list(code)?;
         let unicode: Vec<u16> = match mapped {
-            Some(text) => text.encode_utf16().collect(),
+            Some(text) => text,
             // `(char) code` for a simple font; nothing for a composite one.
             None if font.font.borrow().is_simple() => vec![code as u16],
             None => return Ok(()),

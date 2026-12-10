@@ -157,7 +157,13 @@ impl Embedded {
             }
             State::Picture => Some(self.picture()),
         };
-        // `reset`.
+        self.reset();
+        Ok(picture)
+    }
+
+    /// `reset`: the object's state, but not `inObject` or the count of
+    /// unnamed objects.
+    pub(super) fn reset(&mut self) {
         self.state = State::Nothing;
         self.bytes.clear();
         self.high_nibble = None;
@@ -165,7 +171,6 @@ impl Embedded {
         self.name.clear();
         self.value.clear();
         self.text.clear();
-        Ok(picture)
     }
 
     /// The picture's bytes and `Metadata` as `handleCompletedObject` hands
@@ -254,9 +259,7 @@ impl Extractor<'_, '_, '_> {
         if !named {
             // `EmbeddedDocumentUtil.getExtension`: the default detector,
             // `forName` and `Content-Type` set to the registered type.
-            let media_type = detect::detect(&bytes, self.options.charsets).map_err(|reason| {
-                Halt::unsupported(format!("detecting an RTF picture's type: {reason}"))
-            })?;
+            let media_type = detect::detect(&bytes, self.options.charsets).map_err(Halt::Error)?;
             let name = self
                 .embedded
                 .next_name(in_object, detect::extension(&media_type));

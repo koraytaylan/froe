@@ -124,6 +124,18 @@ pub(crate) enum BodyEvent {
     Whitespace(Vec<u16>),
 }
 
+/// A [`Document`]'s state at one point ([`Document::mark`]).
+pub(crate) struct Mark {
+    text: usize,
+    head_started: bool,
+    head_ended: bool,
+    depth: usize,
+    package_entry_depths: Vec<usize>,
+    passed_characters: u64,
+    bytes_read: u64,
+    recording: Option<(usize, bool, bool)>,
+}
+
 /// The state of a [`Document::recording`].
 #[derive(Debug, Default)]
 struct Recording {
@@ -186,6 +198,76 @@ impl<'m> Document<'m> {
         document
     }
 
+    /// Whether a write limit bounds this document's text (none does a
+    /// recording's).
+    pub(crate) const fn has_write_limit(&self) -> bool {
+        self.write_limit.is_some()
+    }
+
+    /// Replaces the write limit, returning the one it had.
+    pub(crate) fn set_write_limit(&mut self, limit: Option<usize>) -> Option<usize> {
+        std::mem::replace(&mut self.write_limit, limit)
+    }
+
+    /// The UTF-16 units of text written so far.
+    pub(crate) fn text_len(&self) -> usize {
+        self.text.len()
+    }
+
+    /// Whether this is a [`Document::recording`].
+    pub(crate) const fn is_recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    /// The state a replay changes, for [`Self::rewind`].
+    pub(crate) fn mark(&self) -> Mark {
+        Mark {
+            text: self.text.len(),
+            head_started: self.head_started,
+            head_ended: self.head_ended,
+            depth: self.depth,
+            package_entry_depths: self.package_entry_depths.clone(),
+            passed_characters: self.passed_characters,
+            bytes_read: self.bytes_read,
+            recording: self.recording.as_ref().map(|recording| {
+                (
+                    recording.events.len(),
+                    recording.in_body,
+                    recording.passing_whitespace,
+                )
+            }),
+        }
+    }
+
+    /// Whether text or recorded events were added since `mark`.
+    pub(crate) fn wrote_since(&self, mark: &Mark) -> bool {
+        self.text.len() != mark.text
+            || self
+                .recording
+                .as_ref()
+                .zip(mark.recording)
+                .is_some_and(|(recording, (events, ..))| recording.events.len() != events)
+    }
+
+    /// Undoes everything since `mark`: text and recorded events only grow,
+    /// and the rest is the handler chain's state.
+    pub(crate) fn rewind(&mut self, mark: Mark) {
+        self.text.truncate(mark.text);
+        self.head_started = mark.head_started;
+        self.head_ended = mark.head_ended;
+        self.depth = mark.depth;
+        self.package_entry_depths = mark.package_entry_depths;
+        self.passed_characters = mark.passed_characters;
+        self.bytes_read = mark.bytes_read;
+        if let (Some(recording), Some((events, in_body, passing_whitespace))) =
+            (self.recording.as_mut(), mark.recording)
+        {
+            recording.events.truncate(events);
+            recording.in_body = in_body;
+            recording.passing_whitespace = passing_whitespace;
+        }
+    }
+
     /// The body events a [`Document::recording`] has recorded so far.
     pub(crate) fn take_body_events(&mut self) -> Vec<BodyEvent> {
         self.recording
@@ -220,15 +302,11 @@ impl<'m> Document<'m> {
         }
     }
 
-    /// What Oak indexes once the parser returned `outcome`, as a Rust
-    /// string; [`Self::finish_units`] for the UTF-16 Oak holds.
-    pub(crate) fn finish(self, outcome: Step) -> Result<String, ExtractionError> {
-        String::from_utf16(&self.finish_units(outcome)?).map_err(|_| {
-            ExtractionError::unsupported(
-                "the write limit splits a surrogate pair, which Oak indexes as a lone surrogate \
-                 that a Rust string cannot hold (parse_units returns it exactly)",
-            )
-        })
+    /// What Oak indexes once the parser returned `outcome`, as the Java
+    /// `String` (see [`Self::finish_units`]).
+    pub(crate) fn finish(self, outcome: Step) -> Result<super::JavaString, ExtractionError> {
+        self.finish_units(outcome)
+            .map(super::JavaString::from_units)
     }
 
     /// What Oak indexes once the parser returned `outcome`: the Java
@@ -346,7 +424,9 @@ impl<'m> Document<'m> {
         self.ignorable_whitespace(&[u16::from(b'\n')])
     }
 
-    fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+    /// `XHTMLContentHandler.ignorableWhitespace`, which it inherits from
+    /// `SafeContentHandler`: filtered, and no lazy head.
+    pub(crate) fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
         self.set_passing_whitespace(true);
         let step = self.filtered(units);
         self.set_passing_whitespace(false);

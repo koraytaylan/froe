@@ -49,7 +49,7 @@ pub fn parse_wordml(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, parse)
 }
 
@@ -171,7 +171,7 @@ impl Handler<'_, '_, '_> {
         Ok(())
     }
 
-    fn pict_start(&mut self, uri: &str, local_name: &str, attributes: &[Attribute]) -> Step {
+    fn pict_start(&mut self, uri: &str, local_name: &str, attributes: &[Attribute]) {
         if uri == WORD_ML {
             if local_name == "pict" {
                 self.in_pict = true;
@@ -179,14 +179,12 @@ impl Handler<'_, '_, '_> {
                 self.in_bin = true;
                 self.pict_name = xml2003::value_of(attributes, WORD_ML, "name")
                     .map(leaf::java_string)
-                    .transpose()?
                     .map(|name| name.replacen("wordml://", "", 1));
             }
         }
         // `v:imagedata` only names the embedded document's
         // `ORIGINAL_RESOURCE_NAME`, which the empty parse never shows.
         let _ = VML;
-        Ok(())
     }
 
     fn pict_end(&mut self, uri: &str, local_name: &str) -> Step {
@@ -242,7 +240,8 @@ impl ContentHandler for Handler<'_, '_, '_> {
         if uri == WORD_ML && local_name == "hlink" {
             self.in_link = true;
         }
-        self.pict_start(uri, local_name, attributes)
+        self.pict_start(uri, local_name, attributes);
+        Ok(())
     }
 
     fn end_element(&mut self, uri: &str, local_name: &str, _: &str) -> Step {

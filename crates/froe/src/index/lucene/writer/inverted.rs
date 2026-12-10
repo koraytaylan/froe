@@ -66,6 +66,12 @@ pub(super) fn java_string_order(left: &str, right: &str) -> std::cmp::Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
 
+/// A field name's sort key for [`PostingRecord`]: its UTF-16 code units,
+/// big-endian, whose byte order is [`java_string_order`].
+pub(super) fn field_order_key(name: &str) -> Vec<u8> {
+    name.encode_utf16().flat_map(u16::to_be_bytes).collect()
+}
+
 /// The segment every index froe writes holds.
 const SEGMENT: &str = "_0";
 
@@ -75,8 +81,16 @@ const SEGMENT: &str = "_0";
 pub(crate) const MAXIMUM_SEGMENT_FILES_OPEN: usize = 5;
 
 /// One document's postings for one term of one field.
+///
+/// Records sort by the field's **name** first — its UTF-16 code units,
+/// big-endian, which order as Java's `String.compareTo` — because
+/// `FreqProxTermsWriter.flush` sorts its fields by name before writing
+/// them, whatever numbers they were given. A name is known when its record
+/// is spilled, and the order between two names never depends on fields met
+/// later, so every run and their merge agree on it.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) struct PostingRecord {
+    pub(super) field_order: Vec<u8>,
     pub(super) field: i32,
     pub(super) term: Vec<u8>,
     pub(super) document: i32,
@@ -108,6 +122,8 @@ pub(super) struct ValueRecord {
 
 impl SpillRecord for PostingRecord {
     fn encode(&self, buffer: &mut Vec<u8>) {
+        buffer.extend_from_slice(&(self.field_order.len() as u32).to_be_bytes());
+        buffer.extend_from_slice(&self.field_order);
         buffer.extend_from_slice(&self.field.to_be_bytes());
         buffer.extend_from_slice(&(self.term.len() as u32).to_be_bytes());
         buffer.extend_from_slice(&self.term);
@@ -126,6 +142,8 @@ impl SpillRecord for PostingRecord {
 
     fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = ByteReader::new(bytes);
+        let order_length = reader.int()? as usize;
+        let field_order = reader.take(order_length)?.to_vec();
         let field = reader.int()?;
         let term_length = reader.int()? as usize;
         let term = reader.take(term_length)?.to_vec();
@@ -147,6 +165,7 @@ impl SpillRecord for PostingRecord {
             });
         }
         Ok(Self {
+            field_order,
             field,
             term,
             document,
@@ -156,9 +175,10 @@ impl SpillRecord for PostingRecord {
     }
 
     fn resident_size(&self) -> usize {
-        // The record's own bytes: the fixed head, the term, sixteen per
-        // position and the payloads.
-        20 + self.term.len()
+        // The record's own bytes: the fixed head, the field's sort key, the
+        // term, sixteen per position and the payloads.
+        20 + self.field_order.len()
+            + self.term.len()
             + self
                 .positions
                 .iter()
@@ -290,6 +310,10 @@ pub struct LuceneIndexWriter<Directory: SegmentDirectory> {
     pub(super) document_count: i32,
     pub(super) fields: Vec<FieldState>,
     pub(super) by_name: BTreeMap<String, usize>,
+    /// `DocValuesProcessor.writers`, a `HashMap<String, DocValuesWriter>`
+    /// a field enters when its first doc value is taken: `flush` writes
+    /// the fields in that map's iteration order.
+    pub(super) doc_value_writers: crate::java_hash::JavaHashSet,
     pub(super) postings: SortedRuns<PostingRecord>,
     pub(super) stored: Option<AnyStoredFieldsWriter<File>>,
     pub(super) codec: SegmentCodec,
@@ -320,6 +344,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             document_count: 0,
             fields: Vec::new(),
             by_name: BTreeMap::new(),
+            doc_value_writers: crate::java_hash::JavaHashSet::new(),
             postings,
             stored: None,
             codec: SegmentCodec::default(),
@@ -712,8 +737,9 @@ mod tests {
         Document::new().with(field)
     }
 
-    /// What one such record costs resident.
-    const RECORD_BYTES: usize = 20 + 2;
+    /// What one such record costs resident: the head, the sort key of
+    /// `body` (four UTF-16 units) and a two-byte term.
+    const RECORD_BYTES: usize = 20 + 8 + 2;
 
     #[test]
     fn the_shared_budget_spills_one_record_past_its_limit() {

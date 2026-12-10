@@ -362,8 +362,7 @@ impl<'handler> Scanner<'handler> {
     }
 
     /// Whether the innermost entity's buffer ends at its position: `None`
-    /// for an external entity a JDK reader reads, whose reads are not
-    /// followed.
+    /// for an external entity without a model (a stand-in charset's).
     pub(super) fn at_buffer_end(&self) -> Option<bool> {
         let entity = self.top();
         match &entity.model {
@@ -520,7 +519,10 @@ impl<'handler> Scanner<'handler> {
     /// still at the start, looking for `<?xml`.
     pub(super) fn decode_failure(&self, message: &str) -> XmlError {
         let entity = self.top();
-        let (line, column) = if entity.units.len() < 5 {
+        // XML 1.0's `skipString("<?xml")` at an entity's start loads for
+        // five characters, meeting the error before any is read; XML
+        // 1.1's compares what the buffer holds and reads on.
+        let (line, column) = if entity.units.len() < 5 && !self.xml11 {
             (1, 1)
         } else {
             (entity.line, entity.column)
@@ -664,6 +666,9 @@ impl<'handler> Scanner<'handler> {
     /// `skipString(s)`: the characters are first made available, which
     /// raises a malformed sequence among them.
     pub(super) fn skip_string(&mut self, expected: &str) -> Result<bool, XmlError> {
+        if self.xml11 {
+            return self.skip_string_11(expected);
+        }
         let length = expected.len();
         if self.available(length)? < length {
             return Ok(false);
@@ -678,6 +683,32 @@ impl<'handler> Scanner<'handler> {
             }
         }
         Ok(matches)
+    }
+
+    /// `XML11EntityScanner.skipString(s)`: a load at the start only at the
+    /// buffer's end (`peekChar`'s), then each character matched in turn, a
+    /// buffer end reached before the last keeping the matched ones and
+    /// loading; the entity's end there fails the match.
+    fn skip_string_11(&mut self, expected: &str) -> Result<bool, XmlError> {
+        let expected: Vec<u16> = expected.encode_utf16().collect();
+        if self.peek()?.is_none() {
+            return Ok(false);
+        }
+        for (index, &unit) in expected.iter().enumerate() {
+            if self.peek_at(index) != Some(unit) {
+                return Ok(false);
+            }
+            if index + 1 < expected.len()
+                && self.buffered() == Some(index + 1)
+                && !self.load_keeping(index + 1)?
+            {
+                return Ok(false);
+            }
+        }
+        for _ in 0..expected.len() {
+            self.advance();
+        }
+        Ok(true)
     }
 
     /// `skipString(name)` for an end tag's expected name.

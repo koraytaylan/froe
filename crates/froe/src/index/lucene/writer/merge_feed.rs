@@ -205,6 +205,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 self.fields[index].visited_documents += 1;
             }
             self.postings.push(PostingRecord {
+                field_order: super::inverted::field_order_key(&self.fields[index].name),
                 field: posting.field,
                 term: posting.term,
                 document,

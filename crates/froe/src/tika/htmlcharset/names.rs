@@ -6,7 +6,7 @@
 //! `CharsetUtils.forName` resolves it to.
 
 /// `(name, canonical name)`, sorted by name.
-pub(super) const SUPPORTED: &[(&str, &str)] = &[
+pub(crate) const SUPPORTED: &[(&str, &str)] = &[
     ("037", "IBM037"),
     ("1006", "x-IBM1006"),
     ("1025", "x-IBM1025"),

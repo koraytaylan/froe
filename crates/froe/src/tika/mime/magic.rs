@@ -3,7 +3,8 @@
 //! of the `match` elements (`AndClause`, `OrClause`,
 //! `MinShouldMatchClause`).
 
-use crate::regex::{Pattern, RegexError};
+use crate::regex::Pattern;
+use crate::tika::ExtractionError;
 
 /// `MagicDetector` with the offsets, pattern and mask it parsed.
 pub(super) struct Detector {
@@ -35,9 +36,9 @@ pub(super) enum Clause {
     MinShouldMatch(usize, Vec<Clause>),
 }
 
-/// Evaluating a clause: Java's verdict, or froe's refusal (a regex whose
-/// outcome froe's engine does not decide).
-pub(super) type Verdict = Result<bool, String>;
+/// Evaluating a clause: Java's verdict, or what stops the detection
+/// ([`super::regex_verdict`]).
+pub(super) type Verdict = Result<bool, ExtractionError>;
 
 impl Clause {
     /// `eval(data)`.
@@ -162,15 +163,8 @@ impl Detector {
             let text: Vec<char> = buffer.iter().map(|&b| char::from(b)).collect();
             for start in 0..=range {
                 let region: String = text[start..start + self.length].iter().collect();
-                match regex.matches(&region) {
-                    Ok(true) => return Ok(true),
-                    Ok(false) => {}
-                    Err(RegexError::TooComplex(_)) => {
-                        return Err(
-                            "a magic regex whose outcome froe's engine does not decide".into()
-                        );
-                    }
-                    Err(error) => return Err(format!("a magic regex froe cannot run: {error:?}")),
+                if super::regex_verdict(regex.matches_to_completion(&region))? {
+                    return Ok(true);
                 }
             }
             return Ok(false);

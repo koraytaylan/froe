@@ -155,6 +155,7 @@ mod environment;
 mod fixtures;
 mod judge;
 mod lucene_enumeration;
+mod lucene_reindex_lanes;
 mod lucene_reindex_queries;
 mod lucene_reindex_reset;
 mod oak;

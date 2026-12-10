@@ -107,10 +107,7 @@ fn oak_rebuilds_from_scratch(
 ) -> PathBuf {
     eprintln!("  booting Sling so Oak's own lane rebuilds the definition from scratch");
     let volume = PodmanVolume::new("froe-lucene-reset-volume");
-    let bootstrap =
-        PodmanContainer::run_detached("froe-lucene-reset-bootstrap", RESET_PORT, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    bootstrap_volume("froe-lucene-reset-bootstrap", RESET_PORT, &volume.name);
     store_into_volume(store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-lucene-reset", RESET_PORT, &volume.name);
     wait_for_sling(RESET_PORT, "froe-lucene-reset");
@@ -133,10 +130,24 @@ fn oak_rebuilds_from_scratch(
         "Oak's own from-scratch rebuild advanced reindexCount by more than one, so the lane \
          never settled and the extracted index is whichever cycle happened to be last"
     );
+    // The flag was raised offline, so the rebuild runs at boot and the lane
+    // cannot be paused around it; a follow-up cycle may land after it. The
+    // lanes are paused once it has, and the comparison below is of live
+    // documents against froe's rebuild of the checkpoint the paused lane
+    // reports — the lane probe came with the store, installed by the first
+    // boot before anything was flagged.
+    let paused = lucene_reindex_lanes::pause_lanes(RESET_PORT);
     drop(sling);
 
     let extracted = work.join("reset-extracted");
     store_from_volume(&volume.name, &extracted);
+    let moved = lucene_reindex_lanes::lanes_moved_after_the_pause(&extracted, &paused);
+    assert!(
+        moved.is_empty(),
+        "the reset boot's extracted store does not hold the paused lanes' checkpoints, so \
+         Oak's from-scratch rebuild does not describe the checkpoint froe rebuilds from: \
+         {moved:?}"
+    );
     let rebuilt = froe(&["node", extracted.to_str().expect("utf-8"), definition]);
     assert!(
         rebuilt.contains("child             :data"),

@@ -23,7 +23,8 @@ use super::metadata::{Metadata, TITLE};
 use super::oakstream::BlobStream;
 use super::sink::{Document, Step};
 use super::{ExtractionError, Options};
-use reader::{JString, Reader, fail, is};
+use reader::{JString, Reader, attribute_loop, fail, is, retained};
+use std::collections::HashMap;
 use types::Type;
 
 /// The text the image's Tika writes for a Java class file: `content`
@@ -38,7 +39,7 @@ pub fn parse_class(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -61,7 +62,7 @@ pub fn parse_class_from(
     metadata: &mut Metadata,
     options: Options<'_>,
     stream: BlobStream,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -121,6 +122,21 @@ struct Visitor<'d, 'm> {
     class: Option<Type>,
     /// `packageName`.
     package: Option<JString>,
+    /// What reading each member found, by its offset and kind: members
+    /// can repeat (see [`attribute_loop`]), and reading one is pure.
+    members: HashMap<(i32, bool), Member>,
+}
+
+/// What `readField` / `readMethod` read of a member before visiting it.
+#[derive(Clone)]
+struct Member {
+    access: i32,
+    name: Option<JString>,
+    descriptor: Option<JString>,
+    value: Option<JString>,
+    exceptions: Option<Vec<Option<JString>>>,
+    /// The offset after the member.
+    end: i32,
 }
 
 /// `ClassReader.accept(visitor, SKIP_FRAMES | SKIP_CODE)`.
@@ -137,10 +153,10 @@ fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
         offset = offset.wrapping_add(2);
     }
     let mut at = Attributes::default();
-    let mut attribute = reader.first_attribute_offset()?;
-    let count = reader.u16(attribute.wrapping_sub(2))?;
-    for _ in 0..count {
-        reader.spend()?;
+    let first = reader.first_attribute_offset()?;
+    let count = reader.u16(first.wrapping_sub(2))?;
+    attribute_loop(count, first, |mut attribute| {
+        let mut kept = 0;
         let name = reader.utf8(attribute)?.unwrap_or_default();
         let length = reader.int(attribute.wrapping_add(2))?;
         attribute = attribute.wrapping_add(6);
@@ -182,15 +198,17 @@ fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
             at.module = attribute;
         } else if !is(name, "BootstrapMethods") {
             reader.unknown_attribute(attribute, length)?;
+            kept = retained(length);
         }
-        attribute = attribute.wrapping_add(length);
-    }
+        Ok((attribute.wrapping_add(length), kept))
+    })?;
     // `readInt(cpInfoOffsets[1] - 7)`: the version.
     reader.int(reader.offset_of(1)?.wrapping_sub(7))?;
     let mut visitor = Visitor {
         document,
         class: None,
         package: None,
+        members: HashMap::new(),
     };
     visitor.visit(access, this_class, super_class, &interfaces)?;
     class_attributes(reader, &at)?;
@@ -238,7 +256,6 @@ fn class_attributes(reader: &mut Reader<'_>, at: &Attributes) -> Step {
             let count = reader.u16(annotations)?;
             let mut offset = annotations.wrapping_add(2);
             for _ in 0..count {
-                reader.spend()?;
                 reader.utf8(offset)?;
                 offset = reader.skip_element_values(offset.wrapping_add(2), true, 0)?;
             }
@@ -249,7 +266,6 @@ fn class_attributes(reader: &mut Reader<'_>, at: &Attributes) -> Step {
             let count = reader.u16(annotations)?;
             let mut offset = annotations.wrapping_add(2);
             for _ in 0..count {
-                reader.spend()?;
                 offset = reader.type_annotation_target(offset)?;
                 reader.utf8(offset)?;
                 offset = reader.skip_element_values(offset.wrapping_add(2), true, 0)?;
@@ -431,79 +447,22 @@ impl Visitor<'_, '_> {
     /// `readField` / `readMethod` and the visitor's `visitField` /
     /// `visitMethod`: the offset after the member.
     fn member(&mut self, reader: &mut Reader<'_>, offset: i32, field: bool) -> Step<i32> {
-        reader.spend()?;
-        let mut access = reader.u16(offset)?;
-        let name = reader.utf8(offset.wrapping_add(2))?;
-        let descriptor = reader.utf8(offset.wrapping_add(4))?;
-        let count = reader.u16(offset.wrapping_add(6))?;
-        let mut current = offset.wrapping_add(8);
-        let mut value = None;
-        let mut exceptions: Option<Vec<Option<JString>>> = None;
-        let mut signature = 0;
-        for _ in 0..count {
-            reader.spend()?;
-            let attribute = reader.utf8(current)?.unwrap_or_default();
-            let length = reader.int(current.wrapping_add(2))?;
-            current = current.wrapping_add(6);
-            let attribute = attribute.as_slice();
-            let known: &[&str] = if field {
-                &[
-                    "Deprecated",
-                    "RuntimeVisibleAnnotations",
-                    "RuntimeVisibleTypeAnnotations",
-                    "RuntimeInvisibleAnnotations",
-                    "RuntimeInvisibleTypeAnnotations",
-                ]
-            } else {
-                &[
-                    "Code",
-                    "Deprecated",
-                    "RuntimeVisibleAnnotations",
-                    "RuntimeVisibleTypeAnnotations",
-                    "AnnotationDefault",
-                    "RuntimeInvisibleAnnotations",
-                    "RuntimeInvisibleTypeAnnotations",
-                    "RuntimeVisibleParameterAnnotations",
-                    "RuntimeInvisibleParameterAnnotations",
-                    "MethodParameters",
-                ]
-            };
-            if is(attribute, "Synthetic") {
-                access |= ACC_SYNTHETIC;
-            } else if field && is(attribute, "ConstantValue") {
-                let index = reader.u16(current)?;
-                value = if index == 0 {
-                    None
-                } else {
-                    reader.constant(index)?
-                };
-            } else if field && is(attribute, "Signature") {
-                reader.utf8(current)?;
-            } else if !field && is(attribute, "Exceptions") {
-                let count = reader.u16(current)?;
-                let mut list = Vec::new();
-                for index in 0..count {
-                    list.push(reader.class(current.wrapping_add(2 + 2 * index))?);
-                }
-                exceptions = Some(list);
-            } else if !field && is(attribute, "Signature") {
-                signature = reader.u16(current)?;
-            } else if !known.iter().any(|known| is(attribute, known)) {
-                reader.unknown_attribute(current, length)?;
-            }
-            current = current.wrapping_add(length);
-        }
-        if !field && signature != 0 {
-            reader.utf_entry(signature)?;
-        }
-        if access & ACC_SYNTHETIC == 0 {
+        let member = if let Some(member) = self.members.get(&(offset, field)) {
+            member.clone()
+        } else {
+            let member = read_member(reader, offset, field)?;
+            self.members.insert((offset, field), member.clone());
+            member
+        };
+        if member.access & ACC_SYNTHETIC == 0 {
             if field {
-                self.field(access, name, descriptor, value)?;
+                self.field(member.access, member.name, member.descriptor, member.value)?;
             } else {
-                self.method(access, name, descriptor, exceptions.unwrap_or_default())?;
+                let exceptions = member.exceptions.unwrap_or_default();
+                self.method(member.access, member.name, member.descriptor, exceptions)?;
             }
         }
-        Ok(current)
+        Ok(member.end)
     }
 
     /// `visitField`.
@@ -582,4 +541,80 @@ impl Visitor<'_, '_> {
         self.document.end("pre")?;
         self.document.end_document()
     }
+}
+
+/// `readField` / `readMethod` up to the visit.
+fn read_member(reader: &mut Reader<'_>, offset: i32, field: bool) -> Step<Member> {
+    let mut access = reader.u16(offset)?;
+    let name = reader.utf8(offset.wrapping_add(2))?;
+    let descriptor = reader.utf8(offset.wrapping_add(4))?;
+    let count = reader.u16(offset.wrapping_add(6))?;
+    let mut value = None;
+    let mut exceptions: Option<Vec<Option<JString>>> = None;
+    let mut signature = 0;
+    let end = attribute_loop(count, offset.wrapping_add(8), |mut current| {
+        let mut kept = 0;
+        let attribute = reader.utf8(current)?.unwrap_or_default();
+        let length = reader.int(current.wrapping_add(2))?;
+        current = current.wrapping_add(6);
+        let attribute = attribute.as_slice();
+        let known: &[&str] = if field {
+            &[
+                "Deprecated",
+                "RuntimeVisibleAnnotations",
+                "RuntimeVisibleTypeAnnotations",
+                "RuntimeInvisibleAnnotations",
+                "RuntimeInvisibleTypeAnnotations",
+            ]
+        } else {
+            &[
+                "Code",
+                "Deprecated",
+                "RuntimeVisibleAnnotations",
+                "RuntimeVisibleTypeAnnotations",
+                "AnnotationDefault",
+                "RuntimeInvisibleAnnotations",
+                "RuntimeInvisibleTypeAnnotations",
+                "RuntimeVisibleParameterAnnotations",
+                "RuntimeInvisibleParameterAnnotations",
+                "MethodParameters",
+            ]
+        };
+        if is(attribute, "Synthetic") {
+            access |= ACC_SYNTHETIC;
+        } else if field && is(attribute, "ConstantValue") {
+            let index = reader.u16(current)?;
+            value = if index == 0 {
+                None
+            } else {
+                reader.constant(index)?
+            };
+        } else if field && is(attribute, "Signature") {
+            reader.utf8(current)?;
+        } else if !field && is(attribute, "Exceptions") {
+            let count = reader.u16(current)?;
+            let mut list = Vec::new();
+            for index in 0..count {
+                list.push(reader.class(current.wrapping_add(2 + 2 * index))?);
+            }
+            exceptions = Some(list);
+        } else if !field && is(attribute, "Signature") {
+            signature = reader.u16(current)?;
+        } else if !known.iter().any(|known| is(attribute, known)) {
+            reader.unknown_attribute(current, length)?;
+            kept = retained(length);
+        }
+        Ok((current.wrapping_add(length), kept))
+    })?;
+    if !field && signature != 0 {
+        reader.utf_entry(signature)?;
+    }
+    Ok(Member {
+        access,
+        name,
+        descriptor,
+        value,
+        exceptions,
+        end,
+    })
 }

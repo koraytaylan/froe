@@ -4,6 +4,7 @@
 //! the declaring entity's, the bytes from the image's file system, the
 //! reader sniffed from the first bytes, and the text declaration.
 
+use super::super::super::super::super::error::JavaException;
 use super::super::super::super::super::osgi;
 use super::decode;
 use super::document;
@@ -60,7 +61,7 @@ impl Scanner<'_> {
         let resolved = if reference.kind == EntityKind::Subset {
             system_id::expand_system_id(reference.system, reference.base)?
         } else {
-            system_id::expand_declared(reference.system, reference.base)?
+            system_id::expand_declared(reference.system, reference.base)
         };
         let expanded: Vec<u16> = resolved.encode_utf16().collect();
         let (system_id, bytes) = if document::resolves_to_bundled_dtd(reference.public, &expanded) {
@@ -71,8 +72,15 @@ impl Scanner<'_> {
                     )
                     .into());
             }
-            let bytes = osgi::resource(BUNDLED_RESOURCE)
-                .ok_or_else(|| Unsupported("the bundled hyphenation.dtd's resource".to_owned()))?;
+            // `getClass().getResource("hyphenation.dtd").toExternalForm()`:
+            // the bundle always holds it (the bundle tables are fixed), and
+            // without it Java's `null` would throw.
+            let bytes = osgi::resource(BUNDLED_RESOURCE).ok_or_else(|| {
+                XmlError::Handler(JavaException::new(
+                    "java.lang.NullPointerException",
+                    "Cannot invoke \"java.net.URL.toExternalForm()\" because the return value of \"java.lang.Class.getResource(String)\" is null",
+                ))
+            })?;
             let bytes = ExternalBytes {
                 bytes: bytes.to_vec(),
                 complete: true,
@@ -99,13 +107,13 @@ impl Scanner<'_> {
         system_id: String,
         bytes: &ExternalBytes,
     ) -> Result<ExternalEntity, XmlError> {
+        // `createReader` reports its fatal error (a UCS-4 byte order it
+        // does not support) before the new entity is current: at the
+        // referring entity's position.
         let setup =
             setup::setup(&bytes.bytes, None, self.source.charsets).map_err(
                 |error| match error {
-                    XmlError::Fatal(fatal) => XmlError::Unsupported(Unsupported(format!(
-                        "setting up the external entity {system_id}: {}",
-                        fatal.message
-                    ))),
+                    XmlError::Fatal(fatal) => self.fatal(fatal.message),
                     other => other,
                 },
             )?;

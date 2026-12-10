@@ -156,10 +156,26 @@ Result<(), SaxError>` and `sax::parse_stream(&mut dyn ByteStream, …)`.
 `ContentHandler` has `start_element(uri, local_name, qname, &[Attribute])`,
 `end_element`, `characters(&[u16])` and defaulted `ignorable_whitespace`,
 `start_prefix_mapping`, `end_prefix_mapping`, `processing_instruction`,
-`end_document`, `bytes_read(total)`. `Attribute { uri, local_name, qname,
+`end_document`, `comment`, `start_cdata`, `end_cdata`, `entity_reference`,
+`bytes_read(total)`. `Attribute { uri, local_name, qname,
 value: Vec<u16> }`. `SaxError::{Handler(Halt), Parse, Other, Undecidable}`:
 the port refuses only where Xerces reads what its thread's pooled buffers
 or recycled `QName` kept from an earlier parse (`Undecidable::JvmHistory`).
+Two more entry points drive the same scanner:
+
+- **`sax::parse_dom`** is `XMLReaderUtils.buildDOM`, which the PDF parser's
+  XMP uses. It sets `create-entity-ref-nodes`, so a general entity reference
+  reaches `entity_reference` alone. Comments and CDATA reach the lexical
+  hooks.
+- **`sax::parse_stax`** is the JDK's SJSXP `XMLStreamReader`, which
+  `XFAExtractor` uses. It has fresh buffers (reads past what was written
+  are zeros) and the JDK's limit of 64000 entity expansions. An external
+  DTD or entity fails as the image's `accessExternalDTD` makes it fail.
+  An XML 1.1 element or attribute name that `scanQName` rejects (`:` or
+  an unpaired high surrogate) leaves its character unread. The tag then
+  fails with `ElementUnterminated` or `EqRequiredInAttribute`, as the image
+  does. The recycled `QName` only names things in the message, so this
+  mode does not refuse here.
 `xml::leaf` holds the shared pieces: the outcome mapping, Java `finally`
 semantics, raw writes, `ElementMetadataHandler`, commons-codec Base64.
 

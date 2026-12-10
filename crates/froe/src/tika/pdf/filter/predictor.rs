@@ -142,9 +142,7 @@ impl PredictorStream {
             )));
         };
         if length > MAXIMUM_DECODED {
-            return Err(PdfError::Unsupported(format!(
-                "a predictor row of {length} bytes: the JVM heap decides"
-            )));
+            return Err(super::heap(&format!("a predictor row of {length} bytes")));
         }
         Ok(Self {
             predictor,
@@ -171,7 +169,8 @@ impl PredictorStream {
             } else {
                 let room = self.current_row.len() - self.current_row_data;
                 if room == 0 && !self.predictor_per_row {
-                    return Err(PdfError::Unsupported(
+                    return Err(PdfError::Undecidable(
+                        crate::tika::Undecidable::Hang,
                         "a TIFF predictor with empty rows: PDFBox never returns".to_owned(),
                     ));
                 }

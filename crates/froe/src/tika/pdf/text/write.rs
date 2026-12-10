@@ -8,7 +8,6 @@ use super::TextOutput;
 use super::bidi::visually_ordered_unicode;
 use super::normalize::{list_item_pattern, normalize_word};
 use super::position::TextPosition;
-use super::strings::to_text;
 
 /// `PDFTextStripper.defaultIndentThreshold`.
 const INDENT_THRESHOLD: f32 = 2.0;
@@ -325,18 +324,18 @@ impl PageWriter<'_> {
         let mut builder: Vec<u16> = Vec::new();
         for item in line {
             match item {
-                None => words.push(normalize_word(&std::mem::take(&mut builder))?),
+                None => words.push(normalize_word(&std::mem::take(&mut builder))),
                 Some(wrapper) => {
                     builder.extend(visually_ordered_unicode(&self.position(*wrapper).unicode));
                 }
             }
         }
         if !builder.is_empty() {
-            words.push(normalize_word(&builder)?);
+            words.push(normalize_word(&builder));
         }
         let count = words.len();
         for (index, word) in words.iter().enumerate() {
-            self.output.write_string(&to_text(word)?)?;
+            self.output.write_string(word)?;
             if index + 1 < count {
                 self.output.write_word_separator()?;
             }

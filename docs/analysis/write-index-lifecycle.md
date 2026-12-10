@@ -891,6 +891,31 @@ depends on the consumer JVM or deployment is `R-analysis-undecidable`,
 and a hyphenation grammar's XML the parser port refuses is
 `R-hyphenation-xml`.
 
+*Open for incremental maintenance — a doc-value type change.* The
+writer reproduces Lucene's `cannot change DocValues type from X to Y for
+field "f"` within the documents it is given: a later document whose field
+has a second doc-value type is kept deleted with the doc values of the
+fields before it (`writer/dropped.rs`). Oak's `IndexWriter` checks the
+type against `FieldInfos.FieldNumbers`, which it builds at open from the
+`.fnm` of **every segment already in `:data`** and keeps for its life, so
+on an incremental commit the type that wins is the first the index ever
+recorded for the name, not the first in froe's rebuild walk. What the
+incremental side needs, and the writer does not yet take:
+
+1. the doc-value type (and, for byte identity of a new segment, the global
+   field number) of every field name in the persisted segments' field
+   infos, read from the index before the commit;
+2. a way to seed `LuceneIndexWriter` with them before the first document,
+   so `field_state` raises the type change for a commit's document whose
+   type differs from the persisted one — the deleted document and its
+   partial doc values then follow from `drop_document` unchanged;
+3. the same seed for the `indexedNodes` count
+   (`DocumentMaker::document_outcome` runs `first_inversion_failure`, which
+   only sees the document itself), so such a document is not counted; and
+4. the earlier documents of the old type stay live in Oak's older
+   segments, which a whole rebuild from the commit's result does not keep
+   — the same history question as `R-analysis-stale-document`.
+
 *Correction (plan 0012) — when the index and `:status` change.* Oak's
 `FulltextIndexEditor` computes an indexing rule only for a path its filter
 `INCLUDE`s, and deletes documents in `childNodeDeleted` for any path it

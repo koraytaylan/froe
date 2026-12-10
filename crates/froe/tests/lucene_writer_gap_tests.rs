@@ -5,9 +5,6 @@
 //! `GenAnalysisGap.java` builds them with canned token streams.
 //!
 //! Every sub-file of the compound segment is compared, and the `.del`.
-//! froe writes postings in field-number order where Lucene goes by name
-//! (§10.3 of the codec analysis), so each case names its fields in the
-//! order they first appear.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
@@ -480,4 +477,60 @@ fn a_segment_whose_only_document_failed_is_kept() {
     let (outcomes, directory) = write("only-failed", &documents);
     assert!(outcomes[0].is_some());
     assert_matches_lucene("only-failed", &directory);
+}
+
+/// Fields numbered in an order that is not their name order — `zeta`
+/// before `beta`, `Alpha` sorting before `alpha`, a non-ASCII name — are
+/// written in name order, as `FreqProxTermsWriter.flush` sorts them. The
+/// third document's stream throws at its negative increment, as the
+/// image's `PositionIncrementAttributeImpl` does.
+#[test]
+fn postings_go_in_field_name_order_whatever_the_field_numbers() {
+    let documents = [
+        doc(
+            "/0",
+            vec![
+                positions("zeta", vec![t("z1", 1, 0, 2), p("z2", 1, 3, 5, &[7])], None),
+                offsets("beta", vec![t("b1", 1, 0, 2), t("b2", 1, 3, 5)], None),
+            ],
+        ),
+        doc(
+            "/1",
+            vec![
+                positions("\u{e9}t\u{e9}", vec![t("e1", 1, 0, 2)], None),
+                positions("Alpha", vec![t("A1", 1, 0, 2), t("z1", 1, 3, 5)], None),
+                positions("zeta", vec![t("z1", 1, 0, 2)], None),
+            ],
+        ),
+        doc(
+            "/2",
+            vec![
+                positions(
+                    "mid",
+                    vec![t("m1", 1, 0, 2)],
+                    Some(thrown(
+                        "java.lang.IllegalArgumentException",
+                        "Increment must be zero or greater: got -1",
+                    )),
+                ),
+                positions("alpha", vec![t("a1", 1, 0, 2)], None),
+            ],
+        ),
+        doc(
+            "/3",
+            vec![
+                offsets(
+                    "beta",
+                    vec![p("b1", 1, 0, 2, &[1, 2]), t("b3", 1, 3, 5)],
+                    None,
+                ),
+                positions("mid", vec![t("m1", 1, 0, 2)], None),
+                positions("alpha", vec![t("a1", 1, 0, 2), t("a2", 1, 3, 5)], None),
+            ],
+        ),
+    ];
+    let (outcomes, directory) = write("name-order", &documents);
+    let deleted: Vec<bool> = outcomes.iter().map(Option::is_some).collect();
+    assert_eq!(deleted, [false, false, true, false]);
+    assert_matches_lucene("name-order", &directory);
 }

@@ -1,9 +1,8 @@
 //! Java `String` behaviour on UTF-16 units: `COSString.getString`
-//! (UTF-16 with a byte-order mark, else `PDFDocEncoding`), `trim`, and the
-//! conversion to Rust text at the output boundary.
+//! (UTF-16 with a byte-order mark, else `PDFDocEncoding`), `trim` and
+//! `StringBuilder.reverse`.
 
 use crate::java_charset::Charset;
-use crate::tika::pdf::cos::{PdfError, PdfResult};
 
 /// `PDFDocEncoding`'s code points for 0x18–0x1F.
 const LOW_CODES: [u16; 8] = [
@@ -79,11 +78,4 @@ pub(crate) fn reverse(text: &[u16]) -> Vec<u16> {
         }
     }
     result
-}
-
-/// The units as Rust text for the output hooks; an unpaired surrogate (a
-/// Java string Rust cannot hold) is refused.
-pub(crate) fn to_text(units: &[u16]) -> PdfResult<String> {
-    String::from_utf16(units)
-        .map_err(|_| PdfError::Unsupported("PDF text with an unpaired surrogate".into()))
 }

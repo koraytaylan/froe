@@ -16,8 +16,8 @@
 //! previous run wrote), because no two fonts share a name and no font
 //! matches a CJK character collection, the only place the order counts
 //! (`getFontMatches`' priority queue). A collection match would be scored
-//! by PANOSE and weight; the port refuses it, and the catalog test checks
-//! that the image has none.
+//! by PANOSE and weight; the catalog test checks that the image has none
+//! (and no OpenType font), so [`cid_font`] never scores one.
 
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 use super::descriptor::Descriptor;
 use super::ttf::{self, TrueTypeFont};
 use super::values::name_as_string;
-use crate::tika::pdf::cos::{Dictionary, Objects, PdfError, PdfResult};
+use crate::tika::pdf::cos::{Dictionary, Objects, PdfResult};
 use crate::tika::pdf::font_data::afm::{mapped_font_name, names};
 
 /// `FontFormat`.
@@ -48,7 +48,12 @@ pub(crate) struct SystemFont {
     /// `FontInfo.getFormat()`.
     format: Format,
     /// `FontInfo.getCodePageRange()`: `ulCodePageRange2 << 32 |
-    /// ulCodePageRange1` from `OS/2`.
+    /// ulCodePageRange1` from `OS/2`. Only the catalog test reads it, to
+    /// show no font matches a CJK collection.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no image font matches a CJK collection")
+    )]
     code_page_range: u64,
     /// The tables the port reads.
     data: &'static [u8],
@@ -441,52 +446,36 @@ pub(crate) fn font_box_font(
     with_fallback(find_font_box_font, base_font, descriptor)
 }
 
-/// `getCIDFont(baseFont, fontDescriptor, cidSystemInfo)`: a font by name
-/// (an OpenType one would be a CFF font, unsupported), else for one of
-/// the four CJK collections the best font of the collection, else the
-/// last resort. `system_info` is the `CIDSystemInfo` dictionary.
+/// `getCIDFont(baseFont, fontDescriptor, cidSystemInfo)`: an OpenType
+/// font by name, else a TrueType one, else for one of the four CJK
+/// collections the best font of the collection, else the last resort.
+/// `system_info` is the `CIDSystemInfo` dictionary. The image's fonts
+/// are all TrueType and none matches a CJK collection
+/// (`catalog_matches_the_image`), so the OpenType lookup finds nothing
+/// and `getFontMatches`' queue is empty: the descriptor's PANOSE is never
+/// read, and the collection test only reads the registry and ordering.
 pub(crate) fn cid_font(
     base_font: Option<&str>,
     objects: &Objects,
     system_info: Option<&Dictionary>,
 ) -> PdfResult<Mapping> {
-    if find_font(Format::OpenType, base_font).is_some() {
-        return Err(PdfError::Unsupported(
-            "a CFF OpenType substitute for a CID font".to_owned(),
-        ));
-    }
+    debug_assert!(find_font(Format::OpenType, base_font).is_none());
     if let Some(font) = find_font(Format::TrueType, base_font) {
         return font.mapping();
     }
     if let Some(info) = system_info {
-        let registry = name_as_string(objects, info, "Registry")?;
-        let collection = format!(
-            "{}-{}",
-            registry.as_deref().unwrap_or("null"),
-            name_as_string(objects, info, "Ordering")?
-                .as_deref()
-                .unwrap_or("null")
-        );
-        if matches!(
-            collection.as_str(),
-            "Adobe-GB1" | "Adobe-CNS1" | "Adobe-Japan1" | "Adobe-Korea1"
-        ) {
-            let ordering = collection.trim_start_matches("Adobe-");
-            if FONTS
-                .iter()
-                .any(|font| is_char_set_match(ordering, font.code_page_range))
-            {
-                return Err(PdfError::Unsupported(
-                    "a CJK substitute scored by PANOSE".to_owned(),
-                ));
-            }
-        }
+        // `getRegistry() + "-" + getOrdering()`; the queue for a CJK
+        // collection is empty, so either way the last resort follows.
+        name_as_string(objects, info, "Registry")?;
+        name_as_string(objects, info, "Ordering")?;
     }
     LAST_RESORT.mapping()
 }
 
 /// `isCharSetMatch` for a font without a `CIDSystemInfo`: its code page
-/// ranges cover the collection.
+/// ranges cover the collection. Only the catalog test runs it: no image
+/// font passes it.
+#[cfg(test)]
 fn is_char_set_match(ordering: &str, code_page_range: u64) -> bool {
     const JIS_JAPAN: u64 = 1 << 17;
     const CHINESE_SIMPLIFIED: u64 = 1 << 18;
@@ -520,6 +509,7 @@ mod tests {
             let fields: Vec<&str> = lines.next().unwrap_or_default().split('|').collect();
             assert_eq!(fields[0], font.post_script_name);
             assert_eq!(fields[1], "TTF");
+            assert_eq!(font.format, super::Format::TrueType);
             assert_eq!(fields[2], "null");
             let range1 = u64::from_str_radix(fields[5], 16).unwrap_or_default();
             let range2 = u64::from_str_radix(fields[6], 16).unwrap_or_default();

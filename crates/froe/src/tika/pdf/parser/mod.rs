@@ -22,7 +22,7 @@
 //!
 //! Repairs follow `PDFBox` exactly, `java.util.HashMap` iteration order
 //! included ([`java_map`]). The load answers
-//! [`PdfError::Unsupported`](crate::tika::pdf::cos::PdfError::Unsupported)
+//! [`PdfError::Undecidable`](crate::tika::pdf::cos::PdfError::Undecidable)
 //! only where the JVM rather than `PDFBox` decides: a page tree nested
 //! deeper than its stack, and an xref stream with more rows than are
 //! iterated.
@@ -65,6 +65,13 @@ pub(crate) struct LoadedDocument {
     pub(crate) header_version: f32,
     /// Present when the trailer has `/Encrypt` and decryption succeeded.
     pub(crate) security: Option<SecurityHandler>,
+}
+
+/// `parseCOSString()` of a `COSParser` over `bytes` with no document, as
+/// Tika's `PDFEncodedStringDecoder` runs it: the string object at the
+/// start of `bytes`.
+pub(crate) fn parse_string(bytes: &[u8]) -> PdfResult<crate::tika::pdf::cos::Object> {
+    lexer::Lexer::new(source::RandomAccessSource::new(bytes), false, false).parse_cos_string()
 }
 
 /// `PDDocument.load(bytes, "")` as Tika calls it.

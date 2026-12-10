@@ -114,3 +114,14 @@ view of its mounts (`dump.sh`; the file system itself is `ImageFiles.java` → `
 `custom/data/image/README.md`. `term-buffer` (`families_term_buffer.py`) covers
 `ChineseFilter` over empty terms; `mapping-image-files` (`families_image_files.py`)
 the `mapping` names that exist in the image.
+
+The hyphenation grammar's XML (`custom/filters/compound/hyphenation/xml/`)
+has its own vectors, replayed by `cargo test -p froe --lib hyphenation`:
+`hyphenation-xml.inputs.txt` (written by `python3 hyphenation_xml_cases.py
+hyphenation-xml.inputs.txt`) and `hyphenation-xml.expected.txt` (`./run.sh
+HyphenationXmlCases <inputs> <expected>`), and
+`hyphenation-xml-image-files.expected.txt` (`HyphenationXmlImageFiles <out>
+/opt/java/openjdk /opt/sling/artifacts jrt:/`). `JrtFiles.java` writes
+`custom/data/image/jrt/` and `JarFiles.java` `custom/data/image/jar/opens.txt`
+(`JarFiles <out> /opt/java/openjdk /opt/sling/artifacts`); run them as the
+Sling user, offline.

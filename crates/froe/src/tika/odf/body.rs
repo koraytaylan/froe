@@ -162,7 +162,7 @@ impl<'a, 'd> BodyHandler<'a, 'd> {
         let Some(level) = value_by_name(attributes, TEXT_NS, "outline-level") else {
             return Ok("h1");
         };
-        let level = string(level)?;
+        let level = string(level);
         Ok(match self.int(&level)? {
             depth if depth >= 6 => "h6",
             depth if depth <= 1 => "h1",
@@ -173,21 +173,15 @@ impl<'a, 'd> BodyHandler<'a, 'd> {
         })
     }
 
-    fn style_named(
-        map: &HashMap<String, Style>,
-        name: Option<&[u16]>,
-    ) -> Result<Option<Style>, Halt> {
-        Ok(match name {
-            Some(name) => map.get(&string(name)?).cloned(),
-            None => None,
-        })
+    fn style_named(map: &HashMap<String, Style>, name: Option<&[u16]>) -> Option<Style> {
+        map.get(&string(name?)).cloned()
     }
 
     fn start_paragraph(&mut self, style_name: Option<&[u16]>) -> Step {
         if self.paragraph_depth == 0 {
             self.document.start("p")?;
             if style_name.is_some() {
-                self.text_style = Self::style_named(&self.paragraph_styles, style_name)?;
+                self.text_style = Self::style_named(&self.paragraph_styles, style_name);
             }
             self.wrote_style_tags = false;
         } else {
@@ -274,9 +268,7 @@ impl<'a, 'd> BodyHandler<'a, 'd> {
     fn start_style(&mut self, uri: &str, local_name: &str, attributes: &[Attribute]) -> Step {
         if uri == STYLE_NS && local_name == "style" {
             let family = value_by_name(attributes, STYLE_NS, "family");
-            let name = value_by_name(attributes, STYLE_NS, "name")
-                .map(string)
-                .transpose()?;
+            let name = value_by_name(attributes, STYLE_NS, "name").map(string);
             if family.is_some_and(|family| units_eq(family, "text")) {
                 self.text_style = Some(Style::default());
                 self.text_style_name = name;
@@ -298,7 +290,7 @@ impl<'a, 'd> BodyHandler<'a, 'd> {
                 style.borrow_mut().italic = true;
             }
             if let Some(weight) = value_by_name(attributes, FO_NS, "font-weight") {
-                let weight = string(weight)?;
+                let weight = string(weight);
                 if weight == "bold" || weight == "bolder" || self.heavy(&weight)? {
                     style.borrow_mut().bold = true;
                 }
@@ -370,7 +362,7 @@ impl<'a, 'd> BodyHandler<'a, 'd> {
             (true, "list") => self.document.start("ul"),
             (true, "span") => {
                 if style_name().is_some() {
-                    self.text_style = Self::style_named(&self.text_styles, style_name())?;
+                    self.text_style = Self::style_named(&self.text_styles, style_name());
                     self.wrote_style_tags = false;
                 }
                 Ok(())
@@ -493,12 +485,11 @@ impl ContentHandler for BodyHandler<'_, '_> {
         self.text(units)
     }
 
-    fn ignorable_whitespace(&mut self, _units: &[u16]) -> Step {
-        // Passed on to `XHTMLContentHandler`, which writes it; Xerces
-        // reports it only under a DTD declaring element content.
-        Err(Halt::unsupported(
-            "ignorable whitespace in an ODF body, which only a DTD makes Xerces report",
-        ))
+    fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+        // Xerces reports it only under a DTD declaring element content.
+        // Every handler down to `XHTMLContentHandler` passes it on, which
+        // filters it (`SafeContentHandler`) without ending the head.
+        self.document.ignorable_whitespace(units)
     }
 
     fn end_document(&mut self) -> Step {

@@ -215,11 +215,11 @@ impl Resources {
         match subtype.as_deref() {
             // `isImageXObject` already skipped a `/Subtype /Image` name; a
             // string `(Image)` reaches the `PDImageXObject` constructor,
-            // whose JPX repair froe does not have.
-            Some("Image") => Err(PdfError::Unsupported(
-                "PDF image XObject with a string /Subtype".into(),
-            )),
-            Some("PS") => Ok(Some(XObject::Other)),
+            // which only reads `/Filter` (no exception) and, as the form
+            // constructors do, rewrites `/Type` and `/Subtype` as names
+            // — invisible here, as the stream was parsed and decrypted
+            // already and `DrawObject` does nothing with an image.
+            Some("Image" | "PS") => Ok(Some(XObject::Other)),
             Some("Form") => {
                 let group = dictionary_entry(&stream.dictionary, "Group", objects)?;
                 let transparency = match group {

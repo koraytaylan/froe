@@ -1180,16 +1180,42 @@ Because `CharPropertyGreedy`, and `Curly`/`GroupCurly` over iterations of one
 length, do not recurse per iteration, the common shapes (`.*`, `[a-z]+`, `\d{4}`, `(ab)*`)
 never approach it.
 
-*Correction (plan 0012):* the per-call **work** bound froe also keeps
-(`Limit::MAX_STEPS`, one unit per node call or scanned input position) was
-50 million, which refused patterns the JDK finishes in well under a second.
-Measured on a release build against the local 21.0.2: froe runs about
-190 million steps a second and the JDK the same work about 3.4 times faster
-(`.*a.*a.*a.*b` on 500 `a`s: froe 28.6 s, JDK 8.4 s; on 600 `a`s, about
-10 000 million steps, JDK 17.3 s). The bound is now **10 000 million**
-steps: froe refuses only work the JDK spends some 15 s or more on for one
-value, and reaches that refusal after about 54 s. The depth (1 000) and
-nesting (100) bounds are unchanged.
+*Correction (plan 0012):* froe no longer bounds the **work** of a match.
+It used to refuse past a count of node calls and scanned input positions
+(`Limit::MAX_STEPS`: 50 million, later 10 000 million), but that refused a
+finite computation the JDK finishes, on cost, which is not a decided
+refusal: nothing in the outcome depends on the JVM or the deployment. The
+JDK's matcher always terminates (every loop is bounded by the input, and
+`Loop`'s zero-length rule, §5.4, stops empty iterations), and froe's matcher
+does the same work in the same order, so froe now computes the JDK's
+answer however long it takes. Measured in the pinned image (Temurin
+21.0.10, amd64 under emulation), `.*a.*a.*a.*b` against `n` `a`s:
+
+| `n` | 100 | 200 | 300 | 400 | 500 | 600 |
+|---|---|---|---|---|---|---|
+| image JDK | 0.33 s | 1.6 s | 8.5 s | 25.6 s | 65.2 s | 129.4 s |
+
+all `false`. At 600 `a`s (about 10 000 million steps) the old bound
+refused where the image answers `false`; froe now answers `false` too (the
+ignored test `work_past_the_former_bound_is_computed`). froe's release
+build runs about 190 million steps a second, a local native JDK 21.0.2 the
+same work about 3.4 times faster, and the emulated image JDK about
+75 million a second.
+
+Some inputs keep the JDK matching for longer than any deployment runs:
+`.*a.*a.*a.*a.*a.*a.*a.*a.*b` (eight `.*a`) took the image 0.23 s, 1.1 s,
+18.6 s and 144.8 s against 20, 30, 40 and 50 `a`s (all `false`); its work
+grows about as the number of ways to choose eight of the positions, so
+200 `a`s would take it two to six months and 1 000 `a`s tens of thousands
+of years. That is still a finite
+computation and still Oak's outcome (the commit never completes: the
+segment store's `LockBasedScheduler` acquires the commit lock without a
+time-out), so froe does not refuse it either: it runs for as long,
+proportionally, as the JDK would. No bound on work, wall clock or steps
+would be a decided refusal.
+
+The depth (1 000) and nesting (100) bounds are unchanged: past them Java's
+outcome depends on its thread stack.
 
 ## 10. Recommendation
 

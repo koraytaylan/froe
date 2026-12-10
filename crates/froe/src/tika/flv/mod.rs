@@ -34,17 +34,14 @@ const TYPE_METADATA: i32 = 0x12;
 ///
 /// [`ExtractionError::Failed`] when the image's parse throws: a header that
 /// is not FLV version 1, or an input that ends inside a tag or an AMF
-/// value; [`ExtractionError::Unsupported`] for a key the caller's
-/// [`crate::tika::JavaCharsets`] cannot decode, a value whose `toString`
-/// froe does not reproduce (a date before the Gregorian cutover, a
-/// `HashMap` bin turned into a tree), or values nested deeper than the
-/// JVM's stack is known to allow.
+/// value; [`ExtractionError::Undecidable`] for values nested deeper than
+/// the JVM's stack is known to allow.
 pub fn parse_flv(
     content: &[u8],
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, parse)
 }
 
@@ -107,7 +104,7 @@ fn eof() -> Halt {
 }
 
 /// The leaf parser's `parse`, for `registry::run`.
-pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
+pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Options<'_>) -> Step {
     let mut input = Input {
         data: content,
         position: 0,
@@ -153,7 +150,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         if kind == TYPE_METADATA {
             let mut bytes = input.up_to(length_bytes).to_vec();
             bytes.resize(length_bytes, 0);
-            script_data(&bytes, metadata, options)?;
+            script_data(&bytes, metadata)?;
         } else {
             if content.len() - input.position < length_bytes {
                 return Err(eof());
@@ -170,12 +167,11 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
 
 /// A script-data tag: the second of two AMF values, set as metadata when it
 /// is a map.
-fn script_data(bytes: &[u8], metadata: &mut Metadata, options: Options<'_>) -> Step {
-    let mut reader = Reader::new(bytes, options);
-    let read = |reader: &mut Reader<'_, '_>| -> Step<Value> {
+fn script_data(bytes: &[u8], metadata: &mut Metadata) -> Step {
+    let mut reader = Reader::new(bytes);
+    let read = |reader: &mut Reader<'_>| -> Step<Value> {
         reader.value(-1, 0).map_err(|error| match error {
             AmfError::Eof => eof(),
-            AmfError::Unsupported(reason) => Halt::unsupported(reason),
             AmfError::StackDepth(reason) => Halt::undecidable(Undecidable::StackDepth, reason),
         })
     };
@@ -183,20 +179,13 @@ fn script_data(bytes: &[u8], metadata: &mut Metadata, options: Options<'_>) -> S
     let Value::Map(entries) = read(&mut reader)? else {
         return Ok(());
     };
-    let Some(entries) = entries else {
-        return Err(Halt::unsupported(
-            "an AMF map whose HashMap bin became a tree",
-        ));
-    };
     for (key, value) in &entries {
         if *value == Value::Null {
             continue;
         }
-        let Some(text) = amf::to_java_string(value) else {
-            return Err(Halt::unsupported(
-                "an AMF value whose toString froe does not reproduce",
-            ));
-        };
+        // The JDK's UTF-8 decoder leaves no unpaired surrogate, so the
+        // lossy conversions are exact.
+        let text = amf::to_java_string(value);
         metadata.set_name(
             &String::from_utf16_lossy(key),
             &String::from_utf16_lossy(&text),

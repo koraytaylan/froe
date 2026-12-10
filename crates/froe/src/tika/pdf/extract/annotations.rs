@@ -45,13 +45,7 @@ impl Extraction<'_, '_, '_> {
     pub(super) fn end_page_body(&mut self, page: &Dictionary) -> PdfResult<()> {
         for (node, class) in self.annotations(page)? {
             match class {
-                Class::FileAttachment => {
-                    if lookup::item(self.pdf.objects, node.dictionary(), "FS")?.is_some() {
-                        return Err(PdfError::Unsupported(
-                            "a file attachment annotation (embedded document)".to_owned(),
-                        ));
-                    }
-                }
+                Class::FileAttachment => self.extract_attachment(&node)?,
                 Class::Widget => actions::widget_actions(self.pdf, &node)?,
                 _ => {}
             }

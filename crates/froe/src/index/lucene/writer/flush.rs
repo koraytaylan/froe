@@ -10,7 +10,7 @@
 //! and norms consumers each own one file pair for the whole segment and
 //! cannot be interleaved with anything.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -257,15 +257,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Drains the postings run into `.doc`, `.pos`, `.pay`, `.tim` and
-    /// `.tip`, field by field in field-**name** order, as
-    /// `FreqProxTermsWriter.flush` and `SegmentMerger.mergeTerms` (through
-    /// `MultiFields`' name-ordered iterator) both write them.
-    ///
-    /// The runs are sorted by field number; when the numbers are not in
-    /// name order — a field the global numbering met late, or a merge of
-    /// segments numbered apart — the postings are sorted again by name
-    /// first ([`Self::postings_by_name`]). The reader cannot see the
-    /// order, but the files' bytes can.
+    /// `.tip`, field by field in field-name order, as
+    /// `FreqProxTermsWriter.flush` sorts them — the records sort by name
+    /// ([`PostingRecord`](super::inverted::PostingRecord)), so the bytes are Lucene's whatever order the
+    /// fields were numbered in.
     ///
     /// Returns the indexes of the fields it wrote terms for, which
     /// `PerFieldPostingsFormat` gives its attributes.
@@ -304,21 +299,14 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 
         let drained = SortedRuns::new(self.field_runs(-1, "drained"), self.budget.clone());
         let runs = std::mem::replace(&mut self.postings, drained);
-        let passes = runs.into_sorted_passes()?;
-        let (mut passes, number_of_rank) = self.postings_by_name(passes)?;
+        let mut passes = runs.into_sorted_passes()?;
 
         let mut open_field: Option<usize> = None;
         let mut written = BTreeSet::new();
         let mut open_term: Option<Vec<u8>> = None;
         let mut sums = (0i64, 0i64);
         for record in passes.pass()? {
-            let mut record = record?;
-            if let Some(numbers) = &number_of_rank {
-                record.field = usize::try_from(record.field)
-                    .ok()
-                    .and_then(|rank| numbers.get(rank).copied())
-                    .unwrap_or(record.field);
-            }
+            let record = record?;
             let index = self.field_index(record.field)?;
             if open_field != Some(index) {
                 if let Some(previous) = open_field {
@@ -378,41 +366,6 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         Ok(written)
     }
 
-    /// The postings in field-name order: `passes` as they are when the
-    /// field numbers already follow the names, otherwise sorted again with
-    /// each record's field replaced by its name's rank, and the numbers by
-    /// rank to map them back.
-    fn postings_by_name(
-        &mut self,
-        mut passes: SortedPasses<super::inverted::PostingRecord>,
-    ) -> Result<(
-        SortedPasses<super::inverted::PostingRecord>,
-        Option<Vec<i32>>,
-    )> {
-        let mut by_name: Vec<(String, i32)> = self
-            .fields
-            .iter()
-            .map(|field| (field.name.clone(), field.number))
-            .collect();
-        by_name.sort_by(|left, right| super::inverted::java_string_order(&left.0, &right.0));
-        let numbers: Vec<i32> = by_name.iter().map(|(_, number)| *number).collect();
-        if numbers.windows(2).all(|pair| pair[0] < pair[1]) {
-            return Ok((passes, None));
-        }
-        let rank_of: BTreeMap<i32, i32> = numbers
-            .iter()
-            .enumerate()
-            .map(|(rank, number)| (*number, i32::try_from(rank).unwrap_or(i32::MAX)))
-            .collect();
-        let mut ranked = SortedRuns::new(self.field_runs(-2, "by-name"), self.budget.clone());
-        for record in passes.pass()? {
-            let mut record = record?;
-            record.field = rank_of.get(&record.field).copied().unwrap_or(record.field);
-            ranked.push(record)?;
-        }
-        Ok((ranked.into_sorted_passes()?, Some(numbers)))
-    }
-
     fn field_index(&self, number: i32) -> Result<usize> {
         self.fields
             .iter()
@@ -468,8 +421,6 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
-    /// Drains every doc-value field into `.dvd` and `.dvm`, in field-number
-    /// order, or writes neither file when the segment has none.
     /// A `BINARY` field's value of each document, `None` where it has none.
     fn binary_values(&mut self, index: usize) -> Result<Vec<Option<Vec<u8>>>> {
         let mut by_document: Vec<Option<Vec<u8>>> =
@@ -489,6 +440,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         Ok(by_document)
     }
 
+    /// Drains every doc-value field into `.dvd` and `.dvm`, in the
+    /// iteration order of `DocValuesProcessor.writers` — a JDK `HashMap`
+    /// keyed by field name, replayed by [`crate::java_hash::JavaHashSet`] —
+    /// or writes neither file when the segment has none.
     fn write_doc_values(&mut self, pending: &mut Vec<Pending>) -> Result<()> {
         if self.fields.iter().all(|field| field.doc_values.is_none()) {
             return Ok(());
@@ -497,7 +452,19 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         let metadata = self.temporary("dvm")?;
         let mut consumer = DocValuesConsumer::new(data, metadata, i64::from(self.document_count))?;
 
-        for index in self.indexes_by_number() {
+        // A flush writes `DocValuesProcessor.writers`' order; a merge
+        // (and `addIndexes`) has no writers and goes through
+        // `SegmentMerger.mergeDocValues`, which walks the merged
+        // `FieldInfos` by number.
+        let order = if self.doc_value_writers.len() == 0 {
+            self.indexes_by_number()
+        } else {
+            self.doc_value_writers
+                .iter()
+                .map(|name| self.index_of(name))
+                .collect::<Result<Vec<usize>>>()?
+        };
+        for index in order {
             let Some(kind) = self.fields[index].doc_values else {
                 continue;
             };

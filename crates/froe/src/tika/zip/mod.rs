@@ -35,7 +35,6 @@ pub fn read_archive(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             EntryEnd::ThrowsAfter(error) | EntryEnd::ThrowsWithin(error) => {
                 return Err(error.to_string());
             }
-            EntryEnd::Oversized => return Err(format!("{} is too large", entry.name)),
         }
     }
     Ok(entries)

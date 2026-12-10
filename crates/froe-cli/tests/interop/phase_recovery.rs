@@ -612,11 +612,13 @@ fn run_record_lucene_reindex_phase(canonical_lucene: &str) -> String {
          \x20             and which no query can observe. Nothing is declared\n\
          \x20             different: froe ran --binary-text oak, extracting every\n\
          \x20             binary's text through its port of the image's Tika as Oak's\n\
-         \x20             rebuild did. The extracted index was checked to\n\
-         \x20             carry no deletion in any segments_N first ({canonical_lucene}),\n\
-         \x20             because a lane cycle between Oak's rebuild and the stop\n\
-         \x20             updates a document as a delete and an add and the judge's\n\
-         \x20             enumerate reads live documents only. Before froe's rebuild\n\
+         \x20             rebuild did. The async lanes were paused while the\n\
+         \x20             rebuilding cycle ran, so it was their last; the extracted\n\
+         \x20             /:async named the paused lanes' checkpoints and the index\n\
+         \x20             carried no deletion in any segments_N ({canonical_lucene}),\n\
+         \x20             because the lane's next cycle re-adds the documents the\n\
+         \x20             rebuild's own commit changed and the judge's enumerate\n\
+         \x20             reads live documents only. Before froe's rebuild\n\
          \x20             each definition's bookkeeping was put back to what Oak\n\
          \x20             started from — reindex flagged, reindexCount one below Oak's\n\
          \x20             value. Each definition node was compared beside its index,\n\

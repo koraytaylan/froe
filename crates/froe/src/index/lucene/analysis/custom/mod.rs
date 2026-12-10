@@ -37,7 +37,7 @@ mod factory;
 mod image;
 mod image_files;
 mod java;
-mod jdk_character;
+pub(crate) mod jdk_character;
 mod jflex;
 mod osgi;
 mod reader;

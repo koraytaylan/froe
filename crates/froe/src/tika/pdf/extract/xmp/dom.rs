@@ -1,33 +1,30 @@
 //! The DOM `XMLReaderUtils.buildDOM` gives jempbox: Tika's
 //! `DocumentBuilderFactory` (namespace aware, not validating, entity
 //! references kept as nodes, comments and CDATA sections kept) over JDK
-//! 21's Xerces, building the deferred DOM.
+//! 21's Xerces, building the deferred DOM (`AbstractDOMParser` with
+//! deferred node expansion).
 //!
-//! Whether the packet parses, and the elements' attributes as Xerces
-//! reports them (normalized, defaulted, with the namespace declarations a
-//! namespace-aware DOM keeps as `xmlns` attributes), come from the image's
-//! parser in `tika/xml`. The node structure, which its events do not show
-//! (comments, CDATA sections and entity references split text nodes),
-//! comes from scanning the decoded packet ([`super::markup`]); the scan
-//! must reproduce the parser's elements and character data exactly, or
-//! the packet is refused.
+//! The tree is built from the image parser's own events (`tika/xml`'s
+//! [`sax::parse_dom`]), as `AbstractDOMParser` builds it:
+//!
+//! * character data becomes text nodes, and consecutive text nodes read as
+//!   one (`DeferredDocumentImpl` merges them when the node is expanded);
+//! * a CDATA section is a node of its own, its value every chunk the
+//!   scanner reported inside it;
+//! * comments and processing instructions are nodes;
+//! * an entity reference in content is an empty node: with
+//!   `create-entity-ref-nodes` JDK 21's scanner calls
+//!   `startGeneralEntity` alone and never reads the replacement text;
+//! * an element's attributes are the parser's (normalized, defaulted, with
+//!   the namespace declarations a namespace-aware DOM keeps as `xmlns`
+//!   attributes), in `AttributeMap` order (sorted by name).
 
-use super::encoding;
-use super::markup::{self, Content, Event};
 use crate::tika::JavaCharsets;
 use crate::tika::sink::Step;
 use crate::tika::xml::sax::{self, Attribute, ContentHandler, SaxError};
 
 /// The document node's index.
 pub(super) const DOCUMENT: usize = 0;
-
-/// Why there is no DOM.
-pub(super) enum Failure {
-    /// The parse threw.
-    Parse(SaxError),
-    /// The port cannot build this DOM.
-    Unsupported(String),
-}
 
 /// What a node is.
 enum Kind {
@@ -41,8 +38,10 @@ enum Kind {
         /// Names and values.
         attributes: Vec<(String, String)>,
     },
-    /// A text or CDATA section node's value.
-    Text(String),
+    /// A text node's value (consecutive text merged).
+    Text(Vec<u16>),
+    /// A CDATA section's value.
+    Data(Vec<u16>),
     /// A comment, processing instruction or entity reference.
     Other,
 }
@@ -61,16 +60,12 @@ pub(super) struct Dom {
     nodes: Vec<Node>,
 }
 
-/// Records the parser's events inside the root element and each
-/// element's attributes.
-#[derive(Default)]
-struct Recorder {
-    /// The events.
-    events: Vec<Event>,
-    /// Each element's attributes, in document order.
-    attributes: Vec<Vec<(String, String)>>,
-    /// The open elements.
-    depth: usize,
+/// Builds the tree from the parser's events.
+struct Builder {
+    /// The nodes so far.
+    nodes: Vec<Node>,
+    /// The open elements (and an open CDATA section) inside the document.
+    open: Vec<usize>,
     /// Namespace declarations reported before the next element.
     declarations: Vec<(String, String)>,
 }
@@ -80,21 +75,46 @@ fn java_order(left: &str, right: &str) -> std::cmp::Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
 
-impl Recorder {
-    /// Character data, merged with the data before it.
+impl Builder {
+    /// The innermost open node.
+    fn current(&self) -> usize {
+        *self.open.last().unwrap_or(&DOCUMENT)
+    }
+
+    /// Appends a node to the innermost open node.
+    fn append(&mut self, kind: Kind) -> usize {
+        self.nodes.push(Node {
+            kind,
+            children: Vec::new(),
+        });
+        let index = self.nodes.len() - 1;
+        let parent = self.current();
+        self.nodes[parent].children.push(index);
+        index
+    }
+
+    /// `characters`, `ignorableWhitespace`: text appended to the open
+    /// CDATA section, or merged into a text node just before it.
     fn text(&mut self, units: &[u16]) {
-        if units.is_empty() || self.depth == 0 {
+        let current = self.current();
+        if let Kind::Data(data) = &mut self.nodes[current].kind {
+            data.extend_from_slice(units);
             return;
         }
-        if let Some(Event::Characters(pending)) = self.events.last_mut() {
-            pending.extend_from_slice(units);
-        } else {
-            self.events.push(Event::Characters(units.to_vec()));
+        if units.is_empty() {
+            return;
         }
+        if let Some(&last) = self.nodes[current].children.last()
+            && let Kind::Text(text) = &mut self.nodes[last].kind
+        {
+            text.extend_from_slice(units);
+            return;
+        }
+        self.append(Kind::Text(units.to_vec()));
     }
 }
 
-impl ContentHandler for Recorder {
+impl ContentHandler for Builder {
     fn start_element(&mut self, _: &str, _: &str, qname: &str, attributes: &[Attribute]) -> Step {
         let mut all = std::mem::take(&mut self.declarations);
         all.extend(attributes.iter().map(|attribute| {
@@ -104,15 +124,16 @@ impl ContentHandler for Recorder {
             )
         }));
         all.sort_by(|left, right| java_order(&left.0, &right.0));
-        self.attributes.push(all);
-        self.events.push(Event::Start(qname.to_owned()));
-        self.depth += 1;
+        let element = self.append(Kind::Element {
+            name: qname.to_owned(),
+            attributes: all,
+        });
+        self.open.push(element);
         Ok(())
     }
 
     fn end_element(&mut self, _: &str, _: &str, _: &str) -> Step {
-        self.events.push(Event::End);
-        self.depth = self.depth.saturating_sub(1);
+        self.open.pop();
         Ok(())
     }
 
@@ -137,79 +158,53 @@ impl ContentHandler for Recorder {
     }
 
     fn processing_instruction(&mut self, _: &str, _: &str) -> Step {
-        if self.depth > 0 {
-            self.events.push(Event::Instruction);
+        self.append(Kind::Other);
+        Ok(())
+    }
+
+    fn comment(&mut self, _: &[u16]) -> Step {
+        self.append(Kind::Other);
+        Ok(())
+    }
+
+    fn start_cdata(&mut self) -> Step {
+        let section = self.append(Kind::Data(Vec::new()));
+        self.open.push(section);
+        Ok(())
+    }
+
+    fn end_cdata(&mut self) -> Step {
+        if matches!(self.nodes[self.current()].kind, Kind::Data(_)) {
+            self.open.pop();
         }
+        Ok(())
+    }
+
+    fn entity_reference(&mut self, _: &str) -> Step {
+        self.append(Kind::Other);
         Ok(())
     }
 }
 
 impl Dom {
     /// `DocumentBuilder.parse` of `bytes`.
-    pub(super) fn parse(bytes: &[u8], charsets: &dyn JavaCharsets) -> Result<Self, Failure> {
-        let mut recorder = Recorder::default();
-        sax::parse(bytes, &mut recorder, charsets).map_err(Failure::Parse)?;
-        let units = encoding::decode(bytes, charsets).ok_or_else(|| {
-            Failure::Unsupported("an XMP packet in an encoding the port does not decode".to_owned())
-        })?;
-        let elements = markup::parse(&units).map_err(Failure::Unsupported)?;
-        if markup::events(&elements) != recorder.events
-            || elements.len() != recorder.attributes.len()
-        {
-            return Err(Failure::Unsupported(
-                "an XMP packet whose markup scan disagrees with the parser".to_owned(),
-            ));
-        }
-        Ok(Self::build(elements, recorder.attributes))
-    }
-
-    /// The tree of `elements`, with the parser's attributes.
-    fn build(elements: Vec<markup::Element>, attributes: Vec<Vec<(String, String)>>) -> Self {
-        // Element `i` becomes node `i + 1`; other nodes follow.
-        let mut nodes: Vec<Node> = Vec::with_capacity(elements.len() + 1);
-        nodes.push(Node {
-            kind: Kind::Document,
-            children: vec![1],
-        });
-        let mut contents = Vec::with_capacity(elements.len());
-        for (element, attributes) in elements.into_iter().zip(attributes) {
-            nodes.push(Node {
-                kind: Kind::Element {
-                    name: element.name,
-                    attributes,
-                },
+    ///
+    /// # Errors
+    ///
+    /// The parse's failure.
+    pub(super) fn parse(bytes: &[u8], charsets: &dyn JavaCharsets) -> Result<Self, SaxError> {
+        let mut builder = Builder {
+            nodes: vec![Node {
+                kind: Kind::Document,
                 children: Vec::new(),
-            });
-            contents.push(element.content);
-        }
-        let mut dom = Self { nodes };
-        for (index, content) in contents.into_iter().enumerate() {
-            dom.add_content(index + 1, content);
-        }
-        dom
-    }
-
-    /// Adds `content` as the children of `parent`: an entity reference
-    /// node holds its replacement text's nodes.
-    fn add_content(&mut self, parent: usize, content: Vec<Content>) {
-        for item in content {
-            let (kind, inner) = match item {
-                Content::Element(child) => {
-                    self.nodes[parent].children.push(child + 1);
-                    continue;
-                }
-                Content::Text(text) | Content::Data(text) => (Kind::Text(text), Vec::new()),
-                Content::Comment | Content::Instruction => (Kind::Other, Vec::new()),
-                Content::Reference(inner) => (Kind::Other, inner),
-            };
-            self.nodes.push(Node {
-                kind,
-                children: Vec::new(),
-            });
-            let child = self.nodes.len() - 1;
-            self.nodes[parent].children.push(child);
-            self.add_content(child, inner);
-        }
+            }],
+            open: Vec::new(),
+            declarations: Vec::new(),
+        };
+        sax::parse_dom(bytes, &mut builder, charsets)?;
+        Ok(Self {
+            nodes: builder.nodes,
+        })
     }
 
     /// `getTagName()` of an element, `None` for other nodes.
@@ -280,7 +275,7 @@ impl Dom {
             .iter()
             .rev()
             .find_map(|&child| match &self.nodes[child].kind {
-                Kind::Text(text) => Some(text.clone()),
+                Kind::Text(text) | Kind::Data(text) => Some(String::from_utf16_lossy(text)),
                 _ => None,
             })
             .unwrap_or_default()

@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use super::matrix::Matrix;
 use super::normalize::{list_item_pattern, normalize_word};
-use super::strings::{cos_string_text, reverse, to_text, trim};
+use super::strings::{cos_string_text, reverse, trim};
 use super::{TextOutput, TextStripper};
 use crate::sha256::{Sha256, lower_hex};
 use crate::tika::pdf::cos::{Object, Objects, PdfError, PdfResult};
@@ -81,7 +81,7 @@ fn cos_strings_decode_pdf_doc_encoding_and_utf16() {
 fn trim_and_reverse_follow_java() {
     assert_eq!(trim(&units(" \u{1}ab \t")), units("ab").as_slice());
     assert_eq!(reverse(&units("ab\u{1F600}")), units("\u{1F600}ba"));
-    assert!(matches!(to_text(&[0xD800]), Err(PdfError::Unsupported(_))));
+    assert_eq!(escape_units(&[0x61, 0xD800, 0x5C]), "a\\ud800\\u005c");
 }
 
 #[test]
@@ -97,10 +97,10 @@ fn list_items_match_the_first_pattern() {
 #[test]
 fn right_to_left_words_are_reordered() {
     assert_eq!(
-        normalize_word(&units("\u{05D0}\u{05D1}(")).expect("hebrew"),
+        normalize_word(&units("\u{05D0}\u{05D1}(")),
         units(")\u{05D1}\u{05D0}")
     );
-    assert_eq!(normalize_word(&units("abc")).expect("ascii"), units("abc"));
+    assert_eq!(normalize_word(&units("abc")), units("abc"));
 }
 
 /// A `TextOutput` writing the lines `PdfTextHooks.java` logs, with
@@ -131,8 +131,13 @@ impl Recording {
 /// `PdfTextHooks.escape`: UTF-16 units outside printable ASCII, and the
 /// backslash, as `\uxxxx`.
 fn escape(text: &str) -> String {
+    escape_units(&units(text))
+}
+
+/// [`escape`] of a Java string's units.
+fn escape_units(text: &[u16]) -> String {
     let mut escaped = String::new();
-    for unit in text.encode_utf16() {
+    for &unit in text {
         match char::from_u32(u32::from(unit)) {
             Some(character) if (' '..='~').contains(&character) && character != '\\' => {
                 escaped.push(character);
@@ -190,8 +195,8 @@ impl TextOutput for Recording {
         Ok(())
     }
 
-    fn write_string(&mut self, text: &str) -> PdfResult<()> {
-        self.line(&format!("S {}", escape(text)));
+    fn write_string(&mut self, text: &[u16]) -> PdfResult<()> {
+        self.line(&format!("S {}", escape_units(text)));
         Ok(())
     }
 

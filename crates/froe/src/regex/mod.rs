@@ -19,8 +19,10 @@
 //!   from a few deterministic corners (`\b{g}` after a lookahead reached
 //!   the end, §5.9);
 //! * [`RegexError::TooComplex`], froe's refusal where Java's outcome
-//!   depends on its thread's stack size (§9) or the work is unbounded in
-//!   practice. Callers turn it into a refusal, never into a verdict;
+//!   depends on its thread's stack size (§9). Callers turn it into a
+//!   refusal, never into a verdict. The work of one match is not bounded:
+//!   the JDK's matcher always terminates, and froe computes its answer
+//!   however long that takes (§9);
 //! * [`RegexError::Exception`], the exceptions of a reused [`Matcher`]'s
 //!   accessors and replacement methods (§12).
 //!
@@ -113,6 +115,19 @@ impl Pattern {
         self.run(input, matcher::Operation::Matches, Limits::DEFAULT)
     }
 
+    /// [`Pattern::matches`] without the work bound, for a caller whose
+    /// patterns are fixed and whose inputs are bounded, so that the work
+    /// always ends (Tika's type detection): the step count can never pass
+    /// `u64::MAX`, so only the recursion bound (the JVM's stack) and the
+    /// input length remain.
+    pub(crate) fn matches_to_completion(&self, input: &str) -> Result<bool, RegexError> {
+        let limits = Limits {
+            steps: u64::MAX,
+            ..Limits::DEFAULT
+        };
+        self.run(input, matcher::Operation::Matches, limits)
+    }
+
     /// `pattern.matcher(input).find()` on a fresh matcher: whether a match
     /// starts anywhere in the input.
     pub fn find(&self, input: &str) -> Result<bool, RegexError> {
@@ -143,7 +158,7 @@ pub enum RegexError {
     /// `CharSequence` raises (§5.9).
     IndexOutOfBounds(OutOfBounds),
     /// froe refuses: past this bound Java's outcome depends on its stack
-    /// size, or the work is beyond what froe will spend (§9).
+    /// size (§9), or the input is longer than a Java `String` can be.
     TooComplex(Limit),
     /// An exception a reused [`Matcher`] throws: no match to read, no such
     /// group, or an invalid replacement string (§12).
@@ -233,7 +248,7 @@ impl fmt::Display for RegexError {
             Self::Exception(exception) => exception.fmt(formatter),
             Self::TooComplex(limit) => write!(
                 formatter,
-                "the regular expression exceeds froe's {limit} bound, past which Java's outcome depends on its stack size or the work is unbounded"
+                "the regular expression exceeds froe's {limit} bound, past which Java's outcome depends on its JVM: its thread stack size, or the longest String it can hold"
             ),
         }
     }
@@ -332,9 +347,6 @@ pub enum Limit {
     /// recursion, one stack frame per node on the current path (matching,
     /// or `study` at compile time).
     Depth,
-    /// More than [`Limit::MAX_STEPS`] units of work in one call: a node
-    /// call, or one input position a node examines without a call.
-    Steps,
     /// An input longer than a Java `String` can be.
     Length,
 }
@@ -349,15 +361,6 @@ impl Limit {
     /// 2 810 characters, §9) from a shallow caller; Oak's commit stack sits
     /// beneath the matcher, so the bound keeps a wide margin.
     pub const MAX_DEPTH: usize = 1_000;
-    /// The work bound per `matches()` or `find()` call: ten thousand
-    /// million node calls or scanned positions. froe's release build runs
-    /// about 190 million a second, a local JDK 21 the same work about 3.4
-    /// times faster: `.*a.*a.*a.*b` against 500 `a`s took froe 28.6 s and
-    /// that JVM 8.4 s, and against 600 `a`s froe refuses after 54 s where
-    /// the JVM answers in 17 s. A pattern froe refuses keeps the JDK
-    /// matching one value for some 15 s or more, past what an Oak save
-    /// plausibly completes (`java-regex.md` §9).
-    pub const MAX_STEPS: u64 = 10_000_000_000;
 }
 
 impl fmt::Display for Limit {
@@ -365,7 +368,6 @@ impl fmt::Display for Limit {
         formatter.write_str(match self {
             Self::Nesting => "nesting",
             Self::Depth => "recursion-depth",
-            Self::Steps => "work",
             Self::Length => "input-length",
         })
     }
@@ -376,13 +378,11 @@ impl fmt::Display for Limit {
 struct Limits {
     nesting: usize,
     depth: usize,
-    steps: u64,
 }
 
 impl Limits {
     const DEFAULT: Limits = Limits {
         nesting: Limit::MAX_NESTING,
         depth: Limit::MAX_DEPTH,
-        steps: Limit::MAX_STEPS,
     };
 }

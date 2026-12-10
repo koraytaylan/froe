@@ -1,199 +1,394 @@
-//! `PDFBox`'s `DateConverter.toCalendar(String)` for the canonical PDF date
-//! form, and Tika's `DateUtils.formatDate` of the result.
+//! `PDFBox` 2.0.35's `DateConverter.toCalendar(String)`, and how Tika
+//! writes the calendar: `DateUtils.formatDate` (UTC) for the document
+//! information, `SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ")` in the
+//! calendar's own zone for a signature.
 //!
-//! `toCalendar` tries a big-endian parse, then a list of `SimpleDateFormat`
-//! patterns, and accepts whatever consumes the whole text. The port takes
-//! the strings whose big-endian parse is certain to succeed —
-//! `D:YYYYMMDDHHmmSS` with valid fields, then nothing, `Z`, or a `+HH'mm'`
-//! offset Java keeps as it is — answers `None` for blank text, and refuses
-//! every other string: whether those parse depends on paths not ported.
+//! `toCalendar` skips spaces and `D:`, then keeps the longer of two
+//! parses that reach the end of the text or a zone: `parseBigEndianDate`
+//! (`yyyy[MM[dd[HH[mm[ss[.fff]]]]]]` with optional separators, into a
+//! calendar that is not lenient) and the first of `SimpleDateFormat`'s
+//! digit-start or alpha-start patterns (`Locale.ENGLISH`, not lenient).
+//! `parseTZoffset` then reads `Z`, `GMT`, `UTC`, `±hh['][mm][']`
+//! (restrained to ±14 hours), or the rest of the text as a
+//! `TimeZone.getTimeZone` ID, and moves the calendar into that zone
+//! keeping its wall time (`adjustTimeZoneNicely`). Two-digit years resolve
+//! against the current time less 80 years, as the image's do.
 
-use crate::tika::pdf::cos::{PdfError, PdfResult};
+use crate::java::java_decimal_digit;
+use crate::tika::javatime::calendar::{
+    DAY_OF_MONTH, DST_OFFSET, Fields, HOUR_OF_DAY, MILLISECOND, MINUTE, MONTH, SECOND, YEAR,
+    ZONE_OFFSET, compute_fields,
+};
+use crate::tika::javatime::format_iso;
+use crate::tika::javatime::simple_date::{self, Element, Parser};
+use crate::tika::javatime::zone::{self, Zone};
+use std::sync::OnceLock;
+
+/// Milliseconds in an hour.
+const HOUR_MILLIS: i64 = 3_600_000;
+/// Half a day in milliseconds.
+const HALF_DAY: i64 = 12 * HOUR_MILLIS;
+/// A day in milliseconds.
+const DAY: i64 = 2 * HALF_DAY;
+
+/// `ALPHA_START_FORMATS`.
+const ALPHA_START_FORMATS: [&str; 7] = [
+    "EEEE, dd MMM yy hh:mm:ss a",
+    "EEEE, MMM dd, yy hh:mm:ss a",
+    "EEEE, MMM dd, yy 'at' hh:mma",
+    "EEEE, MMM dd, yy",
+    "EEEE MMM dd, yy HH:mm:ss",
+    "EEEE MMM dd HH:mm:ss z yy",
+    "EEEE MMM dd HH:mm:ss yy",
+];
+/// `DIGIT_START_FORMATS`.
+const DIGIT_START_FORMATS: [&str; 8] = [
+    "dd MMM yy HH:mm:ss",
+    "dd MMM yy HH:mm",
+    "yyyy MMM d",
+    "yyyymmddhh:mm:ss",
+    "H:m M/d/yy",
+    "M/d/yy HH:mm:ss",
+    "M/d/yy HH:mm",
+    "M/d/yy",
+];
+
+/// Compiled patterns.
+type Patterns = Vec<Vec<Element>>;
+
+/// The compiled patterns, alpha-start then digit-start.
+fn compiled() -> &'static (Patterns, Patterns) {
+    static PATTERNS: OnceLock<(Patterns, Patterns)> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        (
+            ALPHA_START_FORMATS
+                .iter()
+                .map(|p| simple_date::compile(p))
+                .collect(),
+            DIGIT_START_FORMATS
+                .iter()
+                .map(|p| simple_date::compile(p))
+                .collect(),
+        )
+    })
+}
+
+/// A parsed calendar: its time and zone.
+struct Calendar {
+    /// The time in milliseconds.
+    time: i64,
+    /// `getTimeZone()`.
+    zone: Zone,
+}
+
+/// `newGreg()`'s zone, `SimpleTimeZone(0, "UTC")`.
+fn utc() -> Zone {
+    Zone::Fixed("UTC".to_owned(), 0)
+}
 
 /// `DateConverter.toCalendar(text)` formatted as `DateUtils.formatDate`
 /// writes it (`yyyy-MM-ddTHH:mm:ssZ` in UTC); `None` where `PDFBox`
 /// answers `null`.
-pub(super) fn parse_date(text: &str) -> PdfResult<Option<String>> {
-    if super::strings::java_trim(text).is_empty() {
-        return Ok(None);
-    }
-    canonical(text).map(Some).ok_or_else(|| {
-        PdfError::Unsupported(format!(
-            "DateConverter.toCalendar of a non-canonical date {text:?}"
-        ))
-    })
+pub(super) fn parse_date(text: &str) -> Option<String> {
+    to_calendar(text).map(|calendar| format_iso(calendar.time))
 }
 
 /// `PDSignature.getSignDate()` formatted by Tika's
-/// `SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ")` in the calendar's own time
-/// zone: the fields as written and the offset as `+HHmm`.
-pub(super) fn signature_date(text: &str) -> PdfResult<Option<String>> {
-    if super::strings::java_trim(text).is_empty() {
-        return Ok(None);
+/// `SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.ROOT)` in the
+/// calendar's own time zone.
+pub(super) fn signature_date(text: &str) -> Option<String> {
+    to_calendar(text).map(|calendar| {
+        let fields = compute_fields(calendar.time, &calendar.zone, None, None).values;
+        let offset = (fields[ZONE_OFFSET] + fields[DST_OFFSET]) / 60_000;
+        let sign = if offset < 0 { '-' } else { '+' };
+        let offset = offset.abs();
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{sign}{:04}",
+            fields[YEAR],
+            fields[MONTH] + 1,
+            fields[DAY_OF_MONTH],
+            fields[HOUR_OF_DAY],
+            fields[MINUTE],
+            fields[SECOND],
+            (offset / 60) * 100 + offset % 60
+        )
+    })
+}
+
+/// `String.trim()`'s emptiness.
+fn blank(text: &[u16]) -> bool {
+    text.iter().all(|&unit| unit <= 0x20)
+}
+
+/// `toCalendar(String)`.
+fn to_calendar(text: &str) -> Option<Calendar> {
+    let text: Vec<u16> = text.encode_utf16().collect();
+    if blank(&text) {
+        return None;
     }
-    let Some(([year, month, day, hour, minute, second], offset_minutes)) = parts(text) else {
-        return Err(PdfError::Unsupported(format!(
-            "DateConverter.toCalendar of a non-canonical date {text:?}"
-        )));
+    let mut position = 0;
+    skip_optionals(&text, &mut position, " ");
+    skip_string(&text, "D:", &mut position);
+    let (calendar, end) = parse_from(&text, position)?;
+    (end == text.len()).then_some(calendar)
+}
+
+/// `skipOptionals`: skips characters of `optionals`, answering the last
+/// one that is not a space (or a space).
+fn skip_optionals(text: &[u16], position: &mut usize, optionals: &str) -> u16 {
+    let mut last = u16::from(b' ');
+    while let Some(&unit) = text.get(*position) {
+        if !optionals.encode_utf16().any(|optional| optional == unit) {
+            break;
+        }
+        if unit != u16::from(b' ') {
+            last = unit;
+        }
+        *position += 1;
+    }
+    last
+}
+
+/// `skipString`.
+fn skip_string(text: &[u16], victim: &str, position: &mut usize) -> bool {
+    let victim: Vec<u16> = victim.encode_utf16().collect();
+    if text.get(*position..*position + victim.len()) == Some(&victim[..]) {
+        *position += victim.len();
+        return true;
+    }
+    false
+}
+
+/// `parseTimeField`: up to `length` ASCII digits, or `remedy` when there
+/// are none.
+fn parse_time_field(text: &[u16], position: &mut usize, length: usize, remedy: i32) -> i32 {
+    let start = *position;
+    let limit = start + length.min(text.len().saturating_sub(start));
+    let mut value: i32 = 0;
+    let mut index = start;
+    while index < limit {
+        let digit = i32::from(text[index]) - i32::from(b'0');
+        if !(0..=9).contains(&digit) {
+            break;
+        }
+        value = value.wrapping_mul(10).wrapping_add(digit);
+        index += 1;
+    }
+    if index == start {
+        return remedy;
+    }
+    *position = index;
+    value
+}
+
+/// `parseDate(text, where)`: the calendar and where it ended.
+fn parse_from(text: &[u16], start: usize) -> Option<(Calendar, usize)> {
+    let trimmed: Vec<u16> = {
+        let first = text.iter().position(|&unit| unit > 0x20)?;
+        let last = text.iter().rposition(|&unit| unit > 0x20)?;
+        text[first..=last].to_vec()
     };
-    let sign = if offset_minutes < 0 { '-' } else { '+' };
-    let magnitude = offset_minutes.abs();
-    Ok(Some(format!(
-        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{sign}{:02}{:02}",
-        magnitude / 60,
-        magnitude % 60
-    )))
-}
-
-/// A canonical date's fields as written (`[year, month, day, hour, minute,
-/// second]`) and its offset in minutes east of UTC; `None` when `text` is
-/// not one.
-fn parts(text: &str) -> Option<([i64; 6], i64)> {
-    let body = text.strip_prefix("D:")?;
-    let bytes = body.as_bytes();
-    if bytes.len() < 14 || !bytes[..14].iter().all(u8::is_ascii_digit) {
+    if trimmed == [u16::from(b'D'), u16::from(b':')] {
         return None;
     }
-    let field =
-        |start: usize, length: usize| -> i64 { body[start..start + length].parse().unwrap_or(-1) };
-    let (year, month, day) = (field(0, 4), field(4, 2), field(6, 2));
-    let (hour, minute, second) = (field(8, 2), field(10, 2), field(12, 2));
-    let valid = (1600..=9999).contains(&year)
-        && (1..=12).contains(&month)
-        && (1..=days_in_month(year, month)).contains(&day)
-        && hour < 24
-        && minute < 60
-        && second < 60;
-    if !valid {
-        return None;
-    }
-    let offset_minutes = offset(&body[14..])?;
-    Some(([year, month, day, hour, minute, second], offset_minutes))
-}
-
-/// The UTC rendering of a canonical date, or `None` when `text` is not one.
-fn canonical(text: &str) -> Option<String> {
-    let ([year, month, day, hour, minute, second], offset_minutes) = parts(text)?;
-    let local = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    let utc = local - offset_minutes * 60;
-    let (days, seconds) = (utc.div_euclid(86_400), utc.rem_euclid(86_400));
-    let (year, month, day) = civil_from_days(days);
-    Some(format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        seconds / 3600,
-        seconds / 60 % 60,
-        seconds % 60
-    ))
-}
-
-/// The offset after the time, in minutes east of UTC: nothing and `Z` are
-/// UTC, `+HH'mm'` (the closing quote optional) within −12:00 and +14:00,
-/// which `restrainTZoffset` keeps unchanged.
-fn offset(text: &str) -> Option<i64> {
-    if text.is_empty() || text == "Z" {
-        return Some(0);
-    }
-    let (sign, rest) = match text.as_bytes().first()? {
-        b'+' => (1, &text[1..]),
-        b'-' => (-1, &text[1..]),
-        _ => return None,
-    };
-    let rest = rest.strip_suffix('\'').unwrap_or(rest);
-    let (hours, minutes) = rest.split_once('\'')?;
-    if hours.len() != 2 || minutes.len() != 2 {
-        return None;
-    }
-    if !hours
-        .bytes()
-        .chain(minutes.bytes())
-        .all(|byte| byte.is_ascii_digit())
+    let mut longest: Option<(Calendar, usize)> = None;
+    let mut position = start;
+    skip_optionals(text, &mut position, " ");
+    let start_position = position;
+    if let Some(mut calendar) = parse_big_endian_date(text, &mut position)
+        && (position == text.len() || parse_tz_offset(text, &mut calendar, &mut position))
     {
+        if position == text.len() {
+            return Some((calendar, position));
+        }
+        longest = Some((calendar, position));
+    }
+    position = start_position;
+    let (alpha, digit) = compiled();
+    let formats = if text
+        .get(start_position)
+        .copied()
+        .and_then(java_decimal_digit)
+        .is_some()
+    {
+        digit
+    } else {
+        alpha
+    };
+    if let Some(mut calendar) = parse_simple_date(text, formats, &mut position)
+        && (position == text.len() || parse_tz_offset(text, &mut calendar, &mut position))
+    {
+        if position == text.len() {
+            return Some((calendar, position));
+        }
+        if longest
+            .as_ref()
+            .is_none_or(|(_, length)| position > *length)
+        {
+            longest = Some((calendar, position));
+        }
+    }
+    // Without a longest date `parseDate` leaves the position where it was,
+    // which `toCalendar` then finds short of the end.
+    longest
+}
+
+/// `parseBigEndianDate`.
+fn parse_big_endian_date(text: &[u16], position: &mut usize) -> Option<Calendar> {
+    let start = *position;
+    let mut at = start;
+    let year = parse_time_field(text, &mut at, 4, 0);
+    if at != start + 4 {
         return None;
     }
-    let (hours, minutes): (i64, i64) = (hours.parse().ok()?, minutes.parse().ok()?);
-    let total = sign * (hours * 60 + minutes);
-    (minutes < 60 && (-12 * 60..=14 * 60).contains(&total)).then_some(total)
-}
-
-/// The days of `month` in the proleptic Gregorian `year`.
-fn days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
+    skip_optionals(text, &mut at, "/- ");
+    let month = parse_time_field(text, &mut at, 2, 1) - 1;
+    skip_optionals(text, &mut at, "/- ");
+    let day = parse_time_field(text, &mut at, 2, 1);
+    skip_optionals(text, &mut at, " T");
+    let hour = parse_time_field(text, &mut at, 2, 0);
+    skip_optionals(text, &mut at, ": ");
+    let minute = parse_time_field(text, &mut at, 2, 0);
+    skip_optionals(text, &mut at, ": ");
+    let second = parse_time_field(text, &mut at, 2, 0);
+    if skip_optionals(text, &mut at, ".") == u16::from(b'.') {
+        parse_time_field(text, &mut at, 19, 0);
     }
+    let mut fields = Fields::new();
+    fields.set(MILLISECOND, 0);
+    for (field, value) in [
+        (YEAR, year),
+        (MONTH, month),
+        (DAY_OF_MONTH, day),
+        (HOUR_OF_DAY, hour),
+        (MINUTE, minute),
+        (SECOND, second),
+    ] {
+        fields.set(field, value);
+    }
+    let zone = utc();
+    let time = fields.compute_time(&zone, false)?;
+    *position = at;
+    skip_optionals(text, position, " ");
+    Some(Calendar { time, zone })
 }
 
-/// Days since 1970-01-01 of a Gregorian date.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let month_index = (month + 9) % 12;
-    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
+/// `parseSimpleDate`: the first pattern that parses, each in a fresh
+/// calendar.
+fn parse_simple_date(
+    text: &[u16],
+    formats: &[Vec<Element>],
+    position: &mut usize,
+) -> Option<Calendar> {
+    let century = simple_date::century_start(simple_date::now());
+    for elements in formats {
+        let parser = Parser {
+            elements,
+            lenient: false,
+            century,
+            default_zone: "Etc/UTC",
+        };
+        if let Some(parsed) = parser.parse(text, *position, utc()) {
+            *position = parsed.end;
+            skip_optionals(text, position, " ");
+            return Some(Calendar {
+                time: parsed.time,
+                zone: parsed.zone,
+            });
+        }
+    }
+    None
 }
 
-/// The Gregorian date of a day count since 1970-01-01.
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
+/// `restrainTZoffset`.
+fn restrain_offset(proposed: i64) -> i64 {
+    if (-14 * HOUR_MILLIS..=14 * HOUR_MILLIS).contains(&proposed) {
+        return proposed;
+    }
+    let proposed = ((proposed + HALF_DAY) % DAY + DAY) % DAY;
+    if proposed == 0 {
+        return HALF_DAY;
+    }
+    (proposed - HALF_DAY) % HALF_DAY
+}
+
+/// `parseTZoffset`: whether a zone was read; the calendar moves into it.
+fn parse_tz_offset(text: &[u16], calendar: &mut Calendar, position: &mut usize) -> bool {
+    let initial = *position;
+    let mut at = initial;
+    let mut sign = skip_optionals(text, &mut at, "Z+- ");
+    let had_gmt = sign == u16::from(b'Z')
+        || skip_string(text, "GMT", &mut at)
+        || skip_string(text, "UTC", &mut at);
+    if had_gmt {
+        sign = skip_optionals(text, &mut at, "+- ");
+    }
+    let hours = parse_time_field(text, &mut at, 2, -999);
+    skip_optionals(text, &mut at, "': ");
+    let minutes = parse_time_field(text, &mut at, 2, 0);
+    skip_optionals(text, &mut at, "' ");
+    let zone = if hours != -999 {
+        let hour_sign = if sign == u16::from(b'-') { -1 } else { 1 };
+        let offset = restrain_offset(
+            hour_sign * (i64::from(hours) * HOUR_MILLIS + i64::from(minutes) * 60_000),
+        );
+        Zone::Fixed("offset".to_owned(), i32::try_from(offset).unwrap_or(0))
+    } else if !had_gmt {
+        let rest = &text[initial..];
+        let first = rest.iter().position(|&unit| unit > 0x20);
+        let id = match first {
+            Some(first) => {
+                let last = rest.iter().rposition(|&unit| unit > 0x20).unwrap_or(first);
+                String::from_utf16_lossy(&rest[first..=last])
+            }
+            None => String::new(),
+        };
+        let zone = zone::time_zone(&id);
+        if zone.id() == "GMT" {
+            return false;
+        }
+        at = text.len();
+        zone
     } else {
-        month_index - 9
+        Zone::Fixed("GMT".to_owned(), 0)
     };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
+    // `adjustTimeZoneNicely`: the offset in whole minutes, subtracted.
+    let fields = compute_fields(calendar.time, &zone, None, None).values;
+    let offset = (fields[ZONE_OFFSET] + fields[DST_OFFSET]) / 60_000;
+    calendar.time -= i64::from(offset) * 60_000;
+    calendar.zone = zone;
+    *position = at;
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// `pdf-gaps/pdfbox-dates.txt`: the image's `toCalendar` over crafted
+    /// strings, as `formatDate` and as a signature date.
     #[test]
-    fn canonical_dates_format_in_utc() {
-        assert_eq!(
-            parse_date("D:20010920125919+00'00'").unwrap().as_deref(),
-            Some("2001-09-20T12:59:19Z")
-        );
-        assert_eq!(
-            parse_date("D:20010101003000+01'00'").unwrap().as_deref(),
-            Some("2000-12-31T23:30:00Z")
-        );
-        assert_eq!(
-            parse_date("D:20000228233000-01'00").unwrap().as_deref(),
-            Some("2000-02-29T00:30:00Z")
-        );
-        assert_eq!(
-            parse_date("D:20011231235959Z").unwrap().as_deref(),
-            Some("2001-12-31T23:59:59Z")
-        );
-        assert_eq!(parse_date(" ").unwrap(), None);
-        assert!(parse_date("2001").is_err());
-        assert!(parse_date("D:20010230000000").is_err());
-    }
-
-    #[test]
-    fn signature_dates_keep_their_zone() {
-        assert_eq!(
-            signature_date("D:20010101003000-05'30'")
-                .unwrap()
-                .as_deref(),
-            Some("2001-01-01T00:30:00-0530")
-        );
-        assert_eq!(
-            signature_date("D:20011231235959Z").unwrap().as_deref(),
-            Some("2001-12-31T23:59:59+0000")
-        );
-        assert_eq!(signature_date("").unwrap(), None);
+    fn dates_follow_the_images_pdfbox() {
+        let table = crate::tika::test_fixtures::text("pdf-gaps", "pdfbox-dates.txt");
+        let mut checked = 0;
+        for line in table.lines() {
+            let (key, expected) = line.split_once('\t').unwrap();
+            let units: Vec<u16> = if key == "-" {
+                Vec::new()
+            } else {
+                (0..key.len())
+                    .step_by(4)
+                    .map(|index| u16::from_str_radix(&key[index..index + 4], 16).unwrap())
+                    .collect()
+            };
+            let input = String::from_utf16(&units).unwrap();
+            let found = match (parse_date(&input), signature_date(&input)) {
+                (Some(date), Some(signed)) => format!("{date}\t{signed}"),
+                _ => "NULL".to_owned(),
+            };
+            assert_eq!(found, expected, "{input:?}");
+            checked += 1;
+        }
+        assert!(checked > 400, "{checked}");
     }
 }

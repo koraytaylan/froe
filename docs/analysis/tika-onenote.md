@@ -163,7 +163,7 @@ check_corpus allows one refusal, and the corpus has exactly one:
 
 - `e007`, an object that refers to itself after writing text. The image writes about 20,000 characters, then throws `StackOverflowError`. froe fails the parse with no write limit and with limit 0. Under the two limits that cut that text, it refuses with `Undecidable::StackDepth`, because whether the limit or the stack comes first depends on the image's thread stack.
 
-The other refusals never occur in the corpus. Each one covers an input whose outcome in the image depends on its heap or thread stack (`Undecidable::Heap`, `StackDepth`, or `Hang` for the fragment loop), not on the bytes, or one froe does not reproduce (`Unsupported`: the walk budget, a decoder the caller lacks):
+The other refusals never occur in the corpus. Each one covers an input whose outcome in the image depends on its heap or thread stack (`Undecidable::Heap`, `StackDepth`, or `Hang` for the fragment loop), not on the bytes:
 
 - A file node list nested deeper than 64 levels.
 - A fragment chain that revisits a fragment more than three times without growing. The image would loop until its heap is exhausted. If the list does grow, the image throws `OutOfMemoryError` and froe fails the parse.
@@ -173,8 +173,8 @@ The other refusals never occur in the corpus. Each one covers an input whose out
   - If it follows a reference cycle that writes nothing, froe fails the parse, like the image's `StackOverflowError`.
   - If the cycle writes text and there is no write limit, froe also fails the parse.
   - If the cycle writes text and there is a write limit, froe refuses: whether the image hits the limit or overflows its stack first is not determined by the input.
-- More than 2,000,000 walked nodes, which happens when shared references multiply the walk.
-- A decoding (US-ASCII, UTF-16LE, ISO-8859-1) the caller's `JavaCharsets` does not have. Two or more undecodable authors are also refused, because their distinct count is open.
+
+Shared references multiply the walk: an object referred to twice by each of n nested objects is walked 2^n times, and the image does walk them all (70 s for n = 10 in an author chain, 440 s for n = 16). Every walk that writes text is bounded by the write limit or `SecureContentHandler`'s zip-bomb check; a walk of an object that writes nothing, gives no stream exception and stays within the depth bound leaves only the author flags it ends with and the position it seeks to, so froe walks each (object, author flags) pair once and replays that outcome (`onenote-dag.zip` pins it). Decoding uses the JDK's own decoders (`charsets::decode_fixed`).
 
 ## 6. Input stream
 

@@ -34,5 +34,5 @@ fn the_study_heading_reads_the_callers_metadata() {
     metadata.set_name("Study Identifier", "S1");
     let text =
         froe::tika::isatab::parse_isatab(b"x", "application/x-isatab", &mut metadata, options);
-    assert_eq!(text, Ok("\n".repeat(10) + "STUDY S1"));
+    assert_eq!(text, Ok(("\n".repeat(10) + "STUDY S1").into()));
 }

@@ -18,6 +18,12 @@ impl Parser<'_, '_> {
             return self.scan_start_element11();
         }
         let Some(mut element) = self.scan_qname(NameType::ElementStart)? else {
+            // A failed scanQName leaves its character unread, so
+            // seekCloseOfStartTag fails next, whatever the QName held
+            // (only the message, which this port does not keep, names it).
+            if self.stax {
+                return fatal("ElementUnterminated");
+            }
             return Err(Error::Undecidable(
                 crate::tika::Undecidable::JvmHistory,
                 "a start tag Xerces names from a recycled QName".into(),
@@ -126,6 +132,11 @@ impl Parser<'_, '_> {
     /// `XMLNSDocumentScannerImpl.scanAttribute(attributes)`.
     fn scan_attribute(&mut self) -> Result<()> {
         let Some(mut name) = self.scan_qname(NameType::AttributeName)? else {
+            // The unread character is not `=`: only the message names
+            // the recycled QName.
+            if self.stax {
+                return fatal("EqRequiredInAttribute");
+            }
             return Err(Error::Undecidable(
                 crate::tika::Undecidable::JvmHistory,
                 "an attribute Xerces names from a recycled QName".into(),

@@ -154,19 +154,17 @@ pub(crate) enum EntryEnd {
     /// The read that threw would have delivered some of the bytes: which
     /// of them a caller saw first depends on its read sizes.
     ThrowsWithin(ZipError),
-    /// The entry inflates past [`ENTRY_LIMIT`]: froe stops reading it.
-    Oversized,
 }
-
-/// How much of one entry [`ZipInputStream::read_entry`] holds in memory.
-pub(crate) const ENTRY_LIMIT: usize = 1 << 28;
 
 /// An entry's data read to its end, and how it ended.
 #[derive(Clone, Debug)]
 pub(crate) struct EntryData {
     /// The bytes the reads delivered (for [`EntryEnd::ThrowsWithin`]:
-    /// those the reads delivered with reads of 64 KiB).
+    /// those the reads delivered with reads of 64 KiB), or only their
+    /// first ones where the caller let the rest go.
     pub(crate) bytes: Vec<u8>,
+    /// How many bytes the reads delivered.
+    pub(crate) length: u64,
     /// How the reads ended.
     pub(crate) end: EntryEnd,
 }
@@ -440,7 +438,21 @@ impl<'a> ZipInputStream<'a> {
     /// Reads the current entry to its end, as a caller reading until `-1`
     /// would, and says how it ended.
     pub(crate) fn read_entry(&mut self) -> EntryData {
+        self.read_entry_keeping(usize::MAX, &mut |_| true)
+    }
+
+    /// [`ZipInputStream::read_entry`], holding the bytes past the first
+    /// `decide_at` only where `keep`, shown those first bytes once they
+    /// are read, answers true: the rest is still inflated and checked, as
+    /// `closeEntry` does, without being held.
+    pub(crate) fn read_entry_keeping(
+        &mut self,
+        decide_at: usize,
+        keep: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> EntryData {
         let mut bytes = Vec::new();
+        let mut length: u64 = 0;
+        let mut keeping = None;
         let mut chunk = vec![0u8; 1 << 16];
         let stored = self
             .entry
@@ -450,17 +462,18 @@ impl<'a> ZipInputStream<'a> {
         loop {
             match self.read(&mut chunk) {
                 Ok(Some(count)) => {
-                    bytes.extend_from_slice(&chunk[..count]);
-                    if bytes.len() > ENTRY_LIMIT {
-                        return EntryData {
-                            bytes,
-                            end: EntryEnd::Oversized,
-                        };
+                    length += count as u64;
+                    if keeping != Some(false) {
+                        bytes.extend_from_slice(&chunk[..count]);
+                    }
+                    if keeping.is_none() && bytes.len() >= decide_at {
+                        keeping = Some(keep(&bytes));
                     }
                 }
                 Ok(None) => {
                     return EntryData {
                         bytes,
+                        length,
                         end: EntryEnd::Complete,
                     };
                 }
@@ -475,14 +488,14 @@ impl<'a> ZipInputStream<'a> {
                         // meets the error, discarding what that read had
                         // decoded: unless nothing at all came before it.
                         self.data_error
-                            .is_some_and(|discarded| !bytes.is_empty() || discarded != 0)
+                            .is_some_and(|discarded| length != 0 || discarded != 0)
                     };
                     let end = if within {
                         EntryEnd::ThrowsWithin(error)
                     } else {
                         EntryEnd::ThrowsAfter(error)
                     };
-                    return EntryData { bytes, end };
+                    return EntryData { bytes, length, end };
                 }
             }
         }
