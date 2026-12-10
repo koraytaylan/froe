@@ -333,6 +333,7 @@ impl<'a> Session<'a> {
         let deletes = &self.deletes;
         let new_paths = &self.new_paths;
         let new_segment = self.new_segment.clone();
+        let mut applied = false;
         let mut init = |segments: &mut Vec<LiveSegment>, names: &mut Vec<String>| -> Result<i64> {
             let mut any_new = false;
             let mut emptied: Vec<String> = Vec::new();
@@ -346,6 +347,7 @@ impl<'a> Session<'a> {
                     apply_to_existing(files, segment, deletes)?
                 };
                 any_new |= newly > 0;
+                applied |= newly > 0;
                 if segment.deleted_count() == segment.document_count {
                     emptied.push(segment.name.clone());
                 }
@@ -372,6 +374,7 @@ impl<'a> Session<'a> {
         let prepare: Option<&mut merge::MergeInit<'_>> =
             if deferred { Some(&mut init) } else { None };
         self.version = merge::maybe_merge(&mut context, &mut self.segments, self.version, prepare)?;
+        self.outcome.merge_init_deletes |= applied;
         Ok(())
     }
 

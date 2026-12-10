@@ -137,6 +137,15 @@ pub struct SessionOutcome {
     /// order: `0` for its flush, then each merge that wrote a segment —
     /// the clock readings a descriptor records.
     pub readings: Vec<usize>,
+    /// Whether a merge the near-real-time reader chose had its
+    /// `_mergeInit` apply some of the session's deletes to its segments.
+    /// Under Oak's `ConcurrentMergeScheduler` that merge runs on its own
+    /// thread while the session's thread goes on to `close`, whose
+    /// `applyAllDeletes` may reach those segments first: what Lucene
+    /// writes then depends on which thread the scheduler runs first.
+    /// This session wrote the merge thread's outcome, which a
+    /// `SerialMergeScheduler` always writes.
+    pub merge_init_deletes: bool,
 }
 
 impl SessionOutcome {

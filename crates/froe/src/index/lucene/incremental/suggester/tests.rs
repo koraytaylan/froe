@@ -215,7 +215,9 @@ fn descriptors(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, (bool, i64
     clippy::too_many_lines,
     reason = "one replay of a probe script, read top to bottom"
 )]
-fn replay(script: &str) {
+/// Replays `script`, returning for each close whether a merge's
+/// `_mergeInit` applied the session's deletes.
+fn replay(script: &str) -> Vec<bool> {
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lucene-incremental/suggest");
     let text = std::fs::read_to_string(root.join("sugscripts").join(script)).unwrap();
@@ -231,11 +233,14 @@ fn replay(script: &str) {
     let mut calls: Vec<WriterCall> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let mut closes = 0;
+    let mut raced = Vec::new();
+    let mut policy = MergePolicyChoice::Tiered;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words[0] {
             "open" => {
                 calls.clear();
+                policy = MergePolicyChoice::from_definition(words.get(2).copied());
                 if words[1] == "reindex" {
                     data.clear();
                     suggest.clear();
@@ -282,7 +287,7 @@ fn replay(script: &str) {
                 timestamps.extend(merged);
                 let settings = WriterSettings {
                     codec: SegmentCodec::Oak,
-                    merge_policy: MergePolicyChoice::Tiered,
+                    merge_policy: policy,
                     timestamps,
                     near_real_time,
                 };
@@ -305,6 +310,7 @@ fn replay(script: &str) {
                     &settings,
                 )
                 .unwrap_or_else(|error| panic!("{script} close {closes}: {error}"));
+                raced.push(outcome.merge_init_deletes);
                 for name in &outcome.removed {
                     data.remove(name);
                 }
@@ -324,7 +330,9 @@ fn replay(script: &str) {
                 );
                 for (name, bytes) in &data {
                     let extension = name.rsplit_once('.').map(|(_, extension)| extension);
-                    if name.starts_with("segments") || matches!(extension, Some("del" | "si")) {
+                    if name.starts_with("segments")
+                        || matches!(extension, Some("del" | "si" | "cfs" | "cfe"))
+                    {
                         assert!(
                             *bytes == expected.files[name],
                             "{script} close {closes}: {name} differs"
@@ -380,25 +388,46 @@ fn replay(script: &str) {
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
+    raced
 }
 
 /// Updates and a delete with the suggester rebuilt, a commit inside the
 /// update interval, one with nothing to write, and a reindex.
 #[test]
 fn oak_s_writer_sessions_with_the_suggester_leave_lucene_s_files() {
-    replay("s1");
+    assert!(!replay("s1").contains(&true));
 }
 
 /// Ten segments merged in a commit that also deletes from the oldest: the
 /// near-real-time reader has the merge chosen before the delete applies.
 #[test]
 fn a_merge_chosen_by_the_near_real_time_reader_precedes_the_deletes() {
-    replay("s2");
+    // The merge's `_mergeInit` applied the deletes: under Oak's
+    // `ConcurrentMergeScheduler` the writer's `close` may have first.
+    assert!(replay("s2").contains(&true));
 }
 
 /// The same with the oldest segment emptied: Lucene drops it at
 /// `_mergeInit` and merges the other nine.
 #[test]
 fn a_segment_the_merge_empties_is_dropped_from_it() {
-    replay("s3");
+    assert!(replay("s3").contains(&true));
+}
+
+/// Ten small segments written under `NoMergePolicy`, then a commit that
+/// deletes every document of them: the reader's `TieredMergePolicy`
+/// chooses the ten before the deletes apply, `_mergeInit` drops all ten,
+/// and the merge writes nothing — though it took a segment name.
+#[test]
+fn a_merge_whose_segments_the_deletes_all_empty_writes_nothing() {
+    assert_eq!(replay("s4").last(), Some(&true));
+}
+
+/// Twenty-two segments, twenty-one written under `NoMergePolicy`: one
+/// near-real-time reader's `findMerges` chooses two merges of ten, run in
+/// turn.
+#[test]
+fn one_reader_runs_two_merges_in_turn() {
+    // No delete reaches a merging segment: either scheduler writes this.
+    assert!(!replay("s5").contains(&true));
 }

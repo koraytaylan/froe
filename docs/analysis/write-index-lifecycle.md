@@ -1048,11 +1048,34 @@ kept at commit as `DefaultIndexWriter.close(now)` keeps it (oak-lucene
   records nothing. `:suggest-data/lastUpdated` is written (and counts as
   `indexUpdated`) after a build.
 
+* **The merge scheduler.** `IndexWriterUtils.getIndexWriterConfig` gives
+  the writer a `SerialMergeScheduler` when the directory is remote
+  (`DefaultDirectoryFactory` without an `IndexCopier`) and otherwise a
+  `ConcurrentMergeScheduler` with `setMaxMergesAndThreads(1, 1)`
+  (`oak.indexer.writerMaxMerges`/`writerMaxThreads`); Sling's
+  `LuceneIndexProviderService` enables copy-on-write by default, so the
+  synchronous writer merges on one thread of its own. Without a
+  near-real-time reader the session's deletes are applied before
+  `maybeMerge` and `close` waits for the merges: the result is the serial
+  one. With the reader, a chosen merge starts while the committing thread
+  builds the suggester and closes; when the session's deletes reach a
+  document of the merge's segments, whether the merge's `_mergeInit` or
+  `close`'s `applyAllDeletes` applies them first changes the segments
+  merged (a segment emptied first is merged rather than dropped) and the
+  `version`: froe refuses that commit (`R-merge-scheduling`). The reader's
+  merges are otherwise bound to names in order on the one merge thread, as
+  the serial scheduler binds them.
+
 `incremental/suggester/tests.rs` replays scripts run through Oak's own
-`DefaultIndexWriterFactory` in the image (`SugProbe.java`): `:data` as
-above and every `:suggest-data` file byte for byte, across a first build,
-rebuilds over a previous build, a reindex, a merge the reader chose before
-the deletes and a segment the merge's deletes emptied.
+`DefaultIndexWriterFactory` in the image (`SugProbe.java`, a serial
+scheduler; `open … <policy>` sets the session's `mergePolicy`): `:data`
+as above and every `:suggest-data` file byte for byte, across a first
+build, rebuilds over a previous build, a reindex, a merge the reader chose
+before the deletes, a segment the merge's deletes emptied, a merge whose
+ten segments the deletes all emptied (`s4`: dropped at `_mergeInit`, it
+writes nothing but takes a segment name), and two merges one reader chose
+(`s5`). Each run reports whether a merge's `_mergeInit` applied deletes,
+the case `R-merge-scheduling` refuses.
 
 *Correction (plan 0012) — a definition without `indexRules` on this path.*
 Reproduced rather than refused, from `oak-search` 1.90.0:

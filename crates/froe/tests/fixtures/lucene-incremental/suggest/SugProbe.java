@@ -59,6 +59,11 @@ public class SugProbe {
                             if (child.startsWith(":")) defn.getChildNode(child).remove();
                         }
                     }
+                    if (p.length > 2) {
+                        defn.setProperty("mergePolicy", p[2]);
+                    } else if (a.length <= 2) {
+                        defn.removeProperty("mergePolicy");
+                    }
                     LuceneIndexDefinition def = new LuceneIndexDefinition(root.getNodeState(),
                             defn.getNodeState(), "/oak:index/lucene");
                     w = factory.newInstance(def, defn, CommitInfo.EMPTY, p[1].equals("reindex"));

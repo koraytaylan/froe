@@ -24,7 +24,7 @@ use crate::index::lucene::incremental::{
 };
 use crate::index::lucene::segment_reader::IndexFiles;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
-use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::index::definition_update::STORED_DEFINITION_CHILD;
 use crate::writer::record_writer::SegmentSink;
@@ -320,7 +320,9 @@ fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String
 }
 
 /// One writer session over `files` replaying `plan`, its scratch space the
-/// `attempt`-th under `work`.
+/// `attempt`-th under `work`; refused (`R-merge-scheduling`) when Oak's
+/// concurrent merge thread and the committing thread race to apply its
+/// deletes.
 fn replay(
     index_path: &str,
     (files, listing): (&DataFiles<'_>, &[String]),
@@ -331,7 +333,7 @@ fn replay(
 ) -> EditResult<crate::index::lucene::incremental::SessionOutcome> {
     let runs_path = work.join(format!("runs-{attempt}"));
     let runs = RunLocation::new(&runs_path, "sync-lucene");
-    std::fs::create_dir_all(&runs_path)
+    let outcome = std::fs::create_dir_all(&runs_path)
         .map_err(crate::Error::from)
         .and_then(|()| {
             run_session(
@@ -346,7 +348,18 @@ fn replay(
                 settings,
             )
         })
-        .map_err(|error| sync_lucene_failure(index_path, error))
+        .map_err(|error| sync_lucene_failure(index_path, error))?;
+    if outcome.merge_init_deletes {
+        return Err(EditError::rule(
+            "R-merge-scheduling",
+            index_path,
+            "the suggester's near-real-time reader chose a merge before the commit's deletes \
+             reached its segments; Oak's ConcurrentMergeScheduler runs it on its own thread, \
+             and whether its _mergeInit or the writer's close applies those deletes first is \
+             the consumer JVM's thread scheduling",
+        ));
+    }
+    Ok(outcome)
 }
 
 /// Runs `run` with the clock `IndexWriter.setDiagnostics` reads: each

@@ -1,0 +1,56 @@
+updated=true
+:data exists=true
+  @dirListing=[_6.cfe, _b.cfe, _3.si, _1.cfe, _1.si, _7.cfs, _a.si, _2.cfs, _1.cfs, _6.cfs, _2.cfe, _7.cfe, _7.si, segments.gen, _5.si, _9.si, _a.cfe, _0.si, _2.si, _0.cfs, _5.cfs, _4.cfe, _3.cfe, _b.si, _8.cfe, _9.cfs, _a.cfs, _0.cfe, _b.cfs, _3.cfs, _5.cfe, _4.cfs, _9.cfe, _4.si, _8.cfs, _6.si, _8.si, segments_c]
+  _0.cfe 182
+  _0.cfs 689
+  _0.si 232
+  _1.cfe 182
+  _1.cfs 689
+  _1.si 232
+  _2.cfe 182
+  _2.cfs 496
+  _2.si 232
+  _3.cfe 182
+  _3.cfs 496
+  _3.si 232
+  _4.cfe 182
+  _4.cfs 496
+  _4.si 232
+  _5.cfe 182
+  _5.cfs 496
+  _5.si 232
+  _6.cfe 182
+  _6.cfs 496
+  _6.si 232
+  _7.cfe 182
+  _7.cfs 496
+  _7.si 232
+  _8.cfe 182
+  _8.cfs 496
+  _8.si 232
+  _9.cfe 182
+  _9.cfs 496
+  _9.si 232
+  _a.cfe 182
+  _a.cfs 496
+  _a.si 232
+  _b.cfe 182
+  _b.cfs 496
+  _b.si 232
+  segments.gen 20
+  segments_c 477
+:suggest-data exists=true
+  @lastUpdated=2001-09-09T03:55:00.000Z
+  @dirListing=[_b.si, _b.fnm, _b_Lucene41_0.tip, _b_Lucene45_0.dvd, _b.fdx, segments.gen, _b.fdt, _b_Lucene45_0.dvm, _b_Lucene41_0.doc, _b_Lucene41_0.tim, segments_c]
+  _b.fdt 44
+  _b.fdx 45
+  _b.fnm 383
+  _b.si 350
+  _b_Lucene41_0.doc 233
+  _b_Lucene41_0.tim 1151
+  _b_Lucene41_0.tip 91
+  _b_Lucene45_0.dvd 451
+  _b_Lucene45_0.dvm 95
+  segments.gen 20
+  segments_c 81
+:status @lastUpdated=2001-09-09T03:55:00.000Z

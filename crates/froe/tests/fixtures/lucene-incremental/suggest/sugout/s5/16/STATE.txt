@@ -1,0 +1,68 @@
+updated=true
+:data exists=true
+  @dirListing=[_6.cfe, _3.si, _7.cfs, _a.si, _f.cfe, _6.cfs, _7.cfe, _d.si, _e.cfe, _7.si, _2.si, _5.cfs, _4.cfe, _3.cfe, _b.si, _e.cfs, segments_g, _3.cfs, _5.cfe, _e.si, _4.cfs, _f.cfs, _6.si, _b.cfe, _1.si, _1.cfe, _c.cfs, _2.cfs, _c.si, _1.cfs, _2.cfe, _d.cfs, _f.si, segments.gen, _5.si, _9.si, _a.cfe, _0.si, _0.cfs, _8.cfe, _9.cfs, _d.cfe, _a.cfs, _0.cfe, _b.cfs, _9.cfe, _4.si, _8.cfs, _c.cfe, _8.si]
+  _0.cfe 182
+  _0.cfs 499
+  _0.si 232
+  _1.cfe 182
+  _1.cfs 499
+  _1.si 232
+  _2.cfe 182
+  _2.cfs 499
+  _2.si 232
+  _3.cfe 182
+  _3.cfs 499
+  _3.si 232
+  _4.cfe 182
+  _4.cfs 499
+  _4.si 232
+  _5.cfe 182
+  _5.cfs 499
+  _5.si 232
+  _6.cfe 182
+  _6.cfs 499
+  _6.si 232
+  _7.cfe 182
+  _7.cfs 499
+  _7.si 232
+  _8.cfe 182
+  _8.cfs 499
+  _8.si 232
+  _9.cfe 182
+  _9.cfs 499
+  _9.si 232
+  _a.cfe 182
+  _a.cfs 499
+  _a.si 232
+  _b.cfe 182
+  _b.cfs 499
+  _b.si 232
+  _c.cfe 182
+  _c.cfs 499
+  _c.si 232
+  _d.cfe 182
+  _d.cfs 499
+  _d.si 232
+  _e.cfe 182
+  _e.cfs 499
+  _e.si 232
+  _f.cfe 182
+  _f.cfs 499
+  _f.si 232
+  segments.gen 20
+  segments_g 621
+:suggest-data exists=true
+  @lastUpdated=2001-09-09T04:41:40.000Z
+  @dirListing=[_f.fdx, _f.fnm, _f_Lucene45_0.dvm, segments_g, _f.si, _f_Lucene45_0.dvd, segments.gen, _f_Lucene41_0.tip, _f_Lucene41_0.doc, _f_Lucene41_0.tim, _f.fdt]
+  _f.fdt 44
+  _f.fdx 45
+  _f.fnm 383
+  _f.si 350
+  _f_Lucene41_0.doc 99
+  _f_Lucene41_0.tim 341
+  _f_Lucene41_0.tip 91
+  _f_Lucene45_0.dvd 80
+  _f_Lucene45_0.dvm 82
+  segments.gen 20
+  segments_g 81
+:status @lastUpdated=2001-09-09T04:41:40.000Z
