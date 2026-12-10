@@ -100,14 +100,6 @@ fn syntax_errors_carry_javas_description_and_index() {
     assert_eq!(error.index(), 5);
 }
 
-/// Limits that only bound the matcher's steps.
-fn with_steps(steps: u64) -> Limits {
-    Limits {
-        steps,
-        ..Limits::DEFAULT
-    }
-}
-
 /// Limits that only bound the recursion depth.
 fn with_depth(depth: usize) -> Limits {
     Limits {
@@ -122,14 +114,22 @@ fn matches_within(pattern: &str, input: &str, limits: Limits) -> Result<bool, Re
 }
 
 #[test]
-fn step_bound_is_exact() {
-    // `.*x` on "aaaa": one call to the greedy node, four positions
-    // scanned, then `x` tried at positions 4, 3, 2, 1 and 0.
-    assert_eq!(matches_within(".*x", "aaaa", with_steps(10)), Ok(false));
-    assert_eq!(
-        matches_within(".*x", "aaaa", with_steps(9)),
-        Err(RegexError::TooComplex(Limit::Steps))
-    );
+fn backtracking_work_is_not_bounded() {
+    // The image's JDK (21.0.10) answers `false` for `.*a.*a.*a.*b` on 100
+    // `a`s in 0.3 s. There is no work bound: the port does the JDK's work,
+    // however much (`java-regex.md` §9).
+    let pattern = Pattern::compile(".*a.*a.*a.*b").expect("valid");
+    assert_eq!(pattern.matches(&"a".repeat(100)), Ok(false));
+}
+
+/// The case the former work bound refused: about 10 000 million node calls
+/// and scanned positions. The image's JDK answers `false` after 129 s;
+/// run with `--release --ignored` (about a minute).
+#[test]
+#[ignore = "about a minute in a release build"]
+fn work_past_the_former_bound_is_computed() {
+    let pattern = Pattern::compile(".*a.*a.*a.*b").expect("valid");
+    assert_eq!(pattern.matches(&"a".repeat(600)), Ok(false));
 }
 
 #[test]

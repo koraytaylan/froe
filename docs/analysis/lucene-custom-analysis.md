@@ -272,7 +272,24 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   every one of the image's 173 charsets, decoded as `InputStreamReader`
   decodes ([`java-charsets.md`](java-charsets.md)). A whole-stream decode
   is what Xerces' reads give for every decoder that keeps its state across
-  reads, which is all of them but `x-JISAutoDetect` (see below).
+  reads, which is all of them but `x-JISAutoDetect`.
+* **The JDK's reader's reads** (`xml/java_reads.rs`). `StreamDecoder`
+  is followed over Xerces' `RewindableInputStream`, one
+  `read(ch, offset, length)` per load: its 8192-byte buffer refills when
+  the decoder underflows and either nothing was decoded yet or
+  `available()` says more is ready (the sniffed bytes left; then nothing
+  until the declaration is read; then the bytes left), and a one-character
+  read reads two and keeps one. An encoding the input source names makes
+  the entity read in chunks from the start (`ScannedEntity.mayReadChunks`),
+  the stream's first read still 28 bytes, so the first load already fills
+  the buffer. Where the loads end shows in the name limit's length.
+  `x-JISAutoDetect` copies leading ASCII, then trial-decodes what the
+  read meeting the first non-ASCII byte (or ESC) holds as ISO-2022-JP,
+  EUC-JP and `Shift_JIS`, preferring the one that reads further, then
+  `looksLikeJapanese`: a cut after the first byte of a pair can turn
+  EUC-JP into `Shift_JIS`. The port parses with the whole-stream decode;
+  when the reads give other characters, it parses again with what they
+  gave (`hyphenation::load`, at most 16 runs).
 * **Where a reader error surfaces.** `RewindableInputStream` first returns
   the sniffed bytes (4 minus any byte order mark; 3 for UTF-8, 4 for UTF-16
   and UCS with an argument, otherwise 0), then reads 28 bytes, then one
@@ -323,7 +340,8 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     and the 28-byte read. An error there is raised at 1:1. Its later
     single-character loads keep their errors for the scanner.
 * **The name limit.** The image's `jaxp.properties` sets
-  `jdk.xml.maxXMLNameLimit` to 1000.
+  `jdk.xml.maxXMLNameLimit` to 1000. It applies to every reader, the
+  JDK's included, at the buffer ends the reads above give.
   * `scanName` and `scanQName` check the name so far before a load at
     the buffer's end (from its colon once it has one), reported at the
     name's start.
@@ -358,6 +376,17 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     `EmptyPrefixedAttName`: `The value of the attribute
     "prefix="xmlns",localpart="p",rawname="xmlns:p"" is invalid. Prefixed
     namespace bindings may not be empty.`
+  * `XML11EntityScanner` loads differently, which shows where a reader
+    error or a UCS-2 odd byte past the first full read surfaces.
+    `skipString` loads at its start only at the buffer's end, then
+    compares character by character, keeping the matched ones and loading
+    when the buffer ends before the last; so an external entity's
+    `<?xml` check does not load for five characters, and a reader error
+    in its first read surfaces where the content reaches it, not at 1:1.
+    `scanData` loads while no more characters than its delimiter's are
+    left (1.0: fewer), and after a partial delimiter match steps back one
+    character, keeping the rest of the match consumed (1.0 steps back to
+    the match's start).
 * **Namespaces.** Without a DOCTYPE the scanner binds
   (`XMLNSDocumentScannerImpl`, or `XML11NSDocumentScannerImpl`): each
   `xmlns` attribute is checked as it is read (`CantBindXMLNS`,
@@ -406,17 +435,58 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
 
   The resolver of `PatternParser` sees the expanded identifier: the
   DOCTYPE's as above, a declared entity's as the DTD scanner expanded it
-  (`expandSystemId(id, base)`: an identifier Xerces parses alone stays,
-  else `fixURI` against the base, else unchanged). `new URL` then fails
+  (`XMLEntityStorage.expandSystemId(id, base)`: an identifier Xerces
+  parses alone stays, else its `fixURI`, which keeps spaces, against the
+  base, `user.dir` as the path `/opt/sling/` and a base Xerces rejects
+  taken as a `file` URI's path; else unchanged). `new URL` then fails
   with `MalformedURLException: no protocol: …` for an identifier left
-  without a valid protocol. The grammar's own identifier expands against
+  without a valid protocol.
+
+  The expanded identifier is opened as `new URL(id).openConnection()`
+  opens it (`xml/url.rs`): the spec trimmed, an optional `url:`, the
+  protocol, the reference after `#`, then the handler's `parseURL` with
+  its exceptions as `new URL` wraps them (`Invalid authority field`,
+  `Invalid host`, a port's `NumberFormatException` (`Error at index …`),
+  `Invalid port number`). A `file:` URL's query starts at its first `?`;
+  its path is decoded by `ParseUtil.decode` (`Malformed escape pair: …`,
+  `Error decoding percent encoded characters`, a sign accepted in an
+  escape), a NUL in it is `FileNotFoundException: Invalid file path`, and
+  an empty path ` (No such file or directory)`. `mailto:` fails with
+  `No email address` (blank address) or `UnknownServiceException: protocol
+  doesn't support input`; `jmod:` with `no !/ found in url spec:…` or
+  `Can't connect to jmod URL`; `jar:` parses as `jar.Handler` does
+  (`Nested JAR URLs are not supported`, `no !/ in spec`, `invalid url: …`
+  around the inner URL's exception; a relative `url:jar:…` spec meets the
+  missing context's `null` file, an NPE).
+  * `jrt:` (`xml/jrt.rs`) reads the image JDK's module image as
+    `JavaRuntimeURLConnection` does: a path not starting with `/` is
+    `MalformedURLException: <url> missing path or /`, a path without a
+    resource name `IOException: cannot connect to jrt:/<module>`, the name
+    is `ParseUtil.decode`d, and a name the image lacks (looked up exactly)
+    is `IOException: <module>/<name> not found`. `data/image/jrt/` lists
+    the 28,446 resources and carries each as `data/image/files/` carries a
+    file (4.18 MB; 222 whole).
+  * `jar:` (`xml/jar.rs`) splits its spec at the first `!/` into the jar
+    file's URL and the decoded entry name, then opens the jar file. A
+    local `file:` one is `new JarFile(new File(decoded getFile()))` on the
+    image's file system: a missing path is
+    `NoSuchFileException: <path>`, a file on the way
+    `FileSystemException: <path>: Not a directory`, a directory
+    `FileNotFoundException: <path> (Is a directory)`, and a file the zip
+    check rejects (`zip END header not found`) as `data/image/jar/opens.txt`
+    records for each of the 712 file paths the image ships (310 open as
+    zip files). An archive that opens, without an entry name, is
+    `IOException: no entry name specified`. A jar file over the network,
+    or copied from another URL into a temporary file, is decided.
+
+  The grammar's own identifier expands against
   `user.dir`, fixed to `/opt/sling`, the Sling process's working directory
   in the pinned image, so the grammar is read as Oak reads it there,
   wherever froe runs.
 * **The image's files.** The external subset (unless Lucene's resolver
   maps it to the bundled DTD) and external entities are opened as a
-  `file:` URL opens in the Sling process (uid 999, gid 999, no further
-  groups). `custom/image.rs` answers from the image's file system, shipped
+  `file:` URL (or the jar file of a `jar:` URL) opens in the Sling
+  process (uid 999, gid 999, no further groups). `custom/image.rs` answers from the image's file system, shipped
   as data (`custom/data/image/`, see its README); the same model answers
   `mapping`'s `File.exists`:
   * the walk is the kernel's: search permission on each directory,
@@ -429,7 +499,9 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     `PatternParser`. The path is `java.io.File`'s normalized path, decoded
     from the URL's path without its query and reference.
 * **External entities.** An external entity is set up as the document is
-  (sniffing and its reader). Its text declaration is read by
+  (sniffing and its reader); a UCS-4 byte order `createReader` does not
+  support is reported at the referring entity's position, the new entity
+  not yet current. Its text declaration is read by
   `scanXMLDeclOrTextDecl(true)`: version optional, encoding required, the
   `…in the text declaration` messages, and `1.1` refused in a 1.0
   document. A declared encoding switches the reader for the rest of the
@@ -459,26 +531,8 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   buffer already holds at that index: the one an earlier read of the same
   reader left there. The model tracks the bytes each read writes, so the
   pairing byte is known whenever this reader wrote that index.
-* **Still refused:**
-  * `x-JISAutoDetect`, whose decoder chooses among ISO-2022-JP, EUC-JP
-    and Shift_JIS from the bytes of the read that brings the first
-    non-ASCII byte: where Xerces' `RewindableInputStream` cuts the stream
-    (28 bytes, then single bytes up to the declaration's end, then
-    chunks) decides it, and the reader does not follow those reads for a
-    JDK reader. Every other charset decodes the same however the stream
-    is cut.
-  * An odd-length UCS-2 stream whose pairing byte this reader never
-    wrote (its odd byte in the reader's first full read). Its buffer comes
-    from the thread-local `BufferAllocator`, which hands back the
-    8192-byte buffer the previous reader on the thread returned (zeros
-    only for a thread's first). Which parse ran last on the thread is the
-    Sling process's history, not the grammar's.
-  * An XML 1.1 entity with a reader error or a UCS-2 odd byte past its
-    first full read: `XML11EntityScanner`'s own scan methods, and their
-    loads, are not followed.
-  * A name longer than the name limit in an external entity a JDK reader
-    reads. That reader's buffer ends are not followed, and the length
-    the error reports depends on them.
+* **Refused, decided** (`R-hyphenation-xml`; the outcome depends on
+  what the grammar does not hold):
   * A path on the deployment's file system: anything outside the JDK
     (`/opt/java/openjdk`) and the bundles (`/opt/sling/artifacts`) that the
     image ships with Oak. Whether such a file exists and what it holds
@@ -489,12 +543,26 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     carries each readable one up to where a UTF-8 scan must stop (the first
     malformed sequence or character XML forbids, plus a margin for the
     reads under way), 4.08 MB in all.
-  * Reading past the bytes the image data carries.
-  * Directory listings with names of equal collation key.
-  * URL protocols other than `file:`, and `file:` URLs with a host: in
-    Sling, Felix's `URLHandlers` factory serves protocols (a plain JVM
-    reports `unknown protocol`), and a host makes an FTP connection.
-  * An external entity whose setup fails before its first read.
+  * The network: `http:`, `https:`, `ftp:` and `file:` URLs with a host
+    (an FTP connection) once they parse; past the parse, what happens
+    depends on the deployment's network, proxies and the JVM options
+    `EXTRA_JAVA_OPTS` may set (`jdk.net.url.delayParsing`, host checks).
+  * Protocols the JDK does not build in. In Sling, Felix's `URLHandlers`
+    serves them from the `URLStreamHandlerService`s the running
+    framework's bundles register, which the deployment installs (a plain
+    JVM reports `unknown protocol`).
+  * An odd-length UCS-2 stream whose pairing byte this reader never
+    wrote (its odd byte in the reader's first full read). Its buffer comes
+    from the thread-local `BufferAllocator`, which hands back the
+    8192-byte buffer the previous reader on the thread returned (zeros
+    only for a thread's first). Which parse ran last on the thread is the
+    Sling process's history, not the grammar's.
+  * Directory listings with names of equal collation key, whose order the
+    file system decides.
+  * A `jar:` URL whose jar file is not a local `file:` one:
+    `URLJarFile.retrieve` copies its stream into a temporary file
+    (`java.io.tmpdir`, the deployment's file system) and opens that. An
+    exception opening the stream is reproduced.
   * The bundled DTD as a general entity in content, or any error inside
     it. Felix 7.0.5 gives it the system identifier
     `bundle://<uuid>_115.0:1/org/apache/lucene/analysis/compound/hyphenation/hyphenation.dtd`
@@ -502,14 +570,31 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     first content entry), and `<uuid>` is `org.osgi.framework.uuid`, which
     `Felix.init` draws at random (`Util.randomUUID`) at every start. The
     DTD read as content always fails at its first declaration, naming it.
-  * The external subset ending inside a declaration, or inside an
-    ignored section.
-  * In the external parts: `<!ENTITY%`, a parameter entity reference
-    naming the entity a declaration declares, and a parameter entity
-    reference inside an entity value. No grammar reaches them in the
-    pinned image: no readable file the JDK or the bundles ship declares an
-    entity or starts with `%`, and a file read past its carried bytes is
-    refused.
+* **Refused, not carried** (`R-hyphenation-xml`; Oak indexes these): an
+  entry of one of the 310 archives the image ships that open as zip files
+  (`zip` in `data/image/jar/opens.txt`: 69 JDK `jmods`, 3 JDK `lib` files,
+  238 bundles), whether or not the entry exists. They hold 111,102
+  entries in 215 MB; carrying their names (11.2 MB) and each entry as the
+  image files are carried (88.5 MB, 18.0 MB gzipped, the bundles' 79 MB of
+  it) would reproduce them; the repository carries no compressed data.
+* **Unreachable** (kept as refusals, never met): what only an external
+  subset, a parameter entity or an external entity's bytes can hold, which
+  come from the image's files or its module image (a `jar:` entry is
+  refused first), and none of which holds it. `image_files_load_as_in_the_image`
+  reads every file and every non-class resource (each module's
+  `module-info.class` standing for its class files) in all six contexts
+  and meets none: the external subset ending inside a declaration or an
+  ignored section (where Xerces reads on in the document), `<!ENTITY%`,
+  a parameter entity reference naming the entity a declaration declares
+  or inside an entity value, a read past the carried bytes (so no file
+  needs more of its bytes carried), a partly carried file read with a
+  reader other than UTF-8 or switching encodings. Every class file starts
+  with `CA FE`, a malformed UTF-8 sequence at its first byte. A system
+  identifier with a surrogate never reaches the expansion:
+  `scanExternalID` rejects any surrogate in a system literal, a pair
+  included (`InvalidCharInSystemID`). The bundled `hyphenation.dtd` is
+  always in the bundle; without it `getResource(…).toExternalForm()`
+  would throw its `NullPointerException`, which the port reproduces.
 * Vectors:
   * `compound-xml` (`families_compound_xml.py`, 2706 cases);
   * `compound-xml-structure` (`families_compound_xml_structure.py`, 866
@@ -520,7 +605,18 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     (`deployment_refusals.py`), and their vectors still record what the
     image answered;
   * the families were made by `run.sh` as the Sling process runs (uid
-    999, working directory `/opt/sling`).
+    999, working directory `/opt/sling`);
+  * `hyphenation-xml` (`xml/vector_cases.rs`; inputs by
+    `hyphenation_xml_cases.py`, answered by `HyphenationXmlCases.java`,
+    2,280 cases): system identifiers as the document's, nested and
+    declared entities' bases (URI forms, IP authorities, bases Xerces
+    rejects), `jar:` and `jrt:` URLs, and a malformed byte around the ends
+    of the first two reads in each construct, XML 1.0 and 1.1;
+  * `hyphenation-xml-image-files` (`xml/sweep.rs`, by
+    `HyphenationXmlImageFiles.java`): the 507 regular files and 681 module
+    image resources above, each in six contexts, as hashes of the image's
+    outcomes (7,128). Run over all 28,446 resources, the port and the
+    image agree on all 170,676 outcomes.
 
 ### `mapping` and the image's file system
 
@@ -634,7 +730,12 @@ image's JDK returns a `RuleBasedBreakIterator` over `java.base`'s
 `WordBreakIteratorData`, which the Thai filter's rule engine runs without
 a dictionary (the bytes are in `custom/data/jdk/`). `String.toLowerCase`
 and the word boundaries are checked against the image over 4931
-capital-sigma contexts (`lower-case-sigma.vectors.txt`).
+capital-sigma contexts (`lower-case-sigma.vectors.txt`). The Dutch
+stemmer throws `java.lang.StringIndexOutOfBoundsException: Index 0 out of
+bounds for length 0`, without a cause, on an empty term (`storeYandI`'s
+`sb.charAt(0)`), and `DutchStemFilter` lets it through, as the port does;
+the classic chain before it yields no empty term in the image (`'s`,
+`a.`, `''` and the like give `s`, `a` or no token).
 
 ## 5. What the port refuses
 
@@ -642,8 +743,7 @@ The port reports `AnalysisError::Unsupported` rather than guess. A
 content edit or reindex refuses it as `R-hyphenation-xml` when a
 hyphenation grammar's XML is the cause, and as `R-analysis-undecidable`
 otherwise — every other case below is decided: it depends on the
-consumer JVM or the deployment, or (the regular-expression work bound)
-is refused on cost
+consumer JVM or the deployment
 (`crate::index::lucene::analysis::custom::unsupported_rule`).
 The port's internal invariants (a component set lost from its cache, a
 factory without a constructor, a bundled file not carried) report the
@@ -661,13 +761,13 @@ same way, and none is reachable:
   recursion and refuses beyond `Limit::MAX_DEPTH` (1 000 active node calls)
   or `Limit::MAX_NESTING` (100 nested groups or classes), conservatively
   below the overflows observed (the first, for `(a|b)*` in the image, at an
-  input of about 1 664 characters). It
-  also refuses beyond `Limit::MAX_STEPS` (10 000 million units of work for
-  one call, about 15 s of the JDK's time). This is a decided refusal of a
-  deterministic case: past the bound Java would still answer, but only
-  after more than 15 s on one value, so froe refuses on cost rather than
-  reproduce it. Everything below these bounds is exact. Reading `\b{g}` past the
-  end is not refused (§3).
+  input of about 1 664 characters). Everything below these bounds is
+  exact. The work of a match is not bounded: froe does the JDK's
+  backtracking however long it takes, as the image does (`.*a.*a.*a.*b`
+  on 600 `a`s: `false` after 129 s), since a slow match is a finite
+  computation Java finishes, not a decided case
+  ([`java-regex.md`](java-regex.md) §9). Reading `\b{g}` past the end is
+  not refused (§3).
 * **Classes whose static initialiser fails in the image** (§7): 52 JDK
   classes and Lucene's `NativePosixUtil` and `WindowsDirectory`, named as a
   `class`, payload `encoder` or synonym `format`. The JVM's answer depends
@@ -702,20 +802,21 @@ same way, and none is reachable:
   instance writes, what its operators install), not Oak's; the refusal
   names the path the walk reached. In the vectors, 21 cases are expected
   unsupported for this (`deployment_refusals.py`).
-* **Hyphenation grammars reaching what varies or is not shipped** (§3,
-  "the hyphenation grammar's XML"):
+* **Hyphenation grammars reaching what varies** (§3, "the hyphenation
+  grammar's XML"), decided:
   * an external DTD or entity on the deployment's file system, outside
-    the JDK and the bundles (decided: it depends on the deployment, not on
-    Oak; the refusal names the path), or bytes past what
-    `data/image/files/` carries;
+    the JDK and the bundles (the refusal names the path);
+  * the network (`http:`, `https:`, `ftp:`, `file:` with a host) and
+    protocols the running framework's bundles serve;
   * the bundled DTD's OSGi URL, which holds Felix's random framework UUID;
-  * URL protocols other than `file:` and `file:` URLs with a host;
   * a UCS-2 odd byte paired from a recycled thread-local buffer, which
     earlier parses on the thread filled;
-  * a reader error or UCS-2 odd byte past the first full read of an
-    XML 1.1 entity (`XML11EntityScanner`'s loads are not followed);
-  * a name past `jdk.xml.maxXMLNameLimit` in an entity a JDK reader
-    reads, where the length reported depends on that reader's reads.
+  * a directory listing whose order the file system decides;
+  * a `jar:` URL's jar file copied into a temporary file (a jar file that
+    is not a local `file:` one).
+
+  Not carried (Oak indexes these): an entry of a jar archive the image
+  ships (§3 gives the archives and what carrying them would take).
 
 Exception messages are UTF-16 as Java's are: a message quoting an unpaired
 surrogate (a float payload, a mapping rule's key, a class name) is kept

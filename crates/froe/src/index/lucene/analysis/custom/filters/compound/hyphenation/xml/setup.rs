@@ -131,6 +131,7 @@ fn sniff(bytes: &[u8], charsets: &dyn JavaCharsets) -> Result<Setup, XmlError> {
         plan: ReadPlan {
             buffered: read.saturating_sub(skip),
             opening: true,
+            chunked: false,
         },
         name: name.to_owned(),
         external: false,
@@ -160,6 +161,7 @@ fn external(bytes: &[u8], name: &str, charsets: &dyn JavaCharsets) -> Result<Set
         plan: ReadPlan {
             buffered,
             opening: true,
+            chunked: true,
         },
         name: name.to_owned(),
         external: true,

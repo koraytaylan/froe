@@ -9,10 +9,12 @@
 //! read Java would make out of bounds fails the call exactly where Java's
 //! does.
 //!
-//! The recursion is bounded twice (§9): the active node calls may not
-//! exceed [`Limits::depth`], conservatively below where the pinned image's
-//! JVM overflows its stack, and the node calls of one operation may not
-//! exceed [`Limits::steps`]. Either bound is a refusal, not a verdict.
+//! The recursion is bounded (§9): the active node calls may not exceed
+//! [`Limits::depth`], conservatively below where the pinned image's JVM
+//! overflows its stack, and passing it is a refusal, not a verdict. The
+//! work of one operation is not bounded: the JDK's matcher always
+//! terminates, and the port does the same work to reach the same answer,
+//! however long the JDK would take.
 
 mod assertion;
 mod repetition;
@@ -102,7 +104,6 @@ pub(super) fn search(
         lookbehind_to: 0,
         operation,
         depth: 0,
-        steps: 0,
         limits,
     };
     let root = match operation {
@@ -141,7 +142,6 @@ struct Matcher<'a> {
     lookbehind_to: i32,
     operation: Operation,
     depth: usize,
-    steps: u64,
     limits: Limits,
 }
 
@@ -212,23 +212,12 @@ impl Matcher<'_> {
     // ------------------------------------------------------------------
     // Dispatch
 
-    /// `node.match(matcher, i, seq)`, charged to both bounds.
+    /// `node.match(matcher, i, seq)`, charged to the depth bound.
     fn match_at(&mut self, node: NodeId, position: i32) -> Result<bool, RegexError> {
-        self.charge()?;
         self.enter()?;
         let result = self.dispatch(node, position);
         self.depth -= 1;
         result
-    }
-
-    /// Charges one unit of work: a node call, or one input position a node
-    /// examines without calling another.
-    fn charge(&mut self) -> Result<(), RegexError> {
-        self.steps += 1;
-        if self.steps > self.limits.steps {
-            return Err(RegexError::TooComplex(Limit::Steps));
-        }
-        Ok(())
     }
 
     /// Enters one level of the JDK's recursion; the caller leaves it.
@@ -360,7 +349,6 @@ impl Matcher<'_> {
         };
         let mut at = position;
         for &expected in text {
-            self.charge()?;
             if at >= self.to {
                 return Ok(false);
             }
@@ -401,7 +389,6 @@ impl Matcher<'_> {
         }
         if case == ReferenceCase::Exact {
             for offset in 0..length {
-                self.charge()?;
                 if self.unit(position + offset)? != self.unit(start + offset)? {
                     return Ok(false);
                 }
@@ -424,7 +411,6 @@ impl Matcher<'_> {
         let mut there = start;
         let mut index = 0;
         while index < length {
-            self.charge()?;
             let first = self.code_point_at(here)?;
             let second = self.code_point_at(there)?;
             if first != second {

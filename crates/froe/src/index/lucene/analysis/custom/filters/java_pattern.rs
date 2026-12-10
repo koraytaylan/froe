@@ -33,8 +33,8 @@ pub(crate) fn syntax_message(description: &str, index: i64, pattern: &str) -> St
     message
 }
 
-/// A refusal: a match past the port's depth or work bound, where Java's
-/// outcome depends on its stack (`docs/analysis/java-regex.md` §9), or a
+/// A refusal: a match past the port's depth bound, where Java's outcome
+/// depends on its stack (`docs/analysis/java-regex.md` §9), or a
 /// compilation that reads past the parser's array.
 fn matching_failure(error: &RegexError) -> AnalysisError {
     AnalysisError::Unsupported(format!("the pattern did not produce a verdict: {error}"))

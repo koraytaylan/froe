@@ -1,15 +1,13 @@
 //! Xerces' own `com.sun.org.apache.xerces.internal.util.URI`: the parse
 //! of `new URI(spec, true)`, `new URI(spec)` and `new URI(base, spec)`,
 //! `absolutize` and `toString`, with the messages of its
-//! `MalformedURIException`. IP-address authorities are refused.
+//! `MalformedURIException`.
 
 /// Why a spec does not parse.
 #[derive(Debug)]
 pub(super) enum UriError {
     /// `MalformedURIException` with this message.
     Malformed(String),
-    /// What the port does not reproduce.
-    Refused(String),
 }
 
 /// A parsed URI.
@@ -96,29 +94,27 @@ fn all_valid(chars: &[char], valid: fn(char) -> bool) -> bool {
     true
 }
 
-/// `Integer.parseInt` as the port reads it: an optional sign and decimal
-/// digits; anything else, or an overflow, is the `-2` Xerces stores.
+/// `Integer.parseInt(portStr)` (which takes any Unicode decimal digit);
+/// a failure, or -1, is the `-2` Xerces stores.
 fn parse_port(text: &str) -> i64 {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return -2;
-    }
-    match text.parse::<i32>() {
-        Ok(port) if port != -1 => i64::from(port),
-        _ => -2,
+    let units: Vec<u16> = text.encode_utf16().collect();
+    match super::url::parse_int(&units, 10) {
+        Ok(-1) | Err(_) => -2,
+        Ok(port) => i64::from(port),
     }
 }
 
-/// `isWellFormedAddress` for a host name; an IP address is refused.
-fn is_well_formed_host(address: &[char]) -> Result<bool, UriError> {
+/// `isWellFormedAddress`: an IPv6 reference, an IPv4 address when the last
+/// label starts with a digit, else a host name.
+fn is_well_formed_host(address: &[char]) -> bool {
     let Some(&first) = address.first() else {
-        return Ok(false);
+        return false;
     };
     if first == '[' {
-        return Err(UriError::Refused("an IPv6 authority".to_owned()));
+        return is_ipv6_reference(address);
     }
     if first == '.' || first == '-' || address.last() == Some(&'-') {
-        return Ok(false);
+        return false;
     }
     let mut last_dot = address.iter().rposition(|&unit| unit == '.');
     if address.last() == Some(&'.') {
@@ -126,10 +122,10 @@ fn is_well_formed_host(address: &[char]) -> Result<bool, UriError> {
     }
     let after = last_dot.map_or(0, |at| at + 1);
     if address.get(after).is_some_and(char::is_ascii_digit) {
-        return Err(UriError::Refused("an IPv4 authority".to_owned()));
+        return is_ipv4(address);
     }
-    if address.len() > 255 {
-        return Ok(false);
+    if address.encode_utf16_len() > 255 {
+        return false;
     }
     let mut label = 0;
     for (index, &unit) in address.iter().enumerate() {
@@ -138,19 +134,158 @@ fn is_well_formed_host(address: &[char]) -> Result<bool, UriError> {
                 .get(index + 1)
                 .is_some_and(|&next| !is_alphanumeric(next));
             if !is_alphanumeric(address[index - 1]) || next_bad {
-                return Ok(false);
+                return false;
             }
             label = 0;
         } else if !is_alphanumeric(unit) && unit != '-' {
-            return Ok(false);
+            return false;
         } else {
             label += 1;
             if label > 63 {
-                return Ok(false);
+                return false;
             }
         }
     }
-    Ok(true)
+    true
+}
+
+/// A host's length in UTF-16 units, as `String.length()` counts it.
+trait Utf16Length {
+    fn encode_utf16_len(&self) -> usize;
+}
+
+impl Utf16Length for [char] {
+    fn encode_utf16_len(&self) -> usize {
+        self.iter().map(|unit| unit.len_utf16()).sum()
+    }
+}
+
+/// `isWellFormedIPv4Address`: four groups of one to three digits, each at
+/// most 255, three dots.
+fn is_ipv4(address: &[char]) -> bool {
+    let mut dots = 0;
+    let mut digits = 0;
+    for (index, &unit) in address.iter().enumerate() {
+        if unit == '.' {
+            let before_bad = index > 0 && !address[index - 1].is_ascii_digit();
+            let after_bad = address
+                .get(index + 1)
+                .is_some_and(|next| !next.is_ascii_digit());
+            if before_bad || after_bad {
+                return false;
+            }
+            digits = 0;
+            dots += 1;
+            if dots > 3 {
+                return false;
+            }
+        } else if !unit.is_ascii_digit() {
+            return false;
+        } else {
+            digits += 1;
+            if digits > 3 {
+                return false;
+            }
+            if digits == 3 {
+                let (first, second) = (address[index - 2], address[index - 1]);
+                let small = first < '2'
+                    || (first == '2' && (second < '5' || (second == '5' && unit <= '5')));
+                if !small {
+                    return false;
+                }
+            }
+        }
+    }
+    dots == 3
+}
+
+/// `isWellFormedIPv6Reference`: `[`, an IPv6 address of 128 bits, `]`.
+fn is_ipv6_reference(address: &[char]) -> bool {
+    let length = address.len();
+    if !(length > 2 && address[0] == '[' && address[length - 1] == ']') {
+        return false;
+    }
+    let end = length - 1;
+    let mut counter = 0;
+    let Some(mut index) = scan_hex_sequence(address, 1, end, &mut counter) else {
+        return false;
+    };
+    if index == end {
+        return counter == 8;
+    }
+    if index + 1 < end && address[index] == ':' {
+        if address[index + 1] == ':' {
+            counter += 1;
+            if counter > 8 {
+                return false;
+            }
+            index += 2;
+            if index == end {
+                return true;
+            }
+        } else {
+            return counter == 6 && is_ipv4(&address[index + 1..end]);
+        }
+    } else {
+        return false;
+    }
+    let previous = counter;
+    match scan_hex_sequence(address, index, end, &mut counter) {
+        Some(found) if found == end => true,
+        Some(found) => {
+            let from = if counter > previous { found + 1 } else { found };
+            is_ipv4(&address[from.min(end)..end])
+        }
+        None => false,
+    }
+}
+
+/// `scanHexSequence`: where the next character to scan is, `None` for
+/// Java's -1.
+fn scan_hex_sequence(
+    address: &[char],
+    start: usize,
+    end: usize,
+    counter: &mut usize,
+) -> Option<usize> {
+    let mut digits = 0;
+    for index in start..end {
+        let unit = address[index];
+        if unit == ':' {
+            if digits > 0 {
+                *counter += 1;
+                if *counter > 8 {
+                    return None;
+                }
+            }
+            if digits == 0 || (index + 1 < end && address[index + 1] == ':') {
+                return Some(index);
+            }
+            digits = 0;
+        } else if !is_hex(unit) {
+            if unit == '.' && digits < 4 && digits > 0 && *counter <= 6 {
+                let back = index as isize - digits as isize - 1;
+                return Some(if back >= start as isize {
+                    back as usize
+                } else {
+                    (back + 1) as usize
+                });
+            }
+            return None;
+        } else {
+            digits += 1;
+            if digits > 4 {
+                return None;
+            }
+        }
+    }
+    if digits > 0 {
+        *counter += 1;
+        if *counter <= 8 {
+            return Some(end);
+        }
+    }
+    None
 }
 
 impl XercesUri {
@@ -190,7 +325,7 @@ impl XercesUri {
                 index += 1;
             }
             if index > start {
-                if !uri.authority(&chars[start..index])? {
+                if !uri.authority(&chars[start..index]) {
                     index = start - 2;
                 }
             } else if allow || index < chars.len() {
@@ -203,6 +338,20 @@ impl XercesUri {
         if let Some(base) = base {
             uri.absolutize(base);
         }
+        Ok(uri)
+    }
+
+    /// `new URI("file", "", path, null, null)`: an empty host, the path
+    /// read as `initializePath` reads it, and the query and fragment it
+    /// found dropped again (`setQueryString(null)`, `setFragment(null)`).
+    pub(super) fn file_with_path(path: &str) -> Result<Self, UriError> {
+        let mut uri = Self::empty();
+        uri.scheme = Some("file".to_owned());
+        uri.host = Some(String::new());
+        let chars: Vec<char> = path.chars().collect();
+        uri.path_part(&chars, 0)?;
+        uri.query = None;
+        uri.fragment = None;
         Ok(uri)
     }
 
@@ -247,7 +396,7 @@ impl XercesUri {
 
     /// `initializeAuthority`: whether `text` is a server or registry
     /// authority.
-    fn authority(&mut self, text: &[char]) -> Result<bool, UriError> {
+    fn authority(&mut self, text: &[char]) -> bool {
         let end = text.len();
         let mut index = 0;
         let mut userinfo = None;
@@ -259,11 +408,19 @@ impl XercesUri {
         let mut has_port = false;
         if index < end {
             if text[start] == '[' {
-                return Err(UriError::Refused("an IPv6 authority".to_owned()));
+                let bracket = text[start..].iter().position(|&unit| unit == ']');
+                index = bracket.map_or(end, |at| at + start);
+                if index + 1 < end && text[index + 1] == ':' {
+                    index += 1;
+                    has_port = true;
+                } else {
+                    index = end;
+                }
+            } else {
+                let colon = text.iter().rposition(|&unit| unit == ':');
+                index = colon.filter(|&colon| colon > start).unwrap_or(end);
+                has_port = index != end;
             }
-            let colon = text.iter().rposition(|&unit| unit == ':');
-            index = colon.filter(|&colon| colon > start).unwrap_or(end);
-            has_port = index != end;
         }
         let host = &text[start..index];
         let mut port = -1;
@@ -274,17 +431,17 @@ impl XercesUri {
             }
         }
         let userinfo_valid = userinfo.is_none_or(|info| all_valid(info, is_userinfo_character));
-        if is_well_formed_host(host)? && (-1..=65535).contains(&port) && userinfo_valid {
+        if is_well_formed_host(host) && (-1..=65535).contains(&port) && userinfo_valid {
             self.host = Some(host.iter().collect());
             self.port = port;
             self.userinfo = userinfo.map(|info| info.iter().collect());
-            return Ok(true);
+            return true;
         }
         if all_valid(text, is_path_character) {
             self.registry = Some(text.iter().collect());
-            return Ok(true);
+            return true;
         }
-        Ok(false)
+        false
     }
 
     /// `initializePath`: the path, query and fragment from `start`.

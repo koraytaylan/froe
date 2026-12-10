@@ -36,6 +36,11 @@ walk over them is the kernel's: search permission for uid 999 / gid 999
 (owner class first) on each directory, symbolic links followed (40 at
 most), `..` taken physically, `/opt/sling` for a relative name.
 
+Two more readers of the image's JDK and bundles answer from data here, for
+the hyphenation grammar's XML: `jrt/` (the JDK's module image, as a `jrt:`
+URL reads it) and `jar/` (what opening each shipped file as a jar file
+gives); each directory's README describes it.
+
 Every other path is the deployment's file system: its mounts and volumes,
 what the running instance writes, what its operators install. Whether a
 file there exists and what it holds depend on the deployment, not on Oak,
