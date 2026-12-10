@@ -21,7 +21,7 @@
 //! the header version is at least 1.4. Both are in [`LoadedDocument`].
 //!
 //! Repairs follow `PDFBox` exactly, `java.util.HashMap` iteration order
-//! included ([`java_map`]). The load answers
+//! included ([`crate::java_hash`]). The load answers
 //! [`PdfError::Undecidable`](crate::tika::pdf::cos::PdfError::Undecidable)
 //! only where the JVM rather than `PDFBox` decides: a page tree nested
 //! deeper than its stack, and an xref stream with more rows than are
@@ -32,7 +32,6 @@ mod document;
 mod dynamic;
 #[cfg(test)]
 mod fixtures;
-mod java_map;
 mod lexer;
 mod number;
 mod objects;
@@ -46,6 +45,10 @@ mod stream;
 mod tests;
 mod traverse;
 mod xref;
+
+/// `HashMap<K, V>`, its parameters in Java's order, iterating as the
+/// image's JDK does.
+pub(crate) type KeyedHashMap<K, V> = crate::java_hash::JavaHashMap<V, K>;
 
 pub(crate) use content::{ContentParser, ContentToken};
 

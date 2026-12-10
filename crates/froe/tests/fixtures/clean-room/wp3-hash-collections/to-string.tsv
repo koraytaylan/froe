@@ -1,0 +1,15 @@
+# probe: ToStringProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+empty-map	empty-map	{}	\N	\N
+empty-list	empty-list	[]	\N	\N
+empty-set	empty-set	[]	\N	\N
+media-metadata	media-metadata	{duration=12.5, a=null, b=true, framerate=29.97, width=640.0, height=480.0}	\N	\N
+nested	nested	{list=[1.0, x, null, [], {}], map={k=v, n=1.0E10}}	\N	\N
+self-map	self-map	{a=1, self=(this Map)}	\N	\N
+self-list	self-list	[x, (this Collection)]	\N	\N
+surrogate-keys	surrogate-keys	{\uD800=lone, =, \uD835\uDD4A=pair}	\N	\N
+string-set	string-set	[Aa, BB, jcr:write, jcr:read, jcr:all, rep:write]	\N	\N
+# end: 9

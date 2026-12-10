@@ -2,9 +2,7 @@
 //! Unicode family (`tests/fixtures/clean-room/wp4a-charsets/`,
 //! `CharsetTablesProbe.java`).
 
-#[allow(unreachable_pub, clippy::all, clippy::pedantic)]
-#[path = "../../../tests/clean_room/mod.rs"]
-pub(super) mod clean_room;
+pub(super) use crate::clean_room;
 
 use clean_room::escape::escape_utf16;
 use clean_room::{Case, Outcome};

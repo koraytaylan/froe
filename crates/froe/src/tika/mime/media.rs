@@ -179,7 +179,8 @@ fn type_and_subtype(rest: &str) -> Option<(&str, &str, &str)> {
 /// order.
 fn parse_parameters(mut rest: &str) -> Vec<(String, String)> {
     let mut entries: Vec<(String, String)> = Vec::new();
-    let mut order = crate::tika::jlang::HashMapOrder::default();
+    let mut order: crate::java_hash::JavaHashMap<usize, Vec<u16>> =
+        crate::java_hash::JavaHashMap::new();
     while !rest.is_empty() {
         let (mut key, next) = rest.split_once(';').unwrap_or((rest, ""));
         rest = next;
@@ -192,16 +193,17 @@ fn parse_parameters(mut rest: &str) -> Vec<(String, String)> {
         if !key.is_empty() {
             let value = unquote(java_trim(value)).to_owned();
             let units: Vec<u16> = key.encode_utf16().collect();
-            match order.put(&units, entries.len()) {
-                Some(existing) => entries[existing].1 = value,
-                None => entries.push((key.to_owned(), value)),
+            if let Some(&existing) = order.get(units.as_slice()) {
+                entries[existing].1 = value;
+            } else {
+                order.insert(units, entries.len());
+                entries.push((key.to_owned(), value));
             }
         }
     }
     order
-        .order()
-        .into_iter()
-        .map(|index| entries[index].clone())
+        .values()
+        .map(|index| entries[*index].clone())
         .collect()
 }
 

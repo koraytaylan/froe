@@ -2,7 +2,9 @@
 //! `toString` of what it builds: `Double`, `Boolean`, `String`, `Date`,
 //! `HashMap` and `ArrayList`, as JDK 21 prints them.
 
-use crate::tika::jlang::{HashMapOrder, date_to_string, double_to_string};
+use crate::java_hash::JavaHashMap;
+use crate::java_hash::to_string::{append_collection, append_map};
+use crate::tika::jlang::{date_to_string, double_to_string};
 
 /// How deep objects and arrays may nest before the outcome would depend on
 /// the JVM's thread stack (`StackOverflowError`): well below any stack the
@@ -186,15 +188,18 @@ impl<'a> Reader<'a> {
 #[derive(Default)]
 struct Map {
     entries: Vec<(Vec<u16>, Value)>,
-    order: HashMapOrder,
+    /// Each key's index in `entries`, in the map's iteration order.
+    order: JavaHashMap<usize, Vec<u16>>,
 }
 
 impl Map {
     /// `put(key, value)`.
     fn put(&mut self, key: Vec<u16>, value: Value) {
-        match self.order.put(&key, self.entries.len()) {
-            Some(existing) => self.entries[existing].1 = value,
-            None => self.entries.push((key, value)),
+        if let Some(&existing) = self.order.get(key.as_slice()) {
+            self.entries[existing].1 = value;
+        } else {
+            self.order.insert(key.clone(), self.entries.len());
+            self.entries.push((key, value));
         }
     }
 
@@ -204,9 +209,8 @@ impl Map {
             self.entries.into_iter().map(Some).collect();
         Value::Map(
             self.order
-                .order()
-                .into_iter()
-                .filter_map(|index| slots[index].take())
+                .values()
+                .filter_map(|index| slots[*index].take())
                 .collect(),
         )
     }
@@ -226,27 +230,12 @@ fn append(value: &Value, text: &mut Vec<u16>) {
         Value::Boolean(flag) => text.extend(flag.to_string().encode_utf16()),
         Value::Text(units) => text.extend_from_slice(units),
         Value::Date(millis) => text.extend(date_to_string(*millis).encode_utf16()),
-        Value::List(items) => {
-            text.push(u16::from(b'['));
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    text.extend(", ".encode_utf16());
-                }
-                append(item, text);
-            }
-            text.push(u16::from(b']'));
-        }
-        Value::Map(entries) => {
-            text.push(u16::from(b'{'));
-            for (index, (key, item)) in entries.iter().enumerate() {
-                if index > 0 {
-                    text.extend(", ".encode_utf16());
-                }
-                text.extend_from_slice(key);
-                text.push(u16::from(b'='));
-                append(item, text);
-            }
-            text.push(u16::from(b'}'));
-        }
+        Value::List(items) => append_collection(items, text, append),
+        Value::Map(entries) => append_map(
+            entries.iter().map(|(key, item)| (key, item)),
+            text,
+            |key, text| text.extend_from_slice(key),
+            append,
+        ),
     }
 }

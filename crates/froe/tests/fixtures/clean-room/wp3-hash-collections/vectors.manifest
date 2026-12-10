@@ -1,0 +1,15 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE                 OUTPUT                                      ARGS
+HashOrderProbe.java     hash-order.tsv.gz
+HashOrderProbe.java     hash-order-fuzz-seed-20261210.tsv.gz        fuzz 20261210 5000
+ConcurrentSetProbe.java concurrent-set.tsv.gz
+ConcurrentSetProbe.java concurrent-set-fuzz-seed-20261210.tsv.gz    fuzz 20261210 5000
+# Each launch of ImmutableSetProbe draws its own start-up value, so a rerun
+# writes different (equally valid) orders; the test checks each file alone.
+ImmutableSetProbe.java  immutable-set-launch-1.tsv.gz
+ImmutableSetProbe.java  immutable-set-launch-2.tsv.gz
+ToStringProbe.java      to-string.tsv
+# Regression: the one case of the full 10^6 corpus the first model missed
+# (a tree slot moving whole to one half keeps its shape).
+ConcurrentSetProbe.java concurrent-set-regressions.tsv.gz            pick 2001 8613
