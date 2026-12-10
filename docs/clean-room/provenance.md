@@ -20,7 +20,7 @@ wait for the package to land.
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); a kept pool-tracking region is to be rewritten independently (see WP13) |
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
+| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -1222,4 +1222,42 @@ Copy this section for each work package.
     shown. Later searches named caller files explicitly.
   - An auto-mode guard refused one recursive `grep` over
     `crates/froe/src`; it never ran.
-- **Similarity review:** pending (analyst).
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/break_iterator/**` (code and the two data files),
+    `java/casing.rs` and `language/stemmers/jdk_text.rs`.
+  - **Compared against:** the deleted R25–R27 ports as of `ce271e3^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the word break iterators, the
+    dictionary, and `String` lower-casing with its conditional casing.
+  - **Result:** no region needs an independent rewrite.
+    - The iterators run automata learned black-box and a fitted
+      dictionary division; their decomposition and names are their own.
+    - The lower-casing follows spec §3 of spec-java-string-character;
+      its cased ranges are the ones the `context` probe pins for every
+      code point.
+    - The names shared with the deleted ports are the callers' API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Thai word list, re-derived in the dirty room (2026-12-10):** the
+  analyst decoded the image's `thai_dict` resource (module
+  `jdk.localedata`, 308,377 bytes, SHA-256
+  `c5129c3875aecbdf860005efb4a720d94eddbd19e5ea63bbc1f0d378a9482e7a`,
+  confirmed in the pinned image through `jrt:/`) with an independent
+  decoder. It yields 31,992 words over a 70-character alphabet; sorted
+  by code point, one per line, they equal the committed
+  `java/break_iterator/thai-words.txt` below its 4 comment lines byte for
+  byte (SHA-256 of both:
+  `83a83ee5ed14b2e917b0808c23ef37e20ce1298e254e688208639ac9cae1180e`).
+  The list is data, carried under the owner's decision, with its licence
+  in `LICENSES/thai-dictionary.txt`. The decoder stays in the dirty room.
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the six
+  corrections of `questions/wp8.md` folded into spec-java-breakiterator
+  §3.2–§3.3 and spec-java-string-character §3; stale paths updated in
+  both specs and in `docs/analysis`.
+- **Fixture gap found in review:**
+  `tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt`
+  was read only by a test in the deleted R27 file; since WP8 no test
+  reads it (contrary to "Existing fixtures" above). A clean-room harness
+  that replays it through `crate::java::to_lower_case` is outstanding.

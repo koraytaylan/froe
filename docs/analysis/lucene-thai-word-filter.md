@@ -20,6 +20,8 @@ and its 9,140 JDK boundary vectors run against it.
 
 ## Data
 
+*(Superseded in WP8, 2026-12-10: the word iterator and final-sigma lower-casing are the clean-room `crates/froe/src/java/break_iterator/` (rules in `word-break.txt`, the Thai word list in `thai-words.txt`) and `java/casing.rs`; the stemmers call them through `language/stemmers/jdk_text.rs`. The files named below were deleted.)*
+
 `custom/data/jdk/thai/` holds two resources from the image's own
 `jdk.localedata` module. They are embedded with `include_bytes!` and decoded
 once.

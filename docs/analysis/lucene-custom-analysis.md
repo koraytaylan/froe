@@ -755,7 +755,8 @@ to `ς` when final in its word). Final sigma follows
 `BreakIterator.getWordInstance(locale)`: for `fr_FR` and `nl_NL` the
 image's JDK returns a `RuleBasedBreakIterator` over `java.base`'s
 `WordBreakIteratorData`, which the Thai filter's rule engine runs without
-a dictionary (the bytes are in `custom/data/jdk/`). `String.toLowerCase`
+a dictionary (the bytes were in `custom/data/jdk/` until WP8, which
+replaced both with `crate::java::break_iterator` and `java/casing.rs`). `String.toLowerCase`
 and the word boundaries are checked against the image over 4931
 capital-sigma contexts (`lower-case-sigma.vectors.txt`). The Dutch
 stemmer throws `java.lang.StringIndexOutOfBoundsException: Index 0 out of

@@ -23,6 +23,7 @@ Dutch analyzers use before `LUCENE_31`.
   `jvm-word-breaks.tsv` holds the word `BreakIterator`'s state tables and
   code point categories. `Character.toLowerCase(int)` is the existing
   `analysis/unicode/lower_case.rs` table.
+  *(Superseded in WP8, 2026-12-10: the word iterator and final-sigma lower-casing are the clean-room `crates/froe/src/java/break_iterator/` (rules in `word-break.txt`, the Thai word list in `thai-words.txt`) and `java/casing.rs`; the stemmers call them through `language/stemmers/jdk_text.rs`. The files named below were deleted.)*
 
 ## What is ported
 
@@ -119,8 +120,9 @@ and needs no `luceneMatchVersion`. Also ported: `pt/RSLPStemmerBase`,
   `sun.text.RuleBasedBreakIterator` answers. That iterator is stateful
   (`following` resynchronises backwards and caches its last break) and
   can be asked about offsets inside surrogate pairs, so
-  `stemmers/word_breaks.rs` ports the iterator itself over the dumped
-  tables rather than a segmentation.
+  `stemmers/word_breaks.rs` ported the iterator itself over the dumped
+  tables rather than a segmentation (since WP8:
+  `crate::java::break_iterator`, see above).
 * **Letters.** `Character.isLetter(char)` is per UTF-16 unit, so a
   surrogate is never a letter: a term with an astral character is not
   stemmable by the string stemmers.
