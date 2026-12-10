@@ -1,425 +1,380 @@
-//! The JDK 21.0.10 `MidiSystem.getSequence(InputStream)` as the image runs
-//! it: its only `MidiFileReader` provider, `StandardMidiFileReader` with
-//! its `SMFParser`, building a `Sequence` whose `Track`s keep events in
-//! tick order (`javax.sound.midi.Track.add`).
+//! The image's `MidiSystem.getSequence(InputStream)` for a Standard MIDI
+//! File, as Tika's `MidiParser` and the audio chain's MIDI reader see it:
+//! the division type, the tracks with their events in tick order, how
+//! many bytes the read took from the stream and whether a read asked past
+//! its end — or why it failed.
 //!
-//! The reader is given the stream the parser hands it, which decides how a
-//! skip behaves: `MidiParser` passes Tika's `TikaInputStream`, whose
-//! `skip` stops short at the end, `AudioParser` its `SkipFullyInputStream`,
-//! whose `skip` throws `EOFException` there. Both throw
-//! `IllegalArgumentException` for a negative skip — a header shorter than 6
-//! bytes.
+//! Written clean-room from `docs/clean-room/spec-java-sound.md` §2.1, the
+//! MMA "Standard MIDI Files 1.0" description and the `javax.sound.midi`
+//! Javadoc (`MidiSystem`, `Sequence`, `Track.add`, `MetaMessage`), checked
+//! against black-box probes of the pinned image
+//! (`tests/fixtures/clean-room/wp17-sound/SoundProbe.java`). No JDK or
+//! prior-port source consulted.
 
-/// The tick type of a MIDI event (`long`).
-type Tick = i64;
+#[cfg(test)]
+mod tests;
 
-/// `'MThd'`.
-const MTHD: i32 = 0x4d54_6864;
-/// `'MTrk'`.
-const MTRK: i32 = 0x4d54_726b;
-/// The meta type of an end-of-track event.
+/// The largest track length froe models when the track runs past the
+/// input: the JVM allocates the declared length before reading it, so a
+/// longer one succeeds or throws `OutOfMemoryError` as the heap allows.
+const HEAP_LIMIT: usize = 64 << 20;
+
+/// The meta type that ends a track.
 const END_OF_TRACK: u8 = 0x2F;
-/// The largest track `SMFParser.nextTrack` is taken to allocate beyond the
-/// input's end: what happens past it (an `OutOfMemoryError`, rethrown as
-/// an `IOException`, or a short read) depends on the JVM's heap.
-const ALLOCATION_LIMIT: usize = 64 << 20;
 
-/// How the stream under the reader skips.
+/// How the stream's `skip` behaves when it runs out of data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Skip {
-    /// `TikaInputStream.skip`: up to the end, without complaint.
+    /// Tika's `TikaInputStream`: a short skip stops at the end silently.
     Tika,
-    /// `AudioParser`'s `SkipFullyInputStream.skip` (`IOUtils.skipFully`):
-    /// `EOFException` when the stream ends first.
+    /// `AudioParser`'s skip-fully wrapper: a short skip throws
+    /// `EOFException`.
     Fully,
 }
 
-/// Why `getSequence` did not return a sequence.
+/// Why no sequence was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SmfError {
     /// `InvalidMidiDataException`.
     Invalid,
     /// `EOFException`.
     Eof,
-    /// Any other throwable, which no caller catches.
+    /// Another throwable, which fails the parse (`Class: message`).
     Failed(String),
     /// A parse whose outcome depends on the JVM's heap.
     HeapDependent(String),
 }
 
-/// A MIDI message, as far as the parsers look at it.
+/// `Sequence.getDivisionType()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Division {
+    Ppq,
+    Smpte24,
+    Smpte25,
+    Smpte30Drop,
+    Smpte30,
+}
+
+/// One event's message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Message {
-    /// A channel message or a system-exclusive one.
-    Other,
-    /// A `MetaMessage`: its type and data.
+    /// A channel message: the status byte and its data bytes.
+    Channel(Vec<u8>),
+    /// A system-exclusive message: status (`0xF0` or `0xF7`) and data.
+    SysEx(u8, Vec<u8>),
+    /// A meta event: its type and data.
     Meta(u8, Vec<u8>),
 }
 
-/// One event of a track.
+/// A `MidiEvent`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Event {
-    /// Its tick.
-    pub(crate) tick: Tick,
-    /// Its message.
+    pub(crate) tick: i64,
     pub(crate) message: Message,
 }
 
-/// A `Track`: its events in order, then its end-of-track event.
+/// A `Track`: its events in tick order, without the end-of-track event the
+/// track keeps last, whose tick is `end`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Track {
-    /// Every event but the final end of track.
     pub(crate) events: Vec<Event>,
-    end_tick: Tick,
+    pub(crate) end: i64,
 }
 
 impl Track {
-    /// `Track.add`: an end-of-track message only moves the final event's
-    /// tick; any other event goes after every event whose tick is not
-    /// greater.
+    /// `Track.add`: an empty end-of-track meta event only moves the end;
+    /// any other event goes after every event whose tick is not later.
     fn add(&mut self, event: Event) {
         if matches!(&event.message, Message::Meta(END_OF_TRACK, data) if data.is_empty()) {
-            if event.tick > self.end_tick {
-                self.end_tick = event.tick;
-            }
+            self.end = self.end.max(event.tick);
             return;
         }
-        let count = self.events.len() + 1;
-        let mut index = count;
-        while index > 0 {
-            let tick = if index - 1 == self.events.len() {
-                self.end_tick
-            } else {
-                self.events[index - 1].tick
-            };
-            if event.tick >= tick {
-                break;
-            }
-            index -= 1;
-        }
-        if index == count {
-            if self.end_tick < event.tick {
-                self.end_tick = event.tick;
-            }
-            self.events.push(event);
-        } else {
-            self.events.insert(index, event);
-        }
+        let at = self
+            .events
+            .partition_point(|existing| existing.tick <= event.tick);
+        self.end = self.end.max(event.tick);
+        self.events.insert(at, event);
     }
-}
-
-/// `Sequence`'s division types.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Division {
-    /// `Sequence.PPQ`.
-    Ppq,
-    /// `Sequence.SMPTE_24`.
-    Smpte24,
-    /// `Sequence.SMPTE_25`.
-    Smpte25,
-    /// `Sequence.SMPTE_30DROP`.
-    Smpte30Drop,
-    /// `Sequence.SMPTE_30`.
-    Smpte30,
 }
 
 /// A `Sequence`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Sequence {
-    /// Its division type.
     pub(crate) division: Division,
-    /// Its tracks, in the file's order.
     pub(crate) tracks: Vec<Track>,
 }
 
-/// The stream the reader reads.
+/// Reads `content` as `MidiSystem.getSequence` does over a stream whose
+/// `skip` behaves as `skip` says: the sequence, the bytes the stream gave
+/// up, and whether any read or skip asked for more than remained.
+///
+/// # Errors
+///
+/// See [`SmfError`].
+pub(crate) fn read(content: &[u8], skip: Skip) -> Result<(Sequence, usize, bool), SmfError> {
+    let (outcome, consumed, asked_past) = read_counted(content, skip);
+    outcome.map(|sequence| (sequence, consumed, asked_past))
+}
+
+/// [`read`], with the stream's position and past-the-end flag whatever the
+/// outcome.
+pub(crate) fn read_counted(
+    content: &[u8],
+    skip: Skip,
+) -> (Result<Sequence, SmfError>, usize, bool) {
+    let mut input = Input {
+        data: content,
+        position: 0,
+        past: false,
+        skip,
+    };
+    let outcome = sequence(&mut input);
+    (outcome, input.position, input.past)
+}
+
+/// The stream the reader pulls from.
 struct Input<'a> {
     data: &'a [u8],
     position: usize,
+    past: bool,
     skip: Skip,
-    /// Whether a read asked past the end of the data.
-    asked_past: bool,
 }
 
 impl Input<'_> {
-    fn byte(&mut self) -> Result<u8, SmfError> {
-        let Some(&byte) = self.data.get(self.position) else {
-            self.asked_past = true;
-            return Err(SmfError::Eof);
-        };
-        self.position += 1;
-        Ok(byte)
-    }
-
-    /// `DataInputStream.readInt`.
-    fn int(&mut self) -> Result<i32, SmfError> {
-        let mut bytes = [0; 4];
-        for byte in &mut bytes {
-            *byte = self.byte()?;
-        }
-        Ok(i32::from_be_bytes(bytes))
-    }
-
-    /// `DataInputStream.readShort`.
-    fn short(&mut self) -> Result<i32, SmfError> {
-        let high = self.byte()?;
-        let low = self.byte()?;
-        Ok(i32::from(i16::from_be_bytes([high, low])))
-    }
-
     fn remaining(&self) -> usize {
         self.data.len() - self.position
     }
 
-    /// `InputStream.skip(count)` on the stream under the reader.
-    fn skip(&mut self, count: i64) -> Result<i64, SmfError> {
+    /// Reads exactly `count` bytes, or takes what is left and fails.
+    fn exactly(&mut self, count: usize) -> Result<&[u8], SmfError> {
+        if count > self.remaining() {
+            self.past = true;
+            self.position = self.data.len();
+            return Err(SmfError::Eof);
+        }
+        let start = self.position;
+        self.position += count;
+        Ok(&self.data[start..self.position])
+    }
+
+    fn int(&mut self) -> Result<i32, SmfError> {
+        let bytes = self.exactly(4)?;
+        Ok(i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    fn short(&mut self) -> Result<i16, SmfError> {
+        let bytes = self.exactly(2)?;
+        Ok(i16::from_be_bytes([bytes[0], bytes[1]]))
+    }
+
+    /// One `skip(count)` call: how many bytes it skipped.
+    fn skip(&mut self, count: i64) -> Result<usize, SmfError> {
         let Ok(wanted) = usize::try_from(count) else {
             return Err(SmfError::Failed(format!(
                 "IllegalArgumentException: Skip count must be non-negative, actual: {count}"
             )));
         };
-        let skipped = wanted.min(self.remaining());
-        self.position += skipped;
-        self.asked_past |= skipped < wanted;
-        if self.skip == Skip::Fully && skipped < wanted {
-            return Err(SmfError::Eof);
+        let remaining = self.remaining();
+        if wanted > remaining {
+            self.past = true;
+            self.position = self.data.len();
+            return match self.skip {
+                Skip::Tika => Ok(remaining),
+                Skip::Fully => Err(SmfError::Eof),
+            };
         }
-        Ok(i64::try_from(skipped).unwrap_or(i64::MAX))
+        self.position += wanted;
+        Ok(wanted)
     }
 
-    /// `DataInputStream.skipBytes(count)`.
-    fn skip_bytes(&mut self, count: i32) -> Result<i32, SmfError> {
-        let mut total: i32 = 0;
-        while total < count {
-            // `(int) in.skip(n - total)`; never more than asked.
-            let skipped = self.skip(i64::from(count - total))?;
-            let skipped = i32::try_from(skipped).unwrap_or(0);
-            if skipped <= 0 {
+    /// Skips up to `count` bytes, calling `skip` until it makes no
+    /// progress; nothing for a count that is not positive.
+    fn skip_up_to(&mut self, count: i32) -> Result<usize, SmfError> {
+        let Ok(wanted) = usize::try_from(count) else {
+            return Ok(0);
+        };
+        let mut skipped = 0;
+        while skipped < wanted {
+            let step = self.skip((wanted - skipped) as i64)?;
+            if step == 0 {
                 break;
             }
-            total += skipped;
+            skipped += step;
         }
-        Ok(total)
+        Ok(skipped)
     }
 }
 
-/// `MidiSystem.getSequence(stream)` over `content` from its start;
-/// answers the sequence, how many bytes it consumed, and whether a read
-/// asked past the end of `content`.
-pub(crate) fn read(content: &[u8], skip: Skip) -> Result<(Sequence, usize, bool), SmfError> {
-    let mut input = Input {
-        data: content,
-        position: 0,
-        skip,
-        asked_past: false,
-    };
-    let sequence = read_sequence(&mut input)?;
-    Ok((sequence, input.position, input.asked_past))
-}
-
-fn read_sequence(input: &mut Input<'_>) -> Result<Sequence, SmfError> {
-    // `getMidiFileFormatFromStream`.
-    if input.int()? != MTHD {
+/// The header and the tracks.
+fn sequence(input: &mut Input<'_>) -> Result<Sequence, SmfError> {
+    if input.exactly(4)? != b"MThd" {
         return Err(SmfError::Invalid);
     }
-    let bytes_remaining = input.int()?.wrapping_sub(6);
-    let file_type = input.short()?;
+    let header_length = input.int()?;
+    let format = input.short()?;
     let track_count = input.short()?;
-    let timing = input.short()?;
-    let division = if timing > 0 {
-        Division::Ppq
-    } else {
-        match -(timing >> 8) {
-            24 => Division::Smpte24,
-            25 => Division::Smpte25,
-            29 => Division::Smpte30Drop,
-            30 => Division::Smpte30,
-            _ => return Err(SmfError::Invalid),
-        }
-    };
-    input.skip(i64::from(bytes_remaining))?;
-    // `getSequence`.
-    if file_type != 0 && file_type != 1 {
+    let division = division(input.short()?)?;
+    input.skip(i64::from(header_length.wrapping_sub(6)))?;
+    if format != 0 && format != 1 {
         return Err(SmfError::Invalid);
     }
-    let mut sequence = Sequence {
-        division,
-        tracks: Vec::new(),
-    };
+    let mut tracks = Vec::new();
     for _ in 0..track_count.max(0) {
-        let Some(data) = next_track(input)? else {
+        let Some(body) = next_track(input)? else {
             break;
         };
-        sequence.tracks.push(read_track(data)?);
+        tracks.push(track(body)?);
     }
-    Ok(sequence)
+    Ok(Sequence { division, tracks })
 }
 
-/// `SMFParser.nextTrack`: the next `MTrk` chunk's data, skipping other
-/// chunks; `None` where the parser gives up quietly.
+/// The division type a header's division field names.
+fn division(field: i16) -> Result<Division, SmfError> {
+    if field > 0 {
+        return Ok(Division::Ppq);
+    }
+    match -(field >> 8) {
+        24 => Ok(Division::Smpte24),
+        25 => Ok(Division::Smpte25),
+        29 => Ok(Division::Smpte30Drop),
+        30 => Ok(Division::Smpte30),
+        _ => Err(SmfError::Invalid),
+    }
+}
+
+/// The next `MTrk` chunk's bytes, skipping other chunks; `None` where the
+/// track list stops quietly.
 fn next_track<'a>(input: &mut Input<'a>) -> Result<Option<&'a [u8]>, SmfError> {
-    let mut track_length: i32 = 0;
-    loop {
-        if input.skip_bytes(track_length)? != track_length {
+    let length = loop {
+        let id = input.exactly(4)?;
+        let is_track = id == b"MTrk";
+        let length = input.int()?;
+        if is_track {
+            break length;
+        }
+        // A short skip, or a negative length (which skips nothing), ends
+        // the track list.
+        if i64::try_from(input.skip_up_to(length)?) != Ok(i64::from(length)) {
             return Ok(None);
         }
-        let magic = input.int()?;
-        track_length = input.int()?;
-        if magic == MTRK {
-            break;
-        }
-    }
-    let Ok(length) = usize::try_from(track_length) else {
+    };
+    let Ok(length) = usize::try_from(length) else {
         return Ok(None);
     };
     if length > input.remaining() {
-        if length > ALLOCATION_LIMIT {
+        if length > HEAP_LIMIT {
             return Err(SmfError::HeapDependent(format!(
-                "a MIDI track of {length} bytes past the end, whose allocation depends on the \
-                 JVM's heap"
+                "a MIDI track of {length} bytes past the end of the input: the JVM's heap decides \
+                 between OutOfMemoryError and an empty read"
             )));
         }
-        // `readFully` meets the end.
+        input.past = true;
         input.position = input.data.len();
-        input.asked_past = true;
         return Ok(None);
     }
-    let data = &input.data[input.position..input.position + length];
+    let data = input.data;
+    let start = input.position;
     input.position += length;
-    Ok(Some(data))
+    Ok(Some(&data[start..start + length]))
 }
 
-/// The track data `SMFParser.readTrack` reads.
-struct TrackData<'a> {
+/// The bytes of one track chunk.
+struct Chunk<'a> {
     data: &'a [u8],
     position: usize,
 }
 
-impl TrackData<'_> {
-    /// `readUnsigned`; past the end the `ArrayIndexOutOfBoundsException`
-    /// `readTrack` turns into an `EOFException`.
-    fn unsigned(&mut self) -> Result<u8, SmfError> {
+impl Chunk<'_> {
+    fn byte(&mut self) -> Result<u8, SmfError> {
         let byte = *self.data.get(self.position).ok_or(SmfError::Eof)?;
         self.position += 1;
         Ok(byte)
     }
 
-    /// `readVarInt`, overflowing as a Java `long` does.
-    fn var_int(&mut self) -> Result<i64, SmfError> {
+    /// A variable-length quantity of any length, wrapping in 64 bits.
+    fn quantity(&mut self) -> Result<i64, SmfError> {
         let mut value: i64 = 0;
         loop {
-            let byte = self.unsigned()?;
+            let byte = self.byte()?;
             value = (value << 7).wrapping_add(i64::from(byte & 0x7F));
-            if byte & 0x80 == 0 {
+            if byte < 0x80 {
                 return Ok(value);
             }
         }
     }
 
-    /// A message's data of `length` (an `int` cast of a `long`), checked as
-    /// `readTrack` checks it.
-    fn bytes(&mut self, length: i64) -> Result<Vec<u8>, SmfError> {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "Java's (int) cast of the variable-length quantity"
-        )]
-        let length = length as i32;
-        let available = self.data.len() - self.position;
-        let Ok(length) = usize::try_from(length) else {
-            return Err(SmfError::Invalid);
-        };
-        if length > available {
+    /// A length: a quantity narrowed to `int`, which must fit what is left.
+    fn length(&mut self) -> Result<usize, SmfError> {
+        #[expect(clippy::cast_possible_truncation, reason = "Java's (int) narrowing")]
+        let narrowed = self.quantity()? as i32;
+        let length = usize::try_from(narrowed).map_err(|_| SmfError::Invalid)?;
+        if length > self.data.len() - self.position {
             return Err(SmfError::Invalid);
         }
+        Ok(length)
+    }
+
+    fn take(&mut self, length: usize) -> Vec<u8> {
         let bytes = self.data[self.position..self.position + length].to_vec();
         self.position += length;
-        Ok(bytes)
+        bytes
     }
 }
 
-/// `SMFParser.readTrack`.
-fn read_track(data: &[u8]) -> Result<Track, SmfError> {
+/// Parses one track's events.
+fn track(data: &[u8]) -> Result<Track, SmfError> {
+    let mut chunk = Chunk { data, position: 0 };
     let mut track = Track::default();
-    let mut input = TrackData { data, position: 0 };
-    let mut tick: Tick = 0;
-    let mut running_status: u8 = 0;
-    let mut end_of_track = false;
-    while input.position < data.len() && !end_of_track {
-        tick = tick.wrapping_add(input.var_int()?);
-        let byte = input.unsigned()?;
-        // A data byte in place of a status byte reuses the running status
-        // and is the message's first data byte.
-        let (status, data1_read) = if byte >= 0x80 {
-            if byte & 0xF0 != 0xF0 {
-                running_status = byte;
+    let mut tick: i64 = 0;
+    let mut running: u8 = 0;
+    while chunk.position < data.len() {
+        tick = tick.wrapping_add(chunk.quantity()?);
+        let first = chunk.byte()?;
+        let (status, mut pending) = if first >= 0x80 {
+            if first < 0xF0 {
+                running = first;
             }
-            (byte, false)
+            (first, None)
         } else {
-            (running_status, true)
+            (running, Some(first))
         };
-        let message = match status & 0xF0 {
-            0x80 | 0x90 | 0xA0 | 0xB0 | 0xE0 => {
-                if !data1_read {
-                    input.unsigned()?;
+        let message = match status {
+            0x80..=0xEF => {
+                let count = if (0xC0..=0xDF).contains(&status) {
+                    1
+                } else {
+                    2
+                };
+                let mut bytes = vec![status];
+                for _ in 0..count {
+                    let byte = match pending.take() {
+                        Some(byte) => byte,
+                        None => chunk.byte()?,
+                    };
+                    bytes.push(byte);
                 }
-                input.unsigned()?;
-                Message::Other
+                Message::Channel(bytes)
             }
-            0xC0 | 0xD0 => {
-                if !data1_read {
-                    input.unsigned()?;
-                }
-                Message::Other
+            0xF0 | 0xF7 => {
+                let length = chunk.length()?;
+                Message::SysEx(status, chunk.take(length))
             }
-            0xF0 => match status {
-                0xF0 | 0xF7 => {
-                    let length = input.var_int()?;
-                    input.bytes(length)?;
-                    Message::Other
+            0xFF => {
+                let kind = chunk.byte()?;
+                let length = chunk.length()?;
+                let bytes = chunk.take(length);
+                if kind >= 0x80 {
+                    return Err(SmfError::Invalid);
                 }
-                0xFF => {
-                    let meta_type = input.unsigned()?;
-                    let length = input.var_int()?;
-                    let bytes = input.bytes(length)?;
-                    // `MetaMessage.setMessage`.
-                    if meta_type >= 128 {
-                        return Err(SmfError::Invalid);
-                    }
-                    if meta_type == END_OF_TRACK {
-                        end_of_track = true;
-                    }
-                    Message::Meta(meta_type, bytes)
-                }
-                _ => return Err(SmfError::Invalid),
-            },
+                Message::Meta(kind, bytes)
+            }
             _ => return Err(SmfError::Invalid),
         };
+        let ends = matches!(message, Message::Meta(END_OF_TRACK, _));
         track.add(Event { tick, message });
+        if ends {
+            break;
+        }
     }
     Ok(track)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Event, Message, Track};
-
-    #[test]
-    fn events_keep_tick_order() {
-        let mut track = Track::default();
-        for (tick, kind) in [(10, 1), (5, 2), (10, 3), (-1, 4)] {
-            track.add(Event {
-                tick,
-                message: Message::Meta(kind, Vec::new()),
-            });
-        }
-        let kinds: Vec<u8> = track
-            .events
-            .iter()
-            .map(|event| match event.message {
-                Message::Meta(kind, _) => kind,
-                Message::Other => 0,
-            })
-            .collect();
-        assert_eq!(kinds, [4, 2, 1, 3]);
-    }
 }

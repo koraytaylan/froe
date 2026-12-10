@@ -39,29 +39,11 @@ impl<'a> Stream<'a> {
         self.data
     }
 
-    /// How many bytes were read.
-    pub(super) fn position(&self) -> usize {
-        self.position
-    }
-
     /// `read()`: `None` at the end.
     pub(super) fn byte(&mut self) -> Option<u8> {
         let byte = *self.data.get(self.position)?;
         self.position += 1;
         Some(byte)
-    }
-
-    /// `read(b, off, length)`: how many bytes it read, `None` at the end.
-    pub(super) fn read(&mut self, length: usize) -> Option<usize> {
-        if length == 0 {
-            return Some(0);
-        }
-        let count = length.min(self.data.len() - self.position);
-        if count == 0 {
-            return None;
-        }
-        self.position += count;
-        Some(count)
     }
 
     /// `skip(count)`: `IOUtils.skipFully`.

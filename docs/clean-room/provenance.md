@@ -21,6 +21,7 @@ wait for the package to land.
 | WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Pending |
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
+| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Pending |
 
 ## Detail template
 
@@ -1095,3 +1096,104 @@ Copy this section for each work package.
   - An auto-mode guard refused one recursive `grep` over
     `crates/froe/src`; it never ran.
 - **Similarity review:** pending (analyst).
+
+## WP17 — Java Sound (R54–R56)
+
+- **Spec:** spec-java-sound.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `cce6070`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R54–R56 rows (paths, names, callers) and its section headings.
+  No cut-over commit existed on the base, so the session made it
+  (`refactor: delete the SMF and AudioSystem reader ports …`):
+  `tika/midi/smf.rs` (R54), `tika/audio/riff.rs` (R55) and
+  `tika/audio/sun.rs` (R56) were deleted with `git rm` unopened. The API
+  was rebuilt from the compiler's errors and the callers, opened by
+  explicit path: `tika/midi/mod.rs`, `tika/audio/mod.rs` and
+  `tika/audio/stream.rs` (the spec's introduction lists all three as Tika ports outside
+  the rewrite), plus `tika/sink.rs`, `tika/registry/entry.rs` and
+  `tika/dbf/mod.rs` for the stream-position conventions.
+- **Inputs read besides the spec:** Tika 1.28.5's `MidiParser.java` and
+  `AudioParser.java` (Apache-2.0, raw GitHub source, for how they wrap the
+  stream: neither buffers a stream that supports mark; `AudioParser` adds
+  its skip-fully wrapper); the `javax.sound` Javadoc; the fixture READMEs
+  and the header of `tests/fixtures/tika/audio/GenAudio.java`. The kept
+  `tika/audio/mod.rs` module documentation names the JDK reader classes
+  and their order, as the spec does; nothing else of the old readers was
+  seen.
+- **Questions asked:** none; the points settled by probe and four
+  corrections to the spec are in `questions/wp17.md`.
+- **New modules:**
+  - `crates/froe/src/tika/midi/smf.rs` (with `smf/tests.rs`): the SMF
+    reader, `Track.add` ordering, the stream position and past-the-end
+    flag, and the 64 MiB heap refusal for an over-long track, unchanged
+    in threshold and API (`SmfError::HeapDependent` →
+    `Undecidable::Heap`).
+  - `crates/froe/src/tika/audio/riff.rs` (extensible and float WAVE
+    readers over a RIFF chunk walk), `wave.rs` (plain WAVE), `au.rs`,
+    `aiff.rs` (with the 80-bit extended conversion), and `audio/tests.rs`.
+    The chain in `tika/audio/mod.rs` was re-pointed to them;
+    `tika/audio/stream.rs` lost two methods only the old readers used.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp17-sound/SoundProbe.java`.
+  It is public API only: `MidiSystem.getSequence`/`write`, `Sequence`,
+  `Track`, `MidiEvent`, `MetaMessage`, `SysexMessage`, `ShortMessage`,
+  `AudioSystem.getAudioFileFormat`/`write`, `AudioFileFormat`,
+  `AudioFormat` and `AudioInputStream`. Its own `InputStream` models the
+  stream Tika hands the JDK and records position and past-the-end reads.
+- **Vector files** (all in `wp17-sound/vectors.manifest`):
+  - `midi.tsv.gz`: 15,782 cases (7,891 inputs × both stream kinds): header
+    length × format × division × filler sweep (2,240 inputs), track
+    counts, foreign and `MTrk` chunk lengths (including past the end and
+    64 MiB ± a few bytes), every status byte at a track's start and after
+    a channel event with every truncation of its data (4,096), every meta
+    type with 0–2 data bytes (768), variable-length quantities of 1–13
+    bytes in deltas and lengths, lengths over 2^31 and 2^32, wrapped and
+    negative ticks with every kind of end, running status across meta and
+    sysex events, every truncation of three hand-built two-track files and
+    of two `MidiSystem.write` outputs;
+  - `midi-heap.tsv.gz`: 26 cases, over-long track lengths from 64 MiB to
+    2^31 − 1 under `-Xmx1g`;
+  - `midi-fuzz-seed-20261210.tsv.gz`: 20,000 seeded structured MIDI files
+    with seeded damage, seed 20261210;
+  - `audio.tsv.gz`: 8,678 cases: WAVE format tag × bits × channels, rates
+    and block aligns, `fmt ` sizes cut and declared, `fmt ` and foreign
+    chunk lengths near 2^31, extensible extension size × bits × valid bits
+    × channel mask × GUID, RIFF walking (padding, zero bytes, `LIST`
+    sizes 0–8, root sizes, chunk order, repeated `fmt `), AU header size ×
+    encoding and rate × channels, AIFF/AIFF-C `COMM` length × compression,
+    channels × bits, chunk order, 33 extended exponents × 14 mantissas,
+    MIDI through the chain, every `AudioSystem.write` output (WAVE, AU,
+    AIFF, AIFF-C) with its first 80 truncations, and every truncation of
+    six hand-built files;
+  - `audio-fuzz-seed-20261210.tsv.gz`: 20,000 seeded structured WAVE, AU,
+    AIFF, MIDI and random files with seeded damage, seed 20261210.
+- **Full local parity corpus (not committed):** `midi-fuzz SEED 250000` for seeds
+  1001–1004 and `audio-fuzz SEED 250000` for seeds 2001–2004. All
+  2,000,000 cases conform: 1,000,000 MIDI (4,133 of them refused as
+  heap-dependent and not compared) and 1,000,000 audio (605 refused, MIDI
+  files reaching the chain's MIDI reader). Rerun with the ignored tests
+  `smf::tests::full_parity_corpus_matches_the_image` and
+  `audio::tests::full_parity_corpus_matches_the_image`, with
+  `FROE_WP17_FUZZ_DIRECTORY`. (The podman VM has 8 GiB: run at most four
+  probes at once, or the kernel kills them.)
+- **Divergences handled in the tests, not the code:**
+  - Inputs whose over-long `MTrk` length froe refuses as heap-dependent
+    are not compared (12 hand-picked cases; counted in every run). The
+    image fails them with `java.io.IOException` once the length reaches
+    the heap's size.
+  - `ArithmeticException` (an extensible WAVE whose block align is 0)
+    carries the message `/ by zero` until HotSpot compiles the path and
+    then `null` (its documented `OmitStackTraceInFastThrow`); froe always
+    reports `/ by zero`. The message depends on the JVM's history and Tika
+    reports the class only, so the tests accept either.
+  - The probe prints `nan` for any NaN sample rate.
+- **Tests replaced:** the deleted `smf.rs` unit test
+  `events_keep_tick_order` could not be moved (deleted unopened); a new
+  test of the same name in `smf/tests.rs` checks the same black-box
+  expectation (spec §5). `tika_midi_tests` (563 vectors) and
+  `tika_audio_tests` (581 vectors) pass unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
