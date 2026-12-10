@@ -11,12 +11,12 @@
 //! written). A node without a primary type under an unchecked parent is
 //! read as the parent's default child type, which Oak's
 //! `childNodeChanged` sets on its own builder — the parent's: the parent
-//! takes it and the node stays typeless (`commit_writes`; task 1210). Oak reads the candidate definitions from the registry its
-//! `TypeRegistration` has just rebuilt in memory, in that builder's hash
-//! order: froe writes the default when the first list of candidates
-//! (types in order, named before residual) agrees, and refuses
-//! (**R-no-primary**, a decided refusal) when one list holds definitions
-//! with different defaults.
+//! takes it and the node stays typeless (`commit_writes`; task 1210).
+//!
+//! Oak reads the definitions from the registry its `TypeRegistration` has
+//! just rebuilt in memory, whose definition lists iterate in the order of
+//! the builder's `HashMap`s; the registry handed in carries that order
+//! (`compile`), so `getDefaultType`'s first match is Oak's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,7 +80,9 @@ pub(super) fn scan<'provider>(
         for (name, child) in &children {
             if child.template()?.primary_type.is_none() {
                 let child_path = path.stored_child(name);
-                let default = agreed_default(&effective, name, &child_path)?;
+                let default = effective
+                    .default_type(name)?
+                    .ok_or_else(|| no_default(&child_path))?;
                 defaults.insert(child_path.as_str().to_owned(), default);
             }
         }
@@ -98,26 +100,4 @@ fn no_default(path: &ContentPath) -> EditError {
         path.as_str(),
         "constraint 4: no default primary type available",
     )
-}
-
-/// The default type the first list of candidate definitions agrees on.
-fn agreed_default(
-    effective: &EffectiveType<'_>,
-    name: &str,
-    path: &ContentPath,
-) -> EditResult<String> {
-    let mut candidates = effective.default_type_candidates(name)?;
-    match candidates.len() {
-        0 => Err(no_default(path)),
-        1 => Ok(candidates.remove(0)),
-        _ => Err(EditError::rule(
-            "R-no-primary",
-            path.as_str(),
-            format!(
-                "the repository scan meets a node without a primary type whose candidate \
-                 defaults disagree ({candidates:?}); Oak picks one in the hash order of the \
-                 registry TypeRegistration rebuilds in memory"
-            ),
-        )),
-    }
 }

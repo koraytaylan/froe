@@ -639,7 +639,6 @@ reproducing a JVM limit of the consumer's:
 | `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
 | `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
 | `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
-| `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |

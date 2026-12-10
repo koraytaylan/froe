@@ -12,7 +12,7 @@
 //! single `BOOLEAN` is false — because that is how Oak reads them.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
@@ -106,7 +106,25 @@ pub(crate) struct NodeType<'provider> {
     /// `rep:hasProtectedResidualChildNodes`.
     pub(crate) has_protected_residual_child_nodes: bool,
     node: NodeState<'provider>,
+    /// The order the in-memory registry iterates this type's child-node
+    /// definition lists, when it is that registry being read.
+    child_orders: Option<BTreeMap<String, Vec<String>>>,
 }
+
+/// The order `TypeRegistration`'s in-memory registry iterates each type's
+/// child-node definition lists (`write-registration-and-blobs.md` §3.4):
+/// by type name, then by list — `rep:residualChildNodeDefinitions` or
+/// `rep:namedChildNodeDefinitions/<name>` — the required-type keys.
+pub(crate) type DefinitionOrders = BTreeMap<String, BTreeMap<String, Vec<String>>>;
+
+/// The named child-node definition list of `name`, as a
+/// [`DefinitionOrders`] list.
+pub(crate) fn named_children_list(name: &str) -> String {
+    format!("rep:namedChildNodeDefinitions/{name}")
+}
+
+/// The residual child-node definition list, as a [`DefinitionOrders`] list.
+pub(crate) const RESIDUAL_CHILDREN_LIST: &str = "rep:residualChildNodeDefinitions";
 
 impl<'provider> NodeType<'provider> {
     /// The compiled type node itself, which the version code reads its
@@ -169,13 +187,32 @@ impl<'provider> NodeType<'provider> {
 
     /// The named child-node definitions for `name`.
     pub(crate) fn named_child_definitions(&self, name: &str) -> Result<Vec<ChildDefinition>> {
-        match self.node.child_node("rep:namedChildNodeDefinitions")? {
+        let definitions = match self.node.child_node("rep:namedChildNodeDefinitions")? {
             Some(named) => match named.child_node(name)? {
-                Some(definitions) => child_definitions(&definitions),
-                None => Ok(Vec::new()),
+                Some(definitions) => child_definitions(&definitions)?,
+                None => Vec::new(),
             },
-            None => Ok(Vec::new()),
+            None => Vec::new(),
+        };
+        Ok(self.in_order(definitions, &named_children_list(name)))
+    }
+
+    /// `definitions` in the in-memory registry's order of `list`, when
+    /// that is the registry read; in stored order otherwise.
+    fn in_order(&self, mut definitions: Vec<ChildDefinition>, list: &str) -> Vec<ChildDefinition> {
+        if let Some(order) = self
+            .child_orders
+            .as_ref()
+            .and_then(|orders| orders.get(list))
+        {
+            definitions.sort_by_key(|definition| {
+                order
+                    .iter()
+                    .position(|key| *key == definition.required_type)
+                    .unwrap_or(usize::MAX)
+            });
         }
+        definitions
     }
 
     /// Every named child-node definition, by child name.
@@ -194,10 +231,11 @@ impl<'provider> NodeType<'provider> {
 
     /// The residual child-node definitions.
     pub(crate) fn residual_child_definitions(&self) -> Result<Vec<ChildDefinition>> {
-        match self.node.child_node("rep:residualChildNodeDefinitions")? {
-            Some(residual) => child_definitions(&residual),
-            None => Ok(Vec::new()),
-        }
+        let definitions = match self.node.child_node("rep:residualChildNodeDefinitions")? {
+            Some(residual) => child_definitions(&residual)?,
+            None => Vec::new(),
+        };
+        Ok(self.in_order(definitions, RESIDUAL_CHILDREN_LIST))
     }
 }
 
@@ -281,6 +319,9 @@ fn child_definitions(definitions: &NodeState<'_>) -> Result<Vec<ChildDefinition>
 pub(crate) struct NodeTypeRegistry<'provider> {
     types: Option<NodeState<'provider>>,
     cache: RefCell<HashMap<String, Option<Rc<NodeType<'provider>>>>>,
+    /// The in-memory registry's definition orders, when it is that
+    /// registry this one stands for.
+    orders: Option<DefinitionOrders>,
 }
 
 impl<'provider> NodeTypeRegistry<'provider> {
@@ -294,6 +335,20 @@ impl<'provider> NodeTypeRegistry<'provider> {
         Ok(Self {
             types,
             cache: RefCell::new(HashMap::new()),
+            orders: None,
+        })
+    }
+
+    /// The registry `TypeRegistration.apply` has just rebuilt in memory,
+    /// whose content is the compiled registry under `content_root` and
+    /// whose definition lists iterate in `orders`.
+    pub(crate) fn in_memory(
+        content_root: &NodeState<'provider>,
+        orders: DefinitionOrders,
+    ) -> Result<Self> {
+        Ok(Self {
+            orders: Some(orders),
+            ..Self::new(content_root)?
         })
     }
 
@@ -304,7 +359,14 @@ impl<'provider> NodeTypeRegistry<'provider> {
         }
         let loaded = match &self.types {
             Some(types) => match types.child_node(name)? {
-                Some(node) => Some(Rc::new(load(name, node)?)),
+                Some(node) => {
+                    let mut loaded = load(name, node)?;
+                    loaded.child_orders = self
+                        .orders
+                        .as_ref()
+                        .map(|orders| orders.get(name).cloned().unwrap_or_default());
+                    Some(Rc::new(loaded))
+                }
                 None => None,
             },
             None => None,
@@ -374,6 +436,7 @@ fn load<'provider>(name: &str, node: NodeState<'provider>) -> Result<NodeType<'p
                 .as_ref(),
         ),
         node,
+        child_orders: None,
     })
 }
 

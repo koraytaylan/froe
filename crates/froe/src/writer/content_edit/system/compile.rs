@@ -14,10 +14,18 @@
 //! has so far) and completes `nt:base`, the third appends each type to its
 //! supertypes' subtype lists. `rep:mixinSubtypes` is never reset, only
 //! appended to.
+//!
+//! Alongside, it records the order each child-node definition list
+//! receives its keys in, which is what the in-memory registry's `HashMap`s
+//! iterate by (§3.4): a type's own definitions in compile order, then each
+//! merged supertype's keys it lacks, in that supertype's iteration order.
 
 use std::collections::BTreeMap;
 
 use crate::java_hash::JavaHashMap;
+use crate::writer::content_edit::node_types::{
+    DefinitionOrders, RESIDUAL_CHILDREN_LIST, named_children_list,
+};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 
 use super::memory::MemoryNode;
@@ -77,6 +85,16 @@ pub(super) fn hash_order(stored_order: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The order a `java.util.HashMap` whose keys were put in `sequence`
+/// iterates them.
+pub(super) fn java_order(sequence: &[String]) -> Vec<String> {
+    let mut map: JavaHashMap<()> = JavaHashMap::new();
+    for key in sequence {
+        map.insert(key.clone(), ());
+    }
+    map.keys().map(str::to_owned).collect()
+}
+
 /// The registry being compiled.
 pub(super) struct Compilation<'types> {
     /// Every type, by name.
@@ -85,6 +103,9 @@ pub(super) struct Compilation<'types> {
     pub(super) stored_order: &'types [String],
     /// Each type's child names in its stored child-map order.
     pub(super) definition_orders: &'types BTreeMap<String, Vec<String>>,
+    /// Each type's child-node definition lists, by list, with their keys in
+    /// the order they were put.
+    pub(super) insertions: &'types mut DefinitionOrders,
 }
 
 /// One type whose `mergeSupertypes` is in progress.
@@ -136,6 +157,8 @@ impl Compilation<'_> {
         let Some(node_type) = self.types.get_mut(name) else {
             return Ok(());
         };
+        let lists = self.insertions.entry(name.to_owned()).or_default();
+        lists.clear();
         if node_type.name("jcr:nodeTypeName") != Some(name) {
             return Err(constraint(
                 "NT-34",
@@ -167,7 +190,7 @@ impl Compilation<'_> {
             if child.starts_with("jcr:propertyDefinition") {
                 compile_property(node_type, name, &definition);
             } else if child.starts_with("jcr:childNodeDefinition") {
-                compile_child(node_type, name, &definition, &registered)?;
+                compile_child(node_type, name, &definition, &registered, lists)?;
             }
         }
         Ok(())
@@ -272,6 +295,19 @@ impl Compilation<'_> {
         }
         for (container, depth) in MERGED_SUBTREES {
             merge_subtree(target, &source, container, depth);
+        }
+        // `mergeSubtree` copies a list the type lacks from the supertype's
+        // iteration and adds the keys it lacks in that order: either way,
+        // the supertype's missing keys go in after the type's own.
+        let source_lists = self.insertions.get(supertype).cloned().unwrap_or_default();
+        let target_lists = self.insertions.entry(name.to_owned()).or_default();
+        for (list, sequence) in source_lists {
+            let target_sequence = target_lists.entry(list).or_default();
+            for key in java_order(&sequence) {
+                if !target_sequence.contains(&key) {
+                    target_sequence.push(key);
+                }
+            }
         }
     }
 
@@ -382,6 +418,7 @@ fn compile_child(
     type_name: &str,
     definition: &MemoryNode,
     registered: &[String],
+    lists: &mut BTreeMap<String, Vec<String>>,
 ) -> EditResult<()> {
     let name = definition.name("jcr:name").map(str::to_owned);
     let protected = definition.boolean("jcr:protected");
@@ -395,6 +432,10 @@ fn compile_child(
     } else if protected {
         node_type.set_boolean(RESIDUAL_PROTECTED_CHILD_NODES, true);
     }
+    let list = match &name {
+        Some(name) => named_children_list(name),
+        None => RESIDUAL_CHILDREN_LIST.to_owned(),
+    };
     let container = match &name {
         Some(name) => {
             let named = node_type.child(NAMED_CHILDREN);
@@ -404,6 +445,7 @@ fn compile_child(
         None => node_type.child(RESIDUAL_CHILDREN),
     };
     container.set_name("jcr:primaryType", "rep:ChildNodeDefinitions");
+    let sequence = lists.entry(list).or_default();
     for required in definition.names("jcr:requiredPrimaryTypes") {
         if !registered.contains(&required) {
             return Err(constraint(
@@ -412,12 +454,13 @@ fn compile_child(
                 format!("Constraint 33: Unknown required primary type {required}"),
             ));
         }
-        container.children.entry(required).or_insert_with(|| {
+        if !container.children.contains_key(&required) {
             let mut compiled = definition.clone();
             compiled.set_name("jcr:primaryType", "rep:ChildNodeDefinition");
             compiled.set_name("rep:declaringNodeType", type_name);
-            compiled
-        });
+            container.children.insert(required.clone(), compiled);
+            sequence.push(required);
+        }
     }
     Ok(())
 }

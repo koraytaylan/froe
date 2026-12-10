@@ -1211,7 +1211,7 @@ outside froe's scope: **R-system**, **R-hidden**, **R-version**,
 | **R-type-constraint** | reproduced (§9); `STRING`/`URI` with the java-regex engine |
 | **R-atomic-counter** | reproduced (§7) |
 | **R-lock** | `lock`/`unlock` ops and §10.1's protection rule (§6) |
-| **R-no-primary** | reproduced (§8); kept only for the repository scan (`write-registration-and-blobs.md` §3.4) |
+| **R-no-primary** | reproduced (§8), the repository scan included (`write-registration-and-blobs.md` §3.4) |
 | **R-identity-properties** | reduces to §10.1 plus `set-primary-type` (§3) |
 
 ### 12.3 Corrections to WCE

@@ -335,8 +335,10 @@ impl Batch<'_> {
         let (mut head, mut root) = (written.head, written.root);
 
         let types = commit::TypeChanges::between(&before, &after)?;
+        let mut definition_orders = None;
         if types.any() {
-            let tree = commit::compile_types(provider, head, root)?;
+            let (tree, orders) = commit::compile_types(provider, head, root)?;
+            definition_orders = Some(orders);
             if let Some(compiled) = write_tree(&tree, new_writer)? {
                 (head, root) = (compiled.head, compiled.root);
                 lists.push(compiled.changes);
@@ -388,10 +390,8 @@ impl Batch<'_> {
         let security = security_validators(before, after);
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
-            let registry_root = NodeState::new(provider, registry_root);
-            for (path, default) in commit::scan_repository(after, &registry_root, &modified)? {
-                defaults.entry(path).or_insert(default);
-            }
+            let orders = definition_orders.take().unwrap_or_default();
+            commit::scan_repository(after, registry_root, orders, &modified, &mut defaults)?;
         }
 
         let mut values = self.session.clone();
