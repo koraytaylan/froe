@@ -90,7 +90,8 @@ records:
 
 ## 4. Differential test harness
 
-Every work package uses one shared harness. It is built first (WP0).
+Every work package uses one shared harness. It is built first (WP0); its
+usage guide is [`harness.md`](harness.md).
 
 1. **Probe runner.** This is a script under `tests/fixtures/clean-room/` that runs one or more single-file Java programs in the pinned image:
    - `podman run --rm --pull=never --network none … java Probe.java`, wrapped in `timeout`;
