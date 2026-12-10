@@ -266,9 +266,12 @@ fn normalized_definition(digest: &str) -> Vec<String> {
                 }
                 if name == "dirListing" {
                     // Oak stores the listing in a concurrent hash set's
-                    // iteration order and reads it back as a set, so only
-                    // its contents are a claim. froe writes it in name
-                    // order, a deviation recorded at the writer.
+                    // iteration order, a function of the set's history.
+                    // froe replays an import's history — a fresh set, the
+                    // files in `File.list` order — but the listing compared
+                    // here is the original's, which Sling's commits built
+                    // through another history, so only its contents are
+                    // a claim.
                     // The digest renders a property as `<type>:<values>`,
                     // so the type prefix has to come off before the values
                     // are sorted: left on, it pins whichever value happens

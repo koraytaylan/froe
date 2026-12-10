@@ -117,10 +117,31 @@ Four consequences:
 4. **Its stored order is neither sorted nor insertion order.** `fileNames` is
    `SetUtils.newConcurrentHashSet()`, so the array Oak writes is in that hash
    set's iteration order. Oak reads it back into a `LinkedHashSet`
-   (`SetUtils.toLinkedSet`) and only ever asks it set questions. **Compare a
-   `dirListing` as a set, never as a sequence** — a rebuild that sorted it
-   would be as correct as Oak's own output, and a comparison that demanded
-   the same order would fail against Oak for no reason.
+   (`SetUtils.toLinkedSet`) and only ever asks it set questions. The order
+   is still a function of the set's history, and froe writes it as Oak
+   would (`writer::index::lucene_directory::listing`, replaying JDK 21's
+   `ConcurrentHashMap` through `java_hash::concurrent_set`, checked against
+   the pinned image's JDK by `tests/fixtures/java-concurrent-hash-set`):
+   * the set opens with `addAll` of the stored listing in its order (the
+     child names without one); an import's or a reindex's directory opens
+     empty;
+   * an import copies `FSDirectory.listAll()` — `File.list`, the
+     directory's own order — into it;
+   * a commit's `BufferedOakDirectory.close` copies the buffer's files in
+     the buffer's iteration order — a second fresh set, which Sling's
+     copy-on-write directory fills on its copier thread in Lucene's close
+     order — then deletes the files Lucene deleted; an unchanged set is not
+     stored and keeps its order (fact 3).
+
+   One input froe cannot know: a file Lucene writes and deletes before the
+   commit (a compound segment's per-format files) reaches the buffer only
+   if the copier gets to it first. Twelve live names double the buffer's
+   16-bin table and reorder it, so when a commit's kept and transient files
+   together reach twelve, Oak's own order is thread scheduling. froe
+   replays the copier uploading none of them. A comparison against a
+   Sling-written listing therefore compares the set; one against a history
+   froe replays exactly (a fresh import of the same directory) may compare
+   the sequence.
 
 The fixture's `:data` shows the disorder plainly (§9).
 
@@ -1094,8 +1115,9 @@ suggestions, and §7.4 says its absence is legal in any case.
    see; one that removes a node without removing the name has written a
    listing Oak will fail to open. Under `saveDirectoryListing = false` the
    property must be left alone, not "repaired".
-5. **Compare a `dirListing` as a set** (§1.1 fact 4). Its order is a hash
-   set's iteration order and carries no meaning.
+5. **Compare a Sling-written `dirListing` as a set** (§1.1 fact 4). Its
+   order is a hash set's iteration order, which the copier thread's timing
+   can change, and carries no meaning to Oak.
 6. **`:suggest-data` may be absent** (§7.4), and so may `creationTimestamp` on
    a freshly reindexed or imported definition (§7.2). Neither is a defect.
 7. **`indexedNodes` is not a document count** (§7.1). A check that compared it

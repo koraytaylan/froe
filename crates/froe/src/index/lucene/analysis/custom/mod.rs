@@ -55,6 +55,7 @@ mod tokenizers;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use arguments::equals_ignore_case;
 pub use chain::{
     AnalysisFailure, AnalyzedToken, AnalyzedValue, AnalyzerSession, ComponentCache, CustomAnalyzer,
 };
