@@ -2,11 +2,28 @@
 //!
 //! The image (`docker.io/apache/sling@sha256:8722cd66…`) runs Temurin
 //! 21.0.10+7, whose `libzip.so` carries its own zlib — it has no `libz.so`
-//! dependency and embeds the `deflate 1.3.1` copyright string — built from
-//! `src/java.base/share/native/libzip/zlib/` at jdk21u tag `jdk-21.0.10+7`
-//! (zlib 1.3.1, without `LIT_MEM`, `UNALIGNED_OK`, `FASTEST` or
-//! `ZLIB_DEBUG`). This module ports that deflate and the
-//! `java.util.zip.Deflater` driver around it:
+//! dependency and embeds the `deflate 1.3.1` copyright string. That copy is
+//! stock zlib 1.3.1: apart from a prepended licence header its sources are
+//! textually identical to the upstream release (madler/zlib `v1.3.1`,
+//! `zlib-1.3.1.tar.gz`), built without `LIT_MEM`, `UNALIGNED_OK`, `FASTEST`
+//! or `ZLIB_DEBUG`.
+//!
+//! # Provenance and notice
+//!
+//! The engine (the private `deflate`, `trees`, `inflate` and `adler32`
+//! modules) is a Rust translation of upstream zlib 1.3.1, under the zlib
+//! licence:
+//!
+//! ```text
+//! Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+//! ```
+//!
+//! **This is an altered version** (a translation into Rust, reduced to the
+//! paths described below); it is not the original software. The full
+//! notice is in the repository's `THIRD-PARTY.md`.
+//!
+//! This module ports that deflate and the `java.util.zip.Deflater` driver
+//! around it:
 //!
 //! * [`Deflater`] is `java.util.zip.Deflater` call for call — levels -1 to 9,
 //!   the `DEFAULT`, `FILTERED` and `HUFFMAN_ONLY` strategies, raw (`nowrap`)

@@ -211,9 +211,9 @@ Token rules:
   `crates/froe/tests/fixtures/java-url-encoder-vectors.tsv` (98 lines),
   `crates/froe/src/index/property/key_encoding.rs` tests.
 - Note: `layout.rs` test `a_character_above_latin1_is_written_as_an_escape`
-  asserts `umlaut=ä` is written raw, which contradicts the probed JDK
-  (`ä`); see risk R2. Changing it is an owner decision (behaviour
-  change), not a test-weakening.
+  used to assert `umlaut=ä` written raw, against the probed JDK. Fixed in
+  WP-L: it is now `a_character_outside_printable_ascii_is_written_as_an_escape`,
+  with 12 vectors from the image's `Properties.store(OutputStream, null)`.
 
 ## 6. Acceptance criteria
 
@@ -232,7 +232,7 @@ Token rules:
   fails in froe and a UTF-8 multi-byte char decodes differently.
   Java-written files are pure ASCII (escapes), so only hand-edited files
   are affected.
-- **R2** `render_properties` writes U+007F–U+00FF raw (as UTF-8 in a
+- **R2** *(fixed in WP-L)* `render_properties` wrote U+007F–U+00FF raw (as UTF-8 in a
   Rust `String`), where `Properties.store(OutputStream)` writes
   `\u007F`…`ÿ` escapes; a file froe writes with such a char reads
   back differently in Java (`ä` as UTF-8 bytes C3 A4 loads as `Ã¤`).

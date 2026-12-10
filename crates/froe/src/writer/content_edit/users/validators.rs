@@ -17,8 +17,8 @@
 //!   `0073`–`0075`, with `protectExternalId` (71 and 72 sit behind 70).
 //!
 //! `PasswordUtil.isPlainTextPassword` (`oak-security-spi`) decides code 24
-//! by the JDK's providers; the names are those of the image's Temurin
-//! 21.0.10+7, from the `OpenJDK` sources of that tag (see
+//! by the JDK's providers; the names are those the image's Temurin
+//! 21.0.10+7 reports through the public JCA API (see
 //! [`DIGEST_ALGORITHMS`]).
 //!
 //! One walk of the commit's diff ([`walk`]) runs all four: parents before
@@ -67,13 +67,12 @@ const EXTERNAL_ID: &str = "rep:externalId";
 const SYSTEM_USERS_PATH: &str = "/home/users/system";
 
 /// The `MessageDigest` names and aliases of the image's JDK (Temurin
-/// 21.0.10+7, `java-regex.md`): `OpenJDK` `jdk-21.0.10+7`
-/// `sun/security/provider/SunEntries.java` registers MD2, MD5, SHA-1,
-/// SHA-224 to SHA-512, SHA-512/224, SHA-512/256 and SHA3-224 to SHA3-512 —
-/// the only digests of the providers `java.security` lists for Linux —
-/// each with the aliases `SecurityProviderConstants.getAliases` derives
-/// from `KnownOIDs` (`OID.<oid>`, `<oid>`, and the names it lists).
-/// Upper-cased: the JCA looks names up case-insensitively.
+/// 21.0.10+7): MD2, MD5, SHA-1, SHA-224 to SHA-512, SHA-512/224,
+/// SHA-512/256 and SHA3-224 to SHA3-512, each with its `OID.<oid>` and
+/// `<oid>` aliases and any other names it is known by. This is exactly what
+/// the public API reports in the image: every `MessageDigest` service of
+/// `Security.getProviders()` plus every `Alg.Alias.MessageDigest.*` key of
+/// those providers. Upper-cased: the JCA looks names up case-insensitively.
 const DIGEST_ALGORITHMS: &[&str] = &[
     "MD2",
     "OID.1.2.840.113549.2.2",
@@ -125,9 +124,11 @@ const DIGEST_ALGORITHMS: &[&str] = &[
 ];
 
 /// The `SecretKeyFactory` names `PasswordUtil` tries for an algorithm that
-/// starts with `PBKDF2` (case-sensitive): `OpenJDK` `jdk-21.0.10+7`
-/// `com/sun/crypto/provider/SunJCE.java`, upper-cased. Their OID aliases
-/// never start with `PBKDF2`, so `PasswordUtil` never reaches them.
+/// starts with `PBKDF2` (case-sensitive): every `SecretKeyFactory` service
+/// or alias of the image's providers whose name starts with `PBKDF2`, as
+/// the public API reports them (the same probe as [`DIGEST_ALGORITHMS`]),
+/// upper-cased. Their OID aliases never start with `PBKDF2`, so
+/// `PasswordUtil` never reaches them.
 const PBKDF2_ALGORITHMS: &[&str] = &[
     "PBKDF2WITHHMACSHA1",
     "PBKDF2WITHHMACSHA224",
