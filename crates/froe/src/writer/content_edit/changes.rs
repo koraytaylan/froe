@@ -25,6 +25,11 @@ pub(crate) struct NodeChange<'provider> {
     pub(crate) before: Option<NodeState<'provider>>,
     /// The node after the batch; `None` when it left.
     pub(crate) after: Option<NodeState<'provider>>,
+    /// The parent's after state the walk descended from, for a node below
+    /// a subtree change's root: the node Oak's editor holds as the parent,
+    /// which a lookup by path can miss — two entries of one key, or a name
+    /// only Java holds, whose path finds its namesake.
+    pub(crate) walked_parent: Option<NodeState<'provider>>,
 }
 
 impl NodeChange<'_> {
@@ -55,6 +60,7 @@ pub(crate) fn for_each_node_change<'provider, E: From<crate::error::Error>>(
                 path: change.path.clone(),
                 before,
                 after,
+                walked_parent: None,
             })?,
             ChangeScope::Subtree => walk(&change.path, before, after, &mut visit)?,
         }
@@ -64,6 +70,7 @@ pub(crate) fn for_each_node_change<'provider, E: From<crate::error::Error>>(
 
 type Pending<'provider> = (
     ContentPath,
+    Option<NodeState<'provider>>,
     Option<NodeState<'provider>>,
     Option<NodeState<'provider>>,
 );
@@ -76,8 +83,8 @@ fn walk<'provider, E: From<crate::error::Error>>(
     after: Option<NodeState<'provider>>,
     visit: &mut dyn FnMut(NodeChange<'provider>) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), E> {
-    let mut pending: Vec<Pending<'provider>> = vec![(path.clone(), before, after)];
-    while let Some((path, before, after)) = pending.pop() {
+    let mut pending: Vec<Pending<'provider>> = vec![(path.clone(), before, after, None)];
+    while let Some((path, before, after, walked_parent)) = pending.pop() {
         if let (Some(before), Some(after)) = (&before, &after)
             && before.record_identifier() == after.record_identifier()
         {
@@ -97,17 +104,18 @@ fn walk<'provider, E: From<crate::error::Error>>(
                 .iter()
                 .find(|(other, _)| other == name)
                 .map(|(_, node)| *node);
-            children.push((path.stored_child(name), Some(*child), other));
+            children.push((path.stored_child(name), Some(*child), other, after));
         }
         for (name, child) in &after_children {
             if !before_children.iter().any(|(other, _)| other == name) {
-                children.push((path.stored_child(name), None, Some(*child)));
+                children.push((path.stored_child(name), None, Some(*child), after));
             }
         }
         visit(NodeChange {
             path: path.clone(),
             before,
             after,
+            walked_parent,
         })?;
         pending.extend(children.into_iter().rev());
     }

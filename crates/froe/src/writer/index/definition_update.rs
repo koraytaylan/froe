@@ -180,6 +180,7 @@ fn definition_node_edits<Sink: SegmentSink>(
         property_replacements: edits.property_replacements.clone(),
         property_removals: edits.property_removals.clone(),
         child_edits: edits.visible_children.clone(),
+        child_map: None,
     };
 
     if edits.reindex_count != ReindexCount::Keep {

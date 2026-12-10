@@ -20,11 +20,15 @@
 //! (the commit's writer then draws its segments after the stored values'
 //! and in order, [`crate::writer::record_writer::RecordWriter::order_segments_after`]).
 
+use std::collections::BTreeMap;
+
 use crate::content::map::{MapLayout, interpolation_search};
+use crate::error::{Error, Result};
 use crate::hashing::map_entry_hash;
 use crate::java_name;
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::record::RecordIdentifier;
+use crate::writer::record_writer::{RecordWriter, SegmentSink};
 
 /// `MapRecord.BUCKETS_PER_LEVEL`.
 const BUCKETS: usize = 32;
@@ -249,17 +253,21 @@ impl Record {
             Self::Branch { buckets, .. } => {
                 buckets.iter().flatten().flat_map(Self::entries).collect()
             }
-            Self::Diff { entry, base } => base
-                .entries()
-                .into_iter()
-                .map(|old| {
-                    if old.name == entry.name && old.hash == entry.hash {
-                        entry.clone()
-                    } else {
-                        old
-                    }
-                })
-                .collect(),
+            // The entry the diff's key finds, which holds its key record.
+            Self::Diff { entry, base } => {
+                let mut replaced = base.find(&entry.name).cloned();
+                base.entries()
+                    .into_iter()
+                    .map(|old| {
+                        if replaced.as_ref() == Some(&old) {
+                            replaced = None;
+                            entry.clone()
+                        } else {
+                            old
+                        }
+                    })
+                    .collect()
+            }
         }
     }
 
@@ -523,6 +531,90 @@ impl Record {
                 }
             }
             Self::Diff { base, .. } => base.visit_leaves(visit),
+        }
+    }
+}
+
+impl Children {
+    /// The map, when the children are one.
+    pub(super) fn map(&self) -> Option<&Record> {
+        match self {
+            Self::Template(_) => None,
+            Self::Map(record) => Some(record),
+        }
+    }
+}
+
+impl Record {
+    /// The overlay children of the entries whose values the session
+    /// writes, every record's — a diff's base included.
+    pub(super) fn written_children(&self) -> Vec<String> {
+        let mut children = Vec::new();
+        self.visit_entries(&mut |entry| {
+            if entry.record.is_none() && !children.contains(&entry.child) {
+                children.push(entry.child.clone());
+            }
+        });
+        children
+    }
+
+    fn visit_entries(&self, visit: &mut dyn FnMut(&Entry)) {
+        match self {
+            Self::Leaf { entries, .. } => entries.iter().for_each(&mut *visit),
+            Self::Branch { buckets, .. } => {
+                for bucket in buckets.iter().flatten() {
+                    bucket.visit_entries(visit);
+                }
+            }
+            Self::Diff { entry, base } => {
+                visit(entry);
+                base.visit_entries(visit);
+            }
+        }
+    }
+
+    /// Writes the record as Oak's writes of the session left it: a stored
+    /// value by its record, any other the overlay child's from `written`.
+    pub(super) fn write_records<Sink: SegmentSink>(
+        &self,
+        writer: &mut RecordWriter<Sink>,
+        written: &BTreeMap<String, RecordIdentifier>,
+    ) -> Result<RecordIdentifier> {
+        let value = |entry: &Entry| match entry.record {
+            Some(record) => Ok(record),
+            None => written
+                .get(&entry.child)
+                .copied()
+                .ok_or_else(|| Error::InvalidFormat {
+                    details: format!("no written node for the map entry {:?}", entry.child),
+                }),
+        };
+        match self {
+            Self::Leaf { level, entries } => {
+                let mut prepared = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    let key = writer.write_string(&entry.name)?;
+                    prepared.push((entry.hash, entry.name.clone(), key, value(entry)?));
+                }
+                writer.write_map_leaf(&mut prepared, *level)
+            }
+            Self::Branch { level, buckets } => {
+                let mut identifiers = Vec::with_capacity(buckets.len());
+                for bucket in buckets {
+                    identifiers.push(match bucket {
+                        Some(bucket) => Some(bucket.write_records(writer, written)?),
+                        None => None,
+                    });
+                }
+                #[expect(clippy::cast_possible_truncation, reason = "a map size fits 29 bits")]
+                let size = self.size() as u32;
+                writer.write_map_branch_of(*level, size, &identifiers)
+            }
+            Self::Diff { entry, base } => {
+                let base = base.write_records(writer, written)?;
+                let key = writer.write_string(&entry.name)?;
+                writer.write_map_diff(entry.hash, key, value(entry)?, base)
+            }
         }
     }
 }
