@@ -1009,8 +1009,24 @@ as `:data/timestamp` — the flush's, then each merge's that writes a
 segment — so `--now` or a `--generated` replay writes the descriptor byte
 for byte; the suggester's is `:suggest-data/timestamp`. What stays the
 deployment's: the diagnostics' `os`, `os.arch`, `os.version`,
-`java.vendor` and `java.version` are the image's. The RAM-buffer flush of
-a commit past 16 MB of buffered documents is not emulated.
+`java.vendor` and `java.version` are the image's.
+
+*Open — the RAM-buffer flush.* Within one session Lucene flushes the
+`DocumentsWriterPerThread` once its `bytesUsed` plus the buffered deletes'
+bytes reach `ramBufferSizeMB` (16, `LuceneIndexWriterConfig`), and
+`maybeMerge` runs after each such flush; froe flushes once, at close, so a
+commit whose buffered documents pass 16 MB is written as one segment where
+Oak writes several. The accounting is not wholly the content's:
+`BufferedUpdates.BYTES_PER_DEL_TERM`, charged for every `updateDocument`'s
+`:path` term, and the norms' and doc values' `ramBytesUsed` are built from
+`RamUsageEstimator`'s JVM constants — the pinned image gives 160 bytes per
+delete term by default and 196 under `-Xmx40g` or
+`-XX:-UseCompressedOops` (reference size 8 instead of 4), so the document
+after which the buffer fills can depend on the consumer JVM's heap. Not
+built yet: the byte-exact accounting (term byte and int pools, posting
+arrays, hash tables, norms, doc values, deletes) evaluated under each
+reference size, reproducing the flushes where every setting agrees and
+refusing where they do not.
 
 *Correction (plan 0012) — `useInSuggest` on this path.* A definition with
 a property (named or a pattern) that has `useInSuggest` has its suggester
