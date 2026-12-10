@@ -120,6 +120,8 @@ pub(crate) fn run(r: &mut Runner) {
     ));
     run_part_2(r);
     run_part_3(r);
+    // Last: the final case empties the groups root.
+    cut_path_flushes(r);
 }
 
 /// Continues [`run`]: part 2.
@@ -277,9 +279,9 @@ fn hash_order_cases(r: &mut Runner) {
             members("remove-members", "froe-um-tie", &tie[200..202]),
         ],
     ));
-    // The removal touches `0`, but the add's `getAuthorizable` query
-    // flushes the session builder: `getChildren()` yields the stored order,
-    // so of the two tied at 98, `0` takes the new member.
+    // The removal touches `0`, but the addition's `getAuthorizable` query
+    // flushes the root first: `getChildren()` yields the stored order, and
+    // of the two tied at 98, `0` takes the new member.
     r.run(&Case::saved(
         "U16",
         &[
@@ -490,6 +492,68 @@ fn cut_path(r: &mut Runner) {
         "",
         "",
     ));
+}
+
+/// A cut path past a root flush (§2.3), on the groups root: a handful of
+/// folders, so a leaf map. Every `getAuthorizable` is a query, which
+/// flushes the session's root first; the cut folder's entry is then
+/// stored under the Java string's hash, which nothing finds, until a
+/// later write rebuilds the leaf from the stored key.
+fn cut_path_flushes(r: &mut Runner) {
+    let groups = child_names(&r.store, "/home/groups");
+    assert!(
+        groups.len() < 32,
+        "the groups root is a leaf map here: {groups:?}"
+    );
+    // The second creation's lookup flushes: a second folder is made under
+    // the Java string, and `VersionEditor` mirrors it into the first,
+    // which the rebuilt leaf now finds as "?abc".
+    r.run(&Case::refused(
+        "U-cut-second",
+        &[
+            create_group("froe-um-cut1", r#","intermediatePath":"/home/groups😀abc""#),
+            create_group("froe-um-cut2", r#","intermediatePath":"/home/groups😀abc""#),
+        ],
+        "OakConstraint0001",
+        "constraint 1: the primary type null does not exist",
+    ));
+    // A creation in an ordinary folder after the cut: its lookup flushes,
+    // and the commit's write rebuilds the leaf, so the cut folder is
+    // found by "?abc" and the batch saves.
+    r.run(&Case::saved(
+        "U-cut-flushed",
+        &[
+            create_group("froe-um-cut3", r#","intermediatePath":"/home/groups😀abc""#),
+            create_group("froe-um-cut4", ""),
+        ],
+    ));
+    // The cut folder as the groups root's only child: the template stores
+    // and compares its stored name, so the commit finds it. The objects
+    // Oak returned are disconnected after the save; the probe reports the
+    // path each had when created.
+    let mut lines: Vec<String> = child_names(&r.store, "/home/groups")
+        .iter()
+        .map(|name| remove(&format!("/home/groups/{name}")))
+        .collect();
+    lines.push(create_group(
+        "froe-um-cut5",
+        r#","intermediatePath":"/home/groups😀abc""#,
+    ));
+    r.run(&Case::saved("U-cut-alone", &lines));
+}
+
+/// The names of `path`'s children in froe's store.
+fn child_names(store: &Path, path: &str) -> Vec<String> {
+    let store = store.to_str().expect("a UTF-8 store path");
+    froe(&["tree", store, path, "--depth", "1"])
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+        .filter_map(|line| {
+            line.trim()
+                .split_once("  [")
+                .map(|(name, _)| name.to_owned())
+        })
+        .collect()
 }
 
 /// The administrator's node: the image names user nodes at random, so it

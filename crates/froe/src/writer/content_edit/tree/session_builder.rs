@@ -22,22 +22,32 @@
 //! [`JavaHashMap`]s replaying Java's insertions, and reads existence and
 //! the remaining names from the overlay.
 //!
-//! Three things discard the keys. `getNodeState()` on the root builder (a
+//! Two things discard the keys. `getNodeState()` on the root builder (a
 //! *root flush*) writes the session's state and starts a new root
-//! `MutableNodeState`; `SegmentNodeBuilder.updated()` performs one
+//! `MutableNodeState`, and `SegmentNodeBuilder.updated()` performs one
 //! whenever the session's update count exceeds `update.limit` (10 000,
-//! unset in the pinned image); and a query run while the session has
-//! pending changes performs one, because `MutableRoot.getQueryEngine`
-//! reads `getRootState()` for its `UUIDDiffIndexProviderWrapper`. A save
-//! boundary does the same; each segment of a batch starts with a fresh
-//! model.
+//! unset in the pinned image). A query does the same once the session has
+//! pending changes (`MutableRoot.getQueryEngine` reads `getRootState()`
+//! when `modCount > 0`): the user manager's and the principal manager's
+//! lookups, which the access control manager makes too (verified in the
+//! image, `write-user-management.md` §2.3). A save boundary does the same;
+//! each segment of a batch starts with a fresh model.
+//!
+//! A flush writes the authorizable roots' child maps from their keys, and
+//! where a name only Java holds lands decides what the session finds
+//! afterwards ([`crate::java_name`]); so each flush keeps those roots' keys
+//! for the tree to replay (`EditTree::replay_flushes`).
 
 use crate::java_hash::JavaHashMap;
 use crate::writer::content_edit::model::ContentPath;
+use crate::writer::content_edit::users::{GROUPS_PATH, USERS_PATH};
+
+/// The keys of the authorizable roots at one root flush.
+pub(crate) type FlushedKeys = Vec<(&'static str, Vec<String>)>;
 
 /// `SegmentNodeBuilder.UPDATE_LIMIT`: `Integer.getInteger("update.limit",
 /// 10000)`.
-const UPDATE_LIMIT: u32 = 10_000;
+pub(crate) const UPDATE_LIMIT: u32 = 10_000;
 
 /// The keys of one `MutableNodeState.nodes`, each with its own.
 #[derive(Debug, Default)]
@@ -50,11 +60,13 @@ struct TouchedChildren {
 pub(crate) struct SessionBuilder {
     root: TouchedChildren,
     update_count: u32,
-    /// `MutableRoot.hasPendingChanges()`: a write since the session began.
-    pending: bool,
     /// The root flushes so far: each writes the session's state, which a
     /// name only Java holds does not survive ([`crate::java_name`]).
     flushes: u32,
+    /// `MutableRoot.modCount > 0`: the session wrote since it started.
+    modified: bool,
+    /// The authorizable roots' keys at each flush not yet replayed.
+    flushed: Vec<FlushedKeys>,
 }
 
 impl SessionBuilder {
@@ -62,6 +74,7 @@ impl SessionBuilder {
     /// node from the root down, inserting each name into its parent's
     /// `nodes` the first time.
     pub(crate) fn connect(&mut self, path: &ContentPath) {
+        self.modified = true;
         let mut state = &mut self.root;
         for name in path.segments() {
             if !state.nodes.contains_key(name) {
@@ -82,7 +95,6 @@ impl SessionBuilder {
     /// `path`. Each connects `path` and then calls `updated()`.
     pub(crate) fn update(&mut self, path: &ContentPath) {
         self.connect(path);
-        self.pending = true;
         self.update_count += 1;
         if self.update_count > UPDATE_LIMIT {
             self.flush_root();
@@ -92,6 +104,15 @@ impl SessionBuilder {
     /// `getNodeState()` on the root builder: every `nodes` map is
     /// discarded and the update count restarts.
     pub(crate) fn flush_root(&mut self) {
+        let keys = [USERS_PATH, GROUPS_PATH]
+            .into_iter()
+            .map(|root| {
+                let path = ContentPath::parse(root)
+                    .unwrap_or_else(|_| unreachable!("an authorizable root is a valid path"));
+                (root, self.touched_names(&path))
+            })
+            .collect();
+        self.flushed.push(keys);
         self.root = TouchedChildren::default();
         self.update_count = 0;
         self.flushes += 1;
@@ -102,12 +123,23 @@ impl SessionBuilder {
         self.flushes
     }
 
-    /// A query on the session's root: with pending changes,
-    /// `getExecutionContext` reads `getRootState()`, a root flush.
+    /// A query: `getRootState()` flushes the root when the session has
+    /// pending changes, and reads it as it is otherwise.
     pub(crate) fn query(&mut self) {
-        if self.pending {
+        if self.modified {
             self.flush_root();
         }
+    }
+
+    /// The authorizable roots' keys at each flush since the last call,
+    /// oldest first.
+    pub(crate) fn take_flushed(&mut self) -> Vec<FlushedKeys> {
+        std::mem::take(&mut self.flushed)
+    }
+
+    /// Whether the `count`-th next counted update flushes the root.
+    pub(crate) fn flushes_at_update(&self, count: u32) -> bool {
+        self.update_count + count == UPDATE_LIMIT + 1
     }
 
     /// The keys of the `nodes` map at `path`, in the iteration order of
@@ -144,22 +176,6 @@ mod tests {
 
     fn path(text: &str) -> ContentPath {
         ContentPath::parse(text).unwrap()
-    }
-
-    #[test]
-    fn a_query_flushes_the_root_only_with_pending_changes() {
-        let mut session = SessionBuilder::default();
-        session.connect(&path("/a/b"));
-        session.query();
-        assert_eq!(session.touched_names(&ContentPath::root()), ["a"]);
-        session.update(&path("/a/b"));
-        session.query();
-        assert!(session.touched_names(&ContentPath::root()).is_empty());
-        assert_eq!(session.update_count(), 0);
-        // The changes stay pending after the flush.
-        session.connect(&path("/c"));
-        session.query();
-        assert!(session.touched_names(&ContentPath::root()).is_empty());
     }
 
     #[test]

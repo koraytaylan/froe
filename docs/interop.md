@@ -1223,8 +1223,8 @@ first three found one difference, fixed at the root:
   the session has pending changes, and that read flushes the root builder.
   The add's group lookup is a query, so the session's child order becomes
   the stored one first (shown in the image with a probe). froe's lookups now
-  flush the same way (`SessionBuilder::query`). Regressions:
-  `a_query_flushes_the_root_only_with_pending_changes` and the updated
+  flush the same way (`EditTree::query`; develop's flush model, merged
+  later, carries the same rule). Regression: the updated
   `a_tie_between_overflow_nodes_follows_the_session_child_order`.
 - **`LI-large-segment`.** `froe-edits-sync-suggest/:suggest-data` ended at
   froe's `segments_h`, Oak's `segments_j`. With

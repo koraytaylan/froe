@@ -127,6 +127,7 @@ impl EditTree<'_> {
         for depth in (0..prefixes.len()).rev() {
             if depth == 0 {
                 self.session.flush_root();
+                self.replay_flushes()?;
             } else {
                 self.session.update(&prefixes[depth]);
             }

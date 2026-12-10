@@ -619,10 +619,9 @@ Flushes that occur during froe's operations:
    `UUIDDiffIndexProviderWrapper` over `getRootState()` — the root builder's
    `getNodeState()`, a root flush — whenever `hasPendingChanges()`
    (`modCount > 0`, any write since the last save). froe's operations reach
-   it through the user manager's lookups: `getAuthorizable(id)` and
-   `getAuthorizable(principal)` (`checkValidId`, `checkValidPrincipal`, the
-   group or user an operation names when the batch did not create it,
-   `isValidPrincipal` for an impersonator) and `IdentifierManager.getPath`.
+   it through the user manager's and the principal manager's lookups,
+   which the access control manager makes too (`write-user-management.md`
+   §2.3).
    Image-verified (interop U16): a removal touches overflow node `0`, the
    add's group lookup flushes, and the add reads `rep:membersList` in stored
    order again.

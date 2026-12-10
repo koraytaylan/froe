@@ -204,7 +204,8 @@ struct Created {
 impl Created {
     /// `AuthorizableImpl.getTree()`: the object's tree no longer exists
     /// once a root flush rebased the session past a folder only its Java
-    /// name found ([`EditTree::settle_flushed_java_names`]).
+    /// name found (`EditTree::replay_flushes`): `MutableTree` looks the
+    /// Java string up again, which no written entry answers.
     fn connected(&self, tree: &EditTree<'_>, id: &str) -> EditResult<()> {
         if tree.flushes() > self.flushes && self.path.segments().any(crate::java_name::is_java_only)
         {
@@ -390,13 +391,32 @@ fn find(tree: &mut EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
         created.connected(tree, id)?;
         return authorizable_at(tree, &created.path);
     }
+    // `getAuthorizable(id)`: a query, which flushes pending changes.
+    tree.query()?;
     find_committed(tree, &content_identifier)
+}
+
+/// `AuthorizableImpl.getTree()` on the object an operation holds, after
+/// a lookup it made flushed the root: the object `createUser` returned
+/// may be disconnected since.
+fn held(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
+    let content_identifier = content_identifier(id);
+    match tree
+        .user_state_view()
+        .created
+        .iter()
+        .rev()
+        .find(|created| created.content_identifier == content_identifier)
+    {
+        Some(created) => created.connected(tree, id),
+        None => Ok(()),
+    }
 }
 
 /// `UserProvider.getAuthorizable(id)` over the committed state: the `uuid`
 /// index's path for the content ID, read in the session.
 fn find_committed(
-    tree: &mut EditTree<'_>,
+    tree: &EditTree<'_>,
     content_identifier: &str,
 ) -> EditResult<Option<Authorizable>> {
     for path in committed_paths(tree, "uuid", UUID, content_identifier)? {
@@ -411,8 +431,7 @@ fn find_committed(
 /// principal name, else the committed `principalName` index's path, read in
 /// the session — whose `rep:principalName` must still be the name, as the
 /// query's condition is evaluated on the session's tree.
-fn find_by_principal(tree: &mut EditTree<'_>, principal: &str) -> EditResult<Option<Authorizable>> {
-    tree.run_query();
+fn find_by_principal(tree: &EditTree<'_>, principal: &str) -> EditResult<Option<Authorizable>> {
     if let Some(created) = tree
         .user_state_view()
         .created
@@ -428,7 +447,7 @@ fn find_by_principal(tree: &mut EditTree<'_>, principal: &str) -> EditResult<Opt
 
 /// The committed half of [`find_by_principal`].
 fn find_committed_principal(
-    tree: &mut EditTree<'_>,
+    tree: &EditTree<'_>,
     principal: &str,
 ) -> EditResult<Option<Authorizable>> {
     for path in committed_paths(tree, "principalName", PRINCIPAL_NAME, principal)? {
@@ -465,12 +484,11 @@ fn authorizable_at(tree: &EditTree<'_>, path: &ContentPath) -> EditResult<Option
 /// index `/oak:index/<definition>` when the store has it, else by a walk of
 /// the authorizable roots.
 fn committed_paths(
-    tree: &mut EditTree<'_>,
+    tree: &EditTree<'_>,
     definition: &str,
     property: &str,
     value: &str,
 ) -> EditResult<Vec<ContentPath>> {
-    tree.run_query();
     let definition_path = ContentPath::root()
         .stored_child("oak:index")
         .stored_child(definition);

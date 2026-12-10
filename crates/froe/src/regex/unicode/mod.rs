@@ -10,8 +10,6 @@
 
 mod block;
 mod case_mapping;
-mod composition;
-mod decomposition;
 mod general_category;
 mod names;
 mod properties;
@@ -181,25 +179,4 @@ pub(super) fn block_for_name(upper_case_name: &str) -> Option<u16> {
 /// The block's constant name (`UnicodeBlock.toString`).
 fn block_name(block: u16) -> &'static str {
     block::NAMES[usize::from(block)]
-}
-
-/// The canonical combining class of `point`.
-pub(super) fn combining_class(point: u32) -> u8 {
-    run_value(composition::COMBINING_CLASSES, point)
-}
-
-/// The full canonical decomposition of `point`, Hangul syllables excepted.
-pub(super) fn decomposition(point: u32) -> Option<&'static [u32]> {
-    decomposition::DECOMPOSITIONS
-        .binary_search_by_key(&point, |(from, _)| *from)
-        .ok()
-        .map(|at| decomposition::DECOMPOSITIONS[at].1)
-}
-
-/// The primary composite of the canonical pair, Hangul syllables excepted.
-pub(super) fn compose(first: u32, second: u32) -> Option<u32> {
-    composition::PAIRS
-        .binary_search_by_key(&(first, second), |(left, right, _)| (*left, *right))
-        .ok()
-        .map(|at| composition::PAIRS[at].2)
 }

@@ -122,6 +122,8 @@ fn check_valid_id(tree: &mut EditTree<'_>, id: &str) -> EditResult<()> {
         return Err(api_refusal(id, "IllegalArgumentException: Invalid ID "));
     }
     let identifier = content_identifier(id);
+    // `getAuthorizable(id)`: a query, which flushes pending changes.
+    tree.query()?;
     if let Some(existing) = find_committed(tree, &identifier)? {
         return Err(api_refusal(
             existing.path.as_str(),
@@ -150,6 +152,7 @@ fn check_valid_principal(tree: &mut EditTree<'_>, request: &Request<'_>) -> Edit
             "IllegalArgumentException: 'everyone' is a reserved group principal name.",
         ));
     }
+    tree.query()?;
     if let Some(existing) = find_committed_principal(tree, principal)? {
         return Err(api_refusal(
             existing.path.as_str(),
@@ -194,7 +197,7 @@ fn duplicate(created: &Created, property: &str, value: &str) -> EditError {
 /// default structure — where it is `null`, an identifier path resolved by
 /// `IdentifierManager.getPath`.
 fn mapped_intermediate_path(
-    tree: &mut EditTree<'_>,
+    tree: &EditTree<'_>,
     request: &Request<'_>,
 ) -> EditResult<Option<String>> {
     let Some(path) = request.intermediate_path else {
@@ -222,7 +225,7 @@ fn mapped_intermediate_path(
 /// `getChildNode`, whose `checkValidName` rejects an empty element.
 /// `None` where nothing exists.
 fn identifier_path(
-    tree: &mut EditTree<'_>,
+    tree: &EditTree<'_>,
     identifier: &str,
     id: &str,
 ) -> EditResult<Option<ContentPath>> {

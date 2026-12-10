@@ -22,7 +22,7 @@ use crate::writer::content_edit::tree::EditTree;
 use super::password::stored_password;
 use super::{
     AuthorizableKind, DISABLED, EVERYONE, IMPERSONATORS, PASSWORD, UserEventKind, api_refusal,
-    find_by_principal, resolve, resolve_user, string,
+    find_by_principal, held, resolve, resolve_user, string,
 };
 
 /// `NT_REP_AUTHORIZABLE`.
@@ -91,6 +91,10 @@ fn disable(tree: &mut EditTree<'_>, id: &str, reason: Option<&str>) -> EditResul
 /// principal, the user's own, or one already granted writes nothing.
 fn grant_impersonation(tree: &mut EditTree<'_>, id: &str, principal: &str) -> EditResult<()> {
     let user = resolve_user(tree, id)?;
+    // The client's `PrincipalManager.getPrincipal(name)`: a query, before
+    // `grantImpersonation` reads the user's tree.
+    tree.query()?;
+    held(tree, id)?;
     let valid =
         is_valid_impersonator(tree, principal)? && user.principal().as_deref() != Some(principal);
     let mut names = impersonators(&user.item.texts(IMPERSONATORS));
@@ -127,7 +131,7 @@ fn revoke_impersonation(tree: &mut EditTree<'_>, id: &str, principal: &str) -> E
 
 /// `ImpersonationImpl.isValidPrincipal`: the principal exists, is not a
 /// group principal, and is not the administrator's.
-fn is_valid_impersonator(tree: &mut EditTree<'_>, principal: &str) -> EditResult<bool> {
+fn is_valid_impersonator(tree: &EditTree<'_>, principal: &str) -> EditResult<bool> {
     if principal == EVERYONE {
         return Ok(false);
     }
@@ -275,14 +279,42 @@ fn set_property(
             ),
         ));
     }
+    // A root flush between these writes disconnects every tree below a
+    // folder only its Java name found (`write-user-management.md` §2.3):
+    // the one `addChild` just returned (`TreeUtil.addChild`'s existence
+    // check), the parent of the next `addChild` (`MutableTree.beforeWrite`),
+    // or the tree whose type `checkProtectedProperty` reads.
+    let java = authorizable
+        .path
+        .segments()
+        .any(crate::java_name::is_java_only);
+    let mut disconnected = false;
     let mut parent = authorizable.path.clone();
     for element in &intermediate {
         let child = parent.stored_child(element);
-        parent = if tree.exists(&child)? {
-            child
-        } else {
-            tree.add_typed_child(&parent, element, "nt:unstructured")?
-        };
+        if !disconnected && tree.exists(&child)? {
+            parent = child;
+            continue;
+        }
+        if disconnected {
+            return Err(api_refusal(
+                parent.as_str(),
+                format!("IllegalStateException: The tree for {parent} does not exist"),
+            ));
+        }
+        let flushes_at_child = java && tree.flushes_at_update(1);
+        let flushes_at_type = java && tree.flushes_at_update(2);
+        parent = tree.add_typed_child(&parent, element, "nt:unstructured")?;
+        if flushes_at_child {
+            return Err(api_refusal(parent.as_str(), "AccessDeniedException"));
+        }
+        disconnected = flushes_at_type;
+    }
+    if disconnected {
+        return Err(api_refusal(
+            parent.as_str(),
+            format!("RepositoryException: Node at {parent} has no primary type."),
+        ));
     }
     let definition = definition_for(
         tree,

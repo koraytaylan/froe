@@ -26,12 +26,6 @@ impl EditTree<'_> {
         &mut self.users
     }
 
-    /// A query the user manager runs on the session's root (§6.3): with
-    /// pending changes, Oak flushes the session builder first.
-    pub(crate) fn run_query(&mut self) {
-        self.session.query();
-    }
-
     /// The user manager's state, read.
     pub(crate) fn user_state_view(&self) -> &UserState {
         &self.users
@@ -61,6 +55,9 @@ impl EditTree<'_> {
         let provider = self.provider;
         let parent = existing_in(provider, &mut self.root, parent_path)?;
         append_to_child_order(provider, &mut self.session, parent, parent_path, name)?;
+        // `child.setProperty(jcr:primaryType)`: a counted write of its own.
+        self.session.update(&path);
+        let parent = existing_in(provider, &mut self.root, parent_path)?;
         let mut child = EditedNode {
             placed: true,
             ..EditedNode::default()

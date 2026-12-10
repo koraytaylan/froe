@@ -2,12 +2,12 @@
 //! `RuleBasedCollator.getCollationKey` reads.
 //!
 //! The text is the normalizer's output as code points (see
-//! [`super::normalizer`]); `NormalizerBase.next`/`previous` are moves over
+//! [`super::decomposition`]); `NormalizerBase.next`/`previous` are moves over
 //! it, and the clone `nextContractChar` scans ahead with is a copy of the
 //! position.
 
 use super::super::super::error::JavaException;
-use super::normalizer::{Decomposition, normalized_code_points};
+use super::decomposition::{Decomposition, normalized_code_points};
 use super::pattern::{PRIMARY, SECONDARY};
 use super::tables::{CONTRACT_CHAR_INDEX, EXPAND_CHAR_INDEX, EntryPair, Tables, UNMAPPED};
 

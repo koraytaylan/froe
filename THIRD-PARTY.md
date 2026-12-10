@@ -139,7 +139,7 @@ there.
 | | |
 |---|---|
 | **Licence** | Unicode License. Copyright (c) 1991-2022 Unicode, Inc. Full text: [`LICENSES/Unicode.txt`](LICENSES/Unicode.txt). |
-| **In froe** | Unicode 15.0 character data, dumped from the pinned JDK, in `regex/unicode/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/`, `tika/pdf/font_data/unicode/` and `tika/pdf/text/bidi/tables.rs` |
+| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/unicode/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/`, `tika/pdf/font_data/unicode/` and `tika/pdf/text/bidi/tables.rs` |
 
 The time-zone display names in `tika/javatime/zone_names.txt` come from
 CLDR, under the same licence.
