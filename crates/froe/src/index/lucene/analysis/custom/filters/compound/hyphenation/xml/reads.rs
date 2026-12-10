@@ -383,11 +383,12 @@ impl Reads {
                 pairing.store(from, at + 1 - from);
             } else {
                 let Some(after) = pairing.stored_at(got) else {
-                    return Err(Loaded::Refused(Unsupported(
-                        "a UCS-2 grammar of odd length whose last byte pairs with a byte an \
-                         earlier parse on the thread left in the pooled reader buffer"
-                            .to_owned(),
-                    )));
+                    // The cause `tika/xml` names `Undecidable::JvmHistory`.
+                    return Err(Loaded::Refused(Unsupported(format!(
+                        "{}: a UCS-2 grammar of odd length whose last byte pairs with a byte \
+                         an earlier parse on the thread left in the pooled reader buffer",
+                        crate::tika::Undecidable::JvmHistory.describe()
+                    ))));
                 };
                 let last = pairing.stored[got - 1];
                 self.tail = Some(match order {

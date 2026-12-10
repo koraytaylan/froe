@@ -9,6 +9,7 @@ use super::chars;
 use super::dtd::EntityDeclaration;
 use super::entities::ExternalReference;
 use super::input::{EntityKind, OpenElement, Scanner, is_space};
+use super::limits::TextEnd;
 use super::loads::Scan;
 use super::namespaces::{self, QualifiedName, TagAttribute};
 
@@ -77,6 +78,9 @@ impl Scanner<'_> {
                     }
                 }
                 Some(0x26) => {
+                    if self.text_crossed() {
+                        self.text_ended()?;
+                    }
                     self.uncounted(|scanner| Ok(scanner.advance()))?;
                     self.text_ended()?;
                     self.markup_depth += 1;
@@ -119,36 +123,47 @@ impl Scanner<'_> {
     /// more — one `characters` call.
     fn scan_text(&mut self) -> Result<(), XmlError> {
         let previous = self.set_scan(Scan::Text);
+        if self.text_continues() {
+            // The second call of an event whose first ran to the end of
+            // the entity inside this one: the event ends here.
+            let mut chunk = Vec::new();
+            let scanned = self.scan_content_call(&mut chunk);
+            self.set_scan(previous);
+            scanned?;
+            self.text_scanned(&chunk, TextEnd::Second)?;
+            return self.deliver(&chunk, true);
+        }
         let scanned = self.scan_text_calls();
         self.set_scan(previous);
-        let (chunk, crossing) = scanned?;
-        self.text_scanned(&chunk, crossing)?;
+        let (chunk, ending) = scanned?;
+        self.text_scanned(&chunk, ending)?;
         self.deliver(&chunk, true)
     }
 
-    /// The character data, and whether the first `scanContent` call ran to
-    /// the entity's end, where the second goes on in the entity around it.
-    fn scan_text_calls(&mut self) -> Result<(Vec<u16>, bool), XmlError> {
+    /// The character data, and how its event ended: whether the first
+    /// `scanContent` call ran to the entity's end (where the second goes on
+    /// in the entity around it), or a second call made it.
+    fn scan_text_calls(&mut self) -> Result<(Vec<u16>, TextEnd), XmlError> {
         let mut chunk = Vec::new();
         let stop = self.scan_content_call(&mut chunk)?;
         match self.peek()? {
-            None => return Ok((chunk, true)),
-            Some(0x3C) => return Ok((chunk, false)),
+            None => return Ok((chunk, TextEnd::Crossing)),
+            Some(0x3C) => return Ok((chunk, TextEnd::First)),
             Some(_) => {}
         }
         match stop {
             Some(0x5D) => self.scan_brackets(&mut chunk)?,
-            Some(0x26) => return Ok((chunk, false)),
+            Some(0x26) => return Ok((chunk, TextEnd::First)),
             Some(unit) if !self.line_end_here() && !chars::is_content(unit, self.xml11) => {
                 self.take_valid(&mut chunk, |code| {
                     format!("An invalid XML character (Unicode: 0x{code}) was found in the element content of the document.")
                 })?;
-                return Ok((chunk, false));
+                return Ok((chunk, TextEnd::First));
             }
             _ => {}
         }
         self.scan_content_call(&mut chunk)?;
-        Ok((chunk, false))
+        Ok((chunk, TextEnd::Second))
     }
 
     /// `XMLEntityScanner.scanContent`: line ends first, then content
