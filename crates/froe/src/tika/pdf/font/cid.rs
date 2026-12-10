@@ -350,7 +350,7 @@ impl Cid {
         if !self.is_type2() {
             return Ok(500.0);
         }
-        let order = self.widths.hash_order()?;
+        let order = self.widths.hash_order();
         let (mut total, mut count) = (0.0_f32, 0_i32);
         for cid in order {
             let width = self.widths.get(cid).unwrap_or(0.0);

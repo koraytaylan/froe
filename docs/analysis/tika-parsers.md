@@ -308,12 +308,32 @@ What PDF still refuses:
   Oak extracts a blob of up to 16384 bytes in the committing thread with
   no timeout, so the commit would hang, and froe must refuse. A larger
   blob gets `TextExtractionError` after Oak's 60 s timeout.
-- **Other:**
-  - `/Adobe.PubSec` security;
-  - a word whose bidi reversal leaves an unpaired surrogate;
-  - a CJK substitute scored by PANOSE, or an OpenType substitute (neither
-    occurs with the image's fonts);
-  - `COSFloat.toString` in a string context.
+- **Other:** `COSFloat.toString` in a string context.
+
+Reproduced since (each pinned by a vector from the image):
+
+- `/Adobe.PubSec` fails as the image does: without Bouncy Castle,
+  `PDEncryption` throws `NoClassDefFoundError`
+  (`org/bouncycastle/cms/CMSException`); another `/Filter`, a string one
+  in `PDFDocEncoding` included, is "No security handler for filter".
+- Text and Unicode mappings stay Java strings to the handler, unpaired
+  surrogates included; font strings decode as `COSString.getString`.
+- `JavaHashOrder` is JDK 21's `HashMap` with treeified bins, so
+  `HashMap` order holds at any size (CID widths included).
+- Diacritics and presentation forms: `mergeDiacritic` only takes one
+  unit and the NFKC tables cover every unit that reaches them.
+- `getCodesFromUnicode(" ")`: the `CMap` keeps the codes of its last own
+  mapping to a space.
+- Substitutes: the image's fonts are all TrueType and none matches a CJK
+  collection, so neither path occurs.
+- Predefined `CMap` names resolve as Felix resolves `CMapParser`'s
+  resources: a FontBox jar entry (directories as empty streams) or the
+  `IOException`; a resource outside FontBox's packages is the
+  deployment's (`Undecidable::Deployment`).
+- `uniXXXX` glyph names use `Integer.parseInt(_, 16)` (signs, every
+  `Nd` digit, fullwidth letters).
+- A string `/Subtype (Image)` XObject is read as the image's
+  `PDImageXObject` (only `/Filter`).
 
 ## 6. Integrator API
 
@@ -362,28 +382,21 @@ outcome depends on something froe cannot know.
 | Cause | Where |
 |---|---|
 | `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
-| `Heap` | PDF (§5); a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
+| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB; a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
 | `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors) |
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data that starts a JPEG (libjpeg); `/Adobe.PubSec`; a
-  string `/Subtype (Image)`; an `/Encrypt /Filter` string outside
-  printable ASCII; embedded files and file-attachment annotations; XFA;
+- **PDF:** DCT data that starts a JPEG (libjpeg); embedded files and
+  file-attachment annotations; XFA;
   `AcroFormDefaultsProcessor` changing shared resources; a field value
   stream's `toTextString`; `Integer.parseInt` of non-ASCII digits (button
-  values, XMP integers, `uniXXXX` glyph names); dates `DateConverter` or
+  values, XMP integers); dates `DateConverter` or
   jempbox parse outside the canonical forms, the years 1583–9999 or
   ASCII; an octal-escaped metadata value; an XMP packet in an encoding
   the port does not decode or whose markup scan disagrees with the parse;
-  `COSFloat`/`COSArray`/`COSDictionary` `toString`; a non-ASCII
-  `PDFDocEncoding` font string; a `HashMap` bin that becomes a tree; the
-  hash order of more than 1M CID widths; a multi-unit diacritic or one
-  without an NFKC entry; text or a Unicode mapping with an unpaired
-  surrogate; `CMap.getCodesFromUnicode`; a CJK substitute scored by
-  PANOSE or an OpenType substitute; predefined `CMap` names with `/` or a
-  mismatched declared name.
+  `COSFloat`/`COSArray`/`COSDictionary` `toString`.
 - **ODF and zip containers:** an entry inflating past 256 MiB; ignorable
   whitespace in a body (only a DTD makes Xerces report it); a picture
   whose text meets `SecureContentHandler` at a point froe does not know,
@@ -396,8 +409,8 @@ outcome depends on something froe cannot know.
   left; `ISArchiveParser` and `MIFParser` with a `Content-Type` charset
   parameter; `MIFParser` where the first 8192 bytes decode differently
   alone; ASM's dynamic `ConstantValue`; the work budgets froe sets
-  instead of following loops it cannot bound cheaply (fontbox 50M steps,
-  ASM 20M, OneNote 2M walk visits).
+  instead of following loops it cannot bound cheaply (ASM 20M, OneNote
+  2M walk visits).
 - **Unreachable in production:** a charset `JdkCharsets` lacks (every
   name these parsers ask for is in the image), a metadata value with an
   unpaired surrogate from a document Xerces accepts, and

@@ -2,8 +2,8 @@
 //! encoding, the symbolic flag, Unicode by `ToUnicode` then glyph name,
 //! explicit and standard 14 widths.
 
-use super::Base;
 use super::values::{get_name, lookup};
+use super::{Base, units};
 use crate::tika::pdf::cos::{Object, Objects, PdfError, PdfResult};
 use crate::tika::pdf::font_data::afm::{contains_name, mapped_font_name};
 use crate::tika::pdf::font_data::encoding::{
@@ -246,7 +246,7 @@ impl Simple {
         base: &Base,
         code: i32,
         legacy: bool,
-    ) -> PdfResult<Option<String>> {
+    ) -> PdfResult<Option<Vec<u16>>> {
         if let Some(unicode) = base.to_unicode(code)? {
             return Ok(Some(unicode));
         }
@@ -254,7 +254,8 @@ impl Simple {
         Ok(self
             .encoding
             .as_ref()
-            .and_then(|encoding| list.to_unicode(encoding.encoding().name(code))))
+            .and_then(|encoding| list.to_unicode(encoding.encoding().name(code)))
+            .map(|text| units(&text)))
     }
 
     /// `PDSimpleFont.getStandard14Width(code)`.

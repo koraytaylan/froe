@@ -22,7 +22,7 @@ podman run --rm --network none -v <artifacts>:/a:ro -v <generator>:/g:ro -v <out
 
 | file | goes to | what |
 |---|---|---|
-| `predefined.bin` | `cmap/` | every file of `fontbox-2.0.35.jar`'s `org/apache/fontbox/cmap/` (97 `CMap`s, `package.html`, the package's class files) as `CMapParser.parsePredefined` parses it; layout in `cmap/predefined.rs` (754 KB against 3.4 MB of `CMap` text: runs, deltas, and `V` maps stored relative to the map their `usecmap` names) |
+| `predefined.bin` | `cmap/` | every entry of `fontbox-2.0.35.jar`, directories included, named by its full path (274: the 97 `CMap`s, `package.html`, the class files, `META-INF`), as `new CMapParser(false).parse` reads its bytes (a directory as an empty stream), so a name `CMapParser.getResourceAsStream` resolves outside `org/apache/fontbox/cmap/` reads as the image does; layout in `cmap/predefined.rs` (runs, deltas, and `V` maps stored relative to the map their `usecmap` names) |
 | `standard14.txt` | `.` | `AFMParser.parse(true)` of the 14 AFM files: header values and one `C` line per `CharMetric` (`Float.toString` values), plus each font's `getAverageCharacterWidth()` as a check |
 | `tables.rs` | `encoding/` | the private `*_ENCODING_TABLE`s of the seven encoding classes, in source order |
 | `glyphlist.txt`, `additional.txt`, `zapfdingbats.txt` | `glyph_list/` | the glyph lists from `pdfbox-2.0.35.jar`, byte for byte but for the trailing space of two `# ` comment lines in `additional.txt` (dropped for `git diff --check`; comments are skipped) |

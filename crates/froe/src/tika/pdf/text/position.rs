@@ -3,7 +3,6 @@
 
 #![expect(clippy::float_cmp, reason = "Java compares the floats exactly")]
 
-use crate::tika::pdf::cos::PdfResult;
 use crate::tika::pdf::page::FontHandle;
 
 use super::matrix::Matrix;
@@ -265,9 +264,9 @@ impl TextPosition {
 
     /// `mergeDiacritic(diacritic)`: inserts the combining form after the
     /// glyph it overlaps most.
-    pub(crate) fn merge_diacritic(&mut self, diacritic: &Self) -> PdfResult<()> {
+    pub(crate) fn merge_diacritic(&mut self, diacritic: &Self) {
         if diacritic.unicode.len() > 1 {
-            return Ok(());
+            return;
         }
         let start = diacritic.x_direction_adjusted();
         let end = start + diacritic.widths[0];
@@ -280,7 +279,7 @@ impl TextPosition {
             let current_end = current_start + self.widths[index];
             if start < current_start && end <= current_end {
                 if index == 0 {
-                    self.insert_diacritic(index, diacritic)?;
+                    self.insert_diacritic(index, diacritic);
                 } else {
                     let overlap_next = (end - current_start) / self.widths[index];
                     let overlap_previous = (current_start - start) / self.widths[index - 1];
@@ -289,19 +288,19 @@ impl TextPosition {
                     } else {
                         index - 1
                     };
-                    self.insert_diacritic(at, diacritic)?;
+                    self.insert_diacritic(at, diacritic);
                 }
-                return Ok(());
+                return;
             } else if start < current_start || end <= current_end || index == length - 1 {
-                return self.insert_diacritic(index, diacritic);
+                self.insert_diacritic(index, diacritic);
+                return;
             }
             current_start += self.widths[index];
         }
-        Ok(())
     }
 
     /// `insertDiacritic(i, diacritic)`.
-    fn insert_diacritic(&mut self, index: usize, diacritic: &Self) -> PdfResult<()> {
+    fn insert_diacritic(&mut self, index: usize, diacritic: &Self) {
         let mut widths = Vec::with_capacity(self.widths.len() + 1);
         widths.extend_from_slice(&self.widths[..=index]);
         widths.push(0.0);
@@ -315,24 +314,19 @@ impl TextPosition {
             text.push(self.unicode[index + 1]);
             after += 1;
         }
-        text.extend(combine_diacritic(&diacritic.unicode)?);
+        text.extend(combine_diacritic(diacritic.unicode[0]));
         text.extend_from_slice(&self.unicode[after.min(self.unicode.len())..]);
         self.unicode = text;
         self.widths = widths;
-        Ok(())
     }
 }
 
 /// `combineDiacritic(str)`: the table's combining mark, else NFKC trimmed.
-fn combine_diacritic(text: &[u16]) -> PdfResult<Vec<u16>> {
-    let first = text[0];
-    if let Some(&(_, combining)) = DIACRITICS.iter().find(|(spacing, _)| *spacing == first) {
-        return Ok(vec![combining]);
+/// `str` is a diacritic's text, which `isDiacritic` and `mergeDiacritic`
+/// make one unit of a diacritic type, so the NFKC table has it.
+fn combine_diacritic(unit: u16) -> Vec<u16> {
+    if let Some(&(_, combining)) = DIACRITICS.iter().find(|(spacing, _)| *spacing == unit) {
+        return vec![combining];
     }
-    let [unit] = text else {
-        return Err(crate::tika::pdf::cos::PdfError::Unsupported(
-            "PDF diacritic of more than one UTF-16 unit".into(),
-        ));
-    };
-    Ok(trim(&diacritic_nfkc(*unit)?).to_vec())
+    trim(&diacritic_nfkc(unit)).to_vec()
 }

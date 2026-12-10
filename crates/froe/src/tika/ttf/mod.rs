@@ -15,6 +15,8 @@ mod cmap;
 mod data;
 mod font;
 mod gsub;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 

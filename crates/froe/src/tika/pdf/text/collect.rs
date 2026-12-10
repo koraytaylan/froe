@@ -145,9 +145,9 @@ impl Collector {
             return Ok(());
         };
         if text.is_diacritic() && previous.contains(&text) {
-            previous.merge_diacritic(&text)?;
+            previous.merge_diacritic(&text);
         } else if previous.is_diacritic() && text.contains(previous) {
-            text.merge_diacritic(previous)?;
+            text.merge_diacritic(previous);
             list.pop();
             list.push(text);
         } else {

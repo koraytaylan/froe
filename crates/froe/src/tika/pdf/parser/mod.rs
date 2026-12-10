@@ -22,7 +22,7 @@
 //!
 //! Repairs follow `PDFBox` exactly, `java.util.HashMap` iteration order
 //! included ([`java_map`]). The load answers
-//! [`PdfError::Unsupported`](crate::tika::pdf::cos::PdfError::Unsupported)
+//! [`PdfError::Undecidable`](crate::tika::pdf::cos::PdfError::Undecidable)
 //! only where the JVM rather than `PDFBox` decides: a page tree nested
 //! deeper than its stack, and an xref stream with more rows than are
 //! iterated.

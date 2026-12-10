@@ -9,11 +9,12 @@
 //! boxed entries outgrows the heap at a size the heap decides; those the
 //! port refuses (past [`LOAD_LIMIT`] distinct CIDs). Summing the widths
 //! for the average (`widths.values()` in `HashMap` order) simulates the
-//! map, up to [`ORDER_LIMIT`] CIDs.
+//! map: the CIDs in the order they first went in, through
+//! [`JavaHashOrder`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
-use super::java_hash::{JavaHashOrder, integer_hash};
+use super::java_hash::JavaHashOrder;
 use super::values::{element, int_value, lookup};
 use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
 
@@ -21,10 +22,6 @@ use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
 /// 300 MB of `HashMap` entries in `PDFBox`, which a small heap may not
 /// hold.
 const LOAD_LIMIT: u64 = 1 << 22;
-
-/// The most CIDs whose `HashMap` order the port simulates for the
-/// average width.
-const ORDER_LIMIT: u64 = 1 << 20;
 
 /// A range at most this long is stored CID by CID.
 const EXPAND_LIMIT: i64 = 64;
@@ -49,11 +46,14 @@ pub(crate) struct RangeMap<V> {
     singles: HashMap<i32, (V, usize)>,
     /// Long ranges, in the order they were put.
     ranges: Vec<Range<V>>,
-    /// Every put (a single CID is a one-CID range), in order.
-    puts: Vec<(i32, i32)>,
-    /// The CIDs of all puts, repeats included (a bound on the distinct
-    /// count).
-    total: u64,
+    /// The number of puts so far.
+    puts: usize,
+    /// The CIDs put so far, as disjoint, non-adjacent runs (first → last).
+    covered: BTreeMap<i64, i64>,
+    /// `size()`: the CIDs in `covered`.
+    distinct: u64,
+    /// The CIDs in the order they first went into the map, as runs.
+    first_puts: Vec<(i32, i32)>,
 }
 
 impl<V: Copy> RangeMap<V> {
@@ -62,16 +62,18 @@ impl<V: Copy> RangeMap<V> {
         Self {
             singles: HashMap::new(),
             ranges: Vec::new(),
-            puts: Vec::new(),
-            total: 0,
+            puts: 0,
+            covered: BTreeMap::new(),
+            distinct: 0,
+            first_puts: Vec::new(),
         }
     }
 
     /// `put(cid, value)`.
     fn put(&mut self, cid: i32, value: V) {
-        let sequence = self.puts.len();
-        self.puts.push((cid, cid));
-        self.total += 1;
+        let sequence = self.puts;
+        self.puts += 1;
+        self.cover(cid, cid);
         self.singles.insert(cid, (value, sequence));
     }
 
@@ -88,10 +90,10 @@ impl<V: Copy> RangeMap<V> {
                 "a CID range ending at Integer.MAX_VALUE (PDFBox never ends it)".to_owned(),
             ));
         }
-        let sequence = self.puts.len();
-        self.puts.push((first, last));
-        self.total += u64::try_from(i64::from(last) - i64::from(first) + 1).unwrap_or(u64::MAX);
-        if self.total > LOAD_LIMIT && self.distinct() > LOAD_LIMIT {
+        let sequence = self.puts;
+        self.puts += 1;
+        self.cover(first, last);
+        if self.distinct > LOAD_LIMIT {
             return Err(PdfError::Undecidable(
                 crate::tika::Undecidable::Heap,
                 "CID ranges too large for the port to be sure the heap holds them".to_owned(),
@@ -112,6 +114,44 @@ impl<V: Copy> RangeMap<V> {
         Ok(())
     }
 
+    /// Adds `first..=last` to the CIDs put so far: the ones new to the map
+    /// join [`RangeMap::first_puts`] in ascending order.
+    fn cover(&mut self, first: i32, last: i32) {
+        let (start, end) = (i64::from(first), i64::from(last));
+        let mut touching = Vec::new();
+        for (&run_start, &run_end) in self.covered.range(..=end + 1).rev() {
+            if run_end < start - 1 {
+                break;
+            }
+            touching.push((run_start, run_end));
+        }
+        touching.reverse();
+        let mut cursor = start;
+        let mut gaps = Vec::new();
+        for &(run_start, run_end) in &touching {
+            if run_start > cursor && cursor <= end {
+                gaps.push((cursor, (run_start - 1).min(end)));
+            }
+            cursor = cursor.max(run_end + 1);
+        }
+        if cursor <= end {
+            gaps.push((cursor, end));
+        }
+        for (gap_start, gap_end) in gaps {
+            self.distinct += u64::try_from(gap_end - gap_start + 1).unwrap_or(0);
+            self.first_puts.push((
+                i32::try_from(gap_start).unwrap_or(i32::MAX),
+                i32::try_from(gap_end).unwrap_or(i32::MAX),
+            ));
+        }
+        let merged_start = touching.first().map_or(start, |run| run.0.min(start));
+        let merged_end = touching.last().map_or(end, |run| run.1.max(end));
+        for (run_start, _) in touching {
+            self.covered.remove(&run_start);
+        }
+        self.covered.insert(merged_start, merged_end);
+    }
+
     /// `get(cid)`: the value of the last put that covered the CID.
     pub(crate) fn get(&self, cid: i32) -> Option<V> {
         let single = self.singles.get(&cid).copied();
@@ -126,47 +166,15 @@ impl<V: Copy> RangeMap<V> {
         single.map(|(value, _)| value)
     }
 
-    /// `size()`: the CIDs the puts cover.
-    fn distinct(&self) -> u64 {
-        let mut intervals = self.puts.clone();
-        intervals.sort_unstable();
-        let mut count = 0_u64;
-        let mut current: Option<(i64, i64)> = None;
-        for (first, last) in intervals {
-            let (first, last) = (i64::from(first), i64::from(last));
-            match current {
-                Some((start, end)) if first <= end + 1 => current = Some((start, end.max(last))),
-                _ => {
-                    if let Some((start, end)) = current {
-                        count += u64::try_from(end - start + 1).unwrap_or(0);
-                    }
-                    current = Some((first, last));
-                }
-            }
-        }
-        if let Some((start, end)) = current {
-            count += u64::try_from(end - start + 1).unwrap_or(0);
-        }
-        count
-    }
-
     /// The keys in the order `keySet()` (and `values()`) iterates them.
-    pub(crate) fn hash_order(&self) -> PdfResult<Vec<i32>> {
-        if self.total > ORDER_LIMIT && self.distinct() > ORDER_LIMIT {
-            return Err(PdfError::Unsupported(
-                "the HashMap order of more CID widths than the port simulates".to_owned(),
-            ));
-        }
-        let mut seen = HashSet::new();
+    pub(crate) fn hash_order(&self) -> Vec<i32> {
         let mut order = JavaHashOrder::new();
-        for &(first, last) in &self.puts {
+        for &(first, last) in &self.first_puts {
             for cid in first..=last {
-                if seen.insert(cid) {
-                    order.put(cid, integer_hash(cid))?;
-                }
+                order.put(cid);
             }
         }
-        Ok(order.keys().copied().collect())
+        order.keys().copied().collect()
     }
 }
 
@@ -354,7 +362,7 @@ mod tests {
         assert_eq!(map.get(600), Some(5.0));
         assert_eq!(map.get(601), Some(4.0));
         assert_eq!(map.get(-1), None);
-        assert_eq!(map.distinct(), 1_000_001);
+        assert_eq!(map.distinct, 1_000_001);
         assert!(matches!(
             map.put_range(7, i32::MAX, 1.0),
             Err(PdfError::Undecidable(crate::tika::Undecidable::Hang, _))
@@ -366,6 +374,24 @@ mod tests {
         let mut small = RangeMap::new();
         small.put_range(20, 21, 1.0).unwrap();
         small.put(3, 1.0);
-        assert_eq!(small.hash_order().unwrap(), vec![3, 20, 21]);
+        assert_eq!(small.hash_order(), vec![3, 20, 21]);
+    }
+
+    /// Repeated and overlapping puts count each CID once, in the order it
+    /// first went in.
+    #[test]
+    fn first_puts_skip_cids_already_there() {
+        let mut map = RangeMap::new();
+        map.put_range(10, 20, 1.0).unwrap();
+        map.put(5, 1.0);
+        map.put_range(0, 30, 1.0).unwrap();
+        map.put_range(15, 25, 1.0).unwrap();
+        map.put(21, 1.0);
+        assert_eq!(map.distinct, 31);
+        assert_eq!(
+            map.first_puts,
+            vec![(10, 20), (5, 5), (0, 4), (6, 9), (21, 30)]
+        );
+        assert_eq!(map.covered.len(), 1);
     }
 }

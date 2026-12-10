@@ -3,6 +3,7 @@
 //! there, and the multi-byte reads failing with an `EOFException` when the
 //! data runs out.
 
+use crate::tika::Undecidable;
 use crate::tika::sink::{Halt, Step};
 
 /// The failure of a read: an `IOException`, which fails the parse.
@@ -12,16 +13,30 @@ pub(super) fn fail<T>(reason: &str) -> Step<T> {
     )))
 }
 
-/// Loop iterations allowed before the parse is refused: the counts in a
-/// font are unsigned shorts and tables can be revisited through offsets, so
-/// a hostile font can make fontbox read billions of times without failing.
-const BUDGET: u64 = 50_000_000;
+/// The heap the parse's objects may hold before the port refuses: fontbox
+/// keeps every table it reads, reading a table again for each record that
+/// names it, so a small font can make it hold gigabytes. Past this size
+/// whether the image's heap holds them is the heap's to decide.
+const HEAP_LIMIT: u64 = 256 << 20;
+
+/// A small object (header and a few fields) on a 64-bit JVM with
+/// compressed references.
+pub(super) const OBJECT: u64 = 24;
+
+/// A `String` of four ISO-8859-1 characters (`readString(4)`).
+pub(super) const TAG: u64 = 48;
+
+/// An array of `length` elements of `width` bytes.
+pub(super) fn array(length: u64, width: u64) -> u64 {
+    (16 + length * width).next_multiple_of(8)
+}
 
 /// The font data and the stream position.
 pub(super) struct Data<'a> {
     pub(super) bytes: &'a [u8],
     pub(super) position: u64,
-    budget: u64,
+    /// A lower bound of the heap fontbox's objects hold so far.
+    pub(super) retained: u64,
 }
 
 impl<'a> Data<'a> {
@@ -30,7 +45,7 @@ impl<'a> Data<'a> {
         Self {
             bytes,
             position: 0,
-            budget: BUDGET,
+            retained: 0,
         }
     }
 
@@ -39,11 +54,19 @@ impl<'a> Data<'a> {
         self.bytes.len() as u64
     }
 
-    /// Counts a unit of work; refuses the parse past the budget.
-    pub(super) fn spend(&mut self, units: u64) -> Step {
-        self.budget = self.budget.checked_sub(units).ok_or_else(|| {
-            Halt::unsupported("a font whose tables make fontbox loop more than 50 million times")
-        })?;
+    /// Records `bytes` more of fontbox's objects; past [`HEAP_LIMIT`] the
+    /// outcome is the heap's.
+    pub(super) fn retain(&mut self, bytes: u64) -> Step {
+        self.retained = self.retained.saturating_add(bytes);
+        if self.retained > HEAP_LIMIT {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                format!(
+                    "a TrueType font whose tables make fontbox hold more than {} MiB",
+                    HEAP_LIMIT >> 20
+                ),
+            ));
+        }
         Ok(())
     }
 

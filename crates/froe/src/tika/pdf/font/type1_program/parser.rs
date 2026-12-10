@@ -8,7 +8,7 @@ use super::lexer::{Kind, Lexer, Token};
 use super::{ProgramEncoding, Type1Program, built_in_order};
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font::charstring::Number;
-use crate::tika::pdf::font::java_hash::{JavaHashOrder, string_hash};
+use crate::tika::pdf::font::java_hash::JavaHashOrder;
 
 /// `EEXEC_KEY`.
 const EEXEC_KEY: u32 = 55665;
@@ -157,7 +157,7 @@ fn read_font_info(dictionary: &[(String, Vec<Token>)]) -> PdfResult<()> {
     let mut order = JavaHashOrder::new();
     let mut values: HashMap<&str, &[Token]> = HashMap::new();
     for (key, value) in dictionary {
-        order.put(key.as_str(), string_hash(key))?;
+        order.put(key.as_str());
         values.insert(key, value);
     }
     for key in order.keys() {
@@ -402,7 +402,7 @@ impl Parser {
                 order.push(code);
             }
         }
-        let encoding = built_in_order(&names, &order)?;
+        let encoding = built_in_order(&names, &order);
         self.read_maybe(Kind::Name, "readonly")?;
         self.read_named(Kind::Name, "def")?;
         Ok(encoding)

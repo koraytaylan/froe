@@ -435,9 +435,7 @@ fn allocate<T: Clone + Default>(length: i32) -> PdfResult<Vec<T>> {
         )));
     };
     if size > MAXIMUM_DECODED {
-        return Err(PdfError::Unsupported(format!(
-            "a CCITT buffer of {size} entries: the JVM heap decides"
-        )));
+        return Err(super::heap(&format!("a CCITT buffer of {size} entries")));
     }
     Ok(vec![T::default(); size])
 }

@@ -122,8 +122,9 @@ impl CidRange {
     }
 }
 
-/// `org.apache.fontbox.cmap.CMap`. The inverse Unicode map
-/// (`getCodesFromUnicode`, used only to encode text) is not kept.
+/// `org.apache.fontbox.cmap.CMap`. Of the inverse Unicode map
+/// (`getCodesFromUnicode`) the port keeps the entry for a space, the one
+/// text extraction asks for (`PDCIDFontType2.encode(32)`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CMap {
     /// `wmode`.
@@ -152,6 +153,9 @@ pub(crate) struct CMap {
     code_to_cid: HashMap<i32, i32>,
     /// `codeToCidRanges`, in order.
     code_to_cid_ranges: Vec<CidRange>,
+    /// `unicodeToByteCodes.get(" ")`: the codes of the last own mapping to
+    /// a single space (`useCmap` copies neither this nor `spaceMapping`).
+    space_codes: Option<Vec<u8>>,
     /// `spaceMapping` (-1 when no code maps to a single space).
     space_mapping: i32,
 }
@@ -173,6 +177,7 @@ impl Default for CMap {
             code_to_cid: HashMap::new(),
             code_to_cid_ranges: Vec::new(),
             space_mapping: -1,
+            space_codes: None,
         }
     }
 }
@@ -269,6 +274,7 @@ impl CMap {
         let code = to_int(codes, codes.len());
         if unicode == " " {
             self.space_mapping = code;
+            self.space_codes = Some(codes.to_vec());
         }
         self.char_to_unicode.insert(code, unicode);
         Ok(())
@@ -358,6 +364,11 @@ impl CMap {
     /// `getSpaceMapping`.
     pub(crate) fn space_mapping(&self) -> i32 {
         self.space_mapping
+    }
+
+    /// `getCodesFromUnicode(" ")`.
+    pub(crate) fn codes_for_space(&self) -> Option<&[u8]> {
+        self.space_codes.as_deref()
     }
 
     /// The private `minCodeLength`.

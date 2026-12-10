@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use super::charstring::{self, Glyphs, Number, Reader};
 use super::java::int_to_float;
-use super::java_hash::{JavaHashOrder, integer_hash};
+use super::java_hash::JavaHashOrder;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font_data::encoding::{Encoding, standard_encoding};
 pub(crate) use char_string::Subrs;
@@ -166,22 +166,19 @@ impl Reader for Type1Program {
 
 /// The order a `BuiltInEncoding` built from the parser's
 /// `HashMap<Integer, String>` iterates its own `HashMap(250)` in.
-fn built_in_order(
-    names: &HashMap<i32, String>,
-    parsed_order: &[i32],
-) -> PdfResult<ProgramEncoding> {
+fn built_in_order(names: &HashMap<i32, String>, parsed_order: &[i32]) -> ProgramEncoding {
     let mut first = JavaHashOrder::new();
     for code in parsed_order {
-        first.put(*code, integer_hash(*code))?;
+        first.put(*code);
     }
     let mut second = JavaHashOrder::with_capacity(250);
     for code in first.keys() {
-        second.put(*code, integer_hash(*code))?;
+        second.put(*code);
     }
-    Ok(ProgramEncoding::BuiltIn(
+    ProgramEncoding::BuiltIn(
         second
             .keys()
             .filter_map(|code| names.get(code).map(|name| (*code, name.clone())))
             .collect(),
-    ))
+    )
 }
