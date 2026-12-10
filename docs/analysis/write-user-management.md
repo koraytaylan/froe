@@ -322,13 +322,70 @@ longer exists, `UserUtil.isType` answers false, and creation proceeds.
 > froe carries such a name as a *Java-only name* (`crate::java_name`),
 > hashed and ordered by its UTF-16 units and written by its stored form,
 > and settles it at the save as the hooks would
-> (`EditTree::settle_java_names`). Not reproduced, both found only past a
-> root flush: a second creation under the same cut path after the flush
-> (Oak: `OakConstraint0001: /home/…/?abc/<node>[[]]: The primary type null
-> does not exist`; froe refuses with code 21), and a flush in the middle
-> of one operation. `VersionManager`'s history path (`a?/?b/…` for a
-> `jcr:uuid` splitting a character) uses the same names; such a commit
-> fails on `TypeEditor`'s `OakConstraint0012` as Oak's does.
+> (`EditTree::settle_java_names`). `VersionManager`'s history path
+> (`a?/?b/…` for a `jcr:uuid` splitting a character) uses the same names;
+> such a commit fails on `TypeEditor`'s `OakConstraint0012` as Oak's does.
+>
+> **Root flushes.** `SessionDelegate`'s root is a `MutableRoot`;
+> `getRootState()` — called by `getQueryEngine()` whenever `modCount > 0`
+> and by `updated()` past 10000 updates — writes the builder through the
+> segment writer and rebases the session on the result
+> (`SegmentNodeBuilder.getNodeState`). The writer emulation that follows
+> (`tree::oak_map`, `writeNode` → `writeChildNodes` → `writeMap` →
+> `writeMapBucket`, oak-segment-tar 1.90.0) decides where each entry
+> stands after every flush and at the commit:
+>
+> - `writeChildNodes` writes against the base map only when both the base
+>   and the new node have more than one child; otherwise one child goes
+>   into the template (stored and compared by its stored name) and several
+>   into a fresh map of `getChildNodeEntries()`;
+> - `writeMap` unwraps a diff base, and makes a single change of a key the
+>   base holds a diff record;
+> - `writeMapBucket` rebuilds a leaf through a `HashMap` keyed by the
+>   *decoded* names — every old entry is rehashed from its stored key, the
+>   changes (Java strings) put last; a branch is written bucket by bucket,
+>   stays a branch above 32 entries, and otherwise merges its buckets into
+>   one leaf (rehashed by `MapEntry.compareTo`, which orders two entries of
+>   one name and hash by their values' record identifiers; froe writes
+>   those records, drawing its segments after the stored values' and in
+>   write order, so a stored value comes first — one of Oak's draws, the
+>   one the image showed in every run of TIE1–TIE6 — and `getEntry`'s
+>   interpolation search finds the entry its probe lands on).
+>
+> Which calls flush, read in Oak 1.90.0 and observed in the image with
+> `JspRun` (plain Oak, Sling's `importBehavior` `besteffort`): every
+> `createUser`/`createGroup`/`createSystemUser` (`checkValidId`'s
+> `getAuthorizable`, `checkValidPrincipal`'s principal query); any lookup
+> by ID of an authorizable not created in the batch; a principal lookup
+> (`grantImpersonation`, the `add-ace`/`set-acl` principal, the entries of
+> an existing ACL read back, a principal-based policy). Member resolution
+> under best effort makes none; neither do the other calls. Observed
+> outcomes (each pinned by a test in `users::tests::java_names`):
+>
+> - after a flush the cut folder's entry stands under the Java string's
+>   hash with the stored key `?abc`, found by neither; the object
+>   `createUser` returned throws `IllegalStateException: Authorizable <id>:
+>   underlying tree has been disconnected.` on its next call (H1, H6);
+> - a later write that rebuilds the leaf hashes the entry from `?abc`, so
+>   the commit finds it: a cut creation followed by any creation saves
+>   (S6, S7, S7map);
+> - a second creation under the same cut makes a second folder under the
+>   Java string; the commit's `VersionEditor` enters the first through
+>   `child("?abc")` and mirrors the second's subtree as empty nodes:
+>   `OakConstraint0001: /home/users/?abc/u2[[]]: The primary type null does
+>   not exist` (S1, S8, S8map, R4);
+> - the second folder emptied before the save mirrors nothing; over a
+>   template root the save keeps two `?abc` entries (S9tpl), over a map
+>   root `MapRecord.compare` (which rehashes each stored key) reports the
+>   old entries deleted and re-added, and `UserValidator` refuses the
+>   administrator's "removal" with `OakConstraint0027` (S9map);
+> - a flush inside `setProperty("x/y/p")` on a user below the cut, by
+>   which of its five counted writes passes 10000: at `x`
+>   `AccessDeniedException` (`TreeUtil.addChild`'s existence check), at
+>   `x`'s type `IllegalStateException: The tree for …/x does not exist`,
+>   at `y` `AccessDeniedException`, at `y`'s type `RepositoryException:
+>   Node at …/x/y has no primary type.`, at `p` or not at all the commit's
+>   `OakConstraint0021` (P1–P6).
 
 `jcr:created` uses the JVM's default time zone; the image renders
 `2026-12-08T21:38:21.535Z` (STORE), i.e. UTC, millisecond precision,
@@ -566,9 +623,13 @@ child map's order (the segment `MapRecord` iteration order froe's reader
 already produces). Once the batch changed it, `getChildren()` is the
 session builder's `getChildNodeNames()` (`write-session-semantics.md`
 §4.3–§4.4): the untouched children in stored order, then the touched ones
-in Java `HashMap` order. A tie at the minimum count goes to the first of
-them in that order (*correction, plan 0012*: formerly refused as
-R-um-member-tiebreak).
+in Java `HashMap` order — since the last root flush: a query with pending
+changes flushes (§2.3), and the group lookup of an operation on a group
+the batch did not create is one, so only what that operation itself
+touched counts. A tie at the minimum count goes to the first of them in
+that order (*correction, plan 0012*: formerly refused as
+R-um-member-tiebreak; U16's lookup flush observed with JspRun T1, plain
+Oak 1.90.0 with `importBehavior` `besteffort`: `0` takes the member).
 
 ### 3.3 `Group.addMember(Authorizable)` (by object)
 
@@ -1080,9 +1141,12 @@ Cases (each its own batch unless joined; IDs prefixed `froe-um-`):
 | U13 | `remove-authorizable` X then `create-user` X in one batch | §6.3 |
 | U14 | `add-members` making a cycle (group A in B, B in A) | besteffort accepts cycles |
 | U15 | `create-user` with id `Ünïcødé-ΣΑΣ` and one with `İd` | `toLowerCase` and content ID under the image's locale |
-| U16 | group with 100 values on its node and overflow nodes `0` (99), `1` (98) built in setup; then one batch removes a member from `0` and adds one | the session's child order: the untouched `1` comes first and takes the member (§3.2) |
+| U16 | group with 100 values on its node and overflow nodes `0` (99), `1` (98) built in setup; then one batch removes a member from `0` and adds one | the addition's group lookup flushes the root first, so the stored order holds and `0` takes the member (§3.2) |
 | U17 | `add-members` of 60 IDs, nine of whose content IDs share a bucket of 128; of 150 IDs, twelve sharing a bucket of 256 | `HashMap` and overflow-chunk `HashSet` tree bins (§3.2) |
 | U18 | 30 `grant-impersonation`s, ten of whose principal names share a bucket of 64, then three revocations | the impersonators' `HashSet` tree bin and its rewrite order (§4.3) |
+| U-cut-second | two `create-group`s under `/home/groups😀abc` (the groups root a leaf map) | the second creation's lookup flushes; refused by both with `OakConstraint0001` on the mirrored group (§2.3) |
+| U-cut-flushed | a `create-group` under `/home/groups😀abc`, then one in an ordinary folder | the second lookup's flush and the commit's leaf rebuild: saved, the group at `/home/groups/?abc/…` (§2.3) |
+| U-cut-alone | the last users case: every child of `/home/groups` removed and a group created under `/home/groups😀abc` | the cut folder as the root's only child, a template: saved; the probe reports the path each created object had, since the save disconnects it (§2.3) |
 
 Refusals (both sides refuse; froe's head unchanged — the existing
 `assert_refusals_leave_the_head` pattern): duplicate ID by case

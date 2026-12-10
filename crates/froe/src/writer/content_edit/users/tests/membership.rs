@@ -181,9 +181,10 @@ fn the_everyone_group_takes_no_members() {
 }
 
 /// `MembershipWriter.addMembers` visits `rep:membersList` in
-/// `getChildren()` order, the session builder's once the batch changed
-/// it: the untouched `1` before the touched `0`, so of two nodes tied at
-/// 98 values the new member joins `1` (the stored order would pick `0`).
+/// `getChildren()` order, the session builder's: of two nodes tied at 98
+/// values the first in that order takes the new member. A group looked up
+/// by ID is found by a query, which flushes the root first, so what the
+/// batch touched before no longer counts.
 #[test]
 fn a_tie_between_overflow_nodes_follows_the_session_child_order() {
     let (segments, head) = initial();
@@ -234,8 +235,12 @@ fn a_tie_between_overflow_nodes_follows_the_session_child_order() {
     );
     let second = texts(&staged, stored, &format!("{list}/1"), "rep:members");
     assert_eq!(second.last(), Some(&content_identifier("new")));
-    // The removal touches `0` (and the group node), leaving `1` untouched:
-    // `getChildren()` yields `1`, then `0`.
+    // The removal touches `0` (and the group node), but the next
+    // operation's `getAuthorizable("tied")` is a query, which flushes the
+    // root and drops what the builder touched: `getChildren()` yields the
+    // stored order again, and of the two tied at 98 `0` takes the member
+    // (observed in the image: plain Oak 1.90.0 with `importBehavior`
+    // `besteffort`, JspRun T1 — `0` ends with 99 values and the new one).
     let (batch, after) = apply(
         &staged,
         head,
@@ -247,10 +252,10 @@ fn a_tie_between_overflow_nodes_follows_the_session_child_order() {
     assert!(batch.users.is_empty());
     let first = texts(&staged, after, &format!("{list}/0"), "rep:members");
     let second = texts(&staged, after, &format!("{list}/1"), "rep:members");
-    assert_eq!(first, keys("a", 99)[1..]);
-    assert_eq!(second.len(), 99);
-    assert_eq!(second.last(), Some(&content_identifier("new")));
-    // Both touched: the session's `HashMap` order puts `0` first.
+    assert_eq!(first[..98], keys("a", 99)[1..]);
+    assert_eq!(first.last(), Some(&content_identifier("new")));
+    assert_eq!(second.len(), 98);
+    // Each lookup flushes again: the stored order puts `0` first.
     let (_, both) = apply(
         &staged,
         head,

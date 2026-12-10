@@ -73,6 +73,12 @@ pub struct RecordWriter<Sink: SegmentSink> {
     pub(crate) value_cache: BoundedCache<Vec<u8>, RecordIdentifier>,
     /// Template records already written by this writer, keyed by shape.
     pub(crate) template_cache: BoundedCache<TemplateKey, RecordIdentifier>,
+    /// Whether each new data segment must order after the one before it
+    /// (`SegmentId.compareTo`), so records order as they are written:
+    /// set by [`Self::order_segments_after`].
+    ordered_segments: bool,
+    /// The segment every new data segment must order after, if any.
+    segment_floor: Option<SegmentIdentifier>,
 }
 
 /// Whether a binary copy may leave bulk-segment blocks where they lie.
@@ -115,6 +121,8 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             current: SegmentBufferBuilder::new(new_data_segment_identifier(), generation),
             value_cache: BoundedCache::new(VALUE_DEDUP_BUDGET_BYTES),
             template_cache: BoundedCache::new(TEMPLATE_DEDUP_BUDGET_BYTES),
+            ordered_segments: false,
+            segment_floor: None,
         };
         writer.write_segment_info_record();
         writer
@@ -133,6 +141,39 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         Ok(self.sink)
     }
 
+    /// From now on every data segment this writer starts orders after
+    /// `floor` and after the segment before it (`SegmentId.compareTo`), so
+    /// the records it writes order after `floor`'s and in write order —
+    /// identifiers Oak could have drawn, chosen so `MapEntry.compareTo`
+    /// orders map entries of one hash and key as the caller decided.
+    /// A current segment that does not order after `floor` is flushed
+    /// (or, holding nothing yet, drawn again).
+    pub(crate) fn order_segments_after(&mut self, floor: Option<SegmentIdentifier>) -> Result<()> {
+        self.ordered_segments = true;
+        let Some(floor) = floor else {
+            return Ok(());
+        };
+        if self
+            .segment_floor
+            .is_none_or(|known| floor.oak_order(&known) == std::cmp::Ordering::Greater)
+        {
+            self.segment_floor = Some(floor);
+        }
+        if self.current.identifier().oak_order(&floor) == std::cmp::Ordering::Greater {
+            return Ok(());
+        }
+        if self.current.record_count() > 1 {
+            return self.flush_current_segment();
+        }
+        self.current = SegmentBufferBuilder::new(
+            crate::writer::identifier_generator::new_data_segment_identifier_after(floor),
+            self.generation,
+        );
+        self.segment_sequence = self.segment_sequence.wrapping_sub(1);
+        self.write_segment_info_record();
+        Ok(())
+    }
+
     /// Flushes the segment under construction to the sink when it holds
     /// content records — a segment with only the info record is not
     /// written.
@@ -140,7 +181,17 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         if self.current.record_count() <= 1 {
             return Ok(());
         }
-        let mut fresh = SegmentBufferBuilder::new(new_data_segment_identifier(), self.generation);
+        let identifier = if self.ordered_segments {
+            let current = self.current.identifier();
+            let after = match self.segment_floor {
+                Some(floor) if floor.oak_order(&current) == std::cmp::Ordering::Greater => floor,
+                _ => current,
+            };
+            crate::writer::identifier_generator::new_data_segment_identifier_after(after)
+        } else {
+            new_data_segment_identifier()
+        };
+        let mut fresh = SegmentBufferBuilder::new(identifier, self.generation);
         std::mem::swap(&mut fresh, &mut self.current);
         self.write_segment_info_record();
         self.sink.write_segment(fresh.finish())
