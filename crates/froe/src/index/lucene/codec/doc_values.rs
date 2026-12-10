@@ -23,6 +23,7 @@
 //! branch needs. Nothing is materialized: a stream longer than one
 //! 16,384-value block is written a block at a time.
 
+use std::collections::HashMap;
 use std::io::Write;
 
 mod binary;
@@ -34,6 +35,7 @@ use crate::index::lucene::codec::packed::{
     PACKED_VERSION_CURRENT, bits_required, write_block_packed, write_monotonic_block_packed,
     write_packed,
 };
+use crate::java_hash::JavaHashSet;
 
 /// `Lucene45DocValuesFormat.DATA_CODEC`.
 const DATA_CODEC: &str = "Lucene45DocValuesData";
@@ -658,21 +660,31 @@ impl<Sink: Write> DocValuesConsumer<Sink> {
                 })
             }
             TABLE_COMPRESSED => {
-                let table: Vec<i64> = statistics.unique.clone().unwrap_or_default();
+                // `uniqueValues.toArray()`: the table is the `HashSet<Long>`'s
+                // iteration order, and each value's ordinal its position there.
+                let table: Vec<i64> = statistics
+                    .unique
+                    .as_ref()
+                    .map(|unique| unique.iter().copied().collect())
+                    .unwrap_or_default();
                 self.metadata.write_vint(table.len() as i32)?;
                 for value in &table {
                     self.metadata.write_long(*value)?;
                 }
                 let bits = bits_required((table.len() as u64).wrapping_sub(1));
-                let lookup = table;
+                let lookup: HashMap<i64, u64> = table
+                    .iter()
+                    .enumerate()
+                    .map(|(ordinal, value)| (*value, ordinal as u64))
+                    .collect();
                 write_packed_stream(
                     &mut self.data,
                     stream,
                     &move |value| {
                         lookup
-                            .binary_search(&value)
-                            .map(|at| at as u64)
-                            .map_err(|_| Error::InvalidFormat {
+                            .get(&value)
+                            .copied()
+                            .ok_or_else(|| Error::InvalidFormat {
                                 details: format!(
                                     "{value} is not in the table the statistics pass built; \
                                      the two passes saw different values"
@@ -697,7 +709,9 @@ impl<Sink: Write> DocValuesConsumer<Sink> {
             })?;
             return Ok(statistics);
         }
-        let mut unique = Some(Vec::<i64>::new());
+        // `new HashSet<Long>()`, filled by `add` in stream order — which
+        // is document order — so that its iteration order is Lucene's.
+        let mut unique = Some(JavaHashSet::<i64>::new());
         let mut disable_table = false;
         stream.walk(&mut |value| {
             // A missing value counts as **zero** here and in every payload
@@ -722,9 +736,8 @@ impl<Sink: Write> DocValuesConsumer<Sink> {
             statistics.minimum = statistics.minimum.min(value);
             statistics.maximum = statistics.maximum.max(value);
             if let Some(values) = unique.as_mut()
-                && let Err(at) = values.binary_search(&value)
+                && values.insert(value)
             {
-                values.insert(at, value);
                 disable_table = values.len() > TABLE_LIMIT;
             }
             if disable_table {
@@ -902,9 +915,10 @@ struct Statistics {
     /// disabled.
     divisor: i64,
     missing: bool,
-    /// The distinct values in ascending order, or `None` once there are
-    /// more than [`TABLE_LIMIT`] of them.
-    unique: Option<Vec<i64>>,
+    /// The distinct values as Lucene's `HashSet<Long>` holds them — the
+    /// table's order is its iteration order — or `None` once there are more
+    /// than [`TABLE_LIMIT`] of them.
+    unique: Option<JavaHashSet<i64>>,
 }
 
 impl Default for Statistics {

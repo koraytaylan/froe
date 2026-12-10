@@ -1,5 +1,5 @@
-//! `java.util.HashMap` and `java.util.HashSet` with `String` keys, iterating
-//! exactly as JDK 21's do.
+//! `java.util.HashMap` and `java.util.HashSet` with `String` or `Long` keys,
+//! iterating exactly as JDK 21's do.
 //!
 //! Oak writes several things in the iteration order of a Java hash
 //! collection: the session builder's touched children (and so the
@@ -14,7 +14,8 @@
 //! The rules, from `java/util/HashMap.java` (JDK 21):
 //!
 //! * a key's hash is `spread(h) = h ^ (h >>> 16)` with `h` its
-//!   `String.hashCode()` over UTF-16 code units; its bucket is
+//!   `hashCode()` — `String`'s over UTF-16 code units, or `Long`'s
+//!   `(int) (v ^ (v >>> 32))` ([`JavaKey`]); its bucket is
 //!   `spread & (capacity − 1)`;
 //! * the table is allocated on the first insertion (16 buckets for
 //!   `new HashMap<>()`, `tableSizeFor(initialCapacity)` for a presized one)
@@ -30,16 +31,65 @@
 //! * iteration visits buckets in ascending index, each from its first
 //!   entry along `next`.
 //!
-//! Lookups compare keys by equality, as Java's do for `String`. The load
+//! Lookups compare keys by equality, as Java's do for `String` and `Long`;
+//! tree bins order a bucket by spread hash, then by the key's `compareTo`
+//! (both key classes are `Comparable`, so `tieBreakOrder` never runs). The load
 //! factor is always Java's default, which is the only one Oak's callers use.
 
 pub(crate) mod immutable_set;
 mod tree_bin;
 
 #[cfg(test)]
+mod long_tests;
+#[cfg(test)]
 mod tests;
 
-use crate::hashing::utf16_string_hash;
+use std::borrow::Borrow;
+use std::cmp::Ordering;
+
+use crate::hashing::{compare_utf16_strings, utf16_string_hash};
+
+/// A Java key class whose `hashCode`, `equals` and `compareTo` a
+/// [`JavaHashMap`] replays: `String` (the default) or `Long` (`i64`).
+pub(crate) trait JavaKey: Borrow<Self::Lookup> {
+    /// The borrowed form lookups take and iteration yields (`str` for
+    /// `String`).
+    type Lookup: ?Sized + PartialEq + ToOwned<Owned = Self>;
+
+    /// The key's `hashCode()`.
+    fn hash_code(key: &Self::Lookup) -> i32;
+
+    /// `compareTo`, the order a tree bin keeps among equal spread hashes.
+    fn compare(left: &Self::Lookup, right: &Self::Lookup) -> Ordering;
+}
+
+impl JavaKey for String {
+    type Lookup = str;
+
+    /// `String.hashCode`, over UTF-16 code units.
+    fn hash_code(key: &str) -> i32 {
+        utf16_string_hash(key)
+    }
+
+    /// `String.compareTo`, by UTF-16 code unit.
+    fn compare(left: &str, right: &str) -> Ordering {
+        compare_utf16_strings(left, right)
+    }
+}
+
+impl JavaKey for i64 {
+    type Lookup = i64;
+
+    /// `Long.hashCode`: `(int) (value ^ (value >>> 32))`.
+    fn hash_code(key: &i64) -> i32 {
+        (*key ^ ((*key as u64) >> 32) as i64) as i32
+    }
+
+    /// `Long.compareTo`: numeric.
+    fn compare(left: &i64, right: &i64) -> Ordering {
+        left.cmp(right)
+    }
+}
 
 /// `HashMap.DEFAULT_INITIAL_CAPACITY`.
 const DEFAULT_INITIAL_CAPACITY: usize = 16;
@@ -64,9 +114,15 @@ const MIN_TREEIFY_CAPACITY: usize = 64;
 
 /// `HashMap.hash(key)` for a `String` key: its `hashCode()` with the high
 /// half folded into the low half.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn spread_hash(key: &str) -> i32 {
-    let hash_code = utf16_string_hash(key);
+    spread::<String>(key)
+}
+
+/// `HashMap.hash(key)` for any [`JavaKey`].
+fn spread<K: JavaKey>(key: &K::Lookup) -> i32 {
+    let hash_code = K::hash_code(key);
     hash_code ^ ((hash_code as u32) >> 16) as i32
 }
 
@@ -97,24 +153,25 @@ struct TreeLinks {
 
 /// One mapping: `HashMap.Node`, or a `TreeNode` when `tree` is set.
 #[derive(Clone, Debug)]
-struct Entry<V> {
-    key: String,
+struct Entry<K, V> {
+    key: K,
     hash: i32,
     value: V,
     next: Option<usize>,
     tree: Option<TreeLinks>,
 }
 
-/// A `java.util.HashMap<String, V>` with the default load factor.
+/// A `java.util.HashMap<K, V>` (`K` a [`JavaKey`], `String` by default)
+/// with the default load factor.
 ///
 /// Entries live in an arena and the bucket table holds indexes into it, so
 /// the linked lists and trees of Java's buckets are reproduced link for
 /// link.
 #[derive(Clone, Debug)]
-pub(crate) struct JavaHashMap<V> {
+pub(crate) struct JavaHashMap<V, K = String> {
     /// Java's `table`; empty while Java's is still `null`.
     table: Vec<Option<usize>>,
-    entries: Vec<Option<Entry<V>>>,
+    entries: Vec<Option<Entry<K, V>>>,
     vacant: Vec<usize>,
     size: usize,
     /// Java's `threshold`: the initial capacity until the table exists.
@@ -123,13 +180,13 @@ pub(crate) struct JavaHashMap<V> {
     treeified: bool,
 }
 
-impl<V> Default for JavaHashMap<V> {
+impl<V, K: JavaKey> Default for JavaHashMap<V, K> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<V> JavaHashMap<V> {
+impl<V, K: JavaKey> JavaHashMap<V, K> {
     /// `new HashMap<>()`.
     #[must_use]
     pub(crate) fn new() -> Self {
@@ -156,7 +213,7 @@ impl<V> JavaHashMap<V> {
     /// `new HashMap<>(other)`, each value mapped by `value`: presized for
     /// `other`'s size and filled in `other`'s iteration order.
     #[must_use]
-    pub(crate) fn copy_with<W>(&self, value: impl FnMut(&V) -> W) -> JavaHashMap<W> {
+    pub(crate) fn copy_with<W>(&self, value: impl FnMut(&V) -> W) -> JavaHashMap<W, K> {
         let mut copy = JavaHashMap::new();
         copy.put_all_with(self, value);
         copy
@@ -165,7 +222,7 @@ impl<V> JavaHashMap<V> {
     /// `putAll(other)` (`putMapEntries`), each value mapped by `value`.
     pub(crate) fn put_all_with<W>(
         &mut self,
-        other: &JavaHashMap<W>,
+        other: &JavaHashMap<W, K>,
         mut value: impl FnMut(&W) -> V,
     ) {
         let size = other.len();
@@ -215,28 +272,28 @@ impl<V> JavaHashMap<V> {
 
     /// Whether `key` is mapped.
     #[must_use]
-    pub(crate) fn contains_key(&self, key: &str) -> bool {
+    pub(crate) fn contains_key(&self, key: &K::Lookup) -> bool {
         self.find(key).is_some()
     }
 
     /// The value mapped to `key`.
     #[must_use]
-    pub(crate) fn get(&self, key: &str) -> Option<&V> {
+    pub(crate) fn get(&self, key: &K::Lookup) -> Option<&V> {
         self.find(key).map(|index| &self.entry(index).value)
     }
 
     /// The value mapped to `key`, mutably.
-    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+    pub(crate) fn get_mut(&mut self, key: &K::Lookup) -> Option<&mut V> {
         self.find(key).map(|index| &mut self.entry_mut(index).value)
     }
 
     /// `put(key, value)`: replaces the value of a mapped key in place, or
     /// inserts a new entry as `putVal` does. Returns the replaced value.
-    pub(crate) fn insert(&mut self, key: String, value: V) -> Option<V> {
-        if let Some(index) = self.find(&key) {
+    pub(crate) fn insert(&mut self, key: K, value: V) -> Option<V> {
+        if let Some(index) = self.find(key.borrow()) {
             return Some(std::mem::replace(&mut self.entry_mut(index).value, value));
         }
-        let hash = spread_hash(&key);
+        let hash = spread::<K>(key.borrow());
         if self.table.is_empty() {
             self.resize();
         }
@@ -260,7 +317,7 @@ impl<V> JavaHashMap<V> {
 
     /// The list branch of `putVal`: append, then treeify (or resize) when
     /// the bucket already held `TREEIFY_THRESHOLD` entries.
-    fn append_to_list(&mut self, first: usize, key: String, hash: i32, value: V) {
+    fn append_to_list(&mut self, first: usize, key: K, hash: i32, value: V) {
         let mut last = first;
         let mut length = 1;
         while let Some(next) = self.entry(last).next {
@@ -276,7 +333,7 @@ impl<V> JavaHashMap<V> {
 
     /// `remove(key)` (`removeNode` with `movable`): unlinks the entry, a
     /// tree bin rebalancing — or turning back into a list — as Java's does.
-    pub(crate) fn remove(&mut self, key: &str) -> Option<V> {
+    pub(crate) fn remove(&mut self, key: &K::Lookup) -> Option<V> {
         let index = self.find(key)?;
         let bucket = self.bucket_of(self.entry(index).hash);
         if self.entry(index).tree.is_some() {
@@ -306,7 +363,7 @@ impl<V> JavaHashMap<V> {
     }
 
     /// The mappings in Java's iteration order.
-    pub(crate) fn iter(&self) -> Iter<'_, V> {
+    pub(crate) fn iter(&self) -> Iter<'_, V, K> {
         Iter {
             map: self,
             bucket: 0,
@@ -315,7 +372,7 @@ impl<V> JavaHashMap<V> {
     }
 
     /// The keys in Java's iteration order.
-    pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &K::Lookup> {
         self.iter().map(|(key, _)| key)
     }
 
@@ -423,15 +480,15 @@ impl<V> JavaHashMap<V> {
 
     /// The entry holding `key`, found by walking its bucket's `next`
     /// links (a tree bin keeps them too).
-    fn find(&self, key: &str) -> Option<usize> {
+    fn find(&self, key: &K::Lookup) -> Option<usize> {
         if self.table.is_empty() {
             return None;
         }
-        let hash = spread_hash(key);
+        let hash = spread::<K>(key);
         let mut current = self.table[self.bucket_of(hash)];
         while let Some(index) = current {
             let entry = self.entry(index);
-            if entry.hash == hash && entry.key == key {
+            if entry.hash == hash && entry.key.borrow() == key {
                 return Some(index);
             }
             current = entry.next;
@@ -443,7 +500,7 @@ impl<V> JavaHashMap<V> {
         (hash as u32 as usize) & (self.table.len() - 1)
     }
 
-    fn allocate(&mut self, key: String, hash: i32, value: V, next: Option<usize>) -> usize {
+    fn allocate(&mut self, key: K, hash: i32, value: V, next: Option<usize>) -> usize {
         let entry = Entry {
             key,
             hash,
@@ -460,13 +517,13 @@ impl<V> JavaHashMap<V> {
         }
     }
 
-    fn entry(&self, index: usize) -> &Entry<V> {
+    fn entry(&self, index: usize) -> &Entry<K, V> {
         self.entries[index]
             .as_ref()
             .unwrap_or_else(|| unreachable!("a linked entry is live"))
     }
 
-    fn entry_mut(&mut self, index: usize) -> &mut Entry<V> {
+    fn entry_mut(&mut self, index: usize) -> &mut Entry<K, V> {
         self.entries[index]
             .as_mut()
             .unwrap_or_else(|| unreachable!("a linked entry is live"))
@@ -493,14 +550,14 @@ fn java_double(value: usize) -> f64 {
 }
 
 /// Iterates a [`JavaHashMap`] as `HashMap.HashIterator` does.
-pub(crate) struct Iter<'map, V> {
-    map: &'map JavaHashMap<V>,
+pub(crate) struct Iter<'map, V, K = String> {
+    map: &'map JavaHashMap<V, K>,
     bucket: usize,
     current: Option<usize>,
 }
 
-impl<'map, V> Iterator for Iter<'map, V> {
-    type Item = (&'map str, &'map V);
+impl<'map, V, K: JavaKey> Iterator for Iter<'map, V, K> {
+    type Item = (&'map K::Lookup, &'map V);
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.current.is_none() {
@@ -513,18 +570,26 @@ impl<'map, V> Iterator for Iter<'map, V> {
         let index = self.current?;
         let entry = self.map.entry(index);
         self.current = entry.next;
-        Some((entry.key.as_str(), &entry.value))
+        Some((entry.key.borrow(), &entry.value))
     }
 }
 
-/// A `java.util.HashSet<String>`: a [`JavaHashMap`] whose values are
-/// unused, as Java's is.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct JavaHashSet {
-    map: JavaHashMap<()>,
+/// A `java.util.HashSet<K>` (`String` by default): a [`JavaHashMap`] whose
+/// values are unused, as Java's is.
+#[derive(Clone, Debug)]
+pub(crate) struct JavaHashSet<K = String> {
+    map: JavaHashMap<(), K>,
 }
 
-impl JavaHashSet {
+impl<K: JavaKey> Default for JavaHashSet<K> {
+    fn default() -> Self {
+        Self {
+            map: JavaHashMap::new(),
+        }
+    }
+}
+
+impl<K: JavaKey> JavaHashSet<K> {
     /// `new HashSet<>()`.
     #[must_use]
     pub(crate) fn new() -> Self {
@@ -541,17 +606,17 @@ impl JavaHashSet {
 
     /// `contains(key)`.
     #[must_use]
-    pub(crate) fn contains(&self, key: &str) -> bool {
+    pub(crate) fn contains(&self, key: &K::Lookup) -> bool {
         self.map.contains_key(key)
     }
 
     /// `add(key)`: whether the key was absent.
-    pub(crate) fn insert(&mut self, key: String) -> bool {
+    pub(crate) fn insert(&mut self, key: K) -> bool {
         self.map.insert(key, ()).is_none()
     }
 
     /// `remove(key)`: whether the key was present.
-    pub(crate) fn remove(&mut self, key: &str) -> bool {
+    pub(crate) fn remove(&mut self, key: &K::Lookup) -> bool {
         self.map.remove(key).is_some()
     }
 
@@ -562,7 +627,7 @@ impl JavaHashSet {
     }
 
     /// The keys in Java's iteration order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &K::Lookup> {
         self.map.keys()
     }
 
