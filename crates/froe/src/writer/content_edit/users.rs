@@ -29,11 +29,12 @@
 //!
 //! Refusals: **R-um-api** (the call throws, with Oak's exception),
 //! **R-um-duplicate** (`OakConstraint0030` of the unique indexes, decided
-//! before the commit), **R-user-validator** (a validator's code), and the
-//! policy **R-um-path** (an absolute intermediate path cut inside a
-//! character, which Oak would store under a hash its lookups miss). The
-//! orders Java hash collections and the session's child order decide —
-//! tree bins included — are reproduced (§3.2).
+//! before the commit) and **R-user-validator** (a validator's code). An
+//! absolute intermediate path cut inside a character leaves a name only
+//! Java holds, settled at the save as Oak's commit settles it
+//! (`tree::java_names`, §2.3). The orders Java hash collections and the
+//! session's child order decide — tree bins included — are reproduced
+//! (§3.2).
 
 mod calls;
 mod content_identifier;
@@ -196,6 +197,27 @@ struct Created {
     content_identifier: String,
     principal: String,
     path: ContentPath,
+    /// The session's root flushes when it was created.
+    flushes: u32,
+}
+
+impl Created {
+    /// `AuthorizableImpl.getTree()`: the object's tree no longer exists
+    /// once a root flush rebased the session past a folder only its Java
+    /// name found ([`EditTree::settle_flushed_java_names`]).
+    fn connected(&self, tree: &EditTree<'_>, id: &str) -> EditResult<()> {
+        if tree.flushes() > self.flushes && self.path.segments().any(crate::java_name::is_java_only)
+        {
+            return Err(api_refusal(
+                id,
+                format!(
+                    "IllegalStateException: Authorizable {id}: underlying tree has been \
+                     disconnected."
+                ),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// The user manager's state over one tree.
@@ -220,7 +242,7 @@ impl UserState {
         self.events.push(UserEvent {
             kind,
             id: id.to_owned(),
-            path: path.as_str().to_owned(),
+            path: crate::java_name::scrub(path.as_str()).into_owned(),
             detail,
         });
     }
@@ -365,6 +387,7 @@ fn find(tree: &EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
         .rev()
         .find(|created| created.content_identifier == content_identifier)
     {
+        created.connected(tree, id)?;
         return authorizable_at(tree, &created.path);
     }
     find_committed(tree, &content_identifier)

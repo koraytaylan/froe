@@ -450,6 +450,7 @@ fn refusals(r: &mut Runner) {
     for (id, line) in cases {
         r.run(&Case::refused(id, &[line], "", ""));
     }
+    cut_path(r);
     // `UserValidator` (27): the administrator cannot be moved.
     r.run(&Case::refused(
         "U-refused-move-admin",
@@ -463,6 +464,30 @@ fn refusals(r: &mut Runner) {
         &[copy(&u1, "/home/users/froe-copied")],
         "OakConstraint0030",
         "constraint 30",
+    ));
+}
+
+fn cut_path(r: &mut Runner) {
+    // An absolute path cut inside a character (§2.3): the folder keeps a
+    // lone surrogate, stored as `?` under the hash of the Java string among
+    // the users root's children; `VersionEditor`'s lookup by the stored
+    // form misses it and mirrors it as an empty `?abc`, which `TypeEditor`
+    // types `rep:User` and refuses (21).
+    r.run(&Case::refused(
+        "U-cut-path",
+        &[create_user(
+            "froe-um-cut",
+            r#","intermediatePath":"/home/users😀abc""#,
+        )],
+        "OakConstraint0021",
+        "constraint 21",
+    ));
+    // Nothing was stored: a later batch finds no such user on either side.
+    r.run(&Case::refused(
+        "U-cut-path-lookup",
+        &[on("disable-user", "froe-um-cut", r#","reason":"gone""#)],
+        "",
+        "",
     ));
 }
 

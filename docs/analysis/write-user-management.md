@@ -290,10 +290,45 @@ longer exists, `UserUtil.isType` answers false, and creation proceeds.
 > adds nothing, an empty element fails `getChildNode`'s `checkValidName`
 > (`IllegalArgumentException: Invalid name: `). A `..` that climbs above
 > the root fails `getParent` (`IllegalStateException: root tree does not
-> have a parent`). froe reproduces all of these; only an absolute path cut
-> inside a supplementary character stays refused (**R-um-path**): Oak
-> keeps a lone surrogate, which the segment writer stores as `?` under the
-> hash of the uncut name.
+> have a parent`). froe reproduces all of these.
+>
+> An absolute path cut inside a supplementary character
+> (`substring(authRoot.length() + 1)` keeps the low surrogate) is
+> reproduced too (it was refused as **R-um-path** until then). The session
+> holds the folder under the Java string; the segment writer stores the
+> key as `getBytes(UTF_8)` encodes it — `?` for the lone surrogate — but
+> hashes the map entry from the Java string. Every commit hook reads the
+> written state (`Commit.apply` hands them the `SegmentNodeState` the
+> writer produced), so they see `?…` and look it up by that name. Observed
+> in the pinned image (Oak 1.90.0, `createUser`/`createGroup` with
+> `"/home/users😀abc"`):
+>
+> - the folder as the root's **only** child: the template stores the name
+>   and compares it, so the commit succeeds with `/home/groups/?abc/…`;
+> - one child **among several**: `VersionEditor.childNodeAdded` enters
+>   `node.child("?abc")`, which the stored hash misses, and mirrors the
+>   folder's subtree as empty nodes; `TypeEditor` types the first new one
+>   `rep:User` (the folder's default child type) and refuses it:
+>   `OakConstraint0021: /home/users/?abc[[rep:User]]: Mandatory properties
+>   '[jcr:uuid, jcr:primaryType, rep:principalName]' not found in a new
+>   node of type '[rep:User]'`; a committed `?abc` folder is entered
+>   instead, and the refusal names the mirrored authorizable below it;
+> - a root flush (more than 10000 builder updates) rebases the session on
+>   the written state: the folder is then found only by `?abc` (single
+>   child) or not at all (several), and the object `createUser` returned
+>   throws `IllegalStateException: Authorizable u1: underlying tree has
+>   been disconnected.`; the commit ends as above.
+>
+> froe carries such a name as a *Java-only name* (`crate::java_name`),
+> hashed and ordered by its UTF-16 units and written by its stored form,
+> and settles it at the save as the hooks would
+> (`EditTree::settle_java_names`). Not reproduced, both found only past a
+> root flush: a second creation under the same cut path after the flush
+> (Oak: `OakConstraint0001: /home/…/?abc/<node>[[]]: The primary type null
+> does not exist`; froe refuses with code 21), and a flush in the middle
+> of one operation. `VersionManager`'s history path (`a?/?b/…` for a
+> `jcr:uuid` splitting a character) uses the same names; such a commit
+> fails on `TypeEditor`'s `OakConstraint0012` as Oak's does.
 
 `jcr:created` uses the JVM's default time zone; the image renders
 `2026-12-08T21:38:21.535Z` (STORE), i.e. UTC, millisecond precision,

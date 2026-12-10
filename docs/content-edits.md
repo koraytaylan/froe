@@ -307,6 +307,17 @@ and does not refuse the batch. The commit runs `UserValidator`,
 every batch, so generic operations on user content are judged as Oak
 judges them.
 
+An absolute `intermediatePath` whose first character past the
+authorizable root lies outside the Basic Multilingual Plane is cut as
+Oak's `substring` cuts it, inside the character: the folder's name keeps
+a lone surrogate, which the segment writer stores as `?` under the hash
+of the Java string. froe settles it as Oak's commit does: as the root's
+only child the folder is stored and found as `?…`; among several children
+Oak's own hooks miss it by that hash and refuse the commit
+(`OakConstraint0021` on an empty `?…` node typed `rep:User`). A version
+history whose `jcr:uuid` splits a character is placed the same way, and
+the commit fails on the identifier (`OakConstraint0012`).
+
 ### Examples
 
 ```json
@@ -677,7 +688,6 @@ reproducing a JVM limit of the consumer's:
 |---|---|---|
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-external-blob-store` | New binary content — a Lucene index file of any size included — in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
-| `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |
 | `R-tika-undecidable` | A binary under a synchronous `lucene` definition whose parse in the image would hit a limit of the consumer JVM rather than an answer of the content: stack depth, heap, wall clock (Oak's 60 s extraction timeout), a PDFBox hang, a state left by an earlier parse in the same JVM (`IptcAnpaParser`'s static format), or the deployment's filesystem; the refusal names which | Oak's text, or its `TextExtractionError`, depends on that JVM, not on the binary |

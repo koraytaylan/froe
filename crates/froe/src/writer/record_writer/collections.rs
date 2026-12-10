@@ -95,7 +95,10 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
                     details: format!("duplicate child name {name:?} in a map"),
                 });
             }
-            let key_identifier = self.write_string(name)?;
+            // A Java-only name keeps the hash and order of its Java string
+            // (`map_entry_hash`, `compare_utf16_strings`) but is stored as
+            // `getBytes(UTF_8)` encodes it.
+            let key_identifier = self.write_string(&crate::java_name::stored_form(name))?;
             prepared.push((map_entry_hash(name), name.clone(), key_identifier, *value));
         }
         self.write_map_bucket(&mut prepared, 0)

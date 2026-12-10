@@ -275,7 +275,10 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
                 head |= 1 << 28;
                 None
             }
-            ChildNodesToWrite::One { name, .. } => Some(self.write_string(name)?),
+            // A Java-only name is stored as `getBytes(UTF_8)` encodes it.
+            ChildNodesToWrite::One { name, .. } => {
+                Some(self.write_string(&crate::java_name::stored_form(name))?)
+            }
         };
         head |= properties.len() as u32;
 

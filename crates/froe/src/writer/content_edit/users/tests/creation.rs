@@ -268,9 +268,11 @@ fn paths_outside_the_roots_are_refused() {
             "IllegalArgumentException: Not a valid identifier 'not-a-uuid'",
         ),
         (
+            // A cut inside a character among several children fails the
+            // commit as Oak's does (`a_cut_inside_a_character_\u2026`).
             r#"{"op":"create-user","id":"x","intermediatePath":"/home/users\ud83d\ude00x"}"#,
-            "R-um-path",
-            "lone surrogate",
+            "TypeEditor",
+            "constraint 21",
         ),
         (
             r#"{"op":"create-user","id":"x","intermediatePath":"../../content"}"#,

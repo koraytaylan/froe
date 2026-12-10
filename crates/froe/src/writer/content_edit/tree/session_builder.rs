@@ -47,6 +47,9 @@ struct TouchedChildren {
 pub(crate) struct SessionBuilder {
     root: TouchedChildren,
     update_count: u32,
+    /// The root flushes so far: each writes the session's state, which a
+    /// name only Java holds does not survive ([`crate::java_name`]).
+    flushes: u32,
 }
 
 impl SessionBuilder {
@@ -85,6 +88,12 @@ impl SessionBuilder {
     pub(crate) fn flush_root(&mut self) {
         self.root = TouchedChildren::default();
         self.update_count = 0;
+        self.flushes += 1;
+    }
+
+    /// The root flushes the session has made.
+    pub(crate) fn flushes(&self) -> u32 {
+        self.flushes
     }
 
     /// The keys of the `nodes` map at `path`, in the iteration order of
