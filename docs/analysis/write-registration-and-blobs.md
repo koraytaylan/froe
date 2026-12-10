@@ -179,8 +179,9 @@ properties and children.
   any source property is copied, and `jcr:frozenPrimaryType`,
   `jcr:frozenUuid`, `jcr:versionableUuid` and `jcr:childVersionHistory`
   have no default — `RepositoryException("Unable to auto-create value for
-  …")` (`write-versioning.md` §4.7). froe names that failure; the copies Oak
-  accepts stay refused by plan 0012's policy, **R-copy-version-storage**.
+  …")` (`write-versioning.md` §4.7). froe names that failure, and copies
+  what Oak accepts (a `jcr:versionLabels` node, an empty intermediate) as
+  Oak copies it.
 
 ### 1.3 What the commit chain refuses under `/jcr:system`
 

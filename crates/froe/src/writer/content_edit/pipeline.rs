@@ -122,7 +122,6 @@ pub(crate) fn stage<Sink: SegmentSink>(
         versioning: RefCell::new(Versioning::default()),
         users: RefCell::new(Vec::new()),
     };
-    crate::writer::content_edit::version::operations::check_operation_order(operations)?;
     let mut base = head;
     let mut commits = Vec::new();
     let mut segments = save_segments(operations).into_iter().peekable();
@@ -151,8 +150,28 @@ pub(crate) fn stage<Sink: SegmentSink>(
         commits.extend(produced);
         segments.next();
     }
-    let content: Vec<Range<usize>> = segments.collect();
-    base = batch.commit_content(base, &content, auto_version, &mut commits, new_writer)?;
+    // The rest, cut at each explicit version operation: the content
+    // between two of them is one phase of automatic versioning
+    // (`write-versioning.md` §5.4), whose *S₀* is the state the operation
+    // before it left; the operation commits on its own after the phase's
+    // check-ins.
+    let mut phase: Vec<Range<usize>> = Vec::new();
+    for segment in segments {
+        if operations[segment.start].is_version_operation() {
+            base = batch.commit_content(base, &phase, auto_version, &mut commits, new_writer)?;
+            phase.clear();
+            let produced = batch
+                .commit_version_operation(base, segment.start, new_writer)
+                .map_err(|error| error.at_operation(segment.start))?;
+            if let Some(last) = produced.last() {
+                base = last.head;
+            }
+            commits.extend(produced);
+        } else {
+            phase.push(segment);
+        }
+    }
+    base = batch.commit_content(base, &phase, auto_version, &mut commits, new_writer)?;
     let staged = batch.combine(base, commits)?;
     session.check_pins()?;
     Ok(staged)
@@ -241,7 +260,6 @@ impl Batch<'_> {
         }
         tree.set_checked_in_policy(self.checked_in_policy());
         let copied_from = self.copied_from(base, &segment)?;
-        let first = segment.start;
         for index in segment {
             tree.apply(index, &self.operations[index])?;
         }
@@ -256,15 +274,14 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        let commit = self.complete_commit(
+        self.complete_commit(
             base,
             written,
             generated,
             &CommitKind::Session { copied_from },
             new_writer,
-        )?;
-        self.check_copy_source(first)?;
-        Ok(Some(commit))
+        )
+        .map(Some)
     }
 
     /// The commits of the registration operation at `index` over `base`

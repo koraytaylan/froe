@@ -74,6 +74,10 @@ fn opv(properties: &str, children: &str) -> String {
 
 const PLAIN: &str = r#"{"primaryType":"nt:unstructured"}"#;
 
+/// A versionable, lockable `nt:unstructured`.
+const LOCKABLE_VERSIONABLE: &str =
+    r#"{"primaryType":"nt:unstructured","mixins":["mix:versionable","mix:lockable"]}"#;
+
 /// Oak builds the versionables and the histories the cases start from,
 /// by real check-ins.
 pub(crate) fn setup(port: u16) {
@@ -130,6 +134,20 @@ pub(crate) fn setup(port: u16) {
         format!(r#""v21u":{}"#, versionable("")),
         format!(r#""v23a":{}"#, versionable("")),
         format!(r#""v23b":{}"#, versionable("")),
+        format!(r#""v25":{LOCKABLE_VERSIONABLE}"#),
+        format!(r#""v26":{LOCKABLE_VERSIONABLE}"#),
+        format!(
+            r#""v27":{{"primaryType":"nt:unstructured","mixins":["mix:lockable"],"children":{{"v":{}}}}}"#,
+            versionable("")
+        ),
+        format!(
+            r#""v28":{}"#,
+            versionable(&format!(r#""w":{}"#, versionable("")))
+        ),
+        format!(
+            r#""v29":{}"#,
+            versionable(&format!(r#""w":{}"#, versionable("")))
+        ),
     ];
     oak_apply(
         port,
@@ -159,6 +177,11 @@ pub(crate) fn setup(port: u16) {
     }
     lines.push(probe_line("checkin", &[&at("v18")]));
     lines.push(probe_line("checkin", &[&at("v20")]));
+    // A chained restore picks the child's version created at or before
+    // the outer one: `v28`'s child is checked in first, `v29`'s last.
+    for path in ["v26", "v27/v", "v28/w", "v28", "v29", "v29/w"] {
+        lines.push(probe_line("checkin", &[&at(path)]));
+    }
     let run = oak_run(port, &lines.join("\n"));
     assert!(
         run.refusal.is_none(),
@@ -333,11 +356,14 @@ fn run_part_3(r: &mut Runner) {
             .flag("--no-auto-version"),
     );
     r.run(&Case::saved("V-23-remove", &[remove(&at("v23b"))]).flag("--no-auto-version"));
-    r.run(&Case::decided(
-        "V-24",
-        &[set(&at("v3"), "q", &p), checkin(&at("v3"))],
-        "R-version-op-order",
-    ));
+    // A version operation after content: the probe saves before it, as
+    // froe's save boundary does.
+    r.run(
+        &Case::saved("V-24", &[set(&at("v3"), "q", &p), checkin(&at("v3"))])
+            .flag("--no-auto-version"),
+    );
+    lock_cases(r);
+    chained_restore_cases(r);
     for name in [
         "v1",
         "v2r",
@@ -361,9 +387,84 @@ fn run_part_3(r: &mut Runner) {
         "v19c",
         "v20",
         "v21",
+        "v25",
+        "v26",
+        "v27/v",
+        "v28",
+        "v28/w",
+        "v29",
     ] {
         r.versionables.push(at(name));
     }
+}
+
+/// `checkNotLocked`: only `checkout` and `restore` ask, and a session
+/// holds the token only for a node it locked itself (`v26`); a deep lock
+/// on a lockable ancestor (`v27`) locks the versionable below it.
+fn lock_cases(r: &mut Runner) {
+    let v25 = at("v25");
+    r.run(&Case::saved("V-25-lock", &[lock(&v25, false)]));
+    r.run(&Case::saved("V-25-checkin", &[checkin(&v25)]));
+    r.run(&Case::saved(
+        "V-25-label",
+        &[add_label(&v25, "1.0", "locked", false)],
+    ));
+    r.run(&Case::refused(
+        "V-25-checkout",
+        &[checkout(&v25)],
+        "LockException",
+        "LockException",
+    ));
+    r.run(&Case::refused(
+        "V-25-restore",
+        &[restore(&v25, "1.0")],
+        "LockException",
+        "LockException",
+    ));
+    r.run(&Case::saved(
+        "V-26",
+        &[lock(&at("v26"), false), checkout(&at("v26"))],
+    ));
+    r.run(&Case::saved("V-27-lock", &[lock(&at("v27"), true)]));
+    r.run(&Case::refused(
+        "V-27-checkout",
+        &[checkout(&at("v27/v"))],
+        "LockException",
+        "LockException",
+    ));
+}
+
+/// A restore whose versioned child is gone restores the child from its
+/// own history by date (`v28`), or fails when no version is old enough
+/// (`v29`); a copy of a labels node out of version storage is a copy.
+fn chained_restore_cases(r: &mut Runner) {
+    for name in ["v28", "v29"] {
+        r.run(
+            &Case::saved(
+                &format!("V-{}-remove", &name[1..]),
+                &[checkout(&at(name)), remove(&at(&format!("{name}/w")))],
+            )
+            .flag("--no-auto-version"),
+        );
+    }
+    r.run(&Case::saved("V-28-restore", &[restore(&at("v28"), "1.0")]));
+    r.run(&Case::refused(
+        "V-29-restore",
+        &[restore(&at("v29"), "1.0")],
+        "OakVersion0004",
+        "OakVersion0004",
+    ));
+    let uuid = r.oak_value(&at("v16"), "jcr:uuid");
+    let labels = format!(
+        "/jcr:system/jcr:versionStorage/{}/{}/{}/{uuid}/jcr:versionLabels",
+        &uuid[0..2],
+        &uuid[2..4],
+        &uuid[4..6]
+    );
+    r.run(&Case::saved(
+        "V-30-copy-labels",
+        &[copy(&labels, &at("labels-copy"))],
+    ));
 }
 
 /// Cases 16 … 18: explicit version operations.

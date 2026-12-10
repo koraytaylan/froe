@@ -549,10 +549,35 @@ then `VersionableState.restore(null)` with selector
    * VERSION → `restoreState`: a frozen child replaces `dest/name` by a fresh
      node and recurses `restoreFrozen`; an `nt:versionedChild` is **left
      alone if `dest/name` exists**, else a **chained restore** of the child
-     history by the date selector (**froe refuses: R-version-restore**); any
+     history by the date selector (`restoreVersionedChild`, reproduced; see
+     below); any
      other type → as COPY;
    * every `dest` child absent from `frozen`: COPY/VERSION/ABORT → removed,
      IGNORE/INITIALIZE/COMPUTE → kept;
+
+   The **chained restore** (`VersionableState.restoreVersionedChild`,
+   `ReadWriteVersionManager.restore(historyId, selector, dest)`), on a new
+   child `dest/name`: `jcr:childVersionHistory` absent →
+   `RepositoryException` (`OakVersion0000`); the history's path by
+   `IdentifierManager.getPath` — `null` → `NullPointerException`
+   (`PathUtils.relativize`), outside version storage →
+   `IllegalArgumentException` "Cannot relativize …", missing →
+   `IllegalStateException` "Version history does not exist: …"; then
+   `DateVersionSelector.select`: in the history's child order, hidden
+   children, `jcr:rootVersion` and `jcr:versionLabels` skipped, the version
+   with the latest `jcr:created` at or before the selector's time (the
+   outer restored version's `jcr:created`; a missing or unparsable date →
+   `NullPointerException`), a version created at the same millisecond as
+   the one chosen so far → `RepositoryException` (`OakVersion0000`); none
+   → `CommitFailedException(VERSION, 4, "VersionSelector did not select
+   any version from history: <path>")`. `dest/name` gets `jcr:uuid` =
+   the history's `jcr:versionableUuid`, then `restore(dest/name, version
+   id, selector)`: `getOrCreateVersionHistory` connects the existing
+   history (§2.1), and `restoreFrozen` — on a node without a primary type,
+   the frozen type and identity come first (OAK-9459), so the connected
+   version properties are judged under `mix:versionable` (IGNORE, kept) —
+   then `restoreVersionable`. The child ends checked in at the selected
+   version, before its parent's restore completes.
 6. `restoreVersionable`: `jcr:isCheckedOut = false`, `jcr:versionHistory` =
    history uuid, `jcr:baseVersion` = version uuid, `jcr:predecessors = []`.
 
@@ -737,9 +762,9 @@ auto-create value for <dest>/<name>")`: `nt:frozenNode`'s
 `jcr:versionableUuid`, `nt:versionedChild`'s `jcr:childVersionHistory`. Every
 frozen node, version, history, and storage intermediate holding a history
 fails so; froe refuses those copies with Oak's exception. What Oak accepts —
-a `jcr:versionLabels` node, an intermediate left empty by §4.3 — froe
-refuses by plan 0012's decided policy, **R-copy-version-storage**, checked
-only after the copy's commit has passed every check Oak runs.
+a `jcr:versionLabels` node (its labels, `REFERENCE`s to the versions,
+copied with it), an intermediate left empty by §4.3 — froe copies as Oak
+does.
 
 ---
 
@@ -848,7 +873,8 @@ publishes the partial result Oak's sequence would leave.
 
 ### 5.4 Order
 
-1. Explicit version operations (§5.7), in batch order.
+1. Explicit version operations (§5.7) before the phase (§5.7: each phase
+   of content between two operations follows steps 2–4 on its own).
 2. `checkout` of each `c₀ = false` member of W, in ascending path order of
    *S₀* (check-outs commute; the order is only for the oracle's determinism).
 3. The batch's content operations, in batch order: each `copy` is its own
@@ -921,13 +947,31 @@ Rules:
 
 * They address a **versionable node by path** (its history is derived); an
   orphaned history is not addressable (froe's maintenance handles those).
-* They must form a **prefix** of the batch (**R-version-op-order**): in Oak
-  each is an immediate commit, and `checkin` and `restore` refuse pending
-  session changes, so a version operation after a content operation has no
-  single-session meaning. Users who want "check out, edit, check in" get
-  exactly that from `auto`.
-* Auto-versioning (§5.2) is computed from *S₀*, i.e. **after** them; their
-  own changes never trigger further versions.
+* Each is a **save boundary** (`write-session-semantics.md` §0), anywhere
+  in the batch: the content before it is saved first (the probe's
+  `s.save()` before the call). In Oak `checkout`, the label calls and
+  `removeVersion` commit on a fresh `getLatestRoot()` and then
+  `refresh(true)` the session, and `checkin` and `restore` throw
+  `InvalidItemStateException` ("Unable to perform checkin. / Unable to
+  restore. Session has pending changes.") when the session has pending
+  changes; after the save there are none, so the rebase has nothing to
+  carry and the exception never arises.
+* Auto-versioning (§5.2) runs per **phase**: the content between two
+  explicit operations (or the batch's ends) is one phase, whose *S₀* is
+  the state the operation before it left; its check-outs come before the
+  phase's content, its check-ins after the phase's save and before the
+  next operation. The operations' own changes never trigger further
+  versions.
+* `checkout` and `restore` — and automatic versioning's own check-outs,
+  including a `checkpoint`'s second call — run `checkNotLocked`
+  (`VersionManagerImpl`): the node is locked when the first of itself
+  carrying a `BOOLEAN` `jcr:lockIsDeep` and its nearest ancestor whose
+  `jcr:lockIsDeep` is `true` is `mix:lockable` (`NodeDelegate.getLock`
+  looks no further); a locked node fails with `LockException("Node at
+  <path> is locked")` unless the session holds a token for that very path
+  (`LockManagerImpl.canUnlock`) — one a `lock` earlier in the batch took
+  and no `unlock` gave back. `checkin`, the label calls and
+  `removeVersion` do not look at locks; `jcr:lockOwner` plays no part.
 * Every refusal of §3 applies, with Oak's exception type or commit code in
   the message.
 
@@ -1024,16 +1068,21 @@ avoid):
 | `OakConstraint0030` | a frozen copy or restored node duplicating a unique key | `PropertyIndexEditor` |
 | `UnsupportedRepositoryOperationException` | version operation on a non-versionable node (incl. `mix:simpleVersionable`); activities, configurations, merge | `oak-jcr` |
 | `LabelExistsVersionException`, `VersionException` (no such version/label, root restore, missing versionable), `ItemExistsException` (restore conflicts) | §3.7–§3.9 | `oak-jcr` |
-| `LockException` | `checkout`/`restore` of a locked node | `checkNotLocked` — froe refuses any version operation on a node carrying `jcr:lockOwner` (**R-lock**, WCE §3.9) |
+| `LockException` "Node at … is locked" | `checkout`/`restore` (explicit, a checkpoint's second call, automatic versioning's check-outs) of a node locked without this session's token (§5.7) | `VersionManagerImpl.checkNotLocked` |
+| `OakVersion0004` NO_VERSION_TO_RESTORE | a chained restore whose child history has no version created by the restored version's time (§3.9) | `ReadWriteVersionManager.restore` |
 
 **froe's own**, where Oak would corrupt, crash or behave non-deterministically:
 
 | Name | Predicate |
 | --- | --- |
-| **R-version-restore** | a restore needing a chained restore of an `nt:versionedChild` (§3.9 step 5), or `removeExisting` (not offered) |
-| **R-version-op-order** | an explicit version operation after a content operation (§5.7) |
 | **R-system-protected** | any batch operation whose target is at or below `/jcr:system/jcr:versionStorage` (`write-registration-and-blobs.md` §1.4) |
-| **R-copy-version-storage** | a `copy` out of version storage that Oak accepts (§4.7; plan 0012's decided refusal) |
+
+> **Correction (plan 0012 review).** R-version-restore, R-version-op-order,
+> R-copy-version-storage and the version operations' R-lock are withdrawn:
+> a chained restore is reproduced (§3.9), a version operation after content
+> is a save boundary (§5.7), a copy out of version storage Oak accepts is
+> copied (§4.7), and locks are judged as `checkNotLocked` judges them
+> (§5.7). `removeExisting` is not offered.
 
 > **Correction (plan 0012).** R-version-inconsistent and
 > R-version-name-collision are withdrawn. A name collision is reproduced
@@ -1141,7 +1190,10 @@ and a `nodetype`/`uuid` index query over version storage.
 | 21 | a synchronous `property` index on a property copied into frozen nodes; a unique one | entries under version storage; `OakConstraint0030` refusal |
 | 22 | any case creating a history | `nodetype` index has no `rep:VersionablePaths` entry (§6.3) |
 | 23 | `--no-auto-version`: edit a checked-out versionable; edit a checked-in one; remove a checked-in one | no version; `VersionException`/`OakVersion0001` refusal; removal accepted |
-| 24 | explicit operation after a content operation | **R-version-op-order** |
+| 24 | explicit operation after a content operation (`--no-auto-version`) | save, then the operation (§5.7) |
+| 25 | a locked versionable (another session's lock): `checkin`, label; `checkout`, `restore`; `lock` + `checkout` in one batch; a deep lock on a lockable ancestor | accepted; `LockException`; accepted (token held); `LockException` |
+| 26 | `restore` of a version whose versioned child is gone, its history holding a version older / only newer ones | chained restore; `OakVersion0004` |
+| 27 | `copy` of a `jcr:versionLabels` node | copied with its labels |
 
 ---
 

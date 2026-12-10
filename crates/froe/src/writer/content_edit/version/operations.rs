@@ -6,15 +6,22 @@
 //! (labels, version removal), with what `VersionLabelsEditor` and
 //! `VersionStorageEditor` do with it.
 //!
-//! They must precede the batch's content operations
-//! (**R-version-op-order**).
+//! Each is a save boundary of the batch (`write-session-semantics.md` §0):
+//! the session has no pending changes when it runs, so `checkin`'s and
+//! `restore`'s `InvalidItemStateException` never arises, and the calls
+//! that commit on a fresh root (`checkout`, the label calls,
+//! `removeVersion`) leave the session nothing to rebase.
 
-use crate::content::node::NodeState;
+use std::collections::BTreeSet;
+
+use crate::content::node::{NodeState, PropertyValues};
+use crate::content::property::PropertyValue;
 use crate::writer::content_edit::model::{
     ContentPath, Operation, TypedProperty, TypedValue, VersionAction,
 };
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::session::definitions::effective_types;
 use crate::writer::content_edit::snapshot::{node_at, typed_property};
 
 use super::storage::{VersionWrites, history_path};
@@ -24,28 +31,89 @@ use super::{
     VersionEventKind, child_path, internal_failure, null_pointer, reference, single_text,
 };
 
-/// **R-version-op-order**: every explicit version operation precedes the
-/// first content operation; registrations and `test`s may come anywhere
-/// in that prefix.
-pub(crate) fn check_operation_order(operations: &[Operation]) -> EditResult<()> {
-    let Some(first_content) = operations.iter().position(|operation| {
-        !operation.is_version_operation() && !operation.is_registration() && !operation.is_test()
-    }) else {
+/// The lock tokens the batch's session holds after `operations` (the
+/// batch's operations before a call): `LockManager.lock` adds the locked
+/// path to the session's open-scoped locks, `unlock` takes it away again
+/// (`oak-jcr` `LockManagerImpl`).
+pub(crate) fn held_locks(operations: &[Operation]) -> BTreeSet<String> {
+    let mut held = BTreeSet::new();
+    for operation in operations {
+        match operation {
+            Operation::Lock { path, .. } => {
+                held.insert(path.as_str().to_owned());
+            }
+            Operation::Unlock { path } => {
+                held.remove(path.as_str());
+            }
+            _ => {}
+        }
+    }
+    held
+}
+
+/// A `BOOLEAN` `jcr:lockIsDeep`'s value (`NodeDelegate.holdsLock` reads
+/// no other type).
+fn lock_is_deep(node: &NodeState<'_>) -> EditResult<Option<bool>> {
+    Ok(match node.property("jcr:lockIsDeep")? {
+        Some(property) => match property.values {
+            PropertyValues::Single(PropertyValue::Boolean(deep)) => Some(deep),
+            _ => None,
+        },
+        None => None,
+    })
+}
+
+/// `VersionManagerImpl.checkNotLocked` for the node at `path`, which
+/// `checkout` and `restore` call (`checkin`, the label calls and
+/// `removeVersion` do not): `NodeDelegate.isLocked` — the first of the
+/// node itself carrying a `BOOLEAN` `jcr:lockIsDeep` and its nearest
+/// ancestor whose `jcr:lockIsDeep` is `true`, locked only when that node
+/// is `mix:lockable` (`getLock` looks no further) — and, when locked,
+/// `LockManagerImpl.canUnlock`, which holds only when the session holds a
+/// token for `path` itself. `jcr:lockOwner` plays no part.
+pub(crate) fn check_not_locked(
+    root: NodeState<'_>,
+    path: &ContentPath,
+    held: &BTreeSet<String>,
+) -> EditResult<()> {
+    let Some(node) = node_at(root, path)? else {
         return Ok(());
     };
-    match operations[first_content..]
-        .iter()
-        .position(Operation::is_version_operation)
-    {
-        Some(offset) => Err(EditError::rule(
-            "R-version-op-order",
-            "/",
-            "a version operation commits on its own and refuses pending session changes: it \
-             must precede every content operation of the batch",
-        )
-        .at_operation(first_content + offset)),
-        None => Ok(()),
+    let mut holder = None;
+    if lock_is_deep(&node)?.is_some() {
+        holder = Some(node);
+    } else {
+        let mut ancestor = path.parent();
+        while let Some(at) = ancestor {
+            if let Some(state) = node_at(root, &at)?
+                && lock_is_deep(&state)? == Some(true)
+            {
+                holder = Some(state);
+                break;
+            }
+            ancestor = at.parent();
+        }
     }
+    let Some(holder) = holder else {
+        return Ok(());
+    };
+    let registry = NodeTypeRegistry::new(&root)?;
+    let template = holder.template()?;
+    let lockable = effective_types(
+        &registry,
+        template.primary_type.as_deref(),
+        &template.mixin_types,
+    )?
+    .iter()
+    .any(|node_type| node_type.is_node_type("mix:lockable"));
+    if lockable && !held.contains(path.as_str()) {
+        return Err(jcr(
+            "LockException",
+            path,
+            format!("Node at {path} is locked"),
+        ));
+    }
+    Ok(())
 }
 
 /// One commit an explicit operation makes.
@@ -96,26 +164,24 @@ pub(crate) fn step(
     root: NodeState<'_>,
     path: &ContentPath,
     call: &VersionAction,
+    held: &BTreeSet<String>,
 ) -> EditResult<Option<Step>> {
     let node = node_at(root, path)?.ok_or_else(|| {
         EditError::refused(EditProblem::NodeNotFound {
             path: path.as_str().to_owned(),
         })
     })?;
+    // `checkout` checks the lock before the fresh root's versionable
+    // check; `restore` once it has found the version (`restore_step`).
+    if matches!(call, VersionAction::Checkout) {
+        check_not_locked(root, path, held)?;
+    }
     let registry = NodeTypeRegistry::new(&root)?;
     if !is_versionable_state(&registry, &node)? {
         return Err(jcr(
             "UnsupportedRepositoryOperationException",
             path,
             format!("Node at {path} is not versionable"),
-        ));
-    }
-    if node.property("jcr:lockOwner")?.is_some() {
-        return Err(EditError::rule(
-            "R-lock",
-            path.as_str(),
-            "a version operation on a locked node: checkNotLocked compares lock tokens froe \
-             does not hold",
         ));
     }
     let checked_out = node
@@ -135,7 +201,9 @@ pub(crate) fn step(
             path,
             "a checkpoint reached the commit step whole; calls() splits it",
         )),
-        VersionAction::Restore { version } => restore_step(root, &node, path, version).map(Some),
+        VersionAction::Restore { version } => {
+            restore_step(root, &node, path, version, held).map(Some)
+        }
         VersionAction::AddLabel {
             version,
             label,
@@ -234,6 +302,7 @@ fn restore_step(
     node: &NodeState<'_>,
     path: &ContentPath,
     version: &str,
+    held: &BTreeSet<String>,
 ) -> EditResult<Step> {
     let history = history_of(root, node, path)?;
     if version == ROOT_VERSION {
@@ -244,6 +313,9 @@ fn restore_step(
         ));
     }
     let identifier = version_identifier(root, &history, version, path)?;
+    // `checkNotLocked(n)`, `n` being the history's versionable — the node
+    // at `path`, whose identifier placed the history.
+    check_not_locked(root, path, held)?;
     let version_path = child_path(&history, version);
     // `VersionDelegate.getFrozenNode`, which `getExisting` calls first.
     let frozen = node_at(root, &child_path(&version_path, FROZEN_NODE))?.ok_or_else(|| {

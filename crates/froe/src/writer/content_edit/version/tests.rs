@@ -5,6 +5,7 @@
 //! and `reference` indexes.
 
 mod auto;
+mod chained;
 mod explicit;
 mod hooks;
 mod reused_names;

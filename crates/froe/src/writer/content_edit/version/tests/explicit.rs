@@ -208,70 +208,290 @@ fn version_removal() {
     assert_eq!(code, "OakVersion0007");
 }
 
-/// Case 24: an explicit version operation after a content operation.
+/// Case 24: an explicit version operation after a content operation. Each
+/// is a save boundary (the probe's `s.save(); vm.checkin(…)`), so Oak's
+/// `checkin` meets no pending change: with `--no-auto-version` the
+/// version records the edit; automatically versioned, the edit's phase is
+/// check-pointed first (`1.0`), then the explicit check-in makes `1.1`.
 #[test]
-fn a_version_operation_after_content_is_refused() {
+fn a_version_operation_after_content_commits_after_the_save() {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
     let head = with_versionable(&staged, head);
-    let (rule, _) = refusal(stage_lines(
+    let history = history(&staged, head, "/content/v");
+    let lines = [
+        set("/content/v", "title", "t"),
+        version_op("checkin", "/content/v", ""),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let plain = stage_lines(&staged, head, &lines, false).unwrap();
+    assert_eq!(
+        events(&plain, VersionEventKind::Checkin),
+        ["/content/v 1.0"]
+    );
+    let after = plain.head_after.unwrap();
+    assert_eq!(
+        value(
+            &staged,
+            after,
+            &format!("{history}/1.0/jcr:frozenNode"),
+            "title"
+        )
+        .as_deref(),
+        Some("t")
+    );
+    let automatic = run(&staged, head, &lines);
+    assert_eq!(
+        events(&automatic, VersionEventKind::Checkin),
+        ["/content/v 1.0", "/content/v 1.1"]
+    );
+    let after = automatic.head_after.unwrap();
+    assert_eq!(
+        value(&staged, after, "/content/v", "jcr:isCheckedOut").as_deref(),
+        Some("false")
+    );
+    assert_eq!(base_version(&staged, after, "/content/v"), "1.1");
+    // Two phases around a label: the first edit's version is `1.0`, which
+    // the label then names, and the second edit's `1.1`.
+    let batch = run(
         &staged,
         head,
         &[
-            &set("/content/v", "title", "t"),
-            &version_op("checkin", "/content/v", ""),
-        ],
-        true,
-    ));
-    assert_eq!(rule, "R-version-op-order");
-}
-
-/// **R-lock**: a version operation on a locked node, whose lock token
-/// `checkNotLocked` compares froe does not hold.
-#[test]
-fn a_version_operation_on_a_locked_node_is_refused() {
-    let (segments, head) = initial();
-    let staged = StagedSegments::new(&segments);
-    let head = with_versionable(&staged, head);
-    let head = apply(
-        &staged,
-        head,
-        &[
-            r#"{"op":"set-mixins","path":"/content/v","mixins":["mix:versionable","mix:lockable"]}"#,
-            r#"{"op":"lock","path":"/content/v"}"#,
+            &set("/content/v", "a", "1"),
+            &version_op(
+                "add-version-label",
+                "/content/v",
+                r#","version":"1.0","label":"first""#,
+            ),
+            &set("/content/v", "b", "2"),
         ],
     );
-    let (rule, _) = refusal(stage_lines(
-        &staged,
-        head,
-        &[&version_op("checkin", "/content/v", "")],
-        true,
-    ));
-    assert_eq!(rule, "R-lock");
+    assert_eq!(
+        events(&batch, VersionEventKind::Checkin),
+        ["/content/v 1.0", "/content/v 1.1"]
+    );
+    let after = batch.head_after.unwrap();
+    assert_eq!(
+        value(
+            &staged,
+            after,
+            &format!("{history}/jcr:versionLabels"),
+            "first"
+        ),
+        value(&staged, after, &format!("{history}/1.0"), "jcr:uuid")
+    );
+    assert_eq!(
+        value(
+            &staged,
+            after,
+            &format!("{history}/1.0/jcr:frozenNode"),
+            "b"
+        ),
+        None
+    );
 }
 
-/// **R-version-restore**: restoring a version whose frozen node holds a
-/// versioned child, when that child's node is gone, needs a chained
-/// restore froe does not reproduce.
+/// `/content/v` lockable and checked out, then locked in a batch of its
+/// own: a later batch's session holds no token for it.
+fn locked_versionable(staged: &StagedSegments<'_>, head: RecordIdentifier) -> RecordIdentifier {
+    let head = with_versionable(staged, head);
+    let head = apply(
+        staged,
+        head,
+        &[r#"{"op":"set-mixins","path":"/content/v","mixins":["mix:versionable","mix:lockable"]}"#],
+    );
+    apply(
+        staged,
+        head,
+        &[r#"{"op":"lock","path":"/content/v","deep":false}"#],
+    )
+}
+
+/// `checkNotLocked` (`VersionManagerImpl`): only `checkout` and `restore`
+/// ask, so a locked node is checked in, labelled and stripped of a version
+/// as any other; its check-out — alone or as a check-point's second call
+/// — and its restore fail with Oak's `LockException`, unless this batch
+/// locked it and so holds the token.
 #[test]
-fn a_restore_needing_a_chained_restore_of_a_removed_child_is_refused() {
+fn only_checkout_and_restore_honour_a_lock() {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
-    let head = with_versionable(&staged, head);
-    let head = apply(&staged, head, &[&add_versionable("/content/v/w")]);
-    let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
-    let head = apply(
+    let head = locked_versionable(&staged, head);
+    let lock_exception = |result| {
+        let (rule, details) = refusal(result);
+        assert_eq!(rule, "LockException", "{details}");
+        assert_eq!(details, "Node at /content/v is locked");
+    };
+    lock_exception(stage_lines(
         &staged,
         head,
-        &[r#"{"op":"remove-node","path":"/content/v/w"}"#],
+        &[&version_op("checkpoint", "/content/v", "")],
+        true,
+    ));
+    // Automatic versioning's check-point of the edited node, likewise.
+    lock_exception(stage_lines(
+        &staged,
+        head,
+        &[&set("/content/v", "p", "x")],
+        true,
+    ));
+    let checked_in = run(&staged, head, &[&version_op("checkin", "/content/v", "")]);
+    assert_eq!(
+        events(&checked_in, VersionEventKind::Checkin),
+        ["/content/v 1.1"]
     );
-    let (rule, details) = refusal(stage_lines(
+    let head = checked_in.head_after.unwrap();
+    lock_exception(stage_lines(
+        &staged,
+        head,
+        &[&version_op("checkout", "/content/v", "")],
+        true,
+    ));
+    lock_exception(stage_lines(
+        &staged,
+        head,
+        &[&version_op("checkpoint", "/content/v", "")],
+        true,
+    ));
+    lock_exception(stage_lines(
         &staged,
         head,
         &[&version_op("restore", "/content/v", r#","version":"1.0""#)],
         true,
     ));
-    assert_eq!(rule, "R-version-restore", "{details}");
+    let labelled = apply(
+        &staged,
+        head,
+        &[&version_op(
+            "add-version-label",
+            "/content/v",
+            r#","version":"1.0","label":"held""#,
+        )],
+    );
+    let history = history(&staged, labelled, "/content/v");
+    assert!(
+        value(
+            &staged,
+            labelled,
+            &format!("{history}/jcr:versionLabels"),
+            "held"
+        )
+        .is_some()
+    );
+    let removed = apply(
+        &staged,
+        labelled,
+        &[&version_op(
+            "remove-version",
+            "/content/v",
+            r#","version":"1.0""#,
+        )],
+    );
+    assert_eq!(versions(&staged, removed, &history), ["1.1"]);
+}
+
+/// `LockManagerImpl.canUnlock`: the token of a `lock` earlier in the
+/// batch lets `checkout` and `restore` through, as does an `unlock` first.
+#[test]
+fn a_token_the_batch_holds_lets_checkout_and_restore_through() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = locked_versionable(&staged, head);
+    let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
+    let unlocked = run(
+        &staged,
+        head,
+        &[
+            r#"{"op":"unlock","path":"/content/v"}"#,
+            &version_op("checkout", "/content/v", ""),
+        ],
+    );
+    assert_eq!(
+        events(&unlocked, VersionEventKind::Checkout),
+        ["/content/v"]
+    );
+    let relocked = unlocked.head_after.unwrap();
+    let relocked = apply(
+        &staged,
+        relocked,
+        &[&version_op("checkin", "/content/v", "")],
+    );
+    let with_token = run(
+        &staged,
+        relocked,
+        &[
+            r#"{"op":"lock","path":"/content/v","deep":false}"#,
+            &version_op("checkout", "/content/v", ""),
+            &version_op("restore", "/content/v", r#","version":"1.1""#),
+        ],
+    );
+    assert_eq!(
+        events(&with_token, VersionEventKind::Checkout),
+        ["/content/v"]
+    );
+    assert_eq!(
+        events(&with_token, VersionEventKind::Restore),
+        ["/content/v 1.1"]
+    );
+}
+
+/// `NodeDelegate.isLocked`: a deep lock on a lockable ancestor locks the
+/// versionable, and the token for the ancestor is not one for it; a
+/// `jcr:lockIsDeep` on an ancestor that is not lockable locks nothing,
+/// `getLock` looking no further. Automatic versioning's own check-outs
+/// ask too.
+#[test]
+fn a_deep_lock_on_a_lockable_ancestor_locks_the_versionable() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
+    let plain_holder = apply(
+        &staged,
+        head,
+        &[
+            r#"{"op":"set","path":"/content","property":"jcr:lockIsDeep","value":{"type":"Boolean","value":true}}"#,
+        ],
+    );
+    let batch = run(
+        &staged,
+        plain_holder,
+        &[&version_op("checkout", "/content/v", "")],
+    );
+    assert_eq!(events(&batch, VersionEventKind::Checkout), ["/content/v"]);
+    let lockable = apply(
+        &staged,
+        head,
+        &[r#"{"op":"set-mixins","path":"/content","mixins":["mix:lockable"]}"#],
+    );
+    let deep = r#"{"op":"lock","path":"/content","deep":true}"#;
+    let (rule, details) = refusal(stage_lines(
+        &staged,
+        lockable,
+        &[deep, &version_op("checkout", "/content/v", "")],
+        true,
+    ));
+    assert_eq!(rule, "LockException", "{details}");
+    assert_eq!(details, "Node at /content/v is locked");
+    let locked = apply(&staged, lockable, &[deep]);
+    let (rule, _) = refusal(stage_lines(
+        &staged,
+        locked,
+        &[&set("/content/v", "p", "x")],
+        true,
+    ));
+    assert_eq!(rule, "LockException");
+    // A shallow lock on the ancestor reaches no descendant.
+    let shallow = apply(
+        &staged,
+        lockable,
+        &[r#"{"op":"lock","path":"/content","deep":false}"#],
+    );
+    let batch = run(&staged, shallow, &[&set("/content/v", "p", "x")]);
+    assert_eq!(
+        events(&batch, VersionEventKind::Checkin),
+        ["/content/v 1.1"]
+    );
 }
 
 /// The version operations decode and print back as written, `move`
