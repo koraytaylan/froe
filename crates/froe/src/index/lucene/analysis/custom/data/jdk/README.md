@@ -14,8 +14,6 @@ These files are embedded by:
 
 - `filters/thai/tables.rs`
 - `filters/collation/locales.rs`
-- `filters/collation/normalizer.rs`
-- `jdk_character.rs`
 - `analyzers/legacy/lower_case.rs`, through `filters/thai/tables.rs`
 - the hyphenation XML reader (`xerces-encoding-map.txt`, `xml-chars.txt`)
 - `osgi/`
@@ -25,9 +23,12 @@ These files are embedded by:
 | `thai/WordBreakIteratorData_th` | `jdk.localedata` resource `sun/text/resources/ext/WordBreakIteratorData_th`, copied verbatim | `ThaiBreakData.java` | `c295e2797a3cb07074c9f84a5b59fccf7328ca595659f8cfa5be46226b97b710` |
 | `thai/thai_dict` | `jdk.localedata` resource `sun/text/resources/ext/thai_dict`, copied verbatim; it derives from the IBM/ICU Thai word list | `ThaiBreakData.java` | `c5129c3875aecbdf860005efb4a720d94eddbd19e5ea63bbc1f0d378a9482e7a` |
 | `collation-rules.txt` | `CollationRules.DEFAULTRULES` plus the tailoring of each of the 39 `sun.text.resources.ext.CollationData_*` bundles | `CollationData.java` | `3bfe899a6cde9c914c1cb9d6b8db0271904d9b861d320dd3ddc1535622f3d20d` |
-| `collation-normalization.bin` | the canonical combining classes and NFD/NFKD decompositions of JDK 21's internal ICU (Unicode 15.0), computed through its API | `CollationData.java` | `6ff55062d46fbd25956a3aef6da1fb4043a2f0938eaf2f64e93630fb99f76423` |
-| `jdk21-character.bin` | `java.lang.Character`'s answers for every code point: type, whitespace, case and digit mappings; these are computed facts, not copied files | `CharacterTable.java` | `ac0b392be6cf0b7d1ff2d1923e062efdd5358fe1b89341bec44d50479c93e881` |
 | `WordBreakIteratorData` | `java.base` resource `sun/text/resources/WordBreakIteratorData` (18884 bytes), copied verbatim: the rules of the base word `BreakIterator` that `String.toLowerCase` consults for a final sigma (`fr_FR`, `nl_NL` and the root locale) | `WordBreakData.java` | `5357c31b14c2c32cf958131c80991e8fd91b5dc1a36e6da365bc3e795bcc2c94` |
+
+`java.lang.Character` and `java.text.Normalizer` data is no longer kept
+here: the shared Unicode foundation, `crates/froe/src/java/unicode/`,
+regenerates it through the public API (see
+`docs/clean-room/unicode-foundation.md`).
 
 Two more files serve the class-path resolution of `osgi/`. They are
 regenerated with `tests/fixtures/lucene-custom-analysis/gen-osgi/`; see

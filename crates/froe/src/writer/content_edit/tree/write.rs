@@ -102,6 +102,17 @@ impl EditTree<'_> {
         if self.is_unchanged() {
             return Ok(None);
         }
+        // Entries of one hash and key in an authorizable root's map
+        // (`oak_map`): their values' record identifiers must order as
+        // decided, so segments are drawn after the stored values' and in
+        // order, and the root's children written in storage order.
+        let orders = match self.segment_order() {
+            Some(order) => {
+                writer.order_segments_after(order.floor)?;
+                order.write_orders
+            }
+            None => Vec::new(),
+        };
         let mut context = WriteContext {
             provider: self.provider(),
             writer,
@@ -110,6 +121,7 @@ impl EditTree<'_> {
             binaries: Vec::new(),
             current: None,
             data_store,
+            orders,
         };
         let root = context.write_node(&ContentPath::root(), self.root(), None, false)?;
         let mut super_root_edits = ChildEdits::new();
@@ -158,6 +170,7 @@ impl EditTree<'_> {
             binaries: Vec::new(),
             current: None,
             data_store: None,
+            orders: Vec::new(),
         };
         context.write_node(&path, node, None, true).map(Some)
     }
@@ -173,6 +186,9 @@ struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     current: Option<(ContentPath, String)>,
     /// Where binaries of at least 16 512 bytes go, if not to segments.
     data_store: Option<&'write DataStore>,
+    /// Paths whose children are written in the order given, the rest
+    /// after them in name order.
+    orders: Vec<(ContentPath, Vec<String>)>,
 }
 
 impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
@@ -218,7 +234,23 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
         inside: bool,
     ) -> Result<RecordIdentifier> {
         let mut edits = NodeEdits::default();
-        for (name, child) in &node.children {
+        let ordered: Vec<(&String, &EditedChild)> =
+            match self.orders.iter().find(|(ordered, _)| ordered == path) {
+                Some((_, order)) => {
+                    let mut children: Vec<(&String, &EditedChild)> = order
+                        .iter()
+                        .filter_map(|name| node.children.get_key_value(name))
+                        .collect();
+                    children.extend(
+                        node.children
+                            .iter()
+                            .filter(|(name, _)| !order.contains(name)),
+                    );
+                    children
+                }
+                None => node.children.iter().collect(),
+            };
+        for (name, child) in ordered {
             let child_path = path.stored_child(name);
             let stored = if node.placed || inside {
                 None

@@ -1,5 +1,8 @@
 //! libjpeg 6b's Huffman entropy decoders: sequential (`jdhuff.c`) and
-//! progressive (`jdphuff.c`), with their shared bit reader.
+//! progressive (`jdphuff.c`), with their shared bit reader — a port of the
+//! Independent JPEG Group's release 6b (IJG licence, see `THIRD-PARTY.md`).
+//! The image's JDK bundles the same code; its copies differ from 6b only in
+//! how the `extend_offset` table is spelled, not in its values.
 //!
 //! Nothing here fails: corrupt data only warns (`JWRN_HUFF_BAD_CODE`,
 //! `JWRN_HIT_MARKER`). A marker inside the entropy data stops the reader:

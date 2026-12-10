@@ -140,8 +140,33 @@ APPNOTE.TXT (local file header, data descriptor, ZIP64 extra 0x0001).
    `malformed input off : <offset>, length : <n>` (observed in the image
    for bytes FF FE: `malformed input off : 0, length : 1`; **froe currently
    carries the message `java.nio.charset.MalformedInputException`, which
-   does not match; the vectors only compare the class** — probe offsets
-   and lengths for the other malformed forms).
+   does not match; the vectors only compare the class**). The offsets and
+   lengths are not those of a plain decoder; the image gives, with flag
+   bit 11 set or clear alike *(probed: STORED local header, the name as the
+   only malformed field)*:
+
+   | name bytes | `off`, `length` |
+   |---|---|
+   | `FF FE` | 0, 1 |
+   | `41 FF` | 1, 1 |
+   | `41 42 80` | 2, 1 |
+   | `C3` | 1, 1 |
+   | `41 C3` | 2, 1 |
+   | `C3 41` | 1, 1 |
+   | `E2 82` | 1, 1 |
+   | `E2 82 41` | 0, 3 |
+   | `F0 9F 98` | 0, 1 |
+   | `C0 AF` | 0, 1 |
+   | `ED A0 80` | 0, 3 |
+   | `F4 90 80 80` | 0, 4 |
+   | `F8 88 80 80 80` | 0, 1 |
+   | `E0 80 80` | 0, 3 |
+
+   A truncated sequence at the end of the name therefore reports an
+   offset *past* its lead byte (`C3` → 1, `E2 82` → 1) where the same
+   bytes followed by an ASCII byte report the lead byte's offset and the
+   whole sequence's length. An implementation must reproduce this table;
+   further forms should be probed before they are relied on.
 6. Flag bit 0 (encrypted) → `java.util.zip.ZipException: encrypted ZIP
    entry not supported` (checked after the name is decoded).
 7. Flag bit 3 (data descriptor): if method ≠ 8 → `ZipException: only
@@ -365,7 +390,8 @@ above as new vector files (they are black-box data).
   inflate traces identical per call; zip read results identical).
 - Lucene `compressingCodec` writer output byte-equal to the fixture.
 - Every exception class and message in §2.5, §3 and §5 equals the probe
-  output (including fixing the malformed-name message noted in §3.1 step 5).
+  output (including fixing the malformed-name message noted in §3.1 step 5:
+  every row of its table, as a test, with the exact class and message).
 - CRC-32 / Adler-32 match RFC check values and the vectors.
 - No code, table or comment derived from OpenJDK sources; the zlib engine
   is either upstream zlib 1.3.1 (or a port of it) carrying the zlib

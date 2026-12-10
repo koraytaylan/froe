@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use super::super::super::error::JavaException;
 use super::super::super::jdk_character::{is_high_surrogate, is_low_surrogate, push_code_point};
-use super::normalizer::composed_characters;
+use super::decomposition::composed_characters;
 use super::pattern::{MergeCollation, PRIMARY, SECONDARY, TERTIARY, parse_exception};
 use super::quotation::canonical_decompose_with_single_quotation;
 

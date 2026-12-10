@@ -37,6 +37,7 @@ mod numbers;
 mod properties;
 mod random;
 mod split;
+pub(crate) mod unicode;
 mod uri;
 mod url_encoder;
 

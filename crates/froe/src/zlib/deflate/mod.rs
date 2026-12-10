@@ -1,7 +1,7 @@
-//! The deflate stream: a port of zlib 1.3.1 `deflate.c` as bundled in the
-//! image's JDK (`src/java.base/share/native/libzip/zlib/deflate.c`, jdk21u
-//! tag `jdk-21.0.10+7`), restricted to what `java.util.zip.Deflater` can
-//! reach.
+//! The deflate stream: a port of upstream zlib 1.3.1 `deflate.c`
+//! (madler/zlib `v1.3.1`; zlib licence, see the module notice), the same
+//! code the image's JDK bundles, restricted to what
+//! `java.util.zip.Deflater` can reach.
 //!
 //! Java always initializes with `windowBits` 15 (negated for `nowrap`) and
 //! `memLevel` 8 (`Deflater.c`, `DEF_MEM_LEVEL`), so the window, hash and

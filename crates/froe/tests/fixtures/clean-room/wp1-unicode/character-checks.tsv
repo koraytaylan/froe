@@ -1,0 +1,140 @@
+# probe: CharacterProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+digit-radix-follows-digit36	0000..10FFFF	0	\N	\N
+digit/0030/1	0030,1	-1	\N	\N
+digit/0030/2	0030,2	0	\N	\N
+digit/0030/10	0030,10	0	\N	\N
+digit/0030/16	0030,16	0	\N	\N
+digit/0030/36	0030,36	0	\N	\N
+digit/0030/37	0030,37	-1	\N	\N
+digit/0030/-1	0030,-1	-1	\N	\N
+digit/0030/0	0030,0	-1	\N	\N
+digit/0039/1	0039,1	-1	\N	\N
+digit/0039/2	0039,2	-1	\N	\N
+digit/0039/10	0039,10	9	\N	\N
+digit/0039/16	0039,16	9	\N	\N
+digit/0039/36	0039,36	9	\N	\N
+digit/0039/37	0039,37	-1	\N	\N
+digit/0039/-1	0039,-1	-1	\N	\N
+digit/0039/0	0039,0	-1	\N	\N
+digit/0041/1	0041,1	-1	\N	\N
+digit/0041/2	0041,2	-1	\N	\N
+digit/0041/10	0041,10	-1	\N	\N
+digit/0041/16	0041,16	10	\N	\N
+digit/0041/36	0041,36	10	\N	\N
+digit/0041/37	0041,37	-1	\N	\N
+digit/0041/-1	0041,-1	-1	\N	\N
+digit/0041/0	0041,0	-1	\N	\N
+digit/005A/1	005A,1	-1	\N	\N
+digit/005A/2	005A,2	-1	\N	\N
+digit/005A/10	005A,10	-1	\N	\N
+digit/005A/16	005A,16	-1	\N	\N
+digit/005A/36	005A,36	35	\N	\N
+digit/005A/37	005A,37	-1	\N	\N
+digit/005A/-1	005A,-1	-1	\N	\N
+digit/005A/0	005A,0	-1	\N	\N
+digit/0061/1	0061,1	-1	\N	\N
+digit/0061/2	0061,2	-1	\N	\N
+digit/0061/10	0061,10	-1	\N	\N
+digit/0061/16	0061,16	10	\N	\N
+digit/0061/36	0061,36	10	\N	\N
+digit/0061/37	0061,37	-1	\N	\N
+digit/0061/-1	0061,-1	-1	\N	\N
+digit/0061/0	0061,0	-1	\N	\N
+digit/007A/1	007A,1	-1	\N	\N
+digit/007A/2	007A,2	-1	\N	\N
+digit/007A/10	007A,10	-1	\N	\N
+digit/007A/16	007A,16	-1	\N	\N
+digit/007A/36	007A,36	35	\N	\N
+digit/007A/37	007A,37	-1	\N	\N
+digit/007A/-1	007A,-1	-1	\N	\N
+digit/007A/0	007A,0	-1	\N	\N
+digit/0660/1	0660,1	-1	\N	\N
+digit/0660/2	0660,2	0	\N	\N
+digit/0660/10	0660,10	0	\N	\N
+digit/0660/16	0660,16	0	\N	\N
+digit/0660/36	0660,36	0	\N	\N
+digit/0660/37	0660,37	-1	\N	\N
+digit/0660/-1	0660,-1	-1	\N	\N
+digit/0660/0	0660,0	-1	\N	\N
+digit/FF10/1	FF10,1	-1	\N	\N
+digit/FF10/2	FF10,2	0	\N	\N
+digit/FF10/10	FF10,10	0	\N	\N
+digit/FF10/16	FF10,16	0	\N	\N
+digit/FF10/36	FF10,36	0	\N	\N
+digit/FF10/37	FF10,37	-1	\N	\N
+digit/FF10/-1	FF10,-1	-1	\N	\N
+digit/FF10/0	FF10,0	-1	\N	\N
+digit/FF21/1	FF21,1	-1	\N	\N
+digit/FF21/2	FF21,2	-1	\N	\N
+digit/FF21/10	FF21,10	-1	\N	\N
+digit/FF21/16	FF21,16	10	\N	\N
+digit/FF21/36	FF21,36	10	\N	\N
+digit/FF21/37	FF21,37	-1	\N	\N
+digit/FF21/-1	FF21,-1	-1	\N	\N
+digit/FF21/0	FF21,0	-1	\N	\N
+digit/FF41/1	FF41,1	-1	\N	\N
+digit/FF41/2	FF41,2	-1	\N	\N
+digit/FF41/10	FF41,10	-1	\N	\N
+digit/FF41/16	FF41,16	10	\N	\N
+digit/FF41/36	FF41,36	10	\N	\N
+digit/FF41/37	FF41,37	-1	\N	\N
+digit/FF41/-1	FF41,-1	-1	\N	\N
+digit/FF41/0	FF41,0	-1	\N	\N
+digit/1D7CE/1	1D7CE,1	-1	\N	\N
+digit/1D7CE/2	1D7CE,2	0	\N	\N
+digit/1D7CE/10	1D7CE,10	0	\N	\N
+digit/1D7CE/16	1D7CE,16	0	\N	\N
+digit/1D7CE/36	1D7CE,36	0	\N	\N
+digit/1D7CE/37	1D7CE,37	-1	\N	\N
+digit/1D7CE/-1	1D7CE,-1	-1	\N	\N
+digit/1D7CE/0	1D7CE,0	-1	\N	\N
+char-overloads-agree	0000..FFFF	0	\N	\N
+outside/getType/-1	-1	0	\N	\N
+outside/getDirectionality/-1	-1	-1	\N	\N
+outside/isLetter/-1	-1	false	\N	\N
+outside/isWhitespace/-1	-1	false	\N	\N
+outside/isLowerCase/-1	-1	false	\N	\N
+outside/isMirrored/-1	-1	false	\N	\N
+outside/toLowerCase/-1	-1	-1	\N	\N
+outside/toUpperCase/-1	-1	-1	\N	\N
+outside/digit/-1	-1	-1	\N	\N
+outside/script/-1	-1	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0xFFFFFFFF
+outside/block/-1	-1	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0xFFFFFFFF
+outside/getType/1114112	1114112	0	\N	\N
+outside/getDirectionality/1114112	1114112	-1	\N	\N
+outside/isLetter/1114112	1114112	false	\N	\N
+outside/isWhitespace/1114112	1114112	false	\N	\N
+outside/isLowerCase/1114112	1114112	false	\N	\N
+outside/isMirrored/1114112	1114112	false	\N	\N
+outside/toLowerCase/1114112	1114112	1114112	\N	\N
+outside/toUpperCase/1114112	1114112	1114112	\N	\N
+outside/digit/1114112	1114112	-1	\N	\N
+outside/script/1114112	1114112	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0x110000
+outside/block/1114112	1114112	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0x110000
+outside/getType/2147483647	2147483647	0	\N	\N
+outside/getDirectionality/2147483647	2147483647	-1	\N	\N
+outside/isLetter/2147483647	2147483647	false	\N	\N
+outside/isWhitespace/2147483647	2147483647	false	\N	\N
+outside/isLowerCase/2147483647	2147483647	false	\N	\N
+outside/isMirrored/2147483647	2147483647	false	\N	\N
+outside/toLowerCase/2147483647	2147483647	2147483647	\N	\N
+outside/toUpperCase/2147483647	2147483647	2147483647	\N	\N
+outside/digit/2147483647	2147483647	-1	\N	\N
+outside/script/2147483647	2147483647	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0x7FFFFFFF
+outside/block/2147483647	2147483647	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0x7FFFFFFF
+outside/getType/-2147483648	-2147483648	0	\N	\N
+outside/getDirectionality/-2147483648	-2147483648	-1	\N	\N
+outside/isLetter/-2147483648	-2147483648	false	\N	\N
+outside/isWhitespace/-2147483648	-2147483648	false	\N	\N
+outside/isLowerCase/-2147483648	-2147483648	false	\N	\N
+outside/isMirrored/-2147483648	-2147483648	false	\N	\N
+outside/toLowerCase/-2147483648	-2147483648	-2147483648	\N	\N
+outside/toUpperCase/-2147483648	-2147483648	-2147483648	\N	\N
+outside/digit/-2147483648	-2147483648	-1	\N	\N
+outside/script/-2147483648	-2147483648	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0x80000000
+outside/block/-2147483648	-2147483648	\N	java.lang.IllegalArgumentException	Not a valid Unicode code point: 0x80000000
+# end: 134

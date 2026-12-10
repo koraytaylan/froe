@@ -77,6 +77,16 @@ impl RecordIdentifier {
             record_number,
         }
     }
+
+    /// `RecordId.compareTo`: the segment ([`SegmentIdentifier::oak_order`]),
+    /// then the record number — the order `MapEntry.compareTo` gives two
+    /// map entries of one hash and one key.
+    #[must_use]
+    pub(crate) fn oak_order(&self, other: &Self) -> std::cmp::Ordering {
+        self.segment
+            .oak_order(&other.segment)
+            .then_with(|| self.record_number.cmp(&other.record_number))
+    }
 }
 
 impl fmt::Display for RecordIdentifier {
