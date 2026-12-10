@@ -44,6 +44,7 @@ pub mod flv;
 pub(crate) mod htmlcharset;
 pub mod idml;
 pub mod isatab;
+pub(crate) mod java_string;
 pub(crate) mod javanum;
 pub(crate) mod javatime;
 pub mod jbig2;
@@ -74,6 +75,7 @@ pub mod xml;
 pub mod zip;
 
 pub use charsets::JavaCharsets;
+pub use java_string::JavaString;
 pub use metadata::Metadata;
 
 /// Why [`parse`] produced no text.
@@ -190,14 +192,8 @@ pub fn parse(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
-    let units = parse_units(content, media_type, metadata, options)?;
-    String::from_utf16(&units).map_err(|_| {
-        ExtractionError::unsupported(
-            "the write limit splits a surrogate pair, which Oak indexes as a lone surrogate that \
-             a Rust string cannot hold (parse_units returns it exactly)",
-        )
-    })
+) -> Result<JavaString, ExtractionError> {
+    parse_units(content, media_type, metadata, options).map(JavaString::from_units)
 }
 
 /// [`parse`], answering the Java `String` Oak indexes as UTF-16 units: a

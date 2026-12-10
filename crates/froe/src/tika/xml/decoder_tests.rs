@@ -78,7 +78,7 @@ fn xml_corpus_matches_with_the_jdk_decoders() {
                     break;
                 }
                 (Err(ExtractionError::Failed { .. }), None) => agreed += 1,
-                (Ok(text), Some(oak)) if text.encode_utf16().eq(oak.iter().copied()) => {
+                (Ok(text), Some(oak)) if text.units() == oak => {
                     agreed += 1;
                 }
                 (found, oak) => {

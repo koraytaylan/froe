@@ -1,11 +1,9 @@
-//! Name detection: `Patterns` (tika-core 1.28.5), and the name
-//! `MimeTypes.detect` takes from `resourceName` — the last segment of
-//! `new URI(resourceName).getPath()` (JDK 21's RFC 2396 parser), or the
-//! whole name where the URI is malformed.
+//! Name detection: `Patterns` (tika-core 1.28.5).
 
 use std::collections::HashMap;
 
-use crate::regex::{Pattern, RegexError};
+use crate::regex::Pattern;
+use crate::tika::ExtractionError;
 
 /// `Patterns`: what the `glob` elements register, by type index.
 pub(super) struct Patterns {
@@ -102,7 +100,7 @@ impl Patterns {
     }
 
     /// `Patterns.matches(name)`.
-    pub(super) fn matches(&self, name: &str) -> Result<Option<usize>, String> {
+    pub(super) fn matches(&self, name: &str) -> Result<Option<usize>, ExtractionError> {
         if let Some(&kind) = self.names.get(name) {
             return Ok(Some(kind));
         }
@@ -119,13 +117,8 @@ impl Patterns {
             }
         }
         for (_, regex, kind) in &self.globs {
-            match regex.matches(name) {
-                Ok(true) => return Ok(Some(*kind)),
-                Ok(false) => {}
-                Err(RegexError::TooComplex(_)) => {
-                    return Err("a name glob whose outcome froe's engine does not decide".into());
-                }
-                Err(error) => return Err(format!("a name glob froe cannot run: {error:?}")),
+            if super::regex_verdict(regex.matches_to_completion(name))? {
+                return Ok(Some(*kind));
             }
         }
         Ok(None)
@@ -170,184 +163,4 @@ fn compile(glob: &str) -> String {
     }
     pattern.push_str("\\z");
     pattern
-}
-
-/// What `MimeTypes.detect` makes of `resourceName`: the name it matches
-/// (if any) and whether the URI's scheme starts with `http`.
-pub(super) fn resource_file_name(resource: &str) -> Result<(Option<String>, bool), String> {
-    let Ok(uri) = parse_uri(resource)? else {
-        // `URISyntaxException`: the whole resource name.
-        return Ok((Some(resource.to_owned()), false));
-    };
-    let is_http = uri.scheme.is_some_and(|scheme| scheme.starts_with("http"));
-    let name = uri.path.and_then(|path| {
-        let path = decode(path)?;
-        let start = path.rfind('/').map_or(0, |slash| slash + 1);
-        Some((start < path.len()).then(|| path[start..].to_owned()))
-    });
-    match name {
-        Some(name) => Ok((name, is_http)),
-        None if uri.path.is_none() => Ok((None, is_http)),
-        None => Err("a resource name whose escapes do not decode as UTF-8".into()),
-    }
-}
-
-/// The parts of a parsed URI `detect` reads.
-struct Uri<'a> {
-    scheme: Option<&'a str>,
-    path: Option<&'a str>,
-}
-
-/// `new URI(s)`: `Ok(Err(()))` for a `URISyntaxException`; froe refuses
-/// an authority (`//…`), which no entry name it meets carries.
-fn parse_uri(input: &str) -> Result<Result<Uri<'_>, ()>, String> {
-    let units: Vec<char> = input.chars().collect();
-    let n = units.len();
-    // `scan(0, n, "/?#", ":")`.
-    let colon = units
-        .iter()
-        .position(|&c| matches!(c, '/' | '?' | '#' | ':'));
-    let mut scheme = None;
-    let path;
-    let mut p;
-    let byte_at = |index: usize| {
-        input
-            .char_indices()
-            .nth(index)
-            .map_or(input.len(), |(at, _)| at)
-    };
-    if let Some(at) = colon.filter(|&at| units[at] == ':') {
-        if at == 0
-            || !units[0].is_ascii_alphabetic()
-            || scan(&units[1..at], SCHEME).is_none_or(|q| q != at - 1)
-        {
-            return Ok(Err(()));
-        }
-        scheme = Some(&input[..byte_at(at)]);
-        p = at + 1;
-        if units.get(p) == Some(&'/') {
-            let Some(end) = hierarchical(&units, p)? else {
-                return Ok(Err(()));
-            };
-            path = Some(&input[byte_at(p)..byte_at(end.0)]);
-            p = end.1;
-        } else {
-            // Opaque: no path.
-            path = None;
-            let q = units[p..]
-                .iter()
-                .position(|&c| c == '#')
-                .map_or(n, |q| p + q);
-            if q <= p || scan(&units[p..q], URIC) != Some(q - p) {
-                return Ok(Err(()));
-            }
-            p = q;
-        }
-    } else {
-        let Some(end) = hierarchical(&units, 0)? else {
-            return Ok(Err(()));
-        };
-        path = Some(&input[..byte_at(end.0)]);
-        p = end.1;
-    }
-    if units.get(p) == Some(&'#') {
-        if scan(&units[p + 1..], URIC) != Some(n - p - 1) {
-            return Ok(Err(()));
-        }
-        p = n;
-    }
-    if p < n {
-        return Ok(Err(()));
-    }
-    Ok(Ok(Uri { scheme, path }))
-}
-
-/// `parseHierarchical(start, n)`: where the path ends and where parsing
-/// goes on, `None` for a syntax error.
-fn hierarchical(units: &[char], start: usize) -> Result<Option<(usize, usize)>, String> {
-    if units.get(start) == Some(&'/') && units.get(start + 1) == Some(&'/') {
-        return Err("a resource name with a URI authority, which froe does not parse".into());
-    }
-    let q = units[start..]
-        .iter()
-        .position(|&c| matches!(c, '?' | '#'))
-        .map_or(units.len(), |q| start + q);
-    if scan(&units[start..q], PATH) != Some(q - start) {
-        return Ok(None);
-    }
-    let mut p = q;
-    if units.get(p) == Some(&'?') {
-        p += 1;
-        let q = units[p..]
-            .iter()
-            .position(|&c| c == '#')
-            .map_or(units.len(), |q| p + q);
-        if scan(&units[p..q], URIC) != Some(q - p) {
-            return Ok(None);
-        }
-        p = q;
-    }
-    Ok(Some((q, p)))
-}
-
-/// Characters a component takes besides `%HH` and "other" characters.
-const SCHEME: &str = "+-.";
-const PATH: &str = "-_.!~*'()%:@&=+$,;/";
-const URIC: &str = "-_.!~*'()%;/?:@&=+$,[]";
-
-/// `scan(start, n, lowMask, highMask)` over a component: how far it
-/// stays valid, `None` at a malformed escape (a `URISyntaxException`).
-fn scan(units: &[char], allowed: &str) -> Option<usize> {
-    let escapes = allowed.contains('%');
-    let mut p = 0;
-    while p < units.len() {
-        let c = units[p];
-        if c.is_ascii_alphanumeric() || (c != '%' && allowed.contains(c)) {
-            p += 1;
-        } else if escapes && c == '%' {
-            if units.get(p + 1).is_some_and(char::is_ascii_hexdigit)
-                && units.get(p + 2).is_some_and(char::is_ascii_hexdigit)
-            {
-                p += 3;
-            } else {
-                return None;
-            }
-        } else if escapes && u32::from(c) > 128 && !is_space_char(c) && !c.is_control() {
-            p += 1;
-        } else {
-            break;
-        }
-    }
-    Some(p)
-}
-
-/// `Character.isSpaceChar`: Zs, Zl and Zp.
-fn is_space_char(c: char) -> bool {
-    matches!(
-        c,
-        '\u{A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    )
-}
-
-/// `URI.decode(path)`: each run of `%HH` as UTF-8, `None` where Java's
-/// decoder would put in a replacement character.
-fn decode(path: &str) -> Option<String> {
-    if !path.contains('%') {
-        return Some(path.to_owned());
-    }
-    let mut decoded = String::new();
-    let mut rest = path;
-    while let Some(at) = rest.find('%') {
-        decoded.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let mut bytes = Vec::new();
-        while let Some(hex) = rest.strip_prefix('%') {
-            bytes.push(u8::from_str_radix(hex.get(..2)?, 16).ok()?);
-            rest = &hex[2..];
-        }
-        decoded.push_str(&String::from_utf8(bytes).ok()?);
-    }
-    decoded.push_str(rest);
-    Some(decoded)
 }

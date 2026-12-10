@@ -9,9 +9,9 @@
 //! on which the data is cut to half its length, rounded down to even, and
 //! parsed again (TIKA-3596) until it is empty.
 
-use crate::tika::JavaCharsets;
 use crate::tika::sink::{Halt, Step};
 use crate::tika::xml::sax::{self, Attribute, ContentHandler, SaxError};
+use crate::tika::{ExtractionError, JavaCharsets};
 
 /// The root element: namespace URI (empty for none) and local name.
 pub(super) type Root = (String, String);
@@ -58,11 +58,11 @@ fn is_malformed(message: &str) -> bool {
 ///
 /// # Errors
 ///
-/// The reason when froe's XML parsing does not reproduce the parse.
+/// A decided refusal of the XML port's parse.
 pub(super) fn root_element(
     data: &[u8],
     charsets: &dyn JavaCharsets,
-) -> Result<Option<Root>, String> {
+) -> Result<Option<Root>, ExtractionError> {
     let mut length = data.len();
     loop {
         let mut extractor = Extractor::default();
@@ -70,8 +70,8 @@ pub(super) fn root_element(
         if extractor.root.is_some() {
             return Ok(extractor.root);
         }
-        if let Some(reason) = result.as_ref().err().and_then(SaxError::refusal_reason) {
-            return Err(reason);
+        if let Err(SaxError::Undecidable(cause, reason)) = result {
+            return Err(ExtractionError::undecidable(cause, reason));
         }
         match result {
             Err(SaxError::Parse(message)) if is_malformed(&message) => {

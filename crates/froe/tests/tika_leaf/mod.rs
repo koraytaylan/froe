@@ -12,11 +12,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use froe::java_charset::JdkCharsets;
-use froe::tika::{ExtractionError, Metadata, Options};
+use froe::tika::{ExtractionError, JavaString, Metadata, Options};
 
 /// A leaf parser's entry point: `froe::tika::<parser>::parse_<format>`.
 pub(crate) type ParseFn =
-    fn(&[u8], &str, &mut Metadata, Options<'_>) -> Result<String, ExtractionError>;
+    fn(&[u8], &str, &mut Metadata, Options<'_>) -> Result<JavaString, ExtractionError>;
 
 /// `tests/fixtures/tika`.
 pub(crate) fn root() -> PathBuf {
@@ -141,7 +141,7 @@ fn judge(parse: ParseFn, case: &Case<'_>, limit: Option<usize>) -> Verdict {
             Verdict::Refused(format!("{reason} (depends on {})", cause.describe()))
         }
         (Err(ExtractionError::Failed { .. }), None) => Verdict::Agrees,
-        (Ok(text), Some(oak)) if text.encode_utf16().eq(oak.iter().copied()) => Verdict::Agrees,
+        (Ok(text), Some(oak)) if text.units() == oak => Verdict::Agrees,
         (found, oak) => Verdict::Differs(format!(
             "limit {limit:?}:\n froe {found:?}\n oak  {:?}",
             oak.map(String::from_utf16_lossy)

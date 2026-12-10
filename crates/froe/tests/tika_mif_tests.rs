@@ -16,14 +16,14 @@ mod tika_leaf;
 
 use froe::tika::mif::parse_mif_from;
 use froe::tika::oakstream::BlobStream;
-use froe::tika::{ExtractionError, Metadata, Options};
+use froe::tika::{ExtractionError, JavaString, Metadata, Options};
 
 fn parse_remaining(
     content: &[u8],
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<JavaString, ExtractionError> {
     parse_mif_from(
         content,
         media_type,
@@ -38,7 +38,7 @@ fn parse_block_list(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<JavaString, ExtractionError> {
     parse_mif_from(
         content,
         media_type,
@@ -253,7 +253,7 @@ fn content_type_charset_parameters_decide_as_in_the_image() {
         let found = parse_remaining(&content, content_type, &mut metadata, options);
         match expected {
             Some((text, encoding)) => {
-                assert_eq!(found.as_deref(), Ok(text), "{content_type} {name}");
+                assert_eq!(found, Ok(JavaString::from(text)), "{content_type} {name}");
                 assert_eq!(metadata.get("Content-Encoding"), Some(encoding));
             }
             None => assert!(

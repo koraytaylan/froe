@@ -1,5 +1,5 @@
 use super::*;
-use crate::tika::JavaCharsets;
+use crate::tika::{JavaCharsets, JavaString};
 
 /// No JDK charsets at all.
 struct NoCharsets;
@@ -59,12 +59,13 @@ fn embedded_text_throws_or_is_refused() {
     };
     let (step, text) = parse(b"Subject: x\n\nhello\n");
     assert_eq!(step, Ok(()));
-    assert_eq!(text, Ok(String::new()));
+    assert_eq!(text, Ok(JavaString::default()));
     let (step, text) = parse(b"<meta charset=\"UTF-8\">h\xc3\xa9\n");
     assert_eq!(step, Ok(()));
     assert!(
-        text.as_deref()
-            .is_ok_and(|text| text.contains("<meta charset=\"UTF-8\">h\u{e9}\n")),
+        text.as_ref().is_ok_and(|text| text
+            .to_string_lossy()
+            .contains("<meta charset=\"UTF-8\">h\u{e9}\n")),
         "{text:?}"
     );
 }

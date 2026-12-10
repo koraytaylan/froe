@@ -39,7 +39,7 @@ pub fn parse_class(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -62,7 +62,7 @@ pub fn parse_class_from(
     metadata: &mut Metadata,
     options: Options<'_>,
     stream: BlobStream,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,

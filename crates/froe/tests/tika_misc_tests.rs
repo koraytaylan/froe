@@ -64,7 +64,7 @@ fn anpa_matches_the_images_tika_with_the_inherited_format() {
         };
         let result = parse_anpa_after(content, "text/vnd.iptc.anpa", &mut metadata, options, state);
         let agrees = match result {
-            Ok(text) => !failed && text.encode_utf16().eq(units.iter().copied()),
+            Ok(text) => !failed && text.units() == units.as_slice(),
             Err(ExtractionError::Failed { .. }) => failed,
             Err(ExtractionError::Unsupported { .. } | ExtractionError::Undecidable { .. }) => false,
         };
@@ -133,7 +133,7 @@ fn anpa_over_a_stream_answering_what_remains_matches_the_images_tika() {
         media_type: &str,
         metadata: &mut froe::tika::Metadata,
         options: froe::tika::Options<'_>,
-    ) -> Result<String, froe::tika::ExtractionError> {
+    ) -> Result<froe::tika::JavaString, froe::tika::ExtractionError> {
         parse_anpa_from(
             content,
             media_type,

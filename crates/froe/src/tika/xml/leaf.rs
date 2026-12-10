@@ -324,7 +324,7 @@ mod tests {
             );
         }
         let pair = parse(&utf8("x", "a&#x1F600;b")).expect("a pair parses");
-        assert!(pair.ends_with("  a\u{1F600}b\n"));
+        assert!(pair.to_string_lossy().ends_with("  a\u{1F600}b\n"));
     }
 
     #[test]

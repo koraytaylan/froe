@@ -93,6 +93,7 @@ fn probe_vectors_match_the_images_tika() {
 }
 
 fn run(content: &[u8], media_type: &str) -> Result<String, ExtractionError> {
+    // Every case here holds no unpaired surrogate.
     let mut metadata = Metadata::new();
     let charsets = JdkCharsets;
     let options = Options {
@@ -100,6 +101,7 @@ fn run(content: &[u8], media_type: &str) -> Result<String, ExtractionError> {
         charsets: &charsets,
     };
     tika::parse(content, media_type, &mut metadata, options)
+        .map(|text| text.to_rust_string().expect("no unpaired surrogate"))
 }
 
 #[test]

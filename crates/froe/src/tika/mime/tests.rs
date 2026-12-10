@@ -88,3 +88,56 @@ fn supertypes_agree_with_the_detector_tables() {
     assert!(types.names.len() > 1500);
     assert!(differing.is_empty(), "{differing:#?}");
 }
+
+/// The registry's regular expressions (magic regions and name globs) run
+/// to completion over inputs that make backtracking engines work hardest:
+/// long runs of the characters their patterns repeat.
+#[test]
+fn detection_regexes_finish_on_adversarial_input() {
+    let types = types();
+    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    for fill in [
+        0u8, b' ', b'\n', b'/', b'*', b'a', b'X', b'-', 0xFF, b'0', b'\t', 0x0D, 0x05,
+    ] {
+        inputs.push(vec![fill; 65536]);
+    }
+    let rep = |s: &[u8]| s.iter().copied().cycle().take(65536).collect::<Vec<u8>>();
+    for s in [
+        &b"// x\n"[..],
+        b"/*",
+        b"*/",
+        b" \n",
+        b"\n//",
+        b"/* graph",
+        b"X-",
+        b"function a",
+        b"\x00a",
+        b"JAVA PROFILE 1.0.1\x00",
+    ] {
+        inputs.push(rep(s));
+    }
+    let mut v = b"/*".to_vec();
+    v.extend(vec![b'*'; 65534]);
+    inputs.push(v);
+    let mut errors = Vec::new();
+    for magic in &types.magics {
+        for input in &inputs {
+            if let Err(e) = magic.clause.eval(input) {
+                errors.push(format!("{} {e:?}", types.names[magic.kind]));
+            }
+        }
+    }
+    let names: Vec<String> = vec![
+        "a".repeat(100_000),
+        format!("i_{}.txt", "a".repeat(100_000)),
+        ".".repeat(100_000),
+        "*".repeat(100_000),
+        format!("{}.hprof.txt", ".txt".repeat(30_000)),
+    ];
+    for name in &names {
+        if let Err(e) = types.patterns.matches(name) {
+            errors.push(format!("glob {e:?}"));
+        }
+    }
+    assert!(errors.is_empty(), "{errors:?}");
+}

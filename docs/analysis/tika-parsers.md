@@ -414,20 +414,36 @@ outcome depends on something froe cannot know.
 **froe's gaps** (`ExtractionError::Unsupported`):
 
 - **PDF:** DCT data that starts a JPEG (libjpeg).
-- **ODF and zip containers:** a picture whose text meets the
-  container's `SecureContentHandler` (the position it weighs the text
-  against moves as the picture's parser reads the entry, which froe does
-  not follow), or whose failing entry a parser that reads it reads past
-  the detector's prefix.
-- **Detectors:** a picture's or RTF object's type the ported detector
-  does not decide (a magic or glob regular expression froe's engine
-  refuses, a resource name with a URI authority or escapes that are not
-  UTF-8).
-- **The `String` API:** `parse` (not `parse_units`) when the write limit
-  splits a surrogate pair: a Rust `String` cannot hold the lone surrogate
-  Oak indexes. Oak's path, `parse_blob`, answers the units exactly.
+- **ODF pictures, at one read:** froe weighs and limits a picture's text
+  as if the parser had read the whole entry, not read by read. Two narrow
+  bands stay refused. The first is text that meets the container's
+  `SecureContentHandler` when weighed against the entry's start but not
+  against its end; the position moves between the two as the parser
+  reads. The second is a failing entry that the reading parser hands
+  text from under a write limit, where the limit falls within the text
+  the parser may still hold back at the failing read. For
+  `TextAndCSVParser` that is less than 102 464 chars of its total. Other
+  parsers, and pictures inside an embedded document, have no such bound.
+  Outside these bands the outcome is decided:
+  - the zip bomb fires early, or the text passes the limit early: the
+    image's outcome;
+  - no limit, or a limit the whole text does not pass: the container
+    fails at the next `getNextEntry`.
 
-Closed since: zip entries past 256 MiB (the SAX entries stream, a
+  Pinned in the image (`odf-picture-*.odt`, `ReadLog`): the switch falls
+  at the exact char the read log gives.
+
+Closed since: the `String` API (`tika::parse` and `Document::finish`
+return a `JavaString` of UTF-16 units, lone surrogates kept; Oak's path,
+`parse_blob`, already answered units); the detectors' regular
+expressions (the magic and glob patterns run to completion on
+`crate::regex`, which an adversarial-input test shows finishes every one;
+its depth and length bounds would be `StackDepth` and `Heap`) and
+resource names (`mime/uri.rs` follows `java.net.URI`'s RFC 2396 parser —
+authorities, IPv4 and IPv6 literals with scope ids, and `decode`'s UTF-8
+replacement of malformed escapes — pinned by 33 package names probed in
+the image); a picture whose failing entry a reading parser meets with no
+write limit, or under one its text does not pass; zip entries past 256 MiB (the SAX entries stream, a
 picture whose parser reads nothing past the detector's prefix is inflated
 without being held, and `mimetype`, which `IOUtils.toString` holds whole,
 is `Undecidable::Heap` past 256 MiB); ignorable whitespace in a body
@@ -543,7 +559,8 @@ every registered type (`mime` tests); the two stay separate.
 - `embedded::parse_embedded` (`wordml`, `applefile`, `onenote`, `mbox`)
   calls `parse_embedded_body`, with the container's `Options`.
 - `odf/picture.rs` calls it too. An entry whose data fails past the
-  detector's prefix is reproduced only where no parser reads it.
+  detector's prefix fails the container at the next entry, unless the
+  write limit comes first (§7 gives the band froe refuses).
 - `mbox` hands each message, as `message/rfc822`, to `parse_embedded`.
   The type resolves through `text/x-tika-text-based-message` to
   `text/plain`, so to `TextAndCSVParser`.
@@ -566,11 +583,10 @@ every registered type (`mime` tests); the two stay separate.
   write limit. `TextContentHandler`, FictionBook and DIF write below
   `XHTMLContentHandler`, so the image keeps C1 controls there. The 72 C1
   refusals in `xml` and the one in `dif` now agree.
-- **A UTF-16 result.** A write limit can split a surrogate pair. Oak then
-  indexes a lone surrogate, which a Rust `String` cannot hold. `finish`
-  refuses this today (1 MIF, 12 ODF/flat-ODF and 2 XML vectors). To close
-  it, `parse` must return `Vec<u16>`, or the caller must index the lossy
-  form exactly as Lucene 4.7.2 analyzes a lone surrogate.
+- **A UTF-16 result** — done. A write limit can split a surrogate pair,
+  and Oak then indexes a lone surrogate. `parse` and `finish` return a
+  `JavaString` (UTF-16 units); `to_rust_string` gives a Rust `String`
+  where no surrogate is unpaired.
 
 ### 8.5 Charsets — done
 

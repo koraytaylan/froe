@@ -14,7 +14,9 @@ fn parse(content: &[u8]) -> (String, Vec<String>) {
         charsets: &JdkCharsets,
     };
     let text = crate::tika::parse(content, "application/rtf", &mut metadata, options)
-        .expect("the image parses every case");
+        .expect("the image parses every case")
+        .to_rust_string()
+        .expect("no unpaired surrogate");
     let exceptions = metadata
         .values("X-TIKA:EXCEPTION:embedded_stream_exception")
         .to_vec();

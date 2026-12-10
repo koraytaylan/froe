@@ -23,7 +23,7 @@ mod root;
 mod table;
 mod text;
 
-use crate::tika::JavaCharsets;
+use crate::tika::{ExtractionError, JavaCharsets};
 
 /// `MimeTypes.getMinLength`: the prefix `readMagicHeader` reads.
 const MINIMUM_LENGTH: usize = 64 * 1024;
@@ -36,8 +36,8 @@ pub(crate) const OCTET_STREAM: &str = "application/octet-stream";
 ///
 /// # Errors
 ///
-/// The reason, when froe does not reproduce the detection.
-pub(crate) fn detect(data: &[u8], charsets: &dyn JavaCharsets) -> Result<String, String> {
+/// A decided refusal of the XML root's parse.
+pub(crate) fn detect(data: &[u8], charsets: &dyn JavaCharsets) -> Result<String, ExtractionError> {
     let prefix = &data[..data.len().min(MINIMUM_LENGTH)];
     if prefix.is_empty() {
         return Ok(OCTET_STREAM.to_owned());
@@ -47,7 +47,7 @@ pub(crate) fn detect(data: &[u8], charsets: &dyn JavaCharsets) -> Result<String,
     // the answer (later ones only add to the list after it).
     let mut matched = None;
     for magic in &table.magics {
-        if magic.clause.eval(prefix)? {
+        if magic.clause.eval(prefix) {
             matched = Some(magic.media_type.as_str());
             break;
         }
@@ -77,7 +77,7 @@ pub(crate) fn detect(data: &[u8], charsets: &dyn JavaCharsets) -> Result<String,
             // TIKA-2419: not well-formed, so HTML if an HTML magic
             // matches, plain text otherwise.
             for magic in &table.magics {
-                if magic.media_type == "text/html" && magic.clause.eval(prefix)? {
+                if magic.media_type == "text/html" && magic.clause.eval(prefix) {
                     return Ok("text/html".to_owned());
                 }
             }
@@ -174,7 +174,7 @@ mod tests {
             match detect(data, &Latin1) {
                 Ok(found) if &found == expected => {}
                 Ok(found) => differences.push(format!("{index:05}: {found} != {expected}")),
-                Err(reason) => refused.push(format!("{index:05}: {reason}")),
+                Err(reason) => refused.push(format!("{index:05}: {reason:?}")),
             }
         }
         assert!(vectors.len() > 3000);

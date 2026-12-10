@@ -48,7 +48,7 @@ pub fn parse_jbig2(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, parse)
 }
 
@@ -98,7 +98,11 @@ mod tests {
         };
         let mut document = Document::new(&mut metadata, None);
         let outcome = super::parse(b"JB2", &mut document, options);
-        let text = document.finish(outcome).expect("text");
+        let text = document
+            .finish(outcome)
+            .expect("text")
+            .to_rust_string()
+            .expect("no unpaired surrogate");
         let names = [
             "Comments",
             "comment",

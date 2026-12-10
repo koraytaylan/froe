@@ -172,7 +172,7 @@ pub(crate) fn judge_with(
             Verdict::Refused(format!("{reason} (depends on {})", cause.describe()))
         }
         (Err(ExtractionError::Failed { .. }), None) => Verdict::Agrees,
-        (Ok(text), Some(units)) if text.encode_utf16().eq(units.iter().copied()) => Verdict::Agrees,
+        (Ok(text), Some(units)) if text.units() == units.as_slice() => Verdict::Agrees,
         (found, oak) => Verdict::Differs(format!(
             "froe {found:?}\n oak {:?}",
             oak.map(|units| String::from_utf16_lossy(&units))

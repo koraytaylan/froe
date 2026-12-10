@@ -24,7 +24,7 @@ EndDocumentShieldingContentHandler}`, `sax/xpath/*`, `metadata/*`,
 
 | Parser | API | froe |
 |---|---|---|
-| `odf.OpenDocumentParser` (18 types) | `odf::parse_odf` | exact; refuses pictures whose parser froe does not forward (PDF, flat ODF) |
+| `odf.OpenDocumentParser` (18 types) | `odf::parse_odf` | exact, but for two narrow picture bands (`tika-parsers.md` §7) |
 | default detector (`MimeTypes`) | `mime::detect` | exact |
 | `odf.FlatOpenDocumentParser` (4 types) | `flatodf::parse_flat_odf` | exact |
 | `indesign.IDMLParser` | `idml::parse_idml` | exact |
@@ -110,9 +110,12 @@ over it; entries in archive order (`handleZipStream`):
   the detector's 64 KiB prefix (`EmptyParser`, an absent or unlinked
   parser, `TextAndCSVParser` finding no charset): the rest is then
   inflated and checked without being held, however large. A read failure
-  fails the parse, except one past the prefix in an XML picture (refused:
-  the write limit may come first). A `SecureContentHandler` ratio failure inside an
-  XML picture is refused (froe's input position lags Java's there);
+  fails the parse at the next entry, unless the write limit comes first.
+  The picture's text is weighed against the entry's start and its end.
+  froe refuses only where the two disagree about
+  `SecureContentHandler`'s ratio, or where the limit falls within the
+  text the parser may hold back at the failing read (`tika-parsers.md`
+  §7);
 - `Basic/` macros: not extracted (`extractMacros` is false in Oak's
   configuration).
 
@@ -206,9 +209,10 @@ against the registry as it stands, magic clause trees (`and`/`or`/
    globs, then in lower case. The hint replaces the magic result when it
    equals or specializes one of the candidates.
 
-froe refuses a resource name with a URI authority (`//`), escapes that
-do not decode as UTF-8, and regexes `crate::regex` cannot decide (none
-in the vectors).
+`mime/uri.rs` follows that parser, authorities included (server or
+registry-based, IPv4 and IPv6 literals, scope ids); `decode` replaces
+malformed UTF-8 escapes with U+FFFD, as the JDK does. Magic and glob
+regexes run to completion on `crate::regex`.
 
 ## 3. `FlatOpenDocumentParser`
 
@@ -294,13 +298,14 @@ idml,xlz}` is unchanged (`odf/README.md`, "Kept vectors").
 |---|---|---|
 | `zip` | 3994 inflate + 3590 zip cases, all, 0, 0 | 798 + 722 cases, all, 0, 0 |
 | `mime` | 1600, 1600, 0, 0 | 525, 525, 0, 0 |
-| `odf` | 1609, 6301, 41, 0 | 522, 2042, 12, 0 |
-| `flatodf` | 450, 1784, 10, 0 | 200, 795, 3, 0 |
+| `odf` | 1609, 6301, 41, 0 | 522, 2088, 0, 0 |
+| `flatodf` | 450, 1784, 10, 0 | 200, 800, 0, 0 |
 | `idml` | 503, 2008, 2, 0 | 220, 880, 0, 0 |
 | `xlz` | 502, 2004, 2, 0 | 300, 1200, 0, 0 |
 
-Refusals of the kept set: a write limit splitting a surrogate pair (the
-sink's String API; 1 + 3) and `Pictures/` entries that are PDF (6) or
-flat ODF (5) documents, whose parsers froe does not forward. Three
+The whole corpora were checked before the String API, PDF and flat ODF
+pictures were closed; the kept set now has no refusal (the refusals then
+were a write limit splitting a surrogate pair, and `Pictures/` entries
+that are PDF or flat ODF documents). Three
 archives whose text passes a million characters (`SecureContentHandler`'s
 output ratio, `ZIPDOCS_BIG=1`) agreed and are not kept for size.

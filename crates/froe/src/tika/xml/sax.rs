@@ -39,18 +39,6 @@ pub(crate) enum SaxError {
     Undecidable(crate::tika::Undecidable, String),
 }
 
-impl SaxError {
-    /// The refusal this error is, as the reason a detector reports.
-    pub(crate) fn refusal_reason(&self) -> Option<String> {
-        match self {
-            Self::Undecidable(cause, reason) => {
-                Some(format!("{reason} (depends on {})", cause.describe()))
-            }
-            Self::Handler(_) | Self::Parse(_) | Self::Other(_) => None,
-        }
-    }
-}
-
 /// `org.xml.sax.ContentHandler`, as far as Tika's handlers use it.
 pub(crate) trait ContentHandler {
     /// `startElement`.

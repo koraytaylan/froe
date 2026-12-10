@@ -2,6 +2,8 @@
 //! image's outputs (`OpenDocumentParser.parse` over the same entries, with
 //! `Content-Type` the only metadata).
 
+use std::fmt::Write as _;
+
 use crate::java_charset::JdkCharsets;
 use crate::tika::Options;
 use crate::tika::metadata::Metadata;
@@ -19,7 +21,11 @@ fn text(entries: &[(&str, &[u8])]) -> String {
     let content = stored_zip(entries);
     let mut document = Document::new(&mut metadata, None);
     let outcome = super::parse(&content, &mut document, options);
-    document.finish(outcome).expect("text")
+    document
+        .finish(outcome)
+        .expect("text")
+        .to_rust_string()
+        .expect("no unpaired surrogate")
 }
 
 const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
@@ -103,8 +109,126 @@ fn a_picture_past_256_mib_is_read_through() {
     };
     let mut document = Document::new(&mut metadata, None);
     let outcome = super::parse(&content, &mut document, options);
-    assert_eq!(
-        document.finish(outcome),
-        Ok("\n\n\n\n\nHello big\n".to_owned())
+    assert_eq!(document.finish(outcome), Ok("\n\n\n\n\nHello big\n".into()));
+}
+
+/// Picture names `new URI` parses (the picture is typed by the last
+/// segment of the path, here `a.txt`, and `TextAndCSVParser` writes it) or
+/// throws `URISyntaxException` for (the whole name, which no glob
+/// matches): the image's Oak parse of each package (`OakParse`, the
+/// `OSGi` default detector), whether the picture's text follows `Hi`.
+#[test]
+fn picture_names_parse_as_uris_as_in_the_image() {
+    const CASES: &[(&str, bool)] = &[
+        ("//[::1]/Pictures/a.txt?q", true),
+        ("//[zz]/Pictures/a.txt?q", false),
+        ("//host/Pictures/a.txt?q", true),
+        ("//[::99999999999.1.1.1]/Pictures/a.txt?q", false),
+        ("//[::1]:99999999999/Pictures/a.txt?q", false),
+        ("//u@[::1%eth0]:80/Pictures/a.txt?q", true),
+        ("//[::1%]/Pictures/a.txt?q", false),
+        ("//a-/Pictures/a.txt?q", true),
+        ("//[1:2:3:4:5:6:7:8]/Pictures/a.txt?q", true),
+        ("//[1:2:3:4:5:6:7]/Pictures/a.txt?q", false),
+        ("///Pictures/a.txt?q", true),
+        ("//%zz/Pictures/a.txt?q", false),
+        ("Pictures/%E2%82.txt", true),
+        ("Pictures/a%2Fb.txt?q", true),
+        ("Pictures/%FF%FE%41.txt", true),
+        ("//[::1]x/Pictures/a.txt?q", false),
+        ("//1.2.3.4:5/Pictures/a.txt?q", true),
+        ("//1.2.3.400/Pictures/a.txt?q", true),
+        ("//a.-b/Pictures/a.txt?q", true),
+        ("//a.1b/Pictures/a.txt?q", true),
+        ("//[::1.2.3.4]/Pictures/a.txt?q", true),
+        ("//[1::2:3.4.5.6]/Pictures/a.txt?q", true),
+        ("//[12345::]/Pictures/a.txt?q", false),
+        ("//[::1%e_1.x]/Pictures/a.txt?q", true),
+        ("//u[@h/Pictures/a.txt?q", false),
+        ("//h:/Pictures/a.txt?q", true),
+        ("//h:x/Pictures/a.txt?q", true),
+        ("//[::1]:/Pictures/a.txt?q", true),
+        ("//x%41[/Pictures/a.txt?q", false),
+        ("//[::99999999999]/Pictures/a.txt?q", false),
+        ("Pictures/%41%42.txt", true),
+        ("Pictures/%C3%A9.txt", true),
+        ("Pictures/%ED%A0%80.txt", true),
+    ];
+    let mimetype: &[u8] = b"application/vnd.oasis.opendocument.text";
+    let content = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document-content \
+         xmlns:office=\"{OFFICE}\" xmlns:text=\"{TEXT}\"><office:body><office:text>\
+         <text:p>Hi</text:p></office:text></office:body></office:document-content>"
     );
+    let picture: &[u8] = b"\0\0\0\0<meta charset=\"UTF-8\">pic";
+    let written = "Hi\n\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}<meta charset=\"UTF-8\">pic\n\n";
+    for &(name, typed) in CASES {
+        let text = text(&[
+            ("mimetype", mimetype),
+            ("content.xml", content.as_bytes()),
+            (name, picture),
+        ]);
+        let expected = if typed { written } else { "Hi\n" };
+        assert!(text.ends_with(expected), "{name}: {text:?}");
+    }
+}
+
+/// The parse of the fixture `name` under `write_limit`.
+fn parse_fixture(
+    name: &str,
+    write_limit: Option<usize>,
+) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
+    let path = format!("{}/tests/fixtures/tika/{name}", env!("CARGO_MANIFEST_DIR"));
+    let content = std::fs::read(path).expect("the fixture");
+    let mut metadata = Metadata::new();
+    metadata.set_name("Content-Type", "application/vnd.oasis.opendocument.text");
+    let options = Options {
+        write_limit,
+        charsets: &JdkCharsets,
+    };
+    let mut document = Document::new(&mut metadata, write_limit);
+    let outcome = super::parse(&content, &mut document, options);
+    document.finish(outcome)
+}
+
+/// A picture whose text (3 000 022 chars from a 3 KiB package) meets
+/// `SecureContentHandler`: the image's Oak parse (`OakParse`) fails with
+/// `Zip bomb detected!`.
+#[test]
+fn a_picture_meeting_secure_content_handler_fails_the_parse() {
+    assert_eq!(
+        parse_fixture("odf-picture-bomb.odt", None),
+        Err(crate::tika::ExtractionError::Failed {
+            reason: "Zip bomb detected!".to_owned()
+        })
+    );
+}
+
+/// A text picture whose entry fails its CRC at the read after its last
+/// byte (`odf-picture-probes.py`). In the image (`OakParse`, 8 head
+/// newlines where `OpenDocumentParser` alone writes 5) the picture's
+/// parser swallows the failure, the next `getNextEntry` rethrows it, and
+/// the parse fails for limits from 139 275 up, 139 264 of the picture's
+/// chars having been written (`ReadLog`); below that, the write limit is
+/// reached first and the text up to it is kept.
+#[test]
+fn a_failing_text_picture_fails_unless_the_write_limit_comes_first() {
+    for limit in [None, Some(10_000_000), Some(150_035)] {
+        assert!(
+            matches!(
+                parse_fixture("odf-picture-crc.odt", limit),
+                Err(crate::tika::ExtractionError::Failed { .. })
+            ),
+            "{limit:?}"
+        );
+    }
+    let words: String = (0..15_000).fold(String::new(), |mut words, index| {
+        let _ = write!(words, "word{index:05} ");
+        words
+    });
+    let whole = format!("\n\n\n\n\nHi\n<meta charset=\"UTF-8\">{words}");
+    for limit in [1000, 47_000] {
+        let text = parse_fixture("odf-picture-crc.odt", Some(limit)).expect("the limit");
+        assert_eq!(text, whole[..limit], "{limit}");
+    }
 }
