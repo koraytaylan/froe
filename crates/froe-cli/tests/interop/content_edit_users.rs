@@ -276,6 +276,7 @@ fn generic_cases(r: &mut Runner) {
 
 /// What Oak refuses: each its own batch, the head unmoved.
 fn refusals(r: &mut Runner) {
+    let admin = admin_path(&r.store);
     let u1 = r.authorizable("froe-um-u1");
     let u2 = r.authorizable("froe-um-u2");
     let sys2 = r.authorizable("froe-um-sys2");
@@ -346,7 +347,6 @@ fn refusals(r: &mut Runner) {
                 &string("x;y"),
             ),
         ),
-        ("U-refused-copy", copy(&u1, "/home/users/froe-copied")),
         (
             "U-refused-user-type",
             add("/home/users/froe-typed", "rep:User"),
@@ -359,4 +359,44 @@ fn refusals(r: &mut Runner) {
     for (id, line) in cases {
         r.run(&Case::refused(id, &[line], "", ""));
     }
+    // `UserValidator` (27): the administrator cannot be moved.
+    r.run(&Case::refused(
+        "U-refused-move-admin",
+        &[move_to(&admin, "/home/users/froe-moved-admin")],
+        "OakConstraint0027",
+        "OakConstraint0027",
+    ));
+    // The unique `principalName` index (30) before `UserValidator`'s 21.
+    r.run(&Case::refused(
+        "U-refused-copy",
+        &[copy(&u1, "/home/users/froe-copied")],
+        "OakConstraint0030",
+        "constraint 30",
+    ));
+}
+
+/// The administrator's node: the image names user nodes at random, so it
+/// is found by its `rep:authorizableId` among the users one folder down.
+fn admin_path(store: &Path) -> String {
+    let store = store.to_str().expect("a UTF-8 store path");
+    let tree = froe(&["tree", store, "/home/users", "--depth", "2"]);
+    let mut folder = String::new();
+    for line in tree.lines() {
+        let indent = line.len() - line.trim_start().len();
+        let Some((name, _)) = line.trim().split_once("  [") else {
+            continue;
+        };
+        match indent {
+            2 => folder = format!("/home/users/{name}"),
+            4 if line.ends_with("[rep:User]") => {
+                let path = format!("{folder}/{name}");
+                let id = froe(&["get", store, &format!("{path}/@rep:authorizableId")]);
+                if id.contains(r#""value":"admin""#) {
+                    return path;
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("no rep:User under /home/users has the ID admin:\n{tree}")
 }
