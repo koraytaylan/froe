@@ -300,7 +300,13 @@ Closed since the first port:
   - JPX and JBIG2 fail (there is no ImageIO reader);
   - CCITTFax is ported;
   - DCT is ported: PDFBox's `DCTFilter` over the JDK's `JPEGImageReader`
-    (its Java metadata parser and state machine) and libjpeg 6b.
+    (its Java metadata parser and state machine) and libjpeg 6b, with an
+    embedded ICC profile through `LittleCMS` and the image's glibc 2.39
+    `exp`/`log`/`pow`/`log10` (both the FMA and the SSE2 builds). A
+    transform the two builds disagree on is the CPU's decision
+    (`Undecidable::Deployment`), and a corrupt profile that drives C past
+    a table reads earlier native allocations (`Undecidable::JvmHistory`);
+    no vector reaches either.
 
 What PDF still refuses:
 

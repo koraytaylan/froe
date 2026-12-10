@@ -21,9 +21,7 @@ fn error_token(error: &PdfError) -> String {
     match error {
         PdfError::Io(_) => "!io".to_owned(),
         PdfError::Runtime(_) => "!rt".to_owned(),
-        PdfError::Undecidable(..) | PdfError::Handler(_) => {
-            "?".to_owned()
-        }
+        PdfError::Undecidable(..) | PdfError::Handler(_) => "?".to_owned(),
     }
 }
 

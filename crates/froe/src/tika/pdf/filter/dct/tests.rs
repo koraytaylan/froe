@@ -62,6 +62,7 @@ fn image_vectors() {
     let text = crate::tika::test_fixtures::text("pdf-dct", "vectors.txt");
     let mut bases = HashMap::new();
     let (mut checked, mut refused, mut heap, mut failures) = (0, 0, 0, Vec::new());
+    let mut libm = 0;
     for line in text.lines() {
         let fields: Vec<&str> = line.splitn(3, '|').collect();
         if fields[0] == "B" {
@@ -69,17 +70,16 @@ fn image_vectors() {
             continue;
         }
         let input = parse_input(fields[1], &bases);
-        let result = decode(&input);
+        let (result, run) = super::lcms::evaluate(true, || decode(&input));
         checked += 1;
+        libm += usize::from(run.libm);
         if matches!(&result, Err(PdfError::Undecidable(Undecidable::Heap, _))) {
             heap += 1;
             continue;
         }
-        if matches!(
-            &result,
-            Err(PdfError::Undecidable(..))
-        ) {
+        if let Err(PdfError::Undecidable(cause, reason)) = &result {
             refused += 1;
+            failures.push(format!("{}: refused ({cause:?}: {reason})", fields[1]));
             continue;
         }
         let actual = describe(&result);
@@ -103,4 +103,7 @@ fn image_vectors() {
     // No refusal but the one 900 MB raster, which only the JVM's heap
     // decides.
     assert_eq!((refused, heap), (0, 1));
+    // The glibc ports decide a share of the transforms (every one agreeing
+    // between the FMA and SSE2 builds, or it would have been refused).
+    assert!(libm > 500, "only {libm} decodes reach glibc's exp/log/pow");
 }

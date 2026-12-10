@@ -1,5 +1,7 @@
 //! The arithmetic `LittleCMS` 2.17 shares between its modules, as the JDK
-//! builds it (`CMS_DONT_USE_FAST_FLOOR`, so `_cmsQuickFloor` is `floor`):
+//! builds it: `-DCMS_DONT_USE_FAST_FLOOR -DCMS_NO_HALF_SUPPORT` (jdk21u
+//! `make/modules/java.desktop/lib/Awt2dLibraries.gmk`, `LIBLCMS`'s
+//! `EXTRA_CFLAGS`), so `_cmsQuickFloor` is `floor`, exact in every libm:
 //! saturation to 16 bits, the 15.16 fixed-point domain, C's casts.
 
 /// `MAX_INPUT_DIMENSIONS`.

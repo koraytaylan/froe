@@ -4,6 +4,7 @@
 #![expect(clippy::float_cmp, reason = "LittleCMS compares the doubles exactly")]
 
 use super::interpolate::{FLOAT, InterpParams};
+use super::libm::{exp, log, log10, pow};
 use super::number::{MATRIX_DET_TOLERANCE, quantize, quick_saturate_word};
 use super::signal;
 
@@ -258,12 +259,12 @@ impl ToneCurve {
 
 /// `sigmoid_base`.
 fn sigmoid_base(k: f64, t: f64) -> f64 {
-    (1.0 / (1.0 + (-k * t).exp())) - 0.5
+    (1.0 / (1.0 + exp(-k * t))) - 0.5
 }
 
 /// `inverted_sigmoid_base`.
 fn inverted_sigmoid_base(k: f64, t: f64) -> f64 {
-    -((1.0 / (t + 0.5)) - 1.0).ln() / k
+    -log((1.0 / (t + 0.5)) - 1.0) / k
 }
 
 /// `DefaultEvalParametricFn` for the positive (forward) types.
@@ -277,12 +278,12 @@ fn evaluate_forward(kind: i32, p: &[f64; 10], r: f64) -> f64 {
                 0.0
             }
         }
-        1 => r.powf(p[0]),
+        1 => pow(r, p[0]),
         2 | 3 if near_zero(p[1]) => 0.0,
         2 => {
             let e = p[1] * r + p[2];
             if r >= -p[2] / p[1] && e > 0.0 {
-                e.powf(p[0])
+                pow(e, p[0])
             } else {
                 0.0
             }
@@ -292,7 +293,7 @@ fn evaluate_forward(kind: i32, p: &[f64; 10], r: f64) -> f64 {
             let disc = if disc < 0.0 { 0.0 } else { disc };
             if r >= disc {
                 let e = p[1] * r + p[2];
-                if e > 0.0 { e.powf(p[0]) + p[3] } else { 0.0 }
+                if e > 0.0 { pow(e, p[0]) + p[3] } else { 0.0 }
             } else {
                 p[3]
             }
@@ -300,7 +301,7 @@ fn evaluate_forward(kind: i32, p: &[f64; 10], r: f64) -> f64 {
         4 => {
             if r >= p[4] {
                 let e = p[1] * r + p[2];
-                if e > 0.0 { e.powf(p[0]) } else { 0.0 }
+                if e > 0.0 { pow(e, p[0]) } else { 0.0 }
             } else {
                 r * p[3]
             }
@@ -308,7 +309,7 @@ fn evaluate_forward(kind: i32, p: &[f64; 10], r: f64) -> f64 {
         5 => {
             if r >= p[4] {
                 let e = p[1] * r + p[2];
-                if e > 0.0 { e.powf(p[0]) + p[5] } else { p[5] }
+                if e > 0.0 { pow(e, p[0]) + p[5] } else { p[5] }
             } else {
                 r * p[3] + p[6]
             }
@@ -320,20 +321,20 @@ fn evaluate_forward(kind: i32, p: &[f64; 10], r: f64) -> f64 {
             } else if e < 0.0 {
                 p[3]
             } else {
-                e.powf(p[0]) + p[3]
+                pow(e, p[0]) + p[3]
             }
         }
         7 => {
-            let e = p[2] * r.powf(p[0]) + p[3];
+            let e = p[2] * pow(r, p[0]) + p[3];
             if e <= 0.0 {
                 p[4]
             } else {
-                p[1] * e.log10() + p[4]
+                p[1] * log10(e) + p[4]
             }
         }
-        8 => p[0] * p[1].powf(p[2] * r + p[3]) + p[4],
+        8 => p[0] * pow(p[1], p[2] * r + p[3]) + p[4],
         108 if near_zero(p[0]) => 0.0,
-        108 => (1.0 - (1.0 - r).powf(1.0 / p[0])).powf(1.0 / p[0]),
+        108 => pow(1.0 - pow(1.0 - r, 1.0 / p[0]), 1.0 / p[0]),
         109 => {
             let correction = 0.5 / sigmoid_base(p[0], 1.0);
             correction * sigmoid_base(p[0], 2.0 * r - 1.0) + 0.5
@@ -358,13 +359,13 @@ fn evaluate_inverse(kind: i32, p: &[f64; 10], r: f64) -> f64 {
             }
         }
         -1 if near_zero(p[0]) => f64::from(PLUS_INF),
-        -1 => r.powf(1.0 / p[0]),
+        -1 => pow(r, 1.0 / p[0]),
         -2 | -3 | -6 if near_zero(p[0]) || near_zero(p[1]) => 0.0,
         -2 => {
             let value = if r < 0.0 {
                 0.0
             } else {
-                (r.powf(1.0 / p[0]) - p[2]) / p[1]
+                (pow(r, 1.0 / p[0]) - p[2]) / p[1]
             };
             if value < 0.0 { 0.0 } else { value }
         }
@@ -372,7 +373,7 @@ fn evaluate_inverse(kind: i32, p: &[f64; 10], r: f64) -> f64 {
             if r >= p[3] {
                 let e = r - p[3];
                 if e > 0.0 {
-                    (e.powf(1.0 / p[0]) - p[2]) / p[1]
+                    (pow(e, 1.0 / p[0]) - p[2]) / p[1]
                 } else {
                     0.0
                 }
@@ -382,12 +383,12 @@ fn evaluate_inverse(kind: i32, p: &[f64; 10], r: f64) -> f64 {
         }
         -4 => {
             let e = p[1] * p[4] + p[2];
-            let disc = if e < 0.0 { 0.0 } else { e.powf(p[0]) };
+            let disc = if e < 0.0 { 0.0 } else { pow(e, p[0]) };
             if r >= disc {
                 if near_zero(p[0]) || near_zero(p[1]) {
                     0.0
                 } else {
-                    (r.powf(1.0 / p[0]) - p[2]) / p[1]
+                    (pow(r, 1.0 / p[0]) - p[2]) / p[1]
                 }
             } else if near_zero(p[3]) {
                 0.0
@@ -402,7 +403,7 @@ fn evaluate_inverse(kind: i32, p: &[f64; 10], r: f64) -> f64 {
                 if e < 0.0 || near_zero(p[0]) || near_zero(p[1]) {
                     0.0
                 } else {
-                    (e.powf(1.0 / p[0]) - p[2]) / p[1]
+                    (pow(e, 1.0 / p[0]) - p[2]) / p[1]
                 }
             } else if near_zero(p[3]) {
                 0.0
@@ -415,20 +416,20 @@ fn evaluate_inverse(kind: i32, p: &[f64; 10], r: f64) -> f64 {
             if e < 0.0 {
                 0.0
             } else {
-                (e.powf(1.0 / p[0]) - p[2]) / p[1]
+                (pow(e, 1.0 / p[0]) - p[2]) / p[1]
             }
         }
         -7 if near_zero(p[0]) || near_zero(p[1]) || near_zero(p[2]) => 0.0,
-        -7 => ((10f64.powf((r - p[4]) / p[1]) - p[3]) / p[2]).powf(1.0 / p[0]),
+        -7 => pow((pow(10.0, (r - p[4]) / p[1]) - p[3]) / p[2], 1.0 / p[0]),
         -8 => {
             let disc = r - p[4];
             if disc < 0.0 || near_zero(p[0]) || near_zero(p[2]) {
                 0.0
             } else {
-                ((disc / p[0]).ln() / p[1].ln() - p[3]) / p[2]
+                (log(disc / p[0]) / log(p[1]) - p[3]) / p[2]
             }
         }
-        -108 => 1.0 - (1.0 - r.powf(p[0])).powf(p[0]),
+        -108 => 1.0 - pow(1.0 - pow(r, p[0]), p[0]),
         -109 => {
             let correction = 0.5 / sigmoid_base(p[0], 1.0);
             (inverted_sigmoid_base(p[0], (r - 0.5) / correction) + 1.0) / 2.0

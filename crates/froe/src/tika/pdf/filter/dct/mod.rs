@@ -41,7 +41,6 @@ mod stream;
 mod tests;
 
 use super::{MAXIMUM_DECODED, heap};
-#[cfg(doc)]
 use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use metadata::{Kind, Metadata};
@@ -55,8 +54,35 @@ const MAXIMUM_INTEGER: i64 = i32::MAX as i64;
 
 /// `DCTFilter.decode`: the decoded samples, or what `PDFBox` throws (a
 /// `CMMException` wrapped in an `IOException`, PDFBOX-5732).
+///
+/// `LittleCMS` calls glibc's `exp`, `log`, `pow` and `log10`, whose ifuncs
+/// pick an FMA or an SSE2 build by the CPU; a decode that reaches them runs
+/// with both ([`lcms::evaluate`]), and when the two disagree the
+/// deployment's CPU decides ([`Undecidable::Deployment`]). A corrupt
+/// profile that drives C's reads beyond a table reads whatever earlier
+/// allocations left in the native heap ([`Undecidable::JvmHistory`]).
 pub(super) fn decode(encoded: &[u8]) -> PdfResult<Vec<u8>> {
-    decode_raster(encoded).map_err(|error| match error {
+    let (result, run) = lcms::evaluate(true, || decode_raster(encoded));
+    let mut beyond = run.beyond;
+    if run.libm && !beyond {
+        let (rounded, rounded_run) = lcms::evaluate(false, || decode_raster(encoded));
+        beyond = rounded_run.beyond;
+        if !beyond && rounded != result {
+            return Err(PdfError::Undecidable(
+                Undecidable::Deployment,
+                "an ICC transform whose glibc exp/log/pow results differ between the FMA and \
+                 SSE2 builds the CPU selects"
+                    .to_owned(),
+            ));
+        }
+    }
+    if beyond {
+        return Err(PdfError::Undecidable(
+            Undecidable::JvmHistory,
+            "an ICC profile that makes LittleCMS read native memory beyond a table".to_owned(),
+        ));
+    }
+    result.map_err(|error| match error {
         PdfError::Runtime(message) if message.starts_with(CMM_EXCEPTION) => PdfError::Io(message),
         error => error,
     })
