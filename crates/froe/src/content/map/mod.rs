@@ -18,6 +18,7 @@
 //! hash's top bits. Both quirks are load-bearing and reproduced here.
 
 pub(crate) mod compare;
+pub(crate) mod raw;
 
 use crate::content::provider::SegmentProvider;
 use crate::content::value::{read_string, read_string_stored_length};
@@ -295,8 +296,16 @@ fn leaf_entry(
 /// The interpolation search of `MapRecord.getEntry` over a leaf of `size`
 /// entries at `level`: `hash_at` reads a stored hash, `compare_key`
 /// compares a stored key with the name sought (`String.compareTo`).
-/// Where a narrowed range holds only the sought hash, Oak divides by
-/// zero (`ArithmeticException`); the range is then scanned instead.
+///
+/// Oak's probe divides by `qH - pH` (`ldiv`), which would throw
+/// `ArithmeticException` at zero; that division is reproduced, and so is
+/// the exception. No leaf reaches it, whatever its hashes and keys: the
+/// bounds keep `pH <= h <= qH` (a probe below `h`, or at `h` with a smaller
+/// key, raises `pH`; one above, or at `h` with a larger key, lowers `qH`),
+/// so a zero divisor needs both at `h`. Once `pH` is `h` the next probe is
+/// at `p`, and moving `qH` there ends the loop (`q = p - 1`); once `qH` is
+/// `h` the next is at `q`, and moving `pH` there ends it (`p = q + 1`).
+/// The initial bounds differ at every level (`~mask` is never zero).
 pub(crate) fn interpolation_search(
     size: usize,
     level: u32,
@@ -314,19 +323,14 @@ pub(crate) fn interpolation_search(
     let mut low_hash = target & mask;
     let mut high_hash = low_hash | !mask;
     while p <= q {
-        if high_hash == low_hash {
-            for position in p..=q {
-                #[expect(clippy::cast_sign_loss, reason = "within 0..size")]
-                let position = position as usize;
-                if i64::from(hash_at(position)?) == target
-                    && compare_key(position)? == std::cmp::Ordering::Equal
-                {
-                    return Ok(Some(position));
-                }
-            }
-            return Ok(None);
-        }
-        let i = p + (q - p) * (target - low_hash) / (high_hash - low_hash);
+        let Some(i) = ((q - p) * (target - low_hash))
+            .checked_div(high_hash - low_hash)
+            .map(|step| p + step)
+        else {
+            return Err(Error::InvalidFormat {
+                details: "java.lang.ArithmeticException: / by zero (MapRecord.getEntry)".to_owned(),
+            });
+        };
         #[expect(clippy::cast_sign_loss, reason = "p <= i <= q")]
         let index = i as usize;
         let probed = i64::from(hash_at(index)?);

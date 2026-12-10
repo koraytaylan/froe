@@ -6,6 +6,7 @@
 
 mod calls;
 mod creation;
+mod duplicate_keys;
 mod java_names;
 mod membership;
 mod validators;
