@@ -435,15 +435,14 @@ collected entry count plus one. Reaching it means the written index holds
 more entries than the walk produced, which is a bug rather than a data
 condition; the head does not move, and the run should be reported.
 
-With `--data-store`, a Lucene rebuild also refuses a **file Lucene wrote
-and deleted** before its commit — a compound segment's per-format files —
-that a data-store record would hold (`R-lucene-transient-upload`). Oak's
-async indexer writes through `CopyOnWriteDirectory`, which uploads each
-closed file on a copier thread and skips it only when Lucene deleted it
-first, so whether the record and its tracker line exist is thread
-scheduling. A file within the minimum record length leaves no trace either
-way and is not refused. The check runs once the segment is written and
-before the first record is.
+With `--data-store`, a Lucene rebuild writes no record for a **file
+Lucene wrote and deleted** before its commit — a compound segment's
+per-format files. Oak's async indexer writes through
+`CopyOnWriteDirectory`, which uploads each closed file on a copier thread
+and skips it only when Lucene deleted it first, so whether such a record
+and its tracker line exist is thread scheduling; froe writes the schedule
+in which the copier reaches each such file after Lucene deleted it, one
+Oak's own `IndexCopier` produces (`tests/fixtures/lucene-incremental/copier`).
 
 ### 5.6 Lucene definitions
 

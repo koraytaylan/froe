@@ -509,8 +509,8 @@ fn an_incremental_commit_records_the_nodes_it_indexed_not_the_index_size() {
 /// the segment store's inline limit (the stop word, then filler words),
 /// and a text binary within 1 KiB, which the data store keeps in its id.
 /// Every file the index's writer deletes stays within the minimum record
-/// length, which `R-lucene-transient-upload` asks of a Lucene write into
-/// a data store: the text's stored copy would not.
+/// length, so no schedule of Oak's copy-on-write copier leaves a record
+/// of one: the text's stored copy would not.
 fn data_store_and_files() -> (
     crate::writer::content_edit::tree::DataStore,
     std::path::PathBuf,

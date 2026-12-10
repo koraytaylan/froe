@@ -128,8 +128,11 @@ pub(crate) struct FlushControl {
     global_terms: HashSet<Vec<u8>>,
     global_queries: HashSet<Vec<u8>>,
     global: [i64; 2],
-    /// `BufferedUpdatesStream.bytesUsed`.
-    stream: [i64; 2],
+    /// `BufferedUpdatesStream`'s packets, oldest first: each one's
+    /// generation and bytes; their sum is its `bytesUsed`.
+    packets: Vec<(i64, [i64; 2])>,
+    /// `BufferedUpdatesStream.nextGen` less one (it starts at 1).
+    generations: i64,
 }
 
 impl FlushControl {
@@ -179,9 +182,43 @@ impl FlushControl {
         }
     }
 
+    /// `BufferedUpdatesStream.bytesUsed`.
+    fn stream(&self, at: usize) -> i64 {
+        self.packets.iter().map(|(_, bytes)| bytes[at]).sum()
+    }
+
     /// `getDeleteBytesUsed`.
     fn delete_bytes(&self, at: usize) -> i64 {
-        self.global[at] + self.stream[at]
+        self.global[at] + self.stream(at)
+    }
+
+    /// `BufferedUpdatesStream.getNextGen`: the next generation.
+    fn next_generation(&mut self) -> i64 {
+        self.generations += 1;
+        self.generations
+    }
+
+    /// `BufferedUpdatesStream.push`: a packet of `bytes` at the next
+    /// generation, returned.
+    fn push(&mut self, bytes: [i64; 2]) -> i64 {
+        let generation = self.next_generation();
+        self.packets.push((generation, bytes));
+        generation
+    }
+
+    /// The global buffer frozen into a packet, when it holds anything.
+    fn freeze_global(&mut self) {
+        if !self.global_terms.is_empty() || !self.global_queries.is_empty() {
+            let mut bytes = [0; 2];
+            for (at, reference) in REFERENCE_SIZES.iter().enumerate() {
+                bytes[at] = prefix_coded_bytes(&self.global_terms)
+                    + self.global_queries.len() as i64 * frozen_query_bytes(*reference);
+            }
+            self.push(bytes);
+        }
+        self.global_terms.clear();
+        self.global_queries.clear();
+        self.global = [0; 2];
     }
 
     /// A document `updateDocument` (with its `:path` term) or
@@ -242,42 +279,60 @@ impl FlushControl {
     }
 
     /// `applyAllDeletes` with the flag set: the global buffer frozen, then
-    /// every packet applied and pruned.
-    pub(crate) fn applied_all(&mut self) {
-        self.global_terms.clear();
-        self.global_queries.clear();
-        self.global = [0; 2];
-        self.stream = [0; 2];
+    /// every packet applied to every segment and pruned. Returns the
+    /// generation `applyDeletesAndUpdates` gives every segment, or `None`
+    /// when there was no packet (the segments keep theirs).
+    pub(crate) fn applied_all(&mut self) -> Option<i64> {
+        self.freeze_global();
+        let applied = self.apply_generation();
+        self.packets.clear();
+        applied
+    }
+
+    /// `applyDeletesAndUpdates`, over every segment or a merge's
+    /// (`_mergeInit`): the generation it gives them, or `None` when there
+    /// was no packet (they keep theirs).
+    pub(crate) fn apply_generation(&mut self) -> Option<i64> {
+        let any = !self.packets.is_empty();
+        let generation = self.next_generation();
+        any.then_some(generation)
+    }
+
+    /// `BufferedUpdatesStream.prune`: the packets older than every
+    /// segment's generation (`oldest`, `None` for no segment) dropped.
+    pub(crate) fn prune(&mut self, oldest: Option<i64>) {
+        let oldest = oldest.unwrap_or(i64::MAX);
+        self.packets.retain(|(generation, _)| *generation >= oldest);
     }
 
     /// The thread's segment flushed: the global buffer frozen with it and
-    /// the thread's queries kept as its private packet, both pushed. Returns
-    /// whether the frozen packets already held then pass half the buffer,
-    /// so the writer applies every delete next.
-    pub(crate) fn flushed(&mut self) -> [bool; 2] {
+    /// the thread's queries kept as its private packet, both pushed
+    /// (`publishFlushedSegment`). Returns whether the frozen packets
+    /// already held then pass half the buffer, so the writer applies every
+    /// delete next, and the flushed segment's generation.
+    pub(crate) fn flushed(&mut self) -> ([bool; 2], i64) {
         self.apply_slice();
         let mut apply = [false; 2];
-        for (at, reference) in REFERENCE_SIZES.iter().enumerate() {
-            apply[at] = self.stream[at] > RAM_BUFFER_BYTES / 2;
-            if !self.global_terms.is_empty() || !self.global_queries.is_empty() {
-                self.stream[at] += prefix_coded_bytes(&self.global_terms)
-                    + self.global_queries.len() as i64 * frozen_query_bytes(*reference);
-            }
-            if !self.pending_queries.is_empty() {
-                self.stream[at] +=
-                    self.pending_queries.len() as i64 * frozen_query_bytes(*reference);
-            }
+        for (at, flag) in apply.iter_mut().enumerate() {
+            *flag = self.stream(at) > RAM_BUFFER_BYTES / 2;
         }
-        self.global_terms.clear();
-        self.global_queries.clear();
-        self.global = [0; 2];
+        self.freeze_global();
+        let generation = if self.pending_queries.is_empty() {
+            self.next_generation()
+        } else {
+            let mut bytes = [0; 2];
+            for (at, reference) in REFERENCE_SIZES.iter().enumerate() {
+                bytes[at] = self.pending_queries.len() as i64 * frozen_query_bytes(*reference);
+            }
+            self.push(bytes)
+        };
         self.thread = false;
         self.documents = 0;
         self.slice.clear();
         self.pending_terms.clear();
         self.pending_queries.clear();
         self.pending = [0; 2];
-        apply
+        (apply, generation)
     }
 
     /// The per-thread writer's pending deletes and the delete bytes, for a

@@ -1,0 +1,32 @@
+scheduler cmssync
+open
+gen 21 1000 1 10 5
+close
+open
+gen 21 1001 1 10 5
+close
+open
+gen 21 1002 1 10 5
+close
+open
+gen 21 1003 1 10 5
+close
+open
+gen 21 1004 1 10 5
+close
+open
+gen 21 1005 1 10 5
+close
+open
+gen 21 1006 1 10 5
+close
+open
+gen 21 1007 1 10 5
+close
+open
+gen 21 1008 1 10 5
+close
+open
+trace
+gen 21 0 100 1400 250
+close

@@ -1,6 +1,6 @@
 //! `IndexWriter.maybeMerge` after a flush, and each merge the policy
-//! picks, as `ConcurrentMergeScheduler(1, 1)` runs them before `close`
-//! commits: one after another, in the order the policy listed them.
+//! picks, as `ConcurrentMergeScheduler(1, 1)` runs them: one after
+//! another, in the order the policy listed them.
 //!
 //! Each merge takes the next segment name (`changed()`), writes the merged
 //! segment from the live documents of its segments in the merge's order,
@@ -9,14 +9,27 @@
 //! `changed()`). A merge finishing while the writer closes picks no
 //! further merge.
 //!
-//! The merges a near-real-time reader starts (`getReader`'s `maybeMerge`,
-//! before `close`) run while the writer is open: each one finishing asks
-//! the policy again (`updatePendingMerges(MERGE_FINISHED)`, the queued
-//! merges' segments merging) and queues what it finds. Oak's thread stays
-//! in `ConcurrentMergeScheduler.merge` (`maxMergeCount` 1) until the merge
-//! thread takes the last queued merge, so everything before that merge's
-//! `_mergeInit` is fixed; that last merge alone races the writer's
-//! `close` ([`NearRealTime`]).
+//! # The merge thread's schedule
+//!
+//! Oak's writers use a `ConcurrentMergeScheduler` (Sling's copy-on-write
+//! `IndexCopier` makes the directory local), whose one merge thread runs
+//! beside Oak's own. Where a merge starts before `close` — one a
+//! near-real-time reader's `maybeMerge` finds, or one the policy finds
+//! after a flush the RAM buffer forced mid-session — what the writer
+//! commits can depend on which thread gets ahead: the deletes `_mergeInit`
+//! applies, the segment names, the `segments_N` version, the compound
+//! decision, and whether a merge's completion finds another
+//! (`updatePendingMerges(MERGE_FINISHED)`, skipped once `close` set
+//! `closing`). froe writes one interleaving every such writer can run:
+//! **the merge thread runs ahead** — each merge it is handed, and every
+//! merge its completion finds, runs to its commit before Oak's thread
+//! takes its next step ([`MergeThread`]). It is the schedule Lucene's
+//! `SerialMergeScheduler` fixes, and the pinned image writes exactly its
+//! bytes under `ConcurrentMergeScheduler(1, 1)` when Oak's thread waits
+//! for the merge thread after each `merge` call
+//! (`tests/fixtures/lucene-incremental/ram/ahead`, where the plain
+//! scheduler wrote another outcome; `race/EXPECTED.txt`'s `delay=0` runs;
+//! the suggester probes' `sugout`, written through `SerialMergeScheduler`).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
@@ -49,59 +62,28 @@ pub(crate) struct MergeContext<'a> {
     pub(crate) counter: &'a mut i32,
     /// The clock readings the session took so far.
     pub(crate) readings: &'a mut Vec<usize>,
+    /// How many deletes the session buffered so far: a segment merged now
+    /// has seen them all, and only later ones reach it.
+    pub(crate) deletes_buffered: usize,
 }
 
-/// What `_mergeInit`'s delete pass did to one merge.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct InitOutcome {
-    /// The version's increments: one for new deletes, one for dropping
-    /// the segments they emptied.
-    pub(crate) increments: i64,
-    /// Whether some buffered delete reached the merge's segments.
-    pub(crate) any_new: bool,
-    /// Whether it emptied (and dropped) one of them.
-    pub(crate) emptied: bool,
-}
-
-/// `_mergeInit`'s delete pass, when the session's deletes were not applied
-/// before the merges were chosen: given the segments and the merge's
-/// names, it applies the buffered deletes to those segments and drops the
-/// ones left empty (from both).
+/// `_mergeInit`'s delete pass: given the segments and the merge's names,
+/// it applies the buffered deletes to those segments, drops the ones left
+/// empty (from both) and prunes the delete packets every segment has
+/// seen, returning the version's increments — one for new deletes, one
+/// for dropping the segments they emptied.
 pub(crate) type MergeInit<'a> =
-    dyn FnMut(&mut Vec<LiveSegment>, &mut Vec<String>) -> Result<InitOutcome> + 'a;
+    dyn FnMut(&dyn IndexFiles, &mut Vec<LiveSegment>, &mut Vec<String>) -> Result<i64> + 'a;
 
-/// The writer's `close` reaching `applyAllDeletesAndUpdates` before the
-/// last merge's `_mergeInit`: given the segments and that merge's names,
-/// the segments with the buffered deletes applied to all the others (and
-/// those it empties dropped), or `None` when no delete reaches them.
-pub(crate) type CloseFirst<'a> =
-    dyn FnMut(&[LiveSegment], &[String]) -> Result<Option<Vec<LiveSegment>>> + 'a;
-
-/// The merges a near-real-time reader started, before `close`.
-///
-/// The merge thread runs the last queued merge while Oak's thread builds
-/// the suggester and calls `close`, which sets `closing` and then applies
-/// every buffered delete. Which runs first is the JVM's thread
-/// scheduling; the bytes differ — and the session records the race — when
-///
-/// * `_mergeInit` drops a segment the deletes emptied (`close` first
-///   leaves it among the merging segments: merged with no live document,
-///   `mergeFactor` counting it);
-/// * the deletes reach both the merge's segments and the others: two
-///   `checkpoint()`s (merge thread first) or one (`close` first) — the
-///   `segments_N` version;
-/// * the deletes reach the others and `useCompoundFile` decides the
-///   merged segment differently with them applied (`close` first, or
-///   between `_mergeInit` and `mergeMiddle`) or not;
-/// * the policy finds a merge once the last one commits: run when the
-///   merge finished before `close` set `closing`, never otherwise.
-///
-/// Otherwise every interleaving writes what the merge thread first does.
-pub(crate) struct NearRealTime<'a, 'b> {
+/// The merge thread running ahead of Oak's (the module's "merge thread's
+/// schedule"): every merge `_mergeInit`s, applying the buffered deletes
+/// to its own segments, and every merge's completion asks the policy
+/// again, the merge thread running what it finds.
+pub(crate) struct MergeThread<'a, 'b> {
     pub(crate) init: &'b mut MergeInit<'a>,
-    pub(crate) close_first: &'b mut CloseFirst<'a>,
-    /// The first race found, as the refusal's details.
-    pub(crate) race: Option<String>,
+    /// Whether the writer pools its readers (a near-real-time reader was
+    /// opened): pending deletions then wait for the commit.
+    pub(crate) pooled: bool,
 }
 
 /// The index's files, with what this session wrote over them.
@@ -180,12 +162,6 @@ pub(crate) fn deleted_documents(segment: &LiveSegment) -> Vec<i32> {
         .unwrap_or_default()
 }
 
-/// Whether the policy finds a merge over `segments`.
-pub(crate) fn any_merge(settings: &WriterSettings, segments: &[LiveSegment]) -> Result<bool> {
-    let view = policy_view(segments, false, &[])?;
-    Ok(!find_merges(settings.merge_policy, &view)?.is_empty())
-}
-
 /// The names of each merge the policy finds over `view`.
 fn merges_found(
     context: &MergeContext<'_>,
@@ -204,50 +180,27 @@ fn merges_found(
 }
 
 /// Runs the merges the policy finds over `segments`, returning the
-/// version after them; `near_real_time` when a near-real-time reader
-/// chose them with the session's deletes still buffered.
+/// version after them; `ahead` when they run before `close` (a
+/// near-real-time reader's, or after a flush mid-session), the merge
+/// thread running ahead of Oak's.
 pub(crate) fn maybe_merge(
     context: &mut MergeContext<'_>,
     segments: &mut Vec<LiveSegment>,
     mut version: i64,
-    mut near_real_time: Option<&mut NearRealTime<'_, '_>>,
+    mut ahead: Option<&mut MergeThread<'_, '_>>,
 ) -> Result<i64> {
-    let unwritten = near_real_time.is_some();
+    let unwritten = ahead.as_ref().is_some_and(|ahead| ahead.pooled);
     let view = policy_view(segments, unwritten, &[])?;
     let mut queue: VecDeque<Vec<String>> = merges_found(context, segments, &view)?.into();
     // The flushes read the clock first, one reading each.
     let mut reading = context.readings.iter().copied().max().unwrap_or(0);
     while let Some(mut names) = queue.pop_front() {
-        // Oak's thread leaves the scheduler once the merge thread takes
-        // the last queued merge.
-        let last = queue.is_empty();
-        let mut alternative = None;
-        if let Some(near) = near_real_time.as_deref_mut() {
-            let init = (near.init)(segments, &mut names)?;
-            version += init.increments;
-            if last {
-                let rest = (near.close_first)(segments, &names)?;
-                let race = if init.emptied {
-                    Some(
-                        "_mergeInit drops a segment the deletes emptied, which close's \
-                         applyAllDeletes, if first, leaves in the merge",
-                    )
-                } else if init.any_new && rest.is_some() {
-                    Some(
-                        "the deletes reach both the merge's segments and the others: \
-                         _mergeInit and close's applyAllDeletes checkpoint twice, or close \
-                         alone once, and segments_N records the version",
-                    )
-                } else {
-                    None
-                };
-                if let Some(race) = race {
-                    near.race.get_or_insert_with(|| race.to_owned());
-                }
-                if let Some(rest) = rest {
-                    alternative = Some(policy_view(&rest, true, &[])?);
-                }
-            }
+        if let Some(ahead) = ahead.as_deref_mut() {
+            let files = SessionFiles {
+                files: context.files,
+                written: &context.directory.written,
+            };
+            version += (ahead.init)(&files, segments, &mut names)?;
         }
         let name = segment_name(*context.counter);
         *context.counter += 1;
@@ -260,20 +213,15 @@ pub(crate) fn maybe_merge(
             // `mergeMiddle` reads the clock for the merged descriptor.
             reading += 1;
             context.readings.push(reading);
-            let (result, compound_raced) = write_merge(
-                context,
-                segments,
-                (&names, &name),
-                (reading, unwritten, alternative.as_deref()),
-            )?;
-            if compound_raced && let Some(near) = near_real_time.as_deref_mut() {
-                near.race.get_or_insert_with(|| {
-                    format!(
-                        "useCompoundFile decides the merged segment {name} one way with \
-                         close's applyAllDeletes done and the other without"
-                    )
-                });
-            }
+            let mut result = write_merge(context, segments, (&names, &name), (reading, unwritten))?;
+            // `commitMergedDeletesAndUpdates`: the lowest buffered-deletes
+            // generation of the merged segments.
+            result.delete_generation = segments
+                .iter()
+                .filter(|segment| names.contains(&segment.name))
+                .map(|segment| segment.delete_generation)
+                .min()
+                .unwrap_or(0);
             // `applyMergeChanges`: the merged segment takes the place of
             // the first of its segments in the commit's order.
             let mut placed = Some(result);
@@ -291,23 +239,13 @@ pub(crate) fn maybe_merge(
             version += 1;
         }
         // `updatePendingMerges(MERGE_FINISHED)`, while the writer is not
-        // closing: the queued merges' segments are merging.
-        if let Some(near) = near_real_time.as_deref_mut() {
+        // closing: the queued merges' segments are merging, and the merge
+        // thread runs what the policy finds.
+        if ahead.is_some() {
             let merging: Vec<&String> = queue.iter().flatten().collect();
             let view = policy_view(segments, unwritten, &merging)?;
             let found = merges_found(context, segments, &view)?;
-            if last {
-                if !found.is_empty() {
-                    near.race.get_or_insert_with(|| {
-                        "the policy finds another merge once the last one commits: the merge \
-                         thread runs it when that merge finished before close set closing, \
-                         and never otherwise"
-                            .to_owned()
-                    });
-                }
-            } else {
-                queue.extend(found);
-            }
+            queue.extend(found);
         }
     }
     Ok(version)
@@ -433,16 +371,12 @@ fn has_extension(name: &str, extension: &str) -> bool {
 }
 
 /// Writes the segment `name` merged from `names`, in that order.
-///
-/// With `alternative`, the policy's view of the segments the other way
-/// the last near-real-time merge can meet them, it also tells whether
-/// `useCompoundFile` decides differently over that view.
 fn write_merge(
     context: &mut MergeContext<'_>,
     segments: &[LiveSegment],
     (names, name): (&[String], &str),
-    (reading, unwritten, alternative): (usize, bool, Option<&[PolicySegment]>),
-) -> Result<(LiveSegment, bool)> {
+    (reading, unwritten): (usize, bool),
+) -> Result<LiveSegment> {
     let (readers, merged_fields) = open_readers(context, segments, names)?;
     let merge_scratch = context.scratch.join(format!("merge{name}"));
     let mut directory = ScratchDirectory::new(&merge_scratch)?;
@@ -474,13 +408,13 @@ fn write_merge(
     let stamps = directory.stamps.clone();
     let placed = place_merged(
         context,
-        (segments, unwritten, alternative),
+        (segments, unwritten),
         (&merge_scratch, &stamps),
         &flushed,
         diagnostics,
     );
     let _ = std::fs::remove_dir_all(&merge_scratch);
-    let (compound, files, raced) = placed?;
+    let (compound, files) = placed?;
     let mut file_lengths = BTreeMap::new();
     for file in &files {
         file_lengths.insert(
@@ -505,19 +439,21 @@ fn write_merge(
             .iter()
             .map(|info| (info.name.clone(), info.number, info.doc_values))
             .collect(),
+        deletes_from: context.deletes_buffered,
+        delete_generation: 0,
     };
-    Ok((merged, raced))
+    Ok(merged)
 }
 
 /// `mergeMiddle`'s compound decision over the merged segment's loose
 /// files (its descriptor not yet among them), and the files it ends with.
 fn place_merged(
     context: &mut MergeContext<'_>,
-    (segments, unwritten, alternative): (&[LiveSegment], bool, Option<&[PolicySegment]>),
+    (segments, unwritten): (&[LiveSegment], bool),
     (merge_scratch, stamps): (&Path, &BTreeMap<String, u64>),
     flushed: &FlushedSegment,
     diagnostics: Vec<(String, String)>,
-) -> Result<(bool, Vec<String>, bool)> {
+) -> Result<(bool, Vec<String>)> {
     let name = flushed.name.as_str();
     let mut loose_size: u64 = 0;
     for file in &flushed.files {
@@ -534,9 +470,6 @@ fn place_merged(
         merging: false,
     };
     let compound = use_compound_file(context.settings.merge_policy, &views, &merged_view);
-    let raced = alternative.is_some_and(|alternative| {
-        use_compound_file(context.settings.merge_policy, alternative, &merged_view) != compound
-    });
     if !compound {
         for file in &flushed.files {
             let target = context.scratch.join(file);
@@ -546,7 +479,7 @@ fn place_merged(
                 context.directory.stamps.insert(file.clone(), *stamp);
             }
         }
-        return Ok((false, flushed.files.clone(), raced));
+        return Ok((false, flushed.files.clone()));
     }
     let mut sources: Vec<(String, Box<dyn Read>)> = Vec::new();
     for file in &flushed.files {
@@ -572,7 +505,7 @@ fn place_merged(
             java_file_order: true,
         },
     )?;
-    Ok((true, descriptor.files, raced))
+    Ok((true, descriptor.files))
 }
 
 /// One segment's postings of its live documents, document by document.

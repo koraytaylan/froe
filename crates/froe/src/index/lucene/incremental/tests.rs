@@ -157,13 +157,15 @@ fn payload_tokens(text: &str) -> Vec<Token> {
 }
 
 /// What `STATE.txt` says of one close.
-struct State {
-    files: BTreeMap<String, u64>,
-    flushed: Vec<(String, i64)>,
-    merged: Vec<(String, i64)>,
+/// A probe close's `STATE.txt`: each file's length, and each segment's
+/// name and descriptor timestamp, flushed or merged.
+pub(super) struct State {
+    pub(super) files: BTreeMap<String, u64>,
+    pub(super) flushed: Vec<(String, i64)>,
+    pub(super) merged: Vec<(String, i64)>,
 }
 
-fn read_state(path: &Path) -> State {
+pub(super) fn read_state(path: &Path) -> State {
     let text = std::fs::read_to_string(path).expect("STATE.txt");
     let mut state = State {
         files: BTreeMap::new(),

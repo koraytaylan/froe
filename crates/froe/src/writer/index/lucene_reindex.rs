@@ -251,9 +251,10 @@ pub fn rebuild_lucene_index<Sink: SegmentSink>(
 ///
 /// # Errors
 ///
-/// As [`rebuild_lucene_index`], and `R-lucene-transient-upload` for a file
-/// Lucene wrote and deleted that a data-store record would hold — checked
-/// before the first record is written.
+/// As [`rebuild_lucene_index`]. A file Lucene wrote and deleted before
+/// the commit (a compound segment's per-format files) gets no record: froe
+/// writes the copy-on-write copier's schedule that uploads none of them
+/// (`lucene_data_store`'s "copier's schedule").
 pub(crate) fn rebuild_lucene_index_into<Sink: SegmentSink>(
     subject: &LuceneRebuildSubject<'_>,
     data_store: Option<&crate::writer::content_edit::DataStore>,
@@ -277,19 +278,6 @@ pub(crate) fn rebuild_lucene_index_into<Sink: SegmentSink>(
     probe(AFTER_SEGMENT_FINISHED)?;
     plant_a_stray_file(segment_directory)?;
 
-    if let Some(data_store) = data_store {
-        let transient = transient_files(segment_directory, &written)?;
-        if let Some(details) = crate::writer::index::lucene_data_store::transient_upload(
-            &transient,
-            data_store.min_record_length(),
-        ) {
-            return Err(crate::writer::index::lucene_data_store::refusal(
-                crate::writer::index::lucene_data_store::TRANSIENT_UPLOAD_RULE,
-                &definition.path,
-                details,
-            ));
-        }
-    }
     let copied = copy_segment_into_store(
         definition,
         segment_directory,
@@ -360,27 +348,6 @@ struct WrittenSegment {
     facet_dimensions: Vec<FacetDimension>,
     /// Every file the writer closed, in order, kept or not.
     closed: Vec<String>,
-}
-
-/// The files Lucene wrote and deleted before the commit, with their
-/// lengths: each compound segment's per-format files, as its `.cfe` lists
-/// them, and any file written that the commit does not keep.
-fn transient_files(
-    segment_directory: &Path,
-    written: &WrittenSegment,
-) -> Result<Vec<(String, u64)>> {
-    let files: std::collections::BTreeMap<String, PathBuf> = written
-        .closed
-        .iter()
-        .map(|name| (name.clone(), segment_directory.join(name)))
-        .collect();
-    let mut transient = crate::index::lucene::incremental::compound_parts(&files)?;
-    for name in &written.closed {
-        if !written.index.files.contains(name) {
-            transient.push((name.clone(), std::fs::metadata(&files[name])?.len()));
-        }
-    }
-    Ok(transient)
 }
 
 /// The walk, the maker and plan 0009's writer.

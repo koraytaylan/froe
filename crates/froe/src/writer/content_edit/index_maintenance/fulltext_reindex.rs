@@ -93,7 +93,6 @@ pub(super) fn reindex<Sink: SegmentSink>(
         written: &outcome.written,
         removed: &outcome.removed,
         close_order: &outcome.close_order,
-        transient: &outcome.transient,
     };
     let at = format!(
         "{index_path}/{}",

@@ -25,6 +25,13 @@ import org.apache.lucene.util.*;
  *                         COUNT deletes of PREFIX + i, padded with 'z' to WIDTH
  *   big PATH COUNT WIDTH  an update of PATH whose body holds COUNT words
  *                         w<i>, each padded with 'z' to WIDTH chars
+ *   scheduler serial|cmssync|cms
+ *                         the merge scheduler of the writers opened from
+ *                         here on: SerialMergeScheduler, or
+ *                         ConcurrentMergeScheduler(1, 1) whose caller waits
+ *                         for its merge thread to go idle after each
+ *                         merge() (the merge thread running ahead of the
+ *                         writer's thread), or the plain one (the default)
  *   trace                 from here on, after every upd/add/del, append
  *                         "<call> <activeBytes> <deleteBytes> <flushCount>"
  *                         to OUT/TRACE-<n>.txt for the n-th session
@@ -67,6 +74,7 @@ public class IncProbe {
             }
         }
         boolean trace = false;
+        String scheduler = "cms";
         int calls = 0;
         PrintWriter traceOut = null;
         for (String line : lines) {
@@ -81,9 +89,21 @@ public class IncProbe {
                     } else {
                         c.setCodec(new org.apache.jackrabbit.oak.plugins.index.lucene.OakCodec());
                     }
-                    ConcurrentMergeScheduler cms = new ConcurrentMergeScheduler();
-                    cms.setMaxMergesAndThreads(1, 1);
-                    c.setMergeScheduler(cms);
+                    if (scheduler.equals("serial")) {
+                        c.setMergeScheduler(new SerialMergeScheduler());
+                    } else {
+                        ConcurrentMergeScheduler cms = scheduler.equals("cmssync")
+                                ? new ConcurrentMergeScheduler() {
+                                    @Override
+                                    public void merge(IndexWriter writer) throws IOException {
+                                        super.merge(writer);
+                                        sync();
+                                    }
+                                }
+                                : new ConcurrentMergeScheduler();
+                        cms.setMaxMergesAndThreads(1, 1);
+                        c.setMergeScheduler(cms);
+                    }
                     c.setRAMBufferSizeMB(IndexWriterConfig.DEFAULT_RAM_BUFFER_SIZE_MB);
                     c.setMaxBufferedDeleteTerms(IndexWriterConfig.DISABLE_AUTO_FLUSH);
                     if (mergePolicy.equals("no")) c.setMergePolicy(NoMergePolicy.COMPOUND_FILES);
@@ -92,6 +112,9 @@ public class IncProbe {
                     w = new IndexWriter(d, c);
                     break;
                 }
+                case "scheduler":
+                    scheduler = p[1];
+                    break;
                 case "trace":
                     trace = true;
                     break;
