@@ -10,11 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::segment::record::RecordIdentifier;
-use crate::writer::content_edit::node_types::NodeTypeRegistry;
+use crate::writer::content_edit::node_types::{DefinitionOrders, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::tree::EditTree;
 
-use super::compile::Compilation;
+use super::compile::{Compilation, java_order};
 use super::memory::{MemoryNode, lay_over};
 use super::{namespaces, privileges, scan, system_node, type_diff};
 
@@ -118,16 +118,18 @@ impl TypeChanges {
 }
 
 /// `TypeRegistration.apply` over the after content root `root` of the
-/// super-root `head`: the overlay carrying the compiled registry.
+/// super-root `head`: the overlay carrying the compiled registry, and the
+/// order the registry `apply` leaves in memory iterates its child-node
+/// definition lists in.
 pub(crate) fn compile_types(
     provider: &dyn SegmentProvider,
     head: RecordIdentifier,
     root: RecordIdentifier,
-) -> EditResult<EditTree<'_>> {
+) -> EditResult<(EditTree<'_>, DefinitionOrders)> {
     let root_state = NodeState::new(provider, root);
     let mut tree = EditTree::over_root(provider, head, root)?;
     let Some(stored) = system_node(&root_state, "jcr:nodeTypes")? else {
-        return Ok(tree);
+        return Ok((tree, DefinitionOrders::new()));
     };
     let mut types = BTreeMap::new();
     let mut stored_order = Vec::new();
@@ -143,12 +145,24 @@ pub(crate) fn compile_types(
         stored_order.push(name);
     }
     let original = types.clone();
+    let mut insertions = DefinitionOrders::new();
     Compilation {
         types: &mut types,
         stored_order: &stored_order,
         definition_orders: &definition_orders,
+        insertions: &mut insertions,
     }
     .apply()?;
+    let orders = insertions
+        .into_iter()
+        .map(|(name, lists)| {
+            let lists = lists
+                .into_iter()
+                .map(|(list, sequence)| (list, java_order(&sequence)))
+                .collect();
+            (name, lists)
+        })
+        .collect();
     for (name, node) in &types {
         if original.get(name) == Some(node) {
             continue;
@@ -160,18 +174,27 @@ pub(crate) fn compile_types(
             })?;
         lay_over(provider, target, node)?;
     }
-    Ok(tree)
+    Ok((tree, orders))
 }
 
 /// The repository scan of §3.4 over the after content root `after`,
-/// against the compiled registry under `registry_root`.
-pub(crate) fn scan_repository<'provider>(
-    after: NodeState<'provider>,
-    registry_root: &NodeState<'provider>,
+/// against the registry `TypeRegistration` left in memory: the compiled
+/// registry under the content root `registry_root`, its definition lists
+/// iterating in `orders`. The default types it writes join `defaults`
+/// where they hold none for the path yet.
+pub(crate) fn scan_repository(
+    after: NodeState<'_>,
+    registry_root: RecordIdentifier,
+    orders: DefinitionOrders,
     modified: &BTreeSet<String>,
-) -> EditResult<BTreeMap<String, String>> {
-    let registry = NodeTypeRegistry::new(registry_root)?;
-    scan::scan(after, &registry, modified)
+    defaults: &mut BTreeMap<String, String>,
+) -> EditResult<()> {
+    let registry_root = NodeState::new(after.provider(), registry_root);
+    let registry = NodeTypeRegistry::in_memory(&registry_root, orders)?;
+    for (path, default) in scan::scan(after, &registry, modified)? {
+        defaults.entry(path).or_insert(default);
+    }
+    Ok(())
 }
 
 /// `NamespaceEditor` over the commit: whether `rep:nsdata` is rebuilt.

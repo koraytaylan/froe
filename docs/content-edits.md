@@ -133,10 +133,11 @@ successive JCR calls in one session do.
 Oak commits more than once for some calls, and froe stands for each of
 those commits inside the batch:
 
-- **Save boundaries.** A `copy`, `lock`, `unlock` or registration is a
-  save boundary: Oak's `Workspace.copy`, `LockManager` and the registries
-  commit on their own, so froe stands for `save()` before it and continues
-  from its commit. Every
+- **Save boundaries.** A `copy`, `lock`, `unlock`, registration or
+  version operation is a save boundary: Oak's `Workspace.copy`,
+  `LockManager`, the registries and the version manager commit on their
+  own, so froe stands for `save()` before it and continues from its
+  commit. Every
   commit check runs at each boundary — a batch whose earlier part Oak
   would refuse to save is refused, even if a later operation would have
   repaired it. After the boundary, a node the batch added or copied is
@@ -146,11 +147,15 @@ those commits inside the batch:
   batch: the content before one is saved first, and what follows sees what
   it registered. Content that uses a prefix before the prefix's
   registration fails as Oak's `NameValidator` fails it.
-- **Version operations** are commits of the version manager, made before
-  every content operation; automatic
-  versioning judges the content operations against their result.
+- **Version operations** are commits of the version manager, at their
+  place in the batch: the content before one is saved first, so Oak's
+  `checkin` and `restore` never meet pending changes (their
+  `InvalidItemStateException`), and what follows sees what the operation
+  committed.
 - **Automatic versioning** adds the check-outs before the content commits
-  and the check-ins after them (see [Versioning](#versioning)).
+  and the check-ins after them (see [Versioning](#versioning)); the content
+  between two version operations is versioned on its own, judged against
+  the state the operation before it left.
 
 Where an operation rebuilds a `:childOrder` from children it does not list
 (`order-before … null`, a move into or a rename under an orderable parent),
@@ -208,7 +213,7 @@ have their own fields and operations.
 | `checkin` | `path` | `VersionManager.checkin`: a new version of a checked-out versionable node, which ends checked in; nothing for a checked-in one |
 | `checkout` | `path` | `VersionManager.checkout` |
 | `checkpoint` | `path` | `VersionManager.checkpoint`: `checkin` then `checkout` |
-| `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in |
+| `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in; a versioned child whose node is gone is restored from its own history (the version created last by the restored version's time) |
 | `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel`; the label is a JCR name (an expanded `{uri}local` is stored under its prefix) |
 | `remove-version-label` | `path`, `label` | `VersionHistory.removeVersionLabel` |
 | `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking predecessors and successors and dropping its labels |
@@ -572,8 +577,12 @@ exception or commit-failure code:
   (`ConstraintViolationException`, `PathNotFoundException`,
   `ItemExistsException`); a conversion that fails (`ValueFormatException`);
   a lock on a node that is not lockable or already locked, an unlock of a
-  node that is not locked, a version operation on a node locked by another
-  session (`LockException`; `R-lock`); a stored binary whose content Oak
+  node that is not locked, a `checkout` or `restore` — explicit, a
+  `checkpoint`'s second call, or automatic versioning's own — of a node
+  locked, itself or by a deep lock on a lockable ancestor, without a token
+  this batch's session holds (`LockException`, *Node at … is locked*;
+  `checkin`, labels and `remove-version` ignore locks, as Oak's do); a
+  stored binary whose content Oak
   cannot read when it converts or measures it (`IllegalArgumentException`),
   or extracts it for a synchronous `lucene` definition (the segment
   store's own read failure; `R-store`).
@@ -604,7 +613,9 @@ exception or commit-failure code:
 - **Versioning**: with `--no-auto-version`, an edit a checked-in node
   forbids (`VersionException`, `OakVersion0001`, `OakVersion0000`); a
   changed version property (`OakConstraint0100`); an ABORT item in a
-  check-in's frozen scope (`OakVersion0003`); a version operation on a
+  check-in's frozen scope (`OakVersion0003`); a chained restore of a
+  versioned child whose history holds no version created by the restored
+  version's time (`OakVersion0004`); a version operation on a
   node that is not versionable (`UnsupportedRepositoryOperationException`);
   a label that exists or a version that does not (`VersionException`,
   `LabelExistsVersionException`, `ItemExistsException`); a label on the
@@ -650,12 +661,8 @@ reproducing a JVM limit of the consumer's:
 |---|---|---|
 | `R-ac-root` | The root's policy and the repository policy both lose principals in one batch | Oak keeps only one removal, in a diff order; save them in two batches |
 | `R-ac-collision` | Removing a permission-store hash node that holds two or more collision children | Oak's promotion follows an enumeration order |
-| `R-version-restore` | A restore that needs a chained restore of a versioned child | Oak's chained restore depends on state froe does not reproduce |
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
-| `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
-| `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
 | `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
-| `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |

@@ -125,7 +125,6 @@ pub(crate) fn stage<Sink: SegmentSink>(
         users: RefCell::new(Vec::new()),
         created: RefCell::new(Vec::new()),
     };
-    crate::writer::content_edit::version::operations::check_operation_order(operations)?;
     let mut base = head;
     let mut commits = Vec::new();
     let mut segments = save_segments(operations).into_iter().peekable();
@@ -154,8 +153,28 @@ pub(crate) fn stage<Sink: SegmentSink>(
         commits.extend(produced);
         segments.next();
     }
-    let content: Vec<Range<usize>> = segments.collect();
-    base = batch.commit_content(base, &content, auto_version, &mut commits, new_writer)?;
+    // The rest, cut at each explicit version operation: the content
+    // between two of them is one phase of automatic versioning
+    // (`write-versioning.md` §5.4), whose *S₀* is the state the operation
+    // before it left; the operation commits on its own after the phase's
+    // check-ins.
+    let mut phase: Vec<Range<usize>> = Vec::new();
+    for segment in segments {
+        if operations[segment.start].is_version_operation() {
+            base = batch.commit_content(base, &phase, auto_version, &mut commits, new_writer)?;
+            phase.clear();
+            let produced = batch
+                .commit_version_operation(base, segment.start, new_writer)
+                .map_err(|error| error.at_operation(segment.start))?;
+            if let Some(last) = produced.last() {
+                base = last.head;
+            }
+            commits.extend(produced);
+        } else {
+            phase.push(segment);
+        }
+    }
+    base = batch.commit_content(base, &phase, auto_version, &mut commits, new_writer)?;
     let staged = batch.combine(base, commits)?;
     session.check_pins()?;
     Ok(staged)
@@ -248,7 +267,6 @@ impl Batch<'_> {
         }
         tree.set_checked_in_policy(self.checked_in_policy());
         let copied_from = self.copied_from(base, &segment)?;
-        let first = segment.start;
         let mut created = self.created.borrow_mut();
         for index in segment {
             let operation = &self.operations[index];
@@ -272,15 +290,14 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        let commit = self.complete_commit(
+        self.complete_commit(
             base,
             written,
             generated,
             &CommitKind::Session { copied_from },
             new_writer,
-        )?;
-        self.check_copy_source(first)?;
-        Ok(Some(commit))
+        )
+        .map(Some)
     }
 
     /// The commits of the registration operation at `index` over `base`
@@ -351,8 +368,10 @@ impl Batch<'_> {
         let (mut head, mut root) = (written.head, written.root);
 
         let types = commit::TypeChanges::between(&before, &after)?;
+        let mut orders = None;
         if types.any() {
-            let tree = commit::compile_types(provider, head, root)?;
+            let (tree, compiled_orders) = commit::compile_types(provider, head, root)?;
+            orders = Some(compiled_orders);
             if let Some(compiled) = write_tree(&tree, new_writer)? {
                 (head, root) = (compiled.head, compiled.root);
                 lists.push(compiled.changes);
@@ -376,6 +395,7 @@ impl Batch<'_> {
         let hooks = |root, scan| {
             Hooks::new(provider, registry_root, root, scan)
                 .map(|hooks| hooks.with_data_store(self.data_store()))
+                .map(|hooks| hooks.with_definition_orders(orders.as_ref()))
         };
         let mut defaults = match kind {
             // A history call's write is version storage's own, completed
@@ -404,10 +424,8 @@ impl Batch<'_> {
         let security = security_validators(before, after);
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
-            let registry_root = NodeState::new(provider, registry_root);
-            for (path, default) in commit::scan_repository(after, &registry_root, &modified)? {
-                defaults.entry(path).or_insert(default);
-            }
+            let scanned = orders.take().unwrap_or_default();
+            commit::scan_repository(after, registry_root, scanned, &modified, &mut defaults)?;
         }
 
         let mut values = self.session.clone();

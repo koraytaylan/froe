@@ -204,37 +204,6 @@ impl<'provider> EffectiveType<'provider> {
         Ok(false)
     }
 
-    /// The default types `EffectiveType.getDefaultType` could return for
-    /// `name_with_index` when it iterates a definition list in an order froe
-    /// does not know: the types are taken in order (primary, then mixins)
-    /// and each type's named definitions before its residual ones — that
-    /// much is fixed — and the first such list holding a matching
-    /// definition with a default decides; its defaults, deduplicated, are
-    /// the candidates. Empty when no definition supplies a default.
-    pub(crate) fn default_type_candidates(&self, name_with_index: &str) -> EditResult<Vec<String>> {
-        let (name, sns) = drop_index(name_with_index);
-        for node_type in &self.types {
-            for definitions in [
-                node_type.named_child_definitions(name)?,
-                node_type.residual_child_definitions()?,
-            ] {
-                let mut candidates = Vec::new();
-                for definition in definitions {
-                    if let Some(default) = definition.default_primary_type
-                        && (!sns || definition.same_name_siblings)
-                        && !candidates.contains(&default)
-                    {
-                        candidates.push(default);
-                    }
-                }
-                if !candidates.is_empty() {
-                    return Ok(candidates);
-                }
-            }
-        }
-        Ok(Vec::new())
-    }
-
     /// `EffectiveType.getDefaultType`.
     pub(crate) fn default_type(&self, name_with_index: &str) -> EditResult<Option<String>> {
         let (name, sns) = drop_index(name_with_index);

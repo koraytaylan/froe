@@ -10,9 +10,7 @@
 //! maintained incrementally in the same commit, so nothing reads the
 //! grafted records before the writer finishes.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-
-use crate::java_hash::JavaHashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
@@ -28,7 +26,7 @@ use crate::writer::index::property_collector::walk_visible;
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 
 use super::lifecycle::Judgement;
-use super::property::{property_keys, uniqueness_violation};
+use super::property::{UniqueUpdate, added_keys, first_duplicate_in_order, uniqueness_violation};
 use super::providers::{Editor, PropertyEditor};
 use super::{Cycle, NewWriter, Owner, RebuiltIndex, fulltext};
 
@@ -108,7 +106,7 @@ fn build<Sink: SegmentSink>(
 /// A property definition's `:index`: the keys of every node the path
 /// filter includes and the predicate accepts, built in entry order; a key
 /// reached by two paths fails a unique definition the way Oak's traversal
-/// does ([`oak_duplicate`]).
+/// does (`property::first_duplicate_in_order`).
 fn property<Sink: SegmentSink>(
     editor: &PropertyEditor,
     owner: &Owner<'_>,
@@ -121,6 +119,7 @@ fn property<Sink: SegmentSink>(
     let mut entries: Vec<(IndexEntry, usize)> = Vec::new();
     let mut nodes_visited = 0u64;
     let mut failure = None;
+    let mut updates = Vec::new();
     walk_in_diff_order(&owner.after, |node, path| {
         nodes_visited += 1;
         if failure.is_some() || definition.path_filter.filter(path) != PathVerdict::Include {
@@ -134,29 +133,22 @@ fn property<Sink: SegmentSink>(
         if !passes {
             return Ok(());
         }
-        // `afterKeys`, a `HashSet`, inserted in its iteration order.
-        let mut keys = JavaHashSet::new();
-        for name in &definition.property.property_names {
-            if name.starts_with(':') {
-                continue;
+        // `afterKeys`, the `HashSet` Oak builds, inserted in its iteration
+        // order.
+        let keys = match added_keys(node, definition, !editor.predicate.is_empty()) {
+            Ok(keys) => keys.unwrap_or_default(),
+            Err(error) => {
+                failure = Some(error);
+                return Ok(());
             }
-            if let Some(property) = node.property(name)? {
-                match property_keys(&property, definition) {
-                    Ok(found) => {
-                        for key in found {
-                            keys.insert(key);
-                        }
-                    }
-                    Err(error) => {
-                        failure = Some(error);
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        for key in keys.iter() {
+        };
+        let added: Vec<String> = keys.iter().map(str::to_owned).collect();
+        for key in &added {
             let sequence = entries.len();
             entries.push((IndexEntry::new(key, path), sequence));
+        }
+        if definition.property.unique && !added.is_empty() {
+            updates.push(UniqueUpdate::new(path, Vec::new(), added));
         }
         Ok(())
     })?;
@@ -165,7 +157,8 @@ fn property<Sink: SegmentSink>(
     }
     let count = entries.len() as u64;
     let record = if definition.property.unique {
-        if let Some((key, paths)) = oak_duplicate(&entries) {
+        // The rebuild starts from an empty `:index` (`removeIndexState`).
+        if let Some((key, paths)) = first_duplicate_in_order(updates, HashMap::new()) {
             return Err(uniqueness_violation(
                 index_path,
                 &definition.property.property_names,
@@ -188,48 +181,6 @@ fn property<Sink: SegmentSink>(
         builder.finish()?.0
     };
     Ok((vec![(":index".to_owned(), record)], nodes_visited, count))
-}
-
-/// `PropertyIndexEditor.checkUniquenessConstraints` after a reindex: the
-/// keys a second insert found present (`keysToCheckForUniqueness`, a
-/// `HashSet` filled in insertion order) are tried in that set's iteration
-/// order, and the first holding more than one entry fails the commit with
-/// its stored `entry` values — every path, the latest inserted first, as
-/// `UniqueEntryStoreStrategy.insert` prepends. Should more than eight keys
-/// collide in one bucket, Java's tree bin orders them otherwise: only the
-/// key the message names could differ, never the refusal.
-fn oak_duplicate(entries: &[(IndexEntry, usize)]) -> Option<(String, Vec<String>)> {
-    let mut by_key: BTreeMap<&str, Vec<(usize, &str)>> = BTreeMap::new();
-    for (entry, sequence) in entries {
-        by_key
-            .entry(entry.key.as_str())
-            .or_default()
-            .push((*sequence, entry.path.as_str()));
-    }
-    let mut duplicates: Vec<(usize, &str, Vec<String>)> = Vec::new();
-    for (key, mut inserted) in by_key {
-        if inserted.len() < 2 {
-            continue;
-        }
-        inserted.sort_unstable();
-        let second = inserted[1].0;
-        let paths = inserted
-            .iter()
-            .rev()
-            .map(|(_, path)| (*path).to_owned())
-            .collect();
-        duplicates.push((second, key, paths));
-    }
-    duplicates.sort_unstable_by_key(|(second, _, _)| *second);
-    let mut checked = JavaHashSet::new();
-    for (_, key, _) in &duplicates {
-        checked.insert((*key).to_owned());
-    }
-    let first = checked.iter().next()?.to_owned();
-    duplicates
-        .into_iter()
-        .find(|(_, key, _)| *key == first)
-        .map(|(_, key, paths)| (key.to_owned(), paths))
 }
 
 /// The visible subtree of `root` in the order `EditorDiff.process(editor,
