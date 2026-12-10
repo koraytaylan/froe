@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use super::data::{Data, fail};
+use super::data::{Data, OBJECT, array, fail};
 use super::{cmap, gsub};
 use crate::tika::sink::Step;
 
@@ -258,6 +258,9 @@ impl<'a> Font<'a> {
             let offset = self.data.u16()?;
             records.push((platform, encoding, id, length, offset));
         }
+        // A `NameRecord` each, then each string (at least a byte per two of
+        // its bytes).
+        self.data.retain(u64::from(count) * OBJECT)?;
         let mut names = Vec::new();
         for (platform, encoding, id, length, offset) in records {
             if u64::from(offset) > entry.length {
@@ -267,6 +270,7 @@ impl<'a> Font<'a> {
             let at = entry.offset + 6 + u64::from(count) * 12 + u64::from(offset);
             self.data.seek(at as i64)?;
             let bytes = self.data.take(u64::from(length))?;
+            self.data.retain(OBJECT + array(u64::from(length) / 2, 1))?;
             let string = Self::decode(platform, encoding, bytes);
             names.push(Name {
                 id,
@@ -277,7 +281,8 @@ impl<'a> Font<'a> {
         Ok(())
     }
 
-    /// `new String(bytes, getCharset(record))`.
+    /// `new String(bytes, getCharset(record))`: every name is one of the
+    /// image's JDK charsets (`charsets::decode_fixed`).
     fn decode(platform: u32, encoding: u32, bytes: &[u8]) -> Vec<u16> {
         let name = match (platform, encoding) {
             (0, _) | (3, 0 | 1) => "UTF-16",

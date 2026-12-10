@@ -96,7 +96,13 @@ impl Parser<'_, '_> {
                     let text = self.character_data();
                     self.emit_characters(&text)?;
                 }
-                Event::EntityReference | Event::Comment => self.check_node_count()?,
+                Event::EntityReference => self.check_node_count()?,
+                Event::Comment => {
+                    self.check_node_count()?;
+                    self.handler
+                        .comment(&self.content_buffer)
+                        .map_err(Error::Handler)?;
+                }
                 Event::ProcessingInstruction => {
                     self.check_node_count()?;
                     let target = self.pi_target.clone();
@@ -108,12 +114,14 @@ impl Parser<'_, '_> {
                 Event::Cdata => {
                     self.check_node_count()?;
                     if self.cdata_start {
+                        self.handler.start_cdata().map_err(Error::Handler)?;
                         self.cdata_start = false;
                         self.in_cdata_section = true;
                     }
                     let text = self.character_data();
                     self.emit_characters(&text)?;
                     if self.cdata_end {
+                        self.handler.end_cdata().map_err(Error::Handler)?;
                         self.in_cdata_section = false;
                         self.cdata_end = false;
                     }
@@ -291,6 +299,7 @@ impl Parser<'_, '_> {
                     self.driver = Driver::Content;
                     return self.dtd_driver();
                 }
+                self.refuse_external_dtd()?;
                 self.state = State::Prolog;
                 Ok(Event::Dtd)
             }
@@ -328,6 +337,15 @@ impl Parser<'_, '_> {
         Ok(true)
     }
 
+    /// A `StAX` reader loads the external subset after the internal one,
+    /// and the image's `accessExternalDTD` refuses every protocol.
+    fn refuse_external_dtd(&self) -> Result<()> {
+        if self.stax && self.has_external_dtd {
+            return fatal("AccessExternalDTD");
+        }
+        Ok(())
+    }
+
     /// `DTDDriver.next()` for the internal subset.
     fn dtd_driver(&mut self) -> Result<Event> {
         self.entity_handler = super::state::EntityHandler::None;
@@ -341,6 +359,7 @@ impl Parser<'_, '_> {
                 return fatal("DoctypedeclUnterminated");
             }
             self.markup_depth -= 1;
+            self.refuse_external_dtd()?;
             self.state = State::Prolog;
             self.driver = Driver::Prolog;
             Ok(Event::Dtd)
@@ -783,6 +802,9 @@ impl Parser<'_, '_> {
         }
         if !self.entities.contains_key(&name) && (!self.has_external_dtd || self.standalone) {
             return fatal("EntityNotDeclared");
+        }
+        if self.entity_reference_nodes {
+            return self.handler.entity_reference(&name).map_err(Error::Handler);
         }
         self.start_entity(true, &name, false)
     }

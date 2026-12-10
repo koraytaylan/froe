@@ -62,6 +62,7 @@ fn write_fields(fields: &[Field]) -> Written {
             document_count: 8,
             any_field_has_positions: any_positions,
             any_field_has_offsets: any_offsets,
+            any_field_has_payloads: false,
         },
         Vec::new(),
         any_positions.then(Vec::new),
@@ -537,7 +538,11 @@ const OFFSETS: IndexOptions = IndexOptions::DocumentsAndFrequenciesAndPositionsA
 
 fn field(number: i32, options: IndexOptions, terms: Vec<Vec<u8>>) -> Field {
     Field {
-        info: TermsFieldInfo { number, options },
+        info: TermsFieldInfo {
+            number,
+            options,
+            has_payloads: false,
+        },
         terms,
     }
 }
@@ -756,6 +761,7 @@ fn terms_out_of_order_are_refused() {
             document_count: 4,
             any_field_has_positions: false,
             any_field_has_offsets: false,
+            any_field_has_payloads: false,
         },
         Vec::new(),
         None,
@@ -768,6 +774,7 @@ fn terms_out_of_order_are_refused() {
             TermsFieldInfo {
                 number: 0,
                 options: DOCUMENTS,
+                has_payloads: false,
             },
             &mut postings,
         )

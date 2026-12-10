@@ -37,7 +37,8 @@ use crate::index::{IndexError, IndexResult};
 mod aggregation;
 mod binary_text;
 
-use binary_text::{analysis_failure, binary_gate};
+use binary_text::binary_gate;
+pub use binary_text::inversion_failure;
 mod conversions;
 mod dynamic_boost;
 mod facet_build;
@@ -45,6 +46,7 @@ mod function;
 mod ordered;
 mod similarity;
 mod update_check;
+pub use update_check::DocumentOutcome;
 
 use facet_build::{build_facets, pending_facet_field};
 
@@ -195,13 +197,11 @@ impl<'definition> DocumentMaker<'definition> {
         if self.rules.evaluate_path_restrictions {
             self.index_ancestors(path, &mut state);
         }
-        let made = self.finalize(state);
-        // Lucene inverts the document only once Oak's maker returned it, so
-        // an analyzer's exception comes after every failure of the maker.
-        if let Some(failed) = self.analyzer.take_failure() {
-            return Err(analysis_failure(path, failed));
-        }
-        Ok(Some(made))
+        // What an analyzer threw rides in the fields it threw in: Lucene
+        // inverts the document only once Oak's maker returned it, so it
+        // comes after every failure of the maker, and in the order the
+        // writer inverts the fields (`index::lucene::writer::Inversion`).
+        Ok(Some(self.finalize(state)))
     }
 }
 
@@ -292,15 +292,15 @@ fn string_field(name: &str, value: &str, stored: bool) -> Field {
     let mut field = Field::indexed(
         name,
         IndexOptions::Documents,
-        vec![Token {
-            bytes: value.as_bytes().to_vec(),
-            position_increment: 1,
-            start_offset: 0,
-            end_offset: value.len() as u32,
-        }],
+        vec![Token::new(
+            value.as_bytes().to_vec(),
+            1,
+            0,
+            value.len() as i32,
+        )],
     );
     field.omit_norms = true;
-    field.final_offset = value.len() as u32;
+    field.final_offset = value.len() as i32;
     if stored {
         field.stored = Some(StoredValue::Text(value.to_owned()));
     }
@@ -352,11 +352,13 @@ fn tokenized(name: &str, options: IndexOptions, analyzed: &TokenStreamResult) ->
                 position_increment: token.position_increment,
                 start_offset: token.start_offset,
                 end_offset: token.end_offset,
+                payload: token.payload.clone(),
             })
             .collect(),
     );
     field.final_position_increment = analyzed.final_position_increment;
     field.final_offset = analyzed.final_offset;
+    field.failure.clone_from(&analyzed.failure);
     field
 }
 
@@ -368,12 +370,7 @@ fn numeric_field(name: &str, terms: Vec<NumericTerm>) -> Field {
         IndexOptions::Documents,
         terms
             .into_iter()
-            .map(|term| Token {
-                bytes: term.bytes,
-                position_increment: term.position_increment,
-                start_offset: 0,
-                end_offset: 0,
-            })
+            .map(|term| Token::new(term.bytes, term.position_increment as i32, 0, 0))
             .collect(),
     );
     field.omit_norms = true;
@@ -390,6 +387,7 @@ fn doc_value_field(name: &str, value: DocValue) -> Field {
         tokens: Vec::new(),
         final_position_increment: 0,
         final_offset: 0,
+        failure: None,
         stored: None,
         doc_value: Some(value),
         omit_norms: true,
@@ -597,17 +595,6 @@ impl DocumentMaker<'_> {
         // Lucene's own `Field.setBoost` would throw on it. The one place
         // Oak sets a property definition's boost is the aggregate value
         // below, whose `TextField` keeps norms. §3.2 and §4.
-        if definition.use_in_excerpt
-            && let Some(violation) = &analyzed.offset_violation
-        {
-            self.analyzer.record_unsupported(
-                &name,
-                format!(
-                    "{violation}: Oak keeps the half-inverted document, deleted, which froe \
-                     does not write"
-                ),
-            );
-        }
         state.add_dirty(oak_text_field(
             &name,
             &analyzed,

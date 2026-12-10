@@ -122,8 +122,9 @@ fn document_information(pdf: &Pdf<'_>, metadata: &mut Metadata) -> PdfResult<()>
             continue;
         }
         let value = lookup::item(pdf.objects, information.dictionary(), key)?;
-        add_custom(metadata, key, value.as_ref())?;
+        add_custom(pdf, metadata, key, value.as_ref())?;
         add_custom(
+            pdf,
             metadata,
             &format!("{}{key}", names::CUSTOM_PREFIX),
             value.as_ref(),
@@ -150,7 +151,7 @@ fn page_count(pdf: &Pdf<'_>) -> PdfResult<i32> {
 /// `COSDictionary.getDate(key)`, formatted.
 fn date(pdf: &Pdf<'_>, information: &Node, key: &str) -> PdfResult<Option<String>> {
     match lookup::item(pdf.objects, information.dictionary(), key)? {
-        Some(Object::String(bytes)) => dates::parse_date(&text_string(&bytes)),
+        Some(Object::String(bytes)) => Ok(dates::parse_date(&text_string(&bytes))),
         _ => Ok(None),
     }
 }
@@ -162,16 +163,30 @@ fn set_date(metadata: &mut Metadata, property: &Property, date: Option<&str>) {
     }
 }
 
-/// `PDMetadataExtractor.decode`: strings opening with an octal-escaped
-/// byte order mark are re-parsed as PDF strings, which the port does not.
-pub(super) fn decode(value: &str) -> PdfResult<&str> {
+/// `PDFParser.decode`: a value of at least eight characters opening with
+/// an octal-escaped byte order mark (`PDFEncodedStringDecoder
+/// .shouldDecode`) is re-parsed as the body of a literal PDF string — its
+/// ISO-8859-1 bytes (`?` for anything else) inside parentheses, read by
+/// `parseCOSString` — and replaced by that string's text; where the parse
+/// throws its `IOException` the value stays as it is.
+pub(super) fn decode(value: &str) -> PdfResult<String> {
     let boms = ["\\376\\377", "\\377\\376", "\\357\\273\\277"];
-    if value.encode_utf16().count() >= 8 && boms.iter().any(|bom| value.starts_with(bom)) {
-        return Err(PdfError::Unsupported(
-            "PDFEncodedStringDecoder of an octal-escaped metadata value".to_owned(),
-        ));
+    if value.encode_utf16().count() < 8 || !boms.iter().any(|bom| value.starts_with(bom)) {
+        return Ok(value.to_owned());
     }
-    Ok(value)
+    let mut bytes = Vec::with_capacity(value.len() + 2);
+    bytes.push(b'(');
+    bytes.extend(
+        value
+            .chars()
+            .map(|character| u8::try_from(u32::from(character)).unwrap_or(b'?')),
+    );
+    bytes.push(b')');
+    match crate::tika::pdf::parser::parse_string(&bytes) {
+        Ok(Object::String(parsed)) => Ok(text_string(&parsed)),
+        Ok(_) | Err(PdfError::Io(_)) => Ok(value.to_owned()),
+        Err(other) => Err(other),
+    }
 }
 
 /// `addMetadata(Metadata, Property, String)`: adds unless the property is
@@ -187,7 +202,7 @@ pub(super) fn add_property(
     let decoded = decode(value)?;
     if property.multi_valued || metadata.get(property.name).is_none() {
         metadata
-            .add(property, decoded)
+            .add(property, &decoded)
             .map_err(|error| PdfError::Runtime(format!("PropertyTypeException: {}", error.name)))?;
     }
     Ok(())
@@ -196,7 +211,7 @@ pub(super) fn add_property(
 /// `addMetadata(Metadata, String, String)`.
 fn add_name(metadata: &mut Metadata, name: &str, value: Option<&str>) -> PdfResult<()> {
     if let Some(value) = value {
-        metadata.add_name(name, decode(value)?);
+        metadata.add_name(name, &decode(value)?);
     }
     Ok(())
 }
@@ -204,18 +219,27 @@ fn add_name(metadata: &mut Metadata, name: &str, value: Option<&str>) -> PdfResu
 /// `addMetadata(Metadata, String, COSBase)` for a custom key: each element
 /// of an array, a string's text, any other object's `toString` but a
 /// dictionary's.
-fn add_custom(metadata: &mut Metadata, name: &str, value: Option<&Object>) -> PdfResult<()> {
+fn add_custom(
+    pdf: &Pdf<'_>,
+    metadata: &mut Metadata,
+    name: &str,
+    value: Option<&Object>,
+) -> PdfResult<()> {
     match value {
         None | Some(Object::Dictionary(_) | Object::Stream(_)) => Ok(()),
         Some(Object::Array(elements)) => {
             for element in elements.iter() {
                 // `toList()` keeps references unresolved and `null` as `COSNull`.
-                add_custom(metadata, name, Some(element))?;
+                add_custom(pdf, metadata, name, Some(element))?;
             }
             Ok(())
         }
         Some(Object::String(bytes)) => add_name(metadata, name, Some(&text_string(bytes))),
-        Some(other) => add_name(metadata, name, Some(&super::strings::cos_to_string(other)?)),
+        Some(other) => add_name(
+            metadata,
+            name,
+            Some(&super::strings::cos_to_string(pdf.objects, other)?),
+        ),
     }
 }
 

@@ -139,7 +139,7 @@ impl Object {
 }
 
 /// A `COSFloat`'s `BigDecimal`, as the values `PDFBox` reads from it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Real {
     /// `floatValue()`, after `checkMinMaxValues`.
     pub(crate) value: f32,
@@ -155,6 +155,9 @@ pub(crate) struct Real {
     /// `longValue()`: the low 64 bits of the truncated value (`intValue()`
     /// is its low 32 bits).
     pub(crate) long: i64,
+    /// `valueAsString`, which `toString` writes: the parsed text (after
+    /// its repairs), or the plain digits of a replaced or `float` value.
+    pub(crate) text: Rc<str>,
 }
 
 impl PartialEq for Real {
@@ -169,13 +172,6 @@ impl PartialEq for Real {
 const MAXIMUM_DIGITS: &str = "34028234663852886";
 
 impl Real {
-    /// `BigDecimal.ZERO`'s values.
-    const ZERO: Self = Self {
-        value: 0.0,
-        double: 0.0,
-        long: 0,
-    };
-
     /// `new BigDecimal(text)` then `checkMinMaxValues`, `None` where the
     /// constructor throws `NumberFormatException`: an optional sign, digits
     /// with at most one `.`, an optional `e`/`E` exponent of at most ten
@@ -183,7 +179,12 @@ impl Real {
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let decimal = Decimal::parse(text)?;
         if decimal.is_zero() {
-            return Some(Self::ZERO);
+            return Some(Self {
+                value: 0.0,
+                double: 0.0,
+                long: 0,
+                text: Rc::from(text),
+            });
         }
         let parsed: f32 = text.parse().ok()?;
         let double: f64 = text.parse().ok()?;
@@ -198,29 +199,95 @@ impl Real {
                 value: sign * f32::MAX,
                 double: f64::from(sign * f32::MAX),
                 long: maximum.truncated_low_bits(),
+                text: Rc::from(remove_null_digits(maximum.plain_string())),
             });
         }
         if parsed == 0.0 && double != 0.0 && double.abs() < f64::from(f32::MIN_POSITIVE) {
-            return Some(Self::ZERO);
+            // `BigDecimal.valueOf(0.0f)`.
+            return Some(Self {
+                value: 0.0,
+                double: 0.0,
+                long: 0,
+                text: Rc::from("0.0"),
+            });
         }
         Some(Self {
             value: parsed,
             double,
             long: decimal.truncated_low_bits(),
+            text: Rc::from(text),
         })
     }
 
     /// `new COSFloat(float)`: the `BigDecimal` of `String.valueOf(value)`
-    /// (the shortest decimal that reads back as the float). A non-finite
-    /// float (where `PDFBox` throws `NumberFormatException`) keeps the
-    /// float and a zero `long`.
+    /// (the shortest decimal that reads back as the float), whose plain
+    /// digits are its text. A non-finite float (where `PDFBox` throws
+    /// `NumberFormatException`) keeps the float and a zero `long`.
     pub(crate) fn from_f32(value: f32) -> Self {
-        Self::parse(&format!("{value:e}")).unwrap_or(Self {
-            value,
-            double: f64::from(value),
-            long: 0,
-        })
+        let java = java_float_string(value);
+        match (Decimal::parse(&java), Self::parse(&java)) {
+            (Some(decimal), Some(real)) => Self {
+                text: Rc::from(remove_null_digits(decimal.plain_string())),
+                ..real
+            },
+            _ => Self {
+                value,
+                double: f64::from(value),
+                long: 0,
+                text: Rc::from(java),
+            },
+        }
     }
+}
+
+/// `COSFloat.removeNullDigits`: trailing fraction zeros dropped, but never
+/// the one of a `.0` ending.
+fn remove_null_digits(mut plain: String) -> String {
+    if plain.contains('.') && !plain.ends_with(".0") {
+        while plain.ends_with('0') && !plain.ends_with(".0") {
+            plain.pop();
+        }
+    }
+    plain
+}
+
+/// Java's `Float.toString` (JDK 19 and later: the shortest decimal that
+/// rounds to the float), plain between 10⁻³ and 10⁷, else computerized
+/// scientific notation.
+pub(crate) fn java_float_string(value: f32) -> String {
+    if value.is_nan() {
+        return "NaN".to_owned();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
+    }
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0.0"
+        } else {
+            "0.0"
+        }
+        .to_owned();
+    }
+    let magnitude = value.abs();
+    if (1.0e-3..1.0e7).contains(&magnitude) {
+        let plain = format!("{value}");
+        return if plain.contains('.') {
+            plain
+        } else {
+            format!("{plain}.0")
+        };
+    }
+    let scientific = format!("{value:e}");
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .unwrap_or((scientific.as_str(), "0"));
+    let mantissa = if mantissa.contains('.') {
+        mantissa.to_owned()
+    } else {
+        format!("{mantissa}.0")
+    };
+    format!("{mantissa}E{exponent}")
 }
 
 /// A decimal as `BigDecimal` holds it: `digits × 10^exponent`.
@@ -283,6 +350,33 @@ impl Decimal {
         }
         let value: i64 = significant.parse().ok()?;
         Some(if negative { -value } else { value })
+    }
+
+    /// `toPlainString()`.
+    fn plain_string(&self) -> String {
+        let trimmed = std::str::from_utf8(&self.digits)
+            .unwrap_or_default()
+            .trim_start_matches('0');
+        let unscaled = if trimmed.is_empty() { "0" } else { trimmed };
+        let sign = if self.negative && !self.is_zero() {
+            "-"
+        } else {
+            ""
+        };
+        if self.exponent >= 0 {
+            if self.is_zero() && self.exponent > 0 {
+                return "0".to_owned();
+            }
+            let zeros = usize::try_from(self.exponent).unwrap_or_default();
+            return format!("{sign}{unscaled}{}", "0".repeat(zeros));
+        }
+        let scale = usize::try_from(-self.exponent).unwrap_or_default();
+        if unscaled.len() > scale {
+            let (whole, fraction) = unscaled.split_at(unscaled.len() - scale);
+            format!("{sign}{whole}.{fraction}")
+        } else {
+            format!("{sign}0.{}{unscaled}", "0".repeat(scale - unscaled.len()))
+        }
     }
 
     /// Whether the unscaled value is zero (`BigDecimal` has no `-0`).

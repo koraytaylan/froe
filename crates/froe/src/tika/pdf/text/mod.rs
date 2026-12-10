@@ -11,8 +11,8 @@
 //! `suppressDuplicateOverlappingText` off, word separator `" "`, spacing
 //! tolerance 0.5, average-character tolerance 0.3, drop threshold 2.5;
 //! `shouldSeparateByBeads` stays on and the indent threshold at 2.0.
-//! A word `java.text.Bidi` would reorder (right-to-left text) answers
-//! [`PdfError::Unsupported`](crate::tika::pdf::cos::PdfError::Unsupported).
+//! Text stays Java strings (UTF-16 units, unpaired surrogates included)
+//! up to the handler.
 
 mod bidi;
 mod collect;
@@ -66,8 +66,9 @@ pub(crate) trait TextOutput {
     fn write_paragraph_start(&mut self) -> PdfResult<()>;
     /// `writeParagraphEnd()`.
     fn write_paragraph_end(&mut self) -> PdfResult<()>;
-    /// `writeString(text)`.
-    fn write_string(&mut self, text: &str) -> PdfResult<()>;
+    /// `writeString(text)`: the Java string's UTF-16 units (an unpaired
+    /// surrogate included).
+    fn write_string(&mut self, text: &[u16]) -> PdfResult<()>;
     /// `writeWordSeparator()`.
     fn write_word_separator(&mut self) -> PdfResult<()>;
     /// `writeLineSeparator()`.

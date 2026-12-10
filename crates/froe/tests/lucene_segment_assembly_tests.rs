@@ -62,6 +62,7 @@ fn fields() -> Vec<FieldInfo> {
             indexed: true,
             options: IndexOptions::Documents,
             omits_norms: true,
+            store_payloads: false,
             doc_values: Some(DocValuesType::Sorted),
             norms: None,
             doc_values_generation: -1,
@@ -74,6 +75,7 @@ fn fields() -> Vec<FieldInfo> {
             indexed: true,
             options: IndexOptions::DocumentsAndFrequenciesAndPositionsAndOffsets,
             omits_norms: false,
+            store_payloads: false,
             doc_values: None,
             norms: Some(DocValuesType::Numeric),
             doc_values_generation: -1,
@@ -89,6 +91,7 @@ fn fields() -> Vec<FieldInfo> {
             // written, because the field is not indexed.
             options: IndexOptions::Documents,
             omits_norms: true,
+            store_payloads: false,
             doc_values: Some(DocValuesType::Numeric),
             norms: None,
             doc_values_generation: -1,

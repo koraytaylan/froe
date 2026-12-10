@@ -189,7 +189,7 @@ fn check_payload(handler: &SecurityHandler, line: &str, case: &str) {
             .map(|bytes| Object::String(bytes.into())),
         ("STM", Object::Stream(stream)) => {
             let object = handler.decrypt_stream_object(key, stream, &objects);
-            let data = handler.decrypt_stream(key, &stream.dictionary, &stream.data);
+            let data = handler.decrypt_stream(key, &stream.dictionary, &stream.data, &objects);
             assert_eq!(
                 data,
                 object.clone().map(|stream| stream.data.to_vec()),
@@ -317,8 +317,8 @@ fn fixture_documents_hold_their_encrypt_dictionaries() {
     }
 }
 
-/// `decrypt_stream` refuses an indirect `/Type`; references inside
-/// dictionaries stay; `decrypt_stream_object` resolves `/Type`.
+/// `decrypt_stream` and `decrypt_stream_object` resolve an indirect
+/// `/Type`; references inside dictionaries stay.
 #[test]
 fn handles_references() {
     let text = text("rc4-128.vectors");
@@ -336,14 +336,19 @@ fn handles_references() {
     };
     let mut dictionary = Dictionary::new();
     dictionary.set("Type", Object::Reference(type_key));
-    assert!(matches!(
-        handler.decrypt_stream(key, &dictionary, b"data"),
-        Err(PdfError::Unsupported(_))
-    ));
+    // Unresolved, the reference is `COSNull`: not a name, so decrypted.
+    assert_eq!(
+        handler.decrypt_stream(key, &dictionary, b"data", &Objects::default()),
+        handler.decrypt_data(key, b"data")
+    );
     let mut objects = Objects::default();
     objects
         .table
         .insert(type_key, Ok(Object::Name("XRef".into())));
+    assert_eq!(
+        handler.decrypt_stream(key, &dictionary, b"data", &objects),
+        Ok(b"data".to_vec())
+    );
     let stream = Stream {
         dictionary,
         data: b"data".to_vec().into(),
@@ -356,5 +361,36 @@ fn handles_references() {
     assert_eq!(
         handler.decrypt_object(key, &array, &objects),
         Ok(array.clone())
+    );
+}
+
+/// `new PDEncryption` and `getSecurityHandler` in the image (`PubSec.java`
+/// under the image's JVM): a UTF-16 string names `Standard` as well as the
+/// name does; `/Adobe.PubSec` dies linking `PublicKeySecurityHandler`
+/// without Bouncy Castle; a `PDFDocEncoding` string is decoded for the
+/// message.
+#[test]
+fn filters_resolve_as_the_image_does() {
+    let check = |filter: Object| {
+        let mut encrypt = Dictionary::new();
+        encrypt.set("Filter", filter);
+        SecurityHandler::check_filter(&encrypt, &Objects::default())
+    };
+    let utf16: Vec<u8> = [0xFE, 0xFF]
+        .into_iter()
+        .chain("Standard".bytes().flat_map(|byte| [0, byte]))
+        .collect();
+    assert_eq!(check(Object::String(utf16.into())), Ok(()));
+    assert_eq!(
+        check(Object::Name("Adobe.PubSec".into())),
+        Err(PdfError::Runtime(
+            "NoClassDefFoundError: org/bouncycastle/cms/CMSException".to_owned()
+        ))
+    );
+    assert_eq!(
+        check(Object::String(b"Std\x80\x18".to_vec().into())),
+        Err(PdfError::Io(
+            "No security handler for filter Std\u{2022}\u{02D8}".to_owned()
+        ))
     );
 }

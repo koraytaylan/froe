@@ -42,11 +42,20 @@ fn tokens<T>(result: PdfResult<T>, count: usize, print: impl Fn(T) -> String) ->
 
 /// A string as `u:` and its UTF-16 units, or `null`.
 fn string(value: Option<&str>) -> String {
+    units_string(
+        value
+            .map(|value| value.encode_utf16().collect::<Vec<u16>>())
+            .as_deref(),
+    )
+}
+
+/// [`string`] of a Java string's units.
+fn units_string(value: Option<&[u16]>) -> String {
     value.map_or_else(
         || "null".to_owned(),
         |value| {
             let mut hex = "u:".to_owned();
-            for unit in value.encode_utf16() {
+            for unit in value {
                 let _ = write!(hex, "{unit:04x}");
             }
             hex
@@ -165,13 +174,15 @@ fn code_line(font: &mut Font, code: i32) -> String {
     let _ = write!(
         line,
         " {}",
-        tokens(font.to_unicode(code), 1, |value| string(value.as_deref()))
+        tokens(font.to_unicode(code), 1, |value| units_string(
+            value.as_deref()
+        ))
     );
     let legacy = font.to_unicode_with_glyph_list(code);
     let _ = write!(
         line,
         " {}",
-        tokens(legacy, 1, |value| string(value.as_deref()))
+        tokens(legacy, 1, |value| units_string(value.as_deref()))
     );
     if font.is_vertical() {
         let vector = font.position_vector(code);
@@ -360,11 +371,17 @@ fn java_conversions() {
     assert_eq!(int_value(&Object::Name("x".into())), None);
     assert_eq!(cos_float(-0.0).map(f32::to_bits), Ok(0));
     assert!(matches!(cos_float(f32::NAN), Err(PdfError::Runtime(_))));
-    assert!(matches!(
-        super::char_string(0xD800),
-        Err(PdfError::Unsupported(_))
-    ));
-    assert_eq!(super::char_string(0x1_0041), Ok("A".to_owned()));
+    assert_eq!(
+        super::values::string_value(b"Arial\x80\xad"),
+        "Arial\u{2022}\0"
+    );
+    // The JDK replaces a high surrogate and the unit after it as one.
+    assert_eq!(
+        super::values::string_value(b"\xfe\xff\xd8\x00\x00A"),
+        "\u{FFFD}"
+    );
+    assert_eq!(super::char_string(0xD800), vec![0xD800]);
+    assert_eq!(super::char_string(0x1_0041), vec![0x41]);
     let swallowed = PdfError::Runtime("java.lang.IllegalArgumentException: x".to_owned());
     assert!(super::is_argument_or_unsupported(&swallowed));
     let number = PdfError::Runtime("NumberFormatException: For input string".to_owned());

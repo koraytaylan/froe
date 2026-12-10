@@ -31,10 +31,10 @@ use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
 use crate::index::lucene::documents::binaries::BinaryTextPolicy;
-use crate::index::lucene::documents::document_maker::DocumentMaker;
+use crate::index::lucene::documents::document_maker::{DocumentMaker, inversion_failure};
 use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
-use crate::index::lucene::writer::{LuceneIndexWriter, WrittenIndex};
+use crate::index::lucene::writer::{Inversion, LuceneIndexWriter, WrittenIndex};
 use crate::index::path_filter::PathVerdict;
 use crate::progress::{ProgressObserver, Step, WorkUnit, count, observe};
 use crate::segment::record::RecordIdentifier;
@@ -383,7 +383,18 @@ fn make_and_write_documents(
                     seen.multi_valued = true;
                 }
             }
-            index_writer.add_document(&made.document)
+            // A document whose inversion throws stays in the segment,
+            // deleted; Oak catches an `IllegalArgumentException` and goes
+            // on, and fails on anything else.
+            match index_writer.add_document(&made.document)? {
+                Inversion::Indexed => Ok(()),
+                Inversion::Deleted(failure) => match inversion_failure(absolute(path), &failure) {
+                    None => Ok(()),
+                    Some(error) => {
+                        Err(super::property_collector::index_error_to_store_error(error))
+                    }
+                },
+            }
         })
     })?;
 

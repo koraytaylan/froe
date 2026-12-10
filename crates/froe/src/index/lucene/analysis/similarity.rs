@@ -19,7 +19,7 @@
 //! position by one and every later one by none; all carry the type
 //! `MIN_HASH` and the offsets 0 to the last shingle's end.
 
-use super::{EndState, Staged, StagedToken, Token};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken};
 
 /// `CharTokenizer.MAX_WORD_LEN`.
 const MAXIMUM_WORD_LENGTH: usize = 255;

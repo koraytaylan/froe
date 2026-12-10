@@ -1,8 +1,6 @@
 //! `PDFTextStripper.normalizeWord`, `handleDirection` and the list-item
 //! patterns `isParagraphSeparation` matches.
 
-use crate::tika::pdf::cos::PdfResult;
-
 use super::bidi::handle_direction;
 use super::strings::{reverse, trim};
 use super::unicode::presentation_form_nfkc;
@@ -11,11 +9,12 @@ use super::unicode::presentation_form_nfkc;
 /// U+FE70–U+FEFF replaced by their NFKC (trimmed; reversed from U+FB1D
 /// when longer than one unit; U+FDF2 after an alef spelled out), then
 /// `handleDirection`.
-pub(crate) fn normalize_word(word: &[u16]) -> PdfResult<Vec<u16>> {
+pub(crate) fn normalize_word(word: &[u16]) -> Vec<u16> {
     let mut builder: Option<Vec<u16>> = None;
     let mut start = 0;
     for (index, &unit) in word.iter().enumerate() {
-        if (0xFB00..=0xFDFF).contains(&unit) || (0xFE70..=0xFEFF).contains(&unit) {
+        // `Some` exactly for U+FB00–U+FDFF and U+FE70–U+FEFF.
+        if let Some(normalized) = presentation_form_nfkc(unit) {
             let target = builder.get_or_insert_with(|| Vec::with_capacity(word.len() * 2));
             target.extend_from_slice(&word[start..index]);
             if unit == 0xFDF2
@@ -24,7 +23,6 @@ pub(crate) fn normalize_word(word: &[u16]) -> PdfResult<Vec<u16>> {
             {
                 target.extend_from_slice(&[0x0644, 0x0644, 0x0647]);
             } else {
-                let normalized = presentation_form_nfkc(unit)?;
                 let normalized = trim(&normalized);
                 if unit >= 0xFB1D && normalized.len() > 1 {
                     target.extend(reverse(normalized));
@@ -42,7 +40,7 @@ pub(crate) fn normalize_word(word: &[u16]) -> PdfResult<Vec<u16>> {
             target
         }
     };
-    Ok(handle_direction(&result))
+    handle_direction(&result)
 }
 
 /// The index of the first of `LIST_ITEM_EXPRESSIONS` the whole text

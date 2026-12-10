@@ -114,28 +114,11 @@ pub(crate) fn element(
 }
 
 /// `COSString.getString()`: UTF-16 with a byte order mark, else
-/// `PDFDocEncoding`, of which the port has the printable ASCII range.
-pub(crate) fn string_value(bytes: &[u8]) -> PdfResult<String> {
-    let utf16 = |big_endian: bool| -> String {
-        let units: Vec<u16> = bytes[2..]
-            .chunks(2)
-            .map(|pair| match (pair, big_endian) {
-                ([high, low], true) | ([low, high], false) => u16::from_be_bytes([*high, *low]),
-                _ => 0xFFFD,
-            })
-            .collect();
-        String::from_utf16_lossy(&units)
-    };
-    match bytes {
-        [0xFE, 0xFF, ..] => Ok(utf16(true)),
-        [0xFF, 0xFE, ..] => Ok(utf16(false)),
-        _ if bytes.iter().all(|byte| (0x20..0x7F).contains(byte)) => {
-            Ok(bytes.iter().map(|&byte| char::from(byte)).collect())
-        }
-        _ => Err(PdfError::Unsupported(
-            "a PDFDocEncoding string outside ASCII".to_owned(),
-        )),
-    }
+/// `PDFDocEncoding`. The JDK's UTF-16 decoder replaces an unpaired
+/// surrogate, so the Java string is always valid Rust text.
+pub(crate) fn string_value(bytes: &[u8]) -> String {
+    String::from_utf16(&crate::tika::pdf::text::cos_string_text(bytes))
+        .expect("getString's decoders replace unpaired surrogates")
 }
 
 /// `getNameAsString(key)`: a name, or a string's `getString`.
@@ -146,7 +129,7 @@ pub(crate) fn name_as_string(
 ) -> PdfResult<Option<String>> {
     match lookup(objects, dictionary, key)? {
         Some(Object::Name(name)) => Ok(Some(name.to_string())),
-        Some(Object::String(bytes)) => string_value(&bytes).map(Some),
+        Some(Object::String(bytes)) => Ok(Some(string_value(&bytes))),
         _ => Ok(None),
     }
 }

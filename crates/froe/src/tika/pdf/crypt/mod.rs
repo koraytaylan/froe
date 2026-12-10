@@ -20,8 +20,8 @@
 //! Within this module a [`PdfError::Runtime`] carries the Java exception's
 //! simple class name, which is all that `catch` keeps.
 //!
-//! What the port refuses: the public-key handler (`/Filter
-//! /Adobe.PubSec`) and a `/Filter` string outside printable ASCII.
+//! The public-key handler (`/Filter /Adobe.PubSec`) never gets that far
+//! in the image: see [`SecurityHandler::check_filter`].
 //! [`SecurityHandler::decrypt_stream_object`] resolves an indirect
 //! `/Type`.
 
@@ -82,6 +82,26 @@ pub(crate) struct SecurityHandler {
 }
 
 impl SecurityHandler {
+    /// `new PDEncryption(dictionary)` and `getSecurityHandler()`, which
+    /// `prepareDecryption` runs before it reads the document's `/ID`:
+    /// `SecurityHandlerFactory` makes a handler for `/Standard`; for
+    /// `/Adobe.PubSec` it reflects on `PublicKeySecurityHandler`, whose
+    /// verification needs Bouncy Castle — an optional import the image
+    /// leaves unwired, so `NoClassDefFoundError` (a `LinkageError` no
+    /// `catch` there takes); any other name has no handler.
+    pub(crate) fn check_filter(encrypt: &Dictionary, objects: &Objects) -> PdfResult<()> {
+        match filter(encrypt, objects)?.as_deref() {
+            Some("Standard") => Ok(()),
+            Some("Adobe.PubSec") => Err(PdfError::Runtime(
+                "NoClassDefFoundError: org/bouncycastle/cms/CMSException".to_owned(),
+            )),
+            other => Err(PdfError::Io(format!(
+                "No security handler for filter {}",
+                other.unwrap_or("null")
+            ))),
+        }
+    }
+
     /// `prepareDecryption` with the trailer's `/ID` array as
     /// `getCOSArray(ID)` finds it: its elements as stored (`None` when
     /// `/ID` is absent or not an array). `objects` must hold what `PDFBox`
@@ -91,20 +111,7 @@ impl SecurityHandler {
         objects: &Objects,
         document_id: Option<&[Object]>,
     ) -> PdfResult<Self> {
-        match filter(encrypt, objects)?.as_deref() {
-            Some("Standard") => {}
-            Some("Adobe.PubSec") => {
-                return Err(PdfError::Unsupported(
-                    "the public-key security handler".to_owned(),
-                ));
-            }
-            other => {
-                return Err(PdfError::Io(format!(
-                    "No security handler for filter {}",
-                    other.unwrap_or("null")
-                )));
-            }
-        }
+        Self::check_filter(encrypt, objects)?;
         let prepared =
             standard::prepare(encrypt, objects, document_id).map_err(|error| match error {
                 PdfError::Runtime(class) => PdfError::Io(format!(
@@ -148,20 +155,16 @@ impl SecurityHandler {
     /// caller still has to decrypt the dictionary's strings and set
     /// `/Length`, as [`SecurityHandler::decrypt_stream_object`] does. A
     /// stream's own `/Crypt` filter plays no part here: `PDFBox` 2.0.35
-    /// ignores it when decrypting. An indirect `/Type` answers Unsupported.
+    /// ignores it when decrypting. `/Type` is resolved through `objects`.
     #[cfg(test)]
     pub(crate) fn decrypt_stream(
         &self,
         key: ObjectKey,
         dictionary: &Dictionary,
         data: &[u8],
+        objects: &Objects,
     ) -> PdfResult<Vec<u8>> {
-        let kind = match dictionary.get("Type") {
-            Some(Object::Reference(_)) => {
-                return Err(PdfError::Unsupported(
-                    "an indirect /Type in an encrypted stream".to_owned(),
-                ));
-            }
+        let kind = match objects.lookup(dictionary, "Type")? {
             Some(Object::Name(name)) => Some(name.to_string()),
             _ => None,
         };

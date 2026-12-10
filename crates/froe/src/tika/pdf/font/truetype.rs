@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::java::{float_equals, int_to_float};
-use super::java_hash::{JavaHashOrder, integer_hash};
+use super::java_hash::JavaHashOrder;
 use super::mapper::{self, Program};
 use super::simple::{SPACE_NAME, Simple, SimpleEncoding, Subclass, symbolic_flag};
 use super::ttf::{self, PLATFORM_MACINTOSH, PLATFORM_UNICODE, PLATFORM_WINDOWS, TrueTypeFont};
@@ -96,7 +96,7 @@ fn encoding_from_font(
             let name = program
                 .post_script_name(glyph)
                 .map_or_else(|| glyph.to_string(), str::to_owned);
-            order.put(code, integer_hash(code))?;
+            order.put(code);
             names.insert(code, name);
         }
     }

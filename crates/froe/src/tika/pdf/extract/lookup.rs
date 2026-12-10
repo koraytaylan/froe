@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use super::strings::text_string;
-use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfResult, Stream};
+use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfResult, Stream};
 
 /// A resolved `COSDictionary` — a `COSStream` is one too — keeping the
 /// identity Java compares with `==`.
@@ -121,34 +121,4 @@ pub(super) fn element(objects: &Objects, element: &Object) -> PdfResult<Option<O
         Object::Null => None,
         resolved => Some(resolved),
     })
-}
-
-/// How many times `key` is referenced from the trailer and every loaded
-/// object: whether a dictionary `PDFBox` changes in place can be seen from
-/// elsewhere.
-pub(super) fn reference_count(objects: &Objects, trailer: &Dictionary, key: ObjectKey) -> usize {
-    let mut count = count_in_dictionary(trailer, key);
-    for object in objects.table.values().flatten() {
-        count += count_in(object, key);
-    }
-    count
-}
-
-/// References to `key` inside `object`.
-fn count_in(object: &Object, key: ObjectKey) -> usize {
-    match object {
-        Object::Reference(found) => usize::from(*found == key),
-        Object::Array(array) => array.iter().map(|element| count_in(element, key)).sum(),
-        Object::Dictionary(dictionary) => count_in_dictionary(dictionary, key),
-        Object::Stream(stream) => count_in_dictionary(&stream.dictionary, key),
-        _ => 0,
-    }
-}
-
-/// References to `key` among a dictionary's values.
-fn count_in_dictionary(dictionary: &Dictionary, key: ObjectKey) -> usize {
-    dictionary
-        .entries()
-        .map(|(_, value)| count_in(value, key))
-        .sum()
 }

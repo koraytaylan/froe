@@ -260,7 +260,11 @@ limits, text and metadata counts):
   bookmarks, AcroForm, annotations, mutations, and an inflation bomb that
   trips `SecureContentHandler`'s ratio check. 3168 comparisons agree, 0
   refused, 0 differ.
-- `pdf-xmp/`: 82 crafted XMP packets. 81 agree, 0 differ; 1 refused only because the test charset table lacks ISO-8859-15.
+- `pdf-xmp/`: 82 crafted XMP packets, all agree.
+- `pdf-gaps/`: 68 documents for embedded files, the AcroForm fixup, XFA,
+  dates and XMP encodings, plus 510 PDFBox and 56 jempbox date vectors.
+  67 agree; 1 refused as `JvmHistory` (an identity hash code in
+  `COSDictionary.toString`).
 - Each layer has its own vectors from the image's PDFBox: `pdf-filter/`
   (4047), `pdf-crypt/` (9 documents, 1519 handlers), `pdf-font-data/`,
   `pdf-parser/` (529 cases, 6 refused), `pdf-font/` (24,720 lines,
@@ -269,9 +273,21 @@ limits, text and metadata counts):
 
 Closed since the first port:
 
-- XMP is parsed as Tika's `XMLReaderUtils.buildDOM` parses it, so
-  comments, CDATA, entity references and DOCTYPEs are handled. Dates
-  follow jempbox under the image's `en_US`/`GMT` defaults.
+- XMP is parsed as Tika's `XMLReaderUtils.buildDOM` parses it, over the
+  Xerces port's lexical events (`sax::parse_dom`): any encoding the image
+  decodes, comments, CDATA sections and empty entity reference nodes.
+- Dates: PDFBox's `DateConverter` and jempbox's, in full, over ports of
+  `GregorianCalendar` (hybrid, lenient and not), `SimpleDateFormat`
+  (English names, `DecimalFormat` numbers, zone names, the default
+  century) and `java.util.TimeZone` (the image's tzdb, `javatime/zones.txt`).
+- Embedded files and file-attachment annotations go through
+  `ParsingEmbeddedDocumentExtractor` (name trees in JDK 21 `HashMap`
+  order, tree bins included); `AcroFormDefaultsProcessor` changes shared
+  objects in place; field value streams, non-ASCII button digits,
+  octal-escaped metadata and `COSBase.toString` are exact.
+- XFA: `XFAExtractor` over the JDK's `StAX` reader (`sax::parse_stax`:
+  fresh buffers, 64000 entity expansions, external DTDs and entities
+  refused by `accessExternalDTD`), then Tika's AcroForm fallback.
 - `cos::Real` keeps the `BigDecimal`'s float, double and `long` values, so
   `COSFloat.intValue` is exact.
 - The brute-force repair paths are ported, including JDK 21's `HashMap`
@@ -313,12 +329,32 @@ What PDF still refuses:
   Oak extracts a blob of up to 16384 bytes in the committing thread with
   no timeout, so the commit would hang, and froe must refuse. A larger
   blob gets `TextExtractionError` after Oak's 60 s timeout.
-- **Other:**
-  - `/Adobe.PubSec` security;
-  - a word whose bidi reversal leaves an unpaired surrogate;
-  - a CJK substitute scored by PANOSE, or an OpenType substitute (neither
-    occurs with the image's fonts);
-  - `COSFloat.toString` in a string context.
+- **Other:** `COSFloat.toString` in a string context.
+
+Reproduced since (each pinned by a vector from the image):
+
+- `/Adobe.PubSec` fails as the image does: without Bouncy Castle,
+  `PDEncryption` throws `NoClassDefFoundError`
+  (`org/bouncycastle/cms/CMSException`); another `/Filter`, a string one
+  in `PDFDocEncoding` included, is "No security handler for filter".
+- Text and Unicode mappings stay Java strings to the handler, unpaired
+  surrogates included; font strings decode as `COSString.getString`.
+- `JavaHashOrder` is JDK 21's `HashMap` with treeified bins, so
+  `HashMap` order holds at any size (CID widths included).
+- Diacritics and presentation forms: `mergeDiacritic` only takes one
+  unit and the NFKC tables cover every unit that reaches them.
+- `getCodesFromUnicode(" ")`: the `CMap` keeps the codes of its last own
+  mapping to a space.
+- Substitutes: the image's fonts are all TrueType and none matches a CJK
+  collection, so neither path occurs.
+- Predefined `CMap` names resolve as Felix resolves `CMapParser`'s
+  resources: a FontBox jar entry (directories as empty streams) or the
+  `IOException`; a resource outside FontBox's packages is the
+  deployment's (`Undecidable::Deployment`).
+- `uniXXXX` glyph names use `Integer.parseInt(_, 16)` (signs, every
+  `Nd` digit, fullwidth letters).
+- A string `/Subtype (Image)` XObject is read as the image's
+  `PDImageXObject` (only `/Filter`).
 
 ## 6. Integrator API
 
@@ -371,28 +407,13 @@ outcome depends on something froe cannot know.
 | Cause | Where |
 |---|---|
 | `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values or dynamic constants nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
-| `Heap` | PDF (§5); a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
+| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB; a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
 | `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors) |
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data that starts a JPEG (libjpeg); `/Adobe.PubSec`; a
-  string `/Subtype (Image)`; an `/Encrypt /Filter` string outside
-  printable ASCII; embedded files and file-attachment annotations; XFA;
-  `AcroFormDefaultsProcessor` changing shared resources; a field value
-  stream's `toTextString`; `Integer.parseInt` of non-ASCII digits (button
-  values, XMP integers, `uniXXXX` glyph names); dates `DateConverter` or
-  jempbox parse outside the canonical forms, the years 1583–9999 or
-  ASCII; an octal-escaped metadata value; an XMP packet in an encoding
-  the port does not decode or whose markup scan disagrees with the parse;
-  `COSFloat`/`COSArray`/`COSDictionary` `toString`; a non-ASCII
-  `PDFDocEncoding` font string; a `HashMap` bin that becomes a tree; the
-  hash order of more than 1M CID widths; a multi-unit diacritic or one
-  without an NFKC entry; text or a Unicode mapping with an unpaired
-  surrogate; `CMap.getCodesFromUnicode`; a CJK substitute scored by
-  PANOSE or an OpenType substitute; predefined `CMap` names with `/` or a
-  mismatched declared name.
+- **PDF:** DCT data that starts a JPEG (libjpeg).
 - **ODF and zip containers:** a picture whose text meets the
   container's `SecureContentHandler` (the position it weighs the text
   against moves as the picture's parser reads the entry, which froe does
@@ -415,9 +436,10 @@ RTF `\bin` in a picture; the AMF `HashMap`'s tree bins and Julian dates;
 `ImageParser`'s name translation (over the metadata Oak hands it); the
 `Content-Type` charset parameter of `MIFParser` and `ISArchiveParser`
 (the latter then fails linking commons-csv); MIF's first fill (froe runs
-the reader); ASM's dynamic constants; the fontbox, ASM and OneNote work
-budgets (the loops are followed, with cycles and shared subtrees taken
-once where their effect provably repeats). Proved unreachable and turned
+the reader); ASM's dynamic constants; the ASM and OneNote work budgets
+(the loops are followed, with cycles and shared subtrees taken
+once where their effect provably repeats; fontbox's became the decided
+`Heap` above). Proved unreachable and turned
 into non-error paths: a charset the image lacks (fixed names, pinned), an
 unpaired surrogate in a metadata value or user-defined name (Xerces fails
 the parse first, pinned against the image), a type no parser lists (Tika's

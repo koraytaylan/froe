@@ -874,8 +874,23 @@ default analyzer through the custom-analysis port
 (`PerFieldAnalyzerWrapper` for `:ancestors`, `LimitTokenCountAnalyzer`
 at `maxFieldLength`); a node Oak fails to build fails the commit with
 Oak's exception, an `IOException` mid-document as
-`OakFulltext0003`, and what the port does not build is
-`R-analysis-gap`.
+`OakFulltext0003`. An `IllegalArgumentException` while the writer inverts
+a document — a negative position increment, offsets going backwards on a
+field indexing them, a position overflow, a stream's own, such as a
+payload encoder's `NumberFormatException` — is Lucene 4.7.2's
+`DocInverterPerField` check or the stream's throw: `DocumentsWriterPerThread`
+keeps the document, marked deleted, with the postings and doc values of
+what it had inverted, no norms for the unfinished field and an empty
+stored-fields record, and `FulltextIndexEditor.addOrUpdate` logs it and
+does not count it in `indexedNodes`. froe writes the same segment
+(`lucene_writer_gap_tests.rs` compares the image's bytes). On an
+incremental commit Lucene's `updateDocument` never applies that
+document's delete term, so the path's earlier document stays live; froe
+cannot carry it through its rebuild, and refuses a failing document for a
+node that existed before the commit (`R-analysis-stale-document`). What
+depends on the consumer JVM or deployment is `R-analysis-undecidable`,
+and a hyphenation grammar's XML the parser port refuses is
+`R-hyphenation-xml`.
 
 *Correction (plan 0012) — when the index and `:status` change.* Oak's
 `FulltextIndexEditor` computes an indexing rule only for a path its filter

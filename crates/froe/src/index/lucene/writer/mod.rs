@@ -55,6 +55,7 @@
 mod codec;
 mod dropped;
 mod flush;
+mod inversion;
 mod inverted;
 
 use crate::external_sort::{RunLocation, SortBudget};
@@ -65,7 +66,10 @@ use crate::index::lucene::codec::segment_info::SegmentDirectory;
 pub use codec::{
     COMPRESSING_CODEC, READ_ONLY_CODEC_MESSAGE, REGISTERED_CODEC_NAMES, ReadOnlyCodec, SegmentCodec,
 };
+pub use inversion::first_inversion_failure;
 pub use inverted::{IndexWriterStatistics, LuceneIndexWriter};
+
+use crate::index::lucene::analysis::custom::{AnalysisError, JavaException};
 
 /// Lucene's `IndexWriter.MAX_TERM_LENGTH`.
 ///
@@ -74,7 +78,9 @@ pub use inverted::{IndexWriterStatistics, LuceneIndexWriter};
 /// sorted doc values are truncated.
 pub const MAXIMUM_TERM_LENGTH: usize = 32_766;
 
-/// One token of a field's value.
+/// One token of a field's value, as Java's attributes hold it: the
+/// increment and offsets are `int`s, so a stream can hand the inverter
+/// values it refuses (`DocInverterPerField`'s checks).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
     /// The term's bytes.
@@ -82,11 +88,89 @@ pub struct Token {
     /// How far the position advances before this token. **One** for an
     /// ordinary token; **zero** for one that overlaps the previous, which
     /// the default similarity discounts from the norm's length.
-    pub position_increment: u32,
+    pub position_increment: i32,
     /// Where the token starts in the value.
-    pub start_offset: u32,
+    pub start_offset: i32,
     /// Where it ends.
-    pub end_offset: u32,
+    pub end_offset: i32,
+    /// `PayloadAttribute`'s payload. `None` and an empty payload are the
+    /// same to the inverter: neither is stored.
+    pub payload: Option<Vec<u8>>,
+}
+
+impl Token {
+    /// A token without a payload.
+    #[must_use]
+    pub const fn new(
+        bytes: Vec<u8>,
+        position_increment: i32,
+        start_offset: i32,
+        end_offset: i32,
+    ) -> Self {
+        Self {
+            bytes,
+            position_increment,
+            start_offset,
+            end_offset,
+            payload: None,
+        }
+    }
+}
+
+/// What one document's inversion came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Inversion {
+    /// The document is in the segment, live.
+    Indexed,
+    /// Lucene numbered the document and then threw: it stays in the segment
+    /// as a **deleted** document holding what was inverted before the
+    /// exception (`DocumentsWriterPerThread.updateDocument` marks it
+    /// deleted, its delete term unapplied), and `IndexWriter.updateDocument`
+    /// rethrows the exception to Oak.
+    Deleted(InversionFailure),
+}
+
+/// The exception a document's inversion threw, and the field it threw in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InversionFailure {
+    /// The field being inverted.
+    pub field: String,
+    /// What was thrown: an exception of Java's, or a case froe refuses by
+    /// decision (an analyzer whose answer depends on the consumer JVM).
+    pub error: AnalysisError,
+}
+
+impl InversionFailure {
+    /// An `IllegalArgumentException` of `DocInverterPerField`'s checks.
+    pub(crate) fn illegal_argument(field: &str, message: String) -> Self {
+        Self {
+            field: field.to_owned(),
+            error: AnalysisError::Java(JavaException::illegal_argument(message)),
+        }
+    }
+
+    /// Whether Oak's `FulltextIndexEditor.addOrUpdate` catches it: an
+    /// `IllegalArgumentException`, or one of its subclasses an analyzer
+    /// throws, which Oak logs before going on with the commit.
+    #[must_use]
+    pub fn is_illegal_argument(&self) -> bool {
+        matches!(&self.error, AnalysisError::Java(exception)
+            if is_illegal_argument_class(&exception.class_name))
+    }
+}
+
+/// `IllegalArgumentException` and the subclasses of it the image's
+/// analyzers and Java's own parsers throw.
+#[must_use]
+pub fn is_illegal_argument_class(class_name: &str) -> bool {
+    const ILLEGAL_ARGUMENT: &[&str] = &[
+        "java.lang.IllegalArgumentException",
+        "java.lang.NumberFormatException",
+        "java.util.regex.PatternSyntaxException",
+        "java.nio.charset.IllegalCharsetNameException",
+        "java.nio.charset.UnsupportedCharsetException",
+    ];
+    ILLEGAL_ARGUMENT.contains(&class_name)
 }
 
 /// A value stored verbatim in `.fdt`.
@@ -152,10 +236,14 @@ pub struct Field {
     /// dropped trailing tokens — a stop filter at the end of the value —
     /// overrides it to report what it dropped, so the next value starts
     /// past the hole.
-    pub final_position_increment: u32,
+    pub final_position_increment: i32,
     /// The offset the token stream reports after its last token, which a
     /// tokenizer sets to the length of the value it read.
-    pub final_offset: u32,
+    pub final_offset: i32,
+    /// What the token stream threw after [`Self::tokens`] — in
+    /// `incrementToken`, `end` or `close` — which makes the inverter stop
+    /// there and the document a deleted one ([`Inversion::Deleted`]).
+    pub failure: Option<AnalysisError>,
     /// The value stored in `.fdt`, if any.
     pub stored: Option<StoredValue>,
     /// The value in the column store, if any.
@@ -182,6 +270,7 @@ impl Field {
             tokens,
             final_position_increment: 0,
             final_offset,
+            failure: None,
             stored: None,
             doc_value: None,
             omit_norms: false,
@@ -199,6 +288,7 @@ impl Field {
             tokens: Vec::new(),
             final_position_increment: 0,
             final_offset: 0,
+            failure: None,
             stored: Some(value),
             doc_value: None,
             omit_norms: true,
@@ -240,8 +330,8 @@ pub struct WrittenIndex {
     pub files: Vec<String>,
     /// How many documents the segment holds, deleted ones included.
     pub document_count: i32,
-    /// How many of them are deleted: documents Lucene's writer would have
-    /// dropped after numbering them (see [`LuceneIndexWriter::add_document`]).
+    /// How many of them are deleted: documents Lucene's writer numbered and
+    /// then threw on (see [`LuceneIndexWriter::add_document`]).
     pub deleted_count: i32,
     /// What the writer skipped or observed on the way.
     pub statistics: IndexWriterStatistics,

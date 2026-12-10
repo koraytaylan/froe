@@ -37,7 +37,7 @@ mod factory;
 mod image;
 mod image_files;
 mod java;
-mod jdk_character;
+pub(crate) mod jdk_character;
 mod jflex;
 mod osgi;
 mod reader;
@@ -61,6 +61,37 @@ pub use chain::{
 pub use definition::{AnalyzerNode, PropertyValue, build_default_analyzer, create_instance};
 pub use error::{AnalysisError, JavaException};
 pub use version::Version;
+
+/// The rule of an [`AnalysisError::Unsupported`]: an analyzer whose answer
+/// in the image depends on the consumer JVM or deployment rather than on
+/// the definition and the content — a buffer allocated by the JVM's heap,
+/// a file looked up on the deployment's file system, a regular expression
+/// or affix condition past the depth Java's thread stack reaches, a class
+/// whose failing static initialiser answers by the JVM's history
+/// (`docs/analysis/lucene-custom-analysis.md` §5). The refusal names which.
+pub const ANALYSIS_UNDECIDABLE: &str = "R-analysis-undecidable";
+
+/// The rule of a hyphenation grammar whose XML the parser port refuses
+/// (`docs/analysis/lucene-custom-analysis.md` §5): what depends on the
+/// deployment or the framework (an external entity on its file system, the
+/// bundle URL's random UUID, a recycled thread-local buffer) and what the
+/// port does not follow (`XML11EntityScanner`'s loads, a name past
+/// `jdk.xml.maxXMLNameLimit`, other URL protocols). The refusal names which.
+pub const HYPHENATION_XML: &str = "R-hyphenation-xml";
+
+/// How a hyphenation grammar's refusal begins
+/// (`filters::compound::hyphenation`).
+pub(crate) const HYPHENATION_GRAMMAR_PREFIX: &str = "hyphenation grammar ";
+
+/// The rule an [`AnalysisError::Unsupported`] is refused under.
+#[must_use]
+pub fn unsupported_rule(reason: &str) -> &'static str {
+    if reason.starts_with(HYPHENATION_GRAMMAR_PREFIX) {
+        HYPHENATION_XML
+    } else {
+        ANALYSIS_UNDECIDABLE
+    }
+}
 
 /// The crate's one Thai word iterator, shared with `language::thai`.
 pub(crate) use filters::ThaiWordBreaker;

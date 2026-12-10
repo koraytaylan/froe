@@ -93,6 +93,11 @@ fn xmp_packets_match_the_images_tika() {
     check_corpus("pdf-xmp");
 }
 
+#[test]
+fn extraction_paths_match_the_images_tika() {
+    check_corpus("pdf-gaps");
+}
+
 /// Compares every vector of `corpus` at four write limits, and its
 /// metadata counts, printing refusals by reason.
 fn check_corpus(directory: &str) {

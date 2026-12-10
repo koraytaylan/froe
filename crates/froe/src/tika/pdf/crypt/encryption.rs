@@ -2,7 +2,7 @@
 //! dictionary's getters, with their defaults, `Arrays.copyOf` lengths and
 //! `(COSString)` casts.
 
-use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
+use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfResult};
 
 use super::java_runtime;
 
@@ -53,21 +53,16 @@ pub(super) fn copy_of(mut bytes: Vec<u8>, length: usize) -> Vec<u8> {
 }
 
 /// `PDEncryption.getFilter()` (`getNameAsString`): a name, or a string
-/// decoded as `COSString.getString` does. Only strings of printable ASCII
-/// without a byte-order mark are decoded (`PDFDocEncoding` maps those to
-/// themselves); others answer Unsupported.
+/// decoded as `COSString.getString` does (UTF-16 after a byte-order mark,
+/// else `PDFDocEncoding`). The caller compares it with the handler names
+/// (ASCII, so an unpaired surrogate, kept here as U+FFFD, never matches
+/// either way) and prints it in a message.
 pub(super) fn filter(encrypt: &Dictionary, objects: &Objects) -> PdfResult<Option<String>> {
     match objects.lookup(encrypt, "Filter")? {
         Some(Object::Name(name)) => Ok(Some(name.to_string())),
-        Some(Object::String(bytes)) => {
-            if bytes.iter().all(|byte| (0x20..0x7f).contains(byte)) {
-                Ok(Some(bytes.iter().map(|byte| char::from(*byte)).collect()))
-            } else {
-                Err(PdfError::Unsupported(
-                    "an /Encrypt /Filter string outside printable ASCII".to_owned(),
-                ))
-            }
-        }
+        Some(Object::String(bytes)) => Ok(Some(String::from_utf16_lossy(
+            &crate::tika::pdf::text::cos_string_text(&bytes),
+        ))),
         _ => Ok(None),
     }
 }
