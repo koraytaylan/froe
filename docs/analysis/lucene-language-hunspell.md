@@ -148,8 +148,9 @@ only at a stream's end, so the affix file and each dictionary choose
 afresh.
 
 **`String.toLowerCase(Locale.ROOT)`** (§3) is
-`stemmers::jvm::lower_case_with_locale`, the stemmers group's port of the
-JVM's lower-casing for locales without special casing rules: the root
+`crate::java::to_lower_case` (`java/casing.rs`, the clean-room rewrite
+of WP8; formerly `stemmers::jvm::lower_case_with_locale`), the JVM's
+lower-casing for locales without special casing rules: the root
 locale has none, and its word `BreakIterator` (consulted for the final
 sigma by `ConditionalSpecialCasing.isFinalCased`) runs on the same
 `WordBreakIteratorData` as the stemmers' locales. Over the 40,434

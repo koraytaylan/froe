@@ -97,7 +97,8 @@ constructor; `wordChars(':', ':')`, `wordChars('_', '_')`;
 `slashSlashComments(true)`, `slashStarComments(true)`;
 `ordinaryChar` for each of `[ ] > , - + ( ) = <`; `eolIsSignificant`
 false and `lowerCaseMode` false (defaults). Resulting character
-classes (verify by probe):
+classes (probed, WP5: `sweep`, `unit/*`, every unit U+0000–U+0120 in 11
+contexts):
 
 - White space: U+0000–U+0020.
 - Word: `a`–`z`, `A`–`Z`, U+00A0–U+00FF, `:`, `_`, and **every unit
@@ -123,7 +124,12 @@ Token rules:
    double arithmetic. A lone `.` is 0.0; `007` is 7.0. Probed: `0.1`
    -> 0.1; `123456789012345678901234567890` -> 1.2345678901234566E29;
    `1.0000000000000000000001` -> 1.0; `.5.` -> 0.5 then 0.0. The CND
-   lexer renders the value with `String.valueOf(double)`.
+   lexer renders the value with `String.valueOf(double)`. Overflow
+   follows the same formula with no special case: `Infinity` when the
+   digits overflow, `0.0` when only 10^*d* does, `NaN` when both do
+   (`1.` + 330 zeros, `.` + 340 ones; probed, WP5: `hand/106`–`hand/110`).
+   A NaN's bits come from the host CPU, not from Java; only
+   `String.valueOf` (`NaN`) is observable through the lexer.
 4. **Quoted string**: from the quote to the matching quote; ends early
    (without consuming it) at `\n`, `\r` or end of input. Escapes:
    `\a` U+0007, `\b` U+0008, `\f`, `\n`, `\r`, `\t`, `\v` U+000B;
@@ -132,18 +138,31 @@ Token rules:
    above 3, so only `\77` = `?` is taken, then `7`, `7`: probed
    `"\7777"` -> `? 7 7`);
    `\` + any other char -> that char (`\q` -> `q`, `\"` -> `"`);
-   `\` at end of input -> U+FFFF. `ttype` is the quote char; `sval`
-   the text.
+   `\` at end of input -> U+FFFF. `\` followed by a line terminator
+   escapes it: the terminator joins the string (`"\` LF `"` gives one
+   LF; probed, WP5: `hand/47`, `hand/48`). A string cut short by a line
+   end leaves the terminator unread, so a quote on the next line opens a
+   new string (`"ab` LF `c"` gives `"ab"`, word `c`, then an empty
+   string at the end of the input; `hand/44`–`hand/46`). `ttype` is the
+   quote char; `sval` the text.
 5. **Comments**:
    - `//` to end of line (the terminator is then white space).
    - `/* … */`: skipped; unterminated -> `TT_EOF`. Quirk: inside a
      block comment, the char immediately after a line terminator (`\n`,
      `\r`, or `\r\n`) cannot be the `/` that closes the comment, but it
      can be the `*` before a closing `/` (probed: `a /* x *\r/ y */ b`
-     -> `a`, `b`; `a /* x \n*/ b */ c` -> `a`, `b`, `*`).
+     -> `a`, `b`; `a /* x \n*/ b */ c` -> `a`, `b`, `*`). One rule
+     covers every case: after a line terminator (CR, LF or CR LF) the
+     next unit is consumed without being examined, and it then counts
+     as the previous unit, so it can be the `*` before the closing `/`
+     (probed, WP5: `sweep` `comment/*`, every string of length 1–5
+     over `/ * CR LF a space`, and the seeded corpus).
    - `/` followed by any other char: that char is discarded unexamined
      (even a line terminator) and the rest of the line is skipped
      (probed `a/b\nc` -> `a`, `c`; froe test: `a /\nb\nc` -> `a`, `c`).
+     Before CR LF the CR is the dropped unit, so the LF ends the skipped
+     line at once and the next line is read (`a /\r\nb\nc` -> `a`, `b`,
+     `c`; probed, WP5: `hand/70`).
 6. Other chars: ordinary single-char tokens.
 
 ### 2.4 `URLEncoder.encode(s, UTF_8)` (public Javadoc rules)
@@ -205,8 +224,9 @@ Token rules:
 
 - `crates/froe/src/store/manifest.rs` tests (7), `crates/froe/src/index/lucene/layout.rs`
   tests (14), `crates/froe/tests/lucene_dump_tests.rs`.
-- `crates/froe/src/writer/content_edit/system/stream_tokenizer.rs`
-  tests, `cnd.rs` tests.
+- `crates/froe/src/writer/content_edit/system/stream_tokenizer/tests.rs`
+  (the WP5 probe corpus, `tests/fixtures/clean-room/wp5-stream-tokenizer/`;
+  it replaces the deleted R18 port's tests), `cnd.rs` tests.
 - `crates/froe/src/java/url_encoder.rs` tests with
   `crates/froe/tests/fixtures/java-url-encoder-vectors.tsv` (98 lines),
   `crates/froe/src/index/property/key_encoding.rs` tests.

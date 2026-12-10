@@ -11,17 +11,17 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean. Rewritten by a fresh session (see "WP4a follow-up"); its review pending |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Clean (dirty-room analyst, 2026-12-10), after the `buffered.rs` finding was resolved by a fresh session's rewrite (see "WP4a follow-up") |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
-| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
-| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
-| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Pending |
-| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
-| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
-| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Pending |
+| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the pool-tracking region (inventory R41b) cut blind and rewritten in the follow-up session, review pending (see WP13) |
+| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | Pending |
 
 ## Detail template
@@ -360,7 +360,20 @@ Copy this section for each work package.
   (`IllegalArgumentException: Read-ahead limit < 0`), out-of-range
   `read` offsets, `close()` (`IOException: Stream closed` after it); seen
   once by a scratch probe, not committed.
-- **Similarity review:** pending.
+- **Spec follow-up:** the dirty-room analyst folded this session's points
+  and its §2.5.3 correction into `spec-java-charsets.md` §2.5 (items 1–5)
+  on 2026-12-10.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** the new `java_charset/buffered.rs`.
+  - **Compared against:** the OpenJDK `jdk-21.0.10+7` source of
+    `java.io.BufferedReader`, on the points the earlier finding raised.
+  - **Result:** the finding against the first `buffered.rs` is resolved,
+    and no region needs an independent rewrite. The identifiers and the
+    decomposition are the session's own. The orderings the model keeps
+    are the ones the logged-call probes pin.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here, because clean-room sessions read this file (process.md §6).
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
@@ -705,7 +718,32 @@ Copy this section for each work package.
   `malformed.tsv`, `roundtrip.tsv`, the WP4a corpora, `jdk-decoders.txt`,
   and the Hunspell, Tika and hyphenation suites.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java_charset/trie.rs`, `steps.rs`, `multi_byte.rs`,
+    `iscii.rs` and `jis_auto.rs`.
+  - **Compared against:** the deleted earlier port
+    (`java_charset_legacy/`, as of `23ca5f0^`), and the OpenJDK
+    `jdk-21.0.10+7` sources of the multi-byte decoder classes the spec's
+    part B covers.
+  - **Result:** no region needs an independent rewrite.
+    - The decoders replay probe-recorded tables and a probe-explored
+      state machine; the guessing order of `x-JISAutoDetect` is the
+      one spec §2.3.15 states.
+    - Its decomposition and names are its own; the names it shares
+      with either source are charset names and the decoding API.
+    - The incidental exposure above shaped nothing.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** both corrections of
+  `questions/wp4b.md` folded into spec §2.3.12 and §2.3.14; O1 recorded
+  in §2.3.14; coordinator decision O2 (froe reproduces a fresh JVM's
+  `Big5`) recorded in §2.3.4 and plan 0012's SCOPE.md. The retired
+  reflection generator `tests/fixtures/java_charset/GenerateCharsetTables.java`
+  and the Hunspell `CharsetTries.java` and `pack_charsets.py`, which fed
+  only the retired tables, were deleted.
 
 ## WP5 — `StreamTokenizer` for the CND lexer (R18)
 
@@ -756,7 +794,23 @@ Copy this section for each work package.
   the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
   tests and the node-type import tests pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Follow-up after merge:** the dirty-room analyst folded `questions/wp5.md`
+  into `spec-java-io-text.md` §2.3, and §5 now names
+  `stream_tokenizer/tests.rs` instead of the deleted port's tests.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `writer/content_edit/system/stream_tokenizer.rs` and the
+    `Token::Quoted` change in `cnd.rs`.
+  - **Compared against:** the deleted R18 port as of `8b72dff^`, and the
+    OpenJDK `jdk-21.0.10+7` source of `java.io.StreamTokenizer`.
+  - **Result:** no region needs an independent rewrite.
+    - The quirks it keeps are the ones spec §2.3 and the probes pin.
+    - Its decomposition and names are its own.
+    - The names it shares with the old port are the CND caller's API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
 
 ## WP16 — AWT geometry (R52–R53)
 
@@ -833,7 +887,34 @@ Copy this section for each work package.
   font tests and `tika_pdf_tests` (the pdf-font and pdf-text packs) pass
   unchanged.
 - **Contamination incidents:** none beyond the incidental exposure above.
-- **Similarity review:** pending.
+- **Follow-up after merge:**
+  - The dirty-room analyst folded `questions/wp16.md` into
+    `spec-java-awt-geom.md` §2.1–§2.2. §5 now names `geom/tests.rs` and
+    the `charstring.rs` self-append tests instead of the deleted port's
+    test.
+  - **The exposure, weighed.** The `Segment` enum the session saw carried
+    nothing beyond the three kinds that spec §2.2 names.
+  - **The `charstring.rs` module doc.** It was written with the R53 port
+    and explained the self-append failure through the JDK's internals. It
+    is rewritten in observable terms, pointing at spec §2.2. Nothing else
+    left in `charstring.rs` is R53-derived: the rest is the FontBox
+    handler (keep-classified), which calls the `Shape` API.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/pdf/font/geom.rs`, and the callers
+    `charstring.rs`, `mapper.rs` and `type1c.rs`.
+  - **Compared against:** the deleted R52 port and the R53 region as of
+    `ee40875^`, and the OpenJDK `jdk-21.0.10+7` sources of
+    `AffineTransform` and `Path2D`.
+  - **Result:** no region needs an independent rewrite.
+    - The width mapping implements spec §2.1's classes and term table.
+    - The segment model implements spec §2.2's rules, including the
+      append count formula. Its likeness to the old `Shape` is the spec's
+      model and the callers' method names, not copied structure.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
 
 ## WP13 — `jdk.xml` limits and the SJSXP reader (R41–R42)
 
@@ -907,13 +988,119 @@ Copy this section for each work package.
 - **Refusals (`Undecidable`), each pinned by a vector:**
   - The `StAX` reader opening an external DTD or entity: `Deployment`.
   - A UCS-2 document of odd length in the pooled parser: `JvmHistory`.
-  - Hyphenation grammars (C4) whose general entities start more than
-    3,000,000 units in all, or whose declared values pass the parameter
-    (1,000,000) or total (50,000,000) size: `Unsupported`. Expansions,
-    attributes and names in C4 are reproduced exactly, message and
-    location included.
+  - (Removed in the follow-up session below: hyphenation grammars past
+    the C4 size and node limits, formerly `Unsupported`, now fail as the
+    image fails.) Expansions, attributes, names, sizes and nodes in C4
+    are reproduced exactly, message and location included.
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean for the WP13 code. Done on
+  2026-12-10 by the dirty-room analyst session.
+  - **Reviewed:** `tika/xml/limits.rs`, `tika/xml/stax.rs`, `HX/limits.rs`
+    and the rebuilt call sites in the kept Xerces files.
+  - **Compared against:** the R41–R42 regions as of `4b76207^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R41–R42 rows.
+  - **Result:** no region of the WP13 code needs an independent rewrite.
+    - The counting and comparison follow spec §2.2 and the probes; the
+      scanners' call sites and the function names and signatures they
+      use are the kept callers' API.
+    - Where the code resembles the earlier port, the likeness is that
+      API, the spec's counting rules, or a generic integer-grouping
+      helper for a public `MessageFormat` behaviour.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Kept `Entity` buffer fields (coordinator's question):** they are
+  R41-derived. Rewrite region independently: the tracking of what the
+  current parse wrote into pooled buffers, that is `tika/xml/state.rs`
+  `Entity::written` and `Entity::fresh` with the checks that read them,
+  their initialisers in `entity.rs`, and the UCS reader's `written`,
+  `fresh` argument and byte-store helper in `tika/xml/input.rs`, from
+  spec-jdk-xml §3.4 and §4 and the `pool.tsv` vectors.
+  - **Correction (dirty-room analyst, 2026-12-10, follow-up):** the same
+    region has a kept counterpart in the hyphenation grammar reader:
+    `HX/reads.rs`'s `odd` per-byte map, its updates in `read_ucs2`, and
+    the module doc's buffer-pool paragraph (the paragraph this entry's
+    incidental exposure names). The WP13 cut-over removed only its
+    refusal line. Both parts are now inventory row R41b, with the rewrite
+    scope in spec-jdk-xml §4; the HX part goes to the same blind
+    rewrite.
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
+  corrections and the probe findings of `questions/wp13.md` folded into
+  spec-jdk-xml §2.1–§2.4, §3.1, §3.2, §3.4, §4 and §6.
+- **Follow-up session (same clean-room implementer, 2026-12-10 to
+  2026-12-11, branch from `fea4101`, develop merged at `01d0145`):**
+  - **Attestation:** as above; inputs were spec-jdk-xml (§2, §3.4, §4,
+    §6, including the R41b rewrite scope), the probes below, and the
+    kept froe files outside R41b. No OpenJDK source, no quarantined file,
+    history, blame or diff.
+  - **C4 size and node limits, now reproduced (no refusal):** the
+    `Unsupported` refusals of grammars whose general entities start more
+    than 3,000,000 units, whose parameter entity passes 1,000,000 or
+    whose declared values pass 50,000,000 are removed. `HX/limits.rs`
+    counts the accumulated size (`JAXP00010004`), the parameter entity
+    size (`JAXP00010003`, the entity named `%name`) and the nodes in
+    entity references (`JAXP00010007`) the way the probes show the
+    image's scanners report what they read (questions/wp13.md, the §6
+    rows), with the image's message and location; the hooks are in
+    `HX/{input,loads,content,declarations,document,reads}.rs`.
+  - **Probe runs added to `XmlLimitsProbe.java` (all in
+    `vectors.manifest`):** `reduced` now covers C4 (1,526 documents);
+    `large` (7 documents at the real limits: 50,000,000-unit totals,
+    nested expansions, 1,000,000-unit parameter entities); `nodes` (297
+    node-count shapes); `literal-end` (33 entity values the stream ends
+    in); `c4fuzz 20261213 5000` (`c4-fuzz-seed-20261213.tsv.gz`, the
+    committed seeded subset, lowered limits). A `hex DOCUMENT...` mode
+    runs given documents, for local reduction only.
+  - **Local fuzz (not committed):** `c4fuzz 777001 100000`, run through
+    `limit_cases::local_fuzz_run` (`HX_C4_FUZZ`): 99,959 of 100,000 conform
+    (outcome, message, line and column). **Known residual, 41 cases
+    (0.041%):** the right limit code and the right value ("601" etc.),
+    but the column is off by 1 or 2 (once 13, once 56): the size or node
+    total reaches the limit one scanner step earlier or later than in
+    the image. A reduced example (an entity `e0` holding `&amp;<c>`, an
+    empty element with a 63-unit attribute, 84 line ends, then
+    `</c>&#65;<a b='vv'/>`, expanded twice after a filler entity) shows
+    the port counting two units at the `6` of `&#65;` where the image
+    counts one at `6` and one at `5`, for one alignment of the line-end
+    run against the 64-unit loads only. Not resolved: further attempts
+    were speculative without a model of the step that defers that unit.
+    Reproduce with `XmlLimitsProbe c4fuzz 777001 100000` and the test
+    above.
+  - **C3 (`StAX`) error messages (keys only):** unobservable, so not
+    reproduced. The only `StAX` caller is the PDF XFA extraction
+    (`tika/pdf/extract/xfa.rs`); its failure text goes only into the
+    `EXCEPTION_WARNING` metadata value (`tika/pdf/extract/xmp` `record`).
+    The extraction head output keeps the number of values per metadata
+    name, not their text, and indexing reads back only `Content-Type`,
+    so the text reaches no Lucene field, extracted text, segment-store
+    property or stored log.
+  - **R41b rewrite (pooled-buffer tracking):** cut blind by scripts that
+    located the items by field, signature and line shape and printed
+    only line numbers, kinds and counts, never content:
+    - `tika/xml/state.rs` (26 lines), `entity.rs` (6), `input.rs` (32),
+      `scanner.rs` (2), `scanner11.rs` (1), `document.rs` (1), `sax.rs`
+      (1 doc line): the `written`/`fresh` fields, their checks,
+      initialisers, the `fresh` argument of `Reader::ucs` and the UCS
+      reader's byte-store code. The word match also took two lines outside
+      R41b (a `sax.rs` field doc and an `entity.rs` comment line about
+      Java encoding names); both were rewritten from their context;
+    - `HX/reads.rs` (55 lines): the `odd` map with its doc, its
+      initialisers, `read_ucs2` whole, the refusal-message constant, the
+      module doc's buffer-pool paragraph and one module-doc line, and
+      doc lines naming the map.
+
+    Rebuilt from spec-jdk-xml §3.4 and §4 and `pool.tsv` with a new
+    design: `tika/xml/state.rs` `Contents` (per entity character buffer:
+    the prefix this parse wrote, the extent an earlier parse left, a
+    pooled buffer for C1/C2 and a new zeroed one for C3), checked by
+    `Entity::at`, `slice`, `copy_within` and the new `Entity::grow`; the
+    UCS reader's `filled` high-water mark and `ReadContext::pooled` in
+    `tika/xml/input.rs`; `HX/reads.rs` `Pairing` (a mirror of the UCS-2
+    reader's byte buffer as this parse's reads stored it) and a new
+    `read_ucs2`. A stale position becoming visible is refused (`tika`:
+    `JvmHistory`; HX: `Unsupported`). `pool.tsv`, the decoder corpus and
+    the HX reader vectors pass unchanged.
 
 ## WP14 — Class-name validation and platform-loader resources (R43–R44)
 
@@ -970,7 +1157,28 @@ Copy this section for each work package.
     table and is covered end to end by the `classpath-resolution`
     fixtures.
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session, strictly, given the GPLv2-only origin.
+  - **Reviewed:** `osgi/class_name.rs` and `osgi/platform.rs`, with their
+    tests.
+  - **Compared against:** the deleted R43 port and the R44 region as of
+    `30be8fc^`, and the OpenJDK `jdk-21.0.10+7` sources of the R43–R44
+    rows (the class-name checks in `java.base`'s native code and
+    HotSpot, and the built-in loader's resource lookup).
+  - **Result:** no region needs an independent rewrite.
+    - The checks follow spec §2.1, the JVMS and the probes; the
+      truncated-sequence rule is the probe's, and the checks are
+      expressed independently of either source.
+    - The resource lookup is a lookup over the recorded tables under
+      spec §2.2's encapsulation rules (JEP 261).
+    - The names shared with the deleted port are the callers' API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the three
+  corrections and the probe findings of `questions/wp14.md` folded into
+  spec-jdk-classloading §2.1 and §2.2.
 
 ## WP8 — Break iteration and casing (R25–R27)
 
@@ -1080,8 +1288,9 @@ Copy this section for each work package.
   answers and the 31,992-word check above.
 - **Existing fixtures:** pass unchanged, including `thai/boundaries.tsv`
   (9,140 vectors), the `thai.*` families, `lucene-language/thai/data.z`,
-  stemmers `data.z` and `lower-{tag}.tsv`, and
-  `lower-case-sigma.vectors.txt`.
+  stemmers `data.z` and `lower-{tag}.tsv`. *(Corrected after review:
+  `lower-case-sigma.vectors.txt` was not read by any test when WP8 landed;
+  see the follow-up below.)*
 - **Contamination incidents:**
   - First session (reported by the coordinator): a minor exposure — `grep`
     output that included lines from the old R-entry files. The second
@@ -1096,7 +1305,62 @@ Copy this section for each work package.
     shown. Later searches named caller files explicitly.
   - An auto-mode guard refused one recursive `grep` over
     `crates/froe/src`; it never ran.
-- **Similarity review:** pending (analyst).
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/break_iterator/**` (code and the two data files),
+    `java/casing.rs` and `language/stemmers/jdk_text.rs`.
+  - **Compared against:** the deleted R25–R27 ports as of `ce271e3^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the word break iterators, the
+    dictionary, and `String` lower-casing with its conditional casing.
+  - **Result:** no region needs an independent rewrite.
+    - The iterators run automata learned black-box and a fitted
+      dictionary division; their decomposition and names are their own.
+    - The lower-casing follows spec §3 of spec-java-string-character;
+      its cased ranges are the ones the `context` probe pins for every
+      code point.
+    - The names shared with the deleted ports are the callers' API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Thai word list, re-derived in the dirty room (2026-12-10):** the
+  analyst decoded the image's `thai_dict` resource (module
+  `jdk.localedata`, 308,377 bytes, SHA-256
+  `c5129c3875aecbdf860005efb4a720d94eddbd19e5ea63bbc1f0d378a9482e7a`,
+  confirmed in the pinned image through `jrt:/`) with an independent
+  decoder. It yields 31,992 words over a 70-character alphabet; sorted
+  by code point, one per line, they equal the committed
+  `java/break_iterator/thai-words.txt` below its 4 comment lines byte for
+  byte (SHA-256 of both:
+  `83a83ee5ed14b2e917b0808c23ef37e20ce1298e254e688208639ac9cae1180e`).
+  The list is data, carried under the owner's decision, with its licence
+  in `LICENSES/thai-dictionary.txt`. The decoder stays in the dirty room.
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the six
+  corrections of `questions/wp8.md` folded into spec-java-breakiterator
+  §3.2–§3.3 and spec-java-string-character §3; stale paths updated in
+  both specs and in `docs/analysis`.
+- **Generators retired after the review (dirty-room analyst,
+  2026-12-10):** `tests/fixtures/lucene-custom-analysis/ThaiBreakData.java`
+  and `WordBreakData.java` were deleted; the reflective `tables` and
+  `breaks` modes of `lucene-language/stemmers/StemmersJudge.java` were
+  removed (with their jobs in `gen_stemmers.py`). `WordBreakData.java`'s
+  public-API half, which writes `lower-case-sigma.vectors.txt`, lives on
+  as `SigmaVectors.java`; run in the pinned image it reproduces the
+  committed vectors byte for byte (4,931 lines).
+- **Fixture gap found in review:**
+  `tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt`
+  was read only by a test in the deleted R27 file; since WP8 no test
+  reads it (contrary to "Existing fixtures" above). A clean-room harness
+  that replays it through `crate::java::to_lower_case` is outstanding.
+- **Fixture gap closed (WP8 implementer, 2026-12-10, on develop
+  `4772143`):** `java/casing/tests.rs`
+  `the_lucene_sigma_vectors_lower_case_as_the_image_does` replays all
+  4,931 lines of `lower-case-sigma.vectors.txt` (fixture and its README
+  opened by explicit path): the `nl_NL` and `fr_FR` lower-casings through
+  `crate::java::to_lower_case`, and the boundary column as the offsets
+  where `crate::java::BreakIterator::root_words` answers `isBoundary`
+  (the `isBoundary` answer at every offset 0..=length). All 4,931 pass with no code change;
+  the fixture is unchanged.
 
 ## WP17 — Java Sound (R54–R56)
 
@@ -1197,7 +1461,36 @@ Copy this section for each work package.
   expectation (spec §5). `tika_midi_tests` (563 vectors) and
   `tika_audio_tests` (581 vectors) pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/midi/smf.rs` and `tika/audio/{riff,wave,au,aiff}.rs`.
+  - **Compared against:** the deleted R54–R56 ports as of `19888ed^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R54–R56
+    rows.
+  - **Result:** no region needs an independent rewrite.
+    - The readers follow spec §2's steps, constants and conversions,
+      the probe findings and the kept callers' API; the RIFF walk and
+      the per-format readers are decomposed independently.
+    - The likeness of the SMF reader's outline to the earlier port is
+      that of the format, spec §2.1's step order and the crate API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
+  corrections and the probe findings of `questions/wp17.md` folded into
+  spec-java-sound §2.1, §2.2.2, §2.2.4 and §2.2.7. Recorded there, per the
+  coordinator: the `ArithmeticException` message ("/ by zero", or none
+  once HotSpot compiles the path) is JVM history, and unobservable because
+  Tika records only the exception class.
+- **Kept `tika/audio/stream.rs` (dirty-room analyst, follow-up,
+  2026-12-10):** froe-original. It adapts the stream the readers see to
+  public behaviour: `DataInputStream` reads, commons-io `skipFully` and
+  Tika's skip-fully wrapper. Its two little-endian helpers were named
+  after JDK-private helpers, and two doc comments (with one in
+  `tika/audio/mod.rs`) named JDK-internal classes. The helpers are renamed
+  `le_int`/`le_short` (callers in `wave.rs` updated) and the comments now
+  point at spec-java-sound §2.2. No inventory row is needed.
 
 ## WP12 — `java.net` URI, URL and `File` paths (R35–R40)
 

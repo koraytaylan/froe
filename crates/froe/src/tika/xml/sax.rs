@@ -18,7 +18,7 @@ pub(crate) struct Attribute {
     pub(crate) uri: String,
     /// The local name.
     pub(crate) local_name: String,
-    /// The qualified name as written.
+    /// The qualified name.
     pub(crate) qname: String,
     /// The normalized value as UTF-16 units.
     pub(crate) value: Vec<u16>,

@@ -10,7 +10,7 @@ Two distinct uses in froe:
 | Consumer | Needs |
 | --- | --- |
 | Lucene 4.7.2 `ThaiWordFilter` (factory `thaiword`, and `ThaiAnalyzer`) — `custom/filters/thai/`, `language/thai/` | `getWordInstance(new Locale("th"))`, `setText(CharacterIterator)` over Lucene's `CharArrayIterator`, then repeated `next()` / `current()` from the start. Forward iteration only. Also `isBoundary(4)` on `"ภาษาไทย"` once (Lucene's `DBBI_AVAILABLE` probe; it is `true` in the image). |
-| `String.toLowerCase(Locale)` final-sigma rule (see `spec-java-string-character.md` §3) for `ROOT`, `de_DE`, `fr_FR`, `nl_NL`, `pt_BR` — `language/stemmers/word_breaks.rs`, `custom/analyzers/legacy/lower_case.rs`, hunspell root lower-casing | `getWordInstance(locale)` (all these locales use the same base word rules), `setText(String)`, `isBoundary(offset)` at arbitrary offsets **including offsets inside a surrogate pair**, called repeatedly on the same instance in the order the casing algorithm asks. |
+| `String.toLowerCase(Locale)` final-sigma rule (see `spec-java-string-character.md` §3) for `ROOT`, `de_DE`, `fr_FR`, `nl_NL`, `pt_BR` — `crate::java::to_lower_case` (`java/casing.rs`), used by the stemmers (`language/stemmers/jdk_text.rs`), the legacy analyzers and Hunspell's root lower-casing | `getWordInstance(locale)` (all these locales use the same base word rules), `setText(String)`, `isBoundary(offset)` at arbitrary offsets **including offsets inside a surrogate pair**, called repeatedly on the same instance in the order the casing algorithm asks. |
 
 Not needed: line/sentence/character instances, `previous`, `preceding`, `last`, any other locale.
 
@@ -20,7 +20,15 @@ not match it (examples in §3.4). No permissive crate is known to reproduce it.
 
 ## 2. Data
 
-Kept as data (dumped from the image):
+**Outcome (WP8, 2026-12-10).** The owner took path (1)+(2) below. The base and `th` rules
+were re-learned black-box (`crates/froe/src/java/break_iterator/word-break.txt`); the dumped
+`jvm-word-breaks.tsv` and the three JDK resources listed next were deleted. The word list is
+`crates/froe/src/java/break_iterator/thai-words.txt` (licence `LICENSES/thai-dictionary.txt`);
+the dirty-room analyst re-derived it from the image's `thai_dict` resource with an independent
+decoder and found it identical (provenance.md, WP8). The rest of this section is the
+pre-WP8 state, kept for the record.
+
+Kept as data (dumped from the image) before WP8:
 
 - `crates/froe/src/index/lucene/analysis/language/stemmers/data/jvm-word-breaks.tsv` — the base
   word iterator's per-code-point categories and transition tables, dumped by
@@ -101,9 +109,14 @@ existing vectors pin *(verify by probe)*:
 - `isBoundary(o)` is answered as "the first boundary after `o-1` equals `o`", so an offset
   **inside a surrogate pair** is answered by searching from the high surrogate, and is never a
   boundary unless the search lands exactly on it.
-- The answer can depend on the instance's previous position (the iterator resynchronises
-  backwards from the queried offset before searching forward). Differential tests must issue
-  the queries in the exact order the casing algorithm uses, on one instance.
+- Probed (WP8, `root-fuzz-seed-20261212.tsv.gz`, e.g. `isBoundary/root/392`): the first
+  boundary after the *second* unit of a surrogate pair is the end of that pair, unless the pair
+  starts the text or follows U+FFFF (then it is the next boundary of the walk from the start).
+  So `isBoundary` is true at the end of every such pair even where `next()` does not stop
+  (`"。\U000110BD\U00013430"`: `next()` gives 1, 5; `isBoundary` is true at 0, 1, 3, 5).
+- No order dependence (probed, WP8): for the base iterator, `isBoundary` asked ascending,
+  descending, or on fresh instances answers alike at every offset of the 10,000
+  `root-fuzz` texts, so differential tests need not replay the casing algorithm's order.
 - `U+FFFF` in the text reads as end-of-text for the iterator.
 
 Lower-casing examples (root locale) pinned by
@@ -119,8 +132,18 @@ Lower-casing examples (root locale) pinned by
 
 ### 3.3 Thai instance (`th`)
 
-Rules as §3, plus a dictionary pass: a run of Thai characters that the base rules would keep
-as one segment is subdivided into dictionary words *(verify by probe)*:
+Rules as §3 with a `th` class map, plus a dictionary pass: a run of Thai characters that the
+rules keep as one segment is subdivided into dictionary words *(verify by probe)*.
+
+Probed (WP8, `th-fuzz-seed-20261212.tsv.gz`, `WordBreakProbe.java classes th`): the `th`
+rules classify some non-Thai code points differently from the base rules: `_` and U+30FB act
+like `!`; U+309D, U+309E and U+30FC–U+30FE act as letters; some supplementary marks act as
+extenders. Also probed (`word-break-hand.tsv`, `next/th/40`): `next()` can answer the same
+offset twice running (`"\u200d\u0e2f\u0e25\u0e30"` gives 2, 2, 4); `ฯลฯ` is one rule-level
+token; `ฯ` and `ล` take part in the lookahead that decides where a dictionary run ends. The
+`th` iterator's `isBoundary` differs from the walk from the start at a few offsets inside
+`ฯลฯ` sequences (4 offsets in 20,000 texts); froe needs `th`'s `isBoundary` only at 4 in
+`"ภาษาไทย"` and models the walk from the start.
 
 ```
 "ภาษาไทยง่ายนิดเดียว hello" -> [ภาษา][ไทย][ง่าย][นิดเดียว][ ][hello]
@@ -178,7 +201,9 @@ Behaviour to establish and reproduce:
 - `crates/froe/tests/fixtures/lucene-custom-analysis/thai.{inputs,expected}.txt` (26 cases,
   8476 inputs).
 - `crates/froe/tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt` (lower-casing
-  and word boundaries; unit test in `custom/analyzers/legacy/lower_case.rs`).
+  and word boundaries). Its unit test went with the deleted R27 file
+  `custom/analyzers/legacy/lower_case.rs`; no test reads it since WP8 (a clean-room harness is
+  outstanding). WP8's own vectors: `java/break_iterator/tests.rs`, `java/casing/tests.rs`.
 - `crates/froe/tests/fixtures/lucene-language/stemmers/data.z` (locale lower-casing cases via
   `language/stemmers/vectors.rs`).
 - `analyzers-legacy.{inputs,expected}.txt` (French/Dutch legacy analyzers).

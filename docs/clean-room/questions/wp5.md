@@ -6,7 +6,8 @@ covering [`spec-java-io-text.md`](../spec-java-io-text.md) §2.3.
 No questions went to the dirty-room analyst. The points the spec left
 open or implicit were settled by black-box probes in the pinned image
 (`wp5-stream-tokenizer/StreamTokenizerProbe.java`). They are recorded
-below so the analyst can fold them into the spec.
+below so the analyst can fold them into the spec. The analyst
+folded every row into the spec on 2026-12-10.
 
 ## Points settled by probe (spec silent or marked "verify by probe")
 

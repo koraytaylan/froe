@@ -77,6 +77,7 @@ crate reproduces the exact Java behaviour.
 | R40 | `file:` opener, `File` normalisation | `HX/external.rs`, normalisation in `LA/custom/image_files.rs` | ~174 | `FileURLConnection`, `UnixFileSystem.normalize` | GPLv2+CE | hyphenation, MappingCharFilter | `mapping-image-files.*`, `image-file-exists.txt` | trivial | spec-java-net-uri-url |
 | R41 | `jdk.xml` limit bookkeeping | `tika/xml/state.rs` (`Limits`); `tika/xml/entity.rs` limit checks; `HX/reads.rs` name limit and recycled-buffer refusal | ~250 | `XMLLimitAnalyzer`, `XMLSecurityManager`, `JdkConstants`, `BufferAllocator`, `ThreadLocalBufferAllocator` | GPLv2+CE | all XML parsing | `tika/xml.zip` `c*`/`l*` families, `HX/reader_cases.rs` | no | spec-jdk-xml |
 | R42 | SJSXP (StAX) behaviour | `tika/xml/sax.rs` `parse_stax` and the `stax` branches in `entity.rs`, `document.rs`, `element.rs`, `document11.rs`, `input.rs` | ~60 | `XMLStreamReaderImpl`, `PropertyManager`, `XMLInputFactoryImpl` | GPLv2+CE | `tika/pdf/extract/xfa.rs` | PDF packs with XFA | no | spec-jdk-xml |
+| R41b | Pooled-buffer tracking (found in the WP13 review, 2026-12-10) | `tika/xml/state.rs` `Entity::written`/`fresh` and the checks reading them; their initialisers in `tika/xml/entity.rs`; `tika/xml/input.rs` UCS reader `written`, the `fresh` argument of `Reader::ucs`, the byte-store helper; `HX/reads.rs` the `odd` per-byte map, its updates in `read_ucs2`, and the module doc's buffer-pool paragraph | ~120 | `ThreadLocalBufferAllocator`, `BufferAllocator` (the scanned entity's and the UCS reader's pooled buffers) | GPLv2+CE | all XML parsing (C1, C2, C4) | `tika/xml` `pool.tsv` (WP13), `HX/reader_cases.rs` | no | spec-jdk-xml §3.4, §4 |
 | R43 | Class-name validation | `LA/custom/osgi/class_name.rs` | 247 | `Class.c`, `check_classname.c`, HotSpot `systemDictionary.cpp` | GPLv2+CE; **GPLv2 only** (HotSpot) | OSGi `for_name` | `class_name.rs` tests, `classpath-resolution.*` | no | spec-jdk-classloading |
 | R44 | Platform-loader resource rules | `builtin_resource` in `LA/custom/osgi/mod.rs` (the rest is Felix, keep) | small | `BuiltinClassLoader.findResource` | GPLv2+CE | resources, analyzers, DTD lookup | `osgi/tests.rs` | n/a | spec-jdk-classloading |
 | R45 | DCTFilter + `JPEGImageReader` state | `tika/pdf/filter/dct/mod.rs` | 586 | `JPEGImageReader.java` (+ PDFBox `DCTFilter`, Apache) | GPLv2+CE + Apache-2.0 | PDF `DCTDecode` | `dct/tests.rs` over `pdf-dct.pack.zip` (4340 vectors) | no | spec-java-imageio-jpeg |
@@ -114,7 +115,7 @@ crate reproduces the exact Java behaviour.
 | libjpeg 6b decoder core | `tika/pdf/filter/dct/{markers,entropy,output}.rs` (+ IJG parts of `scan.rs`, `native.rs`) | ~1550 | jpeg-6b `jdmarker.c`, `jdhuff.c`, `jdphuff.c`, `jidctint.c`, `jdsample.c`, `jdcolor.c`, … | IJG (the JDK copy carries the IJG notice only) | **Done (WP-L):** re-attributed to IJG 6b and checked against `jpegsrc.v6b`; the JDK's deltas (unknown marker as warning, duplicate scan component, APP0 rule, saved APP1) are listed in the file headers and `THIRD-PARTY.md`; the IJG README is `LICENSES/IJG-jpeg-6b-README.txt`, and `NOTICE` carries the "based in part on the work of the Independent JPEG Group" line. |
 | LittleCMS 2.17 engine | `dct/lcms/{curve,interpolate,link,lut,mpe,number,optimize,pcs,pipeline,profile,tags,types}.rs` | ~4450 | lcms2 2.17 | MIT (the JDK copy adds an Oracle GPL preamble) | **Done (WP-L):** re-attributed to upstream lcms2 2.17 (all 29 JDK files identical to it apart from the preamble); notice in `LICENSES/lcms2-2.17.txt`. |
 | libm for LCMS | `dct/lcms/libm/*` | 964 | Arm optimized-routines `exp`/`log`/`pow`; fdlibm `log10` | MIT OR Apache-2.0 WITH LLVM-exception; Sun permissive | **Done (WP-L):** algorithms and table constants match Arm optimized-routines `v24.01` in its default configuration (glibc's copies differ only by macros and removed `#if` branches); `log10` matches netlib fdlibm. Re-cited; `LICENSES/arm-optimized-routines.txt`. |
-| Xerces ports | `HX/{mod,content,declarations,document,dtd,entities,input,namespaces,setup,subset,version,xerces_uri,system_id,chars,loads}.rs` and the rest of `HX/reads.rs`; `tika/xml/*` (except R41/R42); `tika/pdf/extract/xmp/dom.rs` | ~14,000 | JDK-internal Xerces (`com.sun.org.apache.xerces.internal.*`) | Apache-2.0 (header: Oracle copyright + Apache text) | Keep. **Done (WP-L):** Xerces NOTICE in `NOTICE`, the message texts listed in `THIRD-PARTY.md`. |
+| Xerces ports | `HX/{mod,content,declarations,document,dtd,entities,input,namespaces,setup,subset,version,xerces_uri,system_id,chars,loads}.rs` and the rest of `HX/reads.rs`; `tika/xml/*` (except R41/R41b/R42); `tika/pdf/extract/xmp/dom.rs` | ~14,000 | JDK-internal Xerces (`com.sun.org.apache.xerces.internal.*`) | Apache-2.0 (header: Oracle copyright + Apache text) | Keep. **Done (WP-L):** Xerces NOTICE in `NOTICE`, the message texts listed in `THIRD-PARTY.md`. |
 | Xerces-reader half of decoding | `HX/decode.rs` (Xerces readers) | ~450 | Xerces `impl/io` | Apache-2.0 | Keep. The JDK seam goes through R16/R17. |
 | `NFC` for `(?c)` | `regex/normalization.rs` | 100 | UAX #15 over dumped tables | public | independent |
 | Unicode table glue | `regex/unicode/mod.rs`, `names.rs` | 306 | — | — | independent; review after the rewrite |
@@ -159,7 +160,7 @@ through the public API when the consuming module is rewritten.
 * Time zones:
   * `tika/javatime/zones.txt` (IANA tzdb; R: dumped by reflection, the layout mirrors `ZoneInfo`).
   * `tika/javatime/zone_names.txt` (CLDR; R).
-* Charsets: `java_charset/data/charsets.bin` (1.0 MB; R: `GenerateCharsetTables.java` reflects on private decoder fields).
+* Charsets: `java_charset/data/charsets.bin` (1.0 MB; R: `GenerateCharsetTables.java` reflects on private decoder fields). Retired: deleted with the earlier multi-byte port in WP4b; the generator was deleted after the WP4b review.
 * XML and class loading:
   * `LA/custom/data/jdk/xml-chars.txt`, `xerces-encoding-map.txt` (Apache origin anyway).
   * `LA/custom/data/jdk/osgi-classes.txt`, `LA/custom/data/osgi/bundles.txt`, `files.rs`.
@@ -221,8 +222,8 @@ Extracted from JDK source:
 Dirty-room tools (generators that reflect on JDK internals). These must not be handed to implementers; their outputs are data:
 
 * `scripts/GenerateRegexTables.java`
-* `tests/fixtures/java_charset/GenerateCharsetTables.java`
-* `CollationData.java`, `ThaiBreakData.java`, `WordBreakData.java`, `StemmersJudge.java`, `ThaiJudge.java`
+* `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
+* `CollationData.java`, `StemmersJudge.java` (its reflective `tables` and `breaks` modes removed after the WP8 review), `ThaiJudge.java`; `ThaiBreakData.java` and `WordBreakData.java` were deleted after the WP8 review (the public-API sigma vectors moved to `SigmaVectors.java`)
 * `TzDump.java`, `ZoneNames.java`
 
 Tests whose comments or identifiers restate JDK internals (the vectors stay; implementers get the vectors only, and the harness is rewritten):
@@ -251,7 +252,7 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
 | spec-java-number-text.md | R28–R29, `Double`/`Float.toString`, `parseDouble`, `BigDecimal` subset |
 | spec-java-legacy-datetime.md | R31–R34 (+ ISO 8601, Tika `DateUtils`) |
 | spec-java-net-uri-url.md | R35–R40 |
-| spec-jdk-xml.md | R41–R42 (+ per-file licence map of the JDK XML stack) |
+| spec-jdk-xml.md | R41, R41b, R42 (+ per-file licence map of the JDK XML stack) |
 | spec-jdk-classloading.md | R43–R44 |
 | spec-java-imageio-jpeg.md | R45–R51 (+ which layers come from IJG/lcms2/Arm upstream) |
 | spec-java-awt-geom.md | R52–R53 |

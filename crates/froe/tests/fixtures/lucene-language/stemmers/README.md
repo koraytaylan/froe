@@ -20,15 +20,13 @@ adds four kinds of job:
   `pt-BR`, the locales of the deprecated string stemmers;
 * `rslp` — the steps `RSLPStemmerBase.parse` builds from the bundled
   `portuguese.rslp` and `galician.rslp`, dumped by reflection;
-* `tables` and `breaks` — the JVM's `Character.isLetter(char)`,
-  `isUpperCase(char)` and `ConditionalSpecialCasing.isCased(int)`, and its
-  word `BreakIterator`'s tables. These two are not kept: froe answers
-  both from `crate::java` (the WP1 Unicode foundation and the WP8 word
-  iterator and casing; see `docs/clean-room/provenance.md`), which the
-  unit tests and the `lower` vectors check.
-
-It needs `--add-opens java.base/java.lang=ALL-UNNAMED --add-opens
-java.base/sun.text=ALL-UNNAMED`.
+Two earlier modes, `tables` and `breaks`, dumped JDK internals by
+reflection (the character predicates, the final-sigma "cased" set and the
+word `BreakIterator`'s tables). They were removed after the WP8 review:
+froe answers all of it from `crate::java` (the WP1 Unicode foundation and
+the WP8 word iterator and casing; see `docs/clean-room/provenance.md`),
+which the unit tests and the `lower` vectors check. The remaining modes
+reflect only on Lucene classes and need no `--add-opens`.
 
 ## Files
 
@@ -83,9 +81,8 @@ sources and `../resources/` copied beside the jobs):
         <lucene-analyzers-common-4.7.2-sources>/org/apache/lucene/analysis <work>
 
 then run `StemmersJudge jobs-stemmers.tsv` in the image as `../README.md`
-shows (with the two `--add-opens`), and copy `out/stemmers/*.tsv` here,
-except `tables.tsv` and `breaks.tsv` (compare them with the source's
-`data/` files instead). Seeds are fixed, so the files come out the same.
+shows, and copy `out/stemmers/*.tsv` here. Seeds are fixed, so the files
+come out the same.
 
 `jobs-stemmers-full.tsv` holds every word of every test data file and
 vocabulary above, and 20 000 random strings per locale for `lower`

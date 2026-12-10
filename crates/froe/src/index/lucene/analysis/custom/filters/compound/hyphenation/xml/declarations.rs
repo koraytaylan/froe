@@ -540,7 +540,7 @@ impl Scanner<'_> {
             self.scan_notation_reference(&name, saw_space)?;
         }
         let value = match &external {
-            None => Some(self.scan_entity_value()?),
+            None => Some(self.scan_entity_value(parameter, &name)?),
             Some(_) => None,
         };
         self.skip_markup_separator()?;
@@ -551,9 +551,6 @@ impl Scanner<'_> {
             )));
         }
         self.markup_depth -= 1;
-        if let Some(value) = &value {
-            self.entity_declared(parameter, &name, value.len())?;
-        }
         self.declare(name, parameter, notation, external, value);
         Ok(())
     }
@@ -667,39 +664,70 @@ impl Scanner<'_> {
     /// `scanEntityValue`: character references resolved, general entity
     /// references kept for the expansion; a supplementary character goes
     /// only to the non-normalized copy, so the value loses it.
-    fn scan_entity_value(&mut self) -> Result<Vec<u16>, XmlError> {
+    fn scan_entity_value(&mut self, parameter: bool, name: &[u16]) -> Result<Vec<u16>, XmlError> {
         let quote = self.require()?;
         self.advance();
         if quote != 0x22 && quote != 0x27 {
             return Err(self.fatal("OpenQuoteMissingInDecl"));
         }
         let previous = self.set_scan(Scan::Text);
-        let value = self.scan_entity_value_calls(quote);
+        let value = self.scan_entity_value_calls(quote, parameter, name);
         self.set_scan(previous);
         value
     }
 
     /// `scanLiteral` calls to the closing quote, and between them what
-    /// stopped each: a reference, or one character `scanChar` takes.
-    fn scan_entity_value_calls(&mut self, quote: u16) -> Result<Vec<u16>, XmlError> {
+    /// stopped each: a reference, or one character `scanChar` takes. What
+    /// each call and the step after it add to the value is counted against
+    /// the entity size limits there (a surrogate pair, which the value
+    /// loses, as one).
+    fn scan_entity_value_calls(
+        &mut self,
+        quote: u16,
+        parameter: bool,
+        name: &[u16],
+    ) -> Result<Vec<u16>, XmlError> {
         let mut value = Vec::new();
         loop {
             self.enter_text()?;
+            let before = value.len();
             if self.scan_entity_literal(quote, &mut value)? == Some(quote) {
+                self.entity_value_read(parameter, name, value.len() - before)?;
                 self.advance();
                 return Ok(value);
             }
             let unit = self.require()?;
-            let line_end = self.line_end_here();
-            if line_end || (unit != quote && chars::is_content(unit, self.xml11) && unit != 0x25) {
-                let previous = self.set_scan(Scan::Char);
-                self.advance();
-                self.set_scan(previous);
-                value.push(if line_end { 0x0A } else { unit });
-            } else if unit != quote {
-                self.scan_entity_value_markup(unit, &mut value)?;
-            }
+            let pair = usize::from((0xD800..=0xDBFF).contains(&unit));
+            self.scan_between_literals(quote, unit, &mut value)?;
+            self.entity_value_read(parameter, name, value.len() - before + pair)?;
         }
+    }
+
+    /// What `scanEntityValue` takes between two `scanLiteral` calls.
+    fn scan_between_literals(
+        &mut self,
+        quote: u16,
+        unit: u16,
+        value: &mut Vec<u16>,
+    ) -> Result<(), XmlError> {
+        let line_end = self.line_end_here();
+        if line_end || (unit != quote && chars::is_content(unit, self.xml11) && unit != 0x25) {
+            let previous = self.set_scan(Scan::Char);
+            self.advance();
+            self.set_scan(previous);
+            if line_end && self.peek_at(0).is_some() {
+                // `scanChar` takes a line end to column 1 and then counts
+                // the character it read: column 2 (probe `c4fuzz`, cases
+                // 734 and 1587, where the size check fails after it). A
+                // line end the stream ends with leaves column 1 for the
+                // premature end (local `hex` probe runs).
+                self.top_mut().column += 1;
+            }
+            value.push(if line_end { 0x0A } else { unit });
+        } else if unit != quote {
+            self.scan_entity_value_markup(unit, value)?;
+        }
+        Ok(())
     }
 
     /// `XMLEntityScanner.scanLiteral` in an entity value: line ends, then

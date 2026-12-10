@@ -35,6 +35,8 @@ mod image_cases;
 mod input;
 mod jdk_reader;
 mod jrt;
+#[cfg(test)]
+mod limit_cases;
 mod limits;
 mod loads;
 mod namespaces;

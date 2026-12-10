@@ -17,7 +17,7 @@ Headers checked on `openjdk/jdk21u` tag `jdk-21.0.10-ga`:
 | `com/sun/org/apache/xerces/internal/utils/XMLSecurityManager`, `utils/XMLLimitAnalyzer`; `jdk/xml/internal/XMLSecurityManager`, `XMLLimitAnalyzer`, `JdkConstants`, `JdkXmlUtils` | **GPLv2+CE (Oracle)** | §2 (limits) |
 | `com/sun/org/apache/xerces/internal/impl/XMLStreamReaderImpl`, `impl/PropertyManager`; `com/sun/xml/internal/stream/XMLInputFactoryImpl` | **GPLv2+CE (Oracle)** | §3 (StAX) |
 | `com/sun/xml/internal/stream/util/BufferAllocator`, `ThreadLocalBufferAllocator` | **GPLv2+CE (Oracle)** | §4 (buffer pool) |
-| `sun/nio/cs/StreamDecoder` (`InputStreamReader`'s engine) | GPLv2+CE | **Not here**: the Java charsets spec covers it (froe `tika/xml/decoder.rs`, `hyphenation/xml/java_reads.rs`). |
+| `sun/nio/cs/StreamDecoder` (`InputStreamReader`'s engine) | GPLv2+CE | **Not here**: the Java charsets spec covers it (froe `crate::java_charset`, which the XML readers use; the grammar reader's side is `hyphenation/xml/jdk_reader.rs`). |
 | `java.net.URI`, `URL`, URL handlers, `java.io.File` | GPLv2+CE | **Not here**: `spec-java-net-uri-url.md`. |
 
 **Message texts.** Every XML error message froe reproduces verbatim
@@ -54,16 +54,18 @@ image's `/opt/java/openjdk/conf/jaxp.properties` sets (non-comment lines):
 
 | Limit (property) | C1/C2 (Tika SAX/DOM) | C3 (StAX) | C4 (hyphenation) | Error key |
 |---|---|---|---|---|
-| entity expansions `jdk.xml.entityExpansionLimit` | **20** (set by Tika) | 64,000 (default) | 64,000 (default) **(see §6 risk)** | `EntityExpansionLimit` |
-| attributes per element `jdk.xml.elementAttributeLimit` | 10,000 | 10,000 | 10,000 (not modelled) | `ElementAttributeLimit` |
-| total entity size `jdk.xml.totalEntitySizeLimit` | 50,000,000 | 50,000,000 | 50,000,000 (not modelled) | `TotalEntitySizeLimit` |
-| single parameter entity `jdk.xml.maxParameterEntitySizeLimit` | 1,000,000 | 1,000,000 | 1,000,000 (not modelled) | `MaxEntitySizeLimit` |
-| general entity replacement `jdk.xml.entityReplacementLimit` | 3,000,000 | 3,000,000 | 3,000,000 (not modelled) | `EntityReplacementLimit` |
+| entity expansions `jdk.xml.entityExpansionLimit` | **20** (set by Tika) | 64,000 (default; fails at the 64,000th, §3.1) | 64,000 (default; modelled, §6) | `EntityExpansionLimit` |
+| attributes per element `jdk.xml.elementAttributeLimit` | 10,000 | 10,000 | 10,000 (modelled, §6) | `ElementAttributeLimit` |
+| total entity size `jdk.xml.totalEntitySizeLimit` | 50,000,000 | 50,000,000 | 50,000,000 (refused where reachable, §6) | `TotalEntitySizeLimit` |
+| single parameter entity `jdk.xml.maxParameterEntitySizeLimit` | 1,000,000 | 1,000,000 | 1,000,000 (refused where reachable, §6) | `MaxEntitySizeLimit` |
+| general entity replacement `jdk.xml.entityReplacementLimit` | 3,000,000 | 3,000,000 | 3,000,000 (refused where reachable, §6) | `EntityReplacementLimit` |
 | name length `jdk.xml.maxXMLNameLimit` | 1,000 | 1,000 | **1,000, set by `jaxp.properties`** | `MaxXMLNameLimit` |
 | single general entity size `jdk.xml.maxGeneralEntitySizeLimit` | 0 = unlimited (still adds to the total) | same | same | — |
 | element depth `jdk.xml.maxElementDepth` | 0 = unlimited | same | same | — |
 
-(verify each value by probe: §5.1.)
+Probed (`values.tsv`): every value as the table states. A
+`jdk.xml.entityExpansionLimit` system property overrides Tika's own 20
+in C1 (`values-reduced.tsv`).
 
 ### 2.2 What each limit counts (observable semantics)
 
@@ -82,20 +84,29 @@ the counting and comparison:
 - **Attributes per element**: checked after each attribute is added; the
   10,001st attribute fails.
 - **Name length**: a single name's length in UTF-16 units (element,
-  attribute, entity, PI target … as the scanners check them; also a
-  namespace URI value bound by the namespace scanner). Independent per
-  name, not accumulated.
+  attribute, entity, PI target … as the scanners check them). Independent
+  per name, not accumulated. A namespace declaration's URI longer than
+  1,000 also fails, naming the URI as the "entity", right after the
+  value: in C1, C2 and C4 only when the document has no DOCTYPE; the
+  StAX reader (C3) checks it with a DOCTYPE too (probe `cases`,
+  `*/name/namespace-uri*/*`).
 - **Total entity size**: one running total per parse, accumulating (a) the
   sizes of entity values as declared (general and parameter, in the DTD)
   and (b) the text scanned inside general entities. Fails when the total
   exceeds the limit, checked after each addition, whatever addition
   triggered it.
-- **Parameter entity size**: per parameter-entity name a running size;
-  the analyser keeps the maximum over names; fails when that maximum
-  exceeds the limit (also adds to the total).
+- **Parameter entity size**: per parameter-entity name a running size of
+  its declared values, added across redeclarations of the same name
+  (references add nothing to it); fails when any name's size exceeds the
+  limit; the declared values also add to the total (probe `reduced`,
+  `*/parameter/*`, `*/total/declared/*`).
 - **Entity replacement**: +1 for each node (element start, attribute name,
   entity reference …, as the scanners report) produced while inside a
-  general entity; fails when exceeding.
+  general entity; fails when exceeding. A built-in entity reference
+  (`&lt;` …): the SAX parser (C1) delivers its character before the
+  reference counts as a node, the StAX reader (C3) counts first, so its
+  character count at the failure is one lower (probe `reduced`,
+  `c3/replacement/builtin/*`).
 - Counters start at zero for each parse (a pooled parser reset by Tika
   keeps the *limits* but not the counts — verify by probe).
 - A failure is a fatal error (`SAXParseException` in SAX/DOM,
@@ -107,8 +118,9 @@ the counting and comparison:
 - C1/C2/C3: froe exposes only the error *key* (table above); the message
   text is not reproduced.
 - C4: the full message is reproduced, with line and column (Xerces'
-  location rules, Apache side). Only `MaxXMLNameLimit` is currently
-  modelled.
+  location rules, Apache side). The name, expansion and attribute
+  limits are modelled; the size and replacement limits are refused where
+  a grammar could reach them (§6).
 
 ### 2.4 The limit message (C4)
 
@@ -127,8 +139,16 @@ Arguments, observable:
   (set through the API), `jaxp.properties`. The other limit messages
   (`JAXP00010001` expansions, `JAXP00010002` attributes, `JAXP00010003`
   parameter entity size, `JAXP00010004` total size, entity replacement)
-  are in the same properties file with their own argument lists; build
-  them only if C4's other limits are modelled.
+  are in the same properties file with their own argument lists. Probed
+  (`cases`, `reduced`): the entity replacement code is `JAXP00010007`.
+  The expansion failure (C4) is a `SAXParseException` with no system
+  identifier at line 1, column 1 (where the started entity begins);
+  reading an external entity counts as an expansion, as parameter
+  entities and references in attribute values do. The attribute failure
+  reads `JAXP00010002:  Element "e" has more than "10,000" attributes,
+  "10,000" is the limit imposed by the JDK.` (two spaces after the
+  colon), right after the 10,001st attribute, with the document's system
+  identifier.
 
 ## 3. The SJSXP StAX reader (C3)
 
@@ -148,13 +168,17 @@ Xerces scanner as C1 (Apache), driven event by event:
    internal entities; their text arrives as character events); DTD
    supported (the internal subset is read and its declarations apply);
    the JDK default entity expansion limit **64,000** (Tika's limit of 20 is
-   not applied to StAX); other limits as §2.1.
-2. **External access refused.** A DOCTYPE with an external subset: the
-   internal subset is processed first, then the attempt to load the
-   external subset fails with a fatal error keyed `AccessExternalDTD`.
-   A reference to an *external* general entity fails with
-   `AccessExternalEntity`. Both surface as `XMLStreamException` from
-   `next()`.
+   not applied to StAX), which fails one count earlier than §2.2's rule:
+   the 64,000th expansion already fails (probe `cases`,
+   `c3/exp/flat/64000`); other limits as §2.1.
+2. **External DTDs and entities are read from the file system.** After
+   the internal subset, the reader loads an external subset when the
+   file exists and goes on without it when it does not; a reference to
+   an external general entity reads the file, and a missing one fails
+   with `FileNotFoundException` (probe `cases`, `c3/stax/external-*`,
+   `c3/stax/existing-external-*`). The outcome is the deployment's file
+   system, so froe refuses these documents as undecidable
+   (`Deployment`).
 3. **Event mapping** the XFA extractor consumes (froe maps them onto its
    SAX-like handler): `START_ELEMENT`/`END_ELEMENT` with namespace URI and
    local name; `CHARACTERS` (any chunking — the extractor concatenates);
@@ -164,11 +188,12 @@ Xerces scanner as C1 (Apache), driven event by event:
 4. **Fresh per-reader state.** A new reader starts with newly allocated,
    zero-filled buffers and fresh name objects (not taken from the
    thread's pool, §4). Consequences froe reproduces:
-   - where the SAX path's outcome would depend on a stale, recycled QName
-     (a start tag or attribute whose name scan fails without consuming
-     the character), the StAX reader reports the fatal error keyed
-     `ElementUnterminated` (start tag) or `EqRequiredInAttribute`
-     (attribute) — **(verify by probe)**;
+   - a start tag or attribute whose name scan fails without consuming
+     the character fails with `ElementUnterminated` (start tag) or
+     `EqRequiredInAttribute` (attribute) in both readers; the message
+     names the last element this parse scanned (`null` at the root), so
+     no outcome depends on an earlier parse and froe, which keeps only
+     the key, refuses nothing (probe `cases`, `*/stax/*-name-colon-1.1`);
    - a UCS-2 stream of odd byte length pairs its last byte with a zero.
 5. **Errors.** `next()` throws `XMLStreamException`; everything already
    delivered stays delivered (Tika records the exception and continues
@@ -176,7 +201,7 @@ Xerces scanner as C1 (Apache), driven event by event:
 
 ## 4. Thread-local buffer pool (C1, C2, C4)
 
-Observable behaviour (verify by probe):
+Observable behaviour (probed: `pool.tsv`, below):
 
 - SAX/DOM parsers obtain the reader byte buffers (8,192 bytes) and the
   entity character buffers (8,192 characters for the document entity,
@@ -190,6 +215,17 @@ Observable behaviour (verify by probe):
   the UCS-2 odd-final-byte pairing with a byte this reader never wrote,
   and any character-buffer read beyond the high-water mark.
 - StAX readers (C3) do not use the pool: zeros (§3.4).
+- Probed (`pool.tsv`): an odd-length UCS-2 document parsed after `<r/>`
+  is well-formed, after the filler document an error; froe refuses it as
+  `JvmHistory`.
+- **Rewrite scope (inventory R41b).** The tracking of what the current
+  parse wrote into the pooled buffers is R41-derived wherever it sits:
+  the entity character buffer and the UCS reader's byte buffer in
+  `tika/xml` (C1, C2; zeros for C3), and the UCS-2 reader's byte buffer
+  of the hyphenation grammar reader (`HX/reads.rs`, C4). A clean session
+  rebuilds it from the two bullets above and §3.4: for each buffer,
+  which positions this parse has written, and the refusal when a read or
+  the odd-byte pairing reaches a position it has not.
 
 ## 5. Black-box probe plan
 
@@ -222,13 +258,14 @@ involved (see `crates/froe/tests/fixtures/tika/xml/README.md`, `SaxDump.java`).
 
 ## 6. Risks and notes
 
-- **C4 models only the name limit.** The hyphenation grammar reader does
-  not count entity expansions (default 64,000), total entity size,
-  parameter entity size, replacement or attributes per element. A grammar
-  exceeding them (e.g. an expansion bomb in the internal subset) would
-  fail in the image with the corresponding `JAXP0001000x` message but is
-  not reproduced or refused by froe today. Probe 2 under C4 decides
-  whether these are reachable and must be added.
+- **C4 reaches every limit** (probe `cases`, `c4/*`; the plain parser
+  names `FEATURE_SECURE_PROCESSING` in the size messages). Expansions and
+  attributes per element are modelled exactly, message and location
+  included. The sizes and the replacement count, whose failure points
+  hang on how the scanners report what they read, are refused
+  (`Unsupported`) once a grammar's general entities start more than
+  3,000,000 units in all, a parameter entity is declared with more than
+  1,000,000 units, or the declared values pass 50,000,000.
 - Tika SAX keeps its limit of 20 across pool resets (froe's doc says
   "checked in the image"); re-verify with probe 2.
 
