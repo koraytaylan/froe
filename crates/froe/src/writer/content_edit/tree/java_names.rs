@@ -60,6 +60,16 @@ pub(crate) struct SegmentOrder {
     pub(crate) write_orders: Vec<(ContentPath, Vec<String>)>,
 }
 
+/// Whether `entry` is a stored entry its key does not find — one of two
+/// entries of one key, or one stored under another hash than its key's:
+/// no overlay child stands for it, and the commit's writer keeps or drops
+/// it as Oak's does (`crate::writer::oak_map_update`).
+fn is_passenger(children: &Children, entry: &super::oak_map::Entry) -> bool {
+    entry.record.is_some()
+        && !crate::java_name::is_java_only(&entry.child)
+        && !children.is_found(entry)
+}
+
 fn segments(root: &str) -> Vec<&str> {
     root[1..].split('/').collect()
 }
@@ -224,6 +234,9 @@ impl EditTree<'_> {
         let entries = children.entries();
         let mut renames: BTreeMap<String, String> = BTreeMap::new();
         for entry in &entries {
+            if is_passenger(children, entry) {
+                continue;
+            }
             let name = if children.is_found(entry) {
                 entry.name.clone()
             } else {
@@ -246,7 +259,11 @@ impl EditTree<'_> {
                 renames.insert(entry.child.clone(), name);
             }
         }
-        let held: Vec<&str> = entries.iter().map(|entry| entry.child.as_str()).collect();
+        let held: Vec<&str> = entries
+            .iter()
+            .filter(|entry| !is_passenger(children, entry))
+            .map(|entry| entry.child.as_str())
+            .collect();
         let provider = self.provider();
         let segments = segments(root);
         let Some(parent) = self.node_at_segments(&segments, false)? else {

@@ -664,3 +664,43 @@ fn the_interpolation_search_compares_keys_of_one_hash_in_order() {
     let deep = [(bucket | 2, "a"), (bucket | 7, "b")];
     assert_eq!(search(&deep, 1, bucket | 7, "b"), Some(1));
 }
+
+#[test]
+fn no_leaf_makes_the_interpolation_divide_by_zero() {
+    // `MapRecord.getEntry` divides by `qH - pH`; every leaf of up to four
+    // entries over boundary and colliding hashes, any keys in any order
+    // (sorted or not, as no writer produces), searched at the levels
+    // whose bounds differ most, finishes without Java's
+    // `ArithmeticException` — the invariant `interpolation_search`
+    // documents.
+    let hashes = [0u32, 5, 6, u32::MAX];
+    let keys = ["a", "b", "c"];
+    let choices = hashes.len() * keys.len();
+    for size in 1..=4u32 {
+        for combination in 0..choices.pow(size) {
+            let mut rest = combination;
+            let entries: Vec<(u32, &str)> = (0..size)
+                .map(|_| {
+                    let pick = rest % choices;
+                    rest /= choices;
+                    (hashes[pick % hashes.len()], keys[pick / hashes.len()])
+                })
+                .collect();
+            for level in [0, 1, 7] {
+                for hash in hashes {
+                    for key in ["a", "b", "c", "d"] {
+                        if let Err(error) = super::interpolation_search(
+                            entries.len(),
+                            level,
+                            hash,
+                            |position| Ok(entries[position].0),
+                            |position| Ok(entries[position].1.cmp(key)),
+                        ) {
+                            panic!("{entries:?} at level {level}, {hash} {key}: {error}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
