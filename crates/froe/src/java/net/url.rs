@@ -110,7 +110,7 @@ fn starts_with_ignoring_case(text: &[u16], prefix: &str) -> bool {
 
 /// Whether `name` (as written) may be a protocol: a letter, then letters,
 /// digits, `.`, `+` or `-`.
-fn is_valid_protocol(name: &[u16]) -> bool {
+fn is_protocol_name(name: &[u16]) -> bool {
     let Some((&first, rest)) = name.split_first() else {
         return false;
     };
@@ -153,7 +153,7 @@ impl Url {
             if unit == COLON {
                 // The name is lower-cased first, then checked.
                 let name = to_lower_case(&spec[scan_from..index]);
-                if is_valid_protocol(&name) {
+                if is_protocol_name(&name) {
                     protocol = Some(String::from_utf16_lossy(&name));
                     start = index + 1;
                 }

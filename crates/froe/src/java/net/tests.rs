@@ -235,6 +235,18 @@ fn random_uris_parse_as_in_the_image() {
 }
 
 #[test]
+fn the_ipv6_literal_grid_parses_as_in_the_image() {
+    check("uri-ipv6.tsv.gz", uri_case);
+}
+
+#[test]
+fn random_ipv6_literals_parse_as_in_the_image() {
+    let file = clean_room::load(&format!("{DIRECTORY}/uri-ipv6-fuzz-seed-20261211.tsv.gz"));
+    assert_eq!(file.seed(), Some(20_261_211));
+    file.compare(uri_case).assert_conforms();
+}
+
+#[test]
 fn hand_picked_references_resolve_as_in_the_image() {
     check("resolve.tsv.gz", resolve_case);
 }

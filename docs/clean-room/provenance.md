@@ -22,7 +22,7 @@ wait for the package to land.
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12) |
+| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11 (see "WP12 follow-up"); its review is pending |
 
 ## Detail template
 
@@ -1656,3 +1656,55 @@ Copy this section for each work package.
 - **Spec follow-up (dirty-room analyst, 2026-12-11):** the four
   corrections and the probe findings of `questions/wp12.md` folded into
   spec-java-net-uri-url §1 (current paths), §2.4, §2.7, §3 and §9.
+
+### WP12 follow-up — IPv6 literal parser rewrite (inventory R35b)
+
+- **Spec:** spec-java-net-uri-url.md §2.4 ("Rewrite scope (inventory
+  R35b)") and `questions/wp12.md` ("Points settled by probe").
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-11, on base `f03ccde`. The session had not read the region
+  before.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `provenance.md` was read in its
+  current form only; the git history of `java/net/uri.rs` was not viewed.
+- **Cut:** commit `ad9eecbe` (`refactor(net): cut the IPv6 literal parser
+  from the URI parser for the clean-room rewrite (R35b)`) removed `ipv6`,
+  `after_gap`, `hex_sequence`, `hex_digits` and `at_gap` (108 lines) with a
+  script that located each function by its signature line and matching
+  closing brace and printed only line numbers and counts; their bodies
+  were never displayed. Only then was the rest of `uri.rs` (the callers:
+  `ipv6_reference`, `dotted_quad`, `server`) read, plus `java/net/url.rs`.
+- **Inputs read besides the spec:** RFC 2373 §2.2, RFC 2732; the WP12
+  vectors (as data) and the new probe output.
+- **Design:** `ipv6_address` cuts the literal at its first `::` into a head
+  and a tail, splits each on `:` into pieces (`pieces`), and checks every
+  piece by its place (`Piece::Head`/`Piece::Tail`, first or not) in
+  `ipv6_piece`, which returns the bytes it stands for (2 per group, 4 for
+  the final dotted quad, read by the kept `dotted_quad`); the total is
+  compared with 16 at the end. Shape modelled on `url.rs`'s
+  `ipv6_pieces`.
+- **Renames (review follow-up):** `url.rs` `is_valid_protocol` →
+  `is_protocol_name`; `uri.rs` `Parser` → `UriScan`.
+- **Questions asked:** none; the probe findings are in `questions/wp12.md`
+  ("Follow-up: the IPv6 literal (R35b rewrite)").
+- **Probe program:** `NetProbe.java` gained the public-API-only modes
+  `uri-ipv6` and `uri-ipv6-fuzz SEED COUNT`.
+- **Vector files** (in `wp12-java-net/vectors.manifest`):
+  - `uri-ipv6.tsv.gz`: 21,804 cases — group counts 0–9 at every `::`
+    position (and none), a second `::` at every later position, a final
+    dotted quad, 54 malformed or edge tokens (hex lengths, bad hex, dotted
+    quads good/short/long/over 255/overflowing, stray `.`, `%`, `]`, `/`,
+    non-ASCII) at every group position of every shape, 24 scopes after 8
+    addresses, and every prefix and suffix of 6 literals, each in two
+    wrappers (`//[…]/`, `s://u@[…]:8/p`);
+  - `uri-ipv6-fuzz-seed-20261211.tsv.gz`: 20,000 seeded random literals.
+- **Local parity corpus (not committed):** `uri-ipv6-fuzz 7 200000`
+  (200,000 cases): 0 divergent fields, through
+  `java::net::tests::the_local_parity_corpus_matches_the_image`.
+- **Existing vectors:** every WP12 vector file (`uri`, `uri-sweep-*`,
+  `uri-fuzz`, `resolve`, `resolve-fuzz`, `url*`, `open*`, `file`,
+  `parse-int`) passes unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
