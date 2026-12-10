@@ -109,12 +109,19 @@ fn an_empty_binary_fails_before_any_parser() {
 }
 
 #[test]
-fn unknown_types_are_refused() {
-    let result = run(b"hello garbage\n", "application/x-unknown");
-    assert!(
-        matches!(result, Err(ExtractionError::Unsupported { .. })),
-        "{result:?}"
-    );
+/// A type no configured parser supports reaches `AutoDetectParser`'s
+/// fallback `EmptyParser`, which records only itself: the head holds
+/// Content-Type and one X-Parsed-By value, and the body stays empty (the
+/// pinned image's Oak-configured `AutoDetectParser` writes six newlines).
+fn unknown_types_reach_the_fallback_empty_parser() {
+    for media_type in [
+        "application/x-unknown",
+        "application/x-unknown; charset=UTF-8",
+        "garbage",
+    ] {
+        let result = run(b"hello garbage\n", media_type);
+        assert_eq!(result, Ok("\n".repeat(6)), "{media_type}");
+    }
 }
 
 /// `TextAndCSVParser` fails without a charset its detectors or the

@@ -55,14 +55,15 @@ pub(crate) fn trim(units: &[u16]) -> &[u16] {
     &units[start..end]
 }
 
-/// A Java string as metadata holds it; refused when it is not valid
-/// UTF-16. Unreachable from a document Xerces accepts (it rejects an
-/// unpaired surrogate in text and attribute values before the element
-/// ends), and kept because the handlers compare values: a lossy copy
-/// ([`crate::tika::metadata::head_value`]) would merge distinct ones.
-pub(crate) fn java_string(units: &[u16]) -> Result<String, Halt> {
-    String::from_utf16(units)
-        .map_err(|_| Halt::unsupported("a metadata value with a lone surrogate"))
+/// A Java string as metadata holds it. Every unit comes from Xerces's
+/// character and attribute events, and Xerces fails the parse at an
+/// unpaired surrogate (a character reference, an encoded surrogate in
+/// UTF-8 or UTF-16, in text or an attribute value, alone or as one half
+/// of a pair: `unpaired_surrogates_fail_the_parse`) before any handler
+/// sees it, so the units are always valid UTF-16 and the conversion
+/// loses nothing.
+pub(crate) fn java_string(units: &[u16]) -> String {
+    String::from_utf16_lossy(units)
 }
 
 /// The RDF namespace `ElementMetadataHandler` looks for bags in.
@@ -135,15 +136,15 @@ impl ElementMetadata {
         if self.is_matching(uri, local_name) {
             self.match_level -= 1;
             if self.match_level == 2 {
-                let value = java_string(trim(&self.bagged))?;
+                let value = java_string(trim(&self.bagged));
                 self.add_metadata(metadata, &value)?;
                 self.bagged.clear();
                 self.is_bagless = false;
             }
             if self.match_level == 0 && self.is_bagless {
-                let value = java_string(&self.bagless)?;
+                let value = java_string(&self.bagless);
                 if !value.is_empty() && !value.contains("Bag") {
-                    let value = java_string(trim(&self.bagless))?;
+                    let value = java_string(trim(&self.bagless));
                     self.add_metadata(metadata, &value)?;
                     self.bagless.clear();
                 }
@@ -243,6 +244,87 @@ mod tests {
         assert_eq!(decode_base64(&units("aGVsbG8=ignored")), b"hello");
         assert_eq!(decode_base64(&units("a")), b"");
         assert_eq!(decode_base64(&units("-_-_")), [0xFB, 0xFF, 0xBF]);
+    }
+
+    /// What [`java_string`] rests on: Xerces in the image (`DcXMLParser`,
+    /// `Probe.java`) fails every one of these documents with `XML parse
+    /// error`, and accepts the pair.
+    #[test]
+    fn unpaired_surrogates_fail_the_parse() {
+        use crate::java_charset::JdkCharsets;
+        use crate::tika::{ExtractionError, Metadata, Options};
+        let head = |encoding: &str| format!("<?xml version=\"1.0\" encoding=\"{encoding}\"?>\n");
+        let doc = |attribute: &str, text: &str| {
+            format!(
+                "<r xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title a=\"{attribute}\">\
+                 {text}</dc:title></r>"
+            )
+        };
+        let utf8 = |attribute: &str, text: &str| {
+            let raw = [0xED, 0xA0, 0x80];
+            let mut out = Vec::new();
+            for byte in (head("UTF-8") + &doc(attribute, text)).bytes() {
+                if byte == b'@' {
+                    out.extend_from_slice(&raw);
+                } else {
+                    out.push(byte);
+                }
+            }
+            out
+        };
+        let utf16 = |attribute: &str, text: &str, unit: u16| -> Vec<u8> {
+            (head("UTF-16LE") + &doc(attribute, text))
+                .encode_utf16()
+                .map(|found| {
+                    if found == u16::from(b'@') {
+                        unit
+                    } else {
+                        found
+                    }
+                })
+                .flat_map(u16::to_le_bytes)
+                .collect()
+        };
+        let rejected = [
+            utf8("x", "a&#xD800;b"),
+            utf8("a&#xDC00;", "t"),
+            utf8("x", "a@b"),
+            utf8("a@", "t"),
+            utf16("x", "a@b", 0xD800),
+            utf16("a@", "t", 0xDC00),
+            // A pair whose high half is a character reference.
+            [
+                head("UTF-8").into_bytes(),
+                doc("x", "a&#xD83D;\u{1}b")
+                    .into_bytes()
+                    .into_iter()
+                    .flat_map(|byte| {
+                        if byte == 1 {
+                            vec![0xED, 0xB8, 0x80]
+                        } else {
+                            vec![byte]
+                        }
+                    })
+                    .collect(),
+            ]
+            .concat(),
+        ];
+        let parse = |content: &[u8]| {
+            let options = Options {
+                write_limit: None,
+                charsets: &JdkCharsets,
+            };
+            crate::tika::parse(content, "application/xml", &mut Metadata::new(), options)
+        };
+        for content in rejected {
+            assert!(
+                matches!(parse(&content), Err(ExtractionError::Failed { .. })),
+                "{}",
+                String::from_utf8_lossy(&content)
+            );
+        }
+        let pair = parse(&utf8("x", "a&#x1F600;b")).expect("a pair parses");
+        assert!(pair.ends_with("  a\u{1F600}b\n"));
     }
 
     #[test]

@@ -27,8 +27,7 @@ const MODIFIER: Property = Property::composite(
 /// # Errors
 ///
 /// As [`super::parse`]: [`ExtractionError::Failed`] when the image's parse
-/// throws, [`ExtractionError::Unsupported`] when the caller's charsets
-/// lack UTF-16LE.
+/// throws.
 pub fn parse_ms_owner(
     content: &[u8],
     media_type: &str,
@@ -46,7 +45,7 @@ pub fn parse_ms_owner(
 }
 
 /// The leaf parser's `parse`, for `registry::run`.
-pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
+pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Options<'_>) -> Step {
     // `IOUtils.readFully(stream, asciiNameBytes)`: EOFException.
     let Some(chunk) = content.get(..ASCII_CHUNK_LENGTH) else {
         document.bytes_read = content.len() as u64;
@@ -89,7 +88,9 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         return Err(Halt::failed("EOFException: the unicode name is truncated"));
     };
     document.bytes_read = (start + unicode.len()) as u64;
-    let unicode_name = decode(options, "UTF-16LE", unicode)?;
+    // The JDK's UTF-16LE decoder replaces every unpaired surrogate.
+    let unicode_name =
+        String::from_utf16_lossy(&super::charsets::decode_fixed("UTF-16LE", unicode));
     document.metadata.set(&MODIFIER, &unicode_name);
     document.end_document()
 }
@@ -107,13 +108,4 @@ pub(crate) fn us_ascii(bytes: &[u8]) -> String {
             }
         })
         .collect()
-}
-
-/// `new String(bytes, charset)` through the caller's JDK decoders.
-fn decode(options: Options<'_>, charset: &str, bytes: &[u8]) -> Step<String> {
-    options
-        .charsets
-        .decode(charset, bytes)
-        .map(|units| String::from_utf16_lossy(&units))
-        .ok_or_else(|| Halt::unsupported(format!("the {charset} decoder is not available")))
 }

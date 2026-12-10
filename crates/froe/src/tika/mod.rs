@@ -215,29 +215,14 @@ pub fn parse_units(
 ) -> Result<Vec<u16>, ExtractionError> {
     // `AutoDetectParser.parse`: the detected type replaces Content-Type,
     // and an empty stream throws `ZeroByteFileException` before any parser.
-    metadata.set_name("Content-Type", media_type);
+    let media_type = detect(media_type);
+    metadata.set_name("Content-Type", &media_type);
     if content.is_empty() {
         return Err(ExtractionError::failed(
             "ZeroByteFileException: InputStream must have > 0 bytes",
         ));
     }
-    let Some(parser) = registry::leaf_parser(media_type) else {
-        return Err(ExtractionError::unsupported(format!(
-            "{media_type} is not a type the image's Tika parses"
-        )));
-    };
-    // `CompositeParser.parse` records each level it passes: the
-    // configuration's composite, then — for every parser but the
-    // configuration's own `EmptyParser` — Oak's `DefaultParser`, which under
-    // `OSGi` holds the `DefaultParser` tika-parsers' bundle activator
-    // registers as a service, and finally the leaf.
-    metadata.add_name("X-Parsed-By", "org.apache.tika.parser.CompositeParser");
-    let leaf_class = parser.class_name();
-    if leaf_class != "org.apache.tika.parser.EmptyParser" {
-        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
-        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
-    }
-    metadata.add_name("X-Parsed-By", leaf_class);
+    let parser = registry::choose_parser(metadata, &media_type);
     let mut document = sink::Document::new(metadata, options.write_limit);
     let outcome = registry::run(parser, content, &mut document, options);
     document.finish_units(outcome)
@@ -267,18 +252,14 @@ pub fn parse_blob(
     options: Options<'_>,
     blob: &BlobContext<'_>,
 ) -> Result<Vec<u16>, ExtractionError> {
-    metadata.set_name("Content-Type", media_type);
+    let media_type = detect(media_type);
+    metadata.set_name("Content-Type", &media_type);
     if content.is_empty() {
         return Err(ExtractionError::failed(
             "ZeroByteFileException: InputStream must have > 0 bytes",
         ));
     }
-    let Some(parser) = registry::leaf_parser(media_type) else {
-        return Err(ExtractionError::unsupported(format!(
-            "{media_type} is not a type the image's Tika parses"
-        )));
-    };
-    record_parsed_by(metadata, parser);
+    let parser = registry::choose_parser(metadata, &media_type);
     let mut document = sink::Document::new(metadata, options.write_limit);
     let outcome = match parser {
         registry::LeafParser::IptcAnpa => {
@@ -288,7 +269,7 @@ pub fn parse_blob(
         }
         registry::LeafParser::JavaClass => class::parse_from(content, &mut document, blob.stream),
         registry::LeafParser::Mif => mif::parse_from(content, &mut document, options, blob.stream),
-        registry::LeafParser::Other(registry::TEXT_AND_CSV) => {
+        registry::LeafParser::TextAndCsv => {
             registry::parse_text_and_csv(content, &mut document, blob.stream)
         }
         _ => registry::run(parser, content, &mut document, options),
@@ -296,17 +277,13 @@ pub fn parse_blob(
     document.finish_units(outcome)
 }
 
-/// `CompositeParser.parse`'s `X-Parsed-By` values: the configuration's
-/// composite, then — for every parser but the configuration's own
-/// `EmptyParser` — Oak's `DefaultParser`, which under `OSGi` holds the
-/// `DefaultParser` tika-parsers' bundle activator registers as a service,
-/// and finally the leaf.
-fn record_parsed_by(metadata: &mut Metadata, parser: registry::LeafParser) {
-    metadata.add_name("X-Parsed-By", "org.apache.tika.parser.CompositeParser");
-    let leaf_class = parser.class_name();
-    if leaf_class != "org.apache.tika.parser.EmptyParser" {
-        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
-        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
-    }
-    metadata.add_name("X-Parsed-By", leaf_class);
+/// `AutoDetectParser.parse` with Oak's `TypeDetector`: the type is
+/// `MediaType.parse` of the `Content-Type`, printed
+/// (`application/octet-stream` where it does not parse); the parser is
+/// then [`registry::choose_parser`]'s.
+fn detect(media_type: &str) -> String {
+    crate::tika_text::media_type::MediaType::parse_any(media_type).map_or_else(
+        || "application/octet-stream".to_owned(),
+        |parsed| parsed.to_string(),
+    )
 }

@@ -10,15 +10,12 @@ impl JavaCharsets for NoCharsets {
     }
 }
 
-/// Every type reaches a parser froe runs, except `TextAndCSVParser`'s.
+/// Every type reaches a parser froe runs.
 #[test]
-fn every_parser_but_text_and_csv_is_dispatched() {
+fn every_listed_type_is_dispatched() {
     for (index, (media_type, _)) in TYPES.iter().enumerate() {
         let parser = leaf_parser(media_type).expect("a listed type");
         assert_eq!(parser.class_name(), CLASSES[index], "{media_type}");
-        if let LeafParser::Other(class) = parser {
-            assert_eq!(class, TEXT_AND_CSV, "{media_type}");
-        }
     }
 }
 
@@ -37,7 +34,7 @@ fn a_message_resolves_to_text_and_csv() {
     );
     assert_eq!(
         composite_leaf_parser("message/rfc822"),
-        LeafParser::Other(TEXT_AND_CSV)
+        LeafParser::TextAndCsv
     );
     // The registry normalizes an alias before the lookup.
     assert_eq!(composite_leaf_parser("text/xml"), LeafParser::DcXml);

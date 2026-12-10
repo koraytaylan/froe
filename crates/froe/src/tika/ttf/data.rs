@@ -12,39 +12,21 @@ pub(super) fn fail<T>(reason: &str) -> Step<T> {
     )))
 }
 
-/// Loop iterations allowed before the parse is refused: the counts in a
-/// font are unsigned shorts and tables can be revisited through offsets, so
-/// a hostile font can make fontbox read billions of times without failing.
-const BUDGET: u64 = 50_000_000;
-
 /// The font data and the stream position.
 pub(super) struct Data<'a> {
     pub(super) bytes: &'a [u8],
     pub(super) position: u64,
-    budget: u64,
 }
 
 impl<'a> Data<'a> {
     /// A stream over `bytes`, at 0.
     pub(super) fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            position: 0,
-            budget: BUDGET,
-        }
+        Self { bytes, position: 0 }
     }
 
     /// `getOriginalDataSize`.
     pub(super) fn size(&self) -> u64 {
         self.bytes.len() as u64
-    }
-
-    /// Counts a unit of work; refuses the parse past the budget.
-    pub(super) fn spend(&mut self, units: u64) -> Step {
-        self.budget = self.budget.checked_sub(units).ok_or_else(|| {
-            Halt::unsupported("a font whose tables make fontbox loop more than 50 million times")
-        })?;
-        Ok(())
     }
 
     /// `seek`: negative or past `Integer.MAX_VALUE` is an `IOException`.

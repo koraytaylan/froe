@@ -13,9 +13,11 @@
 //! sees no encoding detector (they live in the tika-parsers bundle): the
 //! composite detector answers nothing for every input — an HTML
 //! `<meta charset>` included, as the vectors show — and without a
-//! `charset` parameter on the `Content-Type`, `AutoDetectReader` throws
-//! `TikaException("Failed to detect the character encoding of a
-//! document")`. Every parse therefore fails after the heading; the heading
+//! `charset` parameter on the `Content-Type` that `CharsetUtils.forName`
+//! resolves, `AutoDetectReader` throws `TikaException("Failed to detect
+//! the character encoding of a document")`. With one, the reader opens and
+//! `new CSVParser` throws `NoClassDefFoundError` (the image has no
+//! commons-csv). Every parse therefore fails after the heading; the heading
 //! matters only to a write limit that stops the parse first.
 
 use super::metadata::Metadata;
@@ -31,9 +33,8 @@ const CLASS: &str = "org.apache.tika.parser.isatab.ISArchiveParser";
 /// # Errors
 ///
 /// [`ExtractionError::Failed`] for every input the image parses (the
-/// encoding detection fails after the study heading);
-/// [`ExtractionError::Unsupported`] when the `Content-Type` carries a
-/// `charset` parameter, which would decide the encoding instead.
+/// encoding detection, or the CSV parser's linkage, fails after the study
+/// heading).
 pub fn parse_isatab(
     content: &[u8],
     media_type: &str,
@@ -45,11 +46,6 @@ pub fn parse_isatab(
 
 /// The leaf parser's `parse`, for `registry::run`.
 pub(crate) fn parse(_content: &[u8], document: &mut Document<'_>, _options: Options<'_>) -> Step {
-    if super::mif::content_type_has_charset(document.metadata) {
-        return Err(Halt::unsupported(
-            "ISArchiveParser: a Content-Type charset parameter decides the encoding",
-        ));
-    }
     // `parseInvestigation` finds no `i_*.txt`; `parseStudy` writes the
     // heading (`element` skips only an empty value, and this one never is).
     let identifier = document

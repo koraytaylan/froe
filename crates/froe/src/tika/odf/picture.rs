@@ -35,11 +35,22 @@ pub(super) fn parse_picture(
     document: &mut Document<'_>,
     options: Options<'_>,
 ) -> Step {
-    let (bytes, end) = entry.read_rest();
+    let is_picture = name.contains("Pictures/");
+    // Past the detector's prefix only a parser that reads on needs the
+    // data; for the others the rest is inflated but not held, however
+    // large it grows.
+    let (bytes, end) = entry.read_rest(DETECTOR_PREFIX, &mut |prefix| {
+        let prefix = &prefix[..DETECTOR_PREFIX];
+        if !is_picture {
+            return reads_past_prefix(prefix, None);
+        }
+        mime::detect(prefix, Some(name), options.charsets).map_or(true, |media_type| {
+            reads_past_prefix(prefix, Some(&media_type))
+        })
+    });
     if end.as_ref().is_err_and(Halt::is_refusal) {
         return end;
     }
-    let is_picture = name.contains("Pictures/");
     if end.is_err() && bytes.len() < DETECTOR_PREFIX && is_picture {
         // The detector's read of its prefix throws.
         return end;
@@ -72,6 +83,22 @@ pub(super) fn parse_picture(
     }
 }
 
+/// Whether the parser Oak's `AutoDetectParser` picks for an entry of
+/// `media_type` (its `Content-Type`, none for a thumbnail) reads past the
+/// first `prefix` bytes: not one that writes nothing, cannot link, or is
+/// `TextAndCSVParser` finding no charset there.
+fn reads_past_prefix(prefix: &[u8], media_type: Option<&str>) -> bool {
+    let mut metadata = Metadata::new();
+    if let Some(media_type) = media_type {
+        metadata.set_name("Content-Type", media_type);
+    }
+    match registry::composite_leaf_parser(media_type.unwrap_or("application/octet-stream")) {
+        LeafParser::Empty | LeafParser::Absent(_) | LeafParser::Unlinked(..) => false,
+        LeafParser::TextAndCsv => !registry::text_and_csv_finds_no_charset(prefix, &metadata),
+        _ => true,
+    }
+}
+
 /// An entry whose data fails (`end`) after the detector's prefix.
 fn failing_entry(bytes: &[u8], metadata: &Metadata, end: Step) -> Step {
     let media_type = metadata
@@ -89,11 +116,7 @@ fn failing_entry(bytes: &[u8], metadata: &Metadata, end: Step) -> Step {
             "NoClassDefFoundError: {}",
             missing.replace('.', "/")
         ))),
-        LeafParser::Other(registry::TEXT_AND_CSV)
-            if registry::text_and_csv_finds_no_charset(bytes, metadata) =>
-        {
-            end
-        }
+        LeafParser::TextAndCsv if registry::text_and_csv_finds_no_charset(bytes, metadata) => end,
         other => Err(Halt::unsupported(format!(
             "a picture whose entry fails while {} reads it",
             other.class_name()

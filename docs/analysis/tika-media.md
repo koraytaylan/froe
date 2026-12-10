@@ -217,32 +217,33 @@ Each mismatch throws `TikaException` before any output. Then it sets
 How the values are formatted:
 
 - Numbers use `Double.toString`.
-- Dates use `new Date((long) d).toString()` in UTC.
+- Dates use `new Date((long) d).toString()` in UTC, Julian before
+  1582-10-15 (a BCE year prints as its year of era).
 - Objects and arrays use `HashMap.toString`, in `HashMap` iteration order.
-  froe models the table, its resizes and the treeify threshold.
+  froe models JDK 21's table: its resizes, and tree bins (`treeifyBin`,
+  `putTreeVal`, `moveRootToFront`, `split` on resize, the red-black
+  balancing), whose `next` order is the iteration order
+  (`tika/jlang/hash_map.rs`, pinned by orders the image printed).
 - Strict arrays use `ArrayList.toString`.
 - Type 13 is the string `UNDEFINED`; unknown types are `null`.
 
 The output is the head only, so the metadata count and `dc:title` are what
 show.
 
-froe refuses three cases:
-
-- a key that the caller's charsets cannot decode as UTF-8;
-- a `HashMap` bin that becomes a tree (iteration order then depends on
-  `TreeNode` ordering);
-- a date before 1582-10-15, which `Date` prints in the Julian calendar.
-
-It also refuses nesting deeper than 1000, where the JVM's stack could
-overflow (`Undecidable::StackDepth`). The UTF-8 refusal is unreachable with
-the production `JdkCharsets`.
+froe refuses only nesting deeper than 1000, where the JVM's stack could
+overflow (`Undecidable::StackDepth`). Keys decode with the JDK's UTF-8
+decoder itself (`charsets::decode_fixed`).
 
 ## 5. `ImageParser` for `image/x-jbig2`
 
 `ImageIO.getImageReadersByMIMEType("image/x-jbig2")` is empty in the image.
-The parser reads nothing and writes the head only. froe refuses an input
-whose metadata already holds the names the parser would copy from an ImageIO
-tree, which Oak never passes.
+The parser reads nothing, and `ImageParser`'s translation of the ImageIO
+names runs over the metadata it was handed: `CommentExtensions
+CommentExtension` and `markerSequence com` become `comment` and
+`w:comments`, `Data BitsPerSample` becomes `tiff:BitsPerSample` (one
+trailing space stripped). That metadata is Oak's per-property `Metadata`,
+an input froe receives, so no earlier parse's state is involved. The text
+is the head only.
 
 ## 6. Vectors
 

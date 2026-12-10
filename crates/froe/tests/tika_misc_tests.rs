@@ -105,6 +105,17 @@ fn class_matches_the_images_tika() {
     tika_leaf::check_corpus("class", froe::tika::class::parse_class, 0, true);
 }
 
+/// Dynamic constants as a static field's `ConstantValue` (nested, with a
+/// null-string handle, a non-handle bootstrap method, an index past the
+/// bootstrap methods, an argument that is the constant itself) and
+/// attribute lengths that point back, so ASM loops through a cycle 65 535
+/// times (`tests/fixtures/tika/class-asm`, `gen_asm.py`'s classes as the
+/// image's `ClassParser` read them).
+#[test]
+fn dynamic_constants_and_attribute_cycles_match_the_images_tika() {
+    tika_leaf::check_corpus("class-asm", froe::tika::class::parse_class, 0, true);
+}
+
 #[test]
 fn ttf_matches_the_images_tika() {
     tika_leaf::check_corpus("ttf", froe::tika::ttf::parse_ttf, 0, true);

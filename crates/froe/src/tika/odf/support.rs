@@ -3,15 +3,20 @@
 //! them, and parsing a zip entry with the image's Xerces as the container
 //! sees the outcome.
 
-use crate::tika::JavaCharsets;
 use crate::tika::sink::{Halt, Step};
 use crate::tika::xml::sax::{self, Attribute, ContentHandler, SaxError};
+use crate::tika::{JavaCharsets, Undecidable};
 use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::tika::sink::Document;
 use crate::tika::xml::sax::ByteStream;
 use crate::tika::zip::{EntryEnd, ZipEntry, ZipInputStream};
+
+/// The longest entry `IOUtils.toString` is taken to hold: a `String` of
+/// as many chars (twice the bytes) and the buffers it grows through, past
+/// which whether the JVM's heap holds them decides the outcome.
+const STRING_LIMIT: usize = 1 << 28;
 
 /// `String.trim()`: strips every char up to U+0020 from both ends.
 pub(crate) fn java_trim(text: &str) -> &str {
@@ -71,11 +76,11 @@ pub(crate) fn parse_int(text: &str) -> JavaInt {
     i32::try_from(value).map_or(JavaInt::Invalid, JavaInt::Value)
 }
 
-/// A Java `String` of UTF-16 units; a lone surrogate (which no Xerces
-/// parse produces from well-formed input) is refused.
-pub(crate) fn string(units: &[u16]) -> Result<String, Halt> {
-    String::from_utf16(units)
-        .map_err(|_| Halt::unsupported("a lone surrogate in an XML value or text"))
+/// A Java `String` of UTF-16 units from Xerces's events, which never hold
+/// an unpaired surrogate (Xerces fails the parse first; see
+/// [`crate::tika::xml::leaf::java_string`]): the conversion loses nothing.
+pub(crate) fn string(units: &[u16]) -> String {
+    crate::tika::xml::leaf::java_string(units)
 }
 
 /// `Attributes.getValue(uri, localName)`.
@@ -144,17 +149,27 @@ impl Entry<'_, '_> {
         Rc::clone(&self.position)
     }
 
-    /// The rest of the entry's data, read to its end (`IOUtils.toString`,
-    /// or `TikaInputStream` handing the entry to an embedded parse, whose
-    /// failure fails the parse with nothing written in between).
+    /// The rest of the entry's data, read to its end by
+    /// `IOUtils.toString(zip, UTF_8)` (the `mimetype` entry), whose
+    /// failure fails the parse.
+    ///
+    /// # Errors
+    ///
+    /// The entry's failure; [`Undecidable::Heap`] for an entry inflating
+    /// past [`STRING_LIMIT`], which Java holds whole as a `String`.
     pub(crate) fn read_all(&mut self) -> Result<Vec<u8>, Halt> {
-        let data = self.zip.read_entry();
+        let data = self
+            .zip
+            .read_entry_keeping(STRING_LIMIT + 1, &mut |_| false);
         self.position.set(self.zip.position());
+        if data.length > STRING_LIMIT as u64 {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                "a zip entry past 256 MiB that IOUtils.toString holds whole in the JVM's heap",
+            ));
+        }
         match data.end {
             EntryEnd::Complete => Ok(data.bytes),
-            EntryEnd::Oversized => Err(Halt::unsupported(
-                "a zip entry inflating past 256 MiB, which froe does not hold",
-            )),
             EntryEnd::ThrowsAfter(error) | EntryEnd::ThrowsWithin(error) => {
                 Err(Halt::failed(error.to_string()))
             }
@@ -162,16 +177,19 @@ impl Entry<'_, '_> {
     }
 
     /// The rest of the entry's data as far as it inflates, and how the
-    /// reads end: an embedded document's detector reads the first 64 KiB
-    /// of it before its parser reads on.
-    pub(crate) fn read_rest(&mut self) -> (Vec<u8>, Step) {
-        let data = self.zip.read_entry();
+    /// reads end: an embedded document's detector reads the first
+    /// `decide_at` bytes of it, and `keep`, shown them, says whether its
+    /// parser reads on (else the rest is inflated and checked but not
+    /// held).
+    pub(crate) fn read_rest(
+        &mut self,
+        decide_at: usize,
+        keep: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> (Vec<u8>, Step) {
+        let data = self.zip.read_entry_keeping(decide_at, keep);
         self.position.set(self.zip.position());
         let end = match data.end {
             EntryEnd::Complete => Ok(()),
-            EntryEnd::Oversized => Err(Halt::unsupported(
-                "a zip entry inflating past 256 MiB, which froe does not hold",
-            )),
             EntryEnd::ThrowsAfter(error) | EntryEnd::ThrowsWithin(error) => {
                 Err(Halt::failed(error.to_string()))
             }

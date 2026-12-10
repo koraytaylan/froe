@@ -106,9 +106,12 @@ over it; entries in archive order (`handleZipStream`):
   `finally` (a Xerces error is a swallowed `TikaException`; the
   container's write limit or ratio check propagates), and its own newline
   after it. froe refuses every other parser (PDF, flat ODF, ...). The
-  entry is read whole first; a read failure fails the parse, except one
-  past the detector's 64 KiB prefix in an XML picture (refused: the write
-  limit may come first). A `SecureContentHandler` ratio failure inside an
+  entry is read whole first, except where its parser reads nothing past
+  the detector's 64 KiB prefix (`EmptyParser`, an absent or unlinked
+  parser, `TextAndCSVParser` finding no charset): the rest is then
+  inflated and checked without being held, however large. A read failure
+  fails the parse, except one past the prefix in an XML picture (refused:
+  the write limit may come first). A `SecureContentHandler` ratio failure inside an
   XML picture is refused (froe's input position lags Java's there);
 - `Basic/` macros: not extracted (`extractMacros` is false in Oak's
   configuration).
@@ -149,8 +152,9 @@ first body content, with the metadata read by then: `meta.xml` before
 - **Quirks kept.** `NSNormalizerContentHandler` maps element namespaces
   `http://openoffice.org/2000/X` but passes the original attributes, so
   OpenOffice 1.x attributes (`text:style-name`, `text:outline-level`) are
-  not seen. Ignorable whitespace would be written: Xerces reports it only
-  under a DTD declaring element content, which froe refuses.
+  not seen. Ignorable whitespace is written: Xerces reports it only under
+  a DTD declaring element content, and `XHTMLContentHandler` passes it on
+  filtered, without starting the body (pinned against the image).
 
 ### `OpenDocumentMetaParser`
 

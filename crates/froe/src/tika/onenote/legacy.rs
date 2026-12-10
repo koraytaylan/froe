@@ -17,9 +17,8 @@
 //! (`UUID.nameUUIDFromBytes`, which never throws), the reserved field, and
 //! the 32-bit stream object header with its optional compact length.
 
-use super::store::{Fault, Outcome};
+use super::store::Outcome;
 use super::walker::from_halt;
-use crate::tika::Options;
 use crate::tika::sink::Document;
 
 /// Where `AlternativePackaging` reads its packaging start header.
@@ -76,12 +75,8 @@ const MINIMUM_STRING_LENGTH: usize = 8;
 /// at a buffer's last byte; the string being collected is not reset
 /// between buffers, so one that crosses a buffer boundary is written once
 /// at the boundary and again, whole, where it ends.
-pub(super) fn dump_strings(
-    content: &[u8],
-    document: &mut Document<'_>,
-    options: Options<'_>,
-) -> Outcome {
-    let mut dumper = Dumper { document, options };
+pub(super) fn dump_strings(content: &[u8], document: &mut Document<'_>) -> Outcome {
+    let mut dumper = Dumper { document };
     dumper.scan(content, ascii_scan)?;
     dumper.scan(content, utf16_scan)
 }
@@ -91,12 +86,11 @@ pub(super) fn dump_strings(
 type Scan = fn(&[u8], &mut Vec<u8>, &mut dyn FnMut(&[u8]) -> Outcome) -> Outcome;
 
 /// The dump's output side.
-struct Dumper<'d, 'm, 'o> {
+struct Dumper<'d, 'm> {
     document: &'d mut Document<'m>,
-    options: Options<'o>,
 }
 
-impl Dumper<'_, '_, '_> {
+impl Dumper<'_, '_> {
     /// One scan over the file, buffer by buffer.
     fn scan(&mut self, content: &[u8], scan: Scan) -> Outcome {
         let mut run = Vec::new();
@@ -113,11 +107,7 @@ impl Dumper<'_, '_, '_> {
     /// letters (and, by Tika's slip, of positions that are whitespace code
     /// points) is above 0.6.
     fn write_if_useful(&mut self, bytes: &[u8]) -> Outcome {
-        let Some(text) = self.options.charsets.decode("ISO-8859-1", bytes) else {
-            return Err(Fault::refused(
-                "OneNoteParser: froe does not have the ISO-8859-1 decoder",
-            ));
-        };
+        let text = crate::tika::charsets::decode_fixed("ISO-8859-1", bytes);
         let has_second_word = text
             .iter()
             .position(|&unit| unit == u16::from(b' '))

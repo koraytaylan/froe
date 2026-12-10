@@ -346,7 +346,9 @@ impl<'m> Document<'m> {
         self.ignorable_whitespace(&[u16::from(b'\n')])
     }
 
-    fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+    /// `XHTMLContentHandler.ignorableWhitespace`, which it inherits from
+    /// `SafeContentHandler`: filtered, and no lazy head.
+    pub(crate) fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
         self.set_passing_whitespace(true);
         let step = self.filtered(units);
         self.set_passing_whitespace(false);

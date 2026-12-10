@@ -116,12 +116,14 @@ Ported: `MIFParser`, `MIFExtractor`, `MIFContentHandler`, the parts of
   `x-user-defined` is `windows-1252`, and the first name the JDK supports
   wins, as `CharsetUtils.forName` resolves it (the 914 names, and the IANA
   list, are dumped from the image). The patterns are matched by hand,
-  following the backtracking that can change a group. No charset and no
-  `charset` parameter on the type: `TikaException`, no text.
+  following the backtracking that can change a group. Without one,
+  `AutoDetectReader` falls back on the `charset` parameter of the
+  `Content-Type` (`MediaType.parse`, its charset-first pattern included,
+  then `CharsetUtils.forName`). Neither: `TikaException`, no text.
 - **Reader.** The input is decoded in that charset with the JDK's
-  `REPLACE` semantics, through `JavaCharsets` (an undecodable charset is
-  refused). `AutoDetectReader` marks with a read-ahead limit of 1 and reads
-  past one U+FEFF.
+  `REPLACE` semantics by froe's `InputStreamReader` and `BufferedReader`
+  ports (`java_charset::stream`). `AutoDetectReader` marks with a
+  read-ahead limit of 1 and reads past one U+FEFF.
 - **Version.** The first line, up to its first `>`, must match
   `<MIFFile (\d*)` with digits giving at least 8. `<MIFFile 8.00>` and
   `<MIFFile 9.00>` fail (`.` is not a digit); `<MIFFile >` throws
@@ -141,11 +143,10 @@ Ported: `MIFParser`, `MIFExtractor`, `MIFContentHandler`, the parts of
   be at) or the whole input: the line must end before char 8192. Over a
   block-list segment binary (16512 bytes or more, `available()` 0) it is
   what the first 8192 bytes decode to, an incomplete trailing sequence
-  held back: the terminator must be among those chars. froe decodes the
-  first 8192 bytes alone and compares; a charset whose decode of them
-  differs before the terminator (none of the JDK's stateless ones) is
-  refused. `parse_mif` assumes the segment store without a data store
-  (`BlobStream::segment`), `parse_mif_from` takes the stream.
+  held back: the terminator must be among those chars. froe runs the
+  reader itself over the stream's `available()`, so the first fill is
+  exact for every charset. `parse_mif` assumes the segment store without a
+  data store (`BlobStream::segment`), `parse_mif_from` takes the stream.
 - **Metadata.** `Content-Encoding` becomes the charset; `Content-Type`
   becomes `application/x-mif` (the `HashSet`'s first element), which does
   not change the count.
@@ -200,17 +201,11 @@ differ. A unit test covers a caller-supplied `Study Identifier`.
 
 ## 5. Not reproduced, and why
 
-- **MIF in a charset `JavaCharsets` cannot decode.** It needs the
-  caller's decoder.
 - **Duplicate detection code, left as is.** `mbox/sniff.rs` carries its
   own copy of `HtmlEncodingDetector`'s logic, which `htmlcharset` now
   ports in full (comments, `meta` backtracking, the IANA-unsupported
   list, `CharsetUtils` resolution). It could move onto `htmlcharset` once
   the mbox owner is done with it; not touched here.
-- **ISA-Tab with a `charset` parameter on `Content-Type`.** The parameter
-  decides the encoding, and the study table would then be parsed with
-  commons-csv. These inputs are refused (`Unsupported`). Oak's
-  `Content-Type` comes from the type table, which has no parameters.
 - **WordPerfect 6+ file size: an assumption about the stream.** The file
   size is read after `skip(4)`, and `BufferedInputStream.skip` skips only
   bytes that are already buffered. froe assumes that the first buffered

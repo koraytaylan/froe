@@ -7,8 +7,7 @@ use std::collections::HashMap;
 
 use super::data::{Data, fail};
 use super::{cmap, gsub};
-use crate::tika::Options;
-use crate::tika::sink::{Halt, Step};
+use crate::tika::sink::Step;
 
 /// A table directory entry.
 #[derive(Clone, Copy)]
@@ -33,11 +32,10 @@ pub(super) struct Name {
 }
 
 /// The font as parsed so far.
-pub(super) struct Font<'a, 'o> {
+pub(super) struct Font<'a> {
     pub(super) data: Data<'a>,
     /// `tables`: the last directory entry of each tag.
     pub(super) tables: HashMap<[u8; 4], Entry>,
-    options: Options<'o>,
     head: Option<Head>,
     hhea: Option<u32>,
     vhea: Option<u32>,
@@ -49,17 +47,12 @@ pub(super) struct Font<'a, 'o> {
     done: Vec<[u8; 4]>,
 }
 
-impl<'a, 'o> Font<'a, 'o> {
+impl<'a> Font<'a> {
     /// A font over `bytes` with its directory.
-    pub(super) fn new(
-        data: Data<'a>,
-        tables: HashMap<[u8; 4], Entry>,
-        options: Options<'o>,
-    ) -> Self {
+    pub(super) fn new(data: Data<'a>, tables: HashMap<[u8; 4], Entry>) -> Self {
         Self {
             data,
             tables,
-            options,
             head: None,
             hhea: None,
             vhea: None,
@@ -234,7 +227,6 @@ impl<'a, 'o> Font<'a, 'o> {
                 }
             }
             if let Some(max) = max.filter(|&max| max >= 258) {
-                self.data.spend(u64::from(max - 257))?;
                 for _ in 0..=max - 258 {
                     let Some(length) = self.data.byte() else {
                         return fail("premature EOF");
@@ -275,7 +267,7 @@ impl<'a, 'o> Font<'a, 'o> {
             let at = entry.offset + 6 + u64::from(count) * 12 + u64::from(offset);
             self.data.seek(at as i64)?;
             let bytes = self.data.take(u64::from(length))?;
-            let string = self.decode(platform, encoding, bytes)?;
+            let string = Self::decode(platform, encoding, bytes);
             names.push(Name {
                 id,
                 string: Some(string),
@@ -286,7 +278,7 @@ impl<'a, 'o> Font<'a, 'o> {
     }
 
     /// `new String(bytes, getCharset(record))`.
-    fn decode(&self, platform: u32, encoding: u32, bytes: &[u8]) -> Step<Vec<u16>> {
+    fn decode(platform: u32, encoding: u32, bytes: &[u8]) -> Vec<u16> {
         let name = match (platform, encoding) {
             (0, _) | (3, 0 | 1) => "UTF-16",
             (2, 0) => "US-ASCII",
@@ -294,15 +286,7 @@ impl<'a, 'o> Font<'a, 'o> {
             (2, 1) => "UTF-16BE",
             _ => "ISO-8859-1",
         };
-        self.charset(name, bytes)
-    }
-
-    /// A JDK decode through the options' charsets.
-    fn charset(&self, name: &str, bytes: &[u8]) -> Step<Vec<u16>> {
-        self.options
-            .charsets
-            .decode(name, bytes)
-            .ok_or_else(|| Halt::unsupported(format!("the {name} decoder is not available")))
+        crate::tika::charsets::decode_fixed(name, bytes)
     }
 
     /// `KerningTable.read` and its subtables, read one after another.

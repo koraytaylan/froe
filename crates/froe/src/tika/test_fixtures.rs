@@ -48,6 +48,28 @@ pub(crate) fn text(directory: &str, name: &str) -> String {
     String::from_utf8(file(directory, name)).expect("a UTF-8 fixture")
 }
 
+/// A zip of `entries` (name, data), stored, with local headers only: all
+/// `ZipInputStream` reads.
+pub(crate) fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = Vec::new();
+    for (name, data) in entries {
+        let size = u32::try_from(data.len()).expect("a small entry");
+        zip.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        zip.extend_from_slice(&crate::checksum::crc32(data).to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        let name_length = u16::try_from(name.len()).expect("a short name");
+        zip.extend_from_slice(&name_length.to_le_bytes());
+        zip.extend_from_slice(&[0, 0]);
+        zip.extend_from_slice(name.as_bytes());
+        zip.extend_from_slice(data);
+    }
+    zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+    zip.extend_from_slice(&[0; 18]);
+    zip
+}
+
 /// Every file under `directory` but `README.md`, recursively, keyed by
 /// `prefix` and its path relative to `directory`.
 fn read_loose(directory: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>>) {

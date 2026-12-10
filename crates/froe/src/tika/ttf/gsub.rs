@@ -25,7 +25,6 @@ pub(super) fn read(data: &mut Data<'_>) -> Step {
 fn offsets(data: &mut Data<'_>, count: u32, skip: u64) -> Step<Vec<i64>> {
     let mut out = Vec::new();
     for _ in 0..count {
-        data.spend(1)?;
         data.take(skip)?;
         out.push(i64::from(data.u16()?));
     }
@@ -50,7 +49,6 @@ fn script_table(data: &mut Data<'_>, offset: i64) -> Step {
     let mut previous: Option<[u8; 4]> = None;
     let mut systems = Vec::new();
     for _ in 0..count {
-        data.spend(1)?;
         let tag = data.tag()?;
         // `compareTo` of ISO-8859-1 strings: byte order.
         if previous.is_some_and(|previous| tag <= previous) {
@@ -70,7 +68,6 @@ fn script_table(data: &mut Data<'_>, offset: i64) -> Step {
 
 /// `readLangSysTable`.
 fn lang_sys(data: &mut Data<'_>, offset: i64) -> Step {
-    data.spend(1)?;
     data.seek(offset)?;
     data.take(4)?;
     let count = data.u16()?;
@@ -91,7 +88,6 @@ fn feature_list(data: &mut Data<'_>, offset: i64) -> Step {
     let mut previous: Option<[u8; 4]> = None;
     let mut features = Vec::new();
     for _ in 0..count {
-        data.spend(1)?;
         let tag = data.tag()?;
         if let Some(previous) = previous
             && tag < previous
@@ -110,7 +106,6 @@ fn feature_list(data: &mut Data<'_>, offset: i64) -> Step {
 
 /// `readFeatureTable`.
 fn lang_sys_like_feature(data: &mut Data<'_>, offset: i64) -> Step {
-    data.spend(1)?;
     data.seek(offset)?;
     data.u16()?;
     let count = data.u16()?;
@@ -148,7 +143,6 @@ fn lookup_table(data: &mut Data<'_>, offset: i64) -> Step {
 /// `readLookupSubTable`: formats 1 and 2 read a coverage table; others
 /// read nothing more.
 fn lookup_subtable(data: &mut Data<'_>, offset: i64) -> Step {
-    data.spend(1)?;
     data.seek(offset)?;
     match data.u16()? {
         1 => {

@@ -26,6 +26,9 @@
 mod iana;
 mod names;
 
+#[cfg(test)]
+pub(crate) use names::SUPPORTED;
+
 /// `DEFAULT_MARK_LIMIT`: the bytes the detector reads.
 const MARK_LIMIT: usize = 8192;
 

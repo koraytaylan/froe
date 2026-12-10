@@ -160,6 +160,65 @@ impl MediaType {
         Some(Self::new(&kind, &subtype, parse_parameters(&parameters)))
     }
 
+    /// `MediaType.parse(string)`, `CHARSET_FIRST_PATTERN` included:
+    /// `(?is)\s*(charset\s*=\s*[^\c;\s]+)\s*;\s*(V+)\s*/\s*(V+)\s*`, matched
+    /// whole, whose `[^\c;\s]` excludes `\c;` (U+007B) and `\s` but not
+    /// `;`, so the greedy value backtracks to the last `;` the rest
+    /// matches after.
+    pub(crate) fn parse_any(text: &str) -> Option<Self> {
+        if let Some(parsed) = Self::parse(text) {
+            return Some(parsed);
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let start = skip_space(&chars, 0);
+        let keyword: Vec<char> = "charset".chars().collect();
+        let word = chars.get(start..start + keyword.len())?;
+        if !word
+            .iter()
+            .zip(&keyword)
+            .all(|(unit, expected)| unit.eq_ignore_ascii_case(expected))
+        {
+            return None;
+        }
+        let at = skip_space(&chars, start + keyword.len());
+        if chars.get(at) != Some(&'=') {
+            return None;
+        }
+        let value_start = skip_space(&chars, at + 1);
+        let mut longest = value_start;
+        while longest < chars.len() && chars[longest] != '{' && !java_space(chars[longest]) {
+            longest += 1;
+        }
+        // The rest after the group: `\s*;\s*(V+)\s*/\s*(V+)\s*` to the end.
+        let rest = |from: usize| -> Option<(usize, usize, usize, usize)> {
+            let at = skip_space(&chars, from);
+            if chars.get(at) != Some(&';') {
+                return None;
+            }
+            let kind_start = skip_space(&chars, at + 1);
+            let kind_end = valid_run(&chars, kind_start)?;
+            let at = skip_space(&chars, kind_end);
+            if chars.get(at) != Some(&'/') {
+                return None;
+            }
+            let subtype_start = skip_space(&chars, at + 1);
+            let subtype_end = valid_run(&chars, subtype_start)?;
+            (skip_space(&chars, subtype_end) == chars.len()).then_some((
+                kind_start,
+                kind_end,
+                subtype_start,
+                subtype_end,
+            ))
+        };
+        (value_start + 1..=longest).rev().find_map(|end| {
+            let (kind_start, kind_end, subtype_start, subtype_end) = rest(end)?;
+            let group: String = chars[start..end].iter().collect();
+            let kind: String = chars[kind_start..kind_end].iter().collect();
+            let subtype: String = chars[subtype_start..subtype_end].iter().collect();
+            Some(Self::new(&kind, &subtype, parse_parameters(&group)))
+        })
+    }
+
     /// Whether this is `kind/subtype` with no parameters.
     pub(crate) fn is(&self, kind: &str, subtype: &str) -> bool {
         self.kind == kind && self.subtype == subtype && self.parameters.is_empty()

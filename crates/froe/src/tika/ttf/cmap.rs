@@ -7,7 +7,7 @@ use super::font::{Entry, Font};
 use crate::tika::sink::Step;
 
 /// `CmapTable.read`.
-pub(super) fn read(font: &mut Font<'_, '_>, entry: Entry) -> Step {
+pub(super) fn read(font: &mut Font<'_>, entry: Entry) -> Step {
     font.data.u16()?;
     let count = font.data.u16()?;
     let mut offsets = Vec::new();
@@ -17,7 +17,6 @@ pub(super) fn read(font: &mut Font<'_, '_>, entry: Entry) -> Step {
     }
     let glyphs = u64::from(font.glyph_count()?);
     for offset in offsets {
-        font.data.spend(1)?;
         font.data.seek((entry.offset + offset) as i64)?;
         subtable(font, glyphs)?;
     }
@@ -25,7 +24,7 @@ pub(super) fn read(font: &mut Font<'_, '_>, entry: Entry) -> Step {
 }
 
 /// `initSubtable`.
-fn subtable(font: &mut Font<'_, '_>, glyphs: u64) -> Step {
+fn subtable(font: &mut Font<'_>, glyphs: u64) -> Step {
     let data = &mut font.data;
     let format = data.u16()?;
     if format < 8 {
@@ -124,7 +123,6 @@ fn format2(data: &mut Data<'_>, glyphs: u64) -> Step {
         return Ok(());
     }
     for (entries, range) in headers {
-        data.spend(1)?;
         data.seek(start + range)?;
         data.take(2 * u64::from(entries))?;
     }

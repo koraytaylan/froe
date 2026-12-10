@@ -26,6 +26,8 @@ mod matcher;
 pub(crate) mod meta;
 mod picture;
 pub(crate) mod support;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use body::BodyHandler;
 

@@ -91,7 +91,7 @@ impl ContentHandler for Handler<'_, '_, '_> {
             // `Metadata.set(name, null)` removes the name.
             for (name, attribute) in [(RESOURCE_NAME, "id"), ("Content-Type", "content-type")] {
                 if let Some(value) = value_of(attributes, attribute) {
-                    self.metadata.set_name(name, &leaf::java_string(value)?);
+                    self.metadata.set_name(name, &leaf::java_string(value));
                 }
             }
         }
