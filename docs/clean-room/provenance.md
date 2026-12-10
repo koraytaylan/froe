@@ -10,7 +10,7 @@ wait for the package to land.
 | WP | Implementer session(s) | Dates | §2.1 attestation | Questions | Probes and vectors | Similarity review (§6) |
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
-| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Pending |
+| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -165,4 +165,77 @@ Copy this section for each work package.
   - **Added:**
     - `filters/collation/decomposition.rs`, which keeps the collator's API;
     - `jdk_character.rs` became a façade.
-- **Similarity review:** pending.
+- **Coordinator decision on the exposures:** this session is not
+  assigned WP7 (regex) or WP9 (collator). Both exposures were minor:
+  about 100 lines of `quotation.rs` caller code, and about 20 lines of
+  `scripts/GenerateRegexTables.java` grep output.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session that wrote the inventory and did WP-L.
+  - **Reviewed:**
+    - `src/java/unicode/{mod,character,normalizer}.rs`;
+    - `filters/collation/decomposition.rs`;
+    - the new `regex/normalization.rs`, `custom/jdk_character.rs` and
+      `tika/pdf/font_data/unicode/mod.rs`.
+  - **Compared against the deleted or replaced ports (as of `7c92647`):**
+    - `filters/collation/normalizer.rs` (R24);
+    - the old `regex/normalization.rs`, `regex/unicode/mod.rs` and
+      `custom/jdk_character.rs`;
+    - the PDF table lookups.
+  - **Compared against the OpenJDK `jdk-21.0.10+7` sources:**
+    - `NormalizerImpl`, `NormalizerBase`, `Normalizer2` and
+      `Norm2AllModes`;
+    - `java.text.Normalizer`;
+    - `sun.text.ComposedCharIter`;
+    - `CharacterData`, `CharacterDataLatin1`, `CharacterData00` and
+      `CharacterData01` (templates);
+    - `GenerateCharacter`.
+  - **Identifiers.** Every name shared with the JDK is one of:
+    - a public API name: the `Character` type constants, method names
+      such as `isJavaIdentifierPart` and `toTitleCase`, and
+      `Normalizer`;
+    - a UCD property name (`Emoji_Modifier_Base`, …);
+    - a UAX #15 term (`starter`, `compose`, `decompose`);
+    - a Unicode §3.12 Hangul constant.
+
+    The names shared with the old ports fall into two groups:
+    - the callers' API, which process.md §2.2.6 requires keeping:
+      `combining_class`, `canonical_decomposition`,
+      `composed_characters`, `normalized_code_points`, `compose_pair`;
+    - names from the keep-classified regex module the session was
+      allowed to read: `order_canonically`, and the Hangul names
+      `LEADING_FIRST`, `VOWEL_FIRST` and `TRAILING_COUNT`.
+
+    `TRAILING_BASE` also appears in the deleted R24 port. It is the
+    Unicode Standard's `TBase` in English, so it is not evidence of
+    copying. No JDK-internal identifier appears: no `norm16`, trie,
+    `compositionsList`, `CharacterData` or `A[]`/`B[]` property words.
+  - **Constants and tables.** All data comes from one of three sources:
+    - `normalization.txt`, generated from the UCD files;
+    - `character.txt`, from the public-API probe;
+    - the Javadoc's literal ranges (the `isWhitespace` and
+      `isIdentifierIgnorable` ranges, the ASCII case fast paths).
+
+    No table of the old ports or the JDK is carried over.
+  - **Control structure.**
+    - **Normaliser:** a textbook UAX #15 pipeline. It expands
+      decompositions recursively into hash maps, stably sorts each run of
+      non-starters (§9), and composes by D117, using a "highest class
+      since the starter" test. The JDK's ICU instead decomposes and
+      composes in place through a trie, with norm16 values and
+      compositions lists. The R24 port and the new code both stably sort
+      the runs of non-starters; that is the algorithm UAX #15 defines, not
+      a mirrored structure. The new composition test is formulated
+      differently from both the old regex code and ICU.
+    - **Character:** a lookup in a run table over the probe dump, with
+      Javadoc-defined derived predicates. This is unrelated to the JDK's
+      `CharacterData*` property words.
+  - **Behavioural note (not a similarity finding).** The R24 port limited
+    `composed_characters` to the JDK's internal scan ranges. The new list
+    includes every canonically decomposable code point. The only one
+    outside those ranges is U+11938, whose decomposition is supplementary.
+    Probed in the image, a custom `RuleBasedCollator` mapping U+11935 and
+    U+11930 does not give U+11938 their order under `NO_DECOMPOSITION`.
+    froe agrees: its rule builder never adds an expansion for a
+    supplementary decomposition. There is no observable difference, so no
+    action is needed. WP9 should keep that behaviour covered.
+  - **Result:** no region needs an independent rewrite.

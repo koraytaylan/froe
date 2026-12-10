@@ -11,6 +11,11 @@ its data was taken from other works. This file lists each such component:
 The attribution notices that the Apache-licensed works require are
 collected in [`NOTICE`](NOTICE).
 
+Each crate directory (`crates/froe`, `crates/froe-cli` and
+`crates/froe-export`) links to `LICENSE`, `NOTICE`, this file and
+`LICENSES/` through symlinks, so the packages `cargo package` builds carry
+them too. The release archives copy them as well.
+
 Paths below are relative to `crates/froe/src/` unless stated otherwise.
 
 ## Translated code under non-Apache licences
