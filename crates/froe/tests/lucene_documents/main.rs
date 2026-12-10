@@ -13,7 +13,8 @@
 //! the per-property pass, and [`branches`] the rest of §3 with §4's
 //! aggregates, §5's facets and §6's binaries; [`oak_aggregates`] pins §4 and
 //! the synthesized rule definitions to Oak 1.90.0's own reading;
-//! [`synchronous`] covers what only the synchronous editor builds.
+//! [`oak_probed`] pins branches to documents the pinned image's own maker
+//! made; [`synchronous`] covers what only the synchronous editor builds.
 
 #![allow(
     unreachable_pub,
@@ -24,6 +25,7 @@ mod branches;
 mod fields;
 mod fixtures;
 mod oak_aggregates;
+mod oak_probed;
 mod synchronous;
 
 use froe::content::PropertyType;

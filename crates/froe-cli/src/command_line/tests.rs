@@ -500,3 +500,47 @@ fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
         "a checkpoint and a revision name two different states"
     );
 }
+
+/// `froe index reindex` and `froe index import` take `froe content edit`'s
+/// data-store flags, and the two settings only beside `--data-store`.
+#[test]
+fn the_offline_index_commands_take_the_data_store_flags() {
+    use super::index::IndexAction;
+
+    let data_store = |arguments: &[&str]| {
+        let parsed = CommandLine::try_parse_from(arguments)?;
+        let Command::Index { action } = parsed.command else {
+            panic!("an index command");
+        };
+        Ok::<_, clap::Error>(match action {
+            IndexAction::Reindex { data_store, .. } | IndexAction::Import { data_store, .. } => {
+                data_store.options()
+            }
+            _ => panic!("reindex or import"),
+        })
+    };
+    let named = froe::writer::content_edit::DataStoreOptions {
+        directory: "/ds".into(),
+        min_record_length: 100,
+        length_in_id: false,
+    };
+    for command in [
+        &["froe", "index", "reindex", "/store"][..],
+        &["froe", "index", "import", "/store", "--input", "/in"][..],
+    ] {
+        assert_eq!(data_store(command).unwrap(), None);
+        let mut arguments = command.to_vec();
+        arguments.extend([
+            "--data-store",
+            "/ds",
+            "--data-store-min-record-length",
+            "100",
+            "--data-store-length-in-id",
+            "false",
+        ]);
+        assert_eq!(data_store(&arguments).unwrap(), Some(named.clone()));
+        let mut alone = command.to_vec();
+        alone.extend(["--data-store-min-record-length", "100"]);
+        assert!(data_store(&alone).is_err(), "{alone:?}");
+    }
+}

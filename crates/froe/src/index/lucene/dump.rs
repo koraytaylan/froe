@@ -166,6 +166,9 @@ pub struct DumpOutcome {
     pub no_checkpoint_reason: Option<NoCheckpointReason>,
     /// Definitions named with `--index` that are not Lucene, by path.
     pub skipped_definitions: Vec<(String, String)>,
+    /// What the unnarrowed enumeration warned about: non-root definitions
+    /// it could not list, as `froe index list` warns.
+    pub warnings: Vec<crate::index::IndexWarning>,
 }
 
 impl DumpOutcome {
@@ -202,7 +205,10 @@ pub fn dump_lucene_indexes_with_progress(
     refuse_existing_dump_output(&dumps)?;
 
     let content_root = repository.content_root()?;
-    let selected = select_definitions(repository, &content_root, options.indexes())?;
+    let Selection {
+        definitions: selected,
+        warnings,
+    } = select_definitions(repository, &content_root, options.indexes())?;
     std::fs::create_dir_all(&dumps)?;
 
     let step = Step::new(DUMP_STEP, WorkUnit::Files);
@@ -250,6 +256,7 @@ pub fn dump_lucene_indexes_with_progress(
         checkpoint,
         no_checkpoint_reason,
         skipped_definitions: Vec::new(),
+        warnings,
     })
 }
 
@@ -275,51 +282,105 @@ pub fn refuse_existing_dump_output(dumps: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The Lucene definitions to dump, in path order.
+/// The Lucene definitions to dump, in path order, and what the
+/// enumeration warned about.
+///
+/// Unnarrowed, the paths are the ones Oak's index path service lists
+/// (`IndexPathServiceImpl.getIndexPaths`, reproduced by
+/// [`crate::index::definition::index_paths`]): every
+/// `oak:QueryIndexDefinition` the nodetype index holds, nested ones
+/// included, when it declares that type — and `/oak:index`'s own children,
+/// with a warning, when it does not or cannot answer, which is the
+/// fallback `froe index list` takes too.
+///
+/// Narrowed, each named path is resolved directly from the content root,
+/// whatever node owns it: the path service is never consulted, as oak-run
+/// never consults it when it is given `--index-paths`.
 fn select_definitions<'store>(
     repository: &'store Repository,
     content_root: &NodeState<'store>,
     requested: &[String],
-) -> Result<Vec<(String, NodeState<'store>, IndexDefinition)>> {
+) -> Result<Selection<'store>> {
     let _ = repository;
-    let Some(oak_index) = content_root.child_node(crate::index::INDEX_DEFINITIONS_NAME)? else {
-        return Ok(Vec::new());
-    };
+    let mut warnings = Vec::new();
     let mut selected = Vec::new();
-    for (name, node) in oak_index.child_node_entries()? {
-        if name.starts_with(':') {
-            continue;
+    if requested.is_empty() {
+        let paths =
+            crate::index::inventory::enumerate_definition_paths(content_root, &mut warnings)
+                .map_err(index_error)?;
+        for path in paths {
+            let Some(node) = node_at(content_root, &path)? else {
+                continue;
+            };
+            let Ok(definition) = IndexDefinition::read(&node, &path) else {
+                continue;
+            };
+            if definition.index_type == Some(IndexType::Lucene) {
+                selected.push((path, node, definition));
+            }
         }
-        let path = format!("/{}/{name}", crate::index::INDEX_DEFINITIONS_NAME);
-        if !requested.is_empty() && !requested.iter().any(|wanted| wanted == &path) {
-            continue;
-        }
-        let Ok(definition) = IndexDefinition::read(&node, &path) else {
-            continue;
-        };
-        if definition.index_type != Some(IndexType::Lucene) {
-            if requested.is_empty() {
+    } else {
+        // Every explicitly named path is answered. A path naming nothing is
+        // a typo or a definition somebody removed, and reporting "nothing to
+        // dump" for it would send an operator away believing they had a
+        // backup.
+        for wanted in requested {
+            if selected.iter().any(|(path, _, _)| path == wanted) {
                 continue;
             }
-            return Err(Error::InvalidFormat {
-                details: format!("{path} is not a lucene definition, so there is nothing to dump"),
-            });
+            let names_no_definition = || Error::InvalidFormat {
+                details: format!("{wanted} names no lucene definition in this store"),
+            };
+            if !wanted.starts_with('/')
+                || wanted
+                    .split('/')
+                    .skip(1)
+                    .any(|name| name.is_empty() || name.starts_with(':'))
+            {
+                return Err(names_no_definition());
+            }
+            let Some(node) = node_at(content_root, wanted)? else {
+                return Err(names_no_definition());
+            };
+            let Ok(definition) = IndexDefinition::read(&node, wanted) else {
+                return Err(names_no_definition());
+            };
+            if definition.index_type != Some(IndexType::Lucene) {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "{wanted} is not a lucene definition, so there is nothing to dump"
+                    ),
+                });
+            }
+            selected.push((wanted.clone(), node, definition));
         }
-        selected.push((path, node, definition));
     }
     selected.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(Selection {
+        definitions: selected,
+        warnings,
+    })
+}
 
-    // Every explicitly named path is answered. A path naming nothing is a
-    // typo or a definition somebody removed, and reporting "nothing to
-    // dump" for it would send an operator away believing they had a backup.
-    for wanted in requested {
-        if !selected.iter().any(|(path, _, _)| path == wanted) {
-            return Err(Error::InvalidFormat {
-                details: format!("{wanted} names no lucene definition in this store"),
-            });
+/// The definitions a dump selected, and the enumeration's warnings.
+struct Selection<'store> {
+    definitions: Vec<(String, NodeState<'store>, IndexDefinition)>,
+    warnings: Vec<crate::index::IndexWarning>,
+}
+
+/// The node at an absolute path below the content root.
+fn node_at<'store>(
+    content_root: &NodeState<'store>,
+    path: &str,
+) -> Result<Option<NodeState<'store>>> {
+    let mut current = *content_root;
+    for name in path.split('/').filter(|name| !name.is_empty()) {
+        match current.child_node(name)? {
+            Some(child) => current = child,
+            None => return Ok(None),
         }
     }
-    Ok(selected)
+    Ok(Some(current))
 }
 
 /// Dumps one definition's directories.

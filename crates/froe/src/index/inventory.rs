@@ -309,7 +309,7 @@ impl IndexInventory {
 ///
 /// The first two yield the root-level definitions plus a warning naming which
 /// condition held.
-fn enumerate_definition_paths(
+pub(crate) fn enumerate_definition_paths(
     content_root: &NodeState<'_>,
     warnings: &mut Vec<IndexWarning>,
 ) -> IndexResult<Vec<String>> {

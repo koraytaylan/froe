@@ -208,13 +208,8 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
         None => false,
     };
     // `indexUpdated`: an `updateDocument` that returned, or a new commit.
-    let update_calls = plan
-        .calls
-        .iter()
-        .filter(|call| matches!(call, WriterCall::Update { .. }))
-        .count();
     let index_updated =
-        outcome.committed || update_calls > outcome.failed_updates || suggest_updated;
+        outcome.committed || update_calls(plan) > outcome.failed_updates || suggest_updated;
     if !index_updated {
         return Ok(());
     }
@@ -408,6 +403,20 @@ pub(super) fn with_clock_readings<T>(
         timestamps[*at] = reading;
     }
     run(&timestamps, 1)
+}
+
+/// The editor's `updateDocument` calls — its path-only `deleteDocuments`
+/// arm included, which sets `indexUpdated` and cannot fail.
+fn update_calls(plan: &WritePlan) -> usize {
+    plan.calls
+        .iter()
+        .filter(|call| {
+            matches!(
+                call,
+                WriterCall::Update { .. } | WriterCall::DeleteTerm { .. }
+            )
+        })
+        .count()
 }
 
 #[cfg(test)]

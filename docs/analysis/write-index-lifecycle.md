@@ -961,7 +961,15 @@ copy, `IndexWriterUtils.getIndexWriterConfig`) runs them in one session
   `PrefixQuery` on `path/` for a removed subtree's root whose parent still
   has an editor and whose path the filter does not exclude. Sibling order
   is the segment store's map order (the diff's), a node's deletes before
-  its children's events and its own `leave`.
+  its children's events and its own `leave`. Every path — the maker's,
+  the `:path` term, the prefix — is relative to the definition's owner
+  (§4.1): a definition at `/content/scope/oak:index/x` updates `/a` for an
+  edit of `/content/scope/a`, matching the reindex, which walks from the
+  owner. Under a definition with a `valueRegex`, a document that is
+  `:path` alone is not written: `DefaultIndexWriter.updateDocument` calls
+  `deleteDocuments(:path term)` instead, still counted into `indexedNodes`
+  and still setting `indexUpdated`; the reindex's `addDocument` skips such
+  a document the same way (`lucene-oak-documents.md` §7.1).
 * **The session.** The writer opens lazily (no call, no write). Documents
   go to one `DocumentsWriterPerThread` flushed at close into the next
   segment `_<counter>` (compound, `source=flush` diagnostics). A delete

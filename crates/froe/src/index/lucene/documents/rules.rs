@@ -654,15 +654,19 @@ impl IndexingRules {
             definition_path,
         )?;
         // A definition-level regular expression, applied with
-        // `Matcher.find` inside the per-property fulltext loop and compiled
-        // once when the definition is built: a pattern Java cannot compile
-        // fails that build.
-        let value_regex = match strict_string(definition.property("valueRegex")?.as_ref()) {
+        // `Matcher.find` to each fulltext value and to the node name, and
+        // compiled once when the definition is built: a pattern Java cannot
+        // compile fails that build. `ConfigUtil.getOptionalValue(defn,
+        // "valueRegex", "")` reads it, so a single value of another type is
+        // its text (a `5L` compiles `5`, measured in the pinned image) and
+        // a multi-valued one is the `IllegalStateException` the
+        // constructor pass above already raised.
+        let value_regex = match reader.string(definition, "valueRegex")? {
             Some(pattern) => Some(ValueRegex(
-                crate::regex::Pattern::compile(pattern).map_err(|error| {
+                crate::regex::Pattern::compile(&pattern).map_err(|error| {
                     IndexError::ValuePatternFailed {
                         definition_path: definition_path.to_owned(),
-                        pattern: pattern.to_owned(),
+                        pattern: pattern.clone(),
                         reason: error.to_string(),
                     }
                 })?,

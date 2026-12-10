@@ -34,8 +34,9 @@
 //! deleted-blob collector's flag is up — an `MBean` operation on the running
 //! JVM, with nothing of it in the store until it marks the current files.
 //! froe writes files as the flag's JVM-start default leaves them; a
-//! content edit refuses a commit whose store shows the flag was ever set
-//! (`R-lucene-active-deletion`).
+//! content edit and an offline reindex through a data store refuse a store
+//! that shows the flag was ever set (`R-lucene-active-deletion`). The
+//! importer's directory takes no deletion callback and never marks.
 
 pub(crate) mod listing;
 
@@ -319,29 +320,4 @@ fn epoch_milliseconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
-}
-
-/// `R-external-blob-store` for the offline commands, which take no data
-/// store: in a store whose archives reference external binaries — the mark
-/// of a deployment with a blob store — Oak's Lucene provider writes every
-/// index file through `BlobStoreBlobFactory` into that blob store
-/// (`index-lucene-storage.md` §4), so froe does not write `what` into
-/// segments instead.
-pub(crate) fn refuse_in_external_blob_store(
-    repository: &crate::store::Repository,
-    what: &str,
-) -> Result<()> {
-    if crate::writer::content_edit::uses_external_blob_store(repository.archives()) {
-        return Err(Error::IndexingStopped {
-            rule: Some("R-external-blob-store"),
-            exception: None,
-            details: format!(
-                "R-external-blob-store: {what}: the store keeps binaries in an external blob \
-                 store, where Oak writes every Lucene index file (BlobStoreBlobFactory); the \
-                 offline index commands take no data store, so froe does not write the files \
-                 into segments instead"
-            ),
-        });
-    }
-    Ok(())
 }

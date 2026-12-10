@@ -26,7 +26,7 @@
 //! the conversion throws is caught, and no field is added.
 
 use super::conversions::{self, Thrown};
-use super::type_of_name;
+use super::declared_type;
 use super::{DOC_VALUE_PREFIX, DocumentMaker, DocumentState, doc_value_field, truncated_doc_value};
 use crate::content::PropertyType;
 use crate::content::node::{PropertyState, PropertyValues};
@@ -51,12 +51,7 @@ impl DocumentMaker<'_> {
             // nothing at all, the typed and analyzed fields unaffected.
             return Ok(());
         };
-        let declared = definition
-            .declared_type
-            .as_deref()
-            .and_then(type_of_name)
-            .unwrap_or(PropertyType::String);
-        let converted = match declared {
+        let converted = match declared_type(definition) {
             PropertyType::Long => conversions::long(provider, value)?.map(DocValue::Numeric),
             PropertyType::Date => conversions::text(provider, value)?.and_then(|text| {
                 date_to_long(&text)

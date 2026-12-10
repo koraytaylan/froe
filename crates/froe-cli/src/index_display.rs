@@ -816,6 +816,9 @@ pub(crate) fn print_index_dump(
     // The data is the operator's evidence: end every report before a line
     // of it is written.
     reporter.finish();
+    for warning in &outcome.warnings {
+        eprintln!("warning: {}", sanitize_terminal_text(&warning.to_string()));
+    }
 
     if outcome.indexes.is_empty() {
         println!("no lucene definition was dumped");

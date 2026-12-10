@@ -21,7 +21,7 @@ use crate::java_hash::JavaHashMap;
 
 use super::{
     DocumentMaker, DocumentState, FULLTEXT_FIELD, IndexResult, NodeState, PropertyState,
-    PropertyType, RELATIVE_NODE_PREFIX, values_of,
+    PropertyType, PropertyValues, RELATIVE_NODE_PREFIX, values_of,
 };
 use crate::index::lucene::documents::aggregate::{Included, Matcher};
 use crate::index::lucene::documents::relative_includes::RelativeInclude;
@@ -257,7 +257,14 @@ impl DocumentMaker<'_> {
             {
                 continue;
             }
-            if property.property_type == PropertyType::Binary {
+            // `Type.BINARY == property.getType()`: an identity test, which
+            // a multi-valued `BINARIES` fails — so its values take the text
+            // branch below, each blob read as a string, and only a single
+            // binary goes to text extraction. Measured in the pinned
+            // image: an aggregated `BINARIES` of two blobs adds their two
+            // texts as unstored `:fulltext` values.
+            let binary = property.property_type == PropertyType::Binary;
+            if binary && matches!(property.values, PropertyValues::Single(_)) {
                 self.index_binary(node.provider(), &property, &gate, &[field], state)?;
                 continue;
             }
@@ -277,10 +284,21 @@ impl DocumentMaker<'_> {
             if definition.is_some_and(|definition| !definition.node_scope_index) {
                 continue;
             }
+            // `getValue(Type.STRINGS)` reads the whole list first; a blob
+            // stored externally throws there, and nothing catches it.
+            let mut texts = Vec::new();
             for value in values_of(&property) {
-                let Some(text) = value.as_text() else {
-                    continue;
-                };
+                if binary {
+                    texts.push(super::conversions::text_or_failure(
+                        node.provider(),
+                        (&state.path, &property.name),
+                        value,
+                    )?);
+                } else if let Some(text) = value.as_text() {
+                    texts.push(text);
+                }
+            }
+            for text in texts {
                 let position = state.fields.len();
                 self.index_fulltext(field, &text, None, state);
                 if let Some(definition) = definition
