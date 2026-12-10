@@ -11,7 +11,7 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean. Rewritten by a fresh session (see "WP4a follow-up"); its review pending |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -307,6 +307,52 @@ Copy this section for each work package.
     `buffered.rs` rewrites it from spec §2.5 and the Javadoc, pinning
     `readLine` and `ready()` around line terminators by probe first. The
     remaining WP4a code stands.
+
+### WP4a follow-up — `BufferedReader` rewrite (`java_charset/buffered.rs`)
+
+- **Spec:** spec-java-charsets.md §2.5. Base: `develop` at `16dd51c`.
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-10, that had never seen the replaced file.
+- **Sources consulted:** the spec (§1, §2.4, §2.5, §4–§7); process.md,
+  harness.md, the WP0 harness example probe (its `Vectors` class);
+  `questions/wp4a.md`; this log in its current form only; `inventory.md`
+  for paths of R16–R17; the Java SE 21 Javadoc of `BufferedReader` and
+  `Reader` (general knowledge, not fetched); black-box probes (below).
+  The API was learned from the compiler errors after deleting the file
+  and from its callers, opened by explicit path:
+  `java_charset/{mod,stream,reader}.rs`, `java_charset/tests/{mod,reader,probes}.rs`,
+  `tika/xml/java_reader.rs`, `tika_text/mod.rs`, `tika_text/csv_sniffer.rs`;
+  also `wp4a-charsets/ReaderProbe.java` (a clean WP4a probe).
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1: the old `buffered.rs` was deleted with `git rm` before
+  anything else (commit "remove BufferedReader model for clean-room
+  rewrite") without being opened, and neither its body nor its git
+  history was read; no OpenJDK source, no quarantined document, no
+  dirty-room tool, no recursive search over `crates/froe/src`; the probes
+  pass `lint-probes.sh`.
+- **Questions asked:** none; behaviour settled by probe and one
+  correction to §2.5.3 in `questions/wp4a.md`.
+- **Probe program:** `wp4a-charsets/BufferedReaderProbe.java` (a scripted
+  `Reader` that plays given `read`/`ready()` answers, including 0 counts,
+  short counts and throws, and logs every call; hand-picked mode and
+  `fuzz SEED COUNT`).
+- **Vector files** (`wp4a-charsets/vectors.manifest`):
+  - `buffered-reader.tsv.gz`: 25,554 hand-picked cases (33 texts × 13
+    read/ready scripts × 59 operation scripts, plus 243 cases whose
+    reader throws);
+  - `buffered-reader-fuzz-seed-20261212.tsv.gz`: 5,000 cases, seed
+    20261212.
+  - Both pass, as do the unchanged `reader.tsv.gz` `br`/`br-report` cases
+    and every caller's tests.
+- **Full fuzz run (not committed):** `BufferedReaderProbe fuzz 9182736
+  200000` (200,000 cases, seed 9182736) compared through
+  `FROE_WP4A_BUFFERED_FUZZ` on 2026-12-10: 0 divergences.
+- **Not modelled** (unrepresentable in froe's API, or unused): negative
+  `skip` (`IllegalArgumentException: skip value is negative`) and `mark`
+  (`IllegalArgumentException: Read-ahead limit < 0`), out-of-range
+  `read` offsets, `close()` (`IOException: Stream closed` after it); seen
+  once by a scratch probe, not committed.
+- **Similarity review:** pending.
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
