@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use super::geom::Shape;
 use super::java::int_to_float;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font_data::encoding::standard_encoding;
@@ -133,18 +134,6 @@ pub(crate) enum Item {
     Number(Number),
     /// A `CharStringCommand`.
     Command(Command),
-}
-
-/// The kind of a `GeneralPath` segment, as far as appending tells them
-/// apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Segment {
-    /// `SEG_MOVETO`.
-    Move,
-    /// `SEG_LINETO` or `SEG_CUBICTO`.
-    Draw,
-    /// `SEG_CLOSE`.
-    Close,
 }
 
 /// A `Type1CharString` (or `Type2CharString`) in a font's cache: its Type 1

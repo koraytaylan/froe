@@ -16,6 +16,7 @@ wait for the package to land.
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
+| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
 
 ## Detail template
 
@@ -610,4 +611,81 @@ Copy this section for each work package.
   the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
   tests and the node-type import tests pass unchanged.
 - **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP16 — AWT geometry (R52–R53)
+
+- **Spec:** spec-java-awt-geom.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`, after it finished WP5. The two areas
+  share no source.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R52–R53 rows (paths, names, callers). No cut-over commit
+  existed on the base, so the session made it:
+  - `tika/pdf/font/affine.rs` (R52, with its test) was deleted with
+    `git rm` unopened.
+  - R53 is a region of a kept file, `Shape` in `tika/pdf/font/charstring.rs`.
+    The region was found from a map of line kinds (doc, item, body, close,
+    blank, by line number, no text shown) plus the line numbers of the
+    top-level items named `Shape`. Its doc comment, struct and `impl` (lines
+    150–224 as of `16dd51c`) were deleted with `sed` unread.
+  - The API (`transformed_width(f32, &[f32; 6]) -> f32`; `Shape` with
+    `Default`, `Copy`, `move_to`, `draw`, `draw_or_move`, `close`,
+    `has_current_point`, `append`, `append_itself`) was rebuilt from the
+    compiler's errors and the callers: `charstring.rs` (the FontBox port,
+    kept), `type1.rs`, `type1c.rs` and `mapper.rs`.
+- **Incidental exposure:** opening the rest of `charstring.rs` as the
+  caller showed two things just outside the deleted region:
+  - an 11-line enum of segment kinds (`Move`, `Draw`, `Close`, each with
+    a doc naming the `PathIterator` constant), which was probably part of
+    the R53 port. The session deleted it and wrote its own `Kind` enum in
+    `geom.rs`. That enum's three kinds are the ones spec §2.2 names
+    (MOVE, DRAW, CLOSE).
+  - the module doc comment, which states the self-append outcome in
+    behavioural terms, as the spec does.
+
+  No code from the port's struct or `impl` was seen. The coordinator
+  should weigh the exposure in the similarity review.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp16.md`.
+- **New module:** `crates/froe/src/tika/pdf/font/geom.rs` (with
+  `geom/tests.rs`), which holds both `transformed_width` and `Shape`.
+  `charstring.rs`, `mapper.rs` and `type1c.rs` were re-pointed to it.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp16-awt-geom/GeomProbe.java`.
+  It is public API only: `AffineTransform` (constructor, `scale`,
+  `transform`, `getType`), `Point2D.Float`, `GeneralPath` (`moveTo`,
+  `lineTo`, `curveTo`, `closePath`, `getCurrentPoint`, `append`,
+  `getPathIterator`) and `PathIterator`.
+- **Vector files** (all in `wp16-awt-geom/vectors.manifest`):
+  - `affine-width.tsv.gz`: 16,866 cases. These are 27 hand-picked
+    matrices (the spec's examples, signed zeros, NaN, infinities and
+    overflow) with their `getType()`; each entry over 22 special values
+    against 5 base matrices and 15 widths (9,900); and ±0, 1 and NaN in
+    every entry at once (6,912);
+  - `affine-width-fuzz-seed-20261210.tsv.gz`: 20,000 seeded random
+    matrices and widths, seed 20261210;
+  - `path2d.tsv.gz`: 8,919 cases. These are 20 hand-picked op pairs;
+    self-append over 9 segment patterns × 0–120 repeats; and every op
+    string up to length 5, both appended to and appending a line path;
+  - `path2d-fuzz-seed-20261210.tsv.gz`: 10,000 seeded random path pairs,
+    seed 20261210.
+- **Full local parity corpus (not committed):** `width-fuzz SEED 250000`
+  for seeds 1001–1004, and `path-fuzz SEED 100000` for seeds 2001–2002.
+  All 1,200,000 of 1,200,000 cases conform. Rerun with the ignored test
+  `geom::tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP16_FUZZ_DIRECTORY`.
+- **Divergence handled in the probe:** NaN bits are host-dependent, so
+  the probe prints `nan` for any NaN result (spec §6 asks for
+  payload-agnostic NaN).
+- **Tests replaced:** spec §5 asked to move the `affine.rs` test
+  `states_pick_the_terms` into the new module. It was deleted unopened
+  with its file and could not be moved. The spec's own §2.1 examples and
+  the vectors cover it, in `geom/tests.rs`. The `charstring.rs` tests
+  (`seac_of_itself`, `width_comes_from_hsbw_sbw_and_div`), the in-crate
+  font tests and `tika_pdf_tests` (the pdf-font and pdf-text packs) pass
+  unchanged.
+- **Contamination incidents:** none beyond the incidental exposure above.
 - **Similarity review:** pending.
