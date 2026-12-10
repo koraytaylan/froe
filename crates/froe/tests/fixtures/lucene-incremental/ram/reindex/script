@@ -1,0 +1,4 @@
+open
+trace
+gen 41 0 120 1400 250 0 add
+close

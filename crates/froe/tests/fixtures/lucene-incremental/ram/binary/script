@@ -1,0 +1,4 @@
+open
+trace
+gen 31 0 3000 60 0 3000
+close

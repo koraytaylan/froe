@@ -107,6 +107,7 @@ pub(super) fn document(words: &[&str]) -> Document {
             "st" => Field::stored(name, StoredValue::Text(value.to_owned())),
             "n" => doc_value_field(name, DocValue::Numeric(value.parse().expect("a long"))),
             "d" => doc_value_field(name, DocValue::Sorted(value.as_bytes().to_vec())),
+            "b" => doc_value_field(name, DocValue::Binary(value.as_bytes().to_vec())),
             "o" => Field::indexed(
                 name,
                 IndexOptions::DocumentsAndFrequenciesAndPositionsAndOffsets,
@@ -228,6 +229,23 @@ fn replay(script: &str, policy: MergePolicyChoice) {
 
 /// Replays the script under `root`; `whole_compound` compares each
 /// `.cfs` byte for byte too, not only its length.
+/// The writer call a probe line `upd`, `add` or `del` stands for.
+pub(super) fn call_of(words: &[&str]) -> Option<WriterCall> {
+    let path = words[1].to_owned();
+    match words[0] {
+        "upd" => Some(WriterCall::Update {
+            path,
+            document: document(words),
+        }),
+        "add" => Some(WriterCall::Add {
+            path,
+            document: document(words),
+        }),
+        "del" => Some(WriterCall::DeleteSubtree { path }),
+        _ => None,
+    }
+}
+
 pub(super) fn replay_in(
     root: &Path,
     script: &str,
@@ -250,13 +268,7 @@ pub(super) fn replay_in(
         match words[0] {
             "trace" => {}
             "open" => calls.clear(),
-            "upd" => calls.push(WriterCall::Update {
-                path: words[1].to_owned(),
-                document: document(&words),
-            }),
-            "del" => calls.push(WriterCall::DeleteSubtree {
-                path: words[1].to_owned(),
-            }),
+            "upd" | "add" | "del" => calls.extend(call_of(&words)),
             "close" => {
                 closes += 1;
                 let expected = read_state(&root.join(closes.to_string()).join("STATE.txt"));

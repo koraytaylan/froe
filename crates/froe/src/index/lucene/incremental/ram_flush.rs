@@ -184,11 +184,17 @@ impl FlushControl {
         self.global[at] + self.stream[at]
     }
 
-    /// A document `updateDocument` took; `kept` is false for one whose
+    /// A document `updateDocument` (with its `:path` term) or
+    /// `addDocument` (without) took; `kept` is false for one whose
     /// processing threw, which `deleteDocID` drops and which neither
     /// buffers its delete nor counts toward a flush. `writer` is the
     /// thread's own bytes after it.
-    pub(crate) fn document(&mut self, path: &str, kept: bool, writer: [i64; 2]) -> Pressure {
+    pub(crate) fn document(
+        &mut self,
+        term: Option<&str>,
+        kept: bool,
+        writer: [i64; 2],
+    ) -> Pressure {
         self.thread = true;
         if !kept {
             for (at, reference) in REFERENCE_SIZES.iter().enumerate() {
@@ -200,9 +206,11 @@ impl FlushControl {
         // `finishDocument(delTerm)`: the term into the queue and the global
         // buffer, then the slice into the thread's deletes — unless this is
         // the thread's first document.
-        let term = QueuedDelete::Term(path.as_bytes().to_vec());
-        self.buffer_globally(&term);
-        self.slice.push(term);
+        if let Some(path) = term {
+            let term = QueuedDelete::Term(path.as_bytes().to_vec());
+            self.buffer_globally(&term);
+            self.slice.push(term);
+        }
         if self.documents == 0 {
             self.slice.clear();
         } else {
@@ -213,7 +221,9 @@ impl FlushControl {
         for (at, own) in writer.iter().enumerate() {
             let active = own + self.pending[at];
             pressure.flush[at] = active + self.delete_bytes(at) >= RAM_BUFFER_BYTES;
-            pressure.apply[at] = self.delete_bytes(at) > RAM_BUFFER_BYTES;
+            // `onUpdate` is `onInsert` and `onDelete`; `addDocument`'s
+            // `onInsert` alone never asks for an apply-all.
+            pressure.apply[at] = term.is_some() && self.delete_bytes(at) > RAM_BUFFER_BYTES;
         }
         pressure
     }

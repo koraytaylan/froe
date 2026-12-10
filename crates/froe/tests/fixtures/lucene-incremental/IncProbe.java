@@ -19,8 +19,12 @@ import org.apache.lucene.util.*;
  *   add PATH f=v ...      addDocument(doc)
  *   del PATH              deleteDocuments(term) + deleteDocuments(prefix PATH/)
  *   close                 writer.close(), then dump to OUT/<n>
- *   gen SEED FROM COUNT [BODY [WIDTH]]
+ *   gen SEED FROM COUNT [BODY [WIDTH [BINARY [add]]]]
  *                         the lines of the seeded generator (see generate)
+ *   dels PREFIX COUNT WIDTH
+ *                         COUNT deletes of PREFIX + i, padded with 'z' to WIDTH
+ *   big PATH COUNT WIDTH  an update of PATH whose body holds COUNT words
+ *                         w<i>, each padded with 'z' to WIDTH chars
  *   trace                 from here on, after every upd/add/del, append
  *                         "<call> <activeBytes> <deleteBytes> <flushCount>"
  *                         to OUT/TRACE-<n>.txt for the n-th session
@@ -29,7 +33,8 @@ import org.apache.lucene.util.*;
  * d:name=value (SortedDocValuesField), st:name=value (StoredField),
  * o:name=a_b (TextField indexing offsets), f:name=a_b (TextField indexing
  * frequencies only), ss:name=a,b (one SortedSetDocValuesField per value),
- * p:name=a|x_b|y (TextField with DelimitedPayloadTokenFilter payloads).
+ * p:name=a|x_b|y (TextField with DelimitedPayloadTokenFilter payloads),
+ * b:name=value (BinaryDocValuesField).
  */
 public class IncProbe {
     public static void main(String[] a) throws Exception {
@@ -44,7 +49,19 @@ public class IncProbe {
             String[] g = line.trim().split(" +");
             if (g[0].equals("gen")) {
                 lines.addAll(generate(Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]),
-                        g.length > 4 ? Integer.parseInt(g[4]) : 60, g.length > 5 ? Integer.parseInt(g[5]) : 0));
+                        g.length > 4 ? Integer.parseInt(g[4]) : 60, g.length > 5 ? Integer.parseInt(g[5]) : 0,
+                        g.length > 6 ? Integer.parseInt(g[6]) : 0, g.length > 7 && g[7].equals("add")));
+            } else if (g[0].equals("dels")) {
+                for (int i = 0; i < Integer.parseInt(g[2]); i++) {
+                    lines.add("del " + padded(g[1] + i, Integer.parseInt(g[3])));
+                }
+            } else if (g[0].equals("big")) {
+                StringBuilder big = new StringBuilder("upd ").append(g[1]).append(" t:body=");
+                for (int i = 0; i < Integer.parseInt(g[2]); i++) {
+                    if (i > 0) big.append('_');
+                    big.append(padded("w" + i, Integer.parseInt(g[3])));
+                }
+                lines.add(big.toString());
             } else {
                 lines.add(line);
             }
@@ -98,6 +115,7 @@ public class IncProbe {
                             case "n": doc.add(new NumericDocValuesField(name, Long.parseLong(value))); break;
                             case "d": doc.add(new SortedDocValuesField(name, new BytesRef(value))); break;
                             case "st": doc.add(new StoredField(name, value)); break;
+                            case "b": doc.add(new BinaryDocValuesField(name, new BytesRef(value))); break;
                             case "o": doc.add(new Field(name, value.replace('_', ' '), typed(FieldInfo.IndexOptions.DOCS_AND_FREQS_AND_POSITIONS_AND_OFFSETS))); break;
                             case "f": doc.add(new Field(name, value.replace('_', ' '), typed(FieldInfo.IndexOptions.DOCS_AND_FREQS))); break;
                             case "ss":
@@ -202,6 +220,12 @@ public class IncProbe {
         return traceOut;
     }
 
+    static String padded(String text, int width) {
+        StringBuilder padded = new StringBuilder(text);
+        while (padded.length() < width) padded.append('z');
+        return padded.toString();
+    }
+
     static long state;
 
     static int next() {
@@ -228,14 +252,17 @@ public class IncProbe {
      * one in fifty followed by a subtree delete of an earlier path. The body
      * holds BODY words of a 30000-word vocabulary or, with a WIDTH, BODY
      * words of the document's own, each padded with 'z' to WIDTH chars.
+     * With a BINARY, each document carries a binary doc value of up to
+     * BINARY - 1 bytes; with add, each is an addDocument of its own path and
+     * no delete follows (a reindex's calls).
      */
-    static List<String> generate(long seed, int from, int count, int body, int width) {
+    static List<String> generate(long seed, int from, int count, int body, int width, int binary, boolean add) {
         state = seed;
         List<String> lines = new ArrayList<>();
         for (int j = from; j < from + count; j++) {
             int r = next();
-            String path = (j > from && r % 20 == 0) ? "/d/" + (from + next() % (j - from)) : "/d/" + j;
-            StringBuilder line = new StringBuilder("upd ").append(path);
+            String path = (!add && j > from && r % 20 == 0) ? "/d/" + (from + next() % (j - from)) : "/d/" + j;
+            StringBuilder line = new StringBuilder(add ? "add " : "upd ").append(path);
             if (width > 0) {
                 line.append(" t:body=");
                 for (int i = 0; i < body; i++) {
@@ -267,8 +294,13 @@ public class IncProbe {
                     line.append(word(next() % 300)).append("|x").append(next() % 9);
                 }
             }
+            if (binary > 0) {
+                int length = next() % binary;
+                line.append(" b:bin=");
+                for (int v = 0; v < length; v++) line.append((char) ('a' + (j + v) % 26));
+            }
             lines.add(line.toString());
-            if (next() % 50 == 0) {
+            if (!add && next() % 50 == 0) {
                 lines.add("del /d/" + (from + next() % (j - from + 1)));
             }
         }

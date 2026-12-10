@@ -34,7 +34,7 @@ use crate::index::lucene::documents::binaries::BinaryTextPolicy;
 use crate::index::lucene::documents::document_maker::{DocumentMaker, inversion_failure};
 use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
-use crate::index::lucene::writer::{Inversion, LuceneIndexWriter, WrittenIndex};
+use crate::index::lucene::writer::{Document, Inversion, LuceneIndexWriter, WrittenIndex};
 use crate::index::path_filter::PathVerdict;
 use crate::progress::{ProgressObserver, Step, WorkUnit, count, observe};
 use crate::segment::record::RecordIdentifier;
@@ -324,23 +324,62 @@ fn make_and_write_documents(
     subject: &LuceneRebuildSubject<'_>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<WrittenSegment> {
+    let mut index_writer = LuceneIndexWriter::new(
+        WorkingDirectory {
+            path: subject.segment_directory.to_path_buf(),
+        },
+        subject.runs.clone(),
+        subject.budget.clone(),
+    )
+    .with_codec(subject.rules.codec.segment_codec());
+    let walked = walk_documents(subject, observer, |path, document| {
+        // A document whose inversion throws stays in the segment, deleted;
+        // Oak catches an `IllegalArgumentException` and goes on, and fails
+        // on anything else.
+        match index_writer.add_document(&document)? {
+            Inversion::Indexed => Ok(()),
+            Inversion::Deleted(failure) => match inversion_failure(path, &failure) {
+                None => Ok(()),
+                Some(error) => Err(super::property_collector::index_error_to_store_error(error)),
+            },
+        }
+    })?;
+
+    probe(AFTER_LAST_DOCUMENT)?;
+
+    let step = Step::new(SEGMENT_STEP, WorkUnit::IndexDocuments).with_total(walked.documents);
+    let (_directory, index) = observe(observer, &step, |_| index_writer.finish())?;
+    Ok(WrittenSegment {
+        index,
+        nodes_visited: walked.nodes_visited,
+        facet_dimensions: walked.facet_dimensions,
+    })
+}
+
+/// What a document walk found besides its documents.
+pub(crate) struct WalkedDocuments {
+    /// Nodes entered.
+    pub(crate) nodes_visited: u64,
+    /// Documents made.
+    pub(crate) documents: u64,
+    /// The facet dimensions they index.
+    pub(crate) facet_dimensions: Vec<FacetDimension>,
+}
+
+/// The walk and the maker: each document `subject` makes, in Oak's
+/// traversal order, handed to `add` with its node's absolute path.
+pub(crate) fn walk_documents(
+    subject: &LuceneRebuildSubject<'_>,
+    observer: &mut dyn ProgressObserver,
+    mut add: impl FnMut(&str, Document) -> Result<()>,
+) -> Result<WalkedDocuments> {
     let LuceneRebuildSubject {
         state_root,
         definition,
         rules,
         policy,
-        segment_directory,
-        runs,
-        budget,
+        ..
     } = subject;
-    let mut index_writer = LuceneIndexWriter::new(
-        WorkingDirectory {
-            path: segment_directory.to_path_buf(),
-        },
-        (*runs).clone(),
-        (*budget).clone(),
-    )
-    .with_codec(rules.codec.segment_codec());
     let maker = DocumentMaker::new(&definition.path, rules, (*policy).clone());
     let mut nodes_visited = 0u64;
     let mut documents = 0u64;
@@ -383,28 +422,12 @@ fn make_and_write_documents(
                     seen.multi_valued = true;
                 }
             }
-            // A document whose inversion throws stays in the segment,
-            // deleted; Oak catches an `IllegalArgumentException` and goes
-            // on, and fails on anything else.
-            match index_writer.add_document(&made.document)? {
-                Inversion::Indexed => Ok(()),
-                Inversion::Deleted(failure) => match inversion_failure(absolute(path), &failure) {
-                    None => Ok(()),
-                    Some(error) => {
-                        Err(super::property_collector::index_error_to_store_error(error))
-                    }
-                },
-            }
+            add(absolute(path), made.document)
         })
     })?;
-
-    probe(AFTER_LAST_DOCUMENT)?;
-
-    let step = Step::new(SEGMENT_STEP, WorkUnit::IndexDocuments).with_total(documents);
-    let (_directory, index) = observe(observer, &step, |_| index_writer.finish())?;
-    Ok(WrittenSegment {
-        index,
+    Ok(WalkedDocuments {
         nodes_visited,
+        documents,
         facet_dimensions: dimensions,
     })
 }

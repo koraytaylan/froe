@@ -67,7 +67,7 @@ use crate::java_hash::JavaHashMap;
 
 pub use commit::{CommitEntry, commit_file_name, deletions_file_name, radix_36, segment_name};
 pub use merge_policy::MergePolicyChoice;
-pub use session::{SessionPlaces, run_session};
+pub use session::{SessionFeed, SessionPlaces, run_session};
 
 /// `FieldNames.PATH`.
 const PATH_FIELD: &str = ":path";
@@ -77,6 +77,14 @@ const PATH_FIELD: &str = ":path";
 pub enum WriterCall {
     /// `updateDocument(newPathTerm(path), document)`.
     Update {
+        /// The document's `:path`.
+        path: String,
+        /// The document.
+        document: Document,
+    },
+    /// `addDocument(document)`: a reindex's writer (`DefaultIndexWriter`
+    /// with `reindex` set) adds every document without a delete term.
+    Add {
         /// The document's `:path`.
         path: String,
         /// The document.

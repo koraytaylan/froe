@@ -415,3 +415,67 @@ fn a_merge_whose_init_applies_the_commit_s_deletes_is_refused() {
     let refusal = failure(result);
     assert!(refusal.starts_with("R-merge-scheduling "), "{refusal}");
 }
+
+/// A reindex in the commit whose documents outgrow Lucene's 16 MiB RAM
+/// buffer: Oak's writer adds them one by one and flushes a segment each
+/// time the buffer fills, so `:data` holds several segments — not the one
+/// plan 0010's offline reindex writes — and each descriptor's clock reading
+/// is a generated value.
+#[test]
+fn a_reindex_past_the_ram_buffer_flushes_segments_as_oak_s_writer_does() {
+    let definition = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .boolean("reindex", true)
+        .child(
+            "indexRules",
+            Node::typed("nt:unstructured").child(
+                "nt:unstructured",
+                Node::typed("nt:unstructured").child(
+                    "properties",
+                    Node::typed("nt:unstructured").child(
+                        "title",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:title")
+                            .boolean("propertyIndex", true),
+                    ),
+                ),
+            ),
+        );
+    // Sixty nodes of thirty 10 000-character titles each, every one its
+    // own term: some 300 KiB of the writer's RAM per document.
+    let mut content = Node::typed("nt:unstructured");
+    for at in 0..60 {
+        let titles: Vec<String> = (0..30)
+            .map(|title| format!("{:q<10000}", format!("n{at}t{title}")))
+            .collect();
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        content = content.child(
+            &format!("n{at}"),
+            Node::typed("nt:unstructured").multiple(
+                "jcr:title",
+                crate::content::property::PropertyType::String,
+                &titles,
+            ),
+        );
+    }
+    let (mut store, head) = repository(vec![("lucene", definition)], content);
+    let line = set_line("/content", "x", "String", r#""y""#);
+    let (head, _) = commit(&mut store, head, &[&line]).expect("the reindex commits");
+    let descriptors: Vec<String> = data_files(&store, head)
+        .into_iter()
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "si")
+        })
+        .collect();
+    assert!(descriptors.len() > 1, "{descriptors:?}");
+    let indexed = status(&store, head)
+        .property("indexedNodes")
+        .unwrap()
+        .expect("indexedNodes");
+    assert_eq!(
+        indexed.values,
+        crate::content::node::PropertyValues::Single(crate::content::PropertyValue::Long(60))
+    );
+}
