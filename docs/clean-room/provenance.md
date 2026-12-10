@@ -1745,3 +1745,42 @@ Copy this section for each work package.
   `parse-int`) passes unchanged.
 - **Contamination incidents:** none.
 - **Similarity review:** pending.
+
+### WP12 follow-up — supplementary planes and lone surrogates (2026-12-11)
+
+- **Session:** the same implementer session, on branch
+  `worktree-agent-a3e9c280d0a49a669` from develop `1dcc727`, at the
+  coordinator's request. The IPv6 literal parser, `Parser` and
+  `is_valid_protocol` were left untouched (being rewritten under R35b).
+- **Probe modes added** to `wp12-java-net/NetProbe.java`:
+  `uri-supplementary`/`url-supplementary FROM TO STEP` (each code point as
+  a surrogate pair in seven contexts: host, user information, path, query,
+  fragment, IPv6 scope, and for URI path+query+fragment together, for URL
+  an authority with two `@`) and `uri-lone`/`url-lone` (every surrogate
+  unit alone, and reversed, doubled and split pairs, in the same seven
+  contexts).
+- **Committed:** `uri-lone.tsv.gz` and `url-lone.tsv.gz` (14,966 cases
+  each), `uri-supplementary-step-4099.tsv.gz` and
+  `url-supplementary-step-4099.tsv.gz` (1,792 cases each); all conform.
+- **Full local sweep (not committed):** every code point U+10000–U+10FFFF
+  in all seven contexts for both URI and URL, 16 runs of 131,072 code
+  points: 14,680,064 cases, all conform. No fitted rule changed: the host
+  refusal list, the IPv6 scope set and the authority error index need no
+  supplementary entries. The runs went one JVM at a time; a first attempt
+  at three in parallel lost its podman connections, and the 13 orphaned
+  NetProbe containers it left were removed (no other session's container
+  was touched).
+- **What `HX/jrt.rs` was written from** (similarity review question): the
+  data READMEs `custom/data/image/README.md` and
+  `custom/data/image/jrt/README.md` (line format, front coding, and the
+  totals 28,446 resources and 4,212,394 carried bytes, which the test
+  asserts), the data files themselves (`head` and field counts of
+  `jrt/listing.txt`, the size of `contents.bin`), the kept
+  `custom/image.rs` (`EagerFailure`, the `include_*` layout) and the
+  caller `HX/sweep.rs` (`jrt::all()` yielding `(name, resource)` with
+  `bytes` and `size`). The deleted `jrt.rs` and its git history were never
+  visible to the implementer: it was removed with `git rm` in `7ee875f`
+  before any search, the session transcript holds no `Read` of it (only
+  two `Write`s of the new file) and no `git show`, `git log -p`,
+  `git blame` or `git cat-file`; the only `git diff` runs were `--check`
+  and `--cached --stat`. The same holds for the deleted `external.rs`.
