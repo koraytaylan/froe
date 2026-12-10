@@ -48,13 +48,19 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
     document
         .metadata
         .set_name("Content-Type", "application/x-xliff+xml");
+    let input = document.input.clone();
     let mut handler = Handler {
         document,
         files: 0,
         trans_units: 0,
         in_trans_unit: false,
     };
-    leaf::outcome(sax::parse(content, &mut handler, options.charsets))
+    leaf::outcome(sax::parse_input(
+        content,
+        &input,
+        &mut handler,
+        options.charsets,
+    ))
 }
 
 /// `XLIFF12ContentHandler`.

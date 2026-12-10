@@ -21,6 +21,35 @@
 
 use super::ExtractionError;
 use super::metadata::{Metadata, TITLE};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// How the stream a parser reads ends, as its reads meet the end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum InputEnd {
+    /// A read past the data gets what remains, then `-1`
+    /// (`ByteArrayInputStream`, or a zip entry whose `-1` the detector
+    /// already met).
+    #[default]
+    Ends,
+    /// A zip entry's `TikaInputStream` whose `-1` is still to come:
+    /// `available()` counts one byte more until a read meets the end.
+    EntryEnds,
+    /// A zip entry's `TikaInputStream` whose next read of the zip stream
+    /// throws: a read asking for more than the data delivered throws, and
+    /// loses what it had.
+    Throws,
+}
+
+/// The stream a parser reads, as its streams need to know it: how it ends,
+/// and a flag its reads raise once one asked past the data.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Input {
+    /// How the stream ends.
+    pub(crate) end: InputEnd,
+    /// Raised once a read asked for more than the data holds.
+    pub(crate) past_end: Rc<Cell<bool>>,
+}
 
 /// Why a parse stopped early.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,23 +153,14 @@ pub(crate) enum BodyEvent {
     Whitespace(Vec<u16>),
 }
 
-/// A [`Document`]'s state at one point ([`Document::mark`]).
-pub(crate) struct Mark {
-    text: usize,
-    head_started: bool,
-    head_ended: bool,
-    depth: usize,
-    package_entry_depths: Vec<usize>,
-    passed_characters: u64,
-    bytes_read: u64,
-    recording: Option<(usize, bool, bool)>,
-}
-
 /// The state of a [`Document::recording`].
 #[derive(Debug, Default)]
 struct Recording {
     /// The body events recorded so far.
     events: Vec<BodyEvent>,
+    /// Where the parser's reads stood at each event: bytes read, and
+    /// whether a read had asked past the data.
+    read_at: Vec<(u64, bool)>,
     /// Whether the body has started: the head's events never pass
     /// `BodyContentHandler`.
     in_body: bool,
@@ -165,6 +185,8 @@ pub(crate) struct Document<'m> {
     /// For an embedded parse ([`Document::recording`]), what it records
     /// instead of writing.
     recording: Option<Recording>,
+    /// The stream the parser reads.
+    pub(crate) input: Input,
 }
 
 impl<'m> Document<'m> {
@@ -181,6 +203,7 @@ impl<'m> Document<'m> {
             passed_characters: 0,
             bytes_read: 0,
             recording: None,
+            input: Input::default(),
         }
     }
 
@@ -198,82 +221,43 @@ impl<'m> Document<'m> {
         document
     }
 
-    /// Whether a write limit bounds this document's text (none does a
-    /// recording's).
-    pub(crate) const fn has_write_limit(&self) -> bool {
-        self.write_limit.is_some()
-    }
-
-    /// Replaces the write limit, returning the one it had.
-    pub(crate) fn set_write_limit(&mut self, limit: Option<usize>) -> Option<usize> {
-        std::mem::replace(&mut self.write_limit, limit)
-    }
-
-    /// The UTF-16 units of text written so far.
-    pub(crate) fn text_len(&self) -> usize {
-        self.text.len()
-    }
-
-    /// Whether this is a [`Document::recording`].
-    pub(crate) const fn is_recording(&self) -> bool {
-        self.recording.is_some()
-    }
-
-    /// The state a replay changes, for [`Self::rewind`].
-    pub(crate) fn mark(&self) -> Mark {
-        Mark {
-            text: self.text.len(),
-            head_started: self.head_started,
-            head_ended: self.head_ended,
-            depth: self.depth,
-            package_entry_depths: self.package_entry_depths.clone(),
-            passed_characters: self.passed_characters,
-            bytes_read: self.bytes_read,
-            recording: self.recording.as_ref().map(|recording| {
-                (
-                    recording.events.len(),
-                    recording.in_body,
-                    recording.passing_whitespace,
-                )
-            }),
-        }
-    }
-
-    /// Whether text or recorded events were added since `mark`.
-    pub(crate) fn wrote_since(&self, mark: &Mark) -> bool {
-        self.text.len() != mark.text
-            || self
-                .recording
-                .as_ref()
-                .zip(mark.recording)
-                .is_some_and(|(recording, (events, ..))| recording.events.len() != events)
-    }
-
-    /// Undoes everything since `mark`: text and recorded events only grow,
-    /// and the rest is the handler chain's state.
-    pub(crate) fn rewind(&mut self, mark: Mark) {
-        self.text.truncate(mark.text);
-        self.head_started = mark.head_started;
-        self.head_ended = mark.head_ended;
-        self.depth = mark.depth;
-        self.package_entry_depths = mark.package_entry_depths;
-        self.passed_characters = mark.passed_characters;
-        self.bytes_read = mark.bytes_read;
-        if let (Some(recording), Some((events, in_body, passing_whitespace))) =
-            (self.recording.as_mut(), mark.recording)
-        {
-            recording.events.truncate(events);
-            recording.in_body = in_body;
-            recording.passing_whitespace = passing_whitespace;
-        }
-    }
-
     /// The body events a [`Document::recording`] has recorded so far.
     pub(crate) fn take_body_events(&mut self) -> Vec<BodyEvent> {
         self.recording
             .as_mut()
             .map(|recording| std::mem::take(&mut recording.events))
             .unwrap_or_default()
+    }
+
+    /// The body events a [`Document::recording`] has recorded so far, each
+    /// with where the parser's reads stood when it came: the bytes read
+    /// and whether a read had asked past the data.
+    pub(crate) fn take_body_events_read_at(&mut self) -> (Vec<BodyEvent>, Vec<(u64, bool)>) {
+        self.recording
+            .as_mut()
+            .map_or_else(Default::default, |recording| {
+                (
+                    std::mem::take(&mut recording.events),
+                    std::mem::take(&mut recording.read_at),
+                )
+            })
+    }
+
+    /// [`Document::replay`] where `SecureContentHandler` weighs each event
+    /// against the position `position` gives for where the embedded
+    /// parser's reads stood (`read_at`, as
+    /// [`Document::take_body_events_read_at`] gives it).
+    pub(crate) fn replay_read_at(
+        &mut self,
+        events: &[BodyEvent],
+        read_at: &[(u64, bool)],
+        position: &dyn Fn(u64, bool) -> u64,
+    ) -> Step {
+        for (event, &(consumed, past_end)) in events.iter().zip(read_at) {
+            self.bytes_read = position(consumed, past_end);
+            self.replay(std::slice::from_ref(event))?;
+        }
+        Ok(())
     }
 
     /// Sends an embedded parse's body events to this document's handler
@@ -295,10 +279,12 @@ impl<'m> Document<'m> {
 
     /// Records `event` when recording and inside the body.
     fn record(&mut self, event: BodyEvent) {
+        let read_at = (self.bytes_read, self.input.past_end.get());
         if let Some(recording) = self.recording.as_mut()
             && recording.in_body
         {
             recording.events.push(event);
+            recording.read_at.push(read_at);
         }
     }
 

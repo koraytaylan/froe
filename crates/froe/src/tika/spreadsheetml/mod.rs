@@ -43,6 +43,7 @@ pub fn parse_spreadsheetml(
 /// The leaf parser's `parse`, for `registry::run`.
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
     xml2003::parse(document, "application/vnd.ms-spreadsheetml", |document| {
+        let input = document.input.clone();
         let mut handler = Handler {
             document,
             properties: Properties::new(),
@@ -51,7 +52,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             in_data: false,
             in_body: false,
         };
-        sax::parse(content, &mut handler, options.charsets)
+        sax::parse_input(content, &input, &mut handler, options.charsets)
     })
 }
 

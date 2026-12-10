@@ -115,17 +115,11 @@ impl Pattern {
         self.run(input, matcher::Operation::Matches, Limits::DEFAULT)
     }
 
-    /// [`Pattern::matches`] without the work bound, for a caller whose
-    /// patterns are fixed and whose inputs are bounded, so that the work
-    /// always ends (Tika's type detection): the step count can never pass
-    /// `u64::MAX`, so only the recursion bound (the JVM's stack) and the
-    /// input length remain.
+    /// [`Pattern::matches`] for Tika's type detection. The matcher has no
+    /// work bound, so this is the same as [`Pattern::matches`]: only the
+    /// recursion bound (the JVM's stack) and the input length remain.
     pub(crate) fn matches_to_completion(&self, input: &str) -> Result<bool, RegexError> {
-        let limits = Limits {
-            steps: u64::MAX,
-            ..Limits::DEFAULT
-        };
-        self.run(input, matcher::Operation::Matches, limits)
+        self.matches(input)
     }
 
     /// `pattern.matcher(input).find()` on a fresh matcher: whether a match
