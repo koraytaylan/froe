@@ -337,7 +337,9 @@ Consequences:
   §10 test U15 settles it.
 * `UserValidator` requires `jcr:uuid` to equal this value for the
   authorizable's `rep:authorizableId` (codes 21/23, §5.1), so copying an
-  authorizable (which rebuilds `jcr:uuid`, CE §5.6) always fails.
+  authorizable (which rebuilds `jcr:uuid`, CE §5.6) always fails — first,
+  though, on the unique `principalName` index (`OakConstraint0030`), because
+  `IndexUpdate` runs before the security validators (CE §1.6).
 
 ### 2.5 Properties and children of a new authorizable
 
@@ -806,7 +808,8 @@ and **refuses**:
   the session cannot set the protected mandatory `rep:principalName`, so
   `TypeEditor` fails the mandatory check, and the autocreated random
   `jcr:uuid` fails code 21 — always refused;
-* `copy` of an authorizable or of a subtree containing one (code 21), of a
+* `copy` of an authorizable or of a subtree containing one (code 21, met
+  after the unique `principalName` index's 30, CE §1.6), of a
   token (63), of a cache (34), of `rep:externalPrincipalNames` (70);
 * every code of §5.
 
@@ -1040,7 +1043,8 @@ of `rep:password` and `rep:disabled` (session); generic `remove-property`
 `rep:authorizableId` (session); `add-node rep:cache` under a user (34);
 `set` `rep:token.key` anywhere (63); `add-node .tokens` under a system user
 (68); `set` `rep:externalPrincipalNames` (70); `set` `rep:externalId` on an
-existing node (74); `copy` of a user (21); `add-node` of type `rep:User`;
+existing node (74); `copy` of a user (30, the unique `principalName` index
+before 21); `add-node` of type `rep:User`;
 `set-password` on a system user.
 
 ---

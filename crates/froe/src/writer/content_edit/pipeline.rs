@@ -381,10 +381,12 @@ impl Batch<'_> {
                 defaults.entry(path).or_insert(default);
             }
         }
-        crate::writer::content_edit::access_control::validator::validate(before, after)?;
-        crate::writer::content_edit::users::validators::validate(before, after)?;
+        // The security validators run after `IndexUpdate` and
+        // `VersionablePathHook` (`write-content-edits.md` §1.6, #8): their
+        // verdict over the content is taken here and raised after the index
+        // pass, so a synchronous index's refusal comes first, as in Oak.
+        let security = security_validators(before, after);
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
-        let added_privileges = commit::validate_privileges(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
             let registry_root = NodeState::new(provider, registry_root);
             for (path, default) in commit::scan_repository(after, &registry_root, &modified)? {
@@ -428,7 +430,7 @@ impl Batch<'_> {
             base,
             (head, root),
             changes,
-            &added_privileges,
+            security,
             generated,
             written.binaries,
             kind,
@@ -438,7 +440,8 @@ impl Batch<'_> {
 
     /// The end of [`Self::complete_commit`]: the synchronous indexes over
     /// `changes`, then the writes no index sees — `VersionablePathHook`'s,
-    /// `PermissionHook`'s (`write-access-control.md` §3) and
+    /// the security validators' verdict `security` (the privileges the
+    /// commit added), `PermissionHook`'s (`write-access-control.md` §3) and
     /// `JcrAllCommitHook`'s.
     #[expect(
         clippy::too_many_arguments,
@@ -449,7 +452,7 @@ impl Batch<'_> {
         base: RecordIdentifier,
         (mut head, mut root): (RecordIdentifier, RecordIdentifier),
         mut changes: Vec<ContentChange>,
-        added_privileges: &[String],
+        security: EditResult<Vec<String>>,
         mut generated: Vec<GeneratedValue>,
         binaries: Vec<WrittenBinary>,
         kind: &CommitKind,
@@ -501,6 +504,7 @@ impl Batch<'_> {
                 changes = net_changes(provider, base, head, &[&changes, &recorded.changes])?;
             }
         }
+        let added_privileges = security?;
         let mut permissions = Vec::new();
         if let Some((tree, written)) = permission_hook(
             provider,
@@ -515,7 +519,7 @@ impl Batch<'_> {
             }
         }
         if !added_privileges.is_empty() {
-            let tree = commit::update_jcr_all(provider, head, root, added_privileges)?;
+            let tree = commit::update_jcr_all(provider, head, root, &added_privileges)?;
             if let Some(updated) = write_tree(&tree, new_writer)? {
                 head = updated.head;
                 changes = net_changes(provider, base, head, &[&changes, &updated.changes])?;
@@ -570,6 +574,15 @@ impl Batch<'_> {
         }
         Ok(staged)
     }
+}
+
+/// The security validators over a commit's content, in the order froe runs
+/// them: `AccessControlValidator`, `UserValidator` and `PrivilegeValidator`;
+/// the privileges the commit added.
+fn security_validators(before: NodeState<'_>, after: NodeState<'_>) -> EditResult<Vec<String>> {
+    crate::writer::content_edit::access_control::validator::validate(before, after)?;
+    crate::writer::content_edit::users::validators::validate(before, after)?;
+    commit::validate_privileges(&before, &after)
 }
 
 /// The changes several successive commits make, as one change list from
