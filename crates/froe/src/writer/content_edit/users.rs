@@ -204,7 +204,8 @@ struct Created {
 impl Created {
     /// `AuthorizableImpl.getTree()`: the object's tree no longer exists
     /// once a root flush rebased the session past a folder only its Java
-    /// name found ([`EditTree::settle_flushed_java_names`]).
+    /// name found (`EditTree::replay_flushes`): `MutableTree` looks the
+    /// Java string up again, which no written entry answers.
     fn connected(&self, tree: &EditTree<'_>, id: &str) -> EditResult<()> {
         if tree.flushes() > self.flushes && self.path.segments().any(crate::java_name::is_java_only)
         {
@@ -343,7 +344,7 @@ pub(crate) fn apply(tree: &mut EditTree<'_>, id: &str, action: &UserAction) -> E
 
 /// `getAuthorizable(id)` for an operation: an authorizable, or the call
 /// has no object to be made on.
-fn resolve(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
+fn resolve(tree: &mut EditTree<'_>, id: &str) -> EditResult<Authorizable> {
     find(tree, id)?.ok_or_else(|| {
         api_refusal(
             id,
@@ -353,7 +354,7 @@ fn resolve(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
 }
 
 /// `getAuthorizable(id, Group.class)`.
-fn resolve_group(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
+fn resolve_group(tree: &mut EditTree<'_>, id: &str) -> EditResult<Authorizable> {
     let authorizable = resolve(tree, id)?;
     if authorizable.kind != AuthorizableKind::Group {
         return Err(api_refusal(
@@ -365,7 +366,7 @@ fn resolve_group(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
 }
 
 /// `getAuthorizable(id, User.class)`.
-fn resolve_user(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
+fn resolve_user(tree: &mut EditTree<'_>, id: &str) -> EditResult<Authorizable> {
     let authorizable = resolve(tree, id)?;
     if !authorizable.kind.is_user() {
         return Err(api_refusal(
@@ -378,7 +379,7 @@ fn resolve_user(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
 
 /// The authorizable `id` resolves to (§6.3): one created in this tree, or
 /// the committed one, if the session still holds it.
-fn find(tree: &EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
+fn find(tree: &mut EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
     let content_identifier = content_identifier(id);
     if let Some(created) = tree
         .user_state_view()
@@ -390,7 +391,26 @@ fn find(tree: &EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
         created.connected(tree, id)?;
         return authorizable_at(tree, &created.path);
     }
+    // `getAuthorizable(id)`: a query, which flushes pending changes.
+    tree.query()?;
     find_committed(tree, &content_identifier)
+}
+
+/// `AuthorizableImpl.getTree()` on the object an operation holds, after
+/// a lookup it made flushed the root: the object `createUser` returned
+/// may be disconnected since.
+fn held(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
+    let content_identifier = content_identifier(id);
+    match tree
+        .user_state_view()
+        .created
+        .iter()
+        .rev()
+        .find(|created| created.content_identifier == content_identifier)
+    {
+        Some(created) => created.connected(tree, id),
+        None => Ok(()),
+    }
 }
 
 /// `UserProvider.getAuthorizable(id)` over the committed state: the `uuid`

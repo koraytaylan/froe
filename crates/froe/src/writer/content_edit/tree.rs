@@ -36,6 +36,7 @@ mod data_store;
 pub(crate) mod internal;
 mod java_names;
 mod locks;
+mod oak_map;
 mod session;
 mod session_builder;
 mod structure;
@@ -181,6 +182,8 @@ pub struct EditTree<'provider> {
     checked_in: CheckedInPolicy,
     /// The user manager's state (`write-user-management.md` §6.3).
     users: crate::writer::content_edit::users::UserState,
+    /// The authorizable roots' children as Oak last wrote them.
+    java_names: java_names::WrittenRoots,
 }
 
 /// Where a tree stands with respect to the save boundary a `copy` is.
@@ -215,6 +218,7 @@ impl<'provider> EditTree<'provider> {
             boundary: SegmentState::Fresh,
             checked_in: CheckedInPolicy::Refuse,
             users: crate::writer::content_edit::users::UserState::default(),
+            java_names: java_names::WrittenRoots::default(),
         })
     }
 
@@ -278,16 +282,9 @@ impl<'provider> EditTree<'provider> {
 
     /// Applies one operation, `index` being its position for error reports.
     pub fn apply(&mut self, index: usize, operation: &Operation) -> EditResult<()> {
-        let flushes = self.session.flushes();
         crate::writer::content_edit::hooks::check_operation(operation)
             .and_then(|()| self.apply_operation(operation))
-            .and_then(|()| {
-                if self.session.flushes() == flushes {
-                    Ok(())
-                } else {
-                    self.settle_flushed_java_names()
-                }
-            })
+            .and_then(|()| self.replay_flushes())
             .map_err(|error| error.at_operation(index))
     }
 
@@ -355,7 +352,7 @@ impl<'provider> EditTree<'provider> {
                  performs it, not an edit tree",
             )),
             Operation::AccessControl { path, action } => {
-                crate::writer::content_edit::access_control::policies::edit_policy(
+                crate::writer::content_edit::access_control::policies::edit_policy_as_client(
                     self,
                     path.as_ref(),
                     action,

@@ -251,12 +251,10 @@ fn remove_null_digits(mut plain: String) -> String {
     plain
 }
 
-/// Java's `Float.toString` (JDK 19 and later: the shortest decimal that
-/// rounds to the float, with at least two digits for the smallest
-/// subnormals), plain between 10⁻³ and 10⁷, else computerized scientific
-/// notation.
+/// Java's `Float.toString`: the crate's one implementation,
+/// [`crate::java_number::float_to_string`].
 pub(crate) fn java_float_string(value: f32) -> String {
-    crate::tika::jlang::float_to_string(value)
+    crate::java_number::float_to_string(value)
 }
 
 /// A decimal as `BigDecimal` holds it: `digits × 10^exponent`.

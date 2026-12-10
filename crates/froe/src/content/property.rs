@@ -143,111 +143,12 @@ impl PropertyValue {
 /// wrote: `NaN`/`Infinity` spellings, a signed `0.0`, plain decimal form
 /// with at least one fractional digit for magnitudes in
 /// `[10^-3, 10^7)`, and `d.dddEn` computerized scientific notation
-/// outside that range. Digit selection is the shortest representation
-/// that round-trips, like modern Java (JDK 19+ `Double.toString`): when
-/// one digit would do, Java chooses the decimal of one *or two* digits
-/// closest to the value, which differs from the one-digit form only for
-/// subnormals — `Double.MIN_VALUE` is `4.9E-324`, not `5.0E-324`.
+/// outside that range. Delegates to the clean-room
+/// [`crate::java_number::double_to_string`], which matches the image's JDK
+/// on every probed value, ties to the even shortest decimal included.
 #[must_use]
 pub fn double_to_text(value: f64) -> String {
-    if value.is_nan() {
-        return "NaN".to_owned();
-    }
-    if value.is_infinite() {
-        return if value.is_sign_positive() {
-            "Infinity".to_owned()
-        } else {
-            "-Infinity".to_owned()
-        };
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0".to_owned()
-        } else {
-            "0.0".to_owned()
-        };
-    }
-    // Shortest round-trip digits and the decimal exponent, from Rust's
-    // scientific rendering `d[.ddd]e<exponent>`. The fallbacks are
-    // unreachable — the format always contains a parseable exponent —
-    // but a plain rendering is safer than a panic.
-    let scientific = format!("{:e}", value.abs());
-    let Some((mantissa, exponent_text)) = scientific.split_once('e') else {
-        return value.to_string();
-    };
-    let Ok(exponent) = exponent_text.parse::<i32>() else {
-        return value.to_string();
-    };
-    let digits: String = mantissa
-        .chars()
-        .filter(|character| *character != '.')
-        .collect();
-    let (digits, exponent) = if digits.len() == 1 {
-        closest_of_one_or_two_digits(value.abs()).unwrap_or((digits, exponent))
-    } else {
-        (digits, exponent)
-    };
-
-    let sign = if value.is_sign_negative() { "-" } else { "" };
-    let digit_count = digits.len() as i32;
-    let mut rendered = String::new();
-    if (-3..7).contains(&exponent) {
-        // Plain decimal form, always with a fractional part.
-        if exponent < 0 {
-            rendered.push_str("0.");
-            for _ in 0..(-exponent - 1) {
-                rendered.push('0');
-            }
-            rendered.push_str(&digits);
-        } else if exponent >= digit_count - 1 {
-            rendered.push_str(&digits);
-            for _ in 0..(exponent - (digit_count - 1)) {
-                rendered.push('0');
-            }
-            rendered.push_str(".0");
-        } else {
-            let (integer_digits, fraction_digits) = digits.split_at(exponent as usize + 1);
-            rendered.push_str(integer_digits);
-            rendered.push('.');
-            rendered.push_str(fraction_digits);
-        }
-    } else {
-        // Computerized scientific notation with at least one fractional
-        // digit: `d.dddEn`.
-        let (first_digit, rest) = digits.split_at(1);
-        rendered.push_str(first_digit);
-        rendered.push('.');
-        if rest.is_empty() {
-            rendered.push('0');
-        } else {
-            rendered.push_str(rest);
-        }
-        rendered.push('E');
-        rendered.push_str(&exponent.to_string());
-    }
-    format!("{sign}{rendered}")
-}
-
-/// Java's choice when the shortest round-tripping decimal has one digit:
-/// the decimal of one or two digits closest to `magnitude`
-/// (`Double.toString`'s set `T`). Rust's `{:.1e}` rounds the exact binary
-/// value to two digits, which is that closest decimal; it is taken when it
-/// still rounds to `magnitude`, with a trailing zero dropped.
-fn closest_of_one_or_two_digits(magnitude: f64) -> Option<(String, i32)> {
-    let two_digits = format!("{magnitude:.1e}");
-    if two_digits.parse::<f64>().ok()?.to_bits() != magnitude.to_bits() {
-        return None;
-    }
-    let (mantissa, exponent_text) = two_digits.split_once('e')?;
-    let exponent = exponent_text.parse::<i32>().ok()?;
-    let mut digits: String = mantissa
-        .chars()
-        .filter(|character| *character != '.')
-        .collect();
-    if digits.ends_with('0') {
-        digits.pop();
-    }
-    Some((digits, exponent))
+    crate::java_number::double_to_string(value)
 }
 
 /// Reads and decodes the value record at `value_identifier` as a value of
@@ -422,6 +323,17 @@ mod tests {
         assert_eq!(
             PropertyValue::Name("nt:file".to_owned()).as_text(),
             Some("nt:file".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_tie_between_two_shortest_decimals_takes_the_even_one() {
+        // Probed in the pinned image (WP2): Java's `Double.toString` of
+        // 0x43157a64a4d2830d is `1.5113867978753952E15`; the old renderer
+        // took the upper candidate, `…953E15`.
+        assert_eq!(
+            super::double_to_text(f64::from_bits(0x4315_7a64_a4d2_830d)),
+            "1.5113867978753952E15"
         );
     }
 

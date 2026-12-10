@@ -2,23 +2,11 @@
 //! `Float.toString`, `Double.toString`, `Float.parseFloat` and
 //! `Integer.parseInt`.
 //!
-//! `Float.toString` and `Double.toString` are [`crate::tika::jlang`]'s: the
-//! shortest decimal that rounds to the value, the closer one of two, and two
-//! digits where the shortest has one (which changes only the smallest
-//! subnormals). The layout is the JDK's: plain for 10^-3 ≤ |v| < 10^7 with
-//! at least one fraction digit, otherwise `d.dddE±n`.
+//! `Double.toString` and `Float.toString` are the crate's one
+//! implementation, [`crate::java_number`]; they are re-exported here for the
+//! parsers that print numbers.
 
-/// `Double.toString(value)`.
-#[must_use]
-pub(crate) fn double_to_string(value: f64) -> String {
-    crate::tika::jlang::double_to_string(value)
-}
-
-/// `Float.toString(value)`.
-#[must_use]
-pub(crate) fn float_to_string(value: f32) -> String {
-    crate::tika::jlang::float_to_string(value)
-}
+pub(crate) use crate::java_number::{double_to_string, float_to_string};
 
 /// `Integer.parseInt(text, radix)` for text of chars up to U+00FF (where
 /// `Character.digit` knows only ASCII digits and letters): `None` for its
