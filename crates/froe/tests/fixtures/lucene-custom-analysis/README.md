@@ -74,12 +74,11 @@ them in `FULL_VECTORS`:
   produces `custom/data/osgi/` and `custom/data/jdk/`. See its README.
 * Data extractors, whose outputs are checked into `custom/data/` (the JDK-derived ones into
   `custom/data/jdk/`, see its README):
-  `ThaiBreakData.java` (the Thai break-iterator data, see
-  `docs/analysis/lucene-thai-word-filter.md`). `CollationData.java`, which
-  wrote the collation rules and `collation-locales.txt` (the image's bundle
-  resolution for 8680 locale triples, kept as a vector file), was removed by
-  the WP9 clean-room rewrite; the rules are now dumped through the public API
-  by `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`;
+  `CollationData.java`, which wrote the JDK 21 collation rules of every
+  locale bundle and `collation-locales.txt` (the image's bundle resolution
+  for 8680 locale triples, kept as a vector file), was removed by the WP9
+  clean-room rewrite; the rules are now dumped through the public API by
+  `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`;
   `jflex_tables.py` (the JFlex scanner tables from the 4.7.2 generated
   sources), `gen_ascii_folding.py` (`ASCIIFoldingFilter`'s mapping) and
   `gen_analyzer_words.py` (the stop-word arrays of the German, French and
@@ -102,9 +101,12 @@ deprecated stemmers no factory exposes, over French and Dutch suffix
 combinations and capital-sigma words.
 `lower-case-sigma.vectors.txt` holds `String.toLowerCase` (nl_NL, fr_FR) and the
 nl_NL word instance's boundaries over capital-sigma contexts: inputs from
-`python3 gen_sigma_inputs.py lower-case-sigma.inputs.txt`, vectors (and a
-copy of base word-break data froe no longer keeps) from `./run.sh WordBreakData <out dir>
-/fixture/lower-case-sigma.inputs.txt /fixture/lower-case-sigma.vectors.txt`.
+`python3 gen_sigma_inputs.py lower-case-sigma.inputs.txt`, vectors from
+`SigmaVectors.java` (public API only) run in the image:
+`java SigmaVectors.java lower-case-sigma.inputs.txt lower-case-sigma.vectors.txt`.
+It reproduces the committed file byte for byte (checked 2026-12-10). The
+earlier `WordBreakData.java` and `ThaiBreakData.java`, which also copied
+the JDK's break-iterator resources, were deleted after the WP8 review.
 
 `gen-image-fs/` boots the pinned image (`start.sh`) and records the Sling process's
 view of its mounts (`dump.sh`; the file system itself is `ImageFiles.java` → `custom/data/image/files/`) and

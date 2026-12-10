@@ -64,10 +64,9 @@ impl Parser<'_, '_> {
         let entity = self.cur_mut()?;
         let (position, count) = (entity.position, entity.count);
         if count - position + length > entity.ch.len() {
-            let mut grown = vec![0_u16; length + count - position + 1];
-            let kept = entity.written.min(entity.ch.len());
-            grown[..kept].copy_from_slice(&entity.ch[..kept]);
-            entity.ch = grown;
+            // The whole old array is copied into the new one.
+            let old = entity.ch.len();
+            entity.grow(length + count - position + 1, old);
         }
         if position < length {
             entity.copy_within(position, length, count - position)?;

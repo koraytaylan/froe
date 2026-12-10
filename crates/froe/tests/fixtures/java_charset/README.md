@@ -12,7 +12,7 @@ deleted with the earlier multi-byte port in WP4b. The decoders now load
 probe-generated data (public API only); see
 `tests/fixtures/clean-room/wp4a-charsets/vectors.manifest` and
 `tests/fixtures/clean-room/wp4b-charsets/vectors.manifest`. The generator
-is kept only until the coordinator decides its removal.
+was deleted after the WP4b similarity review.
 
 ## Vectors — `hashes.tsv`, `malformed.tsv`, `roundtrip.tsv`
 

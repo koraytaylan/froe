@@ -35,6 +35,12 @@ serves all three, parameterised by the unit of iteration where noted.
 | F1. `java.io.File` path normalisation and `exists()` | `MappingCharFilterFactory` (`custom/image_files.rs`) and the `file:`/`jar:` openers (`external.rs`, `jar.rs`) | Normalisation of the path string, NUL handling, empty path, and the exception messages of opening. The file-system answers themselves come from recorded image data (`custom/image.rs`, `data/image/`), which is kept. |
 | F2. `%`-decoding of URL paths (the JDK's internal URL path decoder) | `file:` paths, `jrt:` resource names, `jar:` entry names | Exact decoding and its two error messages. |
 
+(The paths above are those of the deleted ports. Since WP12 the parser,
+resolution, `URL` parsing, decoding and `File` normalisation live in
+`crates/froe/src/java/net/`; `tika/mime/uri.rs` and the hyphenation
+reader's `external.rs`/`jrt.rs` are thin callers of it, and `java_uri.rs`,
+`url.rs` and `jar.rs` are gone.)
+
 Not needed: `URI` constructors taking components, `relativize`,
 `toASCIIString`, `parseServerAuthority`, `URI.create`, `URL` with context
 (other than the `url:jar:` corner below), `openStream` for network
@@ -133,14 +139,49 @@ An authority is accepted when either:
 Any authority that is neither (e.g. it contains a space, `[` without a
 valid literal, an unclosed `[`) fails the parse.
 
-**Quirk — NumberFormatException.** A dotted-quad *inside an IPv6 literal*
-whose part has more digits than fit a signed 32-bit integer
-(`//[::99999999999.1.1.1]/a`) makes the constructor throw
-`NumberFormatException` instead of `URISyntaxException` **(verify by
-probe)**. Both froe consumers treat it as "does not parse" (U1: Oak turns
-both into `ValueFormatException`; U2: the pinned result is "whole name"
-— see the test in §7). A part ≤ int range but > 255 (`[::256.1.1.1]`) is an
-ordinary `URISyntaxException`. The same digit run *outside* brackets never
+**IPv6 literal errors (probed, `uri-ipv6.tsv.gz`, `uri-ipv6-fuzz-*`).**
+Inside brackets the address runs to the first `%`. Faults are reported
+in reading order; the byte count is judged only once every piece is good.
+
+- A group of more than four hex digits is `IPv6 hexadecimal digit
+  sequence too long` at the group, whatever its value (`0000f::`; unlike
+  `URL`, §3).
+- The first piece (when the address does not start with `::`): no hex
+  digit, or hex digits followed by `.`, is `Malformed IPv6 address` at
+  the address start (`[1.2.3.4]`). A dotted quad is never read there.
+- A dotted quad is read wherever a piece's hex digits are followed by
+  `.`, except first; right after `::` also when the piece starts with `.`
+  (`[::.1.2.3.4]` → `Malformed IPv4 address` at the first part). It runs
+  to the end of the address, and this check comes before the group-length
+  check. When the rest of the address is not only digits and dots, the
+  error is `Expected IPv4 address` (after groups without `::`) or
+  `Expected hex digits or IPv4 address` (after `::`) at the quad's start;
+  otherwise a missing part or separator, or a part over 255, is
+  `Malformed IPv4 address` there.
+- No hex digit after a `:`: right after `::`, or where a second `::`
+  starts, `Expected hex digits or IPv4 address` at that unit (`[1::2::3]`
+  → the second `::`'s second `:`); anywhere else (the end, a `.`, a
+  letter) `Expected digits for an IPv6 address`.
+- Units left after a group other than `:` (`[1:1g:3aa]`) are `Malformed
+  IPv6 address` at the address start.
+- Byte count (2 per group, 4 per quad): over 16 is `IPv6 address too
+  long` (with or without `::`); exactly 16 with `::` is `Malformed IPv6
+  address`; under 16 without `::` is `IPv6 address too short`; all at the
+  address start.
+- An empty address (`[%x]`) is `Malformed IPv6 address`; an empty scope
+  (`[::1%]`) is `scope id expected` with no index.
+
+(Inventory R35b, the clean-room rewrite of this reader, is done; see
+provenance.md, "WP12 follow-up — IPv6 literal parser rewrite".)
+
+**No NumberFormatException (probed, WP12).** A dotted-quad *inside an IPv6
+literal* whose part has more digits than fit a signed 32-bit integer
+(`//[::99999999999.1.1.1]/a`) fails like any part over 255:
+`URISyntaxException: Malformed IPv4 address at index 5` (`uri.tsv.gz`,
+`uri/hand/65`, `66`). Both froe consumers treat it as "does not parse"
+(U1: Oak's `ValueFormatException`; U2: the pinned result is "whole name"),
+so their behaviour is unchanged. A part ≤ int range but > 255
+(`[::256.1.1.1]`) is the same ordinary `URISyntaxException`. The same digit run *outside* brackets never
 throws (it simply is not an IPv4 address).
 
 ### 2.5 Components and decoding (U2)
@@ -198,19 +239,28 @@ deviations):
 
 ### 2.7 Messages
 
-No consumer surfaces `URISyntaxException` messages or indexes. Do not
-build them.
+No consumer surfaces `URISyntaxException` messages or indexes, but WP12
+built them exactly, and the probe corpora pin them (`uri*.tsv.gz`; the
+reasons and indexes are listed in `questions/wp12.md`, "Points settled by
+probe"). Keep them exact: the vectors compare them. One exception is
+history-dependent: `toASCIIString` of a string with a lone surrogate
+throws `NullPointerException` with a message until HotSpot compiles the
+path, then without one (JVM history; no consumer calls it; froe always
+gives the message and the tests accept either recorded form).
 
 ## 3. Required behaviour — `java.net.URL` (L1)
 
 Input: the expanded system identifier (a Java string; iterate UTF-16
 units). Behaviour of `new URL(spec)` with no context:
 
-1. Trim leading and trailing characters ≤ U+0020.
+1. Trim leading and trailing characters ≤ U+0020 (but see `jar:` below:
+   whether a spec is a jar URL is decided on the spec as given, and a
+   `jar:` reference keeps its trailing blanks).
 2. Skip a leading `url:` (ASCII case-insensitive).
 3. Unless the remaining spec starts with `#`, find the protocol: scan up to
    the first `/`; if a `:` comes first, the text before it, lower-cased, is
-   the protocol if its first character is a letter (`Character.isLetter`,
+   the protocol (lower-cased first, then checked: `İ:x` has none, as
+   `İ` lower-cases to `i̇`) if its first character is a letter (`Character.isLetter`,
    Unicode) and the rest are letters or digits (`isLetterOrDigit`) or
    `+ - .`. If there is no valid protocol: `MalformedURLException` with
    message `no protocol: <original spec>` (the untrimmed input).
@@ -231,7 +281,8 @@ units). Behaviour of `new URL(spec)` with no context:
 — generic URL-handler parsing:
 
 - The query is everything after the **first `?`** in the spec part (before
-  the reference); the remaining parsing sees the text before it.
+  the reference); the remaining parsing sees the text before it. (`mailto:`
+  and `jar:` split at the **last** `?`: probed, `url/fuzz/1289`, `1938`.)
 - Authority: if the spec part (after the protocol) starts with `//` but not
   with `////`, the authority runs to the next `/` (else to the next `?`, else
   the end).
@@ -241,7 +292,9 @@ units). Behaviour of `new URL(spec)` with no context:
   - Host beginning with `[`: there must be a `]` at index > 2, else
     `IllegalArgumentException: Invalid authority field: <authority>`. The
     bracket content must be an IPv6 literal by the JDK's numeric-literal
-    test (groups of up to 4 hex digits, value ≤ 0xFFFF each, one `::`, an
+    test (groups of hex digits whose value is ≤ 0xFFFF — a group's digit
+    count is not limited, so `[7::09F4e]` is valid, probed `url/fuzz/4161` —
+    one `::`, an
     optional trailing dotted quad of exactly three dots, a `%scope` that is
     not empty) else `IllegalArgumentException: Invalid host: [<content>]`.
     After `]` only `:` may follow (else `Invalid authority field`), then an
@@ -252,6 +305,20 @@ units). Behaviour of `new URL(spec)` with no context:
     `Error at index <i> in: "<port text>"`; a port < -1 is
     `IllegalArgumentException: Invalid port number :<port>`.
   - A non-empty authority makes the path at least empty-rooted.
+  - Character checks after the handler's parse (probed, WP12 `url-sweep-*`,
+    `url-fuzz-*`): a non-literal host may not hold a control
+    (U+0000–U+001F, U+007F), a space or any of ``" < > [ \ ] ^ ` { | }``,
+    nor U+2047–2049, U+2100, 2101, 2105, 2106, U+2A74, U+FE55, FE56, FE5F,
+    FE6B, U+FF03, FF0F, FF1A, FF1F, FF20; the user information may not hold
+    a control, `[`, `\` or `]`; an authority with two or more `@` may not
+    hold a control or `\`; an IPv6 scope may not hold a control, `[` or `\`.
+    The host is checked before the user information. The failure is
+    `IllegalArgumentException: Illegal character found in <host | user-info
+    | authority | IPv6 scoped address>: <c>` (`<c>` is `'x'`, `CR`, `LF` or
+    `control char (code=N)`), wrapped in `MalformedURLException`. `Invalid
+    host` of an IPv6 literal comes before the port is parsed; a unit after
+    the port digits is `Illegal character in port number` even when the
+    digits overflow.
 - Path: the rest up to the query; when an authority is present and the
   rest does not start with `/`, a `/` is prefixed.
 - `file:////x` (four slashes, UNC form) is not an authority: the path is
@@ -267,8 +334,9 @@ if it is empty or all whitespace (`Character.isWhitespace`):
 - If the spec part itself starts with `jar:` (nested):
   `MalformedURLException`/`NullPointerException`:
   `Nested JAR URLs are not supported`.
-- If the overall spec did not start with `jar:` (only possible through the
-  `url:jar:` prefix): with a spec part that is only a reference, the URL is
+- If the spec *as given* did not start with `jar:` (through the `url:jar:`
+  prefix, or leading units ≤ U+0020 before `jar:`, probed `url/fuzz/72`,
+  `136`, `2522`): with a spec part that is only a reference, the URL is
   created with a null file and *opening* it later throws
   `NullPointerException: Cannot invoke "String.indexOf(String)" because "spec" is null`;
   otherwise parsing throws (wrapped as above, cause `NullPointerException`)
@@ -428,13 +496,17 @@ with a bind-mounted work directory; run network-free (`--network none`).
 
 ## 9. Existing froe tests and fixtures that must keep passing
 
-- `crates/froe/src/java/uri.rs` tests, fixture
-  `crates/froe/tests/fixtures/java-uri-verdicts.tsv` (1,520 JDK verdicts).
-- `crates/froe/src/tika/mime/uri.rs` test `names_parse_as_in_the_image`;
+- `crates/froe/src/java/net/tests.rs` (`uri_values_meet_oaks_verdicts`),
+  fixture `crates/froe/tests/fixtures/java-uri-verdicts.tsv` (1,505 JDK
+  verdict lines, 1,520 lines with comments), and the WP12 probe corpora in
+  the same tests.
+- `crates/froe/src/tika/mime/uri.rs` test
+  `names_come_from_the_decoded_path_or_the_whole_text`;
   `crates/froe/tests/tika_mime_tests.rs` and the `mime`/`detect`
   fixture packs (`tests/fixtures/tika/mime.zip`, `detect.pack.zip`).
 - `.../hyphenation/xml/system_id.rs` tests (three groups of expansions).
-- `.../hyphenation/xml/url.rs` tests (every pinned message above).
+- the URL cases of `java/net/tests.rs` (every pinned message above; the
+  R38 port `.../hyphenation/xml/url.rs` and its tests were deleted in WP12).
 - `.../hyphenation/xml/image_cases.rs`, `vector_cases.rs`, `sweep.rs`,
   fixtures `tests/fixtures/lucene-custom-analysis/hyphenation-xml.inputs.txt`,
   `hyphenation-xml.expected.txt`, `hyphenation-xml-image-files.expected.txt`.

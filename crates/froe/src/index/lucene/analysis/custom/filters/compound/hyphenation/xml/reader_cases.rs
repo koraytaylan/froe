@@ -22,7 +22,9 @@ fn failure(bytes: &[u8], encoding: Option<&str>) -> String {
                 .unwrap_or(&message)
                 .to_owned()
         }
-        Err(AnalysisError::Unsupported(what)) => format!("unsupported: {what}"),
+        Err(AnalysisError::Unsupported(what) | AnalysisError::Undecidable(_, what)) => {
+            format!("unsupported: {what}")
+        }
     }
 }
 
@@ -154,4 +156,28 @@ fn jis_auto_detect_decides_from_the_read_meeting_the_first_non_ascii_byte() {
         failure(&bytes, Some("x-JISAutoDetect")),
         unterminated(8198, japanese)
     );
+}
+
+/// A UCS-2 grammar of odd length on a thread no earlier parse ran on: its
+/// last byte pairs with what the pooled reader buffer holds, which the
+/// JVM's history decides, and the refusal names that cause.
+#[test]
+fn an_odd_ucs2_grammar_is_refused_as_decided_by_the_jvm_history() {
+    // The read meeting the odd byte is the parse's longest, so no read of
+    // this parse stored the byte after it.
+    let text = format!("<?xml version=\"1.0\"?><a>{}</a>", " ".repeat(500));
+    let mut bytes: Vec<u8> = text.bytes().flat_map(|byte| [0, byte]).collect();
+    bytes.push(b'x');
+    let outcome =
+        std::thread::spawn(move || super::super::load(&bytes, Some("ISO-10646-UCS-2"), "hyph.xml"))
+            .join()
+            .expect("the parse does not panic");
+    match outcome {
+        Err(AnalysisError::Undecidable(cause, what)) => {
+            assert_eq!(cause, crate::tika::Undecidable::JvmHistory);
+            assert!(what.contains(cause.describe()), "{what}");
+        }
+        Err(other) => panic!("not refused as the JVM's history: {other:?}"),
+        Ok(_) => panic!("not refused as the JVM's history: loaded"),
+    }
 }

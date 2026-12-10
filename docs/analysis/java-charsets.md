@@ -21,11 +21,11 @@ HTML `meta` names, so every charset Java can name is reachable.
   `MSISO2022JP`, `x-windows-50220/50221`), `ISO2022_CN`, `ISO2022_KR`,
   `SJIS_0213` / `MS932_0213`, `JISAutoDetect`, `ISCII91`, `IBM964`,
   `IBM33722`, `IBM29626C`, `US_ASCII`, `ISO_8859_1`.
-- Data: every table those classes index, dumped by reflection from the
-  live decoders (`tests/fixtures/java_charset/GenerateCharsetTables.java`
-  → `src/java_charset/data/charsets.bin`, 1.0 MB, 2013 records).
-  Generated, not hand-copied, so it is the image's data whatever the JDK
-  build changed.
+- Data: every table those classes index, once dumped by reflection from
+  the live decoders into `charsets.bin` (1.0 MB, 2013 records). Retired:
+  the clean-room decoders load probe-recorded tables
+  (`src/java_charset/data/*.tsv`, public API only), and the reflection
+  generator was deleted after the WP4b review.
 
 ## What is reproduced
 

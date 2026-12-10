@@ -287,6 +287,10 @@ pub(super) struct JavaReader {
 /// What a reader read: like `Reader.read`, `-1` at the end.
 pub(super) struct ReadContext<'r, 's> {
     pub(super) stream: &'r mut Rewindable<'s>,
+    /// Whether the reader's byte buffer came from the thread's pool
+    /// (spec-jdk-xml §4): its bytes this reader did not write are an
+    /// earlier parse's. A `StAX` reader's are newly allocated: zeros.
+    pub(super) pooled: bool,
     pub(super) may_read_chunks: bool,
     pub(super) xml_decl_chunk_read: &'r mut bool,
 }
@@ -321,20 +325,18 @@ pub(super) struct Ucs {
     big_endian: bool,
     /// `fBuffer`.
     buffer: Box<[u8]>,
-    /// How much of `fBuffer` this reader has written: past it, the buffer
-    /// holds whatever its last user on the thread left there.
-    written: usize,
+    /// How many bytes from the start of `buffer` this reader has written.
+    filled: usize,
 }
 
 impl Reader {
-    /// A `UCSReader`.
-    /// `fresh` for a `StAX` reader's own new buffer, all zeros.
-    pub(super) fn ucs(four: bool, big_endian: bool, fresh: bool) -> Self {
+    /// A `UCSReader`: UCS-4 (`four`) or UCS-2, in the byte order given.
+    pub(super) fn ucs(four: bool, big_endian: bool) -> Self {
         Self::Ucs(Box::new(Ucs {
             four,
             big_endian,
             buffer: vec![0; BUFFER_SIZE].into_boxed_slice(),
-            written: if fresh { BUFFER_SIZE } else { 0 },
+            filled: 0,
         }))
     }
 
@@ -595,24 +597,14 @@ fn read_ucs(
         four,
         big_endian,
         buffer,
-        written,
+        filled,
     } = ucs;
     let shift = if *four { 2 } else { 1 };
     let byte_length = (length << shift).min(buffer.len());
     let Some(mut count) = context.read(buffer, byte_length)? else {
         return Ok(-1);
     };
-    *written = (*written).max(count);
-    let store = |buffer: &mut [u8], written: &mut usize, index: usize, byte: u8| {
-        let slot = buffer.get_mut(index).ok_or_else(|| {
-            Error::Runtime(format!(
-                "ArrayIndexOutOfBoundsException: Index {index} out of bounds for length {BUFFER_SIZE}"
-            ))
-        })?;
-        *slot = byte;
-        *written = (*written).max(index + 1);
-        Ok::<(), Error>(())
-    };
+    *filled = (*filled).max(count);
     if *four {
         let missing = (4 - (count & 3)) & 3;
         for i in 0..missing {
@@ -620,33 +612,37 @@ fn read_ucs(
             if byte == -1 {
                 // The rest is padded with zeros.
                 for j in i..missing {
-                    store(buffer, written, count + j, 0)?;
+                    buffer[count + j] = 0;
                 }
                 break;
             }
-            store(buffer, written, count + i, byte as u8)?;
+            buffer[count + i] = byte as u8;
         }
         count += missing;
+        *filled = (*filled).max(count);
     } else if count & 1 != 0 {
         // An odd count takes one more byte. At the end there is none: the
         // last unit pairs the odd byte with what the buffer holds after it,
-        // and a zero lands one further on. A byte this reader never wrote
-        // there is an earlier parse's (the thread's recycled buffer; a
-        // `StAX` reader's own buffer counts as written, all zeros), so the
-        // outcome is refused (spec-jdk-xml.md §3.4, §4; written clean-room).
+        // and a zero lands one further on. That byte, when this reader never
+        // wrote it, is an earlier parse's in a pooled buffer (refused,
+        // spec-jdk-xml §4) and a zero in a newly allocated one (§3).
         let byte = context.read_byte()?;
         if byte == -1 {
-            if count >= *written {
+            if count >= *filled && context.pooled {
                 return Err(Error::Undecidable(
                     crate::tika::Undecidable::JvmHistory,
-                    "a UCS-2 odd last byte pairs with a byte an earlier parse left in the \
-                     recycled buffer"
+                    "a UCS-2 stream of odd length whose last byte pairs with a byte an \
+                     earlier parse left in the thread's recycled buffer"
                         .into(),
                 ));
             }
-            store(buffer, written, count + 1, 0)?;
+            if count + 1 >= buffer.len() {
+                return Err(Error::Runtime("ArrayIndexOutOfBoundsException".into()));
+            }
+            buffer[count + 1] = 0;
         } else {
-            store(buffer, written, count, byte as u8)?;
+            buffer[count] = byte as u8;
+            *filled = (*filled).max(count + 1);
         }
         count += 1;
     }

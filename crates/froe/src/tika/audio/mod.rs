@@ -5,12 +5,12 @@
 //! The parser writes no text: its output is the XHTML head, one newline per
 //! metadata value, so what matters is which metadata names it sets, and
 //! whether the parse throws. `AudioSystem` asks each `AudioFileReader`
-//! provider in turn — `JDK13Services.getProviders` reverses `java.desktop`'s
-//! `provides` list, and the image adds none — until one answers:
+//! provider of the image in turn (spec-java-sound.md §2.2) until one
+//! answers:
 //! `WaveExtensibleFileReader`, `WaveFloatFileReader`, `WaveFileReader`,
 //! `SoftMidiAudioFileReader`, `AuFileReader`, `AiffFileReader`. Each starts
 //! from the beginning of the stream; an `UnsupportedAudioFileException` (and
-//! an `EOFException`, which `SunFileReader` turns into one) passes to the
+//! an `EOFException`, which the chain reports as one) passes to the
 //! next, anything else fails the parse (`CompositeParser` wraps it in a
 //! `TikaException`): an `ArithmeticException` for an extensible WAVE whose
 //! block align is 0, an `IllegalArgumentException` for a MIDI header

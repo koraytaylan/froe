@@ -31,6 +31,8 @@ from the JRE adapter: for `th`, `BreakIteratorInfo_th` names the classes
 
 ## 2. Embedded data
 
+*(Superseded in WP8, 2026-12-10: the word iterator and final-sigma lower-casing are the clean-room `crates/froe/src/java/break_iterator/` (rules in `word-break.txt`, the Thai word list in `thai-words.txt`) and `java/casing.rs`; the stemmers call them through `language/stemmers/jdk_text.rs`. The files named below were deleted.)* The word list was re-derived from `thai_dict` in the dirty room and is identical to the committed one (`docs/clean-room/provenance.md`, WP8).
+
 `custom/data/jdk/thai/` holds the two files byte for byte as `jimage extract` takes
 them from the image's `/opt/java/openjdk/lib/modules` (module
 `jdk.localedata`, path `sun/text/resources/ext/`):
@@ -44,7 +46,7 @@ They are decoded once (`OnceLock`) exactly as `setupTables` /
 `prepareCategoryFlags` and `setupDictionary` decode them — big-endian, with
 the JDK's magic, version and length checks.
 
-## 3. The break iterator (`custom/filters/thai/breaker.rs`, `tables.rs`)
+## 3. The break iterator (`custom/filters/thai/breaker.rs`, `tables.rs`, deleted in WP8)
 
 This half once carried its own port (`language/thai/breaker.rs`); the
 two ports were merged into `custom`'s, which also runs the base word rules
