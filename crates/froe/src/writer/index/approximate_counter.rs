@@ -90,11 +90,10 @@ impl CounterRandom for OsEntropy {
 /// A seeded `java.util.Random` serves every draw — the gates and the
 /// names — so a batch's counters follow from its one generated seed.
 impl CounterRandom for crate::java::JavaRandom {
+    /// Java's `nextInt(1)` still consumes a draw (and answers 0), so the
+    /// second gate over a small node advances the stream as Oak's does.
     fn next_int(&mut self, bound: i32) -> i32 {
-        if bound <= 1 {
-            return 0;
-        }
-        crate::java::JavaRandom::next_int(self, bound)
+        crate::java::JavaRandom::next_int(self, bound.max(1))
     }
 
     fn uuid(&mut self) -> String {
@@ -236,6 +235,30 @@ mod tests {
                 &mut JavaRandom::new(42) as &mut dyn CounterRandom
             ),
             None
+        );
+    }
+
+    /// `nextInt(1)` consumes a draw, as in the pinned image's JDK 21.0.10:
+    /// `new Random(42)` gives `nextInt(1)` = 0 and then `nextInt(100)` = 63,
+    /// `48`; and Oak's two gates over an empty node, run 2000 times from
+    /// `new Random(7)`, write on exactly these iterations.
+    #[test]
+    fn the_second_gate_consumes_a_draw_as_java_does() {
+        let mut random = JavaRandom::new(42);
+        let random: &mut dyn CounterRandom = &mut random;
+        assert_eq!(random.next_int(1), 0);
+        assert_eq!(random.next_int(100), 63);
+        assert_eq!(random.next_int(100), 48);
+
+        let mut random = JavaRandom::new(7);
+        let hits: Vec<usize> = (0..2000)
+            .filter(|_| adjust_once(&[], true, &mut random).is_some())
+            .collect();
+        assert_eq!(
+            hits,
+            [
+                10, 26, 268, 273, 547, 754, 817, 840, 899, 1007, 1277, 1362, 1483, 1572, 1674, 1735
+            ]
         );
     }
 }

@@ -2,116 +2,22 @@
 //! `Float.toString`, `Double.toString`, `Float.parseFloat` and
 //! `Integer.parseInt`.
 //!
-//! `Double.toString` and `Float.toString` (Raffaello Giulietti's algorithm,
-//! JDK 19 and later) write the shortest decimal that rounds to the value,
-//! the closer one of two (the even one of a tie) — what Rust's shortest
-//! formatting finds — except for the smallest subnormals, where the JDK
-//! keeps at least two digits: `toDecimal` scales a significand below
-//! `C_TINY` by ten, and does not try to shorten a two-digit `s`. Those
-//! values (significands 1–20 of a `double`, 1–7 of a `float`) are listed
-//! as the image's JDK prints them. The layout is the JDK's: plain for
-//! 10^-3 ≤ |v| < 10^7 with at least one fraction digit, otherwise
-//! `d.dddE±n`.
-
-/// `Double.toString` of the subnormal `double`s whose significand is
-/// 1 to 20 (each exponent is -324, -323 or -322).
-const TINY_DOUBLES: [&str; 20] = [
-    "4.9E-324", "9.9E-324", "1.5E-323", "2.0E-323", "2.5E-323", "3.0E-323", "3.5E-323", "4.0E-323",
-    "4.4E-323", "4.9E-323", "5.4E-323", "5.9E-323", "6.4E-323", "6.9E-323", "7.4E-323", "7.9E-323",
-    "8.4E-323", "8.9E-323", "9.4E-323", "9.9E-323",
-];
-
-/// `Float.toString` of the subnormal `float`s whose significand is 1 to 7.
-const TINY_FLOATS: [&str; 7] = [
-    "1.4E-45", "2.8E-45", "4.2E-45", "5.6E-45", "7.0E-45", "8.4E-45", "9.8E-45",
-];
+//! `Float.toString` and `Double.toString` are [`crate::tika::jlang`]'s: the
+//! shortest decimal that rounds to the value, the closer one of two, and two
+//! digits where the shortest has one (which changes only the smallest
+//! subnormals). The layout is the JDK's: plain for 10^-3 ≤ |v| < 10^7 with
+//! at least one fraction digit, otherwise `d.dddE±n`.
 
 /// `Double.toString(value)`.
 #[must_use]
 pub(crate) fn double_to_string(value: f64) -> String {
-    let bits = value.to_bits();
-    let magnitude = bits & !(1 << 63);
-    if (1..=20).contains(&magnitude) {
-        let sign = if value.is_sign_negative() { "-" } else { "" };
-        return format!(
-            "{sign}{}",
-            TINY_DOUBLES[usize::try_from(magnitude - 1).unwrap_or(0)]
-        );
-    }
-    layout(
-        value.is_nan(),
-        value.is_infinite(),
-        value == 0.0,
-        value.is_sign_negative(),
-        &format!("{:e}", value.abs()),
-    )
+    crate::tika::jlang::double_to_string(value)
 }
 
 /// `Float.toString(value)`.
 #[must_use]
 pub(crate) fn float_to_string(value: f32) -> String {
-    let bits = value.to_bits();
-    let magnitude = bits & !(1 << 31);
-    if (1..=7).contains(&magnitude) {
-        let sign = if value.is_sign_negative() { "-" } else { "" };
-        return format!(
-            "{sign}{}",
-            TINY_FLOATS[usize::try_from(magnitude - 1).unwrap_or(0)]
-        );
-    }
-    layout(
-        value.is_nan(),
-        value.is_infinite(),
-        value == 0.0,
-        value.is_sign_negative(),
-        &format!("{:e}", value.abs()),
-    )
-}
-
-/// The JDK's layout of the shortest digits in `scientific` (Rust's `{:e}`,
-/// `d[.ddd]e[-]n`).
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "the four classes Double.toString tells apart before the digits"
-)]
-fn layout(nan: bool, infinite: bool, zero: bool, negative: bool, scientific: &str) -> String {
-    if nan {
-        return "NaN".to_owned();
-    }
-    let sign = if negative { "-" } else { "" };
-    if infinite {
-        return format!("{sign}Infinity");
-    }
-    if zero {
-        return format!("{sign}0.0");
-    }
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((scientific, "0"));
-    let exponent: i32 = exponent.parse().unwrap_or(0);
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let digits = digits.trim_end_matches('0');
-    let digits = if digits.is_empty() { "0" } else { digits };
-    // The value is 0.d1d2… × 10^e.
-    let e = exponent + 1;
-    if (1..=7).contains(&e) {
-        let point = usize::try_from(e).unwrap_or(0);
-        let integer: String = digits
-            .chars()
-            .chain(std::iter::repeat('0'))
-            .take(point)
-            .collect();
-        let fraction = digits
-            .get(point..)
-            .filter(|rest| !rest.is_empty())
-            .unwrap_or("0");
-        format!("{sign}{integer}.{fraction}")
-    } else if (-2..=0).contains(&e) {
-        let zeros = "0".repeat(usize::try_from(-e).unwrap_or(0));
-        format!("{sign}0.{zeros}{digits}")
-    } else {
-        let (first, rest) = digits.split_at(1);
-        let rest = if rest.is_empty() { "0" } else { rest };
-        format!("{sign}{first}.{rest}E{}", e - 1)
-    }
+    crate::tika::jlang::float_to_string(value)
 }
 
 /// `Integer.parseInt(text, radix)` for text of chars up to U+00FF (where
