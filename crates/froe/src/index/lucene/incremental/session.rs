@@ -215,6 +215,7 @@ impl<'a> Session<'a> {
             diagnostics: lucene_diagnostics("flush", self.settings.timestamp(0), &[]),
             java_file_order: true,
         };
+        self.outcome.readings.push(0);
         let (directory, flushed) = writer.finish_segment(&options)?;
         self.directory = directory;
         self.global = global;
@@ -366,6 +367,7 @@ impl<'a> Session<'a> {
             settings: self.settings,
             global: &mut self.global,
             counter: &mut self.counter,
+            readings: &mut self.outcome.readings,
         };
         let prepare: Option<&mut merge::MergeInit<'_>> =
             if deferred { Some(&mut init) } else { None };

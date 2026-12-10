@@ -401,7 +401,11 @@ property and kind:
 A synchronous `lucene` definition's hidden `:status` node is listed at the
 definition, under the property `:status/<name>`: its `uid` (a `time`, in
 epoch milliseconds, drawn only when there is none), `lastUpdated`, and
-`reindexCompletionTimestamp` on a reindex.
+`reindexCompletionTimestamp` on a reindex. Each Lucene segment descriptor
+a commit writes records the clock in its `timestamp` diagnostic, listed as
+`:data/timestamp` (the flush's, then each merge's) or
+`:suggest-data/timestamp` (a suggester build's), a `time` in epoch
+milliseconds; pinned, the descriptors are written with those readings.
 
 Autocreated items are written when a node is added, copied, given a mixin
 or a new primary type: random identifiers, the clock, the session user, a

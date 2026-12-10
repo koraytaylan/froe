@@ -38,6 +38,8 @@ pub(crate) struct MergeContext<'a> {
     pub(crate) settings: &'a WriterSettings,
     pub(crate) global: &'a mut GlobalFieldNumbers,
     pub(crate) counter: &'a mut i32,
+    /// The clock readings the session took so far.
+    pub(crate) readings: &'a mut Vec<usize>,
 }
 
 /// `_mergeInit`'s delete pass, when the session's deletes were not applied
@@ -121,7 +123,8 @@ pub(crate) fn maybe_merge(
                 .collect()
         })
         .collect();
-    for (reading, mut names) in merges.into_iter().enumerate() {
+    let mut reading = 0;
+    for mut names in merges {
         if let Some(prepare) = prepare.as_mut() {
             version += prepare(segments, &mut names)?;
         }
@@ -134,7 +137,10 @@ pub(crate) fn maybe_merge(
             version += 1;
             continue;
         }
-        let result = write_merge(context, segments, &names, &name, reading + 1)?;
+        // `mergeMiddle` reads the clock for the merged descriptor.
+        reading += 1;
+        context.readings.push(reading);
+        let result = write_merge(context, segments, &names, &name, reading)?;
         // `applyMergeChanges`: the merged segment takes the place of the
         // first of its segments in the commit's order.
         let mut placed = Some(result);

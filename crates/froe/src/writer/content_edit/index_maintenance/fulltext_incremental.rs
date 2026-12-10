@@ -25,6 +25,7 @@ use crate::index::lucene::incremental::{
 use crate::index::lucene::segment_reader::IndexFiles;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::index::definition_update::STORED_DEFINITION_CHILD;
 use crate::writer::record_writer::SegmentSink;
 
@@ -153,33 +154,35 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
         .map(|directory| directory.file_names().to_vec())
         .unwrap_or_default();
     let files = DataFiles { directory };
-    let settings = WriterSettings {
+    let settings = &WriterSettings {
         codec: subject.rules.codec.segment_codec(),
         merge_policy: MergePolicyChoice::from_definition(
             string_property(&effective, MERGE_POLICY_PROPERTY)?.as_deref(),
         ),
-        timestamps: vec![epoch_milliseconds()],
+        timestamps: Vec::new(),
         near_real_time: suggest_now.is_some(),
     };
     let work = scratch_directory()?;
     let _work = super::fulltext::RemovedOnDrop(work.clone());
-    let runs = RunLocation::new(work.join("runs"), "sync-lucene");
-    let session = std::fs::create_dir_all(work.join("runs"))
-        .map_err(crate::Error::from)
-        .and_then(|()| {
-            run_session(
-                SessionPlaces {
-                    files: &files,
-                    listing: &listing,
-                    scratch: &work.join("session"),
-                    runs: &runs,
-                    budget: &SortBudget::of_bytes(SORT_BUDGET_BYTES),
-                },
-                &plan.calls,
+    let outcome = with_clock_readings(
+        cycle.values,
+        (&path, ":data/timestamp"),
+        |timestamps, attempt| {
+            let settings = WriterSettings {
+                timestamps: timestamps.to_vec(),
+                ..settings.clone()
+            };
+            replay(
+                index_path,
+                (&files, &listing),
+                &work,
+                attempt,
+                plan,
                 &settings,
             )
-        });
-    let outcome = session.map_err(|error| sync_lucene_failure(index_path, error))?;
+        },
+        |outcome| outcome.readings.clone(),
+    )?;
     if outcome.changed() {
         graft_data(cycle, new_writer, judgement, subject.definition, &outcome)?;
     }
@@ -316,12 +319,61 @@ fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String
     })
 }
 
-/// Now, in epoch milliseconds: the clock `IndexWriter.setDiagnostics`
-/// reads.
-pub(super) fn epoch_milliseconds() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+/// One writer session over `files` replaying `plan`, its scratch space the
+/// `attempt`-th under `work`.
+fn replay(
+    index_path: &str,
+    (files, listing): (&DataFiles<'_>, &[String]),
+    work: &std::path::Path,
+    attempt: usize,
+    plan: &WritePlan,
+    settings: &WriterSettings,
+) -> EditResult<crate::index::lucene::incremental::SessionOutcome> {
+    let runs_path = work.join(format!("runs-{attempt}"));
+    let runs = RunLocation::new(&runs_path, "sync-lucene");
+    std::fs::create_dir_all(&runs_path)
+        .map_err(crate::Error::from)
+        .and_then(|()| {
+            run_session(
+                SessionPlaces {
+                    files,
+                    listing,
+                    scratch: &work.join(format!("session-{attempt}")),
+                    runs: &runs,
+                    budget: &SortBudget::of_bytes(SORT_BUDGET_BYTES),
+                },
+                &plan.calls,
+                settings,
+            )
         })
+        .map_err(|error| sync_lucene_failure(index_path, error))
+}
+
+/// Runs `run` with the clock `IndexWriter.setDiagnostics` reads: each
+/// reading the run took (`readings`, indexes into the timestamps it was
+/// given) is a generated `time` for `property` of `path` — the segment
+/// descriptor's `timestamp` diagnostic. The batch's instant serves every
+/// reading; when a replay pins another, the run is repeated with the
+/// pinned readings (`attempt` 1), which change no choice Lucene makes.
+pub(super) fn with_clock_readings<T>(
+    values: &mut SessionValues,
+    (path, property): (&ContentPath, &str),
+    mut run: impl FnMut(&[i64], usize) -> EditResult<T>,
+    readings: impl Fn(&T) -> Vec<usize>,
+) -> EditResult<T> {
+    let instant = values.instant().0;
+    let first = run(&[instant], 0)?;
+    let read = readings(&first);
+    let drawn: Vec<i64> = read
+        .iter()
+        .map(|_| values.epoch_time(path, property))
+        .collect();
+    if drawn.iter().all(|reading| *reading == instant) {
+        return Ok(first);
+    }
+    let mut timestamps = vec![instant; read.iter().max().map_or(1, |last| last + 1)];
+    for (at, reading) in read.iter().zip(drawn) {
+        timestamps[*at] = reading;
+    }
+    run(&timestamps, 1)
 }

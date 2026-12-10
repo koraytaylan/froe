@@ -133,6 +133,10 @@ pub struct SessionOutcome {
     /// The near-real-time reader's distinct `:suggest` terms, when the
     /// session opened one and a document of it carries the field.
     pub suggest_terms: Option<Vec<Vec<u8>>>,
+    /// Which of [`WriterSettings::timestamps`] the session read, in
+    /// order: `0` for its flush, then each merge that wrote a segment —
+    /// the clock readings a descriptor records.
+    pub readings: Vec<usize>,
 }
 
 impl SessionOutcome {

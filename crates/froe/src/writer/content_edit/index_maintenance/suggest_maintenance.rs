@@ -27,8 +27,9 @@ use crate::index::lucene::incremental::suggester::{
     Analyzed, SuggestBuild, SuggestPlaces, analyzed_text, build_suggester,
 };
 use crate::index::lucene::segment_reader::IndexFiles;
-use crate::writer::content_edit::model::{TypedProperty, TypedValue};
+use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::index::lucene_directory::{DirectoryListing, OakDirectoryWriter};
 use crate::writer::record_writer::SegmentSink;
 
@@ -137,7 +138,7 @@ pub(super) fn build_from(
     definition: &IndexDefinition,
     terms: Option<&[Vec<u8>]>,
     analyzer: &Analyzer,
-    scratch: &Path,
+    (scratch, timestamp): (&Path, i64),
 ) -> EditResult<SuggestUpdate> {
     let index_path = judgement.index_path.as_str();
     let previous = crate::index::lucene::directory::OakDirectory::open(
@@ -154,7 +155,6 @@ pub(super) fn build_from(
     let previous = super::fulltext_incremental::DataFiles {
         directory: previous,
     };
-    let timestamp = super::fulltext_incremental::epoch_milliseconds();
     build(&previous, &listing, terms, analyzer, scratch, timestamp)
         .map_err(|error| super::fulltext::sync_lucene_failure(index_path, error))
 }
@@ -170,14 +170,39 @@ pub(super) fn update<Sink: SegmentSink>(
     now: &str,
 ) -> EditResult<bool> {
     let provider = cycle.commit.provider;
-    let built = build_from(provider, judgement, definition, terms, analyzer, scratch)?;
+    let path = suggest_path(judgement.index_path.as_str());
+    let built = super::fulltext_incremental::with_clock_readings(
+        cycle.values,
+        (&path, SUGGEST_TIMESTAMP),
+        |timestamps, attempt| {
+            let scratch = scratch.join(attempt.to_string());
+            build_from(
+                provider,
+                judgement,
+                definition,
+                terms,
+                analyzer,
+                (&scratch, timestamps[0]),
+            )
+        },
+        SuggestUpdate::readings,
+    )?;
     write_update(cycle, new_writer, judgement, definition, &built, now, false)
+}
+
+/// The `:suggest-data` descriptor's `timestamp` diagnostic, as generated
+/// values name it.
+const SUGGEST_TIMESTAMP: &str = ":suggest-data/timestamp";
+
+/// The index at `index_path`, as generated values name it.
+fn suggest_path(index_path: &str) -> ContentPath {
+    ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root())
 }
 
 /// The suggester of a definition just rebuilt into `segment_directory`
 /// (`files`), when the definition has one.
 pub(super) fn for_rebuild(
-    rules: &IndexingRules,
+    (rules, values): (&IndexingRules, &mut SessionValues),
     index_path: &str,
     policy: &crate::index::lucene::documents::binaries::BinaryTextPolicy,
     (segment_directory, files): (&Path, &[String]),
@@ -191,9 +216,21 @@ pub(super) fn for_rebuild(
         rules,
         policy.clone(),
     );
-    build_after_rebuild(segment_directory, files, maker.analyzer(), scratch)
-        .map(Some)
-        .map_err(|error| super::fulltext::sync_lucene_failure(index_path, error))
+    super::fulltext_incremental::with_clock_readings(
+        values,
+        (&suggest_path(index_path), SUGGEST_TIMESTAMP),
+        |timestamps, attempt| {
+            build_after_rebuild(
+                segment_directory,
+                files,
+                maker.analyzer(),
+                (&scratch.join(attempt.to_string()), timestamps[0]),
+            )
+            .map_err(|error| super::fulltext::sync_lucene_failure(index_path, error))
+        },
+        SuggestUpdate::readings,
+    )
+    .map(Some)
 }
 
 /// A suggester build's outcome, before it reaches the tree.
@@ -209,6 +246,25 @@ pub(super) enum SuggestUpdate {
     Swallowed,
     /// It threw a checked exception: `updateSuggester` records nothing.
     Failed,
+}
+
+impl SuggestUpdate {
+    /// The clock readings the build recorded: the one of its new
+    /// segment's descriptor, if it wrote one.
+    fn readings(&self) -> Vec<usize> {
+        match self {
+            SuggestUpdate::Written { written, .. }
+                if written.keys().any(|name| {
+                    Path::new(name)
+                        .extension()
+                        .is_some_and(|extension| extension == "si")
+                }) =>
+            {
+                vec![0]
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// The checked exceptions an analyzer can throw (the rest are
@@ -380,9 +436,8 @@ pub(super) fn build_after_rebuild(
     segment_directory: &Path,
     listing: &[String],
     analyzer: &Analyzer,
-    scratch: &Path,
+    (scratch, timestamp): (&Path, i64),
 ) -> crate::Result<SuggestUpdate> {
-    let timestamp = super::fulltext_incremental::epoch_milliseconds();
     let files = DiskFiles {
         directory: segment_directory,
     };

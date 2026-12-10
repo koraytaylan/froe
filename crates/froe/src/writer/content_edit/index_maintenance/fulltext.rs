@@ -606,7 +606,7 @@ fn rebuild_whole<Sink: SegmentSink>(
     // so an enabled suggester is built from the new index.
     let built = built.map_err(|error| sync_lucene_failure(index_path, error))?;
     let suggest = super::suggest_maintenance::for_rebuild(
-        rules,
+        (rules, &mut cycle.values),
         index_path,
         &policy,
         (&segment_directory, &built.files),

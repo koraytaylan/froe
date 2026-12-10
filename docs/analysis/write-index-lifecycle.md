@@ -997,10 +997,20 @@ loose segment's postings, norms and stored files are byte-identical too.
 Postings are written in field-**name** order, as `FreqProxTermsWriter` and
 `SegmentMerger` write them, even where the global field numbers are not in
 name order (found by the `content_edit` interop phase, pinned by the
-`fieldorder` script). What stays approximate: the segment
-diagnostics' `os.version` is the image's and `timestamp` froe's clock;
-the RAM-buffer flush of a commit past 16 MB of buffered documents is not
-emulated.
+`fieldorder` script). A compound segment's `.cfs` data and `.cfe` table
+list its files in `SegmentInfo.files()` order — the `HashSet<String>`
+Lucene builds from the files the segment's writers created, in creation
+order (flush: stored fields, doc values, postings, norms, field infos;
+merge: stored fields, postings, doc values, norms, field infos), sized
+`max(n / .75 + 1, 16)` — so `.cfs` and `.cfe` are byte-identical too. Each
+descriptor's `timestamp` diagnostic (`System.currentTimeMillis()` when
+`setDiagnostics` runs) is the batch's instant, a generated `time` listed
+as `:data/timestamp` — the flush's, then each merge's that writes a
+segment — so `--now` or a `--generated` replay writes the descriptor byte
+for byte; the suggester's is `:suggest-data/timestamp`. What stays the
+deployment's: the diagnostics' `os`, `os.arch`, `os.version`,
+`java.vendor` and `java.version` are the image's. The RAM-buffer flush of
+a commit past 16 MB of buffered documents is not emulated.
 
 *Correction (plan 0012) — `useInSuggest` on this path.* A definition with
 a property (named or a pattern) that has `useInSuggest` has its suggester

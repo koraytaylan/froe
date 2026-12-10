@@ -254,3 +254,79 @@ fn the_suggester_is_built_at_reindex_and_rebuilt_once_its_interval_passed() {
     assert_eq!(suggest_updated(&store, head).as_deref(), Some(later));
     assert_eq!(directory_files(&store, head, ":data"), data);
 }
+
+/// The `timestamp` diagnostic `IndexWriter.setDiagnostics` records is a
+/// generated `time` the batch's clock gives, and a replay pinning another
+/// reading writes that one: the descriptor is reproducible byte for byte.
+#[test]
+fn a_descriptor_s_timestamp_is_a_generated_value_a_replay_pins() {
+    use super::lifecycle_tests::{NOW, commit_session};
+    use crate::writer::content_edit::session::values::{
+        GeneratedKind, GeneratedValue, SessionValues,
+    };
+    let reindexed = || {
+        let (mut store, head) = repository(
+            vec![("lucene", synchronous_lucene().boolean("reindex", true))],
+            Node::typed("nt:unstructured").child("a", titled("alpha")),
+        );
+        let (head, _) = commit(
+            &mut store,
+            head,
+            &[&set_line("/content", "x", "String", r#""y""#)],
+        )
+        .unwrap();
+        (store, head)
+    };
+    let update = set_line("/content/a", "jcr:title", "String", r#""gamma""#);
+    let index =
+        crate::writer::content_edit::model::ContentPath::parse("/oak:index/lucene").unwrap();
+    let readings = |staged: &crate::writer::content_edit::pipeline::StagedBatch| {
+        staged
+            .generated
+            .iter()
+            .filter(|value| value.path == index && value.property == ":data/timestamp")
+            .map(|value| (value.kind, value.value.clone()))
+            .collect::<Vec<_>>()
+    };
+    let now = crate::java::parse_epoch_milliseconds(NOW).unwrap();
+    let (mut fresh, head) = reindexed();
+    let (after, staged) = commit(&mut fresh, head, &[&update]).unwrap();
+    assert_eq!(readings(&staged), [(GeneratedKind::Time, now.to_string())]);
+    let recorded = |store: &MemorySegments, head| {
+        let si = descriptor_named(store, head, "_1.si");
+        String::from_utf8_lossy(&si).contains(&now.to_string())
+    };
+    assert!(recorded(&fresh, after));
+
+    let pinned = now - 1234;
+    let session = SessionValues::new("admin", NOW.to_owned()).with_pins(&[GeneratedValue {
+        path: index.clone(),
+        property: ":data/timestamp".to_owned(),
+        kind: GeneratedKind::Time,
+        value: pinned.to_string(),
+    }]);
+    let (mut replayed, head) = reindexed();
+    let (after, staged) = commit_session(&mut replayed, head, &[&update], &session).unwrap();
+    assert_eq!(
+        readings(&staged),
+        [(GeneratedKind::Time, pinned.to_string())]
+    );
+    let si = descriptor_named(&replayed, after, "_1.si");
+    assert!(String::from_utf8_lossy(&si).contains(&pinned.to_string()));
+    assert!(!recorded(&replayed, after));
+    session.check_pins().unwrap();
+}
+
+/// `name`'s bytes in `:data`.
+fn descriptor_named(store: &MemorySegments, head: RecordIdentifier, name: &str) -> Vec<u8> {
+    let definition = node(store, head, "/oak:index/lucene");
+    let read =
+        crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene").unwrap();
+    let directory =
+        crate::index::lucene::directory::OakDirectory::open(store, &definition, &read, ":data")
+            .unwrap()
+            .unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut directory.file(name).unwrap().reader(), &mut bytes).unwrap();
+    bytes
+}
