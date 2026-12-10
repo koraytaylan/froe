@@ -1,15 +1,22 @@
 //! `java.text.RuleBasedCollator`: a built table plus a strength and a
 //! decomposition mode, and `getCollationKey(source).toByteArray()`.
 //! Written clean-room from the spec and the black-box probes; no JDK or
-//! prior-port source consulted.
+//! prior-port source consulted. `Collator::key` was rewritten separately
+//! (inventory R23b, WP9 follow-up) from spec-java-collator §6.2 and the
+//! probes in `tests/fixtures/clean-room/wp9-collator/` and
+//! `wp9-collator-keys/`.
 //!
-//! Key layout (spec-java-collator §6.2, fitted to the WP9 probes): the
-//! primaries, `0`, the secondaries, `0`, the tertiaries, and at `IDENTICAL`
-//! `0` plus the normalised text, each a big-endian `char`. An element with a
-//! primary adds `primary + 1`, `secondary + 1`, `tertiary + 1`; one without
-//! adds its non-zero secondary and tertiary raised past the ignorable
-//! counts. At `TERTIARY` and above the end marker -1 ends the key; below,
-//! the strength mask turns it into an ordinary element.
+//! Key layout: the primary weights, `0`, the secondary weights, `0`, the
+//! tertiary weights, and at `IDENTICAL` `0` plus the normalised text, each
+//! a big-endian UTF-16 unit. The elements are first masked to the strength
+//! (below `TERTIARY` the end marker -1 so becomes an ordinary element; at
+//! `TERTIARY` and above it ends the key). An element with a primary weight
+//! gives `primary + 1`, `secondary + 1` and `tertiary + 1` (as 16-bit
+//! units, so `0xffff + 1` is 0); a primary ignorable one gives only its
+//! non-zero secondary and tertiary, raised past the counts of secondary and
+//! tertiary entries before the first primary one. Under the French `@`
+//! modifier the secondary level is read backwards, except that each run
+//! of consecutive ignorable weights keeps its order.
 
 use std::sync::Arc;
 
@@ -58,62 +65,98 @@ impl Collator {
 
     /// `getCollationKey(source)`'s key string.
     pub(super) fn key(&self, source: &[u16]) -> Vec<u16> {
-        let table = &*self.table;
-        let mut primary: Vec<u16> = Vec::new();
-        let mut secondary: Vec<u16> = Vec::new();
-        let mut tertiary: Vec<u16> = Vec::new();
-        let compare_secondary = self.strength >= SECONDARY;
-        let compare_tertiary = self.strength >= TERTIARY;
-        let mut before_ignorables = 0;
-        for order in table.elements(source, self.decomposition) {
-            if order == NULL_ORDER && compare_tertiary {
+        let mask: u32 = match self.strength {
+            PRIMARY => 0xffff_0000,
+            SECONDARY => 0xffff_ff00,
+            _ => 0xffff_ffff,
+        };
+        let ends_on_marker = self.strength >= TERTIARY;
+        let mut levels = Levels::default();
+        for element in self.table.elements(source, self.decomposition) {
+            if element == NULL_ORDER && ends_on_marker {
                 break;
             }
-            let order = match self.strength {
-                PRIMARY => order & 0xffff_0000,
-                SECONDARY => order & 0xffff_ff00,
-                _ => order,
-            };
-            let secondary_order = (order >> 8) & 0xff;
-            let tertiary_order = order & 0xff;
-            if order >> 16 != 0 {
-                primary.push(((order >> 16) + 1) as u16);
-                if compare_secondary {
-                    if table.french && before_ignorables < secondary.len() {
-                        secondary[before_ignorables..].reverse();
-                    }
-                    secondary.push((secondary_order + 1) as u16);
-                    before_ignorables = secondary.len();
-                }
-                if compare_tertiary {
-                    tertiary.push((tertiary_order + 1) as u16);
-                }
-            } else {
-                if compare_secondary && secondary_order != 0 {
-                    secondary.push((secondary_order as i32 + table.max_secondary + 1) as u16);
-                }
-                if compare_tertiary && tertiary_order != 0 {
-                    tertiary.push((tertiary_order as i32 + table.max_tertiary + 1) as u16);
-                }
-            }
+            levels.add(element & mask, &self.table);
         }
-        if table.french {
-            if before_ignorables < secondary.len() {
-                secondary[before_ignorables..].reverse();
-            }
-            secondary.reverse();
+        if self.table.french {
+            levels.french_order();
         }
-        primary.push(0);
-        primary.extend_from_slice(&secondary);
-        primary.push(0);
-        primary.extend_from_slice(&tertiary);
+        let mut key = levels.primary;
+        key.push(0);
+        if self.strength >= SECONDARY {
+            key.extend(levels.secondary.iter().map(|(weight, _)| *weight));
+        }
+        key.push(0);
+        if self.strength >= TERTIARY {
+            key.extend(levels.tertiary);
+        }
         if self.strength == IDENTICAL {
-            primary.push(0);
-            primary.extend_from_slice(&normalize(source, self.decomposition));
+            key.push(0);
+            key.extend(normalize(source, self.decomposition));
         }
-        primary
+        key
     }
 }
+
+/// Where a secondary weight came from: an element with a primary weight,
+/// or a primary ignorable one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Origin {
+    Based,
+    Ignorable,
+}
+
+/// The three weight sequences of a key, built in one pass.
+#[derive(Default)]
+struct Levels {
+    primary: Vec<u16>,
+    secondary: Vec<(u16, Origin)>,
+    tertiary: Vec<u16>,
+}
+
+impl Levels {
+    /// Adds one (masked) element's weights.
+    fn add(&mut self, element: u32, table: &Table) {
+        // Weights are UTF-16 units: the sums wrap as `char` arithmetic.
+        let weight = |value: u32| (value & 0xffff) as u16;
+        let primary = element >> 16;
+        let secondary = (element >> 8) & 0xff;
+        let tertiary = element & 0xff;
+        if primary != 0 {
+            self.primary.push(weight(primary + 1));
+            self.secondary.push((weight(secondary + 1), Origin::Based));
+            self.tertiary.push(weight(tertiary + 1));
+            return;
+        }
+        if secondary != 0 {
+            let raised = secondary + table.max_secondary.unsigned_abs() + 1;
+            self.secondary.push((weight(raised), Origin::Ignorable));
+        }
+        if tertiary != 0 {
+            let raised = tertiary + table.max_tertiary.unsigned_abs() + 1;
+            self.tertiary.push(weight(raised));
+        }
+    }
+
+    /// French secondary ordering: the secondary level reads backwards, but
+    /// a run of consecutive primary-ignorable weights keeps its own order
+    /// (it moves as one block).
+    fn french_order(&mut self) {
+        self.secondary.reverse();
+        for run in self
+            .secondary
+            .chunk_by_mut(|(_, left), (_, right)| left == right)
+        {
+            if run[0].1 == Origin::Ignorable {
+                run.reverse();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "key_tests.rs"]
+mod key_tests;
 
 #[cfg(test)]
 impl Collator {

@@ -23,7 +23,7 @@ wait for the package to land.
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
-| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9) |
+| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11 (see WP9 follow-up) |
 
 ## Detail template
 
@@ -1983,4 +1983,90 @@ Copy this section for each work package.
   their low 16 bits (with `< a < U+101234 < b`, U+1234 sorts as
   U+101234). Lone surrogates needed no change. `key()` needed no
   behaviour change.
+- **Contamination incidents:** none.
+
+### WP9 follow-up — `Collator::key` rewrite (inventory R23b)
+
+- **Spec:** spec-java-collator.md §6.2 (key layout and the R23b rewrite
+  scope), with §6.1 for the element values.
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-11, on base `develop` at `8f056eb`. The session had not read
+  `Collator::key` before, in any revision.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `provenance.md` was read in its
+  current form only; the git history and old versions of `collator.rs`
+  were not viewed, and no recursive search ran over `crates/froe/src`.
+- **Cut:** commit `912da5e` (`refactor(clean-room): cut Collator::key body
+  for clean-room rewrite (WP9 R23b)`) replaced the body of `Collator::key`
+  (54 lines) with `todo!()` using a script that located `fn key` by its
+  signature line and matching closing brace and printed only line numbers
+  and counts; the body was never displayed. Only then was the rest of
+  `collator.rs` (module header, struct, constructors, `key_bytes`,
+  `build`) read, with the clean WP9 modules `table.rs`, `decomposition.rs`
+  and the constants and `Rules` fields of `rules.rs`, the WP9 parity suite
+  `tests.rs`, `CollatorProbe.java` and the caller `mod.rs` (by explicit
+  path).
+- **Inputs read besides the spec:** process.md, harness.md, inventory.md
+  (R19–R24 rows, §4, §5), the WP9 vectors (as data) and the new probe
+  output.
+- **Design:** one pass over the masked elements fills three weight
+  vectors (`Levels`); each secondary weight is tagged with its origin (an
+  element with a primary weight, or a primary ignorable one). French
+  ordering is a post-pass over the finished secondary vector: reverse it,
+  then restore the order inside each run of ignorable-origin weights
+  (`chunk_by_mut`). The levels are then concatenated with the `0`
+  separators and, at IDENTICAL, the normalised text.
+- **Points settled by probe** (refining §6.2):
+  - French `@`: the secondary level reads backwards, but each run of
+    consecutive primary-ignorable secondaries keeps its source order and
+    moves as one block (`b ´ A i ´` → `i ´`, `A`, `´`, `b`); a text of
+    ignorables only is not reordered.
+  - Weights are 16-bit units: `primary + 1` for primary `0xffff` (an
+    unmapped U+FFFF, or the end marker masked at PRIMARY/SECONDARY) is
+    `0x0000` in the primary level.
+  - Fully ignorable elements (all fields zero after masking) add nothing;
+    an ignorable with only a tertiary weight adds only to the tertiary
+    level.
+- **Questions asked:** none.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp9-collator-keys/CollatorKeyProbe.java`
+  (public API only: `RuleBasedCollator(String)`, `clone`, `setStrength`,
+  `setDecomposition`, `getCollationKey(..).toByteArray`); modes `grid` and
+  `fuzz SEED COUNT`; same twelve-key row format as `CollatorProbe`.
+- **Vector files** (in `wp9-collator-keys/vectors.manifest`), run by
+  `filters/collation/key_tests.rs`:
+  - `collator-key-grid.tsv.gz`: 12,096 cases: 6 ignorable prefixes (none,
+    secondary, tertiary, mixed with an accent, fully ignorable, several
+    of each) × 4 bodies (plain; contraction `ch` with a lone `h` giving
+    the end marker and an expansion; an accent with a primary weight; an
+    expansion first) × French off/on = 48 rule sets, each keyed for 252
+    texts (every text of up to two characters over 14 pieces — mapped,
+    ignorable, contracting, expanding, precomposed `é`, unmapped `q`,
+    U+FFFF — plus 40 seeded longer ones) at 4 strengths × 3
+    decompositions;
+  - `collator-key-fuzz-seed-20261211.tsv.gz`: 5,788 cases from 1,500
+    seeded key-shaped rule sets (random ignorable prefix, body with
+    contractions and expansions, `@` half the time, Thai `!` sometimes;
+    1,072 build) with 4 texts each.
+- **Local parity corpus (not committed):** `CollatorKeyProbe.java fuzz 20261212 26000`
+  (100,100 cases, 74,100 key rows), run after the fit was final, then two
+  more seeds: `CollatorKeyProbe.java fuzz 20261214 30000`
+  (115,824 cases, 85,824 key rows) and `CollatorProbe.java fuzz 3007 50000`
+  (113,120 cases, 63,120 key rows), through
+  `FROE_WP9_KEY_VECTORS=<file> cargo test -p froe --lib
+  collator::key_tests::local_key_vectors` and `FROE_WP9_VECTORS=<file> …
+  collation::tests::local_vectors`. Every key row matches (223,044 key
+  rows, 0 divergent fields). One build row of seed 3007 diverges, outside
+  `Collator::key` (no keys are computed for it): `f27551/build`, rules
+  `=de;\u0E41<\u00C5&\u0316& \u212B< \u212B;\u00E6`, where the image
+  reports `The entries &A\u030A and <A\u030A are adjacent …` and froe's
+  rule merge (`rules.rs`, untouched here) names the first entry
+  `<A\u030A`. Left for the WP9 owner.
+- **Existing vectors:** every WP9 vector file (`collator-hand`,
+  `-faults`, `-display`, `-points`, `-locales`, `-tailorings`,
+  `-fuzz-seed-20261213`) and the analyzer fixtures `collation` and
+  `collation-locales` pass unchanged.
+- **Divergences:** none known in key building; the `rules.rs` message
+  divergence above is pre-existing and out of scope.
 - **Contamination incidents:** none.
