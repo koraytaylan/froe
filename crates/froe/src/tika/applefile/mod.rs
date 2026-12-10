@@ -59,6 +59,8 @@ struct Field {
 struct Stream<'a> {
     content: &'a [u8],
     position: usize,
+    /// Raised once a read asks past the data.
+    past_end: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl<'a> Stream<'a> {
@@ -66,6 +68,7 @@ impl<'a> Stream<'a> {
     /// end of the input.
     fn take(&mut self, n: usize) -> Step<&'a [u8]> {
         if self.content.len() - self.position < n {
+            self.past_end.set(true);
             return Err(Halt::failed("EOFException in AppleSingleFileParser"));
         }
         self.position += n;
@@ -96,6 +99,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
     let mut stream = Stream {
         content,
         position: 0,
+        past_end: std::rc::Rc::clone(&document.input.past_end),
     };
     // `readThroughNumEntries`: magic, version, filler, count.
     stream.take(4)?;

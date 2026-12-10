@@ -145,13 +145,14 @@ impl ContentHandler for FlatHandler<'_, '_> {
 
 /// `FlatOpenDocumentParser.parse` over the binary's bytes into `document`.
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
+    let input = document.input.clone();
     let mut handler = FlatHandler {
         body: BodyHandler::new(document, None),
         meta: MetaState::new(),
         current: Current::Default,
         detected: None,
     };
-    let outcome = match sax::parse(content, &mut handler, options.charsets) {
+    let outcome = match sax::parse_input(content, &input, &mut handler, options.charsets) {
         Ok(()) => {
             if let Some(detected) = handler.detected {
                 handler.body.metadata().set_name("Content-Type", detected);

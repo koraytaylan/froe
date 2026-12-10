@@ -11,6 +11,7 @@
 use super::Error;
 use super::decoder::{BufferedReader, ByteSource, StreamDecoder};
 use super::sax::SaxError;
+use crate::tika::sink::{Input, InputEnd};
 
 /// A Java `InputStream`, as Xerces reads the document.
 pub(crate) trait ByteStream {
@@ -31,17 +32,38 @@ pub(crate) trait ByteStream {
 pub(crate) struct SliceStream<'a> {
     bytes: &'a [u8],
     position: usize,
+    input: Input,
 }
 
 impl<'a> SliceStream<'a> {
     /// A stream over `bytes`.
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, position: 0 }
+        Self::with_input(bytes, Input::default())
+    }
+
+    /// A stream over `bytes` that ends as `input` says (a zip entry's
+    /// `TikaInputStream` reads on while the zip stream has more, so a
+    /// read asking past the data meets the zip stream's end: `-1`, or its
+    /// throw).
+    pub(crate) fn with_input(bytes: &'a [u8], input: Input) -> Self {
+        Self {
+            bytes,
+            position: 0,
+            input,
+        }
     }
 }
 
 impl ByteStream for SliceStream<'_> {
     fn read(&mut self, buf: &mut [u8]) -> Result<Option<usize>, SaxError> {
+        if buf.len() > self.bytes.len() - self.position && self.input.end != InputEnd::Ends {
+            self.input.past_end.set(true);
+            if self.input.end == InputEnd::Throws {
+                return Err(SaxError::Other(
+                    "IOException: the zip entry's read threw".into(),
+                ));
+            }
+        }
         if self.position >= self.bytes.len() {
             return Ok(None);
         }
@@ -52,7 +74,12 @@ impl ByteStream for SliceStream<'_> {
     }
 
     fn available(&self) -> usize {
-        self.bytes.len().saturating_sub(self.position)
+        let rest = self.bytes.len().saturating_sub(self.position);
+        match self.input.end {
+            InputEnd::Ends => rest,
+            InputEnd::EntryEnds => rest + usize::from(!self.input.past_end.get()),
+            InputEnd::Throws => rest + 1,
+        }
     }
 }
 
