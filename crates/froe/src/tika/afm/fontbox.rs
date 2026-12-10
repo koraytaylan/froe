@@ -60,6 +60,7 @@ fn fail<T>(message: impl Into<String>) -> Parsed<T> {
 pub(super) struct Input<'a> {
     content: &'a [u8],
     position: usize,
+    asked_past: bool,
 }
 
 impl<'a> Input<'a> {
@@ -67,6 +68,7 @@ impl<'a> Input<'a> {
         Self {
             content,
             position: 0,
+            asked_past: false,
         }
     }
 
@@ -75,14 +77,19 @@ impl<'a> Input<'a> {
         self.position
     }
 
+    /// Whether a read asked past the end (and got -1).
+    pub(super) fn asked_past(&self) -> bool {
+        self.asked_past
+    }
+
     /// `input.read()`: the byte, or -1.
     fn read(&mut self) -> i32 {
-        match self.content.get(self.position) {
-            Some(&byte) => {
-                self.position += 1;
-                i32::from(byte)
-            }
-            None => -1,
+        if let Some(&byte) = self.content.get(self.position) {
+            self.position += 1;
+            i32::from(byte)
+        } else {
+            self.asked_past = true;
+            -1
         }
     }
 

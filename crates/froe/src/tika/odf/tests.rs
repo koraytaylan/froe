@@ -183,7 +183,12 @@ fn parse_fixture(
 }
 
 /// Oak's parse of the package `content` (`tika::parse`, as `OakParse`
-/// runs it in the image) under `write_limit`.
+/// runs it in the image) under `write_limit`. `OakParse` builds Oak's
+/// configuration on the class path, where its `DefaultParser` holds the
+/// leaves directly; under `OSGi` it holds the bundle's `DefaultParser`, so
+/// Oak records one `X-Parsed-By` value more — one more head newline, as
+/// the corpus `extract.jsp` outputs (written in the bundle) show and
+/// froe reproduces: the image's texts below are one newline longer here.
 fn oak_parse(
     content: &[u8],
     write_limit: Option<usize>,
@@ -297,3 +302,108 @@ fn failing_mbox_and_rtf_pictures_write_up_to_their_failing_reads() {
         assert_eq!(text.len(), written - 1, "{name}");
     }
 }
+
+/// The probe `name` of `odf-picture-reads.zip` (see its generator).
+fn read_probe(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/tests/fixtures/tika/odf-picture-reads.zip",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let archive = crate::tika::zip::read_archive(&std::fs::read(path).expect("the fixture"))
+        .expect("the archive");
+    archive
+        .into_iter()
+        .find(|(entry, _)| entry == name)
+        .map(|(_, bytes)| bytes)
+        .expect("the probe")
+}
+
+/// The parse of the probe `name` as `media_type` under `write_limit`.
+fn parse_probe(
+    name: &str,
+    media_type: &str,
+    write_limit: Option<usize>,
+) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
+    let options = Options {
+        write_limit,
+        charsets: &JdkCharsets,
+    };
+    crate::tika::parse(&read_probe(name), media_type, &mut Metadata::new(), options)
+}
+
+/// Failing pictures of the parsers that write while they read, each ending
+/// where its text ends: the image writes what came before the read that
+/// asks past the data (`AFMParser`'s byte reads stop at the newline after
+/// `EndFontMetrics`, one byte short of the end; without it they meet the
+/// end before anything is written; `IptcAnpaParser`'s body read of a
+/// picture under 512 KiB asks one byte past it and comes back empty, one
+/// over 512 KiB reads its body from the buffer; the JDK's MIDI reader
+/// stops at the end of the track; `MIFParser` loses the lines of its last
+/// 8 KiB fill; `WPInputStream` writes the last paragraph before its read
+/// of the end; an XLZ picture's zip stream asks for 512 bytes past it).
+/// The image's text before the failure, plus the head newline (and the
+/// nested XLIFF head's) the harness's parser chain lacks.
+#[test]
+fn each_parser_writes_up_to_the_read_its_failing_picture_throws_at() {
+    for (name, written) in [
+        ("afm-nl.odt", 13_761),
+        ("afm-nonl.odt", 12),
+        ("anpa-70k.odt", 14),
+        ("anpa-600k.odt", 507_903),
+        ("midi.odt", 67_214),
+        ("mif-crlf.odt", 50_962),
+        ("wp-par.odt", 70_708),
+        ("nested-xlz.odt", 85_231),
+    ] {
+        let outcome = parse_probe(name, ODT, Some(written));
+        assert!(failure(&outcome).is_some(), "{name}: {outcome:?}");
+        let text = parse_probe(name, ODT, Some(written - 1)).expect("the limit");
+        assert_eq!(text.len(), written - 1, "{name}");
+    }
+}
+
+/// Intact ANPA pictures: the sections see what the buffer holds and one
+/// byte more; a picture of exactly 512 KiB leaves the zip stream's `-1`
+/// unread by `scanFormat`, so the body read comes back short and its
+/// second read throws `IndexOutOfBoundsException`, swallowed.
+#[test]
+fn an_anpa_picture_reads_its_sections_from_the_buffer() {
+    let text = parse_probe("anpa-70k-ok.odt", ODT, None).expect("parses");
+    assert_eq!(text.len(), 67_748);
+    let text = parse_probe("anpa-512k-ok.odt", ODT, None).expect("parses");
+    assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nHi\n");
+}
+
+/// A DBF picture fails the package with the `NoClassDefFoundError` that
+/// `getCharset` meets, before any read of its rows asks past the data.
+#[test]
+fn a_dbf_picture_fails_at_the_class_poi_lacks() {
+    assert_eq!(
+        failure(&parse_probe("dbf.odt", ODT, None)),
+        Some("java.lang.NoClassDefFoundError: org/apache/poi/util/IOUtils")
+    );
+}
+
+/// Every `.xlf` entry's inner handler leaves `html` and `body` open: 47
+/// entries pass, the 48th nests `SecureContentHandler` 100 deep.
+#[test]
+fn xlz_entries_nest_two_elements_deeper_each() {
+    const XLZ: &str = "application/x-xliff+zip";
+    let text = parse_probe("xlz-47.xlz", XLZ, None).expect("parses");
+    assert_eq!(text.len(), 3_204);
+    assert_eq!(
+        failure(&parse_probe("xlz-48.xlz", XLZ, None)),
+        Some("Suspected zip bomb: 100 levels of XML element nesting")
+    );
+}
+
+/// A failing picture inside an ODT picture: the image writes neither, and
+/// the outer package parses.
+#[test]
+fn a_failing_picture_of_a_picture_leaves_the_package_whole() {
+    let text = parse_probe("odt-in-odt.odt", ODT, None).expect("parses");
+    assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nOuter\nInner\n\n");
+}
+
+/// The ODT type.
+const ODT: &str = "application/vnd.oasis.opendocument.text";

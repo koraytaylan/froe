@@ -30,6 +30,7 @@ use super::oakstream::BlobStream;
 use super::sink::{Document, Halt, Step};
 use super::{ExtractionError, Options};
 use body::Fields;
+use section::Sections;
 
 /// The format `IptcAnpaParser` assumes for a message (its `FORMAT` field),
 /// as far as the parse distinguishes them.
@@ -155,6 +156,39 @@ pub(crate) fn parse_as(
     previous: Option<WireFormat>,
     stream: BlobStream,
 ) -> Step {
+    parse_source(content, document, previous, Source::Blob(stream))
+}
+
+/// The leaf parser's `parse` over a zip entry's `TikaInputStream` (see
+/// [`crate::tika::zip::BufferedEntry`]): the entry's data, where its
+/// inflater ran out of input (`fills`), and whether its end throws. Its
+/// `available()` bounds each section, and a read past a throwing end
+/// leaves that section empty, as `getSection` catches the `IOException`.
+pub(crate) fn parse_entry(
+    content: &[u8],
+    document: &mut Document<'_>,
+    fills: &[u64],
+    throws: bool,
+) -> Step {
+    parse_source(content, document, None, Source::Entry(fills, throws))
+}
+
+/// The stream the parser reads.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    /// A blob's or a byte array's.
+    Blob(BlobStream),
+    /// A zip entry's, with its inflater's fills and whether it throws.
+    Entry(&'a [u64], bool),
+}
+
+/// [`parse_as`] over `source`.
+fn parse_source(
+    content: &[u8],
+    document: &mut Document<'_>,
+    previous: Option<WireFormat>,
+    stream: Source<'_>,
+) -> Step {
     document.bytes_read = content.len() as u64;
     let format = match (section::scan_format(content), previous) {
         (Some(format), _) | (None, Some(format)) => format,
@@ -185,14 +219,25 @@ pub(crate) fn parse_as(
 }
 
 /// `loadProperties`: the sections, parsed.
-fn load(content: &[u8], format: WireFormat, model: BlobStream) -> Step<Fields> {
-    let mut stream = section::Stream::new(content, model);
-    let _residual = stream.section(section::RESIDUAL);
-    let header = stream.section(section::HEADER);
+fn load(content: &[u8], format: WireFormat, source: Source<'_>) -> Step<Fields> {
+    let mut blob;
+    let mut entry;
+    let stream: &mut dyn Sections = match source {
+        Source::Blob(model) => {
+            blob = section::Stream::new(content, model);
+            &mut blob
+        }
+        Source::Entry(fills, throws) => {
+            entry = section::EntryStream::new(content, fills, throws);
+            &mut entry
+        }
+    };
+    let _residual = stream.section(section::RESIDUAL)?;
+    let header = stream.section(section::HEADER)?;
     section::parse_header(&header)?;
-    let body = stream.section(section::BODY);
+    let body = stream.section(section::BODY)?;
     let mut fields = body::parse_body(body, format)?;
-    let footer = stream.section(section::FOOTER);
+    let footer = stream.section(section::FOOTER)?;
     let (_publisher, datetime) = section::parse_footer(&footer)?;
     fields.datetime = datetime;
     Ok(fields)

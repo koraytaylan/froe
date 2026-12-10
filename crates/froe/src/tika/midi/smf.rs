@@ -137,11 +137,16 @@ struct Input<'a> {
     data: &'a [u8],
     position: usize,
     skip: Skip,
+    /// Whether a read asked past the end of the data.
+    asked_past: bool,
 }
 
 impl Input<'_> {
     fn byte(&mut self) -> Result<u8, SmfError> {
-        let byte = *self.data.get(self.position).ok_or(SmfError::Eof)?;
+        let Some(&byte) = self.data.get(self.position) else {
+            self.asked_past = true;
+            return Err(SmfError::Eof);
+        };
         self.position += 1;
         Ok(byte)
     }
@@ -175,6 +180,7 @@ impl Input<'_> {
         };
         let skipped = wanted.min(self.remaining());
         self.position += skipped;
+        self.asked_past |= skipped < wanted;
         if self.skip == Skip::Fully && skipped < wanted {
             return Err(SmfError::Eof);
         }
@@ -198,15 +204,17 @@ impl Input<'_> {
 }
 
 /// `MidiSystem.getSequence(stream)` over `content` from its start;
-/// answers the sequence and how many bytes it consumed.
-pub(crate) fn read(content: &[u8], skip: Skip) -> Result<(Sequence, usize), SmfError> {
+/// answers the sequence, how many bytes it consumed, and whether a read
+/// asked past the end of `content`.
+pub(crate) fn read(content: &[u8], skip: Skip) -> Result<(Sequence, usize, bool), SmfError> {
     let mut input = Input {
         data: content,
         position: 0,
         skip,
+        asked_past: false,
     };
     let sequence = read_sequence(&mut input)?;
-    Ok((sequence, input.position))
+    Ok((sequence, input.position, input.asked_past))
 }
 
 fn read_sequence(input: &mut Input<'_>) -> Result<Sequence, SmfError> {
@@ -273,6 +281,7 @@ fn next_track<'a>(input: &mut Input<'a>) -> Result<Option<&'a [u8]>, SmfError> {
         }
         // `readFully` meets the end.
         input.position = input.data.len();
+        input.asked_past = true;
         return Ok(None);
     }
     let data = &input.data[input.position..input.position + length];
