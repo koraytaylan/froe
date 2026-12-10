@@ -19,14 +19,14 @@
 //! `HashSet` whose first duplicate, in Java's iteration order, is the one
 //! reported.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use crate::content::node::{NodeState, PropertyState};
 use crate::content::property::PropertyType;
 use crate::error::Result;
 use crate::index::definition::IndexDefinition;
 use crate::index::path_filter::PathVerdict;
-use crate::index::property::key_encoding::{encode_key, keys_for_property};
+use crate::index::property::key_encoding::encode_key;
 use crate::index::values_of;
 use crate::java_hash::JavaHashSet;
 use crate::writer::content_edit::changes::NodeChange;
@@ -47,13 +47,25 @@ type UniqueEntries = Option<Vec<String>>;
 
 /// One node's update of a unique definition, kept for the replay of
 /// `keysToCheckForUniqueness` in Oak's order.
-struct UniqueUpdate {
+pub(super) struct UniqueUpdate {
     order: EventKey,
     /// The owner-relative path the `entry` values hold.
     path: String,
     removed: Vec<String>,
     /// The after keys, in the iteration order of Oak's `afterKeys`.
     added: Vec<String>,
+}
+
+impl UniqueUpdate {
+    /// The update at the owner-relative `path`.
+    pub(super) fn new(path: &str, removed: Vec<String>, added: Vec<String>) -> Self {
+        Self {
+            order: EventKey::leave(path),
+            path: path.to_owned(),
+            removed,
+            added,
+        }
+    }
 }
 
 /// One property definition's incremental maintenance at its owner.
@@ -68,20 +80,6 @@ pub(super) struct PropertyMaintenance<'judged, 'provider> {
     /// Every unique key touched, with its key node's `entry` values before
     /// the batch.
     unique_before: HashMap<String, UniqueEntries>,
-}
-
-/// The keys `property` contributes to `definition`.
-pub(super) fn property_keys(
-    property: &PropertyState,
-    definition: &IndexDefinition,
-) -> EditResult<BTreeSet<String>> {
-    keys_for_property(
-        property,
-        &definition.property.value_pattern,
-        &definition.path,
-    )
-    .map(|keys| keys.into_iter().collect())
-    .map_err(|error| index_failure(&definition.path, &error))
 }
 
 /// `addValueKeys`: `encode(ValuePatternUtil.read(value, pattern))` — a
@@ -151,6 +149,35 @@ fn all_keys(node: &NodeState<'_>, definition: &IndexDefinition) -> EditResult<No
     Ok(keys)
 }
 
+/// The keys `PropertyIndexEditor` holds for a node the diff reports as
+/// added (`afterKeys`): its indexed properties' keys in the order
+/// `propertyAdded` reports them — the node's properties as
+/// `getProperties` lists them — or, under a node-type predicate when a
+/// type property is among them (a type change), `getMatchingKeys`'.
+pub(super) fn added_keys(
+    node: &NodeState<'_>,
+    definition: &IndexDefinition,
+    has_predicate: bool,
+) -> EditResult<NodeKeySet> {
+    let properties = node.properties()?;
+    if has_predicate
+        && properties
+            .iter()
+            .any(|property| property.name == "jcr:primaryType" || property.name == "jcr:mixinTypes")
+    {
+        return all_keys(node, definition);
+    }
+    let mut keys = None;
+    for property in properties {
+        if !property.name.starts_with(':')
+            && definition.property.property_names.contains(&property.name)
+        {
+            add_value_keys(&mut keys, &property, definition)?;
+        }
+    }
+    Ok(keys)
+}
+
 fn properties_of(state: Option<&NodeState<'_>>) -> Result<Vec<PropertyState>> {
     match state {
         Some(state) => state.properties(),
@@ -190,9 +217,18 @@ fn replay_insert(entries: &mut UniqueEntries, path: &str) {
 /// iteration order, with more than one `entry` value, and those values.
 fn first_duplicate(
     mut updates: Vec<UniqueUpdate>,
-    mut state: HashMap<String, UniqueEntries>,
+    state: HashMap<String, UniqueEntries>,
 ) -> Option<(String, Vec<String>)> {
     updates.sort_by(|left, right| left.order.cmp(&right.order));
+    first_duplicate_in_order(updates, state)
+}
+
+/// [`first_duplicate`] over updates already in the order the editors
+/// `leave`.
+pub(super) fn first_duplicate_in_order(
+    updates: Vec<UniqueUpdate>,
+    mut state: HashMap<String, UniqueEntries>,
+) -> Option<(String, Vec<String>)> {
     let mut to_check = JavaHashSet::new();
     for update in updates {
         let mut existing = JavaHashSet::new();

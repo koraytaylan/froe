@@ -335,10 +335,10 @@ impl Batch<'_> {
         let (mut head, mut root) = (written.head, written.root);
 
         let types = commit::TypeChanges::between(&before, &after)?;
-        let mut definition_orders = None;
+        let mut orders = None;
         if types.any() {
-            let (tree, orders) = commit::compile_types(provider, head, root)?;
-            definition_orders = Some(orders);
+            let (tree, compiled_orders) = commit::compile_types(provider, head, root)?;
+            orders = Some(compiled_orders);
             if let Some(compiled) = write_tree(&tree, new_writer)? {
                 (head, root) = (compiled.head, compiled.root);
                 lists.push(compiled.changes);
@@ -362,6 +362,7 @@ impl Batch<'_> {
         let hooks = |root, scan| {
             Hooks::new(provider, registry_root, root, scan)
                 .map(|hooks| hooks.with_data_store(self.data_store()))
+                .map(|hooks| hooks.with_definition_orders(orders.as_ref()))
         };
         let mut defaults = match kind {
             // A history call's write is version storage's own, completed
@@ -390,8 +391,8 @@ impl Batch<'_> {
         let security = security_validators(before, after);
         let rebuild_namespace_data = commit::namespace_editor(&before, &after)?;
         if let Some(modified) = types.scanned_types(&before, &after)? {
-            let orders = definition_orders.take().unwrap_or_default();
-            commit::scan_repository(after, registry_root, orders, &modified, &mut defaults)?;
+            let scanned = orders.take().unwrap_or_default();
+            commit::scan_repository(after, registry_root, scanned, &modified, &mut defaults)?;
         }
 
         let mut values = self.session.clone();
