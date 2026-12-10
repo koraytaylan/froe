@@ -8,7 +8,7 @@
 
 use super::chars;
 use super::chars11;
-use super::entity::Limit;
+use super::limits::Limit;
 use super::state::{NameType, Parser, QName};
 use super::{Error, Result};
 

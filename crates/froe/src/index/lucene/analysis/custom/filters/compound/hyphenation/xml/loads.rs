@@ -18,22 +18,6 @@ use super::chars;
 use super::input::Scanner;
 use super::reads::Loaded;
 
-/// `jdk.xml.maxXMLNameLimit` as the image's `jaxp.properties` sets it.
-const NAME_LIMIT: usize = 1000;
-
-/// A count as `MessageFormat` writes it: thousands grouped with commas.
-fn grouped(count: usize) -> String {
-    let digits = count.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 /// How the characters ahead meet a `scanData` delimiter.
 enum Delimiter {
     /// All of it.
@@ -60,46 +44,6 @@ impl Scanner<'_> {
     /// Sets the scan method in progress, returning the one before.
     pub(super) fn set_scan(&self, scan: Scan) -> Scan {
         self.scan.replace(scan)
-    }
-
-    /// `checkLimit(MAX_NAME_LIMIT)`: a name (or a namespace URI read by
-    /// one `scanLiteral`) of `length` characters past the image's
-    /// `jdk.xml.maxXMLNameLimit`, fatal where the scanner stands or at
-    /// `at` (the name's start, before its column is counted).
-    pub(super) fn check_name_limit(
-        &self,
-        length: usize,
-        at: Option<(i32, i32)>,
-    ) -> Result<(), XmlError> {
-        if length <= NAME_LIMIT {
-            return Ok(());
-        }
-        let mut error = self.fatal(format!(
-            "JAXP00010005: The length of entity \"{}\" is \"{}\" that exceeds the \"1,000\" limit set by \"jaxp.properties\".",
-            self.entity_display_name(),
-            grouped(length)
-        ));
-        if let (Some((line, column)), XmlError::Fatal(fatal)) = (at, &mut error) {
-            fatal.line = line;
-            fatal.column = column;
-        }
-        Err(error)
-    }
-
-    /// `checkBeforeLoad`: a name that has `length` characters (from its
-    /// colon, once it has one) when it reaches the buffer's end, checked
-    /// before the load. Every reader of the image is followed
-    /// (`super::jdk_reader` for the JDK's); an entity without a model (an
-    /// internal one, or a stand-in charset's) has no buffer end.
-    pub(super) fn check_name_before_load(
-        &self,
-        length: usize,
-        start: (i32, i32),
-    ) -> Result<(), XmlError> {
-        match self.at_buffer_end() {
-            Some(true) => self.check_name_limit(length, Some(start)),
-            Some(false) | None => Ok(()),
-        }
     }
 
     /// The innermost entity's position in its units.

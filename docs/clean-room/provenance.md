@@ -18,6 +18,8 @@ wait for the package to land.
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Pending |
+| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
 
 ## Detail template
 
@@ -829,3 +831,140 @@ Copy this section for each work package.
   unchanged.
 - **Contamination incidents:** none beyond the incidental exposure above.
 - **Similarity review:** pending.
+
+## WP13 — `jdk.xml` limits and the SJSXP reader (R41–R42)
+
+- **Spec:** spec-jdk-xml.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only for
+  the R41–R44 rows (paths, names, callers) and §4.
+- **Cut-over (`4b76207`):** the Xerces ports are kept (Apache-2.0); only
+  the R41–R42 regions were cut, unread, by a script that located items by
+  signature line and printed only line spans and counts:
+  - `tika/xml/state.rs`: the `Limits` struct, its seven constants, the
+    `stax` field and its initialiser;
+  - `tika/xml/entity.rs`: the limit enum and the four limit checks, and
+    the `stax` branches (eight spans);
+  - `tika/xml/sax.rs` `parse_stax`; `tika/xml/document.rs`
+    `refuse_external_dtd`; the two name let-else bodies each in
+    `element.rs` and `document11.rs`; the UCS-2 odd-byte span of
+    `tika/xml/input.rs`;
+  - `HX/reads.rs`: the two recycled-buffer spans; `HX/loads.rs`: the name
+    limit constant, `grouped`, `check_name_limit` and
+    `check_name_before_load`.
+
+  The API was rebuilt from compiler errors and from callers opened by
+  path (`tika/pdf/extract/xfa.rs`, `tika/xml/dtd.rs`, `document.rs`,
+  `HX/content.rs`, `HX/input.rs`, `HX/reader_cases.rs`,
+  `HX/vector_cases.rs`).
+- **Rebuild commit:** `28f141d`.
+- **New code:** `tika/xml/limits.rs`, `tika/xml/stax.rs` and
+  `HX/limits.rs`, plus the call sites in the kept Xerces files
+  (`entity.rs`, `element.rs`, `document11.rs`, `document.rs`, `input.rs`,
+  `sax.rs`, `HX/{content,declarations,entities,input,reads}.rs`).
+- **Incidental exposure:**
+  - The kept `HX/reads.rs` module doc (Apache side, readable) has a
+    paragraph describing the recycled-buffer refusal. It was seen while
+    reading the kept file around the cut spans.
+  - The R41–R42 rows' "JDK origin" column names JDK classes. These are
+    class names only.
+  - The UCS reader choice in `entity.rs` `set_encoding` (a UCS-4 or UCS-2
+    declaration in a UTF-16 document) was rebuilt from public Apache
+    Xerces 2 behaviour, which is an allowed base.
+- **Kept, not part of R41:** `tika/xml/state.rs`'s `Entity` buffer fields
+  (`written`, `fresh`), the pooled character buffer the UCS-2 refusal
+  reads. Inventory lists only `Limits` from `state.rs` under R41, so these
+  stayed in place unread beyond their names. The coordinator should
+  confirm.
+- **Questions asked:** none. Probe findings and four corrections are in
+  `questions/wp13.md`.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp13-jdk-xml/XmlLimitsProbe.java`
+  (Tika 1.28.5 through a `URLClassLoader`, public API only).
+- **Vector files** (all in `wp13-jdk-xml/vectors.manifest`):
+  - `values.tsv`, `values-reduced.tsv`: 30 limit and factory values each,
+    under the defaults and under the lowered system properties;
+  - `cases.tsv.gz`: 264 hand-picked documents (86 `c1`, 92 `c3`, 86 `c4`):
+    expansions, attributes, names, the `StAX` differences, UCS-2 and the
+    C4 size limits;
+  - `reduced.tsv.gz`: 778 documents under lowered limits (expansions 40,
+    total size 600, parameter entity 150, replacement 25);
+  - `pool.tsv`: 8 two-parse sequences on one thread;
+  - `fuzz-seed-20261210.tsv.gz`: 5,000 random entity documents, seed
+    20261210, lowered limits.
+- **Full local parity corpus (not committed):** `XmlLimitsProbe fuzz SEED
+  25000` for seeds 20261211–20261214. 100,000 of 100,000 cases conform
+  (`c1` and `c3`, event counts and limit code). Rerun with the ignored
+  test `tika::xml::limits_probe_tests::the_local_parity_corpus_matches_the_image`
+  (`FROE_WP13_PARITY_CORPUS`).
+- **Refusals (`Undecidable`), each pinned by a vector:**
+  - The `StAX` reader opening an external DTD or entity: `Deployment`.
+  - A UCS-2 document of odd length in the pooled parser: `JvmHistory`.
+  - Hyphenation grammars (C4) whose general entities start more than
+    3,000,000 units in all, or whose declared values pass the parameter
+    (1,000,000) or total (50,000,000) size: `Unsupported`. Expansions,
+    attributes and names in C4 are reproduced exactly, message and
+    location included.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** pending.
+
+## WP14 — Class-name validation and platform-loader resources (R43–R44)
+
+- **Spec:** spec-jdk-classloading.md.
+- **Implementer session and date:** the same clean-room agent session as
+  WP13, 2026-12-10, after the WP13 commit.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK or HotSpot source, no froe port
+  of it or its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. Only the spec, the JVMS and
+  Javadoc named in it, and black-box probes were used.
+- **Cut-over (`30be8fc`):** `osgi/class_name.rs` and its tests were deleted
+  with `git rm` unopened. `builtin_resource` was cut from `osgi/mod.rs` by
+  the blind script (19 lines, span and count only) before the file was
+  opened. The API (`check`, `Checked::{Rejected, Instance, Array}`,
+  `Element::{Primitive, Class}`, `builtin_resource(name, loaders)`) was
+  rebuilt from the compiler errors and the Felix-side callers in
+  `osgi/mod.rs`.
+- **Rebuild commit:** `5bc0282`.
+- **New code:**
+  - `osgi/class_name.rs` and its tests in `osgi/class_name/tests.rs`;
+  - `osgi/platform.rs` (`builtin_resource`, over the recorded tables) and
+    its tests in `osgi/platform/tests.rs`.
+- **Questions asked:** none. Probe findings and three corrections are in
+  `questions/wp14.md`.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp14-jdk-classloading/ClassNameProbe.java`
+  (public API only: a recording `ClassLoader`, `URLClassLoader` over the
+  platform loader, and the `jrt:/` file system).
+- **Vector files** (all in `wp14-jdk-classloading/vectors.manifest`):
+  - `names.tsv.gz`: 1,441 hand-picked names (every unit 0–255 and 15 others
+    in four positions, dot and separator shapes, every descriptor letter,
+    1–300 dimensions, NUL forms, lengths around 65,535 bytes at every cut
+    position);
+  - `fuzz-seed-20261210.tsv.gz`: 20,000 seeded random names, seed
+    20261210;
+  - `resources.tsv.gz`: 30,547 platform-loader lookups (every file of
+    every run-time module, 891 package directories with and without `/`,
+    294 leading-slash names, 25 odd names).
+- **Full local parity corpus (not committed):** `ClassNameProbe fuzz
+  20261211 1000000`, split into ten files of 100,000 cases. 1,000,000 of
+  1,000,000 conform. Rerun with the ignored test
+  `osgi::class_name::tests::the_local_parity_corpus_matches_the_image`
+  (`FROE_WP14_PARITY_CORPUS`).
+- **Divergences kept:**
+  - `java.base`'s `META-INF/services/java.nio.file.spi.FileSystemProvider`:
+    the platform loader finds it, but froe does not carry it. A test pins
+    that `oak-lucene`'s loader cannot reach it.
+  - Class files of JDK packages the table does not record (e.g.
+    `javax.crypto`) are outside the comparison. None of them is reachable
+    from `oak-lucene`'s loader, and the test checks this.
+  - The application loader's side (`Loader::App`, through the system
+    bundle) was not probed separately. It follows the same rules over the
+    table and is covered end to end by the `classpath-resolution`
+    fixtures.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** pending.

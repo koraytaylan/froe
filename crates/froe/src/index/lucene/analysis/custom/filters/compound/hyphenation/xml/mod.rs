@@ -37,6 +37,7 @@ mod jar;
 mod java_uri;
 mod jdk_reader;
 mod jrt;
+mod limits;
 mod loads;
 mod namespaces;
 #[cfg(test)]

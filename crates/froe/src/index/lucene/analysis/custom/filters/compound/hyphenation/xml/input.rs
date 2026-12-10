@@ -22,7 +22,7 @@ const MALFORMED: &str = "com.sun.org.apache.xerces.internal.impl.io.MalformedByt
 pub(super) struct Entity {
     /// The entity's name; `None` for the document.
     pub(super) name: Option<Vec<u16>>,
-    units: Rc<Vec<u16>>,
+    pub(super) units: Rc<Vec<u16>>,
     at: usize,
     line: i32,
     column: i32,
@@ -156,6 +156,8 @@ pub(super) struct Scanner<'handler> {
     pub(super) declarations_depth: i32,
     /// The entity scanner's method in progress, for what its loads keep.
     pub(super) scan: Cell<Scan>,
+    /// What the `jdk.xml` limits count (`super::limits`).
+    pub(super) limits: super::limits::Counts,
 }
 
 /// An element whose end tag is pending.
@@ -224,6 +226,7 @@ impl<'handler> Scanner<'handler> {
             include_depth: 0,
             declarations_depth: 0,
             scan: Cell::new(Scan::Char),
+            limits: super::limits::Counts::default(),
         }
     }
 
@@ -232,7 +235,7 @@ impl<'handler> Scanner<'handler> {
         self.entities.iter().filter(|entity| !entity.left.get())
     }
 
-    fn top(&self) -> &Entity {
+    pub(super) fn top(&self) -> &Entity {
         self.open_entities()
             .next_back()
             .unwrap_or_else(|| unreachable!("the document entity is never left"))

@@ -95,7 +95,7 @@ impl Scanner<'_> {
         };
         let entity = self.set_up(reference.name, reference.kind, system_id, &bytes)?;
         self.push_external_entity(entity);
-        Ok(())
+        self.entity_started()
     }
 
     /// `setupCurrentEntity` without an encoding: the reader the first four
