@@ -531,11 +531,16 @@ nothing registers is refused naming `Codec.forName`'s
   the definition belongs on first. A property-family definition parked
   there is still rebuilt, from the head: its replay is idempotent where a
   fulltext one is not;
-* an analyzer whose tokens Lucene would invert into what froe does not
-  write (`R-analysis-gap`: a payload, a negative position increment, or
-  an `IllegalArgumentException` mid-document, which Oak keeps as a
-  half-inverted, deleted document). Every `analyzers` node is built as
-  Oak builds it — by `class`, or from tokenizer, char-filter and filter
+* an analyzer whose answer depends on the consumer JVM or deployment
+  (`R-analysis-undecidable`: heap, stack, the deployment's file system, a
+  class's failing initialiser) or a hyphenation grammar whose XML reaches
+  what varies or what the parser port does not follow
+  (`R-hyphenation-xml`). Token payloads are written as Lucene writes them,
+  and a document whose inversion throws an `IllegalArgumentException` (a
+  negative position increment, offsets going backwards, a payload
+  encoder's `NumberFormatException`) stays in the segment marked deleted,
+  with the postings Lucene had already inverted. Every `analyzers` node is
+  built as Oak builds it — by `class`, or from tokenizer, char-filter and filter
   factories — and one Oak fails to build, a malformed Hunspell dictionary
   or a factory without `affix` included, fails the run with Oak's
   exception.

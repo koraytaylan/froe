@@ -64,6 +64,9 @@ pub struct TermsFieldInfo {
     /// frequency is stored, and whether the directory carries
     /// `sumTotalTermFreq`.
     pub options: IndexOptions,
+    /// `FieldInfo.hasPayloads()`, which with positions makes `longsSize`
+    /// three and the postings carry each position's payload.
+    pub has_payloads: bool,
 }
 
 /// What a term contributes to the block's statistics section.
@@ -238,7 +241,7 @@ impl<Sink: Write> TermsWriter<Sink> {
                 details: "a field is already open; finish it before starting another".to_owned(),
             });
         }
-        let long_count = postings.set_field(field.options)?;
+        let long_count = postings.set_field_with_payloads(field.options, field.has_payloads)?;
         self.field = Some(field);
         self.long_count = long_count.value();
         self.term_count = 0;
@@ -631,6 +634,7 @@ impl<Sink: Write> TermsWriter<Sink> {
                     encode_term(
                         &mut metadata,
                         options.options,
+                        options.has_payloads,
                         &term.metadata,
                         previous.as_ref(),
                     )?;
@@ -708,6 +712,7 @@ fn compile_index(block: &mut PendingBlock, floor_blocks: Vec<PendingBlock>) -> R
 fn encode_term(
     metadata: &mut Vec<u8>,
     options: IndexOptions,
+    has_payloads: bool,
     term: &TermMetadata,
     previous: Option<&TermMetadata>,
 ) -> Result<()> {
@@ -719,7 +724,7 @@ fn encode_term(
         output.write_vlong(
             (term.position_start - previous.map_or(0, |state| state.position_start)) as i64,
         )?;
-        if options.has_offsets() {
+        if options.has_offsets() || has_payloads {
             output.write_vlong(
                 (term.payload_start - previous.map_or(0, |state| state.payload_start)) as i64,
             )?;

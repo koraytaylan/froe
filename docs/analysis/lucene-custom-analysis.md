@@ -638,7 +638,16 @@ capital-sigma contexts (`lower-case-sigma.vectors.txt`).
 
 ## 5. What the port refuses
 
-The port reports `AnalysisError::Unsupported` rather than guess:
+The port reports `AnalysisError::Unsupported` rather than guess. A
+content edit or reindex refuses it as `R-hyphenation-xml` when a
+hyphenation grammar's XML is the cause, and as `R-analysis-undecidable`
+otherwise — every other case below is decided: it depends on the
+consumer JVM or the deployment, or (the regular-expression work bound)
+is refused on cost
+(`crate::index::lucene::analysis::custom::unsupported_rule`).
+The port's internal invariants (a component set lost from its cache, a
+factory without a constructor, a bundled file not carried) report the
+same way, and none is reachable:
 
 * **Regular expressions past the port's bounds**, in every pattern
   component and in `keywordmarker`. The JDK matcher recurses once per node
@@ -849,9 +858,19 @@ the `NullPointerException` of `openResource(null)`). Each field's value runs thr
 caps it (`consumeAllTokens` false); the `:ancestors` path hierarchy,
 `:spellcheck` and `:suggest` keep Oak's own analyzers. A mid-stream
 `IOException`-family exception fails the commit as `OakFulltext0003`, any
-other as itself; an `IllegalArgumentException`, a negative position
-increment, offsets that go backwards and a non-empty payload (froe's
-postings writer stores none) are `R-analysis-gap`. The seams:
+other as itself. The tokens pass to the writer as the stream produced
+them — raw position increments and offsets, payloads, and the exception
+the stream threw after them — and the writer inverts them as Lucene
+4.7.2's `DocInverterPerField` does: its checks (`position increment must
+be >=0`, `first position increment must be > 0`, `position overflow`, and
+on a field indexing offsets `startOffset must be non-negative…` and
+`offsets must not go backwards`) and the stream's own exception leave the
+document in the segment, deleted, with what had been inverted, which
+Oak's editor logs (`docs/analysis/write-index-lifecycle.md` §6.6).
+Payloads are written to `.pos` and `.pay` as `Lucene41PostingsWriter`
+writes them (`STORE_PAYLOADS` in `.fnm`, once a document finishes the
+field). What §5 lists is refused: `R-hyphenation-xml` for a hyphenation
+grammar's XML, `R-analysis-undecidable` for the rest. The seams:
 
 * **Stemmers and language normalizers (part B), done.** All 85 token
   filter entries of `filters/mod.rs` carry a constructor. The 39 SPI names

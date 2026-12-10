@@ -260,11 +260,12 @@ public static long maxValue(int bitsPerValue) {
 takes one bit per value. The *block* writers below have their own zero cases
 and do not call it for an all-equal block.
 
-**froe writes `PACKED` only.** `PACKED_SINGLE_BLOCK` is what Lucene's own
-`fastestFormatAndBits` selects for 1, 2 and 4 bits under a `FASTEST`
-overhead budget, and the reader dispatches on the id the enclosing format
-recorded, so a `PACKED`-only writer is valid everywhere. It is a recorded
-choice, not an oversight — see §9.
+**froe writes the format Lucene's writer chooses.** The writers that name
+their format write `PACKED`. `ForUtil` lets `fastestFormatAndBits(128,
+bits, COMPACT)` choose, which gives `PACKED_SINGLE_BLOCK` for 1, 2 and 4
+bits — the widths that fill a long with no bit to spare — and froe writes
+those blocks in that format: whole big-endian longs of `64 / bits` values,
+the first value in the long's lowest bits (`BulkOperationPackedSingleBlock`).
 
 ### 2.2 The block-packed writer
 
@@ -1004,12 +1005,11 @@ writer computes `encodedSizes` for itself and does not emit them; a reader
 recomputes them from the format and width it just read. A writer that emits
 sizes produces a table the reader misparses from the second entry on.
 
-froe writes `PACKED` (id 0) for every width, so each entry is
-`bitsPerValue - 1` — the table is the 32 values 0..31. Lucene's own
-`fastestFormatAndBits` under the postings' overhead budget selects
-`PACKED_SINGLE_BLOCK` for some widths, so froe's table differs from Lucene's
-and both are valid: the reader honours whatever the table says. §9 records
-it.
+froe writes Lucene's table: `PACKED_SINGLE_BLOCK` (id 1) for 1, 2 and 4
+bits — the entries `0x20`, `0x21`, `0x23` — and `PACKED` (id 0) for every
+other width, whose entry is `bitsPerValue - 1`; a block of 1, 2 or 4 bits
+is written in the single-block layout (§2). The image's own `.doc` files
+carry the same table (`fixtures/lucene-4-7-analysis-gap`).
 
 ### 6.2 Blocks and the `VInt` tail
 
@@ -2248,7 +2248,8 @@ segment. Neither belongs in an "unread, so anything goes" list.
 
 | Decision | Lucene | froe | Why both are valid |
 | --- | --- | --- | --- |
-| packed format per bit width | `fastestFormatAndBits` selects `PACKED_SINGLE_BLOCK` for 1, 2 and 4 bits | `PACKED` everywhere | the reader honours the id the `.doc` format table records, per width |
+| packed format per bit width | `fastestFormatAndBits` selects `PACKED_SINGLE_BLOCK` for 1, 2 and 4 bits | the same | not an alternative since plan 0012: froe's `ForUtil` writes Lucene's table and layout |
+| postings field order | by field name (`FreqProxTermsWriter` sorts its fields) | by field number | the reader keys fields by number and holds them in a name-ordered map; the two orders agree whenever fields are numbered in name order |
 | all-equal block | emits the `ALL_VALUES_EQUAL` escape — bits-per-value 0, then one `VInt` | the same | not an alternative; the block writers' `bitsRequired == 0` path is this escape |
 | transducer arcs | the fixed-array form (`ARCS_AS_FIXED_ARRAY`, a `VInt` arc count, a `VInt` bytes-per-arc) for a node with ≥5 arcs at depth ≤3 or ≥10 deeper | linear arcs only | the reader dispatches on the flags byte **per node**; linear is slower to seek and correct everywhere |
 | transducer packing | unpacked, from its own terms writer | unpacked | Lucene's own choice here, not a concession |

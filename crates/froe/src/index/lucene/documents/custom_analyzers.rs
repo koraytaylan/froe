@@ -46,8 +46,9 @@ pub fn read_analyzers(
 ///
 /// [`IndexError::DefinitionRejected`] with the exception a factory throws,
 /// which fails the definition's construction as it fails Oak's;
-/// [`IndexError::UnsupportedDefinition`] for a construction froe does not
-/// reproduce.
+/// [`IndexError::Refused`] for a construction whose answer depends on the
+/// consumer JVM or deployment, under
+/// [`crate::index::lucene::analysis::custom::unsupported_rule`].
 pub fn build_default(
     node: &AnalyzerNode,
     definition_path: &str,
@@ -63,9 +64,10 @@ pub fn build_default(
                 .to_owned(),
             details: exception.to_string(),
         },
-        AnalysisError::Unsupported(what) => IndexError::UnsupportedDefinition {
-            definition_path: definition_path.to_owned(),
-            feature: format!("its analyzers node builds what froe does not reproduce: {what}"),
+        AnalysisError::Unsupported(what) => IndexError::Refused {
+            path: definition_path.to_owned(),
+            rule: crate::index::lucene::analysis::custom::unsupported_rule(&what),
+            reason: format!("its analyzers node builds what froe cannot decide: {what}"),
         },
     })
 }

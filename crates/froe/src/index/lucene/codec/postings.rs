@@ -15,28 +15,31 @@
 //! # Three files, decided once for the segment
 //!
 //! `.doc` always, `.pos` when **any** field in the segment has positions,
-//! `.pay` when any has offsets — Lucene creates all three in its
+//! `.pay` when any has payloads or offsets — Lucene creates all three in its
 //! constructor from the completed field infos, so a file exists even when
 //! no posting is ever written into it, and a segment whose files were
 //! created per field would carry a different set. [`SegmentShape`] is that
 //! decision.
 //!
-//! # No payloads
+//! # Payloads
 //!
-//! Lucene buffers payload lengths and bytes alongside the positions, and
-//! `.pay` exists for payloads *or* offsets. **No Oak field carries a
-//! payload**, so froe has no payload input and every payload branch is
-//! absent rather than dead: `.pay` here means offsets, and the position
-//! delta in the `VInt` tail is written unshifted, which is what a field
-//! without payloads gets from Lucene's own writer. §6.5 records both
-//! conventions.
+//! A field whose field info stores payloads (a custom analyzer's payload
+//! filter gave one of its tokens a non-empty payload) buffers each
+//! position's payload length and bytes beside it: a full block writes the
+//! lengths as a packed block into `.pay`, then the bytes' count and the
+//! bytes; the `VInt` tail shifts the position delta left and flags a
+//! length change, then writes the bytes inline in `.pos`; and the skip
+//! data carries the partial block's byte count. A field without payloads
+//! writes the delta unshifted. §6.5 records both conventions, and
+//! `lucene_writer_gap_tests.rs` the bytes Lucene 4.7.2 writes.
 
 use std::io::Write;
 
 use crate::error::{Error, Result};
 use crate::index::lucene::codec::data_output::CodecOutput;
 use crate::index::lucene::codec::packed::{
-    FORMAT_PACKED, PACKED_VERSION_CURRENT, bits_required, write_packed,
+    FORMAT_PACKED_SINGLE_BLOCK, PACKED_VERSION_CURRENT, bits_required, for_util_format,
+    write_packed, write_packed_single_block,
 };
 
 /// `Lucene41PostingsFormat.BLOCK_SIZE`.
@@ -117,6 +120,9 @@ pub struct SegmentShape {
     pub any_field_has_positions: bool,
     /// `FieldInfos.hasOffsets()`: some field in the segment has offsets.
     pub any_field_has_offsets: bool,
+    /// `FieldInfos.hasPayloads()`: some field in the segment stores
+    /// payloads.
+    pub any_field_has_payloads: bool,
 }
 
 /// How many file pointers a term's metadata carries — `longsSize` in the
@@ -146,7 +152,7 @@ pub struct TermMetadata {
     pub document_start: u64,
     /// `posStartFP`. Meaningful only for a field with positions.
     pub position_start: u64,
-    /// `payStartFP`. Meaningful only for a field with offsets.
+    /// `payStartFP`. Meaningful only for a field with payloads or offsets.
     pub payload_start: u64,
     /// `singletonDocID`: the pulsed document of a single-document term,
     /// which wrote nothing at all to `.doc` (§6.3).
@@ -172,7 +178,7 @@ pub struct PostingsFiles<Sink> {
     pub document: Sink,
     /// `.pos`, when the segment has positions.
     pub position: Option<Sink>,
-    /// `.pay`, when the segment has offsets.
+    /// `.pay`, when the segment has payloads or offsets.
     pub payload: Option<Sink>,
 }
 
@@ -188,13 +194,14 @@ pub fn write_terms_header<Sink: Write>(output: &mut CodecOutput<Sink>) -> Result
 /// `ForUtil`'s constructor: the packed-integer version, then one `VInt` per
 /// bit width saying how a block of that width is packed.
 ///
-/// froe records `PACKED` for every width (§10.3), so each entry is simply
-/// the width less one. The encoded byte sizes are **not** written; a reader
-/// recomputes them.
+/// Each entry is the format id shifted past five bits, or'd with the width
+/// less one: `PACKED_SINGLE_BLOCK` for 1, 2 and 4 bits, `PACKED` for the
+/// rest, as `fastestFormatAndBits` chooses. The encoded byte sizes are
+/// **not** written; a reader recomputes them.
 fn write_format_table<Sink: Write>(output: &mut CodecOutput<Sink>) -> Result<()> {
     output.write_vint(PACKED_VERSION_CURRENT)?;
-    for bits_per_value in 1..=32i32 {
-        output.write_vint((FORMAT_PACKED << 5) | (bits_per_value - 1))?;
+    for bits_per_value in 1..=32u32 {
+        output.write_vint((for_util_format(bits_per_value) << 5) | (bits_per_value as i32 - 1))?;
     }
     Ok(())
 }
@@ -219,7 +226,11 @@ fn write_block<Sink: Write>(output: &mut CodecOutput<Sink>, values: &[i32]) -> R
     }
     let bits_per_value = bits_required(combined);
     output.write_byte(bits_per_value as u8)?;
-    write_packed(output, &packed, bits_per_value)
+    if for_util_format(bits_per_value) == FORMAT_PACKED_SINGLE_BLOCK {
+        write_packed_single_block(output, &packed, bits_per_value)
+    } else {
+        write_packed(output, &packed, bits_per_value)
+    }
 }
 
 /// One buffered skip point: the state at the end of a filled document
@@ -231,6 +242,7 @@ struct SkipPoint {
     position_pointer: u64,
     payload_pointer: u64,
     position_buffer_upto: usize,
+    payload_byte_upto: usize,
 }
 
 /// `Lucene41SkipWriter` over `MultiLevelSkipListWriter` (§6.6).
@@ -238,6 +250,7 @@ struct SkipWriter {
     level_count: usize,
     has_positions: bool,
     has_offsets: bool,
+    has_payloads: bool,
     buffers: Vec<Vec<u8>>,
     last_document: Vec<i32>,
     last_document_pointer: Vec<u64>,
@@ -254,6 +267,7 @@ impl SkipWriter {
             level_count,
             has_positions: false,
             has_offsets: false,
+            has_payloads: false,
             buffers: vec![Vec::new(); level_count],
             last_document: vec![0; level_count],
             last_document_pointer: vec![0; level_count],
@@ -276,9 +290,15 @@ impl SkipWriter {
         levels.min(MAX_SKIP_LEVELS)
     }
 
-    fn set_field(&mut self, has_positions: bool, has_offsets: bool) {
+    fn set_field(&mut self, has_positions: bool, has_offsets: bool, has_payloads: bool) {
         self.has_positions = has_positions;
         self.has_offsets = has_offsets;
+        self.has_payloads = has_payloads;
+    }
+
+    /// Whether `.pay` pointers ride in the skip data.
+    const fn has_pay_file(&self) -> bool {
+        self.has_offsets || self.has_payloads
     }
 
     /// `resetSkip`: every level's previous document to zero and every
@@ -291,7 +311,7 @@ impl SkipWriter {
         self.last_document_pointer.fill(document_pointer);
         if self.has_positions {
             self.last_position_pointer.fill(position_pointer);
-            if self.has_offsets {
+            if self.has_pay_file() {
                 self.last_payload_pointer.fill(payload_pointer);
             }
         }
@@ -340,13 +360,14 @@ impl SkipWriter {
         let payload_pointer_delta = point.payload_pointer - self.last_payload_pointer[level];
         if self.has_positions {
             self.last_position_pointer[level] = point.position_pointer;
-            if self.has_offsets {
+            if self.has_pay_file() {
                 self.last_payload_pointer[level] = point.payload_pointer;
             }
         }
 
         let has_positions = self.has_positions;
-        let has_offsets = self.has_offsets;
+        let has_payloads = self.has_payloads;
+        let has_pay_file = self.has_pay_file();
         let position_buffer_upto = point.position_buffer_upto as i32;
         let mut output = CodecOutput::new(&mut self.buffers[level]);
         output.write_vint(document_delta)?;
@@ -354,7 +375,10 @@ impl SkipWriter {
         if has_positions {
             output.write_vint(position_pointer_delta as i32)?;
             output.write_vint(position_buffer_upto)?;
-            if has_offsets {
+            if has_payloads {
+                output.write_vint(point.payload_byte_upto as i32)?;
+            }
+            if has_pay_file {
                 output.write_vint(payload_pointer_delta as i32)?;
             }
         }
@@ -394,6 +418,7 @@ pub struct PostingsWriter<Sink: Write> {
     payload_output: Option<CodecOutput<Sink>>,
 
     options: IndexOptions,
+    has_payloads: bool,
 
     document_deltas: Vec<i32>,
     frequencies: Vec<i32>,
@@ -402,6 +427,8 @@ pub struct PostingsWriter<Sink: Write> {
     position_deltas: Vec<i32>,
     offset_start_deltas: Vec<i32>,
     offset_lengths: Vec<i32>,
+    payload_lengths: Vec<i32>,
+    payload_bytes: Vec<u8>,
     position_buffer_upto: usize,
 
     last_document: i32,
@@ -415,6 +442,7 @@ pub struct PostingsWriter<Sink: Write> {
     last_block_position_pointer: u64,
     last_block_payload_pointer: u64,
     last_block_position_buffer_upto: usize,
+    last_block_payload_byte_upto: usize,
 
     document_start: u64,
     position_start: u64,
@@ -428,7 +456,7 @@ impl<Sink: Write> PostingsWriter<Sink> {
     /// format table `.doc` carries directly after its own.
     ///
     /// The sinks must match `shape`: `.pos` exactly when the segment has
-    /// positions, `.pay` exactly when it has offsets. A mismatch is
+    /// positions, `.pay` exactly when it has payloads or offsets. A mismatch is
     /// refused rather than silently ignored, because the file set is what
     /// §9's compound file and §3's descriptor both enumerate.
     pub fn new(
@@ -447,20 +475,22 @@ impl<Sink: Write> PostingsWriter<Sink> {
                 ),
             });
         }
-        if shape.any_field_has_offsets != payload.is_some() {
+        let needs_pay = shape.any_field_has_offsets || shape.any_field_has_payloads;
+        if needs_pay != payload.is_some() {
             return Err(Error::InvalidFormat {
                 details: format!(
-                    "a segment with offsets = {} needs a .pay sink and only then; \
-                     one was {}given",
+                    "a segment with offsets = {} and payloads = {} needs a .pay sink and \
+                     only then; one was {}given",
                     shape.any_field_has_offsets,
+                    shape.any_field_has_payloads,
                     if payload.is_some() { "" } else { "not " }
                 ),
             });
         }
-        if shape.any_field_has_offsets && !shape.any_field_has_positions {
+        if needs_pay && !shape.any_field_has_positions {
             return Err(Error::InvalidFormat {
-                details: "offsets without positions is not an index option Lucene has; \
-                          .pay is created inside the branch that creates .pos"
+                details: "offsets or payloads without positions is not an index option \
+                          Lucene has; .pay is created inside the branch that creates .pos"
                     .to_owned(),
             });
         }
@@ -491,12 +521,15 @@ impl<Sink: Write> PostingsWriter<Sink> {
             position_output,
             payload_output,
             options: IndexOptions::Documents,
+            has_payloads: false,
             document_deltas: vec![0; BLOCK_SIZE],
             frequencies: vec![0; BLOCK_SIZE],
             document_buffer_upto: 0,
             position_deltas: vec![0; BLOCK_SIZE],
             offset_start_deltas: vec![0; BLOCK_SIZE],
             offset_lengths: vec![0; BLOCK_SIZE],
+            payload_lengths: vec![0; BLOCK_SIZE],
+            payload_bytes: Vec::new(),
             position_buffer_upto: 0,
             last_document: 0,
             last_position: 0,
@@ -508,6 +541,7 @@ impl<Sink: Write> PostingsWriter<Sink> {
             last_block_position_pointer: 0,
             last_block_payload_pointer: 0,
             last_block_position_buffer_upto: 0,
+            last_block_payload_byte_upto: 0,
             document_start: 0,
             position_start: 0,
             payload_start: 0,
@@ -518,6 +552,25 @@ impl<Sink: Write> PostingsWriter<Sink> {
     /// `setField`: fixes the field's index options and reports how many
     /// file pointers its terms' metadata will carry.
     pub fn set_field(&mut self, options: IndexOptions) -> Result<LongCount> {
+        self.set_field_with_payloads(options, false)
+    }
+
+    /// [`Self::set_field`] for a field whose field info says whether it
+    /// stores payloads (`FieldInfo.hasPayloads()`, only ever true with
+    /// positions).
+    pub fn set_field_with_payloads(
+        &mut self,
+        options: IndexOptions,
+        has_payloads: bool,
+    ) -> Result<LongCount> {
+        let has_payloads = has_payloads && options.has_positions();
+        if has_payloads && self.payload_output.is_none() {
+            return Err(Error::InvalidFormat {
+                details: "a field with payloads in a segment whose field infos said it had \
+                          none: there is no .pay to write into"
+                    .to_owned(),
+            });
+        }
         if options.has_positions() && self.position_output.is_none() {
             return Err(Error::InvalidFormat {
                 details: "a field with positions in a segment whose field infos said it had \
@@ -533,10 +586,15 @@ impl<Sink: Write> PostingsWriter<Sink> {
             });
         }
         self.options = options;
+        self.has_payloads = has_payloads;
         self.skip
-            .set_field(options.has_positions(), options.has_offsets());
+            .set_field(options.has_positions(), options.has_offsets(), has_payloads);
         Ok(LongCount(if options.has_positions() {
-            if options.has_offsets() { 3 } else { 2 }
+            if options.has_offsets() || has_payloads {
+                3
+            } else {
+                2
+            }
         } else {
             1
         }))
@@ -578,6 +636,7 @@ impl<Sink: Write> PostingsWriter<Sink> {
                 position_pointer: self.last_block_position_pointer,
                 payload_pointer: self.last_block_payload_pointer,
                 position_buffer_upto: self.last_block_position_buffer_upto,
+                payload_byte_upto: self.last_block_payload_byte_upto,
             };
             self.skip.buffer_skip(self.document_count, &point)?;
         }
@@ -625,11 +684,24 @@ impl<Sink: Write> PostingsWriter<Sink> {
         Ok(())
     }
 
-    /// `addPosition`, without the payload: the position delta within the
+    /// `addPosition` without a payload: the position delta within the
     /// document, and the offset start delta and length.
     pub fn add_position(
         &mut self,
         position: i32,
+        start_offset: i32,
+        end_offset: i32,
+    ) -> Result<()> {
+        self.add_position_with_payload(position, None, start_offset, end_offset)
+    }
+
+    /// `addPosition`: the position delta, the payload when the field
+    /// stores payloads (an absent or empty one is a length of zero, and a
+    /// field without payloads ignores it), and the offsets.
+    pub fn add_position_with_payload(
+        &mut self,
+        position: i32,
+        payload: Option<&[u8]>,
         start_offset: i32,
         end_offset: i32,
     ) -> Result<()> {
@@ -648,6 +720,11 @@ impl<Sink: Write> PostingsWriter<Sink> {
             });
         }
         self.position_deltas[self.position_buffer_upto] = position_delta;
+        if self.has_payloads {
+            let payload = payload.unwrap_or_default();
+            self.payload_lengths[self.position_buffer_upto] = payload.len() as i32;
+            self.payload_bytes.extend_from_slice(payload);
+        }
 
         if self.options.has_offsets() {
             if start_offset < self.last_start_offset || end_offset < start_offset {
@@ -677,15 +754,23 @@ impl<Sink: Write> PostingsWriter<Sink> {
                         details: "a field with positions but no .pos sink".to_owned(),
                     })?;
             write_block(position_output, &self.position_deltas)?;
-            if self.options.has_offsets() {
+            if self.has_payloads || self.options.has_offsets() {
                 let payload_output =
                     self.payload_output
                         .as_mut()
                         .ok_or_else(|| Error::InvalidFormat {
-                            details: "a field with offsets but no .pay sink".to_owned(),
+                            details: "a field with payloads or offsets but no .pay sink".to_owned(),
                         })?;
-                write_block(payload_output, &self.offset_start_deltas)?;
-                write_block(payload_output, &self.offset_lengths)?;
+                if self.has_payloads {
+                    write_block(payload_output, &self.payload_lengths)?;
+                    payload_output.write_vint(self.payload_bytes.len() as i32)?;
+                    payload_output.write_bytes(&self.payload_bytes)?;
+                    self.payload_bytes.clear();
+                }
+                if self.options.has_offsets() {
+                    write_block(payload_output, &self.offset_start_deltas)?;
+                    write_block(payload_output, &self.offset_lengths)?;
+                }
             }
             // Cleared here, unlike the document buffer: nothing downstream
             // needs to know the position block just filled.
@@ -709,6 +794,7 @@ impl<Sink: Write> PostingsWriter<Sink> {
                 }
                 self.last_block_position_pointer = output.position();
                 self.last_block_position_buffer_upto = self.position_buffer_upto;
+                self.last_block_payload_byte_upto = self.payload_bytes.len();
             }
             self.document_buffer_upto = 0;
         }
@@ -799,6 +885,9 @@ impl<Sink: Write> PostingsWriter<Sink> {
             });
         }
         let has_offsets = self.options.has_offsets();
+        let has_payloads = self.has_payloads;
+        let payload_lengths = &self.payload_lengths;
+        let payload_bytes = &self.payload_bytes;
         let position_start = self.position_start;
         let buffer_upto = self.position_buffer_upto;
         let position_deltas = &self.position_deltas;
@@ -821,9 +910,29 @@ impl<Sink: Write> PostingsWriter<Sink> {
         // tail carries its length, and it is local to the tail: the full
         // blocks wrote every length unconditionally.
         let mut last_offset_length = -1i32;
+        // Likewise `lastPayloadLength`, so the first entry carries its
+        // length.
+        let mut last_payload_length = -1i32;
+        let mut payload_read = 0usize;
         for index in 0..buffer_upto {
-            // Unshifted, because the field has no payloads.
-            output.write_vint(position_deltas[index])?;
+            if has_payloads {
+                let length = payload_lengths[index];
+                if length == last_payload_length {
+                    output.write_vint(position_deltas[index] << 1)?;
+                } else {
+                    last_payload_length = length;
+                    output.write_vint((position_deltas[index] << 1) | 1)?;
+                    output.write_vint(length)?;
+                }
+                let length = length as usize;
+                if length != 0 {
+                    output.write_bytes(&payload_bytes[payload_read..payload_read + length])?;
+                    payload_read += length;
+                }
+            } else {
+                // Unshifted, because the field has no payloads.
+                output.write_vint(position_deltas[index])?;
+            }
             if has_offsets {
                 let start_delta = offset_start_deltas[index];
                 let length = offset_lengths[index];
@@ -835,6 +944,9 @@ impl<Sink: Write> PostingsWriter<Sink> {
                     last_offset_length = length;
                 }
             }
+        }
+        if has_payloads {
+            self.payload_bytes.clear();
         }
         Ok(last_position_block_offset)
     }

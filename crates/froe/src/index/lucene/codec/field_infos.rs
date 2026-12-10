@@ -22,12 +22,11 @@ const FORMAT_CURRENT: i32 = 0;
 const IS_INDEXED: u8 = 0x1;
 const STORE_OFFSETS_IN_POSTINGS: u8 = 0x4;
 const OMIT_NORMS: u8 = 0x10;
+const STORE_PAYLOADS: u8 = 0x20;
 const OMIT_TERM_FREQ_AND_POSITIONS: u8 = 0x40;
-// `STORE_TERM_VECTOR` (0x2) and `STORE_PAYLOADS` (0x20) are the other two
-// bits §4.1 lists. froe sets neither: it writes no term vectors, and no Oak
-// field carries a payload — §6's writer has no input for one. They are named
-// here and not defined, because a constant nothing sets is a constant
-// nothing tests.
+// `STORE_TERM_VECTOR` (0x2) is the other bit §4.1 lists. froe does not set
+// it: it writes no term vectors. It is named here and not defined, because
+// a constant nothing sets is a constant nothing tests.
 /// `OMIT_POSITIONS` is Java's `-128`, which is this bit pattern. A reader
 /// with an unsigned type compares against `0x80`; `0x8` is unused.
 const OMIT_POSITIONS: u8 = 0x80;
@@ -77,6 +76,9 @@ pub struct FieldInfo {
     pub options: IndexOptions,
     /// Whether norms are omitted for it.
     pub omits_norms: bool,
+    /// `storePayloads`: whether its positions carry payloads. Written only
+    /// for an indexed field.
+    pub store_payloads: bool,
     /// Its doc-values type, if any.
     pub doc_values: Option<DocValuesType>,
     /// Its norms type, which is `NUMERIC` whenever present.
@@ -97,6 +99,9 @@ impl FieldInfo {
         }
         if self.indexed {
             bits |= IS_INDEXED;
+            if self.store_payloads {
+                bits |= STORE_PAYLOADS;
+            }
             // Only three of the four options have a bit;
             // `DOCS_AND_FREQS_AND_POSITIONS` is their absence.
             bits |= match self.options {

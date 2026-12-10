@@ -16,7 +16,7 @@
 //! `ALPHA|DIGIT` precisely so that an astral character never splits.
 
 use super::unicode::character_class;
-use super::{EndState, Staged, StagedToken, Token};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken};
 
 const LOWER: u8 = 0x01;
 const UPPER: u8 = 0x02;

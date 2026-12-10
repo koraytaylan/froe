@@ -48,7 +48,8 @@ pub(crate) fn load(
         Err(XmlError::Handler(exception)) => return Err(exception.into()),
         Err(XmlError::Unsupported(xml::Unsupported(what))) => {
             return Err(AnalysisError::Unsupported(format!(
-                "hyphenation grammar {system_id}: {what}"
+                "{}{system_id}: {what}",
+                crate::index::lucene::analysis::custom::HYPHENATION_GRAMMAR_PREFIX
             )));
         }
     }

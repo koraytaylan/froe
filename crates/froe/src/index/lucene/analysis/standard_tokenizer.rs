@@ -15,7 +15,7 @@ use super::unicode::{
     Script, WordBreak, is_complex_context, is_decimal_digit, is_half_and_full_forms, script,
     word_break,
 };
-use super::{EndState, Staged, StagedToken, Token, code_point_at, units_to_string};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken, code_point_at, units_to_string};
 
 /// `StandardAnalyzer.DEFAULT_MAX_TOKEN_LENGTH`. A token above it is
 /// **dropped**, and its position is carried by the next one.

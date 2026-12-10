@@ -9,12 +9,13 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 
+use froe::index::lucene::analysis::custom::AnalysisError;
 use froe::index::lucene::codec::postings::IndexOptions;
 use froe::index::lucene::codec::segment_info::SegmentDirectory;
 use froe::index::lucene::compound::read_table_of_contents;
 use froe::index::lucene::read::Reader;
 use froe::index::lucene::segments::{read_commit_file, read_segment_info};
-use froe::index::lucene::writer::ReadOnlyCodec;
+use froe::index::lucene::writer::{Inversion, ReadOnlyCodec};
 use froe::progress::WorkUnit;
 use froe::{
     DocValue, Document, LuceneField as Field, LuceneIndexWriter, Result, SegmentCodec, SortBudget,
@@ -76,22 +77,22 @@ impl Drop for Workspace {
     }
 }
 
-fn token(text: &str, increment: u32, start: u32) -> Token {
-    Token {
-        bytes: text.as_bytes().to_vec(),
-        position_increment: increment,
-        start_offset: start,
-        end_offset: start + text.len() as u32,
-    }
+fn token(text: &str, increment: i32, start: i32) -> Token {
+    Token::new(
+        text.as_bytes().to_vec(),
+        increment,
+        start,
+        start + text.len() as i32,
+    )
 }
 
 fn tokens(words: &[&str]) -> Vec<Token> {
-    let mut at = 0u32;
+    let mut at = 0i32;
     words
         .iter()
         .map(|word| {
             let built = token(word, 1, at);
-            at += word.len() as u32 + 1;
+            at += word.len() as i32 + 1;
             built
         })
         .collect()
@@ -378,8 +379,13 @@ fn a_boost_on_a_field_that_omits_norms_is_refused() {
     assert!(refusal.to_string().contains("omits norms"), "{refusal}");
 }
 
+/// Lucene 4.7.2's inverter throws an `IllegalArgumentException` on a first
+/// token at increment zero (`DocInverterPerField`), which leaves the
+/// document numbered and deleted — the image's `IndexWriter` wrote
+/// `first position increment must be > 0 (got 0) for field 'f'` and a
+/// `.del` for it (`lucene_writer_gap_tests.rs` compares the bytes).
 #[test]
-fn a_first_token_at_position_increment_zero_is_refused() {
+fn a_first_token_at_position_increment_zero_leaves_a_deleted_document() {
     let workspace = Workspace::new("increment");
     let mut writer = LuceneIndexWriter::new(
         Collected::default(),
@@ -391,13 +397,21 @@ fn a_first_token_at_position_increment_zero_is_refused() {
         IndexOptions::DocumentsAndFrequenciesAndPositions,
         vec![token("a", 0, 0)],
     );
-    let refusal = writer
+    let inversion = writer
         .add_document(&Document::new().with(field))
-        .expect_err("it would sit before the field's first position");
-    assert!(
-        refusal.to_string().contains("first position increment"),
-        "{refusal}"
+        .expect("Lucene keeps the document, deleted");
+    let Inversion::Deleted(failure) = inversion else {
+        panic!("the inverter throws on the first token");
+    };
+    assert!(failure.is_illegal_argument());
+    let AnalysisError::Java(exception) = &failure.error else {
+        panic!("a Java exception");
+    };
+    assert_eq!(
+        exception.message.as_deref(),
+        Some("first position increment must be > 0 (got 0) for field 'body'")
     );
+    assert_eq!(writer.dropped_documents(), 1);
 }
 
 /// A `StringField`: one untokenized, stored term, no norms.
@@ -496,13 +510,13 @@ fn a_second_doc_value_type_for_one_field_drops_the_document_as_lucene_does() {
     assert_eq!(directory.files["_0_1.del"], read("_0_1.del"));
     // Field infos — `body`, met only in the dropped document, indexed and
     // without norms — stored fields with the dropped document's empty
-    // record, positions and terms are Lucene's bytes. `.doc` differs only
-    // in the packed-format table (§10.3 of the codec analysis), and `.dvd`
-    // and `.dvm` only in the order of their two fields, which Lucene takes
-    // from a hash map's iteration.
+    // record, postings and terms are Lucene's bytes — `.doc`'s
+    // packed-format table included, now that froe chooses `ForUtil`'s
+    // formats as Lucene does. `.dvd` and `.dvm` differ only in the order of
+    // their two fields, which Lucene takes from a hash map's iteration.
     let ours = sub_files(&directory.files["_0.cfe"], &directory.files["_0.cfs"]);
     let lucene = sub_files(&read("_0.cfe"), &read("_0.cfs"));
-    for name in [".fnm", ".fdt", ".fdx", ".pos", ".tim", ".tip"] {
+    for name in [".fnm", ".fdt", ".fdx", ".doc", ".pos", ".tim", ".tip"] {
         assert!(ours[name] == lucene[name], "{name} differs from Lucene's");
     }
 

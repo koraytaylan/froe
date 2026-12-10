@@ -9,7 +9,7 @@
 //! so a token whose 255th and 256th units are a surrogate pair is cut at
 //! 256 and a value longer than that yields several terms.
 
-use super::{EndState, Staged, StagedToken, Token, code_point_at, units_to_string};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken, code_point_at, units_to_string};
 
 /// `CharTokenizer.MAX_WORD_LEN`.
 const MAXIMUM_WORD_LENGTH: usize = 255;

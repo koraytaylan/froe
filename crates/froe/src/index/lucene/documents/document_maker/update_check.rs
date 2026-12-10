@@ -6,6 +6,21 @@ use super::{DocumentMaker, DocumentState, PATH_FIELD, includes_property_type, st
 use crate::content::node::{NodeState, PropertyState};
 use crate::index::IndexResult;
 use crate::index::lucene::documents::rules::AppliedRule;
+use crate::index::lucene::writer::{InversionFailure, first_inversion_failure};
+
+/// What `FulltextIndexEditor.addOrUpdate` does with a node's document.
+#[derive(Debug)]
+pub enum DocumentOutcome {
+    /// `makeDocument` returns `null`: nothing is written or counted.
+    None,
+    /// The document is written and counted — or its inversion throws what
+    /// fails the commit, which the rebuild raises.
+    Indexed,
+    /// Its inversion throws an `IllegalArgumentException`: Lucene keeps it
+    /// deleted, the editor logs it and does not count it, and an
+    /// `updateDocument`'s delete term is never applied.
+    Deleted(InversionFailure),
+}
 
 impl DocumentMaker<'_> {
     /// Whether `makeDocument(state, isUpdate, propertiesModified)` returns
@@ -20,8 +35,13 @@ impl DocumentMaker<'_> {
     /// update that is still clean returns `null` there; then the node name
     /// field and the empty-document check.
     ///
-    /// The maker's binary policy decides nothing here: Oak's binary branch
-    /// marks the document dirty whatever the extraction returns.
+    /// The maker's binary policy decides nothing for that: Oak's binary
+    /// branch marks the document dirty whatever the extraction returns.
+    /// But `addOrUpdate` returns `false` as well when
+    /// `IndexWriter.updateDocument` throws an `IllegalArgumentException`
+    /// inverting the document (Lucene keeps it deleted), so a document
+    /// whose inversion throws one is not counted either — which the text
+    /// the policy extracts can decide.
     ///
     /// # Errors
     ///
@@ -34,17 +54,49 @@ impl DocumentMaker<'_> {
         is_update: bool,
         properties_modified: &[PropertyState],
     ) -> IndexResult<bool> {
-        let state = self.fields_before_the_update_check(node, path, rule);
-        // No document is inverted, so no analyzer failure is reported.
-        let _ = self.analyzer.take_failure();
-        let mut dirty = state?.dirty;
+        Ok(matches!(
+            self.document_outcome(node, path, rule, is_update, properties_modified)?,
+            DocumentOutcome::Indexed
+        ))
+    }
+
+    /// [`Self::yields_document`]'s answer, with the failure of a document
+    /// Lucene keeps deleted.
+    ///
+    /// # Errors
+    ///
+    /// What [`Self::make`] raises before its node-name field.
+    pub fn document_outcome(
+        &self,
+        node: &NodeState<'_>,
+        path: &str,
+        rule: &AppliedRule<'_>,
+        is_update: bool,
+        properties_modified: &[PropertyState],
+    ) -> IndexResult<DocumentOutcome> {
+        let mut state = self.fields_before_the_update_check(node, path, rule)?;
+        let mut dirty = state.dirty;
         if !dirty {
             dirty = single_property_removed(rule, properties_modified)?;
         }
         if is_update && !dirty {
-            return Ok(false);
+            return Ok(DocumentOutcome::None);
         }
-        Ok(dirty || rule.node_name_indexed || rule.indexes_all_nodes_of_matching_type)
+        if !(dirty || rule.node_name_indexed || rule.indexes_all_nodes_of_matching_type) {
+            return Ok(DocumentOutcome::None);
+        }
+        // The rest of the document, as `make` builds it, for the writer's
+        // inversion to judge.
+        Self::add_node_name_field(path, rule, &mut state);
+        self.index_node_name(path, rule, &mut state);
+        if self.rules.evaluate_path_restrictions {
+            self.index_ancestors(path, &mut state);
+        }
+        let made = self.finalize(state);
+        Ok(match first_inversion_failure(&made.document) {
+            Some(failure) if failure.is_illegal_argument() => DocumentOutcome::Deleted(failure),
+            _ => DocumentOutcome::Indexed,
+        })
     }
 
     /// Everything `makeDocument` adds before `indexIfSinglePropertyRemoved`
