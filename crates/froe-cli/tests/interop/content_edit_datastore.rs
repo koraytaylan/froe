@@ -15,7 +15,8 @@ use super::*;
 const DATA_STORE: &str = "/opt/sling/launcher/repository/datastore";
 
 /// The extra feature: the segment store waits for a blob store, and the
-/// `FileDataStore` service provides one.
+/// `FileDataStore` service provides one; Oak's property index cleaner is
+/// off, as on every compared Sling ([`NO_PROPERTY_INDEX_CLEANER`]).
 const FEATURE: &str = r#"{
   "id":"org.apache.sling:froe-interop-datastore:slingosgifeature:fds:1",
   "configurations":{
@@ -26,6 +27,9 @@ const FEATURE: &str = r#"{
     "org.apache.jackrabbit.oak.plugins.blob.datastore.FileDataStore":{
       "path":"/opt/sling/launcher/repository/datastore",
       "minRecordLength":4096
+    },
+    "org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService":{
+      "propIndexCleanerIntervalInSecs":0
     }
   }
 }"#;
