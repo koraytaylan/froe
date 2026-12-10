@@ -17,6 +17,8 @@
 //! shift distances to five bits — the shift becomes `29`, re-reading the
 //! hash's top bits. Both quirks are load-bearing and reproduced here.
 
+pub(crate) mod compare;
+
 use crate::content::provider::SegmentProvider;
 use crate::content::value::{read_string, read_string_stored_length};
 use crate::error::{Error, Result};

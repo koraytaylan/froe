@@ -649,7 +649,7 @@ Already covered: inert (§3.4.6, §3.5).
 | Name | Predicate | Hook(s) |
 | --- | --- | --- |
 | **R-system-protected** | an item edit at or below `/jcr:system/{jcr:versionStorage, jcr:activities, jcr:configurations, jcr:nodeTypes, rep:privileges}` — for `add-node` its parent, for `move` its source or its destination's parent, for `copy` its destination's parent (replaces **R-system**, [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §1.4) | session protection; `VersionStorageEditor` |
-| **R-permission-store** | any change at or below `/jcr:system/rep:permissionStore` | `PermissionStoreValidator` (`Constraint 41`) |
+| **R-permission-store** | a change the session lets through at `/jcr:system/rep:permissionStore`: removing it, or changing its own type or mixins (every item below it is protected, so the session refuses those first) | `PermissionStoreValidator` (`Constraint 41`) |
 | **R-hidden** | any operation naming a hidden (`:`-prefixed) property or node, at any path segment | `ConflictHook`; the session layer refuses them too (`AbstractMutableTree.addChild`/`setProperty`: `checkArgument(!isHidden(…))`) |
 | ~~R-no-primary~~ | §3.4.4 — removed: reproduced (plan 0012) | `TypeEditor` default-type write |
 | **R-merge-conflict** | §3.4.5 | `ConflictValidator` |

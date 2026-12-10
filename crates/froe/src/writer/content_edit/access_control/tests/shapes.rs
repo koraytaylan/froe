@@ -230,13 +230,19 @@ fn the_permission_store_stays_closed_to_operations() {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
     let head = with_a1(&staged, head);
-    let (rule, _) = refusal(run(
+    // As in the image: the session finds the principal's node protected,
+    // and the access-control manager refuses a policy on the store.
+    let (rule, details) = refusal(run(
         &staged,
         head,
         &[r#"{"op":"remove-node","path":"/jcr:system/rep:permissionStore/default/froe-ac-a"}"#],
     ));
-    assert!(rule.starts_with("R-"), "{rule}");
-    let (rule, _) = refusal(run(
+    assert_eq!(rule, "Session", "{details}");
+    assert!(
+        details.contains("ConstraintViolationException"),
+        "{details}"
+    );
+    let (rule, details) = refusal(run(
         &staged,
         head,
         &[&add_ace(
@@ -246,5 +252,8 @@ fn the_permission_store_stays_closed_to_operations() {
             &["jcr:read"],
         )],
     ));
-    assert!(rule.starts_with("R-"), "{rule}");
+    assert!(
+        details.contains("AccessControlException: Tree /jcr:system/rep:permissionStore/default defines access control content."),
+        "{rule}: {details}"
+    );
 }

@@ -582,7 +582,11 @@ exception or commit-failure code:
   (`ConstraintViolationException`, *Item is protected* — this covers the
   protected parts of `/jcr:system`: version storage, activities,
   configurations, `jcr:nodeTypes`, `rep:privileges`; rule
-  `R-system-protected`); a property no definition matches, a single value
+  `R-system-protected`), and every node and property below the permission
+  store itself, whose definitions are all protected (*Item is protected*,
+  *Node … is protected*, *No matching property definition*); a `copy` of a
+  node into its own subtree (`java.lang.StackOverflowError`:
+  `WorkspaceCopy.copy` recurses without end, at every stack size); a property no definition matches, a single value
   over a multi-valued definition or the reverse, a missing node
   (`ConstraintViolationException`, `PathNotFoundException`,
   `ItemExistsException`); a conversion that fails (`ValueFormatException`);
@@ -601,14 +605,16 @@ exception or commit-failure code:
   validates in full that has no primary type), `NameValidator` (type
   `Name`), referential integrity (`OakIntegrity0001`), a duplicate unique
   key (`OakConstraint0030`), `rep:MergeConflict` (`ConflictValidator`,
-  `OakState0001`; `R-merge-conflict`), any change at or below the
-  permission store (`OakConstraint0041`; `R-permission-store`).
+  `OakState0001`; `R-merge-conflict`), a change to the permission store
+  the session lets through — removing it, or changing its own type or
+  mixins (`OakConstraint0041`; `R-permission-store`).
 - **The index stage** (`IndexUpdate`), named by Oak's exception: a
   multi-valued `reindex`, a `corrupt` that is not a date, an `async`
   naming no single lane, a duplicate key found by a rebuild, a property
   definition without `propertyNames`, a `valuePattern` Java cannot
   compile, a hybrid definition whose own state has no `indexRules` (Oak
-  rewrites it on a read-only builder), whose storage lacks
+  rewrites it on a read-only builder: `ReadyOnlyBuilderException`, Oak's
+  spelling), whose storage lacks
   `head` or `entry`, or whose unique value another node already holds, and
   a Lucene setting Oak cannot convert.
 - **Registration**: `NS-1`…`NS-5`, `NT-33`…`NT-35`, `PRIV-1`,
@@ -663,14 +669,12 @@ exception or commit-failure code:
 ### What froe refuses by decision
 
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
-refuse these, because Oak's own result would depend on diff order or stack
+refuse these, because Oak's own result would depend on stack
 depth, because Oak itself cannot write the target, or because reproducing it would mean
 reproducing a JVM limit of the consumer's:
 
 | Rule | Refused | Why |
 |---|---|---|
-| `R-ac-root` | The root's policy and the repository policy both lose principals in one batch | Oak keeps only one removal, in a diff order; save them in two batches |
-| `R-ac-collision` | Removing a permission-store hash node that holds two or more collision children | Oak's promotion follows an enumeration order |
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-external-blob-store` | New binary content — a Lucene index file of any size included — in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |

@@ -159,7 +159,7 @@ fn f8_a_hybrid_definition_whose_owner_arrives_fails() {
         head,
         &[r#"{"op":"move","from":"/content/site","to":"/content/moved"}"#],
     );
-    assert_eq!(failure(result), "IndexUpdate UnsupportedOperationException");
+    assert_eq!(failure(result), "IndexUpdate ReadyOnlyBuilderException");
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn f9_a_hybrid_definition_without_index_rules_fails() {
             Node::typed("nt:unstructured"),
             &touch()
         ),
-        "IndexUpdate UnsupportedOperationException"
+        "IndexUpdate ReadyOnlyBuilderException"
     );
 }
 

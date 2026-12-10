@@ -9,11 +9,15 @@
 //! principals' entries first, then `modified` ones write theirs, each map
 //! in Java `HashMap` order.
 //!
-//! Two results Oak leaves to orders this module does not pin are refused
-//! (SCOPE's decided refusals): two removals under the key `""` in one
-//! commit (**R-ac-root**, a root and a repository policy changed
-//! together), and a removal from a hash node with two or more collision
-//! children (**R-ac-collision**).
+//! Both orders that decide a result are Oak's own and deterministic: the
+//! diff reports children in the segment store's map order (so of two
+//! removals put under the key `""` — the root's policy and the repository
+//! policy losing entries together — the later one is kept), and a hash
+//! node's collision children are enumerated in its map order, or, for a
+//! node this hook promoted, in the Java `HashMap` order of the children it
+//! re-attached.
+
+use std::collections::HashMap;
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
@@ -105,8 +109,6 @@ struct Editor {
 struct Collected {
     modified: JavaHashMap<Editor>,
     deleted: JavaHashMap<Editor>,
-    /// How many `deleted` puts used the key `""`.
-    root_removals: usize,
 }
 
 /// The hook's writes over the content root `after_root` of `head`, and
@@ -126,15 +128,6 @@ pub(crate) fn permission_hook(
         privileges: &privileges,
     };
     let collected = reader.collect(before, after)?;
-    if collected.root_removals >= 2 {
-        return Err(refusal(
-            "R-ac-root",
-            "/",
-            "the root's policy and the repository policy both lose entries in one commit: \
-             PermissionHook keeps only one of the removals, in a diff order froe does not \
-             reproduce — save them in two batches",
-        ));
-    }
     let has_entries = |map: &JavaHashMap<Editor>| {
         map.iter()
             .any(|(_, editor)| editor.entries.iter().next().is_some())
@@ -154,6 +147,7 @@ pub(crate) fn permission_hook(
         after,
         privileges: &privileges,
         changes: Vec::new(),
+        promoted: HashMap::new(),
     };
     for (_, editor) in collected.deleted.iter() {
         store.remove_entries(editor)?;
@@ -285,10 +279,9 @@ impl Reader<'_, '_> {
     }
 }
 
+/// `deleted.put(key, editor)`: a second put under one key replaces the
+/// first in place.
 fn put_deleted(collected: &mut Collected, key: String, editor: Editor) {
-    if key.is_empty() {
-        collected.root_removals += 1;
-    }
     collected.deleted.insert(key, editor);
 }
 
@@ -323,6 +316,9 @@ struct Store<'state, 'provider> {
     after: NodeState<'provider>,
     privileges: &'state Privileges,
     changes: Vec<PermissionChange>,
+    /// The hash nodes this hook replaced by a promoted collision child,
+    /// with the collision children it re-attached below it, in order.
+    promoted: HashMap<Vec<String>, Vec<String>>,
 }
 
 impl Store<'_, '_> {
@@ -382,11 +378,31 @@ impl Store<'_, '_> {
         Ok(())
     }
 
+    /// The collision children of the hash node at `path`, in the order
+    /// `getChildNodeNames()` enumerates them: the stored map's order (a
+    /// child removed in this hook dropped), or — for a node this hook
+    /// promoted — the base's own children first and then the re-attached
+    /// ones in the Java `HashMap` order of `ModifiedNodeState`'s map.
     fn collision_children(&mut self, path: &[String]) -> EditResult<Vec<String>> {
-        Ok(present_child_names_at(&mut self.tree, path)?
+        let present: Vec<String> = present_child_names_at(&mut self.tree, path)?
             .into_iter()
             .filter(|name| name.starts_with('c'))
-            .collect())
+            .collect();
+        let Some(attached) = self.promoted.get(path) else {
+            return Ok(present);
+        };
+        let mut order: JavaHashMap<()> = JavaHashMap::new();
+        for name in attached {
+            order.insert(name.clone(), ());
+        }
+        let attached: Vec<String> = order.keys().map(str::to_owned).collect();
+        let mut names: Vec<String> = present
+            .iter()
+            .filter(|name| !attached.contains(name))
+            .cloned()
+            .collect();
+        names.extend(attached.into_iter().filter(|name| present.contains(name)));
+        Ok(names)
     }
 
     /// `updatePermissionEntries` (§3.4).
@@ -516,7 +532,7 @@ impl Store<'_, '_> {
                 .as_deref()
                 == Some(acp.as_str())
             {
-                self.remove_hash_node(&principal_path, &editor.node_name, &acp)?;
+                self.remove_hash_node(&principal_path, &editor.node_name)?;
                 true
             } else {
                 let mut removed = false;
@@ -547,29 +563,13 @@ impl Store<'_, '_> {
         Ok(())
     }
 
-    /// The hash node removed, or — when it has a collision child — that
-    /// child promoted in its place (**R-ac-collision** with two or more).
-    fn remove_hash_node(
-        &mut self,
-        principal_path: &[String],
-        node_name: &str,
-        acp: &str,
-    ) -> EditResult<()> {
+    /// The hash node removed, or — when it has collision children — the
+    /// first of them promoted in its place, every other one re-attached
+    /// below it (`removePermissionEntries`).
+    fn remove_hash_node(&mut self, principal_path: &[String], node_name: &str) -> EditResult<()> {
         let mut hash_node = principal_path.to_vec();
         hash_node.push(node_name.to_owned());
         let collisions = self.collision_children(&hash_node)?;
-        if collisions.len() >= 2 {
-            return Err(refusal(
-                "R-ac-collision",
-                acp,
-                format!(
-                    "the permission-store hash node {node_name} holds {} collision children: \
-                     which one PermissionHook promotes depends on an enumeration order froe \
-                     does not reproduce",
-                    collisions.len()
-                ),
-            ));
-        }
         let provider = self.tree.provider();
         let Some(principal) = self
             .tree
@@ -580,14 +580,23 @@ impl Store<'_, '_> {
         let Some(mut removed) = detach_child(provider, principal, node_name)? else {
             return Ok(());
         };
-        if let Some(collision) = collisions.first()
-            && let Some(mut promoted) = detach_child(provider, &mut removed, collision)?
+        if let Some((first, others)) = collisions.split_first()
+            && let Some(mut promoted) = detach_child(provider, &mut removed, first)?
         {
             promoted.placed = true;
+            for other in others {
+                if let Some(mut attached) = detach_child(provider, &mut removed, other)? {
+                    attached.placed = true;
+                    promoted
+                        .children
+                        .insert(other.clone(), EditedChild::Present(Box::new(attached)));
+                }
+            }
             principal.children.insert(
                 node_name.to_owned(),
                 EditedChild::Present(Box::new(promoted)),
             );
+            self.promoted.insert(hash_node, others.to_vec());
         }
         Ok(())
     }

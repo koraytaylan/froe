@@ -680,7 +680,11 @@ order (§4.2) — always pinned, so froe's copy-order refusal in
 **Copy into its own subtree** (`to` below `from`): `WorkspaceCopy.copy` has no
 check, iterates `source.getChildren()` lazily while adding below it, and
 recurses without end (each level copies the copy just made); the call fails
-with `StackOverflowError` and nothing commits. froe **refuses** it.
+with `StackOverflowError` and nothing commits. The recursion has no bound, so
+it overflows every stack (measured in the image: 1 497 levels on a 512 KiB
+thread stack, 14 734 on 4 MiB; larger stacks only take longer): it is Oak's
+own failure, not a JVM limit, and froe reports it as
+`java.lang.StackOverflowError` (rule name `StackOverflowError`).
 
 ### 5.2 Why not the probe's current call sequence
 
@@ -1166,7 +1170,7 @@ the head unmoved.
 | I-4g | ≥ 4 children whose names collide in `spread & 15` | accepted; within-bin insertion order (confirms JDK 21 = the read source) |
 | I-5a | `set` on the source, then `copy`, then `move` of the copy, then `rename` of a node added before the copy | accepted; `:source-path` on the moved copy and on the formerly new node |
 | I-5b | a segment that would fail (remove a referenced node) followed by a copy and a re-reference | refused by both |
-| I-5c | `copy` into its own subtree | refused by both (Oak: `StackOverflowError`) |
+| I-5c | `copy` into its own subtree | `java.lang.StackOverflowError` on both sides |
 | I-6a | `lock` shallow and deep on `mix:lockable` nodes, conflicting deep lock under a deep-locked ancestor, `unlock` | accepted/refused as §6.1; `jcr:lockOwner = admin`; Sling's `jcrLockOwner` index identical |
 | I-6b | `set` `jcr:lockOwner` on a non-lockable `nt:unstructured` | accepted by both |
 | I-7a | `nt:unstructured` + `mix:atomicCounter`, `set oak:increment` Long 5; a later batch +3; one batch setting it twice | accepted; `oak:counter`, `:oak-counter-`, `:rev-` identical |

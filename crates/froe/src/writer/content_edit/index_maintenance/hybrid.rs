@@ -66,6 +66,11 @@ pub(super) struct HybridEditor {
 /// `ReadOnlyBuilder` the provider wraps the definition in, whose
 /// `setChildNode` throws (`oak-lucene` 1.90.0,
 /// `LuceneIndexEditorProvider.getIndexEditor`).
+/// What `ReadOnlyBuilder.unsupported()` throws (`oak-store-spi` 1.90.0):
+/// Oak's own class, spelled as Oak spells it, a subclass of
+/// `UnsupportedOperationException`.
+const READ_ONLY_BUILDER: &str = "ReadyOnlyBuilderException";
+
 pub(super) fn hybrid_editor<Sink: SegmentSink>(
     cycle: &mut Cycle<'_, '_>,
     context: &Definition<'_, '_>,
@@ -85,9 +90,9 @@ pub(super) fn hybrid_editor<Sink: SegmentSink>(
     if old_format && context.node.child_node("indexRules")?.is_none() {
         return Err(oak_failure(
             index_path,
-            "UnsupportedOperationException",
-            "the definition has no indexRules, so Oak's IndexDefinition.updateDefinition \
-             rewrites it on a ReadOnlyBuilder",
+            READ_ONLY_BUILDER,
+            "This builder is read-only. (the definition has no indexRules, so Oak's \
+             IndexDefinition.updateDefinition rewrites it on a ReadOnlyBuilder)",
         ));
     }
     let effective = match super::old_format::rules_view(
@@ -257,9 +262,10 @@ impl<'judged, 'provider> HybridMaintenance<'judged, 'provider> {
         if owner.before.is_none() {
             return Err(oak_failure(
                 &judgement.index_path,
-                "UnsupportedOperationException",
-                "the definition's owner arrives in this commit, so its fulltext editor enters \
-                 reindex mode and ReindexOperations writes to a ReadOnlyBuilder",
+                READ_ONLY_BUILDER,
+                "This builder is read-only. (the definition's owner arrives in this commit, so \
+                 its fulltext editor enters reindex mode and ReindexOperations writes to a \
+                 ReadOnlyBuilder)",
             ));
         }
         Ok(Self {

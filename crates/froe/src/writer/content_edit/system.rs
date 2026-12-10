@@ -120,11 +120,14 @@ fn permission_store(path: &ContentPath) -> EditError {
 }
 
 /// The §1.4 refusals an operation earns by the paths it names: the
-/// session's protection checks on the protected subtrees, and the
-/// permission store, which no commit may change.
+/// session's protection checks on the protected subtrees. The permission
+/// store is not judged here: the session's own checks (its nodes and
+/// properties are protected) fail first where Oak's do, and what passes
+/// them meets `PermissionStoreValidator` at the commit
+/// ([`check_changed_node`]).
 pub(crate) fn check_operation_paths(operation: &Operation) -> EditResult<()> {
-    // (path the session checks for protection, path whose subtree changes)
-    let checks: Vec<(Option<ContentPath>, Option<&ContentPath>)> = match operation {
+    // The path the session checks for protection.
+    let checks: Vec<Option<ContentPath>> = match operation {
         Operation::Set { path, .. }
         | Operation::RemoveProperty { path, .. }
         | Operation::RemoveNode { path }
@@ -135,33 +138,17 @@ pub(crate) fn check_operation_paths(operation: &Operation) -> EditResult<()> {
         | Operation::Unlock { path }
         | Operation::AccessControl {
             path: Some(path), ..
-        } => vec![(Some(path.clone()), Some(path))],
-        Operation::AddNode { path, .. } => vec![(path.parent(), Some(path))],
-        Operation::OrderBefore { path, .. } => {
-            vec![(path.parent(), path.parent().as_ref().map(|_| path))]
+        } => vec![Some(path.clone())],
+        Operation::AddNode { path, .. } | Operation::OrderBefore { path, .. } => {
+            vec![path.parent()]
         }
-        Operation::Move { from, to } => {
-            vec![(Some(from.clone()), Some(from)), (to.parent(), Some(to))]
-        }
-        Operation::Copy { to, .. } => vec![(to.parent(), Some(to))],
+        Operation::Move { from, to } => vec![Some(from.clone()), to.parent()],
+        Operation::Copy { to, .. } => vec![to.parent()],
         _ => Vec::new(),
     };
-    for (checked, changed) in checks {
-        if let Some(checked) = checked
-            && is_protected(&checked)
-        {
+    for checked in checks.into_iter().flatten() {
+        if is_protected(&checked) {
             return Err(protected(&checked));
-        }
-        if let Some(changed) = changed
-            && is_permission_store(changed)
-        {
-            let order_before_of_store = matches!(operation, Operation::OrderBefore { .. })
-                && changed
-                    .parent()
-                    .is_some_and(|parent| !is_permission_store(&parent));
-            if !order_before_of_store {
-                return Err(permission_store(changed));
-            }
         }
     }
     Ok(())

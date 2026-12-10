@@ -82,9 +82,7 @@ with the guard disabled.
 | The same comparison covers every value the review found drawn outside the log (plan 0012 review, F3): the approximate counters' `counter-seed`, each Lucene file's `unique-key` and `jcr:lastModified` (`SessionValues::with_counter_random`, `unique_key`, `epoch_time`) | `a_replay_writes_the_counters_and_index_files_byte_for_byte` (*new*) | The pinned counter seed is ignored (a fresh seed drawn) | `Store(InvalidFormat { details: "the batch generated other values under the lock than the plan shown; refusing before any record is published" })` — the apply drew other counters than its plan. |
 | The apply creates exactly the binaries the confirmed plan showed (`write_and_publish`, comparing `staged.created_binaries` with the plan's; `write_unpublished_binaries` for a batch that changes nothing) | `binaries_created_under_the_lock_other_than_the_plans_are_refused` (*new*, F4) | The comparison is ignored | `a binary the plan never showed was created: EditOutcome { head_before: …, head_after: … }` — a file changed after the plan was published as its new content. |
 | The dry run's `StagedSegments` refused to read back a bulk segment it wrote (`binary segment … was written by the dry run and not kept in memory`) | `a_binary_past_one_bulk_segment_is_read_back_and_extracted`, `an_index_file_past_one_bulk_segment_is_read_by_the_next_commit`, `a_dry_run_keeps_binary_content_out_of_memory_and_reads_it_back` (*new*, F1) | Spilled segments are not read back | `R-store: froe does not index /content/large/jcr:data as Oak does: … segment … not found in any archive`; `the batch commits: Store(InputOutput(… SegmentNotFound …))` — **removed: reproduced.** Bulk segments are spilled to an owner-only temporary file and read back. |
-| `R-ac-root`: the root's and the repository policy both lose principals in one commit (`access_control::permission_store::permission_hook`) | `losing_principals_at_the_root_and_the_repository_together_is_refused` | `root_removals >= 2` is ignored | `expected a refusal, the batch was accepted` |
 | `R-ac-workspace`: no permission root for workspace `default` (same caller) | `a_missing_permission_root_is_refused` | The missing-root test is ignored | `expected a refusal, the batch was accepted` |
-| `R-ac-collision`: removing a hash node with two or more collision children (`Store::remove_hash_node`) | `removing_a_hash_node_with_two_collision_children_is_refused` | `collisions.len() >= 2` is ignored | `expected a refusal, the batch was accepted` |
 | `R-ac-api`, at the site refusing a target that is itself access-control content (`access_control::policies::check_target_node`) | `the_session_api_refuses_what_its_calls_throw` | `defines_access_control_content` is ignored | `{"op":"add-ace","path":"/content/acl/rep:policy",…}: OakAccessControl0005: Access control policy within access control content` — `left: "R-ac-validator"`, `right: "R-ac-api"`: refused by the validator at the commit instead — defence in depth; the guard's contribution is Oak's API exception rather than its validator's. |
 | `R-ac-not-controllable`: a `rep:policy` child without the mixin (`access_control::policies::read_policy`) | `a_policy_child_without_the_mixin_is_not_controllable` | The colliding-child test is ignored | `left: "R-ac-validator"`, `right: "R-ac-not-controllable"` — defence in depth, as above. |
 | `R-ac-principal`: a principal-based edit for a principal that is not a system user below `/home/users/system/sling` (`access_control::principal::system_user`) | `principal_operations_refuse_what_oak_does_not_offer` (*strengthened*: a principal with no user at all is refused whatever the type test does; the test now also asserts a regular `rep:User` with the principal below the root is refused) | The `rep:SystemUser` type test (and the missing-root test) is ignored | `expected a refusal, the batch was accepted` — a principal policy was written for a regular user. |
@@ -152,12 +150,47 @@ the interop case now asserts both codes. Rerun on a fresh `generate`:
 both, one `R-version-op-order`), no finding, 12 805 digest lines, 1 037
 synchronous Lucene enumeration lines and 8 483 data-store lines identical.
 
-Refusals both sides make whose wording still differs (recorded, not
-changed here): `R-refused-permission-store` — a `set` on
-`/jcr:system/rep:permissionStore` fails Oak's session property-definition
-check, while froe's operation-level `R-permission-store` (Constraint 41)
-answers first; `I-5c` — Oak's `StackOverflowError` on a copy into itself,
-froe's decided cycle refusal; `L19` — Oak's `ReadyOnlyBuilderException`,
-named by froe as its supertype `UnsupportedOperationException`.
+That run left three refusals that both sides make but name differently.
+A follow-up fixed each one with evidence from the image:
+
+- **`R-refused-permission-store`.** Every item below
+  `/jcr:system/rep:permissionStore` is protected by `rep:PermissionStore`
+  and `rep:Permissions`. froe now lets the session refuse these first
+  (`ConstraintViolationException`), as Oak does, for each of the 15
+  operations the image was checked against. `R-permission-store`
+  (Constraint 41) remains only where Oak's own first failure is the
+  validator: removing the store, or changing its own type or mixins.
+  Regression:
+  `access_control::tests::store_operations::the_session_fails_first_and_the_validator_judges_the_rest`.
+- **`I-5c`.** The image measured 1 497 recursion levels on a 512 KiB stack
+  and 14 734 on 4 MiB, and larger stacks only ran longer. The recursion has
+  no bound, so this is Oak's own failure and not a stack-depth decision.
+  froe reports `java.lang.StackOverflowError`.
+- **`L19`.** froe reports `ReadyOnlyBuilderException`, Oak's exact class.
+
+The same follow-up removed two decided refusals, because Oak's results in
+both cases are deterministic, and froe now reproduces them:
+
+- **`R-ac-root`.** The permission diff now follows `MapRecord.compare`
+  order (`content::map::compare`). Of two removals keyed `""`, the
+  repository policy's survives.
+- **`R-ac-collision`.** froe now promotes the first collision child in
+  `getChildNodeNames` order and re-attaches the others below it.
+
+The regressions for both use expectations taken from the image:
+`removing_a_hash_node_promotes_its_first_collision_child_as_oak_does` and
+`losing_principals_at_the_root_and_the_repository_together_keeps_the_later_removal`.
+Both rules have left the guard table, and interop cases `A12` and `A13`
+cover them.
+
+The content_edit rerun, on a fresh `generate`, passed in 1 592 s:
+
+| Measure | Result |
+| --- | --- |
+| Cases | 259: 178 saved by both, 81 refused by both, one `R-version-op-order` |
+| Findings | none |
+| Digest lines identical | 12 815 |
+| Synchronous Lucene enumerated lines identical | 1 037 |
+| Data-store lines identical | 8 489 |
 
 ### Review

@@ -500,7 +500,10 @@ fn assert_the_lane_finds(port: u16, path: &str) {
 /// before `IndexUpdate` could read it.
 fn assert_refusals_leave_the_head(store: &Path, work: &Path, target: &str) {
     let cases = [
-        (r#"{"op":"set","path":"/jcr:system/rep:permissionStore","property":"p","value":{"type":"String","value":"v"}}"#.to_owned(), "R-permission-store"),
+        // The session refuses a property the store's type does not define
+        // first; a change to the store's own type reaches Constraint 41.
+        (r#"{"op":"set","path":"/jcr:system/rep:permissionStore","property":"p","value":{"type":"String","value":"v"}}"#.to_owned(), "no matching property definition for p"),
+        (r#"{"op":"set-primary-type","path":"/jcr:system/rep:permissionStore","primaryType":"nt:unstructured"}"#.to_owned(), "R-permission-store"),
         (format!(r#"{{"op":"remove-node","path":"{EDITED}/target"}}"#), "ReferenceEditor"),
         (
             format!(r#"{{"op":"add-node","path":"{EDITED}/dup","primaryType":"nt:unstructured","mixins":["mix:referenceable"],"properties":{{"jcr:uuid":{{"type":"String","value":"{target}"}}}}}}"#),

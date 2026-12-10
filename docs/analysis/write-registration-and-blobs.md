@@ -218,8 +218,14 @@ refused by §1.2 or §1.3:
 >   jcr:nodeTypes, rep:privileges}` (for `add-node`: whose parent is; for
 >   `move`: whose source or destination parent is; `copy` *from* these is
 >   permitted, §1.2), or that removes/moves one of them;
-> * **R-permission-store** — any change at or below
->   `/jcr:system/rep:permissionStore` (Oak `Constraint 41`);
+> * **R-permission-store** — a change to `/jcr:system/rep:permissionStore`
+>   that the session lets through — removing the store, or changing its own
+>   primary type or mixins — fails `PermissionStoreValidator` (Oak
+>   `Constraint 41`); everything below it is protected by its node type
+>   (`rep:PermissionStore`, `rep:Permissions`), so the session refuses it
+>   first (`ConstraintViolationException`: *Item is protected*, *Node … is
+>   protected*, *No matching property definition*; image-verified per
+>   operation);
 > * the `NamespaceEditor` codes of §2.4 for `rep:namespaces`;
 > * WCE's `TypeEditor` reproduction for `/jcr:system` itself.
 
@@ -1070,7 +1076,7 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | Rule | Predicate | Oak |
 | --- | --- | --- |
 | **R-system-protected** | §1.4 | `ConstraintViolationException` "Item is protected" / "… is protected" |
-| **R-permission-store** | any change at or below `rep:permissionStore` | `Constraint 41` |
+| **R-permission-store** | removing `rep:permissionStore`, or changing its own type or mixins (below it, the session's `ConstraintViolationException` comes first) | `Constraint 41` |
 | `NS-1`…`NS-5`, `NamespaceException` | §2.1, §2.2 | `NAMESPACE 1`–`5` |
 | `NodeTypeExistsException`, `NoSuchNodeTypeException`, invalid name | §3.1, §3.2, §3.7 | session layer |
 | `NT-33`, `NT-34`, `NT-35` | unknown required type, name mismatch, missing supertype | `Constraint 33`, `CONSTRAINT 34`, `35` |

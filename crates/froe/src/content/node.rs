@@ -421,7 +421,7 @@ impl<'provider> NodeState<'provider> {
 
     /// The record identifier in slot 2: the child map for many children,
     /// the single child's node record for one child.
-    fn child_map_identifier(&self) -> Result<RecordIdentifier> {
+    pub(crate) fn child_map_identifier(&self) -> Result<RecordIdentifier> {
         let view = self.provider.segment(self.record_identifier.segment)?;
         view.read_record_identifier(self.record_identifier.record_number, 0, 2)
     }

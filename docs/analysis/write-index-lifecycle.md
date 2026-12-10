@@ -404,7 +404,7 @@ owner subtree is diffed as additions. Per provider:
 | `reference` | the root editor sees `MISSING_NODE` → `isReindex = true`; every reference re-inserted; no ids tracked, no integrity check fires | reproduce |
 | `counter` | every `childNodeAdded` hit is counted **again** on top of the moved `:cnt` values — the moved counter doubles | reproduce (Oak's arithmetic, deterministic) |
 | `lucene` no `async` | the fulltext editor enters reindex mode on the moved directory | decision (Q1) |
-| `lucene` with `nrt`/`sync` | `FulltextIndexEditor.enter` sees `MISSING_NODE` at its root → `enableReindexMode()` → `ReindexOperations.apply` → `setProperty` on the `ReadOnlyBuilder` → **`UnsupportedOperationException`** | **Oak fails** (§8 F-8) |
+| `lucene` with `nrt`/`sync` | `FulltextIndexEditor.enter` sees `MISSING_NODE` at its root → `enableReindexMode()` → `ReindexOperations.apply` → `setProperty` on the `ReadOnlyBuilder` → **`ReadyOnlyBuilderException`** (sic; an `UnsupportedOperationException`) | **Oak fails** (§8 F-8) |
 
 At the move source nothing of the nested definition is consulted (§3, remove).
 
@@ -1285,8 +1285,8 @@ refuse too).
 | F-5 | removal of a node still strongly referenced per a consulted reference definition | `OakIntegrity0001` (CE §5.2, §4.2) |
 | F-6 | 1.90.0: a `property` definition without `propertyNames` | `NullPointerException` from the `PropertyIndexEditor` constructor (S6, not caught) — R-no-property-names, now classified as an Oak failure |
 | F-7 | `valuePattern` (property definition, or any Lucene property definition of an NRT definition) not a valid Java regex | `PatternSyntaxException` from `ValuePattern` at S6, not caught (the regex dialect is the separate regex specification's subject; that document decides validity) |
-| F-8 | an `nrt`/`sync` Lucene definition at an owner entered with `before = MISSING_NODE` (inside an added, moved or copied subtree) | `UnsupportedOperationException` (`ReadOnlyBuilder.unsupported()`) from `ReindexOperations.apply` via `FulltextIndexEditor.enter` |
-| F-9 | an `nrt`/`sync` Lucene definition whose effective (§6.5 item 4) state has no `indexRules` (old format) and whose own state has none either | `UnsupportedOperationException` from `IndexDefinition.updateDefinition` on the `ReadOnlyBuilder` in the `FulltextIndexEditorContext` constructor (*plan 0012:* `updateDefinition` reads the builder's base state — the definition's own — and writes nothing when that has `indexRules`; an old-format `:index-definition` under such a definition is read with the rules `createIndexRules` synthesizes) |
+| F-8 | an `nrt`/`sync` Lucene definition at an owner entered with `before = MISSING_NODE` (inside an added, moved or copied subtree) | `ReadyOnlyBuilderException: This builder is read-only.` (`ReadOnlyBuilder.unsupported()`, `oak-store-spi`; Oak's spelling, a subclass of `UnsupportedOperationException`) from `ReindexOperations.apply` via `FulltextIndexEditor.enter` |
+| F-9 | an `nrt`/`sync` Lucene definition whose effective (§6.5 item 4) state has no `indexRules` (old format) and whose own state has none either | `ReadyOnlyBuilderException: This builder is read-only.` from `IndexDefinition.updateDefinition` on the `ReadOnlyBuilder` in the `FulltextIndexEditorContext` constructor (*plan 0012:* `updateDefinition` reads the builder's base state — the definition's own — and writes nothing when that has `indexRules`; an old-format `:index-definition` under such a definition is read with the rules `createIndexRules` synthesizes) |
 | F-10 | hybrid unique validation finds two valid paths | `OakConstraint0030` (§6.5.3) |
 | F-11 | hybrid: a mirror property node without `head`; or a recorded unique key whose node has no `entry` at validation (e.g. a key inserted by one node and removed, in a later diff position, by another node whose value had never been indexed) | `NullPointerException` |
 | F-12 | an `IllegalArgumentException` or other unchecked exception building an NRT Lucene definition (`LuceneIndexDefinition…build()`, e.g. a malformed property definition), or from `getIndexEditor` of any provider other than an `IllegalStateException` | the exception, unchecked |
@@ -1389,7 +1389,7 @@ cover lifecycle cases:
 | L18 | L17's definition, a second node taking an existing `froeUnique` value | `OakConstraint0030` both sides |
 | L18b | six more `froeUnique` holders (`other`, `b`, `Ab`, `BB`, `ab`, `Aa`), then one node holding all seven values | `OakConstraint0030` both sides, naming `[BB]` (§6.5.3, the `HashSetValuedHashMap` order) |
 | L18c | L17's `async` set to `[nrt]` alone | F-3 both sides: `No valid async name found for index […], definition { …` |
-| L19 | add-node of a subtree containing an `nrt` Lucene definition | `UnsupportedOperationException` both sides (F-8) |
+| L19 | add-node of a subtree containing an `nrt` Lucene definition | `ReadyOnlyBuilderException` both sides (F-8; Oak wraps it in a `ConstraintViolationException`) |
 | L20 | add a property definition with `async = ["nrt"]` | `IllegalArgumentException` both sides (F-3) |
 | L21 | add a property definition without `propertyNames` | `NullPointerException` both sides (F-6) |
 | L22 | set `corrupt` (a valid date) on L1's definition plus a marked node | the node not indexed, `corrupt` kept; then `reindex = true`: `corrupt` removed, rebuilt |

@@ -7,6 +7,7 @@ mod policies;
 mod principal;
 mod shapes;
 mod store;
+mod store_operations;
 mod validator;
 
 use crate::content::property::PropertyType;
@@ -56,11 +57,6 @@ const ACCESS_CONTROL_TYPES: &str = r"
   - rep:effectivePath (PATH) protected mandatory IGNORE
   - rep:privileges (NAME) multiple protected mandatory IGNORE
   + rep:restrictions (rep:Restrictions) = rep:Restrictions protected IGNORE
-
-[rep:Permissions]
-  - * (UNDEFINED) protected IGNORE
-  - * (UNDEFINED) protected multiple IGNORE
-  + * (rep:Permissions) = rep:Permissions protected IGNORE
 
 [rep:Authorizable] abstract
   - rep:principalName (STRING) protected

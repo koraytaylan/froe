@@ -535,7 +535,17 @@ and a deleted `/rep:repoPolicy` (put even when empty). When two of them happen
 in one commit, **the later `put` (in diff visiting order) overwrites the
 earlier** and the overwritten editor's removals never happen, leaving stale
 entries. A deleted `/rep:policy` uses key `"/"` and an added or changed one
-reaches `modified` under `"/"`, so neither collides. See R-ac-root (§7) and Q1.
+reaches `modified` under `"/"`, so neither collides.
+
+The visiting order is Oak's and deterministic. `PermissionHook` diffs two
+`SegmentNodeState`s (each hook's result is a written segment state), so a node
+with many children reports them as `MapRecord.compare` does: a merged walk of
+both maps in (unsigned map hash, then `String.compareTo`) order, deletions,
+changes and additions interleaved; two branches compare bucket by bucket; a
+diff record's own entry is reported after the rest of its base. At the root,
+`rep:policy` comes before `rep:repoPolicy`, so **the repository policy's
+removal survives** and the root policy's lost principals keep their entries
+(image-verified; `content::map::compare`, `access_control::diff`).
 
 ### 3.2 The editor
 
@@ -628,7 +638,11 @@ For each principal key:
 2. `parent = principalRoot/nodeName`; absent → next principal.
 3. `parent`'s `rep:accessControlledPath` equals this path:
    * if it has `c`-children: the **first** `c`-child in
-     `parent.getChildNodeNames()` order becomes the new hash node —
+     `parent.getChildNodeNames()` order becomes the new hash node (a stored
+     hash node enumerates its map in hash order, without the children this
+     hook already removed; a hash node this hook promoted enumerates its
+     base's children, then the re-attached ones in the `HashMap` order of
+     `ModifiedNodeState`'s child map) —
      every other `c`-child is copied under it with its own name, and
      `principalRoot.setChildNode(nodeName, thatChild.getNodeState())` replaces
      `parent` (so the promoted node keeps its `rep:accessControlledPath`, its
@@ -945,8 +959,6 @@ regenerated ACE name (§2.5) moves its entries.
 | **R-ac-api** | an AC operation whose JCR call throws: node missing (`PathNotFoundException`); target is AC content; policy path mismatch; no policy to remove; entry to remove/order absent; empty or unknown or abstract privilege; restriction unsupported, mistyped, multi-valued for `rep:glob`, or present at repository level | `PathNotFoundException`, `AccessControlException` |
 | **R-ac-not-controllable** | P(path) finds neither a policy nor an applicable one (a child named `rep:policy`/`rep:repoPolicy` without the mixin) | no policy to edit |
 | **R-ac-principal** | principal-based operation for a name that is not a system user at or below `/home/users/system/sling` | no policy offered (§4.2) |
-| **R-ac-root** | two or more `deleted` puts under key `""` in one batch (§3.1): any two of a changed `/rep:policy` that lost a principal, a changed `/rep:repoPolicy` that lost a principal, a deleted `/rep:repoPolicy` | Oak accepts, with the earlier editor's removals lost — order not pinned here (Q1) |
-| **R-ac-collision** | a removal (§3.5) where the matched hash node has **two or more** `c`-children, so the promoted child depends on builder enumeration order | Oak accepts — order not pinned here (Q2) |
 | **R-ac-workspace** | `/jcr:system/rep:permissionStore/default` does not exist | Oak's hook would fail writing under a missing node |
 | R-version, R-system-protected, R-permission-store, R-copy, R-hybrid | unchanged (WCE §3.12, `write-registration-and-blobs.md` §1.4): AC operations on or under versionable/checked-in nodes, under the protected `/jcr:system` subtrees or the permission store, a copy after a change to its source, a hybrid definition covering the content | as there |
 
@@ -995,10 +1007,12 @@ batch (§3.1), so folding rows into one batch would net their effects out.
 | A5 | `order-ace` (last entry before the first), then `remove-ace` of the `froe-ac-b` entry | renaming by position, `:childOrder`, permission-entry indexes rewritten, `froe-ac-b`'s hash node removed with `rep:numPermissions` set to `0` (not removed) |
 | A6 | `set-acl` `…/acl` with `entries: []` | empty ACL; every principal removed |
 | A7 | `remove-acl` `…/acl` | `rep:policy` gone, mixin and its `nodetype` entry kept, parent `:childOrder` updated |
-| A8 | `add-ace` `path: null` allow `froe-ac-a` `[jcr:namespaceManagement]`; `add-ace` `path: "/"` allow `froe-ac-b` `[jcr:read]` | repository policy (`rep:RepoAccessControllable`, `rep:repoPolicy`, hash `0`), root policy (hash `47`); pure additions, so no `""`-key collision (R-ac-root). The root may already hold a Sling-written policy, which the rewrite normalizes: for this row also compare `/rep:policy`, `/rep:repoPolicy`, the root's `jcr:mixinTypes` and `:childOrder`, and the store subtree of **every** principal those ACLs name |
+| A8 | `add-ace` `path: null` allow `froe-ac-a` `[jcr:namespaceManagement]`; `add-ace` `path: "/"` allow `froe-ac-b` `[jcr:read]` | repository policy (`rep:RepoAccessControllable`, `rep:repoPolicy`, hash `0`), root policy (hash `47`); pure additions, so no `""`-key collision (A13 has one). The root may already hold a Sling-written policy, which the rewrite normalizes: for this row also compare `/rep:policy`, `/rep:repoPolicy`, the root's `jcr:mixinTypes` and `:childOrder`, and the store subtree of **every** principal those ACLs name |
 | A9 | `add-ace` allow `froe-ac-a` `[jcr:all]` | single name `jcr:all`; store value `[-1]` |
 | A10 | `add-ace` for principal `froe:ac/c` | escaped principal node `froe%3Aac%2Fc` |
-| A11 | `add-ace` `froe-ac-a` on `…/Aa` and on `…/BB`; then `remove-acl` `…/Aa` | collision child `c0`, then its promotion to the hash node (one `c`-child: deterministic) |
+| A11 | `add-ace` `froe-ac-a` on `…/Aa` and on `…/BB`; then `remove-acl` `…/Aa` | collision child `c0`, then its promotion to the hash node |
+| A12 | `add-ace` `froe-ac-a` on `…/AaAa`, `…/BBBB`, `…/AaBB`, `…/BBAa`; then `remove-acl` `…/AaAa` and `…/BBBB` in one batch; then `remove-acl` `…/AaBB` | three collision children; the first in enumeration order promoted with the others re-attached, a collision child removed below the promoted node, then a second promotion |
+| A13 | `remove-ace` `froe-ac-b` `[jcr:read]` at `/` and `remove-ace` `froe-ac-a` `[jcr:namespaceManagement]` at the repository, one batch | both removals keyed `""`; the repository policy's survives, `froe-ac-b`'s root entry stays (§3.1) |
 | S1 | `move` `…/tree` → `…/moved` | removal at both old paths, writes at both new paths, counters net zero, `:source-path`, index moves |
 | S2 | `rename` `…/tree/a` → `z` | as S1 within the parent; `:childOrder` position kept |
 | S3 | `copy` `…/tree` → `…/tree-copy` (first in its batch) | rebuilt policies with `:childOrder`, entries at the copy's paths, existing ones untouched |
@@ -1046,25 +1060,19 @@ batch):
 
 ## 10. Open questions
 
-1. **Diff visiting order at the root** (R-ac-root). Which of `/rep:policy` and
-   `/rep:repoPolicy` the segment diff visits last decides which editor survives
-   key `""`. Pinning it means specifying `SegmentNodeState.compareAgainstBaseState`
-   over the root's child map; until then froe refuses.
-2. **Builder child enumeration order** for a hash node with two or more
-   `c`-children (R-ac-collision) — the same class of question as WCE §7 item 2.
+1. *Resolved:* the diff visiting order at the root and a hash node's
+   enumeration order are Oak's own and deterministic (§3.1, §3.5); froe
+   reproduces both (formerly the refusals R-ac-root and R-ac-collision).
+2. *Resolved with 1.*
 3. **Composite permission outcome** for the administrative session (WCE §7
    item 4) remains untraced; it decides nothing written here.
 
 ## Questions for the user
 
-1. **Root and repository policy in one batch** (R-ac-root): reproduce Oak's
-   lost-update quirk, which needs the segment diff order pinned, or refuse
-   batches that change both? *Recommended default: refuse*, telling the user
-   to split the batch — two batches give Oak's well-defined result.
-2. **Removal from a hash node with several collision children**
-   (R-ac-collision): pin the builder enumeration order, or refuse?
-   *Recommended default: refuse* — it needs three access-controlled paths of
-   one principal with equal `String.hashCode`, practically never seen.
+1. **Root and repository policy in one batch**: *decided — reproduce* Oak's
+   lost update: the repository policy's removal survives (§3.1, interop A13).
+2. **Removal from a hash node with several collision children**: *decided —
+   reproduce* Oak's promotion order (§3.5, interop A12).
 3. **Principal-based policies** (§4, `*-principal-*` operations): ship them in
    the same plan as the node-based family, or later? Oak accepts them, so
    until shipped they are a gap, but they touch system users only.
