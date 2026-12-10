@@ -70,6 +70,11 @@ impl<'a> Data<'a> {
         Ok(())
     }
 
+    /// Forgets `bytes` of objects fontbox drops.
+    pub(super) fn release(&mut self, bytes: u64) {
+        self.retained = self.retained.saturating_sub(bytes);
+    }
+
     /// `seek`: negative or past `Integer.MAX_VALUE` is an `IOException`.
     pub(super) fn seek(&mut self, position: i64) -> Step {
         if !(0..=i64::from(i32::MAX)).contains(&position) {
