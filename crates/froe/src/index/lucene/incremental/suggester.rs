@@ -74,24 +74,29 @@ pub fn suggest_terms(
 }
 
 /// `EdgeNGramTokenFilter(LUCENE_47, input, 1, 3)`: each token's first one
-/// to three code points, as long as the token has them.
+/// to three code points, as long as the token has them. A token without
+/// a code point (`curGramSize` 1 > `curCodePointCount` 0) emits nothing,
+/// and its position increment carries over (`savePosIncr +=`) to the next
+/// token's first gram.
 #[must_use]
 pub fn edge_grams(tokens: &[Token]) -> Vec<Token> {
     let mut grams = Vec::new();
+    let mut saved_increment = 0_i32;
     for token in tokens {
+        saved_increment = saved_increment.wrapping_add(token.position_increment);
         let text = String::from_utf8_lossy(&token.bytes);
         let mut ends: Vec<usize> = text
             .char_indices()
             .skip(1)
             .map(|(at, _)| at)
-            .chain(std::iter::once(text.len()))
+            .chain((!text.is_empty()).then_some(text.len()))
             .collect();
         ends.truncate(MINIMUM_PREFIX_CHARACTERS);
         for (gram, end) in ends.into_iter().enumerate() {
             grams.push(Token {
                 bytes: text.as_bytes()[..end].to_vec(),
                 position_increment: if gram == 0 {
-                    token.position_increment
+                    std::mem::take(&mut saved_increment)
                 } else {
                     0
                 },

@@ -1,0 +1,148 @@
+== none delay=0
+version=29 gen=13 counter=14
+_0 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_1 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=10 del=0 delGen=-1 cfs=true mergeFactor=10
+segments.gen 20 7f86c692
+segments_d 189 9dc089fa
+== none delay=3000
+version=29 gen=13 counter=14
+_0 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_1 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=10 del=0 delGen=-1 cfs=true mergeFactor=10
+segments.gen 20 7f86c692
+segments_d 189 9dc089fa
+== mergeonly delay=0
+version=31 gen=13 counter=14
+_1 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=10 del=0 delGen=-1 cfs=true mergeFactor=10
+segments.gen 20 7f86c692
+segments_d 153 76f59290
+== mergeonly delay=3000
+version=31 gen=13 counter=14
+_1 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=10 del=0 delGen=-1 cfs=true mergeFactor=10
+segments.gen 20 7f86c692
+segments_d 153 76f59290
+== both delay=0
+version=33 gen=13 counter=14
+_1 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=9 del=0 delGen=-1 cfs=true mergeFactor=9
+segments.gen 20 7f86c692
+segments_d 153 bc08bfb0
+== both delay=3000
+version=31 gen=13 counter=14
+_1 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=1 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=9 del=0 delGen=-1 cfs=true mergeFactor=10
+segments.gen 20 7f86c692
+segments_d 153 76f59290
+== none pairs delay=0
+version=29 gen=13 counter=14
+_0 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_1 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=19 del=0 delGen=-1 cfs=false mergeFactor=10
+_d.fdt 135 77571a1e
+_d.fdx 45 7e96c1ff
+_d.fnm 211 d9a2d178
+_d.nvd 45 9523ce5d
+_d.nvm 46 49841161
+_d_Lucene41_0.doc 638 4c8d4e79
+_d_Lucene41_0.pos 605 f90fc93c
+_d_Lucene41_0.tim 529 1850934d
+_d_Lucene41_0.tip 96 5ab74575
+segments.gen 20 7f86c692
+segments_d 189 9dc089fa
+== none pairs delay=3000
+version=29 gen=13 counter=14
+_0 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_1 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=19 del=0 delGen=-1 cfs=false mergeFactor=10
+_d.fdt 135 77571a1e
+_d.fdx 45 7e96c1ff
+_d.fnm 211 d9a2d178
+_d.nvd 45 9523ce5d
+_d.nvm 46 49841161
+_d_Lucene41_0.doc 638 4c8d4e79
+_d_Lucene41_0.pos 605 f90fc93c
+_d_Lucene41_0.tim 529 1850934d
+_d_Lucene41_0.tip 96 5ab74575
+segments.gen 20 7f86c692
+segments_d 189 9dc089fa
+== pairmerge pairs delay=0
+version=30 gen=13 counter=14
+_0 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_1 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=18 del=0 delGen=-1 cfs=false mergeFactor=10
+_d.fdt 130 0d4ba992
+_d.fdx 45 7e96c1ff
+_d.fnm 211 d9a2d178
+_d.nvd 44 dafc258e
+_d.nvm 46 49841161
+_d_Lucene41_0.doc 598 bcf361e2
+_d_Lucene41_0.pos 565 d4ef920f
+_d_Lucene41_0.tim 522 6546b1f5
+_d_Lucene41_0.tip 96 7d748f56
+segments.gen 20 7f86c692
+segments_d 189 ad9d095e
+== pairmerge pairs delay=3000
+version=30 gen=13 counter=14
+_0 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_1 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=18 del=0 delGen=-1 cfs=false mergeFactor=10
+_d.fdt 130 0d4ba992
+_d.fdx 45 7e96c1ff
+_d.fnm 211 d9a2d178
+_d.nvd 44 dafc258e
+_d.nvm 46 49841161
+_d_Lucene41_0.doc 598 bcf361e2
+_d_Lucene41_0.pos 565 d4ef920f
+_d_Lucene41_0.tim 522 6546b1f5
+_d_Lucene41_0.tip 96 7d748f56
+segments.gen 20 7f86c692
+segments_d 189 ad9d095e
+== pairboth pairs delay=0
+version=31 gen=13 counter=14
+_0 docs=2 del=1 delGen=1 cfs=true mergeFactor=null
+_1 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=18 del=0 delGen=-1 cfs=false mergeFactor=10
+_0_1.del 31 8e8717b4
+_d.fdt 130 0d4ba992
+_d.fdx 45 7e96c1ff
+_d.fnm 211 d9a2d178
+_d.nvd 44 dafc258e
+_d.nvm 46 49841161
+_d_Lucene41_0.doc 598 bcf361e2
+_d_Lucene41_0.pos 565 d4ef920f
+_d_Lucene41_0.tim 522 6546b1f5
+_d_Lucene41_0.tip 96 7d748f56
+segments.gen 20 7f86c692
+segments_d 189 a07ad3f9
+== pairboth pairs delay=3000
+version=30 gen=13 counter=14
+_0 docs=2 del=1 delGen=1 cfs=true mergeFactor=null
+_1 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_2 docs=2 del=0 delGen=-1 cfs=true mergeFactor=null
+_d docs=18 del=0 delGen=-1 cfs=false mergeFactor=10
+_0_1.del 31 8e8717b4
+_d.fdt 130 0d4ba992
+_d.fdx 45 7e96c1ff
+_d.fnm 211 d9a2d178
+_d.nvd 44 dafc258e
+_d.nvm 46 49841161
+_d_Lucene41_0.doc 598 bcf361e2
+_d_Lucene41_0.pos 565 d4ef920f
+_d_Lucene41_0.tim 522 6546b1f5
+_d_Lucene41_0.tip 96 7d748f56
+segments.gen 20 7f86c692
+segments_d 189 8b164a2f

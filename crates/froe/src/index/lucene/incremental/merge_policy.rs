@@ -56,13 +56,21 @@ impl MergePolicyChoice {
         let Some(name) = name else {
             return Self::Tiered;
         };
-        let lower = name.to_lowercase();
-        match lower.as_str() {
-            "no" => Self::No,
-            "mitigated" => Self::CommitMitigating,
-            "logbyte" => Self::LogByteSize,
-            "logdoc" => Self::LogDoc,
-            _ => Self::Tiered,
+        let named = |keyword: &str| {
+            crate::index::lucene::analysis::custom::equals_ignore_case(name, keyword)
+        };
+        // Oak's order: `no`, `mitigated`, `tiered`/`default`, `logbyte`,
+        // `logdoc`; anything else is `TieredMergePolicy` too.
+        if named("no") {
+            Self::No
+        } else if named("mitigated") {
+            Self::CommitMitigating
+        } else if named("logbyte") {
+            Self::LogByteSize
+        } else if named("logdoc") {
+            Self::LogDoc
+        } else {
+            Self::Tiered
         }
     }
 }
@@ -78,6 +86,11 @@ pub(crate) struct PolicySegment {
     pub document_count: i32,
     /// Deleted documents, pending ones included.
     pub deleted_count: i32,
+    /// Whether a registered merge holds it (`getMergingSegments()`):
+    /// `TieredMergePolicy` leaves it out of the eligible segments and
+    /// counts its bytes as merging, `LogMergePolicy` skips every window
+    /// holding it.
+    pub merging: bool,
 }
 
 /// `MergePolicy.size`: the bytes, discounted by the deleted share.
@@ -209,8 +222,15 @@ fn tiered(segments: &[PolicySegment], reclaim_deletes_weight: f64) -> Vec<Vec<us
         let eligible: Vec<usize> = sorted[too_big..]
             .iter()
             .copied()
-            .filter(|at| !to_be_merged[*at])
+            .filter(|at| !segments[*at].merging && !to_be_merged[*at])
             .collect();
+        // `mergingBytes`: `sizeInBytes()` of the merging segments.
+        let merging_bytes: i64 = sorted[too_big..]
+            .iter()
+            .filter(|at| segments[**at].merging)
+            .map(|at| segments[*at].size_in_bytes)
+            .sum();
+        let max_merge_is_running = merging_bytes >= TIERED_MAX_MERGED_SEGMENT_BYTES;
         if eligible.is_empty() || (eligible.len() as i64) < i64::from(allowed) {
             return merges;
         }
@@ -235,9 +255,11 @@ fn tiered(segments: &[PolicySegment], reclaim_deletes_weight: f64) -> Vec<Vec<us
                 after += bytes;
             }
             let score = tiered_score(segments, &candidate, hit_too_large, reclaim_deletes_weight);
+            // A running max-sized merge keeps another from starting.
             if best
                 .as_ref()
                 .is_none_or(|(best_score, _)| score < *best_score)
+                && (!hit_too_large || !max_merge_is_running)
             {
                 best = Some((score, candidate));
             }
@@ -344,7 +366,8 @@ fn log(
                 size(&segments[at]) >= maximum_size
                     || document_size(&segments[at]) >= i64::from(i32::MAX)
             });
-            if !too_large {
+            let any_merging = (start..end).any(|at| segments[at].merging);
+            if !any_merging && !too_large {
                 merges.push((start..end).collect());
             }
             start = end;
@@ -361,6 +384,7 @@ mod tests {
 
     fn segment(name: &str, size: i64, documents: i32, deleted: i32) -> PolicySegment {
         PolicySegment {
+            merging: false,
             name: name.to_owned(),
             size_in_bytes: size,
             document_count: documents,
@@ -470,6 +494,28 @@ mod tests {
     }
 
     #[test]
+    fn the_policy_name_is_compared_as_java_equals_ignore_case_does() {
+        // `String.equalsIgnoreCase` per UTF-16 unit: equal, equal upper,
+        // or equal lower of the upper (JDK 21 in the pinned image:
+        // `"mıtigated".equalsIgnoreCase("mitigated")` and the others are
+        // true, `"mi̇tigated"` — two units more — is false).
+        for (name, choice) in [
+            ("m\u{131}tigated", MergePolicyChoice::CommitMitigating),
+            ("m\u{130}TIGATED", MergePolicyChoice::CommitMitigating),
+            ("LogDOC", MergePolicyChoice::LogDoc),
+            ("LOGBYTE", MergePolicyChoice::LogByteSize),
+            ("mi\u{307}tigated", MergePolicyChoice::Tiered),
+            ("n\u{2134}", MergePolicyChoice::Tiered),
+        ] {
+            assert_eq!(
+                MergePolicyChoice::from_definition(Some(name)),
+                choice,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn the_log_policies_merge_ten_at_a_level() {
         let segments: Vec<PolicySegment> = (0..10)
             .map(|at| segment(&format!("_{at}"), 1000, 1, 0))
@@ -478,5 +524,34 @@ mod tests {
         assert_eq!(merges, vec![(0..10).collect::<Vec<_>>()]);
         let merges = find_merges(MergePolicyChoice::LogByteSize, &segments[..9]).expect("logbyte");
         assert!(merges.is_empty());
+    }
+
+    #[test]
+    fn merging_segments_are_left_out_as_lucene_leaves_them() {
+        // `updatePendingMerges(MERGE_FINISHED)` with a merge still queued:
+        // Lucene 4.7.2's `TieredMergePolicy` drops its segments from the
+        // eligible ones, `LogMergePolicy` skips every window holding one.
+        let mut segments: Vec<PolicySegment> = (0..20)
+            .map(|at| segment(&format!("_{at}"), 1000, 1, 0))
+            .collect();
+        for segment in &mut segments[..10] {
+            segment.merging = true;
+        }
+        let tiered = find_merges(MergePolicyChoice::Tiered, &segments).expect("tiered");
+        assert_eq!(tiered.len(), 1);
+        assert!(tiered[0].iter().all(|at| *at >= 10));
+        let log = find_merges(MergePolicyChoice::LogDoc, &segments).expect("logdoc");
+        assert_eq!(log, vec![(10..20).collect::<Vec<_>>()]);
+        segments[15].merging = true;
+        assert!(
+            find_merges(MergePolicyChoice::Tiered, &segments)
+                .expect("tiered")
+                .is_empty()
+        );
+        assert!(
+            find_merges(MergePolicyChoice::LogDoc, &segments)
+                .expect("logdoc")
+                .is_empty()
+        );
     }
 }

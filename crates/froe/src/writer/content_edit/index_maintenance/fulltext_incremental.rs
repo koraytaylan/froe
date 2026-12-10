@@ -13,8 +13,7 @@
 
 use std::io::Read;
 
-use crate::content::PropertyValue;
-use crate::content::node::{NodeState, PropertyValues};
+use crate::content::node::NodeState;
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::directory::OakDirectory;
@@ -168,9 +167,7 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
     let files = DataFiles { directory };
     let settings = &WriterSettings {
         codec: subject.rules.codec.segment_codec(),
-        merge_policy: MergePolicyChoice::from_definition(
-            string_property(&effective, MERGE_POLICY_PROPERTY)?.as_deref(),
-        ),
+        merge_policy: merge_policy_of(&effective, index_path)?,
         timestamps: Vec::new(),
         near_real_time: suggest_now.is_some(),
     };
@@ -312,25 +309,24 @@ fn set_created(
     Ok(())
 }
 
-/// The merge policy the definition `node` names.
-pub(super) fn merge_policy_of(node: &NodeState<'_>) -> EditResult<MergePolicyChoice> {
-    Ok(MergePolicyChoice::from_definition(
-        string_property(node, MERGE_POLICY_PROPERTY)?.as_deref(),
-    ))
-}
-
-/// A single-valued string property, as `getOptionalValue(…, null)` reads
-/// it.
-fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String>> {
-    Ok(match node.property(name)? {
-        Some(property) => match property.values {
-            PropertyValues::Single(PropertyValue::String(text) | PropertyValue::Name(text)) => {
-                Some(text)
-            }
-            _ => None,
-        },
-        None => None,
-    })
+/// The merge policy the definition `node` names, as `getWriter` reads it
+/// for each writer it opens: `ConfigUtil.getOptionalValue(definition,
+/// "mergePolicy", null)` — any single value as its `STRING` — outside
+/// `IndexDefinition`'s constructor, so what that read throws (a
+/// multi-valued property) fails the commit as itself.
+pub(super) fn merge_policy_of(
+    node: &NodeState<'_>,
+    index_path: &str,
+) -> EditResult<MergePolicyChoice> {
+    let name = crate::index::lucene::documents::config_util::Reader::outside(index_path)
+        .string(node, MERGE_POLICY_PROPERTY)
+        .map_err(|error| match error {
+            crate::index::IndexError::DefinitionRejected {
+                exception, details, ..
+            } => super::oak_failure(index_path, &exception, details),
+            other => super::providers::index_failure(index_path, &other),
+        })?;
+    Ok(MergePolicyChoice::from_definition(name.as_deref()))
 }
 
 /// One writer session over `files` replaying `plan`, its scratch space the
@@ -365,14 +361,16 @@ fn replay(
             )
         })
         .map_err(|error| sync_lucene_failure(index_path, error))?;
-    if outcome.merge_init_deletes {
+    if let Some(race) = &outcome.scheduling_race {
         return Err(EditError::rule(
             "R-merge-scheduling",
             index_path,
-            "the suggester's near-real-time reader chose a merge before the commit's deletes \
-             reached its segments; Oak's ConcurrentMergeScheduler runs it on its own thread, \
-             and whether its _mergeInit or the writer's close applies those deletes first is \
-             the consumer JVM's thread scheduling",
+            format!(
+                "the suggester's near-real-time reader started a merge that Oak's \
+                 ConcurrentMergeScheduler runs on its own thread while the writer goes on to \
+                 close, and which reaches the index first is the consumer JVM's thread \
+                 scheduling: {race}"
+            ),
         ));
     }
     Ok(outcome)
@@ -419,4 +417,51 @@ fn update_calls(plan: &WritePlan) -> usize {
             )
         })
         .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_policy_of;
+    use crate::content::node::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::index::lucene::incremental::MergePolicyChoice;
+    use crate::writer::content_edit::fixture::{self, Node};
+
+    fn policy_of(definition: &Node) -> Result<MergePolicyChoice, String> {
+        let mut writer = fixture::writer();
+        let head = fixture::write(&mut writer, definition);
+        let store = writer.finish().unwrap();
+        merge_policy_of(&NodeState::new(&store, head), "/oak:index/x")
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn the_policy_is_any_single_value_read_as_its_string() {
+        // `getOptionalValue(definition, "mergePolicy", null)` is
+        // `getValue(Type.STRING)`: a NAME, a URI, a long all convert.
+        let name = Node::default().prop("mergePolicy", PropertyType::Name, "logdoc");
+        assert_eq!(policy_of(&name), Ok(MergePolicyChoice::LogDoc));
+        let uri = Node::default().prop("mergePolicy", PropertyType::Uri, "No");
+        assert_eq!(policy_of(&uri), Ok(MergePolicyChoice::No));
+        let long = Node::default().prop("mergePolicy", PropertyType::Long, "5");
+        assert_eq!(policy_of(&long), Ok(MergePolicyChoice::Tiered));
+        let turkish = Node::default().string("mergePolicy", "M\u{131}tigated");
+        assert_eq!(policy_of(&turkish), Ok(MergePolicyChoice::CommitMitigating));
+    }
+
+    #[test]
+    fn a_multi_valued_policy_fails_as_config_util_does() {
+        // Read in `getWriter`, outside the constructor's catch: ConfigUtil's
+        // own `IllegalStateException` fails the commit.
+        let multiple =
+            Node::default().multiple("mergePolicy", PropertyType::String, &["no", "logdoc"]);
+        let error = policy_of(&multiple).unwrap_err();
+        assert!(
+            error.contains(
+                "IllegalStateException: Multiple values provided for property mergePolicy in \
+                 index definition . Single value was expected"
+            ),
+            "{error}"
+        );
+    }
 }

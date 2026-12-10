@@ -459,15 +459,7 @@ impl<'a> Session<'a> {
         let mut any_new = false;
         let mut all_deleted: Vec<usize> = Vec::new();
         for (at, segment) in self.segments.iter_mut().enumerate() {
-            let newly = match generation_of(&self.flushed, &segment.name) {
-                Some(generation) => apply_to_new(
-                    segment,
-                    &self.deletes,
-                    &self.flushed[generation].paths,
-                    generation,
-                ),
-                None => apply_to_existing(self.places.files, segment, &self.deletes)?,
-            };
+            let newly = apply_to_segment(self.places.files, &self.flushed, &self.deletes, segment)?;
             any_new |= newly > 0;
             if segment.deleted_count() == segment.document_count {
                 all_deleted.push(at);
@@ -485,28 +477,24 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// `maybeMerge` after the flush; with `deferred` deletes, each merge's
-    /// `_mergeInit` applies them to its own segments first.
+    /// `maybeMerge` after the flush; with `deferred` deletes (a
+    /// near-real-time reader's merges), each merge's `_mergeInit` applies
+    /// them to its own segments first, and the last merge's race with
+    /// `close` is recorded.
     fn merge(&mut self, deferred: bool) -> Result<()> {
         let files = self.places.files;
         let deletes = &self.deletes;
         let flushed = &self.flushed;
-        let mut applied = false;
-        let mut init = |segments: &mut Vec<LiveSegment>, names: &mut Vec<String>| -> Result<i64> {
+        let mut init = |segments: &mut Vec<LiveSegment>,
+                        names: &mut Vec<String>|
+         -> Result<merge::InitOutcome> {
             let mut any_new = false;
             let mut emptied: Vec<String> = Vec::new();
             for segment in segments.iter_mut() {
                 if !names.contains(&segment.name) {
                     continue;
                 }
-                let newly = match generation_of(flushed, &segment.name) {
-                    Some(generation) => {
-                        apply_to_new(segment, deletes, &flushed[generation].paths, generation)
-                    }
-                    None => apply_to_existing(files, segment, deletes)?,
-                };
-                any_new |= newly > 0;
-                applied |= newly > 0;
+                any_new |= apply_to_segment(files, flushed, deletes, segment)? > 0;
                 if segment.deleted_count() == segment.document_count {
                     emptied.push(segment.name.clone());
                 }
@@ -517,7 +505,31 @@ impl<'a> Session<'a> {
                 names.retain(|name| !emptied.contains(name));
                 increments += 1;
             }
-            Ok(increments)
+            Ok(merge::InitOutcome {
+                increments,
+                any_new,
+                emptied: !emptied.is_empty(),
+            })
+        };
+        let mut close_first = |segments: &[LiveSegment],
+                               names: &[String]|
+         -> Result<Option<Vec<LiveSegment>>> {
+            let mut rest: Vec<LiveSegment> = segments.to_vec();
+            let mut any_new = false;
+            for segment in &mut rest {
+                if !names.contains(&segment.name) {
+                    any_new |= apply_to_segment(files, flushed, deletes, segment)? > 0;
+                }
+            }
+            rest.retain(|segment| {
+                names.contains(&segment.name) || segment.deleted_count() < segment.document_count
+            });
+            Ok(any_new.then_some(rest))
+        };
+        let mut near = merge::NearRealTime {
+            init: &mut init,
+            close_first: &mut close_first,
+            race: None,
         };
         let mut context = MergeContext {
             files: self.places.files,
@@ -530,10 +542,16 @@ impl<'a> Session<'a> {
             counter: &mut self.counter,
             readings: &mut self.outcome.readings,
         };
-        let prepare: Option<&mut merge::MergeInit<'_>> =
-            if deferred { Some(&mut init) } else { None };
-        self.version = merge::maybe_merge(&mut context, &mut self.segments, self.version, prepare)?;
-        self.outcome.merge_init_deletes |= applied;
+        let near_real_time = if deferred { Some(&mut near) } else { None };
+        self.version = merge::maybe_merge(
+            &mut context,
+            &mut self.segments,
+            self.version,
+            near_real_time,
+        )?;
+        if let Some(race) = near.race {
+            self.outcome.scheduling_race.get_or_insert(race);
+        }
         Ok(())
     }
 
@@ -699,6 +717,20 @@ pub(crate) fn compound_parts(
 }
 
 /// The flush generation of the session's segment `name`.
+/// The buffered deletes applied to `segment`, flushed this session or
+/// not; the documents they newly delete.
+fn apply_to_segment(
+    files: &dyn IndexFiles,
+    flushed: &[Generation],
+    deletes: &Deletes,
+    segment: &mut LiveSegment,
+) -> Result<usize> {
+    Ok(match generation_of(flushed, &segment.name) {
+        Some(generation) => apply_to_new(segment, deletes, &flushed[generation].paths, generation),
+        None => apply_to_existing(files, segment, deletes)?,
+    })
+}
+
 fn generation_of(flushed: &[Generation], name: &str) -> Option<usize> {
     flushed
         .iter()

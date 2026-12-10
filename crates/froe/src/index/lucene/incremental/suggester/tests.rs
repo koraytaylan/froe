@@ -165,6 +165,29 @@ fn edge_grams_take_up_to_three_code_points() {
     assert_eq!(increments, [1, 0, 0, 1, 1, 0, 0]);
 }
 
+#[test]
+fn an_empty_token_gives_no_gram_and_passes_its_increment_on() {
+    // Lucene 4.7.2 `EdgeNGramTokenFilter.incrementToken`: `curGramSize`
+    // (1) > `curCodePointCount` (0) emits nothing for an empty token, and
+    // `savePosIncr += posIncr` hands its increment to the next first gram.
+    let token = |text: &str, increment: i32| Token {
+        bytes: text.as_bytes().to_vec(),
+        position_increment: increment,
+        start_offset: 0,
+        end_offset: i32::try_from(text.len()).unwrap(),
+        payload: None,
+    };
+    let grams = edge_grams(&[token("", 1), token("ab", 2), token("", 1)]);
+    let texts: Vec<String> = grams
+        .iter()
+        .map(|gram| String::from_utf8(gram.bytes.clone()).unwrap())
+        .collect();
+    assert_eq!(texts, ["a", "ab"]);
+    let increments: Vec<i32> = grams.iter().map(|gram| gram.position_increment).collect();
+    assert_eq!(increments, [3, 0]);
+    assert!(edge_grams(&[token("", 1)]).is_empty());
+}
+
 /// `FieldFactory.newPathField` and `newSuggestField`, as `SugProbe` adds
 /// them.
 fn probe_document(path: &str, words: Option<&str>) -> Document {
@@ -313,7 +336,7 @@ fn replay(script: &str) -> Vec<bool> {
                     &settings,
                 )
                 .unwrap_or_else(|error| panic!("{script} close {closes}: {error}"));
-                raced.push(outcome.merge_init_deletes);
+                raced.push(outcome.scheduling_race.is_some());
                 for name in &outcome.removed {
                     data.remove(name);
                 }
@@ -408,9 +431,12 @@ fn oak_s_writer_sessions_with_the_suggester_leave_lucene_s_files() {
 /// near-real-time reader has the merge chosen before the delete applies.
 #[test]
 fn a_merge_chosen_by_the_near_real_time_reader_precedes_the_deletes() {
-    // The merge's `_mergeInit` applied the deletes: under Oak's
-    // `ConcurrentMergeScheduler` the writer's `close` may have first.
-    assert!(replay("s2").contains(&true));
+    // The merge's `_mergeInit` applied the deletes, which reach no other
+    // segment: had the writer's `close` applied them first, it would have
+    // checkpointed once in its place and the merge read the same live
+    // documents — the bytes are the same either way (the `race` probe's
+    // `pairmerge` scenario, forced both ways in the pinned image).
+    assert!(!replay("s2").contains(&true));
 }
 
 /// The same with the oldest segment emptied: Lucene drops it at
@@ -427,6 +453,25 @@ fn a_segment_the_merge_empties_is_dropped_from_it() {
 #[test]
 fn a_merge_whose_segments_the_deletes_all_empty_writes_nothing() {
     assert_eq!(replay("s4").last(), Some(&true));
+}
+
+/// Eleven segments written under `NoMergePolicy`, the first far larger;
+/// the reader's `TieredMergePolicy` merges ten, and the commit deletes
+/// from one of them and from the large one it left out. The merge
+/// thread's `_mergeInit` and the writer's `close` checkpoint once each —
+/// what this replay writes — while `close` first checkpoints once: the
+/// `race` probe's `pairboth` scenario shows `segments_N`'s version one
+/// lower that way.
+#[test]
+fn deletes_reaching_the_merge_and_the_rest_race_the_close() {
+    assert_eq!(replay("s6").last(), Some(&true));
+}
+
+/// The same with the delete reaching only the large segment: `close`
+/// alone applies it, whichever thread runs first.
+#[test]
+fn deletes_reaching_only_the_rest_do_not_race() {
+    assert!(!replay("s7").contains(&true));
 }
 
 /// Twenty-two segments, twenty-one written under `NoMergePolicy`: one
