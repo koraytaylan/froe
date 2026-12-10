@@ -17,7 +17,7 @@ Headers checked on `openjdk/jdk21u` tag `jdk-21.0.10-ga`:
 | `com/sun/org/apache/xerces/internal/utils/XMLSecurityManager`, `utils/XMLLimitAnalyzer`; `jdk/xml/internal/XMLSecurityManager`, `XMLLimitAnalyzer`, `JdkConstants`, `JdkXmlUtils` | **GPLv2+CE (Oracle)** | §2 (limits) |
 | `com/sun/org/apache/xerces/internal/impl/XMLStreamReaderImpl`, `impl/PropertyManager`; `com/sun/xml/internal/stream/XMLInputFactoryImpl` | **GPLv2+CE (Oracle)** | §3 (StAX) |
 | `com/sun/xml/internal/stream/util/BufferAllocator`, `ThreadLocalBufferAllocator` | **GPLv2+CE (Oracle)** | §4 (buffer pool) |
-| `sun/nio/cs/StreamDecoder` (`InputStreamReader`'s engine) | GPLv2+CE | **Not here**: the Java charsets spec covers it (froe `tika/xml/decoder.rs`, `hyphenation/xml/java_reads.rs`). |
+| `sun/nio/cs/StreamDecoder` (`InputStreamReader`'s engine) | GPLv2+CE | **Not here**: the Java charsets spec covers it (froe `crate::java_charset`, which the XML readers use; the grammar reader's side is `hyphenation/xml/jdk_reader.rs`). |
 | `java.net.URI`, `URL`, URL handlers, `java.io.File` | GPLv2+CE | **Not here**: `spec-java-net-uri-url.md`. |
 
 **Message texts.** Every XML error message froe reproduces verbatim
