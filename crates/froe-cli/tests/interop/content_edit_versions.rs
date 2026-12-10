@@ -78,11 +78,10 @@ const PLAIN: &str = r#"{"primaryType":"nt:unstructured"}"#;
 const LOCKABLE_VERSIONABLE: &str =
     r#"{"primaryType":"nt:unstructured","mixins":["mix:versionable","mix:lockable"]}"#;
 
-/// Oak builds the versionables and the histories the cases start from,
-/// by real check-ins.
-pub(crate) fn setup(port: u16) {
+/// The versionables `setup` builds, as JSON members of one parent.
+fn members() -> Vec<String> {
     let leaf = |name: &str| format!(r#""{name}":{PLAIN}"#);
-    let members = [
+    vec![
         format!(r#""v3":{}"#, versionable("")),
         format!(r#""v4":{}"#, versionable("")),
         format!(
@@ -148,7 +147,13 @@ pub(crate) fn setup(port: u16) {
             r#""v29":{}"#,
             versionable(&format!(r#""w":{}"#, versionable("")))
         ),
-    ];
+    ]
+}
+
+/// Oak builds the versionables and the histories the cases start from,
+/// by real check-ins.
+pub(crate) fn setup(port: u16) {
+    let members = members();
     oak_apply(
         port,
         &[
