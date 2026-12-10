@@ -30,7 +30,10 @@ legacy "JRE/COMPAT" rule tables, even with CLDR as the default provider; *(verif
 - `crates/froe/src/index/lucene/analysis/custom/data/jdk/collation-rules.txt` — the default
   rule string and the 39 locale tailorings. *(Amended after WP9: replaced by
   `collation-rules.tsv`, dumped as described next by `wp9-collator/CollatorProbe.java data`;
-  the 166 available locales share 30 distinct tailorings.)* Re-derivable black-box: for every locale `L` in
+  the 166 available locales share 30 distinct tailorings; the root rules are 850 units.
+  The dirty-room analyst confirmed, 2026-12-11, that the root rules and the 30 distinct
+  tailorings decode to exactly the content of the deleted file's root line and 38 bundle
+  lines, every bundle mapping to the same text through its locale row.)* Re-derivable black-box: for every locale `L` in
   `Collator.getAvailableLocales()` (plus `sr_Latn`), `((RuleBasedCollator)Collator.getInstance(L)).getRules()`
   minus the root rules prefix. The root line is `getRules()` of `Locale.ROOT`.
 - *(Amended after WP1.)* Canonical combining classes and NFD/NFKD decompositions: use
@@ -84,6 +87,9 @@ the Lucene docs. The JDK parts:
 - The collator's rules are always `DEFAULTRULES` followed by the tailoring.
 - Acceptance: for all 8680 triples in `collation-locales.txt`, the chosen rule string's
   length and hash match.
+- *(Probed, WP9.)* Resolution matches all 8,680 triples when the candidates are looked up
+  by the `toString()` keys of the available locales, with `ja_JP_JP` →
+  `ja_JP_JP_#u-ca-japanese` and `th_TH_TH` → `th_TH_TH_#u-nu-thai`.
 
 ## 5. Rule syntax (accepted language)
 
@@ -99,28 +105,60 @@ observable facts *(verify by probe)*:
   `java.lang.StringIndexOutOfBoundsException: Index n out of bounds for length n`
   (n = rule length), unwrapped.
 - Unquoted characters in ASCII ranges U+0020, U+0022–U+002F, U+003A–U+003F, U+005B–U+0060,
-  U+007B–U+007E (except the relation chars, `'`, `/`, and whitespace) are errors:
+  U+007B–U+007E (except the relation chars, `'`, `/`, `@`, U+0010 and whitespace) are errors:
   `ParseException: Unquoted punctuation character : <lowercase hex without padding>`
-  (e.g. `: 3a`).
-- A trailing `!` (Thai/Lao reversal) and `@` (French) are modifiers recognised on the rules
-  string (Javadoc mentions `@`; `!` behaviour — Thai/Lao prevowel swapping — is in the Javadoc of
-  `RuleBasedCollator` as "modifier" too; verify both).
+  (e.g. `: 3a`). *(Probed, WP9: `@` and U+0010 are not errors; only ASCII is checked, so
+  U+00A0, U+2000 etc. are ordinary characters.)*
+- The empty rule string fails with `ParseException: Build rules empty.`; a blank one
+  (whitespace only) builds. *(Probed, WP9.)*
+- `@` (French secondary) and `!` (Thai/Lao) modifiers *(probed, WP9)*: a trailing `@` (else
+  `!`) on a non-reset entry of two or more characters is the modifier and is removed from
+  the entry's characters after merging; the merge (adjacency, lookup) still compares the
+  characters with it. A one-character `@` or `!` entry is a plain character.
 - Text before the first relation: `ParseException: missing char (=,;<&) : <next ≤10 units>`.
   Example: `a < b` → `missing char (=,;<&) : a < b`.
 - A relation with no characters: `ParseException: missing chars (=,;<&): <next ≤10 units>`
   (note the different spacing). Example: `<` → `missing chars (=,;<&): ` (empty context).
 - Reset to text that matches no earlier entry: `ParseException: couldn't find: &x`
   (entry printed as relation char + text, quoted when its first char is special).
+- *Message display (probed, WP9, `collator-display` `q0000`–`qffff`).* An entry's text is
+  quoted when its first character is in the quoted set: the parser's whitespace, U+0010,
+  the space characters (U+0020, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F,
+  U+205F, U+3000) and U+0022–U+002F, U+003A–U+0040, U+005B–U+0060, U+007B–U+007E. The
+  extension is shown after `/`, quoted by the same test.
 - Same text twice in adjacent entries with a non-identical, non-reset second relation:
   `ParseException: The entries <a and <a are adjacent in the rules, but have conflicting strengths: A character can't be unequal to itself.`
-  An identical (`=`) repeat is silently accepted.
+  An identical (`=`) repeat is silently accepted. *(Probed, WP9.)* The comparison is of
+  characters **and** extension, against the reset itself when one comes between: `& a < a`
+  fails with `The entries &a and <a …` even though `a` is not defined (no `couldn't find`).
+  A reset that names the last entry (same characters and extension) is no entry of its own:
+  `< a < b & b < b` reports `<b and <b`.
 - A character that appears again later is moved to its new position (the last occurrence wins).
-- A reset whose text is longer than the longest earlier matching entry: the longest earlier
-  entry that is a prefix of the reset text is the anchor, and the remaining characters are
-  prepended to the expansion of the next entry (Javadoc: "& text-argument" with expansion
-  semantics) *(verify by probe: `&ab < x` behaves as `&a < x/b`)*.
-- There is also the internal message `couldn't find last entry: …`, believed unreachable through
-  valid input; keep it only if a probe reaches it.
+- *Reset lookup (probed, WP9).* A reset's own extension is ignored for placement
+  (`& a / b < x` puts `x` after `a` with no expansion). The earlier entry with the new
+  entry's characters is removed **before** the reset is looked up, so `< a & a/b < a` and
+  `< a < b/x & b < b/x` fail with `couldn't find: &a/b` / `couldn't find: &b`.
+- A reset whose text is longer than every earlier matching entry: an earlier entry whose
+  characters begin the reset text is the anchor, and the remaining characters are prepended
+  to the expansion of the next entry: `&ab < x` behaves as `&a < x/b` for the expansion
+  *(probed, WP9)*. Placement details:
+  - The anchor is not the longest prefix: it is the **last entry in the list** whose
+    characters begin the reset's, even when another entry matches the reset exactly
+    (`< ab < a & ab < q` puts `q` after `a` with extension `b`).
+  - When an entry that took such a remainder does not land at the end of the list, the
+    list's **former last entry** (as it stood before that entry was merged, found again by
+    its characters) stands for the entry before the next one, unless a reset comes between:
+    the next entry goes after it, is checked for adjacency against it (`< e < c & e a , d = c`
+    leaves `c` alone; `; x ; y & xq = a < y` fails on `;y and <y`), and `couldn't find last
+    entry` names it (`; x ; y & xq = a < y/q` → `;y`). In `; x ; y = a & xq = a < z` the
+    former last entry is the old `a`, so `z` follows the new `a`; in
+    `; x ; y < w & y < v & xq = a < b` it is `w`, not `v`.
+  - When the entry does land at the end, the entry before is as usual
+    (`< a & ab ; c = c/q` fails with `couldn't find last entry: ;c/b`).
+  - This is how the root rules put `u` after `Þ`, and Romanian `ţ` right after `Þ`.
+- `ParseException: couldn't find last entry: …` is reachable *(probed, WP9)*:
+  `< a & a < a/b` → `couldn't find last entry: <a`. It fires when an entry with the same
+  characters as the entry before it (not a reset) replaces it.
 
 ### 5.1 Rule pre-normalization (observable quirks)
 
@@ -146,6 +184,22 @@ If no exact model is found, the owner must decide whether to accept a documented
 these inputs. (Dirty-room note for the owner: these faults depend on buffer-length growth
 behaviour; the existing vectors pin 15 invalid and 40 valid rule sets including these.)
 
+*Fitted model (probed, WP9: `collator-faults.tsv.gz`, 7,588 builds, and fuzz; all
+conform):*
+
+- A unit below U+00C0 is copied. The scan advances by the width of the **last decomposed**
+  code point, so after a supplementary one the next unit is copied unexamined, and a step
+  past the end raises `ArrayIndexOutOfBoundsException: Index n+1 out of bounds for length n`.
+- The output buffer holds 3 units per input unit and grows only on a decomposition, when
+  `position + 3·length ≥ capacity`. That growth raises `ArrayIndexOutOfBoundsException:
+  arraycopy: last source index …` when plain copies have already overrun the buffer.
+  Output past a buffer that never grew raises `StringIndexOutOfBoundsException: Range [0,
+  0 + len) out of bounds for length cap`.
+- Decompositions are quoted only when their first unit is ASCII rule syntax (U+2000 →
+  U+2002 is not quoted).
+- A supplementary code point whose decomposition has fewer than 3 code points is copied as
+  a block.
+
 ## 6. Collation elements and keys
 
 ### 6.1 Element values (observable via `CollationElementIterator`)
@@ -165,19 +219,34 @@ oracle that makes the key exact). Observable facts *(verify by probe)*:
   emitted as separate units). Example: `z` → `7fff0000 7a0000`. An unmapped U+0000 in a
   rule-string collator yields only `0x7fff0000`.
 - Characters ordered before the first primary relation (ignorables) have primary 0.
-- Contractions (multi-char entries) match longest-first, left to right.
+- Contractions (multi-char entries) match longest-first, left to right. *(Probed, WP9.)*
+  After a contraction that starts with a supplementary character matches, the code point
+  following the match is skipped.
 - Expansions (`/`) yield the anchor's elements followed by the extension's elements.
-- Characters with a canonical decomposition that are not in the rules get the elements of their
-  decomposition (the JDK adds "composed characters" when building tables).
-- Thai/Lao: with `!`, a Thai/Lao prevowel (U+0E40–U+0E44, U+0EC0–U+0EC4) followed by a
-  consonant is ordered as if swapped.
+  *(Probed, WP9.)* An extension character's value is the one it had when the entry was built,
+  if it already had an entry then; only characters without one are looked up when the text
+  is collated.
+- Characters with a canonical decomposition that are not in the rules *(probed, WP9)*: when
+  the NFD is itself an entry, the character shares that entry (its expansion included) and
+  adds none; when every unit of the NFD has an entry, the character gets the value each unit
+  had (an expansion shows as `0x7e000000 | index`); otherwise the character is unmapped.
+  U+11938 is excluded although decomposable.
+- Unpaired surrogates in rules *(probed, WP9)*: in an entry of two or more units, a high
+  surrogate is read together with the next unit, whatever it is; one at the very end raises
+  `StringIndexOutOfBoundsException: Index n out of bounds for length n` (n = the entry's
+  length). An entry that reads as one such code point is a single mapping, not a
+  contraction. An extension stops at an unpaired high surrogate (it and the rest are
+  dropped).
+- Thai/Lao: with `!`, a prevowel (U+0E40–U+0E44 / U+0EC0–U+0EC4) that is mapped is swapped
+  with a following consonant of its own script only (U+0E01–U+0E2E / U+0E81–U+0EAE); an
+  unmapped consonant then yields the end marker -1. *(Probed, WP9.)*
 - Normalization during iteration: with decomposition NONE the text is used as-is; CANONICAL →
   NFD; FULL → NFKD (Unicode 15.0, Hangul syllables decomposed algorithmically).
 - Primary values can exceed 32767 for large rule sets; overflow wraps as 32-bit `int`
   arithmetic (unreached by vectors).
-- Code points above plane 3 alias planes 0–3 in the JDK's table *(verify by probe: a rule
-  for U+10000 also matches U+50000?)*. Only matters for custom rules mentioning
-  supplementary characters.
+- Supplementary code points share mappings modulo `0x40000` *(probed, WP9: with
+  `< a < 𭐀 < b`, U+6D400 collates as U+2D400; U+6D400 is not U+1D400)*. Only matters for
+  custom rules mentioning supplementary characters.
 
 ### 6.2 Key bytes
 
@@ -197,7 +266,15 @@ structure *(verify by probe; example: rules `< a < b, B ; c`, text `aB` →
    decomposition mode (NONE: unchanged, CANONICAL: NFD, FULL: NFKD).
 
 Exact rules for which zero weights are omitted per level must be fitted black-box (family P2)
-and verified against the existing vectors.
+and verified against the existing vectors. *(Fitted, WP9, `collator-hand.tsv.gz`, 23,940 key
+rows.)* Ignorable secondaries are `s + (number of secondary entries before the first primary)
++ 1`, tertiaries likewise. At TERTIARY and IDENTICAL the end marker -1 ends the key; below
+TERTIARY it is masked into an ordinary element. Counters above 255 carry into the next field.
+
+- **Rewrite scope (inventory R23b).** `filters/collation/collator.rs` `Collator::key`, which
+  builds the key from the elements, is to be rewritten by a session that has not read it,
+  from this section and the WP9 vectors (`collator-hand.tsv.gz` key rows, the `collation.*`
+  fixtures). The rest of `collator.rs` (the struct, constructors, `key_bytes`) stays.
 
 ### 6.3 Lucene encoding (not JDK; listed for completeness)
 
@@ -239,7 +316,10 @@ Run each as a single-file Java program in the image.
 - `crates/froe/tests/fixtures/lucene-custom-analysis/collation-locales.txt` (resolution of 8680 triples)
 - unit tests in `crates/froe/src/index/lucene/analysis/custom/filters/collation/tests.rs`
   (resolution and "every bundle builds" checks — re-express without JDK structure).
-- Generators: `families_collation.py`, `CollationData.java` in the same fixture directory.
+- Generators: `families_collation.py` in the same fixture directory (`CollationData.java`
+  was deleted in WP9; `collation-rules.tsv` is regenerated by
+  `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`).
+- The WP9 probe corpora in `crates/froe/tests/fixtures/clean-room/wp9-collator/`.
 
 ## 10. Acceptance criteria
 
