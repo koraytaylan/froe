@@ -74,12 +74,7 @@ fn load_tokenizer_factory(
     arguments: &Arguments,
 ) -> AnalysisResult<Box<dyn TokenizerFactory>> {
     let entry = TOKENIZERS.lookup(name)?;
-    let Some(construct) = entry.construct else {
-        return Err(AnalysisError::Unsupported(format!(
-            "the {} factory, which is not ported",
-            entry.class_name
-        )));
-    };
+    let construct = entry.construct;
     let reflected = |cause: JavaException| {
         let invocation =
             JavaException::without_message("java.lang.reflect.InvocationTargetException")

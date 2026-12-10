@@ -746,9 +746,17 @@ hyphenation grammar's XML is the cause, and as `R-analysis-undecidable`
 otherwise — every other case below is decided: it depends on the
 consumer JVM or the deployment
 (`crate::index::lucene::analysis::custom::unsupported_rule`).
-The port's internal invariants (a component set lost from its cache, a
-factory without a constructor, a bundled file not carried) report the
-same way, and none is reachable:
+The port's internal invariants are not refusals: every SPI entry carries
+its constructor by type, and a component set taken from its cache right
+after it was inserted, a default stop set (every `(Version)`
+constructor's is carried: `every_default_stop_set_is_carried`), an
+analyzer class `findClass` accepted, the JDK's base word break data, a
+language filter rebuilt over the resources it already read, and a
+Snowball class the bundle holds (`every_snowball_class_of_the_bundle_is_a_ported_program`)
+are `expect`s whose `# Panics` sections give the proof. Where Oak raises
+its own exception, so does froe: `Pattern.compile` reading past its
+array is `ArrayIndexOutOfBoundsException`, in a pattern component and in a
+Hunspell affix condition alike. What is refused:
 
 * **Regular expressions past the port's bounds**, in every pattern
   component and in `keywordmarker`. The JDK matcher recurses once per node
@@ -768,7 +776,8 @@ same way, and none is reachable:
   on 600 `a`s: `false` after 129 s), since a slow match is a finite
   computation Java finishes, not a decided case
   ([`java-regex.md`](java-regex.md) §9). Reading `\b{g}` past the end is
-  not refused (§3).
+  not refused (§3). A Hunspell affix condition past the same bounds is
+  refused alike (`an_affix_condition_past_the_bound_is_refused_as_undecidable`).
 * **Classes whose static initialiser fails in the image** (§7): 52 JDK
   classes and Lucene's `NativePosixUtil` and `WindowsDirectory`, named as a
   `class`, payload `encoder` or synonym `format`. The JVM's answer depends

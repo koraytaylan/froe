@@ -15,7 +15,7 @@
 //!   `\s+`.
 
 use super::super::char_array_set::CharArraySet;
-use super::super::error::{AnalysisError, AnalysisResult};
+use super::super::error::AnalysisResult;
 use super::super::java::trim;
 use super::super::resources::{MalformedInput, classpath_resource, decode_utf8, read_lines};
 use super::super::version::Version;
@@ -44,12 +44,15 @@ pub(crate) enum StopSource {
 }
 
 /// The text of a class-path file the bundle carries.
+///
+/// # Panics
+///
+/// Never for a path a [`Recipe`](super::recipes::Recipe) names: every
+/// default stop set is carried, as `every_default_stop_set_is_carried`
+/// checks.
 fn file_units(path: &str) -> AnalysisResult<Vec<u16>> {
-    let Some(bytes) = classpath_resource(path) else {
-        return Err(AnalysisError::Unsupported(format!(
-            "the default stop set {path}, which the port does not carry"
-        )));
-    };
+    let bytes = classpath_resource(path)
+        .unwrap_or_else(|| panic!("the default stop set {path} is carried"));
     Ok(decode_utf8(bytes, MalformedInput::Report)?)
 }
 
@@ -78,4 +81,33 @@ pub(crate) fn load(source: StopSource) -> AnalysisResult<CharArraySet> {
         StopSource::Snowball(path) => add_snowball_words(&file_units(path)?, &mut words),
     }
     Ok(words)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::version::Version;
+    use super::super::CLASSES;
+    use super::load;
+
+    /// Every `(Version)` constructor's default stop set, on either side of
+    /// the 3.1 and 3.6 changes, loads from what the port carries.
+    #[test]
+    fn every_default_stop_set_is_carried() {
+        let versions = [
+            Version::Lucene30,
+            Version::Lucene31,
+            Version::Lucene35,
+            Version::Lucene36,
+            Version::LuceneCurrent,
+        ];
+        let mut loaded = 0;
+        for recipe in CLASSES.iter().filter_map(|class| class.recipe) {
+            for version in versions {
+                let source = recipe.default_stop_source(version);
+                load(source).unwrap_or_else(|error| panic!("{recipe:?} {version:?}: {error}"));
+                loaded += 1;
+            }
+        }
+        assert!(loaded > 100, "{loaded}");
+    }
 }

@@ -509,10 +509,17 @@ impl AffixReader {
                 "java.util.regex.PatternSyntaxException",
                 pattern_syntax_message(syntax.description(), syntax.index(), &source),
             )),
+            // `Pattern.compile` reading past its array throws.
+            RegexError::IndexOutOfBounds(read) => thrown(JavaException::new(
+                "java.lang.ArrayIndexOutOfBoundsException",
+                read.string_message(),
+            )),
             // Past the port's bounds, where Java's outcome depends on its
-            // stack: refused.
-            other => BuildError::Configuration {
-                message: format!("affix condition {source:?}: {other}"),
+            // stack: decided, and refused.
+            other => BuildError::Undecidable {
+                reason: format!(
+                    "affix condition {source:?}, whose compilation in Java depends on the thread stack: {other}"
+                ),
             },
         })?;
         Ok(Affix {

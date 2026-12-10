@@ -12,7 +12,7 @@ use super::registry::{Constructor, Entry};
 const fn entry(
     name: &'static str,
     class_name: &'static str,
-    construct: Option<Constructor<dyn CharFilterFactory>>,
+    construct: Constructor<dyn CharFilterFactory>,
 ) -> Entry<dyn CharFilterFactory> {
     Entry {
         name,
@@ -24,8 +24,8 @@ const fn entry(
 /// `META-INF/services/org.apache.lucene.analysis.util.CharFilterFactory`, in order.
 #[rustfmt::skip]
 pub(crate) static ENTRIES: &[Entry<dyn CharFilterFactory>] = &[
-    entry("htmlstrip", "org.apache.lucene.analysis.charfilter.HTMLStripCharFilterFactory", Some(html_strip::HtmlStripCharFilterFactory::construct)),
-    entry("mapping", "org.apache.lucene.analysis.charfilter.MappingCharFilterFactory", Some(mapping::MappingCharFilterFactory::construct)),
-    entry("persian", "org.apache.lucene.analysis.fa.PersianCharFilterFactory", Some(persian::PersianCharFilterFactory::construct)),
-    entry("patternreplace", "org.apache.lucene.analysis.pattern.PatternReplaceCharFilterFactory", Some(super::filters::pattern::PatternFactory::construct_char_filter)),
+    entry("htmlstrip", "org.apache.lucene.analysis.charfilter.HTMLStripCharFilterFactory", html_strip::HtmlStripCharFilterFactory::construct),
+    entry("mapping", "org.apache.lucene.analysis.charfilter.MappingCharFilterFactory", mapping::MappingCharFilterFactory::construct),
+    entry("persian", "org.apache.lucene.analysis.fa.PersianCharFilterFactory", persian::PersianCharFilterFactory::construct),
+    entry("patternreplace", "org.apache.lucene.analysis.pattern.PatternReplaceCharFilterFactory", super::filters::pattern::PatternFactory::construct_char_filter),
 ];

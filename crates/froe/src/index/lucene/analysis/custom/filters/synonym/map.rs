@@ -236,13 +236,18 @@ impl RuleAnalyzer {
 
     /// `SynonymMap.Parser.analyze(text, reuse)`: the words of `text` joined
     /// by U+0000.
+    ///
+    /// # Panics
+    ///
+    /// Never: the components are created before they are taken.
     pub(crate) fn analyze(&mut self, text: &[u16]) -> AnalysisResult<Vec<u16>> {
         if self.components.is_none() {
             self.components = Some(self.create_components()?);
         }
-        let Some(stream) = self.components.as_mut() else {
-            return Err(AnalysisError::Unsupported("lost rule analyzer".to_owned()));
-        };
+        let stream = self
+            .components
+            .as_mut()
+            .expect("the components were created above");
         let mut joined = Vec::new();
         let outcome = stream
             .set_reader(Box::new(StringReader::new(text.to_vec())))

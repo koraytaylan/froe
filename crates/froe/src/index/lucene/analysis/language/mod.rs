@@ -202,6 +202,14 @@ pub enum BuildError {
     /// exactly: the Hunspell dictionary's `ParseException`s (wrapped as
     /// the factory wraps them) and the runtime exceptions it lets through.
     Java(crate::index::lucene::analysis::custom::JavaException),
+    /// Java's outcome depends on the consumer JVM rather than on the
+    /// arguments and resources: an affix condition past the
+    /// regular-expression port's bounds, where it depends on the thread
+    /// stack.
+    Undecidable {
+        /// What reaches the bound.
+        reason: String,
+    },
 }
 
 impl fmt::Display for BuildError {
@@ -213,6 +221,7 @@ impl fmt::Display for BuildError {
             Self::Configuration { message } => formatter.write_str(message),
             Self::MissingResource { name } => write!(formatter, "resource not found: {name}"),
             Self::Java(exception) => write!(formatter, "{exception}"),
+            Self::Undecidable { reason } => formatter.write_str(reason),
         }
     }
 }

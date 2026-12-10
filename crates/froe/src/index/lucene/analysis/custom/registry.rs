@@ -4,13 +4,12 @@
 //! bundle's `META-INF/services` files — which is the order Java's
 //! "does not exist" message lists them in.
 //!
-//! Every entry carries its constructor: the stemmers and language
-//! normalizers through `language` (`filters/language_filters.rs`), the rest
-//! ported in this module. An entry without one would still be found, as in
-//! Java, and constructing it would be refused as unsupported.
+//! Every entry carries its constructor, by type: the stemmers and
+//! language normalizers through `language` (`filters/language_filters.rs`),
+//! the rest ported in this module.
 
 use super::arguments::Arguments;
-use super::error::{AnalysisError, AnalysisResult, JavaException};
+use super::error::{AnalysisResult, JavaException};
 use super::factory::{CharFilterFactory, TokenFilterFactory, TokenizerFactory};
 use super::version::Version;
 
@@ -25,8 +24,8 @@ pub(crate) struct Entry<Factory: ?Sized + 'static> {
     pub(crate) name: &'static str,
     /// The factory's fully qualified class name.
     pub(crate) class_name: &'static str,
-    /// Its constructor, when this part of the port carries it.
-    pub(crate) construct: Option<Constructor<Factory>>,
+    /// Its constructor.
+    pub(crate) construct: Constructor<Factory>,
 }
 
 /// The SPI interface a registry serves.
@@ -62,12 +61,7 @@ impl<Factory: ?Sized> Registry<Factory> {
         arguments: &mut Arguments,
     ) -> AnalysisResult<(Box<Factory>, &'static str)> {
         let entry = self.lookup(name)?;
-        let Some(construct) = entry.construct else {
-            return Err(AnalysisError::Unsupported(format!(
-                "the {} factory, which is not ported",
-                entry.class_name
-            )));
-        };
+        let construct = entry.construct;
         let version = super::version_argument(arguments, entry.class_name)
             .map_err(|cause| self.wrap(name, entry, cause))?;
         let factory = construct(arguments, version).map_err(|cause| {

@@ -162,6 +162,10 @@ impl AnalyzerSession<'_> {
 
     /// [`Self::analyze`] over a Java string's UTF-16 units, which may hold
     /// an unpaired surrogate (text an extractor produced, for one).
+    ///
+    /// # Panics
+    ///
+    /// Never: the field's components are inserted before they are taken.
     pub fn analyze_units(
         &mut self,
         field: &str,
@@ -179,11 +183,10 @@ impl AnalyzerSession<'_> {
             self.components
                 .insert(field.to_owned(), (created, Attributes::default()));
         }
-        let Some((stream, attributes)) = self.components.get_mut(field) else {
-            return Err(fail(AnalysisError::Unsupported(
-                "lost components".to_owned(),
-            )));
-        };
+        let (stream, attributes) = self
+            .components
+            .get_mut(field)
+            .expect("the field's components were inserted above");
         stream.set_reader(reader).map_err(fail)?;
         let mut tokens = Vec::new();
         let outcome = consume(stream.as_mut(), attributes, &mut tokens);
@@ -260,6 +263,10 @@ impl CustomAnalyzer {
     /// # Errors
     ///
     /// [`AnalysisFailure`]: what the stream threw, with the tokens before.
+    ///
+    /// # Panics
+    ///
+    /// Never: the field's components are inserted before they are taken.
     pub fn analyze_capped(
         &self,
         cache: &mut ComponentCache,
@@ -280,11 +287,10 @@ impl CustomAnalyzer {
                 .components
                 .insert(field.to_owned(), (created, Attributes::default()));
         }
-        let Some((stream, attributes)) = cache.components.get_mut(field) else {
-            return Err(fail(AnalysisError::Unsupported(
-                "lost components".to_owned(),
-            )));
-        };
+        let (stream, attributes) = cache
+            .components
+            .get_mut(field)
+            .expect("the field's components were inserted above");
         stream.set_reader(reader).map_err(fail)?;
         let mut tokens = Vec::new();
         let outcome = consume_at_most(stream.as_mut(), attributes, &mut tokens, limit);

@@ -33,11 +33,13 @@ pub(crate) fn syntax_message(description: &str, index: i64, pattern: &str) -> St
     message
 }
 
-/// A refusal: a match past the port's depth bound, where Java's outcome
-/// depends on its stack (`docs/analysis/java-regex.md` §9), or a
-/// compilation that reads past the parser's array.
+/// A decided refusal (`R-analysis-undecidable`): a pattern past the
+/// port's nesting or depth bound, where Java's outcome depends on the
+/// consumer JVM's thread stack (`docs/analysis/java-regex.md` §9).
 fn matching_failure(error: &RegexError) -> AnalysisError {
-    AnalysisError::Unsupported(format!("the pattern did not produce a verdict: {error}"))
+    AnalysisError::Unsupported(format!(
+        "a pattern whose outcome in Java depends on the consumer JVM's thread stack: {error}"
+    ))
 }
 
 /// What Lucene hands the matcher. A read past its end (`\b{g}` after a
@@ -100,6 +102,13 @@ fn compile(text: &str, ignore_case: bool) -> AnalysisResult<Pattern> {
             )
             .into())
         }
+        // `Pattern.compile` reading past its array throws, and no
+        // `getPattern` catches it.
+        Err(RegexError::IndexOutOfBounds(read)) => Err(JavaException::new(
+            "java.lang.ArrayIndexOutOfBoundsException",
+            read.string_message(),
+        )
+        .into()),
         Err(error) => Err(matching_failure(&error)),
     }
 }

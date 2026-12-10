@@ -325,7 +325,12 @@ static WORD_DATA: OnceLock<Option<ThaiBreakData>> = OnceLock::new();
 /// copied out of the image's JDK by `WordBreakData.java`. Every locale
 /// without break data of its own — `fr_FR`, `nl_NL` and the root locale
 /// on the image — gets a `RuleBasedBreakIterator` over it.
-pub(super) fn word_break_data() -> Option<&'static ThaiBreakData> {
+///
+/// # Panics
+///
+/// Never: the embedded bytes are the JDK's, which decode (the Thai
+/// module's tests run every iterator over them).
+pub(super) fn word_break_data() -> &'static ThaiBreakData {
     WORD_DATA
         .get_or_init(|| {
             Some(ThaiBreakData {
@@ -334,4 +339,5 @@ pub(super) fn word_break_data() -> Option<&'static ThaiBreakData> {
             })
         })
         .as_ref()
+        .expect("the JDK's base word break data decodes")
 }

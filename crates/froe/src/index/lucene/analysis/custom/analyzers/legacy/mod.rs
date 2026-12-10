@@ -59,7 +59,7 @@ impl TokenStream for LegacyStemFilter {
         }
         if !attributes.keyword {
             let stem = match &mut self.stemmer {
-                LegacyStemmer::French(stemmer) => stemmer.stem(&attributes.term)?,
+                LegacyStemmer::French(stemmer) => stemmer.stem(&attributes.term),
                 LegacyStemmer::Dutch(stemmer) => stemmer.stem(&attributes.term)?,
             };
             if stem != *attributes.term {

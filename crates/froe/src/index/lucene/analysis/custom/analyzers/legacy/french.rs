@@ -2,7 +2,6 @@
 //! deprecated): the pre-3.1 French stemmer, on UTF-16 units as Java's
 //! `StringBuilder` holds them.
 
-use super::super::super::error::AnalysisResult;
 use super::super::super::jdk_character::{is_letter, is_upper_case};
 use super::lower_case::java_lower_case;
 
@@ -159,11 +158,11 @@ pub(crate) struct FrenchStemmer {
 
 impl FrenchStemmer {
     /// `FrenchStemmer.stem(term)`.
-    pub(crate) fn stem(&mut self, term: &[u16]) -> AnalysisResult<Vec<u16>> {
+    pub(crate) fn stem(&mut self, term: &[u16]) -> Vec<u16> {
         if !is_stemmable(term) {
-            return Ok(term.to_vec());
+            return term.to_vec();
         }
-        self.buffer = java_lower_case(term)?;
+        self.buffer = java_lower_case(term);
         self.modified = false;
         self.suite = false;
         treat_vowels(&mut self.buffer);
@@ -182,7 +181,7 @@ impl FrenchStemmer {
         }
         self.step5();
         self.step6();
-        Ok(self.buffer.clone())
+        self.buffer.clone()
     }
 
     /// `setStrings()`: the regions of the current buffer.

@@ -23,12 +23,11 @@ pub(crate) struct WordBreakIterator {
 }
 
 impl WordBreakIterator {
-    /// The word instance after `setText(text)`; `None` only if the
-    /// embedded rule tables were not what the JDK ships.
-    pub(crate) fn new(text: &[u16]) -> Option<Self> {
-        let mut breaker = ThaiBreakIterator::new(word_break_data()?);
+    /// The word instance after `setText(text)`.
+    pub(crate) fn new(text: &[u16]) -> Self {
+        let mut breaker = ThaiBreakIterator::new(word_break_data());
         breaker.set_text(text);
-        Some(Self { breaker })
+        Self { breaker }
     }
 
     /// `isBoundary(offset)`, for an offset within the text.

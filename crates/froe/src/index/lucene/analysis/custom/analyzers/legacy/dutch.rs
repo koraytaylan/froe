@@ -88,7 +88,7 @@ pub(crate) struct DutchStemmer {
 impl DutchStemmer {
     /// `DutchStemmer.stem(term)`.
     pub(crate) fn stem(&mut self, term: &[u16]) -> AnalysisResult<Vec<u16>> {
-        let term = java_lower_case(term)?;
+        let term = java_lower_case(term);
         if !term.iter().all(|&unit| is_letter(u32::from(unit))) {
             return Ok(term);
         }

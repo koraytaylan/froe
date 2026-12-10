@@ -260,7 +260,7 @@ fn loaded(
         ClassMark::Interface => class(true),
         _ if !initialize => class(false),
         ClassMark::FailingInitialiser => Err(ClassFailure::Unsupported(format!(
-            "class {name}, whose static initialiser fails in the image"
+            "class {name}, whose static initialiser fails in the image, so what the JVM throws depends on what it was asked before"
         ))),
         ClassMark::Linkage(missing) => {
             let cause = match load(&missing.replace('/', "."), false) {

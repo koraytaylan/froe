@@ -117,8 +117,19 @@ impl LanguageFilterFactory {
         &self,
         resources: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Box<dyn LanguageFilter>, BuildError> {
-        let arguments = FactoryArguments::new(self.arguments.clone())?;
-        language::build(self.name, arguments, &ReadResources(resources))
+        language::build(self.name, self.arguments(), &ReadResources(resources))
+    }
+
+    /// What the constructor read, as `language::build` takes it.
+    ///
+    /// # Panics
+    ///
+    /// Never: the only argument `FactoryArguments::new` parses is
+    /// `luceneMatchVersion`, which the constructor wrote as a
+    /// [`Version`]'s own name.
+    fn arguments(&self) -> FactoryArguments {
+        FactoryArguments::new(self.arguments.clone())
+            .expect("luceneMatchVersion is a Version's own name")
     }
 
     /// `SnowballPorterFilterFactory.inform`: the stemmer class through the
@@ -138,18 +149,23 @@ impl LanguageFilterFactory {
 
     /// Builds the filter once with Oak's loader, keeping every resource it
     /// opened; a resource that fails to open fails as Oak's loader fails.
+    ///
+    /// # Panics
+    ///
+    /// Never: a resource is missing only after the loader failed to open
+    /// it, which the recording loader keeps; and the `Snowball` and
+    /// `Hunspell` builds answer no configuration error here, because the
+    /// constructor read and checked every argument they take, `inform`
+    /// found the stemmer class first and every class the bundle holds
+    /// under `org.tartarus.snowball.ext` is a ported program
+    /// (`every_snowball_class_of_the_bundle_is_a_ported_program`).
     fn read_through(&mut self, loader: &ResourceLoader<'_>) -> AnalysisResult<()> {
         let recording = RecordingLoader {
             loader,
             opened: RefCell::new(BTreeMap::new()),
             failure: RefCell::new(None),
         };
-        let built = language::build(
-            self.name,
-            FactoryArguments::new(self.arguments.clone())
-                .map_err(|error| refused(self.name, &error))?,
-            &recording,
-        );
+        let built = language::build(self.name, self.arguments(), &recording);
         match built {
             Ok(_) => {
                 self.resources = recording.opened.into_inner();
@@ -158,19 +174,21 @@ impl LanguageFilterFactory {
             Err(BuildError::MissingResource { name }) => Err(recording
                 .failure
                 .into_inner()
-                .unwrap_or_else(|| AnalysisError::Unsupported(format!("resource {name}")))),
+                .unwrap_or_else(|| panic!("the loader's failure to open {name} is recorded"))),
             Err(BuildError::Java(exception)) => Err(exception.into()),
-            Err(error) => Err(refused(self.name, &error)),
+            Err(BuildError::Undecidable { reason }) => Err(undecidable(self.name, &reason)),
+            Err(other) => panic!("the {} factory's inform answered {other}", self.name),
         }
     }
 }
 
 impl TokenFilterFactory for LanguageFilterFactory {
+    /// The filter over the resources `inform` read: the build the
+    /// constructor (or `inform`) already ran, which cannot fail again.
     fn create(&self, input: Box<dyn TokenStream>) -> AnalysisResult<Box<dyn TokenStream>> {
-        let filter = self.build(&self.resources).map_err(|error| match error {
-            BuildError::Java(exception) => exception.into(),
-            other => refused(self.name, &other),
-        })?;
+        let filter = self
+            .build(&self.resources)
+            .unwrap_or_else(|error| panic!("the {} factory built before: {error}", self.name));
         Ok(Box::new(LanguageTokenFilter::new(input, filter)))
     }
 
@@ -225,22 +243,28 @@ fn read_arguments(
     Ok(Informed::No)
 }
 
-/// A constructor-time refusal of `language::build`: the constructors'
+/// A constructor-time failure of `language::build`: the constructors'
 /// checks throw `IllegalArgumentException` with the message it carries.
+///
+/// # Panics
+///
+/// Never: a factory built whole by its constructor is one `language`
+/// answers to (`every_language_factory_is_registered_with_a_constructor`),
+/// opens no resource and compiles no affix condition — only `inform`
+/// reads resources, and only Hunspell's affixes are patterns.
 fn constructor_refusal(name: &str, error: BuildError) -> JavaException {
     match error {
         BuildError::Configuration { message } => JavaException::illegal_argument(message),
         BuildError::Java(exception) => exception,
-        other => JavaException::refusal(format!("the {name} factory: {other}")),
+        other => panic!("the {name} factory's constructor answered {other}"),
     }
 }
 
-/// A refusal of `language::build` after the constructor that is not one
-/// of Java's exceptions: an affix condition past the regular-expression
-/// port's bounds, where Java's outcome depends on its stack.
-fn refused(name: &str, error: &BuildError) -> AnalysisError {
+/// A decided refusal of `language::build` (`R-analysis-undecidable`):
+/// Java's outcome depends on the consumer JVM's thread stack.
+fn undecidable(name: &str, reason: &str) -> AnalysisError {
     AnalysisError::Unsupported(format!(
-        "the {name} factory's resources reach past what froe decides ({error})"
+        "the {name} factory's {reason}, which depends on the consumer JVM"
     ))
 }
 
@@ -374,6 +398,85 @@ mod tests {
     use super::super::ENTRIES;
     use crate::index::lucene::analysis::language;
 
+    /// Every `org.tartarus.snowball.ext.*Stemmer` the bundle holds — the
+    /// classes `inform`'s `findClass` finds — builds as a Snowball filter,
+    /// so `read_through` never meets the build's unknown-language answer.
+    #[test]
+    fn every_snowball_class_of_the_bundle_is_a_ported_program() {
+        struct Nothing;
+        impl language::ResourceLoader for Nothing {
+            fn open(&self, _: &str) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let bundles = include_str!("../data/osgi/bundles.txt");
+        let languages: Vec<&str> = bundles
+            .lines()
+            .skip_while(|line| *line != "@ org/tartarus/snowball/ext/")
+            .skip(1)
+            .take_while(|line| !line.starts_with('@') && !line.starts_with("source "))
+            .map(|line| {
+                line.strip_suffix("Stemmer.class")
+                    .unwrap_or_else(|| panic!("{line} is a stemmer"))
+            })
+            .collect();
+        assert_eq!(languages.len(), 23, "{languages:?}");
+        for name in languages {
+            let arguments = language::FactoryArguments::from_pairs(&[
+                ("language", name),
+                ("luceneMatchVersion", "LUCENE_47"),
+            ])
+            .expect("arguments");
+            assert!(
+                language::build("snowballporter", arguments, &Nothing).is_ok(),
+                "{name}"
+            );
+        }
+    }
+
+    /// A Hunspell affix condition nested past the regular-expression
+    /// port's bound is refused as depending on the consumer JVM's stack.
+    #[test]
+    fn an_affix_condition_past_the_bound_is_refused_as_undecidable() {
+        let file = |text: String| AnalyzerNode {
+            properties: Vec::new(),
+            children: vec![(
+                "jcr:content".to_owned(),
+                AnalyzerNode {
+                    properties: vec![(
+                        "jcr:data".to_owned(),
+                        PropertyValue::Binary(text.into_bytes()),
+                    )],
+                    children: Vec::new(),
+                },
+            )],
+        };
+        let condition = format!("{}a{}", "(".repeat(101), ")".repeat(101));
+        let mut node = chain(
+            "HunspellStem",
+            &[
+                ("name", "HunspellStem"),
+                ("dictionary", "words.dic"),
+                ("affix", "words.aff"),
+            ],
+        );
+        let filter = &mut node.children[1].1.children[0].1;
+        filter
+            .children
+            .push(("words.dic".to_owned(), file("1\nfoo/A\n".to_owned())));
+        filter.children.push((
+            "words.aff".to_owned(),
+            file(format!("SET UTF-8\nSFX A Y 1\nSFX A 0 s {condition}\n")),
+        ));
+        match create_instance(&node) {
+            Err(AnalysisError::Unsupported(reason)) => {
+                assert!(reason.contains("thread stack"), "{reason}");
+                assert!(reason.contains("consumer JVM"), "{reason}");
+            }
+            other => panic!("expected the stack refusal, got {:?}", other.map(|_| ())),
+        }
+    }
+
     /// A node with `tokenizer` whitespace and one filter with properties.
     fn chain(filter: &str, properties: &[(&str, &str)]) -> AnalyzerNode {
         let string = |value: &str| PropertyValue::String(value.to_owned());
@@ -416,9 +519,10 @@ mod tests {
                 .iter()
                 .find(|entry| entry.name == name)
                 .unwrap_or_else(|| panic!("{name} is not in the SPI"));
-            assert!(entry.construct.is_some(), "{name}");
+            // The constructor is the entry's by type.
+            let _: crate::index::lucene::analysis::custom::registry::Constructor<_> =
+                entry.construct;
         }
-        assert!(ENTRIES.iter().all(|entry| entry.construct.is_some()));
     }
 
     #[test]

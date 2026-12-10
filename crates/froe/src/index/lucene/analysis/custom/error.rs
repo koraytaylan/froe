@@ -236,8 +236,11 @@ pub enum AnalysisError {
     /// What Oak's Java code throws, which a caller treats exactly as Oak
     /// treats that exception.
     Java(JavaException),
-    /// A configuration froe cannot reproduce exactly — a class or resource
-    /// outside what the port carries. The caller refuses rather than guess.
+    /// A configuration whose outcome in the image depends on the consumer
+    /// JVM or deployment rather than on the definition and the content —
+    /// the heap, the thread stack, the deployment's files, the JVM's
+    /// history. The caller refuses it by name (`R-analysis-undecidable`,
+    /// or `R-hyphenation-xml` for a hyphenation grammar's XML).
     Unsupported(String),
 }
 
@@ -251,7 +254,12 @@ impl fmt::Display for AnalysisError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Java(exception) => write!(formatter, "{exception}"),
-            Self::Unsupported(what) => write!(formatter, "not reproducible by froe: {what}"),
+            Self::Unsupported(what) => {
+                write!(
+                    formatter,
+                    "decided by the consumer JVM or deployment: {what}"
+                )
+            }
         }
     }
 }

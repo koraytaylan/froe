@@ -33,7 +33,7 @@ use std::sync::Arc;
 use super::chain::{AnalyzerKind, CustomAnalyzer};
 use super::char_array_set::CharArraySet;
 use super::definition::{AnalyzerNode, STOPWORDS, version_of};
-use super::error::{AnalysisError, AnalysisResult, JavaException};
+use super::error::{AnalysisResult, JavaException};
 use super::resources::blob_of;
 use super::version::Version;
 use super::word_lists::word_set_from_replacement_text;
@@ -330,6 +330,11 @@ const VERSION_CLASS: &str = "org.apache.lucene.util.Version";
 const CHAR_ARRAY_SET_CLASS: &str = "org.apache.lucene.analysis.util.CharArraySet";
 
 /// `findClass`: the class, or the `RuntimeException` it raises.
+///
+/// # Panics
+///
+/// Never: `osgi::find_class` accepts a class only when [`CLASSES`] lists
+/// its name, and any other class is its `ClassCastException`.
 fn find_class(name: Option<&str>) -> AnalysisResult<&'static AnalyzerClass> {
     let Some(name) = name else {
         return Err(JavaException::runtime("Cannot load class: null")
@@ -339,10 +344,10 @@ fn find_class(name: Option<&str>) -> AnalysisResult<&'static AnalyzerClass> {
     let class = super::osgi::find_class(name, |class| {
         class.in_oak_lucene() && CLASSES.iter().any(|known| known.name == class.name)
     })?;
-    CLASSES
+    Ok(CLASSES
         .iter()
         .find(|known| known.name == class.name)
-        .ok_or_else(|| AnalysisError::Unsupported(format!("analyzer class {name}")))
+        .expect("find_class accepted only a class CLASSES lists"))
 }
 
 /// `loadStopwordSet(node.getChildNode("stopwords"), "stopwords", version)`.

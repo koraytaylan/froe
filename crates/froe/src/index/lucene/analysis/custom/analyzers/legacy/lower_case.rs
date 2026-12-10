@@ -11,7 +11,6 @@
 //! string — on the image, a `RuleBasedBreakIterator` over the base word
 //! rules for both locales ([`WordBreakIterator`]).
 
-use super::super::super::error::{AnalysisError, AnalysisResult};
 use super::super::super::filters::WordBreakIterator;
 use super::super::super::jdk_character::{
     LOWERCASE_LETTER, TITLECASE_LETTER, UPPERCASE_LETTER, char_count, code_point_at,
@@ -28,7 +27,7 @@ const SMALL_SIGMA: u32 = 0x03c3;
 const CAPITAL_I_WITH_DOT: u32 = 0x0130;
 
 /// `"text".toLowerCase(locale)`.
-pub(crate) fn java_lower_case(units: &[u16]) -> AnalysisResult<Vec<u16>> {
+pub(crate) fn java_lower_case(units: &[u16]) -> Vec<u16> {
     let mut lowered = Vec::with_capacity(units.len());
     let mut at = 0;
     while at < units.len() {
@@ -36,11 +35,7 @@ pub(crate) fn java_lower_case(units: &[u16]) -> AnalysisResult<Vec<u16>> {
         match point {
             CAPITAL_I_WITH_DOT => lowered.extend_from_slice(&[0x69, 0x0307]),
             CAPITAL_SIGMA => {
-                let mut words = WordBreakIterator::new(units).ok_or_else(|| {
-                    AnalysisError::Unsupported(
-                        "the JDK's word break rules did not decode".to_owned(),
-                    )
-                })?;
+                let mut words = WordBreakIterator::new(units);
                 let sigma = if is_final_cased(units, at, &mut words) {
                     FINAL_SIGMA
                 } else {
@@ -52,7 +47,7 @@ pub(crate) fn java_lower_case(units: &[u16]) -> AnalysisResult<Vec<u16>> {
         }
         at += char_count(point);
     }
-    Ok(lowered)
+    lowered
 }
 
 /// `ConditionalSpecialCasing.isCased`.
@@ -142,11 +137,11 @@ mod tests {
         for line in text.lines() {
             let fields: Vec<&str> = line.split('\t').collect();
             let input = unescape(fields[0]);
-            let lowered = java_lower_case(&input).unwrap();
+            let lowered = java_lower_case(&input);
             if lowered != unescape(fields[1]) || lowered != unescape(fields[2]) {
                 differences.push(format!("lower case of {}", fields[0]));
             }
-            let mut words = WordBreakIterator::new(&input).unwrap();
+            let mut words = WordBreakIterator::new(&input);
             let boundaries: Vec<String> = (0..=input.len())
                 .filter(|&offset| words.is_boundary(offset))
                 .map(|offset| offset.to_string())
