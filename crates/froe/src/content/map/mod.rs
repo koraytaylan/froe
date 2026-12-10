@@ -110,12 +110,17 @@ pub(crate) fn map_size_with_maximum_work(
 
 /// Looks up the entry named `name`, returning the record identifier it
 /// maps to, or `None` when the map has no such entry.
+///
+/// A Java-only tree name (`crate::java_name`) finds the entry froe wrote
+/// for it: its stored key under the hash of its Java string — an entry no
+/// Java lookup finds, which only froe's own bookkeeping names.
 pub fn map_entry(
     provider: &dyn SegmentProvider,
     map_identifier: RecordIdentifier,
     name: &str,
 ) -> Result<Option<RecordIdentifier>> {
     let hash = map_entry_hash(name);
+    let name = &*crate::java_name::stored_form(name);
     let mut current = map_identifier;
     for _ in 0..MAXIMUM_WALK_LENGTH {
         let view = provider.segment(current.segment)?;
@@ -165,6 +170,84 @@ pub fn map_entry(
         return leaf_entry(provider, &view, current, size, hash, name);
     }
     Err(walk_too_long(map_identifier))
+}
+
+/// The shape of a stored map record, its entries as `(name, stored hash)`
+/// in storage order: what Oak's segment writer starts from when it
+/// updates the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MapLayout {
+    /// A leaf at `level`.
+    Leaf {
+        level: u32,
+        entries: Vec<(String, u32)>,
+    },
+    /// A branch at `level`: its 32 buckets, absent ones `None`.
+    Branch {
+        level: u32,
+        buckets: Vec<Option<MapLayout>>,
+    },
+    /// A diff: one entry overlaid on its base.
+    Diff {
+        entry: (String, u32),
+        base: Box<MapLayout>,
+    },
+}
+
+/// Reads the shape of the map record `map_identifier`.
+pub(crate) fn map_layout(
+    provider: &dyn SegmentProvider,
+    map_identifier: RecordIdentifier,
+) -> Result<MapLayout> {
+    layout_at(provider, map_identifier, 0)
+}
+
+fn layout_at(
+    provider: &dyn SegmentProvider,
+    identifier: RecordIdentifier,
+    depth: u32,
+) -> Result<MapLayout> {
+    if depth > MAXIMUM_LEVEL + 1 {
+        return Err(walk_too_long(identifier));
+    }
+    let view = provider.segment(identifier.segment)?;
+    let number = identifier.record_number;
+    let head = view.read_u32(number, 0)?;
+    if head == DIFF_HEAD {
+        let hash = view.read_u32(number, 4)?;
+        let key = view.read_record_identifier(number, 8, 0)?;
+        let base = view.read_record_identifier(number, 8, 2)?;
+        return Ok(MapLayout::Diff {
+            entry: (provider.string(key)?.as_ref().to_owned(), hash),
+            base: Box::new(layout_at(provider, base, depth + 1)?),
+        });
+    }
+    let size = head & SIZE_MASK;
+    let level = head >> LEVEL_SHIFT;
+    if size > BUCKETS_PER_LEVEL && level < MAXIMUM_LEVEL {
+        let bitmap = view.read_u32(number, 4)?;
+        let mut buckets = Vec::with_capacity(BUCKETS_PER_LEVEL as usize);
+        let mut position = 0;
+        for index in 0..BUCKETS_PER_LEVEL {
+            if bitmap & (1 << index) == 0 {
+                buckets.push(None);
+                continue;
+            }
+            let bucket = view.read_record_identifier(number, 8, position)?;
+            position += 1;
+            buckets.push(Some(layout_at(provider, bucket, depth + 1)?));
+        }
+        return Ok(MapLayout::Branch { level, buckets });
+    }
+    let size = size as usize;
+    let identifiers_base = 4 + size * 4;
+    let mut entries = Vec::with_capacity(size);
+    for position in 0..size {
+        let hash = view.read_u32(number, 4 + position * 4)?;
+        let key = view.read_record_identifier(number, identifiers_base, position * 2)?;
+        entries.push((provider.string(key)?.as_ref().to_owned(), hash));
+    }
+    Ok(MapLayout::Leaf { level, entries })
 }
 
 /// Searches a leaf's sorted hash array for `hash`, then compares key

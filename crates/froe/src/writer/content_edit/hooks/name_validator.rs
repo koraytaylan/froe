@@ -67,8 +67,10 @@ impl NameValidator {
         Ok(Self { prefixes })
     }
 
-    /// `checkValidName`.
+    /// `checkValidName`, of the name as the hooks read it back: a
+    /// Java-only name by its stored form ([`crate::java_name`]).
     fn check_name(&self, path: &ContentPath, name: &str) -> EditResult<()> {
+        let name = &*crate::java_name::stored_form(name);
         let local = match name.find(':') {
             Some(0) => &name[1..],
             Some(colon) => {

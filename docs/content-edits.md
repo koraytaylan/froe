@@ -314,9 +314,19 @@ a lone surrogate, which the segment writer stores as `?` under the hash
 of the Java string. froe settles it as Oak's commit does: as the root's
 only child the folder is stored and found as `?…`; among several children
 Oak's own hooks miss it by that hash and refuse the commit
-(`OakConstraint0021` on an empty `?…` node typed `rep:User`). A version
-history whose `jcr:uuid` splits a character is placed the same way, and
-the commit fails on the identifier (`OakConstraint0012`).
+(`OakConstraint0021` on an empty `?…` node typed `rep:User`). Oak's
+session flushes its root to the segment writer on every query with
+pending changes — each `getAuthorizable` of an ID the batch did not
+create, each principal lookup — and past 10000 updates; froe replays
+those writes, so the folder is then found as Oak finds it: a later write
+that rebuilds the leaf stores it where `?…` finds it, a second creation
+under the cut makes a second folder that the commit's hooks mirror into
+the first (`OakConstraint0001`), and an object created below the cut is
+disconnected (`IllegalStateException`), also when the flush falls inside
+one operation. Two entries of one name and hash in one leaf are ordered
+by Oak's random record identifiers and refused (`R-um-java-order`). A
+version history whose `jcr:uuid` splits a character is placed the same
+way, and the commit fails on the identifier (`OakConstraint0012`).
 
 ### Examples
 
@@ -694,6 +704,7 @@ reproducing a JVM limit of the consumer's:
 | `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
 | `R-analysis-undecidable` | An analyzer whose answer in the image depends on the consumer JVM or deployment: an n-gram tokenizer buffer whose allocation depends on the heap, a mapping file looked up on the deployment's file system, a regular expression or Hunspell affix condition past the depth Java's thread stack reaches, a class whose failing static initialiser answers by the JVM's history; the refusal names which. Nothing the port lacks is refused under it: Oak's own exceptions are reproduced | Oak's tokens, or its exception, depend on that JVM or deployment, not on the definition and the content |
 | `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides, an entry of a jar archive the deployment ships — its JDK's `jmods` and `lib` archives and its OSGi bundles); the refusal names which. Nothing the port lacks is refused under it: `x-JISAutoDetect` reads are followed until they settle, and what only the image's own DTD text or partly carried files could hold is proven impossible | The deployment's file system, network, framework state and installed classes and files, not the definition or the content, decide Oak's answer |
+| `R-um-java-order` | An authorizable root's child map whose write leaves two entries of one name and one hash in one leaf: a folder an intermediate path cut inside a supplementary character left (stored `?…` under its Java string's hash) and a namesake `?…`, rehashed together when a branch's buckets merge back into a leaf | `MapEntry.compareTo` orders the two by their record identifiers, which the segment store's random identifiers decide, and that order decides which one the commit's hooks find by the name |
 | `R-lucene-ram-flush` | A commit to a synchronous `lucene` definition whose writer session fills Lucene's 16 MiB RAM buffer (or the deletes' share of it) after one call with compressed object references and after another without | `RamUsageEstimator` sizes the deletes, norms and doc values Lucene counts by the consumer JVM's object reference size — 4 bytes with compressed oops, 8 with a heap past 32 GiB or `-XX:-UseCompressedOops` — which froe cannot see. Where both sizes flush (or apply the deletes) at the same calls, froe writes the segments Oak writes |
 | `R-merge-scheduling` | A commit to a synchronous `lucene` definition with `useInSuggest` whose suggester update is due, whose near-real-time reader chooses a merge, and whose deletes reach a document of that merge's segments; or any commit whose writer fills the RAM buffer before `close` and then finds a merge | Oak's `ConcurrentMergeScheduler` (one thread, as Sling's copy-on-write `IndexCopier` configures it) runs the merge beside the commit's own thread: whether the merge's `_mergeInit` or the writer's `close` applies those deletes first — which decides the segments merged and the commit's `version` — is the consumer JVM's thread scheduling. Every other commit, a merge without such deletes and several merges of one reader included, is written as Oak writes it |
 | `R-lucene-transient-upload` | With `--data-store`, a commit to a synchronous `lucene` definition in which a file Lucene writes and deletes before the commit (a flushed segment's per-format files, a segment merged away, a superseded deletions file) would be a data-store record: its content and 16 key bytes past `minRecordLength` | Oak's copy-on-write directory uploads each closed file on its copier thread and skips it only if Lucene deleted it first, so whether the data store gains the record and the blob-id tracker its line is the consumer JVM's thread scheduling. Within `minRecordLength` an upload leaves no trace, and froe writes what Oak writes |
