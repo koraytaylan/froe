@@ -1,8 +1,16 @@
-//! libjpeg 6b's marker reader (`jdmarker.c`) as the JDK configures it:
-//! `APP0` and `APP14` examined (`get_interesting_appn`), `APP1` saved with
-//! no data (the JDK's `IS_EXIF` test reads only its presence), `APP2` saved
-//! up to 65535 bytes (`jpeg_save_markers` for ICC profiles), `COM`, `DAC`
-//! (arithmetic coding is not compiled in) and `DNL` skipped.
+//! libjpeg 6b's marker reader (`jdmarker.c` of the Independent JPEG Group's
+//! release 6b, `jpegsrc.v6b.tar.gz`; IJG licence, see `THIRD-PARTY.md`) as
+//! the JDK configures it: `APP0` and `APP14` examined
+//! (`get_interesting_appn`), `APP1` saved with no data (the JDK's `IS_EXIF`
+//! test reads only its presence), `APP2` saved up to 65535 bytes
+//! (`jpeg_save_markers` for ICC profiles), `COM`, `DAC` (arithmetic coding
+//! is not compiled in) and `DNL` skipped.
+//!
+//! The JDK's copy of `jdmarker.c` carries only the IJG notice and differs
+//! from release 6b in three observable ways, which this port reproduces: an
+//! unknown marker is a warning, not an error; a scan naming the same
+//! component twice is rejected (`JERR_BAD_COMPONENT_ID`); and the `APP0`
+//! rule below.
 //!
 //! Every reader works on a local cursor and synchronises the source only
 //! when it is done; an error leaves the source where the marker's

@@ -189,7 +189,7 @@ jobs:
           else
             cp "target/${{ matrix.target }}/release/froe" "$name/"
           fi
-          cp README.md LICENSE "$name/"
+          cp -R README.md LICENSE NOTICE THIRD-PARTY.md LICENSES "$name/"
           if [ "${{ matrix.archive }}" = "zip" ]; then
             7z a "$name.zip" "$name"
           else
