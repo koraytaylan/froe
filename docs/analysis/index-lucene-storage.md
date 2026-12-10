@@ -441,13 +441,45 @@ non-`0x` id to the `BlobDeletionCallback`, which appends it to
 `<index dir>/deleted-blobs` on the deployment's file system, outside the
 store; froe writes nothing there.
 
-**Offline.** `froe index reindex` (its Lucene arm) and `froe index import`
-take no data store. In a store whose archives reference external binaries
-Oak's async indexer and its importer (`LuceneIndexImporter.copyDirectory`,
-given the blob store) write the files into the blob store, so both refuse
-at plan time (`R-external-blob-store`) rather than write them into
-segments; `froe apply --data-store` writes a synchronous definition's files
-as above.
+**Offline.** `froe index reindex --data-store` and `froe index import
+--data-store` write every Lucene file the same way; without the flag, a
+store whose archives reference external binaries is refused at plan time
+(`R-external-blob-store`) rather than written into segments. What
+surrounds the write differs by path, read from oak-lucene 1.90.0:
+
+* **The async indexer** (`AsyncIndexUpdate` → `IndexUpdate` →
+  `LuceneIndexEditorProvider`) builds the same `DefaultDirectoryFactory`
+  with the same `IndexCopier` whether or not it reindexes —
+  `wrapForWrite(…, reindex, …)` uses the flag only to register the local
+  directory for cleanup and to choose a log level — and the same deleted-blob
+  collector callback. A reindex is one writer close: Lucene flushes the
+  segment, writes its per-format files, folds them into `.cfs`/`.cfe` and
+  deletes them, and the copier races those deletions exactly as on the
+  content-edit path. froe's rebuild records each file as its writer closes
+  it, refuses a per-format file (`.cfe`'s table) or any other file written
+  and dropped that a record would hold (`R-lucene-transient-upload`) before
+  the first record is written, refuses at plan time on the marking above
+  (`R-lucene-active-deletion`, against the head and the definition's own
+  `:data`), and writes the kept files in close order.
+  `CopyOnWriteDirectory.close` waits for its uploads, and each
+  `IndexUpdate` closes its reindexed definitions' writers in the iteration
+  order of its `HashMap<String, Editor> reindex` (keys
+  `<parent>/oak:index/<name>`, inserted in `oak:index` child order), the
+  root's before a nested one's; froe appends the tracker lines in that
+  order. Lanes run on their own threads, so between lanes any order is one
+  Oak produces.
+* **The importer** (`LuceneIndexImporter.copyDirectory`) opens a plain
+  `OakDirectory` with `BlobDeletionCallback.NOOP`: no copier, so no
+  transient file, and no marking, whatever the collector's flag. It copies
+  `FSDirectory.listAll()` — `File.list`, the platform's directory order —
+  for each directory `File.listFiles` gives, for each index of each lane in
+  `IndexImporter`'s `ArrayListValuedHashMap` (lanes in `HashMap` order,
+  indexes in `IndexerInfo.getIndexes`'s `LinkedHashMap`, itself in
+  `File.listFiles` order); froe tracks the records in that order, listing
+  the input as Oak would on the same file system.
+
+`froe content edit --data-store` writes a synchronous definition's files as
+above.
 
 ## 5. The consistency check
 

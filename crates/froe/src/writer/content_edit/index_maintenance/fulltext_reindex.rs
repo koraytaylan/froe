@@ -117,6 +117,8 @@ pub(super) fn reindex<Sink: SegmentSink>(
             files: outcome.written.keys().cloned().collect(),
             segment_bytes,
             facet_dimensions: walked.facet_dimensions,
+            // The batch reports its data-store writes itself.
+            uploads: Vec::new(),
         },
         directory,
     })

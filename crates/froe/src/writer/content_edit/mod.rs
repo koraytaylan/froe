@@ -42,7 +42,7 @@ mod system;
 mod tree;
 pub(crate) use tree::{
     DataStore, ExternalBlobProblem, ExternalSource, external_content, external_source,
-    uses_external_blob_store,
+    track_blob_identifiers, uses_external_blob_store,
 };
 mod users;
 mod version;

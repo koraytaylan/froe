@@ -240,6 +240,24 @@ impl BinaryTextPolicy {
         self
     }
 
+    /// The same, Oak's extraction reading external binaries from
+    /// `data_store`, as `DataStoreBlobStore` does.
+    #[must_use]
+    pub(crate) fn reading_external_from(
+        mut self,
+        data_store: &crate::writer::content_edit::DataStore,
+    ) -> Self {
+        if let Some(extraction) = &mut self.extraction {
+            let data_store = data_store.clone();
+            let read = move |identifier: &str| {
+                crate::writer::content_edit::external_content(Some(&data_store), identifier)
+                    .map_err(|problem| format!("{problem:?}"))
+            };
+            extraction.reader = Arc::new(StoreBlobs::with_external(Arc::new(read)));
+        }
+        self
+    }
+
     /// The same, with Oak's extraction configured for the definition at
     /// `definition_path` — a policy built for every definition of a run
     /// before any was read.

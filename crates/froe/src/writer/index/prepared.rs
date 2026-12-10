@@ -31,8 +31,10 @@ use crate::error::{Error, Result};
 use crate::index::inventory::IndexInventory;
 use crate::progress::{DiscardedProgress, ProgressObserver};
 use crate::store::Repository;
+use crate::writer::content_edit::DataStore;
 use crate::writer::index::ReindexOptions;
 use crate::writer::index::counter_builder::CounterBuilder;
+use crate::writer::index::lucene_data_store;
 use crate::writer::index::plan::{
     NoWorkReason, ReindexAction, ReindexPlan, ReindexWarning, work_directory_estimate,
 };
@@ -66,7 +68,14 @@ pub fn plan_reindex_with_progress(
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
     let repository = Repository::open(&directory)?;
-    build_plan(&directory, &repository, options, observer)
+    let data_store = lucene_data_store::open(&repository, options.data_store())?;
+    build_plan(
+        &directory,
+        &repository,
+        options,
+        data_store.as_ref(),
+        observer,
+    )
 }
 
 /// The plan, from a store already open read-only.
@@ -74,6 +83,7 @@ fn build_plan(
     directory: &Path,
     repository: &Repository,
     options: &ReindexOptions,
+    data_store: Option<&DataStore>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ReindexPlan> {
     let super_root = repository.head();
@@ -93,7 +103,7 @@ fn build_plan(
     let mut actions = Vec::with_capacity(selection.selected.len());
     let mut peak_estimate = 0u64;
     for selected in &selection.selected {
-        let action = plan_one(repository, selected, options, observer)?;
+        let action = plan_one(repository, selected, options, data_store, observer)?;
         if let ReindexAction::Rebuild { entry_bytes, .. } = &action {
             peak_estimate = peak_estimate.max(work_directory_estimate(
                 *entry_bytes,
@@ -164,6 +174,7 @@ fn plan_one(
     repository: &Repository,
     selected: &crate::writer::index::selection::SelectedIndex,
     options: &ReindexOptions,
+    data_store: Option<&DataStore>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ReindexAction> {
     let path = selected.definition.path.clone();
@@ -194,7 +205,14 @@ fn plan_one(
     let state_root = crate::content::node::NodeState::new(repository, state_record);
 
     if selected.definition.index_type.as_ref() == Some(&crate::index::IndexType::Lucene) {
-        return plan_lucene(repository, selected, &state_root, options, observer);
+        return plan_lucene(
+            repository,
+            selected,
+            &state_root,
+            options,
+            data_store,
+            observer,
+        );
     }
 
     let (entries, entry_bytes) = match selected.definition.index_type.as_ref() {
@@ -252,14 +270,29 @@ fn plan_lucene(
     selected: &crate::writer::index::selection::SelectedIndex,
     state_root: &crate::content::node::NodeState<'_>,
     options: &ReindexOptions,
+    data_store: Option<&DataStore>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ReindexAction> {
-    crate::writer::index::lucene_directory::refuse_in_external_blob_store(
-        repository,
-        &selected.definition.path,
-    )?;
+    let path = &selected.definition.path;
+    lucene_data_store::refuse_without_data_store(repository, data_store, path)?;
     let definition_node =
         crate::content::node::NodeState::new(repository, selected.definition_record);
+    if data_store.is_some() {
+        // The async indexer hands its directories the deleted-blob
+        // collector's callback, which marks every file it writes while the
+        // collector's flag is up.
+        let existing = definition_node.child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?;
+        let content_root = repository.content_root()?;
+        if let Some(marked) =
+            lucene_data_store::active_deletion_marking(&content_root, path, existing.as_ref())?
+        {
+            return Err(lucene_data_store::refusal(
+                lucene_data_store::ACTIVE_DELETION_RULE,
+                path,
+                marked,
+            ));
+        }
+    }
     let mut warnings = Vec::new();
     // Selection read these already and refused what it could not carry; the
     // read here is against the **state root**, which is where the rebuild
@@ -365,6 +398,8 @@ pub struct PreparedReindex {
     pub(crate) fingerprint: DirectoryFingerprint,
     pub(crate) certified_archive_number: u32,
     pub(crate) repository_lock: Arc<RepositoryLock>,
+    /// The data store `options` names, checked against the store.
+    pub(crate) data_store: Option<DataStore>,
 }
 
 impl PreparedReindex {
@@ -396,7 +431,14 @@ impl PreparedReindex {
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
         let repository = Repository::open(&directory)?;
-        let plan = build_plan(&directory, &repository, &options, observer)?;
+        let data_store = lucene_data_store::open(&repository, options.data_store())?;
+        let plan = build_plan(
+            &directory,
+            &repository,
+            &options,
+            data_store.as_ref(),
+            observer,
+        )?;
         let fingerprint = directory_fingerprint(&directory)?;
         let certified_archive_number =
             crate::writer::store_writer::next_cleanup_archive_number(&directory)?;
@@ -413,6 +455,7 @@ impl PreparedReindex {
             fingerprint,
             certified_archive_number,
             repository_lock,
+            data_store,
         })
     }
 

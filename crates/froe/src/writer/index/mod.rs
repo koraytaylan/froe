@@ -30,6 +30,7 @@ pub mod apply;
 pub mod approximate_counter;
 pub mod counter_builder;
 pub mod definition_update;
+pub(crate) mod lucene_data_store;
 pub mod lucene_directory;
 pub mod lucene_import;
 pub mod lucene_reindex;
@@ -192,6 +193,7 @@ pub struct ReindexOptions {
     work_directory: WorkDirectory,
     sort_budget_bytes: usize,
     binary_text_policy: Option<crate::index::lucene::documents::binaries::BinaryTextPolicy>,
+    data_store: Option<crate::writer::content_edit::DataStoreOptions>,
 }
 
 impl Default for ReindexOptions {
@@ -211,6 +213,7 @@ impl ReindexOptions {
             work_directory: WorkDirectory::Default,
             sort_budget_bytes: DEFAULT_SORT_BUDGET_BYTES,
             binary_text_policy: None,
+            data_store: None,
         }
     }
 
@@ -251,6 +254,26 @@ impl ReindexOptions {
     ) -> Self {
         self.binary_text_policy = Some(policy);
         self
+    }
+
+    /// The `FileDataStore` every Lucene index file goes to, as Oak's async
+    /// indexer writes them with a blob store bound (`BlobStoreBlobFactory`):
+    /// `froe index reindex --data-store`. Required to rebuild a Lucene
+    /// definition in a store whose archives reference an external blob
+    /// store.
+    #[must_use]
+    pub fn with_data_store(
+        mut self,
+        data_store: crate::writer::content_edit::DataStoreOptions,
+    ) -> Self {
+        self.data_store = Some(data_store);
+        self
+    }
+
+    /// The data store named, when one is.
+    #[must_use]
+    pub fn data_store(&self) -> Option<&crate::writer::content_edit::DataStoreOptions> {
+        self.data_store.as_ref()
     }
 
     /// How much one definition's sort may hold before it spills.

@@ -38,6 +38,8 @@ pub(crate) struct ReindexCommandLine {
     pub(crate) binary_text: Option<crate::command_line::index::BinaryTextChoice>,
     /// `--pre-extracted-text-directory`, consulted before the fallback.
     pub(crate) pre_extracted_text_directory: Option<PathBuf>,
+    /// `--data-store` and its two settings.
+    pub(crate) data_store: Option<froe::writer::content_edit::DataStoreOptions>,
 }
 
 impl ReindexCommandLine {
@@ -72,6 +74,9 @@ impl ReindexCommandLine {
                 policy = policy.with_pre_extracted_text_directory(directory.clone());
             }
             options = options.with_binary_text_policy(policy);
+        }
+        if let Some(data_store) = &self.data_store {
+            options = options.with_data_store(data_store.clone());
         }
         options
     }
