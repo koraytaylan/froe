@@ -606,7 +606,7 @@ refuse these, because Oak's own result would depend on diff order, stack
 depth or a Java hash collision under one in a billion, because Oak
 itself cannot write the target, or because reproducing it would mean
 reproducing a JVM limit of the consumer's. `R-tika-gap`,
-`R-analysis-stale-document` and part of `R-hyphenation-xml` are
+and `R-analysis-stale-document` are
 different: Oak accepts those commits, and froe does not yet build what Oak
 writes for them:
 
@@ -629,7 +629,7 @@ writes for them:
 | `R-tika-gap` | A binary whose parse reaches a case froe's Tika port records as not reproduced; the refusal names it | Not yet built: Oak indexes these |
 | `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
 | `R-analysis-undecidable` | An analyzer whose answer in the image depends on the consumer JVM or deployment: an n-gram tokenizer buffer whose allocation depends on the heap, a mapping file looked up on the deployment's file system, a regular expression or Hunspell affix condition past the depth Java's thread stack reaches, a class whose failing static initialiser answers by the JVM's history; the refusal names which | Oak's tokens, or its exception, depend on that JVM or deployment, not on the definition and the content |
-| `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides) or an entry of a jar archive the image ships, which froe does not carry; the refusal names which | Decided for the first group; the archives' entries are not carried yet, and Oak indexes them |
+| `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides, an entry of a jar archive the deployment ships — its JDK's `jmods` and `lib` archives and its OSGi bundles); the refusal names which | The deployment's file system, network, framework state and installed classes and files, not the definition or the content, decide Oak's answer |
 | `R-analysis-stale-document` | An incremental commit giving a node that existed before it a document whose inversion throws an `IllegalArgumentException` (a negative position increment, offsets going backwards, a payload encoder's `NumberFormatException`, …) | Not yet built: Lucene's `updateDocument` never applies the failed document's delete term, so the document an earlier commit wrote for the path stays live, which froe's rebuild from the commit's result does not carry. A new node's failing document, and every failing document of a rebuild, are built: Lucene keeps them deleted, with their partial postings, as froe does |
 
 ## Malformed input

@@ -7,9 +7,11 @@
 //! on the image's file system: the path's walk as [`image::open_url_file`]
 //! takes it, then the zip file's own check, which `data/image/jar/` records
 //! for every file the image ships. An entry of a file that opens as a zip
-//! file is refused: the port does not carry the archives' entries. A jar
-//! file reached over the network, or copied from another URL into a
-//! temporary file, is decided.
+//! file is a decided refusal: those archives are the deployment's classes
+//! and files (its JDK's `jmods` and `lib`, its Felix bundles), not the
+//! definition's, and the port does not carry them. A jar file reached over
+//! the network, or copied from another URL into a temporary file, is
+//! decided too.
 
 use super::super::super::super::super::error::JavaException;
 use super::super::super::super::super::image::{self, OpenFailure, Opened};
@@ -148,7 +150,8 @@ pub(super) fn open(location: &str, spec: &[u16]) -> Result<Target, XmlError> {
         Some(entry) => refused(
             location,
             &format!(
-                "the entry {entry} of an archive the image ships, whose entries the port does not carry"
+                "the entry {entry} of an archive the deployment ships (its JDK's or its bundles' \
+                 classes and files), which decides what the entry holds"
             ),
         ),
     })

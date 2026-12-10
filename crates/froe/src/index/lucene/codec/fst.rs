@@ -22,16 +22,33 @@
 //! all dead, so every frozen node is compiled immediately and no node is
 //! ever dropped.
 //!
-//! # Two deliberate differences from Lucene's own output
+//! The output is Lucene's own, byte for byte.
 //!
-//! **Linear arcs only.** Lucene passes `allowArrayArcs = true` and so emits
-//! the fixed-array form — an `ARCS_AS_FIXED_ARRAY` flags byte, a `VInt` arc
-//! count and a `VInt` bytes-per-arc — for a node with at least five arcs at
-//! depth three or less, or ten deeper. The reader dispatches on that flag
-//! **per node**, so a transducer of linear arcs is one Lucene reads
-//! correctly and seeks through more slowly. §10.3 records it.
+//! # Fixed-array nodes
 //!
-//! **Unpacked** is not a difference: Lucene's own terms writer passes
+//! The terms writer passes `allowArrayArcs = true`, so `FST.addNode` writes
+//! a wide node in the fixed-array form (`FST.shouldExpand`): a node with at
+//! least five arcs at depth three or less (the root is depth 0), or at least
+//! ten at any depth. Such a node opens with an `ARCS_AS_FIXED_ARRAY` byte
+//! (`0x20`), a `VInt` arc count and a `VInt` bytes-per-arc, and every arc
+//! then occupies exactly bytes-per-arc bytes — the widest arc's size — so a
+//! reader can binary-search the labels. Three consequences follow, each of
+//! which changes bytes:
+//!
+//! - an arc in a fixed-array node never takes `BIT_TARGET_NEXT`, so its
+//!   target is always written, even when it is the node frozen last;
+//! - the arcs are first written linearly and then moved up into their
+//!   slots, last arc first, with an overlapping copy; the padding after a
+//!   short arc is therefore **not zero** but whatever bytes the linear pass
+//!   left there, and froe reproduces that copy rather than zero-filling;
+//! - the header overwrites the first bytes of the linear pass, and the whole
+//!   node is then reversed like any other.
+//!
+//! The node is still counted, and still becomes `lastFrozenNode`, exactly as
+//! a linear one does. Only single-arc nodes are shared, so the form never
+//! affects which nodes are deduplicated.
+//!
+//! **Unpacked** matches Lucene too: its terms writer passes
 //! `doPackFST = false`.
 //!
 //! # The byte store reads backwards
@@ -66,6 +83,18 @@ const BIT_STOP_NODE: u8 = 1 << 3;
 const BIT_ARC_HAS_OUTPUT: u8 = 1 << 4;
 /// `FST.BIT_ARC_HAS_FINAL_OUTPUT`.
 const BIT_ARC_HAS_FINAL_OUTPUT: u8 = 1 << 5;
+
+/// `FST.ARCS_AS_FIXED_ARRAY`, the same bit as `BIT_ARC_HAS_FINAL_OUTPUT`:
+/// as a node's first byte it marks the fixed-array form.
+const ARCS_AS_FIXED_ARRAY: u8 = BIT_ARC_HAS_FINAL_OUTPUT;
+
+/// `FST.FIXED_ARRAY_SHALLOW_DISTANCE`: the deepest node the shallow rule
+/// applies to.
+const FIXED_ARRAY_SHALLOW_DISTANCE: usize = 3;
+/// `FST.FIXED_ARRAY_NUM_ARCS_SHALLOW`.
+const FIXED_ARRAY_NUM_ARCS_SHALLOW: usize = 5;
+/// `FST.FIXED_ARRAY_NUM_ARCS_DEEP`.
+const FIXED_ARRAY_NUM_ARCS_DEEP: usize = 10;
 
 /// `FST.FINAL_END_NODE`.
 const FINAL_END_NODE: i64 = -1;
@@ -257,7 +286,9 @@ impl FstBuilder {
             // format can express one.
             let is_final = node.is_final || node.arcs.is_empty();
             let next_final_output = node.output.clone();
-            let compiled = self.compile_node(&node)?;
+            // A frontier node's depth is its index: `Builder` creates
+            // `frontier[idx]` with depth `idx`.
+            let compiled = self.compile_node(&node, index)?;
 
             let label = self.last_input[index - 1];
             let parent = &mut self.frontier[index - 1];
@@ -281,7 +312,7 @@ impl FstBuilder {
     /// node with a single arc is ever shared — and a node with none goes
     /// straight to the store, where it becomes an end-node sentinel rather
     /// than bytes.
-    fn compile_node(&mut self, node: &UnCompiledNode) -> Result<i64> {
+    fn compile_node(&mut self, node: &UnCompiledNode, depth: usize) -> Result<i64> {
         if node.arcs.is_empty() {
             return Ok(if node.is_final {
                 FINAL_END_NODE
@@ -290,7 +321,7 @@ impl FstBuilder {
             });
         }
         if node.arcs.len() > 1 {
-            return self.add_node(node);
+            return self.add_node(node, depth);
         }
         let key = dedup_key(node);
         if let Some(address) = self.dedup.get(&key) {
@@ -301,23 +332,32 @@ impl FstBuilder {
             // different flags from the second shared tail onward.
             return Ok(*address);
         }
-        let address = self.add_node(node)?;
+        let address = self.add_node(node, depth)?;
         self.dedup.insert(key, address);
         Ok(address)
     }
 
-    /// Writes one node into the store and returns its address.
-    fn add_node(&mut self, node: &UnCompiledNode) -> Result<i64> {
+    /// Writes one node into the store and returns its address
+    /// (`FST.addNode`).
+    fn add_node(&mut self, node: &UnCompiledNode, depth: usize) -> Result<i64> {
         let start = self.bytes.len();
-        self.arc_count += node.arcs.len() as u64;
-        let last = node.arcs.len() - 1;
+        let arc_total = node.arcs.len();
+        self.arc_count += arc_total as u64;
+        let last = arc_total - 1;
+        // `FST.shouldExpand`, with `allowArrayArcs` true.
+        let fixed_array = (depth <= FIXED_ARRAY_SHALLOW_DISTANCE
+            && arc_total >= FIXED_ARRAY_NUM_ARCS_SHALLOW)
+            || arc_total >= FIXED_ARRAY_NUM_ARCS_DEEP;
+        // Each arc's linear size, recorded only for the fixed-array form.
+        let mut arc_sizes = Vec::new();
+        let mut arc_start = start;
 
         for (index, arc) in node.arcs.iter().enumerate() {
             let mut flags = 0u8;
             if index == last {
                 flags |= BIT_LAST_ARC;
             }
-            if self.last_frozen_node == arc.target {
+            if self.last_frozen_node == arc.target && !fixed_array {
                 flags |= BIT_TARGET_NEXT;
             }
             if arc.is_final {
@@ -348,6 +388,14 @@ impl FstBuilder {
             if target_has_arcs && flags & BIT_TARGET_NEXT == 0 {
                 sink.write_vlong(arc.target)?;
             }
+            if fixed_array {
+                arc_sizes.push(self.bytes.len() - arc_start);
+                arc_start = self.bytes.len();
+            }
+        }
+
+        if fixed_array {
+            self.expand_to_fixed_array(start, &arc_sizes)?;
         }
 
         let address = self.bytes.len() as i64 - 1;
@@ -359,6 +407,41 @@ impl FstBuilder {
         self.node_count += 1;
         self.last_frozen_node = address;
         Ok(address)
+    }
+
+    /// `FST.addNode`'s second pass: moves the linearly written arcs of the
+    /// node starting at `start` into equal slots behind the fixed-array
+    /// header.
+    ///
+    /// The copy runs from the last arc down, each one an overlapping move
+    /// (`BytesStore.copyBytes` is a backwards copy), and only the bytes an
+    /// arc occupies are moved. Slack after a short arc keeps the bytes the
+    /// linear pass wrote there, and Lucene's file carries them too.
+    fn expand_to_fixed_array(&mut self, start: usize, arc_sizes: &[usize]) -> Result<()> {
+        let max_bytes_per_arc = arc_sizes.iter().copied().max().unwrap_or(0);
+        let mut header = Vec::with_capacity(11);
+        {
+            let mut sink = CodecOutput::new(&mut header);
+            sink.write_byte(ARCS_AS_FIXED_ARRAY)?;
+            sink.write_vint(i32::try_from(arc_sizes.len()).unwrap_or(i32::MAX))?;
+            sink.write_vint(i32::try_from(max_bytes_per_arc).unwrap_or(i32::MAX))?;
+        }
+        let fixed_array_start = start + header.len();
+        let mut source = self.bytes.len();
+        let mut destination = fixed_array_start + arc_sizes.len() * max_bytes_per_arc;
+        if destination > source {
+            // `skipBytes` over a fresh block: the new bytes are zero.
+            self.bytes.resize(destination, 0);
+            for &size in arc_sizes.iter().rev() {
+                destination -= max_bytes_per_arc;
+                source -= size;
+                if source != destination {
+                    self.bytes.copy_within(source..source + size, destination);
+                }
+            }
+        }
+        self.bytes[start..fixed_array_start].copy_from_slice(&header);
+        Ok(())
     }
 
     /// Finishes and serializes.
@@ -377,7 +460,7 @@ impl FstBuilder {
                 details: "a transducer with no key at all has no serialized form".to_owned(),
             });
         }
-        let mut start_node = self.compile_node(&root)?;
+        let mut start_node = self.compile_node(&root, 0)?;
         // `FST.finish`: an automaton accepting only the empty string has a
         // final end node for a root, which is not an address. Lucene forces
         // it to 0 over the empty store.
