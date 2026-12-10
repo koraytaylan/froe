@@ -11,6 +11,7 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Pending (analyst) |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 
@@ -242,6 +243,66 @@ Copy this section for each work package.
     action is needed. WP9 should keep that behaviour covered.
   - **Result:** no region needs an independent rewrite.
 
+## WP4a — Charsets part A
+
+- **Spec:** spec-java-charsets.md, part A (single-byte charsets, the
+  Unicode family, REPLACE/REPORT, name resolution, the
+  `InputStreamReader`/`BufferedReader` model; inventory R16–R17).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Sources consulted:** the spec; process.md, harness.md and the WP0
+  harness code; the Java SE 21 Javadoc of `Charset`, `CharsetDecoder`,
+  `CoderResult`, `InputStreamReader` and `BufferedReader`, the Unicode
+  Standard ch. 3, RFC 3629, RFC 2781 and Unicode TR #26 (all from general
+  knowledge, none fetched); black-box probes of the pinned image (below).
+  `inventory.md` was read for paths, names and callers of R16–R17 and of
+  the charset entries, including the rows and caller lists past the spec's
+  table. The callers of the replaced modules were read in full (allowed
+  by the brief): the Hunspell, custom-analyzer, Tika charset, Tika text,
+  MIF, Tika XML (`input.rs`, `entity.rs`, `mod.rs`, `encodings.rs`,
+  `decoder_tests.rs`), hyphenation-XML and RTF callers.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1, apart from the incidental exposures listed next: no
+  OpenJDK source, no body of an R-entry port file or its history, no
+  quarantined document, no dirty-room tool, and no reflection into JDK
+  internals in probes (the probes pass `lint-probes.sh`).
+- **Incidental exposure:**
+  - The old charset module was kept, unread, as a black box for the WP4b
+    families (moved by `git mv` to `crate::java_charset_legacy`, with one
+    blind path rewrite of `crate::java_charset` inside it). Its API was
+    learned only from rustdoc JSON signatures (`cargo rustdoc
+    --output-format json`, filtered with `jq`). One `jq` run listed the
+    names (not bodies) of crate-visible fields, constants and functions
+    across the module, WP4b files included.
+  - One `grep` over the tree printed two single lines of R-entry files:
+    the old `java_charset/stream.rs` line 108 (`past_end.set(true);`) and
+    the old `tika/xml/decoder.rs` line 42 (`fn available(&mut self) ->
+    i64;`, a trait signature the caller code also shows). Neither shapes
+    the new code beyond what the probes and callers show.
+  - The coordinator should weigh these when assigning WP4b; the exposure
+    to WP4b bodies is names only.
+- **Questions asked:** none. One correction (spec §2.1.2, `utf_8`), logged
+  in `questions/wp4a.md`.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp4a-charsets/CharsetTablesProbe.java`
+  (modes `names`, `single-byte`, `unicode`, `fuzz SEED COUNT`) and
+  `ReaderProbe.java`; public API only.
+- **Vector and data files** (all from `wp4a-charsets/vectors.manifest`):
+  - `src/java_charset/data/names.tsv`: 2,559 cases (names and aliases,
+    1,983 `forName` and 57 `InputStreamReader` lookups, replacements,
+    `maxCharsPerByte`);
+  - `src/java_charset/data/single-byte.tsv`: 173 cases (104 tables, 69
+    multi-byte classifications);
+  - `unicode.tsv.gz`: 18,351 cases (11 UTF charsets, hand-picked inputs,
+    every single byte, a UTF-8/CESU-8 two-byte sweep);
+  - `unicode-fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211;
+  - `reader.tsv.gz`: 22,176 cases (14 charsets, `InputStreamReader` and
+    `BufferedReader`, REPLACE and REPORT, four stream behaviours, logged
+    stream calls).
+- **Full fuzz run (not committed):** `CharsetTablesProbe fuzz 7340711 1000000` (1,000,000
+  cases, seed 7340711, 16 MB gzipped) compared through
+  `FROE_WP4A_FUZZ` on 2026-12-10: 0 divergences.
+- **Similarity review:** pending (analyst).
+
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
 - **Spec:** spec-java-regex.md. Base: `develop` at `7df531d`.
@@ -357,6 +418,8 @@ Copy this section for each work package.
   `double-sweep.tsv.gz`). Delegating it to
   `froe::java_number::double_to_string` fixes this, but changes the bytes
   froe writes for those values (towards what Oak writes).
+  **Resolved** by the coordinator in `1e4eaba`: `double_to_text` now
+  delegates to `java_number::double_to_string` (Oak writes Java's text).
 - **Contamination incidents:** none.
 - **Follow-up after merge:**
   - The coordinator resolved the residual divergence: `content/property.rs`

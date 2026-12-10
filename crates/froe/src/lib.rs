@@ -94,6 +94,12 @@ pub mod hashing;
 pub mod index;
 mod java;
 pub mod java_charset;
+// The prior charset port, kept only for the multi-byte families that the
+// clean-room rewrite's second half (WP4b) replaces; `java_charset` drives
+// those decoders through their `CharsetDecoder` alone. Most of it is unused
+// until that cut-over deletes it.
+#[allow(dead_code, unreachable_pub, unused_imports)]
+mod java_charset_legacy;
 pub(crate) mod java_hash;
 pub(crate) mod java_name;
 pub mod java_number;

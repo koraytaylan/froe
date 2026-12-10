@@ -77,7 +77,7 @@ impl crate::tika::JavaCharsets for JdkCharsets {
 #[cfg(test)]
 mod tests {
     use super::JdkCharsets;
-    use crate::java_charset::Charset;
+    use crate::java_charset_legacy::Charset;
     use crate::tika::JavaCharsets;
 
     fn decode(name: &str, bytes: &[u8]) -> Vec<u16> {
@@ -107,7 +107,10 @@ mod tests {
         // the end, `decode(ByteBuffer)` flushes it.
         let iscii = Charset::for_name("x-ISCII91").unwrap();
         assert_eq!(iscii.decode_complete(&[0x41, 0xa1]), [0x41, 0x0901]);
-        let streamed = iscii.decode(&[0x41, 0xa1], crate::java_charset::Availability::Remaining);
+        let streamed = iscii.decode(
+            &[0x41, 0xa1],
+            crate::java_charset_legacy::Availability::Remaining,
+        );
         assert_eq!(streamed, [0x41]);
     }
 
