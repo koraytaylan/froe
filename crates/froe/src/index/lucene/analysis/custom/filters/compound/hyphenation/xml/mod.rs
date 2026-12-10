@@ -33,8 +33,6 @@ mod external;
 #[cfg(test)]
 mod image_cases;
 mod input;
-mod jar;
-mod java_uri;
 mod jdk_reader;
 mod jrt;
 mod limits;
@@ -48,7 +46,6 @@ mod subset;
 #[cfg(test)]
 mod sweep;
 mod system_id;
-mod url;
 #[cfg(test)]
 mod vector_cases;
 mod version;

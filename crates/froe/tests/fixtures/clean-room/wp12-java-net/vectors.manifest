@@ -1,0 +1,17 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE        OUTPUT                                  ARGS
+NetProbe.java  uri.tsv.gz                              uri
+NetProbe.java  uri-sweep-0000-02ff.tsv.gz              uri-sweep 0 2ff 1
+NetProbe.java  uri-sweep-0300-ffff-step-251.tsv.gz     uri-sweep 300 ffff 251
+NetProbe.java  uri-fuzz-seed-20261210.tsv.gz           uri-fuzz 20261210 20000
+NetProbe.java  resolve.tsv.gz                          resolve
+NetProbe.java  resolve-fuzz-seed-20261210.tsv.gz       resolve-fuzz 20261210 20000
+NetProbe.java  url.tsv.gz                              url
+NetProbe.java  url-sweep-0000-02ff.tsv.gz              url-sweep 0 2ff 1
+NetProbe.java  url-sweep-0300-ffff-step-251.tsv.gz     url-sweep 300 ffff 251
+NetProbe.java  url-fuzz-seed-20261210.tsv.gz           url-fuzz 20261210 20000
+NetProbe.java  open.tsv.gz                             open
+NetProbe.java  open-fuzz-seed-20261210.tsv.gz          open-fuzz 20261210 10000
+NetProbe.java  file.tsv.gz                             file
+NetProbe.java  parse-int.tsv.gz                        parse-int
