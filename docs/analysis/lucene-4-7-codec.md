@@ -662,9 +662,8 @@ no `.tvx`, `.tvd` or `.tvf`.
 `IndexWriter` on the image's JVM with `Codec.forName("compressingCodec")`
 over 12000 documents — more than 1024 chunks, so `.fdx` writes two blocks;
 one chunk sliced; 300 documents storing nothing — and froe's compound file
-holds the same names, with `.fnm`, `.fdt`, `.fdx`, `.pos`, `.tim`, `.dvd`,
-`.dvm`, `.nvd` and `.nvm` equal to its bytes (`.doc` and `.tip` differ only
-by §10.3's alternatives). The term lookup inflates the chunks in order, the
+holds the same names, every one of them equal to its bytes — `.doc` and
+`.tip` included, since froe makes Lucene's choices of §10.3. The term lookup inflates the chunks in order, the
 `VInt` 0 of an empty one included.
 
 *What every other name does.* `oak-lucene`'s
@@ -1570,16 +1569,45 @@ one-byte store, and Lucene's reading `BytesStore` — which indexes the last
 block of the store it just read — cannot be constructed over a store of no
 bytes at all. §10.4 records what omitting the pad costs.
 
-Two choices froe makes, both recorded in §9 and both honoured by the reader:
+froe writes the transducer Lucene's terms writer writes, byte for byte. That
+writer's `indexBuilder` is
+`new Builder<BytesRef>(BYTE1, 0, 0, true, false, Integer.MAX_VALUE, outputs,
+null, false, PackedInts.COMPACT, true, 15)`: no pruning, suffix sharing on,
+non-singleton sharing off, **unpacked** (`doPackFST = false`), and
+**`allowArrayArcs = true`**.
 
-* **Unpacked.** Lucene's own terms writer builds unpacked transducers, so
-  unpacked is Lucene's own choice here and not a concession.
-* **Linear arcs only.** Lucene emits the fixed-array form —
-  an `ARCS_AS_FIXED_ARRAY` flags byte, a `VInt` arc count and a `VInt`
-  bytes-per-arc — for a node with at least five arcs at depth three or less,
-  or ten deeper. The reader dispatches on that flag **per node**, so a writer
-  that only ever emits linear arcs produces a transducer Lucene reads
-  correctly and seeks through more slowly.
+**Fixed-array nodes.** `FST.addNode` writes a node in the fixed-array form
+when `shouldExpand` holds: at least five arcs
+(`FIXED_ARRAY_NUM_ARCS_SHALLOW`) at depth three or less
+(`FIXED_ARRAY_SHALLOW_DISTANCE`; the root is depth 0, a frontier node's
+depth is its index), or at least ten arcs (`FIXED_ARRAY_NUM_ARCS_DEEP`) at
+any depth. Such a node is, before the node's reversal:
+
+* a header of `ARCS_AS_FIXED_ARRAY` (`0x20`, the same bit as
+  `BIT_ARC_HAS_FINAL_OUTPUT`), a `VInt` arc count and a `VInt`
+  bytes-per-arc, the largest of the arcs' linear sizes;
+* the arcs, each in a slot of exactly bytes-per-arc bytes, so the reader can
+  binary-search the labels.
+
+Three details change bytes, and froe reproduces each:
+
+* an arc in a fixed-array node **never takes `BIT_TARGET_NEXT`**
+  (`lastFrozenNode == target.node && !doFixedArray`), so its target address
+  is always written;
+* the arcs are first written linearly, then the store is extended with
+  zeros (`skipBytes`) and each arc, **last first**, is moved up into its
+  slot with an overlapping copy (`BytesStore.copyBytes`). The **slack after
+  a short arc is not zero**: it keeps whatever the linear pass left there.
+  The header then overwrites the node's first bytes, and the node is
+  reversed like a linear one;
+* the node still counts in the node and arc totals and still becomes
+  `lastFrozenNode`. Only single-arc nodes are deduplicated, so the form
+  never changes which nodes are shared.
+
+The reader dispatches on the first byte **per node**, so linear and
+fixed-array nodes mix freely in one store. The expected bytes for both
+rules' boundaries come from Lucene itself, built in the pinned image
+(`crates/froe/tests/fixtures/lucene-fst-fixed-array.tsv`).
 
 ### 7.7 How terms become blocks
 
@@ -2015,11 +2043,20 @@ The payload, per format:
 A missing value counts as **zero** in every branch, including the
 statistics.
 
-**The table's order is the iteration order of a `HashSet<Long>`**, which is
-neither sorted nor specified. The reader uses the table as a lookup by
-ordinal, so any order is valid; froe writes the values in ascending order
-because a writer whose output depends on hash iteration has no vectors.
-§10.3 records it.
+**The table's order is the iteration order of a `HashSet<Long>`**:
+`uniqueValues.toArray()`, where `uniqueValues` was filled by `add(v)` in
+document order, a missing value added as 0. The API leaves that order
+unspecified, but JDK 21's `HashMap` fixes it: by bucket of
+`spread(Long.hashCode(v))`, where `Long.hashCode` is `(int)(v ^ (v >>> 32))`;
+within a bucket by insertion as every resize reshaped it; and a bucket of
+nine or more values in a table of 64 or more buckets becomes a tree bin
+ordered by hash, then `Long.compareTo`. A value's ordinal is its position in
+that array. froe replays the set (`crate::java_hash::JavaHashSet<i64>`) and
+writes Lucene's table and ordinals byte for byte;
+`fixtures/lucene-4-7-table-compressed` is Lucene's own output for a field of
+231 distinct values, one bucket of which becomes a tree bin and is split by
+the later resizes. `Lucene42NormsConsumer` builds the same set, but norms
+always take `UNCOMPRESSED`, so its order is never written. §10.3 records it.
 
 #### 8.1.2 The binary entry and the terms dictionary
 
@@ -2217,8 +2254,7 @@ else a segment owns goes in.
 ## 10. The quirks register
 
 Every constant copied unchanged across versions, every field written but
-unread, and every place a valid alternative encoding exists with the one froe
-chooses. A reader of this document who needs to know "why is it like that"
+unread, and every encoding choice Lucene makes that froe reproduces. A reader of this document who needs to know "why is it like that"
 should find the answer here rather than in a commit message.
 
 ### 10.1 Constants that survived a rename
@@ -2244,17 +2280,20 @@ A writer that emits arbitrary values for either produces an index that reads
 correctly today and misbehaves the first time Oak reopens it to add a
 segment. Neither belongs in an "unread, so anything goes" list.
 
-### 10.3 Valid alternatives, and froe's choice
+### 10.3 Lucene's encoding choices, which froe makes the same way
 
-| Decision | Lucene | froe | Why both are valid |
+Each row is a place where the reader would accept another encoding. None is
+an alternative: Oak's bytes are the target, and froe writes them.
+
+| Decision | Lucene | froe | How it is pinned |
 | --- | --- | --- | --- |
 | packed format per bit width | `fastestFormatAndBits` selects `PACKED_SINGLE_BLOCK` for 1, 2 and 4 bits | the same | not an alternative since plan 0012: froe's `ForUtil` writes Lucene's table and layout |
 | postings field order | by field name (`FreqProxTermsWriter` sorts its fields) | the same | not an alternative: the postings records sort by the field's UTF-16 name |
 | doc-value field order | the iteration order of `DocValuesProcessor`'s `HashMap` of writers | the same | not an alternative: replayed with the crate's JDK `HashMap` (`java_hash`) |
 | all-equal block | emits the `ALL_VALUES_EQUAL` escape — bits-per-value 0, then one `VInt` | the same | not an alternative; the block writers' `bitsRequired == 0` path is this escape |
-| transducer arcs | the fixed-array form (`ARCS_AS_FIXED_ARRAY`, a `VInt` arc count, a `VInt` bytes-per-arc) for a node with ≥5 arcs at depth ≤3 or ≥10 deeper | linear arcs only | the reader dispatches on the flags byte **per node**; linear is slower to seek and correct everywhere |
-| transducer packing | unpacked, from its own terms writer | unpacked | Lucene's own choice here, not a concession |
-| the `TABLE_COMPRESSED` value table (§8.1.1) | the iteration order of a `HashSet<Long>` | ascending | the reader uses the table as a lookup by ordinal; a writer whose output depends on hash iteration has no vectors |
+| transducer arcs | the fixed-array form (`ARCS_AS_FIXED_ARRAY`, a `VInt` arc count, a `VInt` bytes-per-arc) for a node with ≥5 arcs at depth ≤3 or ≥10 deeper (`shouldExpand`) | the same, padding bytes included (§7.6) | not an alternative since plan 0012: `.tip` is compared byte for byte against transducers Lucene's `Builder` built |
+| transducer packing | unpacked, from its own terms writer | unpacked | Lucene's own choice here (`BlockTreeTermsWriter` passes `doPackFST = false`) |
+| the `TABLE_COMPRESSED` value table (§8.1.1) | the iteration order of a `HashSet<Long>` | the same | not an alternative since plan 0012: replayed with the crate's JDK `HashMap` (`java_hash`) over `Long.hashCode` keys, tree bins included |
 
 ### 10.4 The transducer pad, and what omitting it costs
 
@@ -2304,7 +2343,7 @@ enforces, with the sources read to make the estimate.
 | --- | --- | --- | --- |
 | primitives (`VInt`/`VLong`/string/map/set, codec header, small float, norm) | `store/DataOutput.java`, `codecs/CodecUtil.java`, `util/SmallFloat.java`, `search/similarities/DefaultSimilarity.java` | ~250 | froe already has the *read* side of the header from plan 0008; this is its mirror |
 | packed integers (header-less, block-packed, monotonic) | `util/packed/PackedInts.java`, `AbstractBlockPackedWriter.java`, `BlockPackedWriter.java`, `MonotonicBlockPackedWriter.java` | ~450 | the bit-packing encoder is the bulk; one file |
-| transducer builder and serializer | `util/fst/FST.java`, `util/fst/Builder.java` | ~900 | **the tightest fit.** Linear arcs only (§10.3) is what keeps it under the limit; the fixed-array form would add ~200 |
+| transducer builder and serializer | `util/fst/FST.java`, `util/fst/Builder.java` | ~900 | **the tightest fit.** The estimate assumed linear arcs only; plan 0012 added the fixed-array form (§10.3) and the module stayed under the limit |
 | postings (`.doc`/`.pos`/`.pay`, skip list) | `codecs/lucene41/Lucene41PostingsWriter.java`, `ForUtil.java`, `Lucene41SkipWriter.java`, `codecs/MultiLevelSkipListWriter.java` | ~800 | splits naturally at the skip writer if it grows |
 | block-tree terms (`.tim`/`.tip`) | `codecs/BlockTreeTermsWriter.java` | ~700 | the floor-block partition (§7.2) is the subtle part, not the bulk |
 | stored fields (`.fdx`/`.fdt`) | `codecs/lucene40/Lucene40StoredFieldsWriter.java` | ~200 | |
@@ -2317,8 +2356,9 @@ enforces, with the sources read to make the estimate.
 **No format feature the consumer needs is unwritable.** Everything Oak's
 `oakCodec` composition produces for a fresh single-segment index from
 pre-tokenized documents is specified above, and each format's reader accepts
-the subset froe chooses: `PACKED`-only packing, linear transducer arcs, and
-the `UNCOMPRESSED` norms form are all honoured by the reader's own dispatch.
+what froe writes. (This verdict predates plan 0012, which replaced the
+subset froe first chose — `PACKED`-only packing and linear transducer arcs —
+with Lucene's own choices, §10.3.)
 
 Two things are deliberately **out of scope** and neither is needed:
 **merging** — froe writes one segment and never merges — and **deletions**,

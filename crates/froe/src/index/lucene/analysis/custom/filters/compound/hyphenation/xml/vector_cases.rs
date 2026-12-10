@@ -141,12 +141,11 @@ fn decided(image: &str, port: &str) -> bool {
     (network && refused_network) || (deployment_file && refused_file) || temporary
 }
 
-/// Whether the port refused an entry of an archive the image ships, whose
-/// entries it does not carry (`docs/analysis/lucene-custom-analysis.md`
-/// §5 gives what carrying them would take). Only an image answer that the
-/// entry's lookup or bytes decided qualifies.
+/// Whether the port refused an entry of an archive the deployment ships
+/// (decided: `docs/analysis/lucene-custom-analysis.md` §5). Only an
+/// image answer that the entry's lookup or bytes decided qualifies.
 fn archive_entry(image: &str, port: &str) -> bool {
-    port.contains("whose entries the port does not carry")
+    port.contains("of an archive the deployment ships")
         && (image == "OK"
             || image.starts_with("java.io.FileNotFoundException: JAR entry ")
             || image

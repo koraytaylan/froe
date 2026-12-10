@@ -781,13 +781,12 @@ It proves the two indexes have **the same contents**: the same fields with
 the same options, the same terms with the same postings, the same stored
 values, doc values and norms, over the same documents.
 
-It does **not** prove the two indexes are the same bytes, and they are not.
-froe's transducers carry linear
-arcs where Lucene emits a fixed array for a wide node; froe orders a
-`TABLE_COMPRESSED` value table ascending where Lucene leaves it in hash
-order. Each is a choice the reader dispatches on, recorded in §10.3 of the
-codec specification, and each is invisible to the enumeration precisely
-because the reader honours what the file says.
+It does **not** prove the two indexes are the same bytes: the reader
+honours whatever encoding a file says, so a different but valid encoding
+would enumerate the same. Byte equality is pinned elsewhere — the writer
+tests compare froe's files with Lucene-written fixtures byte for byte,
+including the transducer's fixed-array arcs and the `TABLE_COMPRESSED`
+value table in `HashSet<Long>` order (§10.3 of the codec specification).
 
 Nor does it say anything about **merging or deletions**: both indexes are
 one segment written in one commit, which is what froe writes and all it

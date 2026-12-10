@@ -570,13 +570,14 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     first content entry), and `<uuid>` is `org.osgi.framework.uuid`, which
     `Felix.init` draws at random (`Util.randomUUID`) at every start. The
     DTD read as content always fails at its first declaration, naming it.
-* **Refused, not carried** (`R-hyphenation-xml`; Oak indexes these): an
-  entry of one of the 310 archives the image ships that open as zip files
-  (`zip` in `data/image/jar/opens.txt`: 69 JDK `jmods`, 3 JDK `lib` files,
-  238 bundles), whether or not the entry exists. They hold 111,102
-  entries in 215 MB; carrying their names (11.2 MB) and each entry as the
-  image files are carried (88.5 MB, 18.0 MB gzipped, the bundles' 79 MB of
-  it) would reproduce them; the repository carries no compressed data.
+* **Decided — the deployment's classes and files** (`R-hyphenation-xml`):
+  an entry of one of the 310 archives the deployment ships that open as
+  zip files (`zip` in `data/image/jar/opens.txt`: 69 JDK `jmods`, 3 JDK
+  `lib` files, 238 OSGi bundles), whether or not the entry exists. What
+  those archives hold is the deployment's — its JDK build and the bundles
+  it installs — not the definition's or the content's, so froe does not
+  carry them (111,102 entries, 215 MB) and refuses the read, naming the
+  entry.
 * **Unreachable** (kept as refusals, never met): what only an external
   subset, a parameter entity or an external entity's bytes can hold, which
   come from the image's files or its module image (a `jar:` entry is

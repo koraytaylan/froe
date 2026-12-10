@@ -581,9 +581,9 @@ fn run_record_reading_phases(verdicts: &Verdicts<'_>) -> String {
          \x20             value, every doc value beside its has-a-value bitset, every\n\
          \x20             norm, the document count and the commit file's counter.\n\
          \x20             Equality of enumerations is equality of **contents**, not\n\
-         \x20             of bytes: froe's recorded choices — PACKED for every bit\n\
-         \x20             width, linear transducer arcs, an ascending value table —\n\
-         \x20             are invisible to a reader that honours what the file says.\n\
+         \x20             of bytes, which a reader honouring what the file says\n\
+         \x20             cannot see; byte equality is pinned by the writer tests\n\
+         \x20             against Lucene-written fixtures.\n\
          \x20             It says nothing about merging or deletions either: both\n\
          \x20             indexes are one segment written in one commit, which is\n\
          \x20             what froe writes and all it writes. Every transducer in the\n\

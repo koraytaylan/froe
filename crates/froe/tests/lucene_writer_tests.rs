@@ -791,11 +791,9 @@ fn the_compressing_codec_writes_lucene_s_deflate_chunks() {
         ours.keys().collect::<Vec<_>>(),
         lucene.keys().collect::<Vec<_>>()
     );
-    // `.tip` is §10.3's valid alternative — linear transducer arcs —
-    // which no codec changes.
     let differing: Vec<&String> = ours
         .iter()
-        .filter(|(name, bytes)| name.as_str() != ".tip" && lucene[*name] != **bytes)
+        .filter(|(name, bytes)| lucene[*name] != **bytes)
         .map(|(name, _)| name)
         .collect();
     assert!(differing.is_empty(), "{differing:?} differ from Lucene's");
