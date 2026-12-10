@@ -229,8 +229,9 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         source_node: RecordIdentifier,
         packed_source: u64,
         within_checkpoints: bool,
-        mut child_entries: Vec<(String, RecordIdentifier)>,
+        child_entries: Vec<(String, RecordIdentifier)>,
     ) -> Result<RecordIdentifier> {
+        let mut child_entries = later_of_one_name(child_entries);
         let node = NodeState::new(self.source, source_node);
         let template = node.template()?;
         let stable_identifier = node.stable_identifier_bytes()?;
@@ -334,6 +335,27 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         })?;
         self.writer.write_string(&text)
     }
+}
+
+/// The children Oak's compactor writes: it adds each entry
+/// `getChildNodeEntries()` enumerates to a fresh builder by name, so of
+/// two entries of one key (a map an earlier write left them in) the later
+/// replaces the earlier where it stood. Observed: Oak 1.90.0
+/// `FileStore.compactFull` (`JspRun` S0/S1) keeps the later of two `?abc`
+/// entries, a diff record's entry replacing the one its key finds first.
+fn later_of_one_name(entries: Vec<(String, RecordIdentifier)>) -> Vec<(String, RecordIdentifier)> {
+    let mut positions: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::with_capacity(entries.len());
+    let mut kept: Vec<(String, RecordIdentifier)> = Vec::with_capacity(entries.len());
+    for (name, node) in entries {
+        if let Some(&position) = positions.get(&name) {
+            kept[position].1 = node;
+        } else {
+            positions.insert(name.clone(), kept.len());
+            kept.push((name, node));
+        }
+    }
+    kept
 }
 
 #[cfg(test)]
@@ -782,5 +804,25 @@ mod tests {
             "the error names the offending record: {details}"
         );
         store.close().expect("close");
+    }
+
+    #[test]
+    fn the_later_of_two_entries_of_one_name_is_kept_where_the_first_stood() {
+        let segment = crate::segment::parsed_segment::tests::data_segment_identifier(3);
+        let record = |number| crate::segment::record::RecordIdentifier::new(segment, number);
+        let entries = vec![
+            ("p".to_owned(), record(1)),
+            ("?abc".to_owned(), record(2)),
+            ("a".to_owned(), record(3)),
+            ("?abc".to_owned(), record(4)),
+        ];
+        assert_eq!(
+            super::later_of_one_name(entries),
+            [
+                ("p".to_owned(), record(1)),
+                ("?abc".to_owned(), record(4)),
+                ("a".to_owned(), record(3)),
+            ]
+        );
     }
 }

@@ -351,7 +351,7 @@ fn create_user_and_group_map_the_intermediate_path_as_the_session_does() {
 }
 
 /// Stages `lines` over `head` reusing `pinned`.
-fn replay(
+pub(super) fn replay(
     staged: &StagedSegments<'_>,
     head: crate::segment::record::RecordIdentifier,
     lines: &[&str],

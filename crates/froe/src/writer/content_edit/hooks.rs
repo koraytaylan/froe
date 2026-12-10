@@ -153,7 +153,11 @@ impl<'provider> Hooks<'provider> {
                 self.check_node(&change)?;
             }
             if !change.is_hidden() {
-                type_editor.check(&change, self.after_parent(&change.path)?.as_ref())?;
+                let parent = match change.walked_parent {
+                    Some(parent) => Some(parent),
+                    None => self.after_parent(&change.path)?,
+                };
+                type_editor.check(&change, parent.as_ref())?;
             }
             self.names.check(&change)
         })?;
@@ -169,6 +173,7 @@ impl<'provider> Hooks<'provider> {
                         path: path.clone(),
                         before: Some(node),
                         after: Some(node),
+                        walked_parent: None,
                     },
                     self.after_parent(&path)?.as_ref(),
                 )?;

@@ -517,14 +517,35 @@ fn cut_path_flushes(r: &mut Runner) {
         "OakConstraint0001",
         "constraint 1: the primary type null does not exist",
     ));
-    // A creation in an ordinary folder after the cut: its lookup flushes,
-    // and the commit's write rebuilds the leaf, so the cut folder is
-    // found by "?abc" and the batch saves.
+    // A creation after the cut: its lookup flushes, the cut folder written
+    // under the Java string's hash. Which outcome follows depends on the
+    // second group's folder, and a default folder is the random node
+    // name's first character, so each case names its folder (JspRun
+    // F1-F3). An existing folder is one changed child, a diff record over
+    // the flushed leaf: nothing finds the cut folder, and `VersionEditor`
+    // mirrors it into an empty "?abc" (21).
+    r.run(&Case::refused(
+        "U-cut-flushed-existing",
+        &[
+            create_group("froe-um-cut6", r#","intermediatePath":"/home/groups😀abc""#),
+            create_group(
+                "froe-um-cut7",
+                &format!(r#","intermediatePath":"/home/groups/{}""#, groups[0]),
+            ),
+        ],
+        "OakConstraint0021",
+        "constraint 21",
+    ));
+    // A new folder: the commit's write rebuilds the leaf, so the cut
+    // folder is found by "?abc" and the batch saves.
     r.run(&Case::saved(
         "U-cut-flushed",
         &[
             create_group("froe-um-cut3", r#","intermediatePath":"/home/groups😀abc""#),
-            create_group("froe-um-cut4", ""),
+            create_group(
+                "froe-um-cut4",
+                r#","intermediatePath":"/home/groups/froe-cut-new""#,
+            ),
         ],
     ));
     // The cut folder as the groups root's only child: the template stores

@@ -42,6 +42,13 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         self.write_deduplicated_value(text.as_bytes())
     }
 
+    /// Writes a string value record of its own, even where this writer
+    /// already wrote an identical one: the key of a map entry beside a
+    /// namesake, which a diff record must tell apart by its record.
+    pub(crate) fn write_distinct_string(&mut self, text: &str) -> Result<RecordIdentifier> {
+        self.write_value_bytes(text.as_bytes())
+    }
+
     /// Writes a value record, returning an existing identical one instead
     /// when this writer has already written it.
     ///

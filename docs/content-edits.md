@@ -335,6 +335,7 @@ under another hash than its key's, updates it as Oak's writer does
 keeps both entries, a changed bucket of a branch leaves the others as
 they are, and a rebuilt leaf keeps one entry per key — the later stored
 one, or the changed one — so Oak's own commit drops the other there too.
+Compaction keeps the later of two such entries, as Oak's compactor does.
 A version history whose `jcr:uuid` splits a character is placed the same
 way, and the commit fails on the identifier (`OakConstraint0012`).
 
@@ -591,7 +592,12 @@ equal repository, byte for byte, indexes included.
   Each time the batch generates a value, it takes the first unused entry of
   the same kind for the same node and property instead of drawing. A node
   name is drawn before its node's path is known, so node names are taken
-  in order and checked against their path once it is. A pinned time takes
+  in order and checked against their path once it is. A path is written
+  and matched in its *stored form*: a node name only Java can hold (an
+  intermediate path cut inside a supplementary character, which leaves a
+  lone surrogate) appears as Oak's segment writer stores it, with `?` in
+  place of the surrogate (`/home/groups/?abc/…`), as in the outcome's
+  `users` events and refusals and in Oak's own store. A pinned time takes
   precedence over `--now`, a pinned user over `--user`. Values froe derives
   rather than draws — an authorizable's `jcr:uuid`, an atomic counter's
   total — must equal the entry. Each value must be one froe could have

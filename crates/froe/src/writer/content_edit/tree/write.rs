@@ -1,6 +1,8 @@
 //! Writing a resolved edit tree: bottom-up, each overlay node once, every
 //! untouched property slot, child map and subtree preserved by identity.
 
+use std::collections::BTreeMap;
+
 use crate::content::node::NodeState;
 use crate::content::property::double_to_text;
 use crate::content::provider::SegmentProvider;
@@ -16,6 +18,7 @@ use crate::writer::record_writer::{
 };
 
 use super::data_store::DataStore;
+use super::oak_map::Children;
 use super::{EditTree, EditedChild, EditedNode};
 
 /// How much of the content a [`ContentChange`] covers.
@@ -122,6 +125,7 @@ impl EditTree<'_> {
             current: None,
             data_store,
             orders,
+            maps: self.committed_maps(),
         };
         let root = context.write_node(&ContentPath::root(), self.root(), None, false)?;
         let mut super_root_edits = ChildEdits::new();
@@ -171,6 +175,7 @@ impl EditTree<'_> {
             current: None,
             data_store: None,
             orders: Vec::new(),
+            maps: Vec::new(),
         };
         context.write_node(&path, node, None, true).map(Some)
     }
@@ -189,6 +194,8 @@ struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     /// Paths whose children are written in the order given, the rest
     /// after them in name order.
     orders: Vec<(ContentPath, Vec<String>)>,
+    /// Paths whose child map is written as given (`committed_maps`).
+    maps: Vec<(ContentPath, Children)>,
 }
 
 impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
@@ -276,6 +283,24 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
                 }
             }
         }
+        if let Some(map) = self
+            .maps
+            .iter()
+            .find(|(mapped, _)| mapped == path)
+            .and_then(|(_, children)| children.map())
+        {
+            let mut written = BTreeMap::new();
+            for name in map.written_children() {
+                let value = match edits.child_edits.get(&name) {
+                    Some(Some(value)) => Some(*value),
+                    _ => self.stored_child(node, &name)?,
+                };
+                if let Some(value) = value {
+                    written.insert(name, value);
+                }
+            }
+            edits.child_map = Some(map.write_records(self.writer, &written)?);
+        }
         for (name, change) in &node.properties {
             self.current = Some((path.clone(), name.clone()));
             match change {
@@ -295,7 +320,20 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
             node.base,
             &type_edits,
             &edits,
-        )?;
+        )
+        .map_err(|error| match error {
+            // Oak's own failure while writing this node: where it failed.
+            crate::Error::IndexingStopped {
+                rule: None,
+                exception,
+                details,
+            } if details.is_empty() => crate::Error::IndexingStopped {
+                rule: None,
+                exception,
+                details: path.as_str().to_owned(),
+            },
+            other => other,
+        })?;
         self.nodes_written += 1;
         Ok(written)
     }
