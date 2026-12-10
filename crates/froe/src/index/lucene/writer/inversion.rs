@@ -30,7 +30,7 @@ use crate::index::lucene::codec::segment_info::SegmentDirectory;
 use crate::index::lucene::writer::codec::ReadOnlyFailure;
 use crate::index::lucene::writer::inverted::{
     LuceneIndexWriter, OFFSET_GAP, POSITION_INCREMENT_GAP, PostingPosition, PostingRecord,
-    document_doc_value, is_doc_values_type_change, java_string_order,
+    document_doc_value, field_order_key, is_doc_values_type_change, java_string_order,
 };
 use crate::index::lucene::writer::{
     DocValue, Document, Field, Inversion, InversionFailure, MAXIMUM_TERM_LENGTH, borrow_stored,
@@ -86,6 +86,11 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     return Ok(Inversion::Deleted(failure));
                 }
                 return Err(error);
+            }
+            // `DocValuesProcessor.addField`, right after `addOrUpdate`: the
+            // field's writer enters the map the first time a value comes.
+            if field.doc_value.is_some() {
+                self.doc_value_writers.insert(field.name.clone());
             }
         }
 
@@ -235,8 +240,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             state.visited_documents += 1;
         }
         let field_number = state.number;
+        let field_order = field_order_key(&state.name);
         for (term, (frequency, positions)) in std::mem::take(&mut inverter.terms) {
             self.postings.push(PostingRecord {
+                field_order: field_order.clone(),
                 field: field_number,
                 term,
                 document,

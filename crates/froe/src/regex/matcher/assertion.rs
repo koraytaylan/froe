@@ -311,7 +311,6 @@ impl Matcher<'_> {
         }
         let mut at = from;
         while at >= 0 {
-            self.charge()?;
             let point = self.code_point_at(at)?;
             if Predicate::Named(Named::LetterOrDigit).test(point) {
                 return Ok(true);
@@ -350,7 +349,6 @@ impl Matcher<'_> {
         let mut regional_indicators = i32::from(previous == GraphemeType::RegionalIndicator);
         let pictographic_sequence = previous == GraphemeType::ExtendedPictographic;
         while boundary < limit {
-            self.charge()?;
             let point = self.code_point_at(boundary)?;
             let current = grapheme_type(point);
             let joins_pictographs = pictographic_sequence
@@ -416,7 +414,6 @@ impl Matcher<'_> {
         let mut counted = 0;
         if count >= 0 {
             while at < length && counted < count {
-                self.charge()?;
                 let unit = self.unit(at)?;
                 at += 1;
                 if is_high_surrogate(unit) && at < length && is_low_surrogate(self.unit(at)?) {
@@ -431,7 +428,6 @@ impl Matcher<'_> {
         }
         let wanted = count.wrapping_neg();
         while at > 0 && counted < wanted {
-            self.charge()?;
             at -= 1;
             if is_low_surrogate(self.unit(at)?) && at > 0 && is_high_surrogate(self.unit(at - 1)?) {
                 at -= 1;
@@ -468,7 +464,6 @@ impl Matcher<'_> {
                     decoded.map_or_else(|lone| u32::from(lone.unpaired_surrogate()), u32::from)
                 })
                 .collect();
-            self.charge()?;
             if let [single] = nfc(&points)[..]
                 && predicate.test(single)
                 && self.match_at(next, end)?

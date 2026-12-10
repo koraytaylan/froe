@@ -303,6 +303,29 @@ public final class GenAnalysisGap {
             write(out, "checks", false, documents);
         }
 
+        // Fields numbered in an order that is not their name order:
+        // `zeta` first, then `beta`, `Alpha` (upper case sorts first),
+        // `alpha`, `\u00e9t\u00e9` (non-ASCII) and `mid`; positions,
+        // offsets and payloads mixed, a failed document among them.
+        {
+            List<Document> documents = new ArrayList<Document>();
+            documents.add(doc("/0",
+                    positions("zeta", list(t("z1", 1, 0, 2), p("z2", 1, 3, 5, 7)), null),
+                    offsets("beta", list(t("b1", 1, 0, 2), t("b2", 1, 3, 5)), null)));
+            documents.add(doc("/1",
+                    positions("\u00e9t\u00e9", list(t("e1", 1, 0, 2)), null),
+                    positions("Alpha", list(t("A1", 1, 0, 2), t("z1", 1, 3, 5)), null),
+                    positions("zeta", list(t("z1", 1, 0, 2)), null)));
+            documents.add(doc("/2",
+                    positions("mid", list(t("m1", 1, 0, 2), t("m2", -1, 3, 5)), null),
+                    positions("alpha", list(t("a1", 1, 0, 2)), null)));
+            documents.add(doc("/3",
+                    offsets("beta", list(p("b1", 1, 0, 2, 1, 2), t("b3", 1, 3, 5)), null),
+                    positions("mid", list(t("m1", 1, 0, 2)), null),
+                    positions("alpha", list(t("a1", 1, 0, 2), t("a2", 1, 3, 5)), null)));
+            write(out, "name-order", false, documents);
+        }
+
         // The only document fails: through addDocument (a reindex) and
         // updateDocument (an incremental commit).
         for (boolean update : new boolean[] {false, true}) {

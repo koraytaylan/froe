@@ -15,7 +15,7 @@ use super::super::super::super::super::error::JavaException;
 use super::super::super::super::super::image::USER_DIRECTORY;
 use super::java_uri::{JavaUri, JavaUriError};
 use super::xerces_uri::{UriError, XercesUri};
-use super::{Unsupported, XmlError, user_directory_uri};
+use super::{XmlError, user_directory_uri};
 
 /// The class of the exception Xerces' `URI` throws.
 const MALFORMED_URI: &str = "com.sun.org.apache.xerces.internal.util.URI$MalformedURIException";
@@ -36,13 +36,6 @@ fn user_directory() -> XercesUri {
     }
 }
 
-/// A refusal of what the port does not reproduce in expanding `system_id`.
-fn refuse(system_id: &str, why: &str) -> XmlError {
-    XmlError::Unsupported(Unsupported(format!(
-        "the expansion of the system identifier {system_id}: {why}"
-    )))
-}
-
 /// The base as `expandSystemIdStrictOff` reads it: the working directory
 /// when there is none, else parsed and made absolute against it.
 fn base_uri(base: &str) -> Result<XercesUri, UriError> {
@@ -57,33 +50,27 @@ fn base_uri(base: &str) -> Result<XercesUri, UriError> {
 }
 
 /// `expandSystemIdStrictOff`.
-fn strict_off(system_id: &str, base: &str) -> Result<Outcome, XmlError> {
-    let mut uri = match XercesUri::parse(None, system_id, true) {
-        Ok(uri) => uri,
-        Err(UriError::Malformed(_)) => return Ok(Outcome::Failed),
-        Err(UriError::Refused(why)) => return Err(refuse(system_id, &why)),
+fn strict_off(system_id: &str, base: &str) -> Outcome {
+    let Ok(mut uri) = XercesUri::parse(None, system_id, true) else {
+        return Outcome::Failed;
     };
     if let Some(scheme) = &uri.scheme {
         if scheme.chars().count() > 1 {
-            return Ok(Outcome::Expanded(system_id.to_owned()));
+            return Outcome::Expanded(system_id.to_owned());
         }
-        return Ok(Outcome::Failed);
+        return Outcome::Failed;
     }
-    let base = match base_uri(base) {
-        Ok(base) => base,
-        Err(UriError::Malformed(_)) => return Ok(Outcome::Failed),
-        Err(UriError::Refused(why)) => return Err(refuse(system_id, &why)),
+    let Ok(base) = base_uri(base) else {
+        return Outcome::Failed;
     };
     uri.absolutize(&base);
-    Ok(Outcome::Expanded(uri.render()))
+    Outcome::Expanded(uri.render())
 }
 
 /// `expandSystemIdStrictOff1`.
 fn strict_off_java(system_id: &str, base: &str) -> Result<Outcome, XmlError> {
-    let uri = match JavaUri::parse(system_id) {
-        Ok(uri) => uri,
-        Err(JavaUriError::Syntax) => return Ok(Outcome::Failed),
-        Err(JavaUriError::Refused(why)) => return Err(refuse(system_id, &why)),
+    let Ok(uri) = JavaUri::parse(system_id) else {
+        return Ok(Outcome::Failed);
     };
     if let Some(scheme) = &uri.scheme {
         if scheme.chars().count() > 1 {
@@ -99,12 +86,10 @@ fn strict_off_java(system_id: &str, base: &str) -> Result<Outcome, XmlError> {
                 message,
             )));
         }
-        Err(UriError::Refused(why)) => return Err(refuse(system_id, &why)),
     };
     match JavaUri::parse(&base.render()) {
         Ok(base) => Ok(Outcome::Expanded(uri.resolve_against(&base))),
         Err(JavaUriError::Syntax) => Ok(Outcome::Failed),
-        Err(JavaUriError::Refused(why)) => Err(refuse(system_id, &why)),
     }
 }
 
@@ -134,80 +119,92 @@ fn java_trim(text: &str) -> &str {
 }
 
 /// The last try: `fixURI` and Xerces' `URI`; the identifier unchanged when
-/// that fails too.
-fn fixed(system_id: &str, base: &str) -> Result<String, XmlError> {
+/// that fails too. A base Xerces rejects is read as a `file:` path: as it
+/// is when it holds a colon, else against the working directory.
+fn fixed(system_id: &str, base: &str) -> String {
     if system_id.is_empty() {
-        return Ok(String::new());
+        return String::new();
     }
     let id = fix_uri(system_id);
     let base = if base.is_empty() || base == system_id {
         Ok(user_directory())
     } else {
         let fixed_base = fix_uri(base);
-        match XercesUri::parse(None, java_trim(&fixed_base), false) {
-            Err(UriError::Malformed(_)) => {
-                return Err(refuse(system_id, "a base Xerces' URI rejects"));
+        XercesUri::parse(None, java_trim(&fixed_base), false).or_else(|_| {
+            if base.contains(':') {
+                XercesUri::file_with_path(java_trim(&fixed_base))
+            } else {
+                XercesUri::parse(Some(&user_directory()), &fixed_base, false)
             }
-            other => other,
-        }
+        })
     };
-    let resolved = base.and_then(|base| XercesUri::parse(Some(&base), java_trim(&id), false));
-    match resolved {
-        Ok(uri) => Ok(uri.render()),
-        Err(UriError::Malformed(_)) => Ok(system_id.to_owned()),
-        Err(UriError::Refused(why)) => Err(refuse(system_id, &why)),
+    match base.and_then(|base| XercesUri::parse(Some(&base), java_trim(&id), false)) {
+        Ok(uri) => uri.render(),
+        Err(UriError::Malformed(_)) => system_id.to_owned(),
     }
+}
+
+/// A system identifier's units as a string. They hold no surrogate:
+/// `scanExternalID` rejects every surrogate in a system literal
+/// (`InvalidCharInSystemID`, a pair included), and the grammar's own
+/// identifier is a string already.
+fn identifier(units: &[u16]) -> String {
+    String::from_utf16_lossy(units)
 }
 
 /// `expandSystemId(systemId, baseSystemId, false)` for the identifier's
 /// UTF-16 units `system_id` and the absolute base `base`.
 pub(super) fn expand_system_id(system_id: &[u16], base: &str) -> Result<String, XmlError> {
-    let Ok(system_id) = String::from_utf16(system_id) else {
-        return Err(XmlError::Unsupported(Unsupported(
-            "a system identifier with an unpaired surrogate".to_owned(),
-        )));
-    };
-    if let Outcome::Expanded(expanded) = strict_off(&system_id, base)? {
+    let system_id = identifier(system_id);
+    if let Outcome::Expanded(expanded) = strict_off(&system_id, base) {
         return Ok(expanded);
     }
     if let Outcome::Expanded(expanded) = strict_off_java(&system_id, base)? {
         return Ok(expanded);
     }
-    fixed(&system_id, base)
+    Ok(fixed(&system_id, base))
 }
 
-/// `expandSystemId(systemId, baseSystemId)`, which the DTD scanner gives
-/// the entities it declares: an identifier Xerces' `URI` parses without a
-/// base (one with a scheme) as it is; else `fixURI` resolved against the
-/// base, or the identifier unchanged when that fails.
-pub(super) fn expand_declared(system_id: &[u16], base: &str) -> Result<String, XmlError> {
-    let Ok(system_id) = String::from_utf16(system_id) else {
-        return Err(XmlError::Unsupported(Unsupported(
-            "a system identifier with an unpaired surrogate".to_owned(),
-        )));
+/// The `fixURI` of `com.sun.xml.internal.stream.XMLEntityStorage`: the
+/// drive-letter and `//` fixes of [`fix_uri`], spaces left as they are.
+fn storage_fix_uri(text: &str) -> String {
+    let fixed = fix_uri(text);
+    let prefix = fixed.len() - text.replace(' ', "%20").len();
+    format!("{}{text}", &fixed[..prefix])
+}
+
+/// `XMLEntityStorage.expandSystemId(systemId, baseSystemId)`, which gives
+/// the entities the DTD scanner declares the identifier the entity
+/// resolver sees: an identifier Xerces' `URI` parses without a base (one
+/// with a scheme) as it is; else its `fixURI` resolved against the base, or
+/// the identifier unchanged when that fails (a space always fails it: this
+/// `fixURI` leaves spaces). Without a base the base is
+/// `new URI("file", "", "/opt/sling/", null, null)`; a base Xerces rejects
+/// is read as a `file:` path, as it is when it holds a colon, else appended
+/// to the working directory's escaped path.
+pub(super) fn expand_declared(system_id: &[u16], base: &str) -> String {
+    let system_id = identifier(system_id);
+    if system_id.is_empty() || XercesUri::parse(None, &system_id, false).is_ok() {
+        return system_id;
+    }
+    let uri = user_directory_uri(USER_DIRECTORY);
+    let directory = uri.strip_prefix("file://").unwrap_or(&uri);
+    let base = if base.is_empty() || base == system_id {
+        XercesUri::file_with_path(directory)
+    } else {
+        let fixed_base = storage_fix_uri(base);
+        XercesUri::parse(None, &fixed_base, false).or_else(|_| {
+            if base.contains(':') {
+                XercesUri::file_with_path(&fixed_base)
+            } else {
+                XercesUri::file_with_path(&format!("{directory}{fixed_base}"))
+            }
+        })
     };
-    if system_id.is_empty() {
-        return Ok(system_id);
-    }
-    match XercesUri::parse(None, &system_id, false) {
-        Ok(_) => return Ok(system_id),
-        Err(UriError::Malformed(_)) => {}
-        Err(UriError::Refused(why)) => return Err(refuse(&system_id, &why)),
-    }
-    if base.is_empty() || base == system_id {
-        return Err(refuse(&system_id, "the working directory as a path"));
-    }
-    let base = match XercesUri::parse(None, &fix_uri(base), false) {
-        Ok(base) => base,
-        Err(UriError::Malformed(_)) => {
-            return Err(refuse(&system_id, "a base Xerces' URI rejects"));
-        }
-        Err(UriError::Refused(why)) => return Err(refuse(&system_id, &why)),
-    };
-    match XercesUri::parse(Some(&base), &fix_uri(&system_id), false) {
-        Ok(uri) => Ok(uri.render()),
-        Err(UriError::Malformed(_)) => Ok(system_id),
-        Err(UriError::Refused(why)) => Err(refuse(&system_id, &why)),
+    let id = storage_fix_uri(&system_id);
+    match base.and_then(|base| XercesUri::parse(Some(&base), &id, false)) {
+        Ok(uri) => uri.render(),
+        Err(UriError::Malformed(_)) => system_id,
     }
 }
 
@@ -220,19 +217,15 @@ mod tests {
         let base = "file:///work/dir/hyph.xml";
         let cases = [
             ("a.dtd", "file:///work/dir/a.dtd"),
-            ("a b.dtd", "file:///work/dir/a%20b.dtd"),
+            ("a b.dtd", "a b.dtd"),
             ("c:a", "c:a"),
             ("\u{e9}.dtd", "\u{e9}.dtd"),
-            (" a", "file:///work/dir/%20a"),
+            (" a", " a"),
             ("x/../a", "file:///work/dir/a"),
         ];
         for (system_id, expected) in cases {
             let units: Vec<u16> = system_id.encode_utf16().collect();
-            assert_eq!(
-                expand_declared(&units, base).ok().as_deref(),
-                Some(expected),
-                "{system_id}"
-            );
+            assert_eq!(expand_declared(&units, base), expected, "{system_id}");
         }
     }
 

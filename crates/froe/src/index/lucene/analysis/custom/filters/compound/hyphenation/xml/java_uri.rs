@@ -1,17 +1,26 @@
 //! `java.net.URI`, as far as `expandSystemIdStrictOff1` uses it: the
 //! RFC 2396 parse (which, unlike Xerces' `URI`, takes non-ASCII
 //! characters), `resolve` against a base, `normalize`'s path rewriting and
-//! `toString`. Authorities other than a plain host name are refused.
+//! `toString`, server-based and registry-based authorities alike.
 
 use super::super::super::super::super::jdk_character;
 
-/// Why a spec does not parse.
+/// Why a spec does not parse: `URISyntaxException`.
 #[derive(Debug)]
 pub(super) enum JavaUriError {
     /// `URISyntaxException`.
     Syntax,
-    /// What the port does not reproduce.
-    Refused(String),
+}
+
+/// A server-based authority's parts.
+#[derive(Clone, Debug)]
+struct Server {
+    /// `userInfo`.
+    user_info: Option<String>,
+    /// `host`, an IPv6 address with its brackets.
+    host: String,
+    /// `port`, -1 when absent.
+    port: i32,
 }
 
 /// A parsed URI.
@@ -19,8 +28,10 @@ pub(super) enum JavaUriError {
 pub(super) struct JavaUri {
     /// The scheme.
     pub(super) scheme: Option<String>,
-    /// A plain host-name authority (`None` also for the empty one).
+    /// The authority as written (`None` also for the empty one).
     authority: Option<String>,
+    /// The authority's parts, when it parsed as a server.
+    server: Option<Server>,
     /// Whether the scheme-specific part does not start with `/`.
     opaque: bool,
     /// The path.
@@ -92,6 +103,7 @@ impl JavaUri {
         let mut uri = Self {
             scheme: None,
             authority: None,
+            server: None,
             opaque: false,
             path: String::new(),
             query: None,
@@ -139,22 +151,9 @@ impl JavaUri {
             at += 2;
             let end = find(chars, at, "/?#");
             if end > at {
-                let authority: String = chars[at..end].iter().collect();
-                let plain = authority.split('.').all(|label| {
-                    !label.is_empty()
-                        && label
-                            .chars()
-                            .all(|unit| unit.is_ascii_alphanumeric() || unit == '-')
-                }) && !authority.starts_with('-')
-                    && !authority.ends_with('-');
-                let numeric = authority
-                    .rsplit('.')
-                    .next()
-                    .is_some_and(|label| label.starts_with(|unit: char| unit.is_ascii_digit()));
-                if !plain || numeric {
-                    return Err(JavaUriError::Refused(format!("the authority {authority}")));
-                }
-                self.authority = Some(authority);
+                let parser = Parser { chars, end };
+                self.server = parser.authority(at)?;
+                self.authority = Some(chars[at..end].iter().collect());
             } else if end >= chars.len() {
                 return Err(JavaUriError::Syntax);
             }
@@ -188,29 +187,486 @@ impl JavaUri {
             }
             return render(
                 base.scheme.as_deref(),
-                base.authority.as_deref(),
+                base.authority().as_deref(),
                 &base.path,
                 base.query.as_deref(),
                 self.fragment.as_deref(),
             );
         }
         let (authority, path) = if self.authority.is_some() {
-            (self.authority.as_deref(), self.path.clone())
+            (self.authority(), self.path.clone())
         } else if self.path.starts_with('/') {
-            (base.authority.as_deref(), self.path.clone())
+            (base.authority(), self.path.clone())
         } else {
             (
-                base.authority.as_deref(),
+                base.authority(),
                 resolve_path(&base.path, &self.path, base.scheme.is_some()),
             )
         };
         render(
             base.scheme.as_deref(),
-            authority,
+            authority.as_deref(),
             &path,
             self.query.as_deref(),
             self.fragment.as_deref(),
         )
+    }
+}
+
+impl JavaUri {
+    /// The authority as `defineString` writes it: a server's user
+    /// information, host (bracketed when it holds a colon and is not) and
+    /// port, else the registry name as written.
+    fn authority(&self) -> Option<String> {
+        let Some(server) = &self.server else {
+            return self.authority.clone();
+        };
+        let mut out = String::new();
+        if let Some(user_info) = &server.user_info {
+            out.push_str(user_info);
+            out.push('@');
+        }
+        let brackets = server.host.contains(':')
+            && !server.host.starts_with('[')
+            && !server.host.ends_with(']');
+        if brackets {
+            out.push('[');
+        }
+        out.push_str(&server.host);
+        if brackets {
+            out.push(']');
+        }
+        if server.port != -1 {
+            out.push(':');
+            out.push_str(&server.port.to_string());
+        }
+        Some(out)
+    }
+}
+
+/// RFC 2396 `alphanum`.
+fn is_alphanumeric(unit: char) -> bool {
+    unit.is_ascii_alphanumeric()
+}
+
+/// `userinfo`'s characters, escapes apart.
+fn is_user_info(unit: char) -> bool {
+    is_unreserved(unit) || ";:&=+$,".contains(unit)
+}
+
+/// `reg_name`'s characters, escapes apart.
+fn is_registry(unit: char) -> bool {
+    is_unreserved(unit) || "$,;:@&=+".contains(unit)
+}
+
+/// `L_SERVER`: a server-based authority's characters, escapes apart.
+fn is_server(unit: char) -> bool {
+    is_user_info(unit) || is_alphanumeric(unit) || ".:@[]-".contains(unit)
+}
+
+/// `L_SERVER_PERCENT`: the same and `%`.
+fn is_server_percent(unit: char) -> bool {
+    is_server(unit) || unit == '%'
+}
+
+/// `scope_id`.
+fn is_scope_id(unit: char) -> bool {
+    is_alphanumeric(unit) || "_.".contains(unit)
+}
+
+/// The `Parser` of `java.net.URI` over an authority ending at `end`.
+struct Parser<'a> {
+    chars: &'a [char],
+    end: usize,
+}
+
+type Parsed<T> = Result<T, JavaUriError>;
+
+impl Parser<'_> {
+    /// `at(p, n, c)` with this parser's end.
+    fn at(&self, at: usize, unit: char) -> bool {
+        at < self.end && self.chars[at] == unit
+    }
+
+    /// `at(p, n, c)` with an end of its own.
+    fn at_before(&self, at: usize, end: usize, unit: char) -> bool {
+        at < end && self.chars[at] == unit
+    }
+
+    /// `scan(start, n, lowMask, highMask)`; `escaped` when the mask holds
+    /// `L_ESCAPED`, whose malformed pair fails the parse.
+    fn scan(
+        &self,
+        start: usize,
+        end: usize,
+        valid: fn(char) -> bool,
+        escaped: bool,
+    ) -> Parsed<usize> {
+        let mut at = start;
+        while at < end {
+            let unit = self.chars[at];
+            if unit != '\0' && valid(unit) {
+                at += 1;
+                continue;
+            }
+            if escaped {
+                if unit == '%' {
+                    let pair = at + 3 <= end
+                        && self.chars[at + 1].is_ascii_hexdigit()
+                        && self.chars[at + 2].is_ascii_hexdigit();
+                    if !pair {
+                        return Err(JavaUriError::Syntax);
+                    }
+                    at += 3;
+                    continue;
+                }
+                if is_other(unit) {
+                    at += 1;
+                    continue;
+                }
+            }
+            break;
+        }
+        Ok(at)
+    }
+
+    /// `scan(start, end, stop)`: the first index holding `stop`, or `end`.
+    fn find(&self, start: usize, end: usize, stop: char) -> usize {
+        self.chars[start..end]
+            .iter()
+            .position(|&unit| unit == stop)
+            .map_or(end, |at| at + start)
+    }
+
+    /// `parseAuthority`: the server's parts, `None` for a registry name.
+    fn authority(&self, start: usize) -> Parsed<Option<Server>> {
+        let end = self.end;
+        let server_chars = if self.find(start, end, ']') > start {
+            self.scan(start, end, is_server_percent, true)? == end
+        } else {
+            self.scan(start, end, is_server, true)? == end
+        };
+        let registry_chars = self.scan(start, end, is_registry, true)? == end;
+        if registry_chars && !server_chars {
+            return Ok(None);
+        }
+        let skip = registry_chars;
+        let mut reached = start;
+        let mut server = None;
+        let mut failed = false;
+        if server_chars {
+            match self.server(start, skip) {
+                Ok((at, _)) if at < end => {
+                    if !skip {
+                        return Err(JavaUriError::Syntax);
+                    }
+                }
+                Ok((at, parsed)) => {
+                    reached = at;
+                    server = parsed;
+                }
+                Err(error) => {
+                    let _ = error;
+                    failed = true;
+                }
+            }
+        }
+        if reached < end {
+            if registry_chars {
+                return Ok(None);
+            }
+            let _ = failed;
+            return Err(JavaUriError::Syntax);
+        }
+        Ok(server)
+    }
+
+    /// `parseServer`: where it stopped, and the parts when it read a host.
+    fn server(&self, start: usize, skip: bool) -> Parsed<(usize, Option<Server>)> {
+        let end = self.end;
+        let mut at = start;
+        let mut user_info = None;
+        let found = self.find(at, end, '@');
+        if found < end {
+            if self.scan(at, found, is_user_info, true)? < found {
+                return Err(JavaUriError::Syntax);
+            }
+            user_info = Some(self.chars[at..found].iter().collect::<String>());
+            at = found + 1;
+        }
+        let host;
+        if self.at(at, '[') {
+            at += 1;
+            let close = self.find(at, end, ']');
+            if !(close > at && self.at(close, ']')) {
+                return Err(JavaUriError::Syntax);
+            }
+            let percent = self.find(at, close, '%');
+            if percent > at {
+                self.ipv6(at, percent)?;
+                if percent + 1 == close {
+                    return Err(JavaUriError::Syntax);
+                }
+                if percent + 1 < close && self.scan(percent + 1, close, is_scope_id, false)? < close
+                {
+                    return Err(JavaUriError::Syntax);
+                }
+            } else {
+                self.ipv6(at, close)?;
+            }
+            host = Some(self.chars[at - 1..=close].iter().collect::<String>());
+            at = close + 1;
+        } else {
+            match self.ipv4_address(at) {
+                Some(reached) if reached > at => {
+                    host = Some(self.chars[at..reached].iter().collect());
+                    at = reached;
+                }
+                _ => match self.hostname(at, skip)? {
+                    (reached, None) => return Ok((reached, None)),
+                    (reached, Some(name)) => {
+                        host = Some(name);
+                        at = reached;
+                    }
+                },
+            }
+        }
+        let mut port = -1;
+        if self.at(at, ':') {
+            at += 1;
+            let stop = self.find(at, end, '/');
+            if stop > at {
+                if self.scan(at, stop, |unit| unit.is_ascii_digit(), false)? < stop {
+                    return Err(JavaUriError::Syntax);
+                }
+                let digits: String = self.chars[at..stop].iter().collect();
+                port = digits.parse::<i32>().map_err(|_| JavaUriError::Syntax)?;
+                at = stop;
+            }
+        } else if at < end && skip {
+            return Ok((at, None));
+        }
+        if at < end {
+            return Err(JavaUriError::Syntax);
+        }
+        let server = host.map(|host| Server {
+            user_info,
+            host,
+            port,
+        });
+        Ok((at, server))
+    }
+
+    /// `scanByte`.
+    fn byte(&self, start: usize, end: usize) -> usize {
+        let Ok(stop) = self.scan(start, end, |unit| unit.is_ascii_digit(), false) else {
+            return start;
+        };
+        if stop <= start {
+            return stop;
+        }
+        let mut first = start;
+        while first < stop && self.chars[first] == '0' {
+            first += 1;
+        }
+        let significant = stop - first;
+        if significant < 3 {
+            return stop;
+        }
+        if significant > 3 {
+            return start;
+        }
+        let value: u32 = self.chars[first..stop]
+            .iter()
+            .fold(0, |value, unit| value * 10 + unit.to_digit(10).unwrap_or(0));
+        if value > 255 { start } else { stop }
+    }
+
+    /// `scanIPv4Address`: `Ok(None)` for Java's -1.
+    fn scan_ipv4(&self, start: usize, end: usize, strict: bool) -> Parsed<Option<usize>> {
+        let digits_or_dots = self.scan(
+            start,
+            end,
+            |unit| unit.is_ascii_digit() || unit == '.',
+            false,
+        )?;
+        if digits_or_dots <= start || (strict && digits_or_dots != end) {
+            return Ok(None);
+        }
+        let limit = digits_or_dots;
+        let mut at = start;
+        let mut complete = false;
+        for part in 0..7 {
+            let next = if part % 2 == 0 {
+                self.byte(at, limit)
+            } else if self.at_before(at, limit, '.') {
+                at + 1
+            } else {
+                at
+            };
+            if next <= at {
+                break;
+            }
+            at = next;
+            if part == 6 {
+                complete = next >= limit;
+            }
+        }
+        if complete {
+            return Ok(Some(at));
+        }
+        if strict {
+            return Err(JavaUriError::Syntax);
+        }
+        Ok(None)
+    }
+
+    /// `takeIPv4Address`.
+    fn take_ipv4(&self, start: usize, end: usize) -> Parsed<usize> {
+        match self.scan_ipv4(start, end, true)? {
+            Some(at) if at > start => Ok(at),
+            _ => Err(JavaUriError::Syntax),
+        }
+    }
+
+    /// `parseIPv4Address`: where the address ends, `None` for -1.
+    fn ipv4_address(&self, start: usize) -> Option<usize> {
+        let at = self.scan_ipv4(start, self.end, false).ok()??;
+        if at > start && at < self.end && self.chars[at] != ':' {
+            return None;
+        }
+        Some(at)
+    }
+
+    /// `parseHostname`: where it stopped, and the host when it read one
+    /// (none when `skip` let an illegal character end it).
+    fn hostname(&self, start: usize, skip: bool) -> Parsed<(usize, Option<String>)> {
+        let end = self.end;
+        let mut at = start;
+        let mut last = None;
+        loop {
+            let stop = self.scan(at, end, is_alphanumeric, false)?;
+            if stop <= at {
+                break;
+            }
+            last = Some(at);
+            at = stop;
+            let stop = self.scan(at, end, |unit| is_alphanumeric(unit) || unit == '-', false)?;
+            if stop > at {
+                if self.chars[stop - 1] == '-' {
+                    return Err(JavaUriError::Syntax);
+                }
+                at = stop;
+            }
+            if !self.at(at, '.') {
+                break;
+            }
+            at += 1;
+            if at >= end {
+                break;
+            }
+        }
+        if at < end && !self.at(at, ':') {
+            if skip {
+                return Ok((at, None));
+            }
+            return Err(JavaUriError::Syntax);
+        }
+        let Some(last) = last else {
+            return Err(JavaUriError::Syntax);
+        };
+        if last > start && !self.chars[last].is_ascii_alphabetic() {
+            return Err(JavaUriError::Syntax);
+        }
+        Ok((at, Some(self.chars[start..at].iter().collect())))
+    }
+
+    /// `parseIPv6Reference` over `start..end`.
+    fn ipv6(&self, start: usize, end: usize) -> Parsed<usize> {
+        let mut bytes = 0;
+        let mut compressed = false;
+        let mut at = start;
+        let double = |at: usize| self.at_before(at, end, ':') && self.at_before(at + 1, end, ':');
+        match self.hex_sequence(at, end, &mut bytes)? {
+            Some(stop) if stop > at => {
+                at = stop;
+                if double(at) {
+                    compressed = true;
+                    at = self.hex_post(at + 2, end, &mut bytes)?;
+                } else if self.at_before(at, end, ':') {
+                    at = self.take_ipv4(at + 1, end)?;
+                    bytes += 4;
+                }
+            }
+            _ => {
+                if double(at) {
+                    compressed = true;
+                    at = self.hex_post(at + 2, end, &mut bytes)?;
+                }
+            }
+        }
+        let malformed =
+            at < end || bytes > 16 || (!compressed && bytes < 16) || (compressed && bytes == 16);
+        if malformed {
+            return Err(JavaUriError::Syntax);
+        }
+        Ok(at)
+    }
+
+    /// `scanHexPost`.
+    fn hex_post(&self, start: usize, end: usize, bytes: &mut usize) -> Parsed<usize> {
+        if start == end {
+            return Ok(start);
+        }
+        let mut at = start;
+        match self.hex_sequence(at, end, bytes)? {
+            Some(stop) if stop > at => {
+                at = stop;
+                if self.at_before(at, end, ':') {
+                    at = self.take_ipv4(at + 1, end)?;
+                    *bytes += 4;
+                }
+            }
+            _ => {
+                at = self.take_ipv4(at, end)?;
+                *bytes += 4;
+            }
+        }
+        Ok(at)
+    }
+
+    /// `scanHexSeq`: `Ok(None)` for -1.
+    fn hex_sequence(&self, start: usize, end: usize, bytes: &mut usize) -> Parsed<Option<usize>> {
+        let hex = |unit: char| unit.is_ascii_hexdigit();
+        let stop = self.scan(start, end, hex, false)?;
+        if stop <= start || self.at_before(stop, end, '.') {
+            return Ok(None);
+        }
+        if stop > start + 4 {
+            return Err(JavaUriError::Syntax);
+        }
+        *bytes += 2;
+        let mut at = stop;
+        while at < end {
+            if !self.at_before(at, end, ':') || self.at_before(at + 1, end, ':') {
+                break;
+            }
+            at += 1;
+            let stop = self.scan(at, end, hex, false)?;
+            if stop <= at {
+                return Err(JavaUriError::Syntax);
+            }
+            if self.at_before(stop, end, '.') {
+                at -= 1;
+                break;
+            }
+            if stop > at + 4 {
+                return Err(JavaUriError::Syntax);
+            }
+            *bytes += 2;
+            at = stop;
+        }
+        Ok(Some(at))
     }
 }
 

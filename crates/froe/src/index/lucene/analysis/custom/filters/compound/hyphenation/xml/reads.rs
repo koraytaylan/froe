@@ -23,6 +23,8 @@
 
 use super::Unsupported;
 use super::decode::{ByteOrder, Decoded, ReadPlan, Reader};
+use super::java_reads::JavaReads;
+use crate::java_charset::Charset;
 
 /// `Entity.ScannedEntity.DEFAULT_BUFFER_SIZE`, the character buffer, and
 /// the byte buffer every Xerces reader is given.
@@ -39,6 +41,8 @@ enum Kind {
     Ucs2(ByteOrder),
     Ucs4,
     Ascii,
+    /// The JDK's `InputStreamReader`.
+    Java(Charset),
 }
 
 /// What a load gives.
@@ -53,10 +57,20 @@ pub(super) enum Loaded {
     Refused(Unsupported),
     /// A read past the bytes the image's data carries.
     Truncated,
+    /// A cut-dependent JDK decoder whose reads gave other characters than
+    /// the whole-stream guess: all of them, for the parse to run again.
+    Diverged {
+        /// The charset.
+        charset: Charset,
+        /// The bytes its reader reads.
+        bytes: Vec<u8>,
+        /// The characters the reads give.
+        units: Vec<u16>,
+    },
 }
 
 /// `XMLEntityManager.RewindableInputStream` over the entity's bytes.
-struct Stream {
+pub(super) struct Stream {
     length: usize,
     cursor: usize,
     /// The bytes the encoding sniffing buffered, returned first.
@@ -72,8 +86,25 @@ impl Stream {
         self.cursor >= self.chunks_from
     }
 
+    /// The offset of the next byte read.
+    pub(super) fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// `available()`: the sniffed bytes left, then nothing until chunks
+    /// may be read, then what the `ByteArrayInputStream` holds.
+    pub(super) fn available(&self) -> usize {
+        if self.buffered > 0 {
+            self.buffered
+        } else if self.chunks() {
+            self.length.saturating_sub(self.cursor)
+        } else {
+            0
+        }
+    }
+
     /// `read(b, 0, wanted)`: how many bytes, 0 at the end.
-    fn read(&mut self, wanted: usize) -> usize {
+    pub(super) fn read(&mut self, wanted: usize) -> usize {
         let got = if self.buffered > 0 {
             wanted.min(self.buffered)
         } else if self.cursor >= self.length {
@@ -137,6 +168,9 @@ struct Reads {
     odd: Option<(Vec<u8>, Vec<Option<u8>>)>,
     /// The unit the odd byte and its pairing byte make, once read.
     tail: Option<u16>,
+    /// A JDK reader, its bytes and the characters the whole-stream decode
+    /// gave.
+    java: Option<(JavaReads, Vec<u8>, Vec<u16>)>,
 }
 
 /// The entity's buffer and its reader.
@@ -148,15 +182,13 @@ pub(super) struct Model {
     capacity: usize,
     /// Whether a read found the end.
     ended: bool,
-    /// The loads made once chunks may be read.
-    chunk_loads: usize,
     /// A read's exception, raised at the next use.
     failure: Option<Loaded>,
     reads: Reads,
 }
 
-/// The reads' kind for `reader`; none for the JDK's readers, which raise
-/// nothing.
+/// The reads' kind for `reader`; none for a stand-in charset's reader,
+/// which has no image charset to follow.
 fn kind_of(reader: &Reader) -> Option<Kind> {
     match reader {
         Reader::Utf8 => Some(Kind::Utf8),
@@ -164,7 +196,7 @@ fn kind_of(reader: &Reader) -> Option<Kind> {
         Reader::Ucs { four: false, order } => Some(Kind::Ucs2(*order)),
         Reader::Ucs { four: true, .. } => Some(Kind::Ucs4),
         Reader::Ascii => Some(Kind::Ascii),
-        Reader::Java(_) => None,
+        Reader::Java(_, charset) => charset.map(Kind::Java),
     }
 }
 
@@ -189,6 +221,14 @@ impl Reads {
             stash: Stash::None,
             odd,
             tail: None,
+            java: match kind {
+                Kind::Java(charset) => Some((
+                    JavaReads::new(charset),
+                    bytes.to_vec(),
+                    decoded.units.clone(),
+                )),
+                _ => None,
+            },
         }
     }
 
@@ -236,7 +276,34 @@ impl Reads {
                 Ok(self.hand_out(got.div_ceil(4)))
             }
             Kind::Ucs2(order) => self.read_ucs2(length, order),
+            Kind::Java(_) => self.read_java(length),
         }
+    }
+
+    /// `InputStreamReader.read`: the units it gives, which must be the
+    /// whole-stream decode's; when a cut-dependent decoder gave others, the
+    /// rest read on and all of them handed back.
+    fn read_java(&mut self, length: usize) -> Result<usize, Loaded> {
+        let Some((reader, bytes, expected)) = self.java.as_mut() else {
+            return Ok(0);
+        };
+        let Some(units) = reader.read(&mut self.stream, bytes, length) else {
+            return Ok(0);
+        };
+        let at = self.next;
+        if expected.get(at..at + units.len()) != Some(&units[..]) {
+            let mut all = expected[..at.min(expected.len())].to_vec();
+            all.extend_from_slice(&units);
+            while let Some(more) = reader.read(&mut self.stream, bytes, BUFFER) {
+                all.extend(more);
+            }
+            return Err(Loaded::Diverged {
+                charset: reader.charset,
+                bytes: bytes.clone(),
+                units: all,
+            });
+        }
+        Ok(self.hand_out(units.len()))
     }
 
     /// Hands out `count` units, no more than there are.
@@ -340,7 +407,7 @@ impl Reads {
 impl Model {
     /// The model of an entity read with `reader` from its first byte, as
     /// `plan` says, its declaration (if any) ending at `declaration_end`;
-    /// none for the JDK's readers. A `truncated` entity's bytes stop where
+    /// none for a stand-in charset's reader. A `truncated` entity's bytes stop where
     /// the image's data does: a read past them is refused.
     pub(super) fn new(
         bytes: &[u8],
@@ -351,7 +418,9 @@ impl Model {
         truncated: bool,
     ) -> Option<Self> {
         let kind = kind_of(reader)?;
-        let chunks_from = if plan.opening {
+        let chunks_from = if plan.chunked && matches!(kind, Kind::Java(_)) {
+            0
+        } else if plan.opening {
             let first = plan.buffered + DECLARATION_CHUNK;
             declaration_end.map_or(first, |end| end.max(first))
         } else {
@@ -369,7 +438,6 @@ impl Model {
             capacity: BUFFER,
             ended: false,
             failure: None,
-            chunk_loads: 0,
             reads: Reads::new(bytes, decoded, kind, stream, 0),
         })
     }
@@ -397,7 +465,6 @@ impl Model {
             capacity,
             ended: false,
             failure: None,
-            chunk_loads: 0,
             reads: Reads::new(bytes, decoded, kind, stream, at),
         })
     }
@@ -413,9 +480,7 @@ impl Model {
             return Loaded::End;
         }
         let mut length = self.capacity - offset;
-        if self.reads.stream.chunks() {
-            self.chunk_loads += 1;
-        } else {
+        if !self.reads.stream.chunks() {
             length = length.min(DECLARATION_CHUNK);
         }
         match self.reads.read(offset, length, self.capacity) {
@@ -436,7 +501,7 @@ impl Model {
     pub(super) fn defer(&mut self, loaded: Loaded) {
         if matches!(
             loaded,
-            Loaded::Failed(_) | Loaded::Refused(_) | Loaded::Truncated
+            Loaded::Failed(_) | Loaded::Refused(_) | Loaded::Truncated | Loaded::Diverged { .. }
         ) {
             self.failure = Some(loaded);
         }
@@ -481,21 +546,6 @@ impl Model {
     /// entity's first unit.
     pub(super) fn rewound(&mut self) {
         self.count = self.end();
-    }
-
-    /// Whether chunks may be read: the declaration is read.
-    pub(super) fn reads_chunks(&self) -> bool {
-        self.reads.stream.chunks()
-    }
-
-    /// The loads made once chunks may be read.
-    pub(super) fn chunk_loads(&self) -> usize {
-        self.chunk_loads
-    }
-
-    /// Whether the reader has an error or a UCS-2 odd byte ahead.
-    pub(super) fn pending(&self) -> bool {
-        self.reads.error.is_some() || self.reads.odd.is_some()
     }
 
     /// The unit a UCS-2 odd byte made, and its index, once read.
