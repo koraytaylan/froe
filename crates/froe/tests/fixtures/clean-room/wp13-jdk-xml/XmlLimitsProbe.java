@@ -81,6 +81,7 @@ public class XmlLimitsProbe {
         String mode = arguments.length == 0 ? "" : arguments[0];
         boolean lowered = mode.equals("reduced") || mode.equals("fuzz") || mode.equals("c4fuzz")
             || mode.equals("nodes") || mode.equals("hex") || mode.equals("literal-end")
+            || mode.equals("align")
             || (mode.equals("values") && arguments.length == 2 && arguments[1].equals("reduced"));
         if (lowered) {
             for (String[] limit : REDUCED) {
@@ -112,6 +113,8 @@ public class XmlLimitsProbe {
                     c4Fuzz(vectors, new SplittableRandom(seed), count);
                 }
                 case "literal-end" -> literalEnd(vectors);
+                case "align" -> align(vectors, arguments.length > 1 ? arguments[1] : "all",
+                    arguments.length > 2 ? Integer.parseInt(arguments[2]) : 1);
                 case "hex" -> {
                     // Local reduction: each argument a hex document, run as c4.
                     for (int index = 1; index < arguments.length; index++) {
@@ -127,7 +130,7 @@ public class XmlLimitsProbe {
                     fuzz(vectors, new SplittableRandom(seed), count);
                 }
                 default -> throw new IllegalArgumentException(
-                    "usage: values [reduced] | cases | reduced | large | nodes | pool | fuzz SEED COUNT | c4fuzz SEED COUNT | literal-end | hex DOCUMENT...");
+                    "usage: values [reduced] | cases | reduced | large | nodes | pool | fuzz SEED COUNT | c4fuzz SEED COUNT | literal-end | align [FAMILY|all [STRIDE]] | hex DOCUMENT...");
             }
         }
     }
@@ -785,7 +788,87 @@ public class XmlLimitsProbe {
         }
     }
 
-    /** Random documents for the hyphenation reader's parser, with long runs. */
+    /** The snippets the `align` grid places at every load alignment. */
+    static final String[][] ALIGN_SNIPPETS = {
+        {"space", "<a b='v'/>"},
+        {"spaces", "<a  \n b='v'/>"},
+        {"lf1", "\ny"}, {"lf2", "\n\ny"}, {"lf3", "\n\n\ny"}, {"lf4", "\n\n\n\ny"},
+        {"cr1", "\ry"}, {"cr2", "\r\ry"}, {"crlf1", "\r\ny"}, {"crlf2", "\r\n\r\ny"},
+        {"lfmarkup", "\n\n<a/>"},
+        {"charref", "&#38;#65;y"}, {"hexref", "&#38;#x41;y"},
+        {"named", "&z;y"}, {"named2", "&z;&z;y"}, {"named-markup", "&z;<a/>y"},
+        {"builtin", "&amp;y"}, {"builtin-gt", "<a b='&gt;&quot;'/>"},
+        {"pi", "<?p d?>"}, {"comment", "<!--c-->"}, {"cdata", "<![CDATA[d]]>"},
+        {"endtag", "<c>t</c>"}, {"attrref", "<a b='x&z;x'/>"},
+    };
+
+    /**
+     * Each snippet after a run of `x` (0 to 130 units: every alignment to
+     * the 64-unit loads, twice), the size total (`G` filler units before)
+     * or the node count (`N` empty elements before) swept so the limit
+     * trips at every step through the snippet.
+     */
+    static void align(Vectors vectors, String only, int stride) {
+        alignStride = stride;
+        for (String[] snippet : ALIGN_SNIPPETS) {
+            if (!only.equals("all") && !only.equals(snippet[0])) {
+                continue;
+            }
+            for (int pad = 0; pad <= 130; pad++) {
+                String value = "x".repeat(pad) + snippet[1] + "x";
+                String head = "<!DOCTYPE r [<!ENTITY z \"z\"><!ENTITY e \"" + value + "\">";
+                // The size: four 104-unit expansions and a filler `h` of
+                // `fill` units before `e` (declared values stay under the
+                // limit, the total restarts after the subset). The least
+                // failing `fill` trips at the end; each more moves the trip
+                // one step back through `e`.
+                int least = leastFailing(pad, snippet[1]);
+                for (int fill = least; fill >= 0 && fill <= least + pad + snippet[1].length() + 8; fill++) {
+                    alignDocument(vectors, "align/size/" + snippet[0] + "/" + pad + "/" + fill,
+                        sizeDocument(pad, snippet[1], fill));
+                }
+                for (int nodes = 14; nodes <= 25; nodes++) {
+                    String doc = head + "<!ENTITY g \"" + "<b/>".repeat(nodes) + "\">]><r>&g;&e;</r>";
+                    alignDocument(vectors, "align/nodes/" + snippet[0] + "/" + pad + "/" + nodes, doc);
+                }
+            }
+        }
+    }
+
+    static int alignStride = 1;
+    static int alignCount;
+
+    /** Every `alignStride`th case of the grid. */
+    static void alignDocument(Vectors vectors, String id, String doc) {
+        if (alignCount++ % alignStride == 0) {
+            document(vectors, "c4", id, utf8(doc));
+        }
+    }
+
+    static String sizeDocument(int pad, String snippet, int fill) {
+        return "<!DOCTYPE r [<!ENTITY z \"z\"><!ENTITY e \"" + "x".repeat(pad) + snippet + "x\">"
+            + "<!ENTITY g \"" + "t".repeat(100) + "<b/>\"><!ENTITY h \"" + "t".repeat(fill) + "<b/>\">]>"
+            + "<r>&g;&g;&g;&g;&h;&e;</r>";
+    }
+
+    /** The least filler with which the size limit trips (-1: none up to 400). */
+    static int leastFailing(int pad, String snippet) {
+        int low = 0;
+        int high = 400;
+        if (!c4(utf8(sizeDocument(pad, snippet, high))).contains("JAXP00010004")) {
+            return -1;
+        }
+        while (low < high) {
+            int middle = (low + high) / 2;
+            if (c4(utf8(sizeDocument(pad, snippet, middle))).contains("JAXP00010004")) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        return low;
+    }
+
     /** Entity values the stream ends in, after line ends and other text. */
     static void literalEnd(Vectors vectors) {
         String head = "<!DOCTYPE r [<!ENTITY e0 \"x\"><!ENTITY e1 \"";
@@ -802,6 +885,7 @@ public class XmlLimitsProbe {
         document(vectors, "c4", "literal-end/" + index, utf8("<!DOCTYPE r [<!ENTITY e1 \"a\n\n\nb\n\n\nc"));
     }
 
+    /** Random documents for the hyphenation reader's parser, with long runs. */
     static void c4Fuzz(Vectors vectors, SplittableRandom random, int count) {
         wide = true;
         for (int index = 0; index < count; index++) {

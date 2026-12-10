@@ -32,6 +32,17 @@ const NAME_LIMIT: usize = 1000;
 /// `jdk.xml.elementAttributeLimit`.
 const ATTRIBUTES: usize = 10_000;
 
+/// How a character-data event's `scanContent` calls ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum TextEnd {
+    /// The one call stopped before the entity's end.
+    First,
+    /// The first call ran to the entity's end.
+    Crossing,
+    /// A second call ended the event.
+    Second,
+}
+
 /// The counted limits' values, and what set them as the messages name it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Values {
@@ -108,6 +119,10 @@ pub(super) struct Counts {
     /// it comes, a node, when the content scanner meets the next markup or
     /// reference (probe `nodes`).
     text: Cell<bool>,
+    /// Whether that event's first `scanContent` call ran to an entity's
+    /// end: a reference next in the entity around it ends the event before
+    /// its `&` is taken (probe `align`, local `hex` runs).
+    crossed: Cell<bool>,
     /// The scanner methods in progress that check once, at their end.
     batch: Cell<u32>,
     /// The references in progress, whose units are not counted.
@@ -124,6 +139,7 @@ impl Default for Counts {
             parameter: HashMap::new(),
             pending: Cell::new(0),
             text: Cell::new(false),
+            crossed: Cell::new(false),
             batch: Cell::new(0),
             uncounted: Cell::new(0),
         }
@@ -270,27 +286,43 @@ impl Scanner<'_> {
     }
 
     /// Character data scanned, its `characters` event a node: counted at
-    /// once, unless markup or a reference follows, which the content
-    /// scanner takes the first character of (and the `/` of an end tag)
-    /// before the event, or its first `scanContent` call ran to the
-    /// entity's end (`crossing`), where the second goes on in the entity
-    /// around it (probe `nodes`).
-    pub(super) fn text_scanned(&self, text: &[u16], crossing: bool) -> Result<(), XmlError> {
+    /// once, unless its first `scanContent` call ran to the entity's end
+    /// ([`TextEnd::Crossing`]), where the second goes on in the entity
+    /// around it, or that one call ended at markup or a reference, which
+    /// the content scanner takes the first character of (and the `/` of an
+    /// end tag) before the event (probe `nodes`). An event a second call
+    /// ended is counted at once even before markup (probe `align`,
+    /// `c4/align/nodes/*`: text of 65 to 128 units).
+    pub(super) fn text_scanned(&self, text: &[u16], ending: TextEnd) -> Result<(), XmlError> {
         if text.is_empty() && !self.limits.text.get() {
             return Ok(());
         }
         let markup = matches!(self.peek_at(0), Some(0x3C | 0x26));
-        if crossing || markup {
+        if ending == TextEnd::Crossing || (markup && ending == TextEnd::First) {
             self.limits.text.set(true);
+            self.limits.crossed.set(ending == TextEnd::Crossing);
             return Ok(());
         }
         self.limits.text.set(false);
+        self.limits.crossed.set(false);
         self.node_made()
+    }
+
+    /// Whether the pending character-data event ran to an entity's end.
+    pub(super) fn text_crossed(&self) -> bool {
+        self.limits.crossed.get()
+    }
+
+    /// Whether a character-data event whose first `scanContent` call ran
+    /// to an entity's end goes on here.
+    pub(super) fn text_continues(&self) -> bool {
+        self.limits.text.get()
     }
 
     /// The markup or reference after character data met: its event's node
     /// counted, in the entity the scanner is in now.
     pub(super) fn text_ended(&self) -> Result<(), XmlError> {
+        self.limits.crossed.set(false);
         if self.limits.text.replace(false) {
             return self.node_made();
         }

@@ -686,10 +686,11 @@ impl<'handler> Scanner<'handler> {
             }
             let index = self.space_index();
             let previous = offset.unwrap_or(index - 1);
+            // Checked once the space is taken (probe `align`, `*/space/*`).
+            self.uncounted(|scanner| Ok(scanner.advance()))?;
             self.length_read(index - previous);
             self.check_units_read()?;
             offset = Some(index);
-            self.uncounted(|scanner| Ok(scanner.advance()))?;
             skipped = true;
         }
         Ok(skipped)

@@ -1053,20 +1053,48 @@ Copy this section for each work package.
     committed seeded subset, lowered limits). A `hex DOCUMENT...` mode
     runs given documents, for local reduction only.
   - **Local fuzz (not committed):** `c4fuzz 777001 100000`, run through
-    `limit_cases::local_fuzz_run` (`HX_C4_FUZZ`): 99,959 of 100,000 conform
-    (outcome, message, line and column). **Known residual, 41 cases
-    (0.041%):** the right limit code and the right value ("601" etc.),
-    but the column is off by 1 or 2 (once 13, once 56): the size or node
-    total reaches the limit one scanner step earlier or later than in
-    the image. A reduced example (an entity `e0` holding `&amp;<c>`, an
-    empty element with a 63-unit attribute, 84 line ends, then
-    `</c>&#65;<a b='vv'/>`, expanded twice after a filler entity) shows
-    the port counting two units at the `6` of `&#65;` where the image
-    counts one at `6` and one at `5`, for one alignment of the line-end
-    run against the 64-unit loads only. Not resolved: further attempts
-    were speculative without a model of the step that defers that unit.
-    Reproduce with `XmlLimitsProbe c4fuzz 777001 100000` and the test
-    above.
+    `limit_cases::local_fuzz_run` (`HX_C4_FUZZ`): first 99,959 of 100,000
+    conformed; 41 failed with the right code and value but a column 1–2
+    off (twice more). Closed in the second follow-up below.
+  - **Second follow-up (same implementer, 2026-12-11, from develop
+    `8cfec10`): the 41-case column residual.** An earlier reduction had
+    misread the case: entity values resolve `&#65;` when declared, so the
+    replacement text held `A<a b=...`, and the step at issue was the space
+    after the element name, not the reference.
+    - **Probe grid `align`** (new mode of `XmlLimitsProbe.java`). It puts
+      each of 23 snippets after 0 to 130 units of text, so every
+      alignment to the 64-unit loads is covered twice. The snippets are:
+      a space and spaces after a name; LF, CR and CRLF runs of 1–4;
+      decimal and hexadecimal character references; a named reference
+      and two in a row; built-in references; PI, comment, CDATA and end
+      tag; a reference in an attribute value. For each snippet the grid
+      sweeps two counts so the limit trips at every step through it: the
+      size total, through a filler whose least failing length the probe
+      finds by bisection, and the node count (14–25 elements before).
+      Parameter-entity references cannot stand in content, so the grid
+      has none; declared values are covered by `reduced`.
+    - **The rules the grid gave**, all in `HX/{input,content,limits}.rs`:
+      - a skipped space is checked once it is taken, not before;
+      - a `characters` event that a second `scanContent` call ended
+        (text of 65–128 units in an entity) is counted at once, even
+        before markup;
+      - a text event that reached an entity's end, continued in the
+        parent, is counted at the parent's next text call, or before the
+        parent's `&` is taken.
+
+      The column counter itself was right throughout: every difference
+      was when a count was checked.
+    - **Results.**
+      - Full local grid `align all`: 281,519 of 281,519 conform.
+      - Committed sample `align.tsv.gz` (`align all 15`, every 15th
+        case): conforms.
+      - `c4fuzz 777001 100000`: 100,000 of 100,000 conform.
+      - New seed `c4fuzz 20261211 100000`: 100,000 of 100,000 conform.
+    - **HX pooled-UCS-2 refusal:** same cause as `tika/xml`'s. The
+      analysis layer's `AnalysisError` has one refusal kind,
+      `Unsupported(String)`, with no typed cause. The message now names
+      `Undecidable::JvmHistory`'s description instead of adding a typed
+      variant to that public enum.
   - **C3 (`StAX`) error messages (keys only):** unobservable, so not
     reproduced. The only `StAX` caller is the PDF XFA extraction
     (`tika/pdf/extract/xfa.rs`); its failure text goes only into the

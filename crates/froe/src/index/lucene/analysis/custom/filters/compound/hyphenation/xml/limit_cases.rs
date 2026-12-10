@@ -149,6 +149,11 @@ fn an_entity_value_the_stream_ends_in_fails_where_the_image_does() {
 }
 
 #[test]
+fn limits_trip_where_the_image_does_at_every_load_alignment() {
+    with_lowered(|| compare("wp13-jdk-xml/align.tsv.gz", &|_| false));
+}
+
+#[test]
 fn random_grammars_meet_lowered_limits_where_the_image_does() {
     with_lowered(|| compare("wp13-jdk-xml/c4-fuzz-seed-20261213.tsv.gz", &|_| false));
 }
