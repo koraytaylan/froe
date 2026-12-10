@@ -265,12 +265,17 @@ enum Moment {
 /// `MapRecord.compare` reports siblings (by their map hash as an unsigned
 /// int, then by name), then the moment.
 #[derive(PartialEq, Eq)]
-struct EventKey {
+pub(super) struct EventKey {
     names: Vec<(u32, String)>,
     moment: Moment,
 }
 
 impl EventKey {
+    /// A node editor's `leave`, once the node's subtree is done.
+    pub(super) fn leave(relative: &str) -> Self {
+        Self::of(relative, Moment::Leave)
+    }
+
     fn of(relative: &str, moment: Moment) -> Self {
         Self {
             names: relative

@@ -138,3 +138,57 @@ fn a_chained_restore_of_a_removed_history_dereferences_null() {
     ));
     assert_eq!(rule, "NullPointerException", "{details}");
 }
+
+/// A frozen versioned child whose `jcr:childVersionHistory` is
+/// multi-valued — only a damaged store holds one, written here past the
+/// session — fails `getValue(REFERENCE)`'s `Validate.checkState` with an
+/// `IllegalStateException`.
+#[test]
+fn a_multi_valued_child_history_fails_as_the_segment_property_does() {
+    use crate::content::property::PropertyType;
+    use crate::writer::content_edit::model::{TypedProperty, TypedValue};
+    use crate::writer::content_edit::tree::{EditTree, set_property};
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let (head, child) = with_removed_child(&staged, head, "/content/v/w", "/content/v");
+    let frozen = format!(
+        "{}/1.1/jcr:frozenNode/w",
+        history(&staged, head, "/content/v")
+    );
+    let mut tree = EditTree::new(&staged, head).unwrap();
+    let names: Vec<&str> = frozen.trim_start_matches('/').split('/').collect();
+    let node = tree.node_at_segments(&names, false).unwrap().unwrap();
+    let history_identifier = value(
+        &staged,
+        head,
+        &format!(
+            "/jcr:system/jcr:versionStorage/{}/{}/{}/{child}",
+            &child[0..2],
+            &child[2..4],
+            &child[4..6]
+        ),
+        "jcr:uuid",
+    )
+    .unwrap();
+    let multiple = TypedProperty::multiple(
+        PropertyType::Reference,
+        vec![TypedValue::Reference(history_identifier)],
+    )
+    .unwrap();
+    set_property(&staged, node, "jcr:childVersionHistory", Some(multiple)).unwrap();
+    let generation = crate::writer::content_edit::fixture::GENERATION;
+    let mut writer = RecordWriter::new(staged.sink(), generation);
+    let written = tree
+        .write_with_data_store(&mut writer, None)
+        .unwrap()
+        .unwrap();
+    writer.finish().unwrap();
+    drop(tree);
+    let (rule, details) = refusal(stage_lines(
+        &staged,
+        written.head,
+        &[&version_op("restore", "/content/v", r#","version":"1.1""#)],
+        true,
+    ));
+    assert_eq!(rule, "IllegalStateException", "{details}");
+}

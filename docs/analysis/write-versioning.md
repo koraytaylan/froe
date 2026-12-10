@@ -558,7 +558,9 @@ then `VersionableState.restore(null)` with selector
    The **chained restore** (`VersionableState.restoreVersionedChild`,
    `ReadWriteVersionManager.restore(historyId, selector, dest)`), on a new
    child `dest/name`: `jcr:childVersionHistory` absent →
-   `RepositoryException` (`OakVersion0000`); the history's path by
+   `RepositoryException` (`OakVersion0000`), multi-valued →
+   `IllegalStateException` (`SegmentPropertyState.getValue(REFERENCE)`'s
+   `Validate.checkState(type.isArray())`); the history's path by
    `IdentifierManager.getPath` — `null` → `NullPointerException`
    (`PathUtils.relativize`), outside version storage →
    `IllegalArgumentException` "Cannot relativize …", missing →

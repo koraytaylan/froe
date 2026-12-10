@@ -30,9 +30,10 @@
 //! Refusals: **R-um-api** (the call throws, with Oak's exception),
 //! **R-um-duplicate** (`OakConstraint0030` of the unique indexes, decided
 //! before the commit), **R-user-validator** (a validator's code), and the
-//! policies **R-um-hash-order**, **R-um-member-tiebreak** (§3.2) and
-//! **R-um-path** (an absolute intermediate path cut inside a character,
-//! which Oak would store under a hash its lookups miss).
+//! policy **R-um-path** (an absolute intermediate path cut inside a
+//! character, which Oak would store under a hash its lookups miss). The
+//! orders Java hash collections and the session's child order decide —
+//! tree bins included — are reproduced (§3.2).
 
 mod calls;
 mod content_identifier;

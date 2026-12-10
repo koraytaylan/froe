@@ -298,7 +298,8 @@ unique case-insensitively), the principal, the password hash, and
 `anonymous`, `jcr:read` for a group, none for a system user. Members are
 stored as `rep:members` weak references, at most 100 per property, the rest
 on `rep:membersList` overflow nodes, in the Java hash order Oak writes
-them in. An operation finds an authorizable by ID as Oak's user manager
+them in (tree bins included), on the overflow node Oak picks in the
+session's child order. An operation finds an authorizable by ID as Oak's user manager
 does: one created earlier in the batch, or the committed one the `uuid`
 index names. What Oak reports without failing is listed as a `user` line
 and does not refuse the batch. The commit runs `UserValidator`,
@@ -634,20 +635,16 @@ exception or commit-failure code:
 ### What froe refuses by decision
 
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
-refuse these, because Oak's own result would depend on diff order, stack
-depth or a Java hash collision under one in a billion, because Oak
-itself cannot write the target, or because reproducing it would mean
+refuse these, because Oak's own result would depend on diff order or stack
+depth, because Oak itself cannot write the target, or because reproducing it would mean
 reproducing a JVM limit of the consumer's:
 
 | Rule | Refused | Why |
 |---|---|---|
 | `R-ac-root` | The root's policy and the repository policy both lose principals in one batch | Oak keeps only one removal, in a diff order; save them in two batches |
 | `R-ac-collision` | Removing a permission-store hash node that holds two or more collision children | Oak's promotion follows an enumeration order |
-| `R-um-hash-order` | A member or impersonator set whose Java hash collection would build a tree bin | Below one in a billion |
-| `R-um-member-tiebreak` | Overflow nodes that tie for the fewest members after the batch changed `rep:membersList` | Oak's choice follows a hash order |
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
-| `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |

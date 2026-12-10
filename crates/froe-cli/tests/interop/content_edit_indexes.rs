@@ -143,6 +143,22 @@ fn run_part_2(r: &mut Runner) {
             ),
         ],
     ));
+    // Two keys duplicated in one incremental batch: Oak reports the first
+    // of `keysToCheckForUniqueness`, a `HashSet`, in Java's iteration
+    // order — "c" (bucket 3) before "b0" (bucket 14).
+    let both = format!(
+        r#""primaryType":"nt:unstructured","properties":{{"froeUniqueMarker":{}}}"#,
+        typed_values("String", r#""b0","c""#)
+    );
+    r.run(&Case::refused(
+        "L4c",
+        &[
+            add_with(&format!("{x}/u3"), &both),
+            add_with(&format!("{x}/u4"), &both),
+        ],
+        "having value c: ",
+        "having value c: ",
+    ));
     r.run(&Case::saved(
         "L5",
         &[

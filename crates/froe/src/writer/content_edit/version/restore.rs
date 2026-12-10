@@ -212,8 +212,17 @@ impl VersionWrites<'_, '_> {
                     "Mandatory property jcr:childVersionHistory is missing.",
                 )
             })?;
+        // `id.getValue(Type.REFERENCE)`: `SegmentPropertyState.getValue`
+        // on a multi-valued property runs `Validate.checkState(type.isArray())`
+        // first, whatever its values — an `IllegalStateException` without a
+        // message.
         let history_identifier = super::single_text(&history_identifier).ok_or_else(|| {
-            internal_failure(versioned_child, "a multi-valued jcr:childVersionHistory")
+            oak_runtime_failure(
+                versioned_child,
+                ILLEGAL_STATE_EXCEPTION,
+                "a multi-valued jcr:childVersionHistory read as getValue(REFERENCE): \
+                 Validate.checkState(type.isArray())",
+            )
         })?;
         self.place(
             dest,

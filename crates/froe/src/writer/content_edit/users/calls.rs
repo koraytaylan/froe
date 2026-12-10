@@ -15,7 +15,7 @@ use crate::writer::content_edit::model::{
     ContentPath, Password, TypedProperty, TypedValue, UserAction, validate_item_name,
 };
 use crate::writer::content_edit::node_types::{NodeType, PropertyDefinition, type_name};
-use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::session::definitions::node_types;
 use crate::writer::content_edit::tree::EditTree;
 
@@ -156,14 +156,6 @@ fn write_impersonators(
     path: &ContentPath,
     names: &JavaHashSet,
 ) -> EditResult<()> {
-    if names.was_treeified() {
-        return Err(EditError::rule(
-            "R-um-hash-order",
-            path.as_str(),
-            "the impersonator names' Java HashSet would treeify a bucket; froe does not \
-             reproduce that iteration order (probability below one in a billion)",
-        ));
-    }
     let value = if names.len() == 0 {
         None
     } else {
