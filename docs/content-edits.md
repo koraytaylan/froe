@@ -453,6 +453,13 @@ froe runs Oak's index stage (`IndexUpdate`) over every commit of the batch:
   delete term is never applied, so the path's earlier document stays live,
   as in Oak. A commit whose writer changes nothing writes nothing, and
   `:status` is written only when Oak's `indexUpdated` holds.
+  A definition with `useInSuggest` keeps `:suggest-data` as Oak's
+  `DefaultIndexWriter` does at commit: the suggester is rebuilt (an
+  `AnalyzingInfixSuggester` over the `:suggest` terms of the commit's
+  near-real-time reader) on a reindex, and otherwise once
+  `suggestUpdateFrequencyMinutes` (default 10) has passed since its
+  `lastUpdated` and the index changed since; the build replaces the
+  previous one, and `lastUpdated` is the commit's time, a generated value.
 - **Asynchronous indexes** are not written: Oak's lane compares its
   checkpoint with the new head on its next cycle and indexes the edit
   itself.

@@ -685,8 +685,8 @@ this means:
   an applicable rule whose indexed property changed, or an added one), deletes
   one (**every** `childNodeDeleted` outside a deleted parent and not excluded
   by the path filter calls `deleteDocuments`, rule or no rule), marks an
-  aggregate root dirty, or the suggester's update interval has elapsed while a
-  writer is open.
+  aggregate root dirty, or the suggester is due (see the `useInSuggest`
+  correction below).
 
 Reproducing the incremental case needs Lucene's incremental `IndexWriter`
 semantics (segment generations, buffered deletes and `.del` files, the
@@ -966,10 +966,57 @@ copy, `IndexWriterUtils.getIndexWriterConfig`) runs them in one session
 (`tests/fixtures/lucene-incremental`, `IncProbe.java`): every close's
 file names and lengths match, and `segments_N`, `segments.gen`, `.si`
 and `.del` files are byte-identical, across updates, deletes, dropped
-segments, and two tiered merges, one written compound and one not. What stays approximate: the segment
+segments, and two tiered merges, one written compound and one not; a
+loose segment's postings, norms and stored files are byte-identical too.
+Postings are written in field-**name** order, as `FreqProxTermsWriter` and
+`SegmentMerger` write them, even where the global field numbers are not in
+name order (found by the `content_edit` interop phase, pinned by the
+`fieldorder` script). What stays approximate: the segment
 diagnostics' `os.version` is the image's and `timestamp` froe's clock;
 the RAM-buffer flush of a commit past 16 MB of buffered documents is not
 emulated.
+
+*Correction (plan 0012) — `useInSuggest` on this path.* A definition with
+a property (named or a pattern) that has `useInSuggest` has its suggester
+kept at commit as `DefaultIndexWriter.close(now)` keeps it (oak-lucene
+1.90.0, `SuggestHelper`), reproduced rather than refused
+(`index::lucene::incremental::suggester`, driven by
+`index_maintenance::suggest_maintenance`):
+
+* **When.** `shouldUpdateSuggestions(now)`: always when `:suggest-data` has
+  no `lastUpdated` — a reindex, whose `removeIndexState` took it away,
+  always builds; otherwise when `now` is after `lastUpdated` plus
+  `suggestUpdateFrequencyMinutes` (`suggestion/` when present, else the
+  definition, default 10) and either the writer opened this commit or
+  `:status/lastUpdated` is after the suggester's (or absent). A due update
+  opens the writer if the editor did not. `now` is the commit's time, the
+  generated value `:suggest-data/lastUpdated`; `:status/lastUpdated` takes
+  the same instant.
+* **The reader.** `updateSuggester` opens `DirectoryReader.open(writer,
+  false)`: the session flushes, `maybeMerge` chooses merges **before** the
+  session's deletes are applied, and each merge's `_mergeInit` applies
+  them to its own segments and drops a segment they empty; `close` applies
+  the rest. The dictionary is the reader's distinct `:suggest` terms
+  (deleted documents' terms included, weight 1); none at all leaves the
+  directory untouched.
+* **The build.** `AnalyzingInfixSuggester(LUCENE_47, …, minPrefixChars 3)`
+  writes one document per term into a fresh in-memory index — `text`
+  (docs only, no norms, and a `BINARY` doc value of the term), `textgrams`
+  (edge n-grams of 1 to 3 code points), `weight` (`NUMERIC` 1), analyzed by
+  the definition's analyzer — and `addIndexes` copies it into
+  `:suggest-data` in `CREATE` mode: segment `_<previous counter>`,
+  Lucene46 codec, not compound, `source=addIndexes(IndexReader...)`, the
+  version three past the previous commit's, the previous build's files
+  deleted. An analyzer's `RuntimeException` aborts the build before the
+  directory changes but still records `lastUpdated`; a checked exception
+  records nothing. `:suggest-data/lastUpdated` is written (and counts as
+  `indexUpdated`) after a build.
+
+`incremental/suggester/tests.rs` replays scripts run through Oak's own
+`DefaultIndexWriterFactory` in the image (`SugProbe.java`): `:data` as
+above and every `:suggest-data` file byte for byte, across a first build,
+rebuilds over a previous build, a reindex, a merge the reader chose before
+the deletes and a segment the merge's deletes emptied.
 
 *Correction (plan 0012) — a definition without `indexRules` on this path.*
 Reproduced rather than refused, from `oak-search` 1.90.0:

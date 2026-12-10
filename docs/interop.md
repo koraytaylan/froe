@@ -999,6 +999,24 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    so its files leave the digest comparison: both stores are dumped
    (`froe index dump --index …`) and each index is enumerated by the judge
    and compared document by document, as `lucene_reindex` compares.
+   Two more synchronous definitions over one subtree are then updated
+   batch by batch (`content_edit_lucene_incremental.rs`, cases `LI-…`):
+   an update (a new segment and `_0_1.del`), a delete alone (the next
+   `.del` generation), a node no rule indexes (no write at all), eleven
+   single-node appends until `TieredMergePolicy` merges, a delete that
+   empties the last segment (dropped) with an update in the same commit,
+   and deletes across the merged segment. One of them has `useInSuggest`
+   and `suggestUpdateFrequencyMinutes` 0, so every commit that opens its
+   writer rebuilds `:suggest-data` from the near-real-time reader. Besides
+   the enumeration, both directories of both definitions are read through
+   `OakDirectory` on each side and must hold the same file names and
+   lengths, and the same bytes for every file without a clock in it
+   (all but `.si`, `segments_N`, `.cfs` and `.cfe`); `:suggest-data`'s
+   `lastUpdated` must match.
+   (Its first run, area `lucene` alone, found the merged segment's `.pos`
+   written in field-number order; Lucene writes postings in field-name
+   order. Fixed; the rerun: 28 cases, 8 814 digest lines, 11 indexes'
+   1 037 enumerated lines and 55 directory files identical.)
 7. **External blob store.** Sling is booted again with
    `SegmentNodeStoreService` `customBlobStore` and an `OakFileDataStore`
    (an extra feature file and `-CC …=MERGE_LATEST`). Oak puts one

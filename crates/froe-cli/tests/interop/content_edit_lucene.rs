@@ -7,9 +7,9 @@
 //! commit times, so its files are not compared as digest lines; each
 //! index is enumerated by the judge on both sides and compared document by
 //! document instead ([`assert_synchronous_indexes_enumerate_identically`]).
-//! Every definition is added in the batch that adds its content and no
-//! later batch touches what it includes, so Oak's index carries no
-//! deletion for the enumeration to see.
+//! The enumeration compares live documents; the definitions
+//! [`crate::content_edit_lucene_incremental`] updates batch by batch are
+//! compared file by file as well.
 
 use super::*;
 
@@ -24,6 +24,8 @@ pub(crate) const SYNCHRONOUS: &[&str] = &[
     "cjk",
     "french",
     "codec",
+    "incremental",
+    "suggest",
 ];
 
 /// The definition path of the synchronous definition `name`.
@@ -208,6 +210,7 @@ pub(crate) fn run(r: &mut Runner) {
         ],
     );
     hybrid(r);
+    crate::content_edit_lucene_incremental::run(r);
     r.run(&Case::refused(
         "LU-bad-analyzer",
         &[
@@ -611,13 +614,16 @@ pub(crate) fn assert_synchronous_indexes_enumerate_identically(
     compared
 }
 
-/// Whether a digest line belongs to a synchronous definition's `:data`,
-/// which [`assert_synchronous_indexes_enumerate_identically`] compares
-/// instead.
+/// Whether a digest line belongs to a synchronous definition's `:data` or
+/// `:suggest-data`, which [`assert_synchronous_indexes_enumerate_identically`]
+/// and [`crate::content_edit_lucene_incremental::assert_directories_agree`]
+/// compare instead.
 pub(crate) fn is_synchronous_index_data(path: &str) -> bool {
     SYNCHRONOUS.iter().any(|name| {
-        let data = format!("{}/:data", synchronous_path(name));
-        path == data || path.starts_with(&format!("{data}/"))
+        [":data", ":suggest-data"].iter().any(|child| {
+            let data = format!("{}/{child}", synchronous_path(name));
+            path == data || path.starts_with(&format!("{data}/"))
+        })
     })
 }
 
@@ -628,4 +634,7 @@ pub(crate) fn report_synchronous_indexes(froe_store: &Path, oak_store: &Path, wo
         "  {} synchronous Lucene indexes: {lines} enumerated lines identical",
         SYNCHRONOUS.len()
     );
+    let files =
+        crate::content_edit_lucene_incremental::assert_directories_agree(froe_store, oak_store);
+    eprintln!("  incrementally updated Lucene directories: {files} files agree with Oak's");
 }
