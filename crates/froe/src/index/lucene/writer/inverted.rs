@@ -555,6 +555,18 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 })?;
             }
 
+            // Sparse: a document without a value is `null` in the
+            // consumer's iteration, which the write fills in.
+            if let Some(DocValue::Binary(bytes)) = value {
+                let location = self.field_runs(number, "values");
+                let budget = self.budget.clone();
+                let value = Some(bytes.clone());
+                self.fields[index]
+                    .values
+                    .get_or_insert_with(|| SortedRuns::new(location, budget))
+                    .push(ValueRecord { value, document })?;
+            }
+
             let norm = norms.get(&index).copied();
             if norm.is_some() || self.fields[index].norms.is_some() {
                 let location = self.field_runs(number, "norms");

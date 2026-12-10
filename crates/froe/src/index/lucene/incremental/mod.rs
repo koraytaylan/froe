@@ -37,6 +37,7 @@ mod commit;
 mod merge;
 mod merge_policy;
 mod session;
+pub mod suggester;
 #[cfg(test)]
 mod tests;
 
@@ -97,6 +98,11 @@ pub struct WriterSettings {
     /// diagnostic records it: the flush's, then each merge's in turn; the
     /// last reading repeats.
     pub timestamps: Vec<i64>,
+    /// Whether `updateSuggester` opens a near-real-time reader before the
+    /// writer closes: the new segment is flushed and the merges chosen
+    /// before the session's deletes are applied, and the reader's
+    /// `:suggest` terms are kept ([`SessionOutcome::suggest_terms`]).
+    pub near_real_time: bool,
 }
 
 impl WriterSettings {
@@ -124,6 +130,9 @@ pub struct SessionOutcome {
     /// How many `updateDocument` calls threw: Lucene numbered the document
     /// and keeps it deleted, never applying its delete term.
     pub failed_updates: usize,
+    /// The near-real-time reader's distinct `:suggest` terms, when the
+    /// session opened one and a document of it carries the field.
+    pub suggest_terms: Option<Vec<Vec<u8>>>,
 }
 
 impl SessionOutcome {
@@ -231,6 +240,33 @@ enum BufferedDelete {
 struct Deletes {
     /// `(delete, documents of the new segment it reaches)`.
     buffered: Vec<(BufferedDelete, Option<i32>)>,
+}
+
+/// The directory's latest commit, as `SegmentInfos.FindSegmentsFile`
+/// finds it from `segments.gen` and the listing, or `None` for an empty
+/// directory.
+///
+/// # Errors
+///
+/// A commit file that cannot be read.
+pub fn latest_commit(files: &dyn IndexFiles, listing: &[String]) -> Result<Option<CommitFile>> {
+    let hint = if listing.iter().any(|name| name == "segments.gen") {
+        let bytes = files.read_file("segments.gen")?;
+        let length = bytes.len() as u64;
+        crate::index::lucene::segments::read_segments_gen(
+            &mut crate::index::lucene::read::Reader::new(
+                std::io::Cursor::new(bytes),
+                "segments.gen",
+                length,
+            ),
+        )
+    } else {
+        None
+    };
+    match crate::index::lucene::segments::commit_generation(listing, hint) {
+        Some(generation) => Ok(Some(read_latest_commit(files, generation)?)),
+        None => Ok(None),
+    }
 }
 
 /// The commit at `generation`.

@@ -40,6 +40,7 @@ mod providers;
 mod rebuild;
 mod references;
 mod storage;
+mod suggest_maintenance;
 
 #[cfg(test)]
 mod definition_settings_tests;

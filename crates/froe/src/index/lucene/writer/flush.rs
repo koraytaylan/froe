@@ -424,6 +424,25 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Drains every doc-value field into `.dvd` and `.dvm`, in field-number
     /// order, or writes neither file when the segment has none.
+    /// A `BINARY` field's value of each document, `None` where it has none.
+    fn binary_values(&mut self, index: usize) -> Result<Vec<Option<Vec<u8>>>> {
+        let mut by_document: Vec<Option<Vec<u8>>> =
+            vec![None; usize::try_from(self.document_count).unwrap_or(0)];
+        if let Some(runs) = self.fields[index].values.take() {
+            let mut passes = runs.into_sorted_passes()?;
+            for record in passes.pass()? {
+                let record = record?;
+                if let Some(slot) = usize::try_from(record.document)
+                    .ok()
+                    .and_then(|at| by_document.get_mut(at))
+                {
+                    *slot = record.value;
+                }
+            }
+        }
+        Ok(by_document)
+    }
+
     fn write_doc_values(&mut self, pending: &mut Vec<Pending>) -> Result<()> {
         if self.fields.iter().all(|field| field.doc_values.is_none()) {
             return Ok(());
@@ -509,11 +528,8 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     consumer.add_sorted_set(number, &mut dictionary, &mut ordinal_passes)?;
                 }
                 DocValuesType::Binary => {
-                    return Err(Error::InvalidFormat {
-                        details: "Oak writes no BINARY doc values, and froe has no branch \
-                                  for them"
-                            .to_owned(),
-                    });
+                    let by_document = self.binary_values(index)?;
+                    consumer.add_binary(number, &by_document)?;
                 }
             }
         }

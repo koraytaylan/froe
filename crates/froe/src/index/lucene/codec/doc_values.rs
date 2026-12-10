@@ -25,6 +25,8 @@
 
 use std::io::Write;
 
+mod binary;
+
 use crate::error::{Error, Result};
 use crate::external_sort::{SortedPasses, SpillRecord};
 use crate::index::lucene::codec::data_output::CodecOutput;
@@ -58,6 +60,8 @@ const GCD_COMPRESSED: i32 = 1;
 const TABLE_COMPRESSED: i32 = 2;
 
 const BINARY_FIXED_UNCOMPRESSED: i32 = 0;
+/// `BINARY_VARIABLE_UNCOMPRESSED`.
+const BINARY_VARIABLE_UNCOMPRESSED: i32 = 1;
 // `BINARY_VARIABLE_UNCOMPRESSED`, 1, is what a `BINARY` doc-values field of
 // varying lengths takes. Oak writes no `BINARY` field, and the dictionary
 // path reaches the fixed form or the prefix-compressed one and never this,

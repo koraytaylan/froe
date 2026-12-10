@@ -11,7 +11,6 @@
 //! nothing; one whose deletes matched nothing opens it, changes no file,
 //! and writes nothing either.
 
-use std::collections::BTreeSet;
 use std::io::Read;
 
 use crate::content::PropertyValue;
@@ -27,12 +26,12 @@ use crate::index::lucene::segment_reader::IndexFiles;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
 use crate::writer::index::definition_update::STORED_DEFINITION_CHILD;
-use crate::writer::index::lucene_directory::{DirectoryListing, OakDirectoryWriter};
 use crate::writer::record_writer::SegmentSink;
 
 use super::fulltext::{SORT_BUDGET_BYTES, scratch_directory, sync_lucene_failure};
 use super::indexed_nodes::WritePlan;
 use super::lifecycle::Judgement;
+use super::suggest_maintenance;
 use super::{Cycle, NewWriter};
 
 /// `LuceneIndexConstants.MERGE_POLICY_NAME`.
@@ -44,9 +43,9 @@ const FACETS_CHILD: &str = "facets";
 /// The primary type `NodeStateFacetsConfig` gives what it creates.
 const UNSTRUCTURED_TYPE: &str = "nt:unstructured";
 
-/// `:data` as the session reads it.
-struct DataFiles<'provider> {
-    directory: Option<OakDirectory<'provider>>,
+/// An `OakDirectory` as the session reads it.
+pub(super) struct DataFiles<'provider> {
+    pub(super) directory: Option<OakDirectory<'provider>>,
 }
 
 impl IndexFiles for DataFiles<'_> {
@@ -87,6 +86,34 @@ impl IndexFiles for DataFiles<'_> {
 pub(super) struct IncrementalSubject<'definition> {
     pub(super) definition: &'definition IndexDefinition,
     pub(super) rules: &'definition IndexingRules,
+    /// The writer's analyzer, which the suggester's `text` field takes.
+    pub(super) analyzer: &'definition crate::index::lucene::analysis::Analyzer,
+}
+
+/// The session's new `:data`: the files it left untouched kept, the
+/// rest written.
+fn graft_data<Sink: SegmentSink>(
+    cycle: &mut Cycle<'_, '_>,
+    new_writer: &mut NewWriter<'_, Sink>,
+    judgement: &Judgement<'_>,
+    definition: &IndexDefinition,
+    outcome: &crate::index::lucene::incremental::SessionOutcome,
+) -> EditResult<()> {
+    let parent: Vec<&str> = judgement.segments.iter().map(String::as_str).collect();
+    let existing = judgement
+        .node
+        .child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?;
+    let data = suggest_maintenance::write_directory(
+        new_writer,
+        existing.as_ref(),
+        definition,
+        &outcome.written,
+        &outcome.removed,
+    )?;
+    cycle
+        .tree
+        .graft(&parent, crate::index::lucene::INDEX_DATA_CHILD_NAME, data)?;
+    Ok(())
 }
 
 /// Replays `plan` over the index and writes what Oak's writer leaves.
@@ -97,10 +124,22 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
     subject: &IncrementalSubject<'_>,
     plan: &WritePlan,
 ) -> EditResult<()> {
-    if plan.calls.is_empty() {
+    let index_path = judgement.index_path.as_str();
+    let effective = judgement
+        .node
+        .child_node(STORED_DEFINITION_CHILD)?
+        .unwrap_or(judgement.node);
+    let path = ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root());
+    let suggest_now = suggest_maintenance::due(
+        cycle,
+        judgement,
+        &effective,
+        subject.rules,
+        !plan.calls.is_empty(),
+    )?;
+    if plan.calls.is_empty() && suggest_now.is_none() {
         return Ok(());
     }
-    let index_path = judgement.index_path.as_str();
     let provider = cycle.commit.provider;
     let directory = OakDirectory::open(
         provider,
@@ -114,18 +153,16 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
         .map(|directory| directory.file_names().to_vec())
         .unwrap_or_default();
     let files = DataFiles { directory };
-    let effective = judgement
-        .node
-        .child_node(STORED_DEFINITION_CHILD)?
-        .unwrap_or(judgement.node);
     let settings = WriterSettings {
         codec: subject.rules.codec.segment_codec(),
         merge_policy: MergePolicyChoice::from_definition(
             string_property(&effective, MERGE_POLICY_PROPERTY)?.as_deref(),
         ),
         timestamps: vec![epoch_milliseconds()],
+        near_real_time: suggest_now.is_some(),
     };
     let work = scratch_directory()?;
+    let _work = super::fulltext::RemovedOnDrop(work.clone());
     let runs = RunLocation::new(work.join("runs"), "sync-lucene");
     let session = std::fs::create_dir_all(work.join("runs"))
         .map_err(crate::Error::from)
@@ -142,38 +179,35 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
                 &settings,
             )
         });
-    let outcome = match session {
-        Ok(outcome) => outcome,
-        Err(error) => {
-            let _ = std::fs::remove_dir_all(&work);
-            return Err(sync_lucene_failure(index_path, error));
-        }
-    };
-    let parent: Vec<&str> = judgement.segments.iter().map(String::as_str).collect();
+    let outcome = session.map_err(|error| sync_lucene_failure(index_path, error))?;
     if outcome.changed() {
-        let written = write_directory(new_writer, &judgement.node, subject.definition, &outcome);
-        let _ = std::fs::remove_dir_all(&work);
-        cycle.tree.graft(
-            &parent,
-            crate::index::lucene::INDEX_DATA_CHILD_NAME,
-            written?,
-        )?;
-    } else {
-        let _ = std::fs::remove_dir_all(&work);
+        graft_data(cycle, new_writer, judgement, subject.definition, &outcome)?;
     }
+    let suggest_updated = match &suggest_now {
+        Some(now) => suggest_maintenance::update(
+            cycle,
+            new_writer,
+            judgement,
+            (subject.definition, subject.analyzer),
+            outcome.suggest_terms.as_deref(),
+            &work.join("suggester"),
+            now,
+        )?,
+        None => false,
+    };
     // `indexUpdated`: an `updateDocument` that returned, or a new commit.
     let update_calls = plan
         .calls
         .iter()
         .filter(|call| matches!(call, WriterCall::Update { .. }))
         .count();
-    let index_updated = outcome.committed || update_calls > outcome.failed_updates;
+    let index_updated =
+        outcome.committed || update_calls > outcome.failed_updates || suggest_updated;
     if !index_updated {
         return Ok(());
     }
     // `closeWriter`: `lastUpdated` and `indexedNodes`; the `uid` and the
     // reindex completion are the reindex's alone.
-    let path = ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root());
     let now = cycle.values.time(&path, ":status/lastUpdated");
     let mut status = judgement.segments.clone();
     status.push(":status".to_owned());
@@ -268,37 +302,6 @@ fn set_created(
     Ok(())
 }
 
-/// The new `:data`: every file the session left untouched as it was, and
-/// each file it wrote.
-fn write_directory<Sink: SegmentSink>(
-    new_writer: &mut NewWriter<'_, Sink>,
-    definition_node: &NodeState<'_>,
-    definition: &IndexDefinition,
-    outcome: &crate::index::lucene::incremental::SessionOutcome,
-) -> EditResult<crate::segment::record::RecordIdentifier> {
-    let mut writer = new_writer()?;
-    let listing = if definition.lucene.save_directory_listing {
-        DirectoryListing::Saved
-    } else {
-        DirectoryListing::Omitted
-    };
-    let mut directory = OakDirectoryWriter::new(&mut writer, definition.lucene.blob_size, listing);
-    let replaced: BTreeSet<&String> = outcome.written.keys().collect();
-    if let Some(data) = definition_node.child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)? {
-        for (name, file) in data.child_node_entries()? {
-            if !outcome.removed.contains(&name) && !replaced.contains(&name) {
-                directory.keep_file(&name, file.record_identifier());
-            }
-        }
-    }
-    for (name, path) in &outcome.written {
-        directory.add_file(name, std::fs::File::open(path).map_err(crate::Error::from)?)?;
-    }
-    let record = directory.finish()?;
-    writer.finish()?;
-    Ok(record)
-}
-
 /// A single-valued string property, as `getOptionalValue(…, null)` reads
 /// it.
 fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String>> {
@@ -315,7 +318,7 @@ fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String
 
 /// Now, in epoch milliseconds: the clock `IndexWriter.setDiagnostics`
 /// reads.
-fn epoch_milliseconds() -> i64 {
+pub(super) fn epoch_milliseconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {

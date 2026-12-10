@@ -2,22 +2,19 @@
 //! the deletes, merge, commit.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use super::merge::{self, MergeContext, deleted_documents};
 use super::{
     BufferedDelete, CommitEntry, Deletes, LiveSegment, ScratchDirectory, SessionOutcome,
     WriterCall, WriterSettings, apply_to_existing, apply_to_new, commit, commit_file_name,
-    deletions_file_name, lucene_diagnostics, open_segment, read_latest_commit, segment_name,
+    deletions_file_name, latest_commit, lucene_diagnostics, open_segment, segment_name,
     write_deletions_file,
 };
 use crate::error::Result;
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::segment_info::{SegmentDirectory, SegmentOptions};
-use crate::index::lucene::read::Reader;
 use crate::index::lucene::segment_reader::IndexFiles;
-use crate::index::lucene::segments::{commit_generation, read_segments_gen};
 use crate::index::lucene::writer::{GlobalFieldNumbers, LuceneIndexWriter};
 
 /// Where a session reads and writes.
@@ -49,6 +46,8 @@ struct Session<'a> {
     outcome: SessionOutcome,
     deletes: Deletes,
     new_paths: Vec<String>,
+    /// The segment this session flushed.
+    new_segment: Option<String>,
 }
 
 /// Runs one writer session over the index `places` hold, replaying
@@ -72,19 +71,21 @@ pub fn run_session(
         }
         None => false,
     };
-    session.apply_deletes(flushed)?;
-    if flushed {
-        let mut context = MergeContext {
-            files: session.places.files,
-            scratch: session.places.scratch,
-            directory: &mut session.directory,
-            runs: session.places.runs,
-            budget: session.places.budget,
-            settings,
-            global: &mut session.global,
-            counter: &mut session.counter,
-        };
-        session.version = merge::maybe_merge(&mut context, &mut session.segments, session.version)?;
+    if settings.near_real_time {
+        // `DirectoryReader.open(writer, false)`: the flush above, a reader
+        // over every segment with a live document, and the merges chosen
+        // with the deletes still buffered; each merge applies them to its
+        // own segments, and `close` to the rest.
+        session.outcome.suggest_terms = session.reader_terms()?;
+        if flushed {
+            session.merge(true)?;
+        }
+        session.apply_deletes()?;
+    } else {
+        session.apply_deletes()?;
+        if flushed {
+            session.merge(false)?;
+        }
     }
     if session.version == session.start_version {
         session.outcome.generation = session.generation;
@@ -98,17 +99,7 @@ impl<'a> Session<'a> {
     /// read, unreferenced files deleted, the field numbering seeded.
     fn open(places: SessionPlaces<'a>, settings: &'a WriterSettings) -> Result<Self> {
         let files = places.files;
-        let hint = if places.listing.iter().any(|name| name == "segments.gen") {
-            let bytes = files.read_file("segments.gen")?;
-            let length = bytes.len() as u64;
-            read_segments_gen(&mut Reader::new(Cursor::new(bytes), "segments.gen", length))
-        } else {
-            None
-        };
-        let existing = match commit_generation(places.listing, hint) {
-            Some(generation) => Some(read_latest_commit(files, generation)?),
-            None => None,
-        };
+        let existing = latest_commit(files, places.listing)?;
         let mut outcome = SessionOutcome::default();
         let referenced: BTreeSet<String> = existing
             .as_ref()
@@ -154,6 +145,7 @@ impl<'a> Session<'a> {
                 buffered: Vec::new(),
             },
             new_paths: Vec::new(),
+            new_segment: None,
         })
     }
 
@@ -280,6 +272,7 @@ impl<'a> Session<'a> {
             let length = std::fs::metadata(self.places.scratch.join(&name))?.len();
             segment.file_lengths.insert(name, length);
         }
+        self.new_segment = Some(segment.name.clone());
         self.segments.push(segment);
         // `publishFlushedSegment`'s checkpoint.
         self.version += 1;
@@ -290,9 +283,13 @@ impl<'a> Session<'a> {
     /// segment, the segment-private one (a prefix delete after the first
     /// document) against the new; a segment left with no live document is
     /// dropped.
-    fn apply_deletes(&mut self, flushed: bool) -> Result<()> {
-        let new_segment = flushed.then(|| self.segments.len() - 1);
-        let private_packet = flushed
+    fn apply_deletes(&mut self) -> Result<()> {
+        let new_segment = self.new_segment.as_ref().and_then(|name| {
+            self.segments
+                .iter()
+                .position(|segment| &segment.name == name)
+        });
+        let private_packet = new_segment.is_some()
             && self.deletes.buffered.iter().any(|(delete, upto)| {
                 matches!(delete, BufferedDelete::Prefix(_)) && upto.is_some()
             });
@@ -326,6 +323,70 @@ impl<'a> Session<'a> {
             self.version += 1;
         }
         Ok(())
+    }
+
+    /// `maybeMerge` after the flush; with `deferred` deletes, each merge's
+    /// `_mergeInit` applies them to its own segments first.
+    fn merge(&mut self, deferred: bool) -> Result<()> {
+        let files = self.places.files;
+        let deletes = &self.deletes;
+        let new_paths = &self.new_paths;
+        let new_segment = self.new_segment.clone();
+        let mut init = |segments: &mut Vec<LiveSegment>, names: &mut Vec<String>| -> Result<i64> {
+            let mut any_new = false;
+            let mut emptied: Vec<String> = Vec::new();
+            for segment in segments.iter_mut() {
+                if !names.contains(&segment.name) {
+                    continue;
+                }
+                let newly = if new_segment.as_ref() == Some(&segment.name) {
+                    apply_to_new(segment, deletes, new_paths)
+                } else {
+                    apply_to_existing(files, segment, deletes)?
+                };
+                any_new |= newly > 0;
+                if segment.deleted_count() == segment.document_count {
+                    emptied.push(segment.name.clone());
+                }
+            }
+            let mut increments = i64::from(any_new);
+            if !emptied.is_empty() {
+                segments.retain(|segment| !emptied.contains(&segment.name));
+                names.retain(|name| !emptied.contains(name));
+                increments += 1;
+            }
+            Ok(increments)
+        };
+        let mut context = MergeContext {
+            files: self.places.files,
+            scratch: self.places.scratch,
+            directory: &mut self.directory,
+            runs: self.places.runs,
+            budget: self.places.budget,
+            settings: self.settings,
+            global: &mut self.global,
+            counter: &mut self.counter,
+        };
+        let prepare: Option<&mut merge::MergeInit<'_>> =
+            if deferred { Some(&mut init) } else { None };
+        self.version = merge::maybe_merge(&mut context, &mut self.segments, self.version, prepare)?;
+        Ok(())
+    }
+
+    /// The distinct `:suggest` terms of the near-real-time reader: every
+    /// segment with a live document after the flush.
+    fn reader_terms(&self) -> Result<Option<Vec<Vec<u8>>>> {
+        let entries: Vec<_> = self
+            .segments
+            .iter()
+            .filter(|segment| segment.deleted_count() < segment.document_count)
+            .map(merge::entry_of)
+            .collect();
+        let files = merge::SessionFiles {
+            files: self.places.files,
+            written: &self.directory.written,
+        };
+        super::suggester::suggest_terms(&files, &entries)
     }
 
     /// `commitInternal`: each pending deletion at its next generation,

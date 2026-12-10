@@ -190,6 +190,7 @@ fn replay(script: &str, policy: MergePolicyChoice) {
                     codec: SegmentCodec::Oak,
                     merge_policy: policy,
                     timestamps,
+                    near_real_time: false,
                 };
                 let listing: Vec<String> = memory.files.keys().cloned().collect();
                 let runs = RunLocation::new(&session_scratch, "runs");

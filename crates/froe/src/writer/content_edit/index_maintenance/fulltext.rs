@@ -488,6 +488,7 @@ impl<'judged, 'provider> FulltextMaintenance<'judged, 'provider> {
             &IncrementalSubject {
                 definition: &self.editor.definition,
                 rules: &self.editor.rules,
+                analyzer: maker.analyzer(),
             },
             &plan,
         )
@@ -582,6 +583,9 @@ fn rebuild_whole<Sink: SegmentSink>(
         &editor.rules
     };
     let work = scratch_directory()?;
+    // Removed when the commit's grafts are done: the suggester's files are
+    // read from it then.
+    let _work = RemovedOnDrop(work.clone());
     let runs = RunLocation::new(work.join("runs"), "sync-lucene");
     let budget = SortBudget::of_bytes(SORT_BUDGET_BYTES);
     let segment_directory = work.join("segment");
@@ -598,8 +602,16 @@ fn rebuild_whole<Sink: SegmentSink>(
     let built = std::fs::create_dir_all(work.join("runs"))
         .map_err(crate::Error::from)
         .and_then(|()| rebuild_lucene_index(&subject, &mut writer, &mut DiscardedProgress));
-    let _ = std::fs::remove_dir_all(&work);
+    // The reindex's `close`: no `lastUpdated` survives `removeIndexState`,
+    // so an enabled suggester is built from the new index.
     let built = built.map_err(|error| sync_lucene_failure(index_path, error))?;
+    let suggest = super::suggest_maintenance::for_rebuild(
+        rules,
+        index_path,
+        &policy,
+        (&segment_directory, &built.files),
+        &work.join("suggester"),
+    )?;
     let mut edits = DefinitionEdits::reindexed(DisablerVerdict::Leave, Vec::new());
     lucene_definition_edits(
         cycle.commit.provider,
@@ -645,6 +657,15 @@ fn rebuild_whole<Sink: SegmentSink>(
         }
     }
     settle_status(cycle, judgement, reindex)?;
+    if let Some(update) = &suggest {
+        super::suggest_maintenance::write_reindexed(
+            cycle,
+            new_writer,
+            judgement,
+            &editor.definition,
+            update,
+        )?;
+    }
     if reindex {
         write_reindex_properties(cycle, judgement, &edits, fresh_version)?;
     }
@@ -749,4 +770,13 @@ pub(super) fn scratch_directory() -> EditResult<std::path::PathBuf> {
     ));
     std::fs::create_dir_all(&path).map_err(crate::Error::from)?;
     Ok(path)
+}
+
+/// A scratch directory removed when it goes out of scope.
+pub(super) struct RemovedOnDrop(pub(super) std::path::PathBuf);
+
+impl Drop for RemovedOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

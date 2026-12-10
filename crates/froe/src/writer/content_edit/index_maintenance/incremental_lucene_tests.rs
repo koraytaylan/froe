@@ -119,3 +119,138 @@ fn each_commit_appends_a_segment_and_deletes_mark_the_older_one() {
         status_before
     );
 }
+
+/// A file listing of the hidden child `name`, sorted.
+fn directory_files(store: &MemorySegments, head: RecordIdentifier, name: &str) -> Vec<String> {
+    let definition = node(store, head, "/oak:index/lucene");
+    let Some(directory) = child(&definition, name) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = directory
+        .child_node_entries()
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    names.sort();
+    names
+}
+
+fn suggest_updated(store: &MemorySegments, head: RecordIdentifier) -> Option<String> {
+    let definition = node(store, head, "/oak:index/lucene");
+    let suggest = child(&definition, ":suggest-data")?;
+    match suggest.property("lastUpdated").unwrap()?.values {
+        crate::content::node::PropertyValues::Single(crate::content::PropertyValue::Date(text)) => {
+            Some(text)
+        }
+        other => panic!("lastUpdated is {other:?}"),
+    }
+}
+
+/// `useInSuggest`: the reindex builds `:suggest-data` as
+/// `AnalyzingInfixSuggester` writes it (`suggester/tests.rs` compares the
+/// bytes with the image's); a commit inside `suggestUpdateFrequencyMinutes`
+/// leaves it alone; one after it, with the writer open, rebuilds it into
+/// the next generation and deletes the previous build; one after it with
+/// nothing written since leaves it alone.
+#[test]
+fn the_suggester_is_built_at_reindex_and_rebuilt_once_its_interval_passed() {
+    use super::lifecycle_tests::commit_at;
+    let definition = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .boolean("reindex", true)
+        .child(
+            "indexRules",
+            Node::typed("nt:unstructured").child(
+                "nt:unstructured",
+                Node::typed("nt:unstructured").child(
+                    "properties",
+                    Node::typed("nt:unstructured").child(
+                        "title",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:title")
+                            .boolean("propertyIndex", true)
+                            .boolean("analyzed", true)
+                            .boolean("useInSuggest", true),
+                    ),
+                ),
+            ),
+        );
+    let (mut store, head) = repository(
+        vec![("lucene", definition)],
+        Node::typed("nt:unstructured")
+            .child("a", titled("hello world"))
+            .child("b", titled("hello there")),
+    );
+    let first = "2024-05-06T07:08:09.010Z";
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+        first,
+    )
+    .unwrap();
+    let suggester = [
+        "_0.fdt",
+        "_0.fdx",
+        "_0.fnm",
+        "_0.si",
+        "_0_Lucene41_0.doc",
+        "_0_Lucene41_0.tim",
+        "_0_Lucene41_0.tip",
+        "_0_Lucene45_0.dvd",
+        "_0_Lucene45_0.dvm",
+        "segments.gen",
+        "segments_1",
+    ];
+    assert_eq!(directory_files(&store, head, ":suggest-data"), suggester);
+    assert_eq!(suggest_updated(&store, head).as_deref(), Some(first));
+
+    // Five minutes on: inside the interval.
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[&set_line(
+            "/content/a",
+            "jcr:title",
+            "String",
+            r#""brave new world""#,
+        )],
+        "2024-05-06T07:13:09.010Z",
+    )
+    .unwrap();
+    assert_eq!(directory_files(&store, head, ":suggest-data"), suggester);
+    assert_eq!(suggest_updated(&store, head).as_deref(), Some(first));
+
+    // Eleven minutes on, the writer open: rebuilt as segment `_1`.
+    let later = "2024-05-06T07:19:09.010Z";
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[&set_line("/content/b", "jcr:title", "String", r#""zebra""#)],
+        later,
+    )
+    .unwrap();
+    let rebuilt: Vec<String> = suggester
+        .iter()
+        .map(|name| match name.strip_prefix("_0") {
+            Some(rest) => format!("_1{rest}"),
+            None => name.replace("segments_1", "segments_2"),
+        })
+        .collect();
+    assert_eq!(directory_files(&store, head, ":suggest-data"), rebuilt);
+    assert_eq!(suggest_updated(&store, head).as_deref(), Some(later));
+    let data = directory_files(&store, head, ":data");
+
+    // Much later, nothing indexed since the last build: untouched, and
+    // no writer opened.
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""z""#)],
+        "2024-05-06T09:19:09.010Z",
+    )
+    .unwrap();
+    assert_eq!(suggest_updated(&store, head).as_deref(), Some(later));
+    assert_eq!(directory_files(&store, head, ":data"), data);
+}

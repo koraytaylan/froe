@@ -22,8 +22,18 @@ pub(super) fn commit(
     head: RecordIdentifier,
     lines: &[&str],
 ) -> Result<(RecordIdentifier, StagedBatch), EditError> {
+    commit_at(store, head, lines, NOW)
+}
+
+/// [`commit`] with the session's clock at `now`.
+pub(super) fn commit_at(
+    store: &mut MemorySegments,
+    head: RecordIdentifier,
+    lines: &[&str],
+    now: &str,
+) -> Result<(RecordIdentifier, StagedBatch), EditError> {
     let operations = fixture::operations(lines);
-    let session = SessionValues::new("admin", NOW.to_owned());
+    let session = SessionValues::new("admin", now.to_owned());
     let (staged, written) = {
         let segments = StagedSegments::new(store);
         let staged = stage(

@@ -209,6 +209,9 @@ pub enum DocValue {
     Sorted(Vec<u8>),
     /// Any number of byte strings per document, through a dictionary.
     SortedSet(Vec<Vec<u8>>),
+    /// One byte string per document, stored as it is (`BINARY`). Oak's
+    /// documents carry none; the suggester's `text` field does.
+    Binary(Vec<u8>),
 }
 
 impl DocValue {
@@ -218,6 +221,7 @@ impl DocValue {
             Self::Numeric(_) => DocValuesType::Numeric,
             Self::Sorted(_) => DocValuesType::Sorted,
             Self::SortedSet(_) => DocValuesType::SortedSet,
+            Self::Binary(_) => DocValuesType::Binary,
         }
     }
 }

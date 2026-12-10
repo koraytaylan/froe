@@ -40,10 +40,17 @@ pub(crate) struct MergeContext<'a> {
     pub(crate) counter: &'a mut i32,
 }
 
+/// `_mergeInit`'s delete pass, when the session's deletes were not applied
+/// before the merges were chosen: given the segments and the merge's
+/// names, it applies the buffered deletes to those segments, drops the
+/// ones left empty (from both), and returns the version's increments.
+pub(crate) type MergeInit<'a> =
+    dyn FnMut(&mut Vec<LiveSegment>, &mut Vec<String>) -> Result<i64> + 'a;
+
 /// The index's files, with what this session wrote over them.
-struct SessionFiles<'a> {
-    files: &'a dyn IndexFiles,
-    written: &'a BTreeMap<String, std::path::PathBuf>,
+pub(crate) struct SessionFiles<'a> {
+    pub(crate) files: &'a dyn IndexFiles,
+    pub(crate) written: &'a BTreeMap<String, std::path::PathBuf>,
 }
 
 impl IndexFiles for SessionFiles<'_> {
@@ -102,6 +109,7 @@ pub(crate) fn maybe_merge(
     context: &mut MergeContext<'_>,
     segments: &mut Vec<LiveSegment>,
     mut version: i64,
+    mut prepare: Option<&mut MergeInit<'_>>,
 ) -> Result<i64> {
     let view: Vec<PolicySegment> = segments.iter().map(policy_segment).collect::<Result<_>>()?;
     let merges: Vec<Vec<String>> = find_merges(context.settings.merge_policy, &view)?
@@ -113,10 +121,19 @@ pub(crate) fn maybe_merge(
                 .collect()
         })
         .collect();
-    for (reading, names) in merges.into_iter().enumerate() {
+    for (reading, mut names) in merges.into_iter().enumerate() {
+        if let Some(prepare) = prepare.as_mut() {
+            version += prepare(segments, &mut names)?;
+        }
         let name = segment_name(*context.counter);
         *context.counter += 1;
         version += 1;
+        if names.is_empty() {
+            // Every segment of the merge was dropped at `mergeInit`: the
+            // merge writes nothing, and `commitMerge` drops it.
+            version += 1;
+            continue;
+        }
         let result = write_merge(context, segments, &names, &name, reading + 1)?;
         // `applyMergeChanges`: the merged segment takes the place of the
         // first of its segments in the commit's order.
@@ -170,7 +187,7 @@ fn merge_field(into: &mut MergedFieldInfo, from: &MergedFieldInfo) {
 type MergeReader = (SegmentFiles, Vec<bool>);
 
 /// A segment's files, as the merge opens them.
-fn entry_of(segment: &LiveSegment) -> SegmentEntry {
+pub(crate) fn entry_of(segment: &LiveSegment) -> SegmentEntry {
     segment.entry.clone().unwrap_or_else(|| SegmentEntry {
         name: segment.name.clone(),
         codec_name: segment.codec_name.clone(),
