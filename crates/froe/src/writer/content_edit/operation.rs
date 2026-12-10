@@ -557,3 +557,7 @@ pub fn apply_edit(
 ) -> EditResult<EditOutcome> {
     PreparedEdit::prepare(directory, operations, options)?.apply()
 }
+
+#[cfg(test)]
+#[path = "operation_guard_tests.rs"]
+mod guard_tests;

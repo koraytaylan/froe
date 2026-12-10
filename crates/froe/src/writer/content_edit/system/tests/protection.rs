@@ -138,3 +138,37 @@ fn a_copy_out_of_the_permission_store_is_a_copy_like_any_other() {
         ["x"]
     );
 }
+
+#[test]
+fn content_below_a_protected_child_the_session_adds_is_refused_at_the_commit() {
+    // The operation's own paths pass the session check: `/jcr:system` is
+    // not protected and `jcr:activities` is added itself (§1.2). Its child
+    // is below a protected child, which only the commit's check sees.
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let line = r#"{"op":"add-node","path":"/jcr:system/jcr:activities","primaryType":"nt:unstructured","children":{"a":{"primaryType":"nt:unstructured"}}}"#;
+    let (rule, operation, details) = refusal(run(&staged, head, &operations(&[line])));
+    assert_eq!(rule, "R-system-protected", "{details}");
+    assert_eq!(operation, None, "{details}");
+}
+
+#[test]
+fn every_change_at_or_below_the_permission_store_is_refused_at_the_commit() {
+    // No session operation reaches this check: each one naming the store
+    // is refused by its own paths first. The commit's check is the
+    // backstop for a write the operation checks do not name.
+    use crate::writer::content_edit::model::ContentPath;
+    use crate::writer::content_edit::system::check_changed_node;
+    for path in [
+        "/jcr:system/rep:permissionStore",
+        "/jcr:system/rep:permissionStore/default/x",
+    ] {
+        let path = ContentPath::parse(path).unwrap();
+        for (existed, registration) in [(false, false), (true, false), (true, true)] {
+            let error = check_changed_node(&path, existed, registration)
+                .expect_err("a change in the permission store passed the commit's check");
+            assert!(error.to_string().contains("R-permission-store"), "{error}");
+        }
+    }
+}

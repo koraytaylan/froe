@@ -108,6 +108,22 @@ fn principal_operations_refuse_what_oak_does_not_offer() {
         &[&add_entry("nobody", r#""/content""#, r#"["jcr:read"]"#)],
     ));
     assert_eq!(rule, "R-ac-principal");
+    // A user below the filter root whose principal matches, but that is
+    // not a system user: Oak's filter offers no policy for it either.
+    let regular = Node::typed("rep:User").string("rep:principalName", "froe-regular");
+    let (regular_segments, regular_head) = initial_with_user(regular);
+    let regular_staged = StagedSegments::new(&regular_segments);
+    let regular_head = bootstrap(&regular_staged, regular_head);
+    let (rule, _) = refusal(run(
+        &regular_staged,
+        regular_head,
+        &[&add_entry(
+            "froe-regular",
+            r#""/content""#,
+            r#"["jcr:read"]"#,
+        )],
+    ));
+    assert_eq!(rule, "R-ac-principal");
     let (rule, _) = refusal(run(
         &staged,
         head,

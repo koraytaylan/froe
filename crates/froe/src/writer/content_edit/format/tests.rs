@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use super::{
-    FormatProblem, MAXIMUM_NESTING_DEPTH, parse_batch, parse_node_spec, parse_operation,
-    parse_property, print_node_spec, print_operation, print_property,
+    FormatProblem, MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH, parse_batch, parse_node_spec,
+    parse_operation, parse_property, print_node_spec, print_operation, print_property,
 };
 use crate::content::property::PropertyType;
 use crate::journal::parse_record_identifier_text;
@@ -474,6 +474,19 @@ fn a_test_takes_exactly_one_condition() {
 fn nesting_beyond_the_bound_is_refused() {
     let deep = "[".repeat(MAXIMUM_NESTING_DEPTH + 2);
     assert_eq!(problem(&deep).1, FormatProblem::TooDeep);
+}
+
+#[test]
+fn a_line_beyond_the_bound_is_refused_as_too_long() {
+    // One byte over, newline included in the read: only the parser's own
+    // bound sees it. The JSON is otherwise valid (a string).
+    let just_over = format!("\"{}\"\n", "a".repeat(MAXIMUM_LINE_BYTES - 1));
+    let error = parse_batch(just_over.as_bytes()).unwrap_err();
+    assert_eq!((error.line, error.problem), (1, FormatProblem::LineTooLong));
+    // Far over: the line reader stops at the bound rather than buffer it.
+    let far_over = format!("\"{}\"\n", "a".repeat(MAXIMUM_LINE_BYTES + 100));
+    let error = parse_batch(far_over.as_bytes()).unwrap_err();
+    assert_eq!((error.line, error.problem), (1, FormatProblem::LineTooLong));
 }
 
 #[test]

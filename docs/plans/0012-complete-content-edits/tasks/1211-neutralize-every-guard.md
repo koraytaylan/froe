@@ -8,7 +8,7 @@ gated: false
 touches:
   - docs/plans/0011-surgical-content-edits/ARCHITECTURE.md
   - docs/plans/0012-complete-content-edits/ARCHITECTURE.md
-status: planned
+status: done
 merged_as: ""
 ---
 # Neutralize Every Guard

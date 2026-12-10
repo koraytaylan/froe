@@ -204,6 +204,55 @@ fn a_custom_default_analyzer_replaces_oaks_own() {
     );
 }
 
+/// **R-tika-undecidable**: an AFM file whose `StartCharMetrics` count
+/// sizes an array the image's JVM allocates or not by its heap.
+#[test]
+fn a_parse_the_consumer_heap_decides_is_refused() {
+    let metrics = b"StartFontMetrics 4.1\nStartCharMetrics 16777213\nEndFontMetrics\n";
+    let outcome = try_files(&[("metrics", "application/x-font-adobe-metric", metrics)]);
+    assert!(outcome.starts_with("R-tika-undecidable"), "{outcome}");
+}
+
+/// **R-tika-config**: a definition with its own `tika/config.xml`, whose
+/// parser classes resolve against the deployment's bundle wiring.
+#[test]
+fn a_definition_with_its_own_tika_configuration_is_refused() {
+    let definition = binary_lucene(None).child(
+        "tika",
+        Node::typed("nt:unstructured").child("config.xml", Node::typed("nt:unstructured")),
+    );
+    let (mut store, head) =
+        repository(vec![("lucene", definition)], Node::typed("nt:unstructured"));
+    let lines = add_file("plain", "text/plain", b"hello");
+    let borrowed: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let outcome = failure(commit(&mut store, head, &borrowed));
+    assert!(outcome.starts_with("R-tika-config"), "{outcome}");
+}
+
+/// **R-analysis-undecidable**: an n-gram tokenizer whose buffer is past
+/// what froe vouches the consumer JVM's heap allocates.
+#[test]
+fn an_analyzer_the_consumer_heap_decides_is_refused() {
+    let (mut store, head) = repository(
+        vec![(
+            "lucene",
+            binary_lucene(Some(
+                Node::typed("nt:unstructured").child(
+                    "tokenizer",
+                    Node::typed("nt:unstructured")
+                        .string("name", "NGram")
+                        .string("minGramSize", "1")
+                        .string("maxGramSize", "16777216"),
+                ),
+            )),
+        )],
+        Node::typed("nt:unstructured"),
+    );
+    let line = r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"grams"}}}"#;
+    let outcome = failure(commit(&mut store, head, &[line]));
+    assert!(outcome.starts_with("R-analysis-undecidable"), "{outcome}");
+}
+
 #[test]
 fn an_analyzer_oak_cannot_build_fails_the_commit_as_oak_does() {
     let (mut store, head) = repository(

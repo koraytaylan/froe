@@ -314,3 +314,65 @@ fn name_validator_checks_prefixes_indexes_and_path_elements() {
     assert!(super::type_editor::is_valid_uuid("1-2-3-4-5"));
     assert!(!super::type_editor::is_valid_uuid("1-2-3-4"));
 }
+
+/// The value constraints whose outcome froe cannot decide are refused by
+/// rule, not passed: a pattern nested past the regex port's bound
+/// (**R-type-constraint**, Java's outcome depends on its stack), and a
+/// `BINARY` range over an external binary whose id carries no length,
+/// with no data store to measure it (**R-external-blob-store**).
+#[test]
+fn constraints_froe_cannot_decide_are_refused_by_rule() {
+    use crate::writer::content_edit::fixture::{PropertyDef, TypeDef};
+    let nested: &'static str = format!("{}a{}", "(".repeat(101), ")".repeat(101)).leak();
+    let constrained = TypeDef {
+        properties: vec![
+            PropertyDef {
+                mandatory: true,
+                ..PropertyDef::new("jcr:primaryType", "NAME").protected()
+            },
+            PropertyDef::new("jcr:mixinTypes", "NAMES").protected(),
+            PropertyDef {
+                constraints: vec![nested],
+                ..PropertyDef::new("nested", "STRING")
+            },
+            PropertyDef {
+                constraints: vec!["[0,]"],
+                ..PropertyDef::new("blob", "BINARY")
+            },
+        ],
+        residual_properties: false,
+        ..TypeDef::primary("my:constrained")
+    };
+    let mut types = standard_types();
+    types.push(constrained);
+    let content = Node::typed("nt:unstructured").child("c", Node::typed("my:constrained"));
+    let rule_of = |line: &str| {
+        let (mut store, head) = store(&types, vec![("content", content.clone())]);
+        let written = apply(&mut store, head, &[line])
+            .expect("the session accepts the value")
+            .expect("the batch changes the store");
+        match Hooks::new(&store, written.root, written.root, false)
+            .unwrap()
+            .check(&written.changes)
+        {
+            Err(EditError::Refused {
+                problem: EditProblem::Refused { rule, .. },
+                ..
+            }) => rule.to_owned(),
+            Err(other) => format!("other: {other}"),
+            Ok(_) => "accepted".to_owned(),
+        }
+    };
+    assert_eq!(
+        rule_of(
+            r#"{"op":"set","path":"/content/c","property":"nested","value":{"type":"String","value":"a"}}"#
+        ),
+        "R-type-constraint"
+    );
+    assert_eq!(
+        rule_of(
+            r#"{"op":"set","path":"/content/c","property":"blob","value":{"type":"Binary","value":{"external":"abc"}}}"#
+        ),
+        "R-external-blob-store"
+    );
+}

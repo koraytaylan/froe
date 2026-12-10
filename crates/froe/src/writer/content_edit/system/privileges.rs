@@ -666,4 +666,51 @@ mod tests {
         assert!(is_circular("ex:d", "ex:c", &definitions, &mut Vec::new()).unwrap());
         assert!(resolve_aggregates(&["ex:a".to_owned()], &definitions, &mut Vec::new()).is_err());
     }
+
+    /// **R-privilege-depth**: a stored chain past the bound is refused
+    /// by both recursions, and one within it is followed.
+    #[test]
+    fn a_stored_aggregation_past_the_depth_bound_is_refused() {
+        let rule = |result: EditResult<()>| match result {
+            Err(EditError::Refused {
+                problem: crate::writer::content_edit::problem::EditProblem::Refused { rule, .. },
+                ..
+            }) => rule,
+            other => panic!("expected a refusal, got {other:?}"),
+        };
+        let chain = |depth: usize| -> Vec<(String, Vec<String>)> {
+            (0..=depth)
+                .map(|level| {
+                    let members = if level == 0 {
+                        Vec::new()
+                    } else {
+                        vec![format!("ex:p{}", level - 1)]
+                    };
+                    (format!("ex:p{level}"), members)
+                })
+                .collect()
+        };
+        let deep = chain(super::MAXIMUM_AGGREGATION_DEPTH + 10);
+        let definitions: BTreeMap<&str, Vec<String>> = deep
+            .iter()
+            .map(|(name, members)| (name.as_str(), members.clone()))
+            .collect();
+        let top = deep.last().unwrap().0.clone();
+        assert_eq!(
+            rule(is_circular("ex:new", &top, &definitions, &mut Vec::new()).map(|_| ())),
+            "R-privilege-depth"
+        );
+        assert_eq!(
+            rule(resolve_aggregates(&[top], &definitions, &mut Vec::new()).map(|_| ())),
+            "R-privilege-depth"
+        );
+        let shallow = chain(super::MAXIMUM_AGGREGATION_DEPTH - 10);
+        let definitions: BTreeMap<&str, Vec<String>> = shallow
+            .iter()
+            .map(|(name, members)| (name.as_str(), members.clone()))
+            .collect();
+        let top = shallow.last().unwrap().0.clone();
+        assert!(!is_circular("ex:new", &top, &definitions, &mut Vec::new()).unwrap());
+        assert!(resolve_aggregates(&[top], &definitions, &mut Vec::new()).is_ok());
+    }
 }

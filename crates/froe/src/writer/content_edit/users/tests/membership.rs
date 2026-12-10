@@ -238,3 +238,43 @@ fn a_tie_between_overflow_nodes_the_session_reordered_is_refused() {
     ));
     assert_eq!(rule, "R-um-member-tiebreak");
 }
+
+/// **R-um-hash-order**: member IDs whose content identifiers put nine
+/// keys in one bucket of `updateMembers`' `HashMap` (128 buckets for 60
+/// IDs), which Java turns into a tree bin whose order froe does not
+/// reproduce.
+#[test]
+fn members_that_would_treeify_a_bucket_are_refused() {
+    const MEMBERS: usize = 60;
+    const BUCKETS: i32 = 128;
+    let bucket = |id: &str| spread_hash(&content_identifier(id)) & (BUCKETS - 1);
+    let pool: Vec<String> = (0..4000).map(|number| format!("m{number}")).collect();
+    let crowded = (0..BUCKETS)
+        .find(|candidate| pool.iter().filter(|id| bucket(id) == *candidate).count() >= 9)
+        .expect("some bucket holds nine of the pool");
+    let mut ids: Vec<&str> = pool
+        .iter()
+        .filter(|id| bucket(id) == crowded)
+        .take(9)
+        .map(String::as_str)
+        .collect();
+    let mut used = BTreeSet::from([crowded]);
+    for id in &pool {
+        if ids.len() == MEMBERS {
+            break;
+        }
+        if used.insert(bucket(id)) {
+            ids.push(id);
+        }
+    }
+    assert_eq!(ids.len(), MEMBERS);
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let (rule, _) = super::refusal(super::run(
+        &staged,
+        head,
+        &[&members_line("add-members", INTEROP_GROUP, &ids)],
+    ));
+    assert_eq!(rule, "R-um-hash-order");
+}

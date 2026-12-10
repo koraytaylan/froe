@@ -232,21 +232,39 @@ For a returned error and for abrupt death at every boundary, the store is in exa
 
 #### Guards
 
+Each guard was neutralized once by plan 0012's task 1211: in an isolated
+copy, only that guard was disabled, the in-crate suites
+`writer::content_edit` and `writer::fault_injection::content_edit` ran, and
+the failure is quoted from the run's log. The regressions are in-crate
+tests under `crates/froe/src/writer/` (`content_edit/operation_tests.rs`,
+`content_edit/operation_guard_tests.rs`, `content_edit/hooks/tests.rs`,
+`content_edit/format/tests.rs`, `content_edit/index_maintenance/tests.rs`,
+`fault_injection/content_edit.rs`). A row whose quote names a different
+refusal is defence in depth and says so.
+
 | Guard and production callers | Named regression | Neutralization | Observed failing result |
 | --- | --- | --- | --- |
-
-| The dry run opens the store read-only and writes into memory (`plan_edit`, `StagedSegments`) | `a_dry_run_writes_nothing_and_creates_no_lock` | not performed | — |
-| Replan and `--expect-head` under the lock (`PreparedEdit::prepare`) | `a_precondition_that_fails_under_the_lock_moves_nothing` | not performed | — |
-| Directory fingerprint and lock path identity rechecked before the first write (`recheck_before_mutation`) | `a_store_changed_between_prepare_and_apply_is_refused_before_any_write` | not performed | — |
-| Locked head equals the planned head (`write_and_publish`) | covered by the lock; no separate regression | not performed | — |
-| Session head restored on any failure before `close` (`PreparedEdit::apply`) | `a_flush_failure_reports_which_heads_are_possible`, `an_injected_error_before_head_publish_leaves_the_head_unmoved` | not performed | — |
-| Hook refusals and checks over the written records (`Hooks::check`) | `each_refusal_predicate_fires_by_name`, `type_editor_checks_definitions_mandatory_items_and_constraints`, `name_validator_checks_prefixes_indexes_and_path_elements` | not performed | — |
-| Uniqueness and reference integrity (`index_maintenance::maintain`) | `a_duplicate_unique_key_and_a_dangling_reference_are_refused` | not performed | — |
-| Before-publication and reopen verification (`verify_published`, `verify_after_reopen`) | `a_failed_applied_state_verification_reports_rather_than_repairs` | not performed | — |
-
-Each guard's regression shows the guard firing on the input it exists for.
-Neutralization runs — disabling a guard and observing the failure it prevents
-— were not performed in this plan; see Known gaps.
+| The dry run opens the store read-only, without the lock, and writes into memory (`plan_edit` → `plan_over`, `StagedSegments`) | `a_dry_run_writes_nothing_and_creates_no_lock` | `plan_edit` plans through `PreparedEdit::prepare` (the lock-taking path) instead | `assertion left == right failed: a dry run changed the store directory` — the directory gained `repo.lock`. |
+| `--expect-head` checked against the head planned under the lock (`plan_over` → `check_expected_head`, from `PreparedEdit::prepare`) | `a_precondition_that_fails_under_the_lock_moves_nothing` | The `check_expected_head` call in `plan_over` is skipped | `a stale expected head was accepted` |
+| Directory fingerprint and lock path identity rechecked before the first write (`PreparedEdit::apply` → `recheck_before_mutation`) | `a_store_changed_between_prepare_and_apply_is_refused_before_any_write` | `recheck_before_mutation` returns `Ok(())` | The apply is still refused, by the store writer's prepared-cleanup certification: `invalid segment-tar data: physical archive data99999a.tar has number 99999 at or above the certified checkpoint output number 1; refusing prepared cleanup` — defence in depth; the guard's contribution is refusing before the store is opened, naming the change. |
+| The head found under the lock equals the planned head, and the head publish is a compare-and-set (`write_and_publish`) | `a_head_other_than_the_planned_one_under_the_lock_is_refused` (new, task 1211: no batch moves the head under the lock, so the test plants another planned head) | `head_before != self.plan.staged.head_before` is ignored | `an apply over another head than the planned one was published: EditOutcome { head_before: …, head_after: … }` — a batch planned against one head published over another. |
+| Session head restored on any failure before `close` (`PreparedEdit::apply`) | `a_flush_failure_reports_which_heads_are_possible` (also `an_injected_error_before_head_publish_leaves_the_head_unmoved`, which passes: before the publish there is nothing to restore) | The `if published.is_err()` restore is skipped | `assertion left == right failed: journal.log changed` — `close` flushed the new head and appended its journal line although the apply returned an error. |
+| Hook refusal predicates over the written records: `rep:MergeConflict` (`Hooks::check_node`) | `each_refusal_predicate_fires_by_name` | The `rep:MergeConflict` mixin test is `false` | `{"op":"set-mixins","path":"/content/page","mixins":["rep:MergeConflict"]}` — `left: "accepted"`, `right: "R-merge-conflict"` |
+| `TypeEditor` over every changed node (`Hooks::check_written`) | `type_editor_checks_definitions_mandatory_items_and_constraints` (and eight more, among them `a_typeless_child_of_a_node_validated_in_full_fails_constraint_one`, `value_constraints_run_java_regular_expressions_and_ranges`, `type_editor_judges_what_a_restore_writes`) | The per-node `type_editor.check` call is skipped | `{"op":"add-node","path":"/content/n","primaryType":"my:strict","children":{"body":{"primaryType":"nt:folder"}}}` — `left: "accepted"`, `right: "TypeEditor constraint 21"` |
+| `NameValidator` over every changed node (same caller) | `name_validator_checks_prefixes_indexes_and_path_elements` (and `content_using_a_prefix_before_its_registration_fails_as_oak_does`, `version_labels_get_oaks_name_checks`, `a_later_operation_of_the_batch_uses_the_new_prefix`) | `self.names.check` returns `Ok(())` | `{"op":"set","path":"/content/page","property":"zz:x",…}` — `left: "accepted"`, `right: "NameValidator name 1"` |
+| Uniqueness of an incrementally maintained unique key (`index_maintenance::maintain` → `property` editor `leave`) | `a_duplicate_unique_key_and_a_dangling_reference_are_refused` (also `an_edit_failing_before_publication_leaves_the_head_unmoved`, `a_segment_whose_commit_fails_refuses_the_batch_even_if_a_later_one_repairs_it`, `property_indexes_cover_frozen_copies`) | `entries.len() > 1` is ignored | `left: "accepted"`, `right: "IndexUpdate constraint 30"` — a second node with the same `jcr:uuid` was accepted. |
+| Reference integrity (`index_maintenance::maintain` → `references` editor `check_integrity`) | `a_duplicate_unique_key_and_a_dangling_reference_are_refused` (also `version_removal`, `reusing_a_still_referenced_version_fails_referential_integrity`) | `check_integrity` returns `Ok(())` | `left: "accepted"`, `right: "ReferenceEditor constraint integrity 1"` — a referenced node was removed. |
+| Before-publication and reopen verification: the new head reaches every record the batch wrote (`verify_published`, from `verify_before_publication` and `verify_after_reopen`) | `a_head_that_does_not_reach_the_written_records_fails_verification` (new, task 1211: `a_failed_applied_state_verification_reports_rather_than_repairs` injects an error at the boundary and does not reach the check) | `verify_published` returns `Ok(())` | `a record the head does not reach verified: ()` |
+| The reopen finds exactly one new journal line (`verify_after_reopen`) | `a_reopen_finding_other_than_one_new_journal_line_fails_verification` (new, task 1211) | The journal-line comparison is ignored | `a journal without the edit's line verified: ()` |
+| Malformed input: unknown fields (`format::decode` → `Fields::finish`, every operation decoder) | `unknown_and_duplicate_fields_are_refused` (also `access_control_operations_print_and_parse_back`, `user_management_operations_print_and_parse_back`, `generated_values_are_read_from_entries_and_from_an_outcome`) | `Fields::finish` returns `Ok(())` | `{"op":"remove-acl","path":"/content","extra":1}` parsed rather than refused. |
+| Malformed input: duplicate keys (`format::json` → `Reader::object`) | `unknown_and_duplicate_fields_are_refused` | The duplicate-key test is ignored | `left: UnknownField`, `right: DuplicateKey("path")` — still refused, the leftover duplicate reported as an unknown field: defence in depth; the guard's contribution is naming the duplicate. |
+| Malformed input: nesting over 256 levels (`format::json` → `Reader::value`) | `nesting_beyond_the_bound_is_refused` | The depth test is ignored | `left: MalformedJson { offset: 258, details: "expected a JSON value" }`, `right: TooDeep` — refused only because the test's input is unterminated; a deeper well-formed document would be parsed recursively. |
+| Malformed input: a line over 64 MiB (`format::json` → `parse_json`; `format::decode` → `read_lines` stops reading at the bound) | `a_line_beyond_the_bound_is_refused_as_too_long` (new, task 1211) | `parse_json`'s length test is ignored; separately, `read_lines`' test; then both | `parse_json`'s: `left: (1, WrongShape { expected: "an object" })`, `right: (1, LineTooLong)` — a line one byte over was parsed. `read_lines`' alone: no failure — `parse_json` refuses the truncated read as `LineTooLong` on the same line, so the reader's own test is redundant with it (its contribution is bounding the read, which the `take` limit does either way). Both: the same `WrongShape` failure. |
+| Malformed input: item names (`format::decode` → `checked_name`) | `invalid_paths_and_names_are_refused` (also `version_operations_print_and_parse_back`) | `checked_name` accepts every name | `called Result::unwrap_err() on an Ok value: Rename { path: ContentPath("/a"), name: "b/c" }` |
+| Protected `/jcr:system` subtrees, by the paths an operation names (`hooks::check_operation` → `system::check_operation_paths`) | `protected_subtrees_and_the_permission_store_are_refused`, `each_refusal_predicate_fires_by_name` | The `is_protected` test is ignored | `{"op":"set","path":"/jcr:system/jcr:nodeTypes/x",…}` — `left: "other: operation 1: no node at /jcr:system/jcr:nodeTypes/x"`, `right: "R-system-protected"` |
+| The permission store, by the paths an operation names (same caller) | `protected_subtrees_and_the_permission_store_are_refused`, `each_refusal_predicate_fires_by_name`, `the_permission_store_stays_closed_to_operations` | The `is_permission_store` test is ignored | `{"op":"set","path":"/jcr:system/rep:permissionStore/x",…}` — `left: "other: operation 1: no node at /jcr:system/rep:permissionStore"`, `right: "R-permission-store"`; and in `the_permission_store_stays_closed_to_operations` a removal inside the store failed only by the session's `Session` rule, not an `R-` rule. |
+| Protected `/jcr:system` subtrees, at the commit (`Hooks::check_node` → `system::check_changed_node`) | `content_below_a_protected_child_the_session_adds_is_refused_at_the_commit` (new, task 1211) | The `is_protected` test of `check_changed_node` is ignored | `expected a refusal, the batch was accepted` — content below a newly added `jcr:activities` was committed. |
+| The permission store, at the commit (same caller) | `every_change_at_or_below_the_permission_store_is_refused_at_the_commit` (new, task 1211; no session batch reaches it — each one naming the store is refused by its paths first — so the test calls the check directly) | The `is_permission_store` test of `check_changed_node` is ignored | `a change in the permission store passed the commit's check: ()` |
 
 #### Fault and subprocess tests
 
@@ -292,9 +310,8 @@ five refused batches left the head unmoved. The phase ran alone after a fresh
 
 #### Known gaps
 
-- **Guard neutralization** was not performed: each guard has a regression
-  showing it fire, not a run with the guard disabled showing the failure it
-  prevents.
+- **Guard neutralization** was performed by plan 0012's task 1211; see
+  Guards.
 - **Refusals broader than Oak**, by design (invariant 1): any change to a
   versionable node (not only checked-in ones); removal of a node with a
   `jcr:uuid` while the reference index carries an `entryCount`; removing a

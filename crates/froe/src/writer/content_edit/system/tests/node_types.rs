@@ -367,3 +367,34 @@ fn a_scan_writes_a_typeless_nodes_default_onto_its_parent() {
         ["ex:Kid"]
     );
 }
+
+/// **R-no-primary**: the scan meets a typeless node whose parent's
+/// definitions offer two default types; Oak picks one in a hash order.
+#[test]
+fn a_scan_meeting_disagreeing_default_types_is_refused() {
+    use crate::writer::content_edit::fixture::Node;
+    let content = Node::typed("nt:unstructured").child(
+        "holder",
+        Node::typed("ex:Holder").child("typeless", Node::default()),
+    );
+    let (segments, head) = super::initial_store(&[], content);
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[&cnd_line(
+            "<ex='http://example.com/ns/1.0'>\n\
+             [ex:Kid] > nt:unstructured\n\
+             [ex:Other] > nt:unstructured\n\
+             [ex:Holder] > nt:base\n  + * (nt:base) = ex:Kid\n  + * (ex:Other) = ex:Other\n\
+             [ex:Unused] > nt:unstructured",
+        )],
+    );
+    let (rule, _, details) = refusal(run(
+        &staged,
+        head,
+        &operations(&[r#"{"op":"unregister-node-types","names":["ex:Unused"]}"#]),
+    ));
+    assert_eq!(rule, "R-no-primary", "{details}");
+}

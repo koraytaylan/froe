@@ -518,3 +518,82 @@ fn session_over_nothing(calls: &[WriterCall], name: &str) -> crate::error::Resul
     let _ = std::fs::remove_dir_all(&scratch);
     outcome
 }
+
+/// **R-merge-scheduling**, a flush before `close`: one-document sessions
+/// leave small segments; a session whose RAM buffer fills mid-session
+/// flushes one more, after which the tiered policy finds a merge — which
+/// Oak's `ConcurrentMergeScheduler` runs beside the writer's own thread.
+#[test]
+fn a_merge_found_after_a_flush_before_close_is_refused() {
+    const SMALL_SESSIONS: usize = 9;
+    // `IncProbe.generate`'s documents: small ones, then the `flushes`
+    // fixture's first session, which fills the buffer before `close`.
+    let calls = |script: &str| -> Vec<WriterCall> {
+        expand(script)
+            .iter()
+            .filter_map(|line| {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                super::tests::call_of(&words)
+            })
+            .collect()
+    };
+    let scratch = std::env::temp_dir().join(format!(
+        "froe-ram-merge-after-flush-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let settings = WriterSettings {
+        codec: SegmentCodec::Oak,
+        merge_policy: MergePolicyChoice::Tiered,
+        timestamps: Vec::new(),
+        near_real_time: false,
+    };
+    let mut memory = Memory::default();
+    let session = |memory: &mut Memory, calls: &[WriterCall], at: usize| {
+        let listing: Vec<String> = memory.files.keys().cloned().collect();
+        let session_scratch = scratch.join(at.to_string());
+        let runs = RunLocation::new(&session_scratch, "runs");
+        let budget = SortBudget::of_bytes(1 << 26);
+        let outcome = run_session(
+            SessionPlaces {
+                files: &*memory,
+                listing: &listing,
+                scratch: &session_scratch,
+                runs: &runs,
+                budget: &budget,
+            },
+            calls,
+            &settings,
+        )?;
+        for name in &outcome.removed {
+            memory.files.remove(name);
+        }
+        for (name, path) in &outcome.written {
+            memory
+                .files
+                .insert(name.clone(), std::fs::read(path).expect("written file"));
+        }
+        crate::error::Result::Ok(outcome)
+    };
+    for at in 0..SMALL_SESSIONS {
+        let small = calls(&format!("gen 21 {} 1 10 5", 1000 + at));
+        session(&mut memory, &small, at).expect("a one-document session");
+    }
+    let outcome = session(&mut memory, &calls("gen 21 0 100 1400 250"), SMALL_SESSIONS);
+    let _ = std::fs::remove_dir_all(&scratch);
+    match outcome {
+        Err(Error::IndexingStopped {
+            rule: Some(rule),
+            details,
+            ..
+        }) => {
+            assert_eq!(rule, "R-merge-scheduling");
+            assert!(
+                details.contains("found a merge after that flush"),
+                "{details}"
+            );
+        }
+        other => panic!("expected the refusal, got {other:?}"),
+    }
+}

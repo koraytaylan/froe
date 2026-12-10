@@ -226,6 +226,54 @@ fn a_version_operation_after_content_is_refused() {
     assert_eq!(rule, "R-version-op-order");
 }
 
+/// **R-lock**: a version operation on a locked node, whose lock token
+/// `checkNotLocked` compares froe does not hold.
+#[test]
+fn a_version_operation_on_a_locked_node_is_refused() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[
+            r#"{"op":"set-mixins","path":"/content/v","mixins":["mix:versionable","mix:lockable"]}"#,
+            r#"{"op":"lock","path":"/content/v"}"#,
+        ],
+    );
+    let (rule, _) = refusal(stage_lines(
+        &staged,
+        head,
+        &[&version_op("checkin", "/content/v", "")],
+        true,
+    ));
+    assert_eq!(rule, "R-lock");
+}
+
+/// **R-version-restore**: restoring a version whose frozen node holds a
+/// versioned child, when that child's node is gone, needs a chained
+/// restore froe does not reproduce.
+#[test]
+fn a_restore_needing_a_chained_restore_of_a_removed_child_is_refused() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let head = apply(&staged, head, &[&add_versionable("/content/v/w")]);
+    let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
+    let head = apply(
+        &staged,
+        head,
+        &[r#"{"op":"remove-node","path":"/content/v/w"}"#],
+    );
+    let (rule, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[&version_op("restore", "/content/v", r#","version":"1.0""#)],
+        true,
+    ));
+    assert_eq!(rule, "R-version-restore", "{details}");
+}
+
 /// The version operations decode and print back as written, `move`
 /// defaulting to `false`; a missing field is refused.
 #[test]
