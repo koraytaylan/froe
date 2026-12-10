@@ -31,11 +31,9 @@ legacy "JRE/COMPAT" rule tables, even with CLDR as the default provider; *(verif
   rule string and the 39 locale tailorings. Re-derivable black-box: for every locale `L` in
   `Collator.getAvailableLocales()` (plus `sr_Latn`), `((RuleBasedCollator)Collator.getInstance(L)).getRules()`
   minus the root rules prefix. The root line is `getRules()` of `Locale.ROOT`.
-- `collation-normalization.bin` — canonical combining classes and NFD/NFKD single code-point
-  decompositions as the image's `java.text.Normalizer` computes them (Unicode 15.0). The
-  implementer may instead use any Unicode-15.0 data source (e.g. `UnicodeData.txt` 15.0, or the
-  `icu_normalizer`/`unicode-normalization` crates pinned to Unicode 15.0), provided the
-  acceptance corpus passes. See `spec-java-normalizer.md`.
+- *(Amended after WP1.)* Canonical combining classes and NFD/NFKD decompositions: use
+  `java::unicode::normalizer` (WP1), through `filters/collation/decomposition.rs`. The
+  former `collation-normalization.bin` is deleted. See `spec-java-normalizer.md`.
 - `tests/fixtures/lucene-custom-analysis/collation-locales.txt` — 8680 locale triples with the
   `getRules()` length/hash the image returns for each (test-only).
 

@@ -33,17 +33,22 @@ All follow the Javadoc definitions over Unicode 15.0 data:
   U+001C–U+001F. `isSpaceChar`: Zs/Zl/Zp.
 - `toLowerCase(int)`/`toUpperCase(int)`: the **simple** 1:1 case mappings of UnicodeData.txt
   15.0 (e.g. U+0130 → U+0069, U+1E9E → U+00DF), identity otherwise; no mapping changes plane
-  (checked by `CharacterTable.java`).
+  (checked by WP1's `case_mappings_keep_the_plane` parity test over `character-table.tsv.gz`).
 - `digit(cp, radix)`: Nd digit value if < radix; ASCII `A–Z`/`a–z` and fullwidth
   U+FF21–U+FF3A/U+FF41–U+FF5A as 10–35 if < radix; else −1.
 - `getDirectionality(int)`: Bidi_Class from UnicodeData.txt; **unassigned → −1
   (DIRECTIONALITY_UNDEFINED)** — unlike ICU's derived defaults used by `java.text.Bidi`.
 - `isMirrored`: Bidi_Mirrored.
 
-Kept data (black-box dumps, Unicode facts): `custom/data/jdk/jdk21-character.bin`
-(`CharacterTable.java`), `language/stemmers/data/jvm-characters.tsv` (`StemmersJudge.java`,
-also holds the "cased" set below), the PDF tables in `tika/pdf/font_data/unicode/`, and the
-existing `index/lucene/analysis/unicode/lower_case.rs` table. Crates `icu_properties` /
+Kept data (black-box dumps, Unicode facts), *(Amended after WP1.)*: `crates/froe/src/java/unicode/character.txt`
+(WP1; written by `wp1-unicode/make-character-table.sh` from `CharacterProbe.java`, a public-API
+dump of every predicate, mapping, script and block),
+`language/stemmers/data/jvm-characters.tsv` (`StemmersJudge.java`, also holds the "cased" set
+below), the bidi `ICU` table in `tika/pdf/font_data/unicode/directionality.rs`, and the existing
+`index/lucene/analysis/unicode/lower_case.rs` table. WP1 deleted
+`custom/data/jdk/jdk21-character.bin` with its generator `CharacterTable.java`, and the PDF
+tables `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of
+`directionality.rs`; `PdfFontDataTables.java` no longer writes them. Crates `icu_properties` /
 `unicode-*` pinned to Unicode 15.0 would also do, but the Java-specific derived predicates
 (`isWhitespace`, `isLowerCase` with Other_Lowercase, `digit`) must be composed per the rules above.
 
@@ -138,7 +143,7 @@ UAX #44.
 
 - **S1** for every code point: getType, isLetter, isDigit, isWhitespace, isSpaceChar,
   isLowerCase, isUpperCase, toLowerCase, toUpperCase, digit(10), digit(16), getDirectionality,
-  isMirrored (already done by `CharacterTable.java`, `StemmersJudge.java`, `PdfFontDataTables.java`).
+  isMirrored (done by WP1's `CharacterProbe.java`; also `StemmersJudge.java`). *(Amended after WP1.)*
 - **S2** `toLowerCase(ROOT/de_DE/fr_FR/nl_NL/pt_BR)` of 80k random strings rich in Σ, Greek,
   cased/uncased neighbours, punctuation, digits, supplementary characters, combining marks; plus
   `gen_sigma_inputs.py` inputs.

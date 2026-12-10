@@ -148,9 +148,9 @@ whose generator reflects on private fields. Keep the data, but regenerate it
 through the public API when the consuming module is rewritten.
 
 * Regex / Unicode:
-  * `regex/unicode/{general_category,properties,case_mapping,script,block,decomposition,composition}.rs`, `regex/unicode/names.bin` (R: `scripts/GenerateRegexTables.java` uses `--add-opens` and `jdk.internal.icu`).
+  * `regex/unicode/{general_category,properties,case_mapping,script,block}.rs` (WP1 deleted `decomposition.rs` and `composition.rs`), `regex/unicode/names.bin` (R: `scripts/GenerateRegexTables.java` uses `--add-opens` for the `forName` key sets; since WP1 it no longer reads `jdk.internal.icu`).
   * `LA/unicode/lower_case.rs`, `tests/fixtures/java-lower-case-table.tsv`.
-  * `LA/custom/data/jdk/jdk21-character.bin`, `collation-normalization.bin`.
+  * *(Deleted by WP1: `LA/custom/data/jdk/jdk21-character.bin` and `collation-normalization.bin`, replaced by `src/java/unicode/{character,normalization}.txt`; the PDF `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of `directionality.rs`. The generators no longer write them.)*
   * `LA/language/stemmers/data/jvm-characters.tsv`.
 * Break iteration and collation:
   * `LA/language/stemmers/data/jvm-word-breaks.tsv` (R: reflection dump of the compiled word-break tables).

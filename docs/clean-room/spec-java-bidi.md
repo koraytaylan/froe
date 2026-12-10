@@ -71,8 +71,8 @@ as implemented by ICU (ICU4J 72-era engine in default reordering mode, no option
 - Kept data: `crates/froe/src/tika/pdf/text/bidi/tables.rs` (bidi classes, paired brackets,
   `Character.isMirrored`, PDFBox mirroring map — dumped in the image by
   `tests/fixtures/tika/generator/PdfBidiVectors.java`) and
-  `crates/froe/src/tika/pdf/font_data/unicode/directionality.rs` (dumped by
-  `PdfFontDataTables.java`). These are black-box dumps of Unicode data → "data, kept".
+  `crates/froe/src/tika/pdf/font_data/unicode/directionality.rs` (its `ICU` table, dumped by
+  `PdfFontDataTables.java`; WP1 removed its `CHARACTER` table, which `java::unicode` answers). These are black-box dumps of Unicode data → "data, kept".
 
 ## 3. Permissive crate assessment
 

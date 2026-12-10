@@ -65,3 +65,19 @@ has now replaced.
   `composition.rs`. Those files are deleted, and `(?c)` now uses
   `java::unicode::normalizer`. If the tool is rerun before WP7 replaces
   it, do not commit those two outputs.
+
+## Follow-up (dirty-room analyst, after merge)
+
+The amendments requested above are made:
+
+- **Specs amended:**
+  - spec-java-normalizer §1 and §3;
+  - spec-java-string-character §2 and §8 S1;
+  - spec-java-regex (the `regex/unicode/` data list);
+  - spec-java-collator §2;
+  - spec-java-bidi (the `directionality.rs` note);
+  - inventory §3.
+- **Generators no longer write the deleted data:**
+  - `CollationData.java` no longer writes `collation-normalization.bin`.
+  - `PdfFontDataTables.java` no longer writes `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` or the `CHARACTER` table. Rerun in the image, every file it still writes is byte-identical to the committed one.
+  - `scripts/GenerateRegexTables.java` no longer writes `decomposition.rs` or `composition.rs`, and no longer needs `--add-exports …jdk.internal.icu.lang`. Rerun in the image, its data is identical to the committed tables; the headers differ only in the JVM version string (the committed tables name 21.0.2).

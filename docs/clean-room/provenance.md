@@ -10,8 +10,10 @@ wait for the package to land.
 | WP | Implementer session(s) | Dates | §2.1 attestation | Questions | Probes and vectors | Similarity review (§6) |
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
-| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Pending |
+| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Pending (analyst) |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
+| WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Pending |
 
 ## Detail template
 
@@ -166,7 +168,140 @@ Copy this section for each work package.
   - **Added:**
     - `filters/collation/decomposition.rs`, which keeps the collator's API;
     - `jdk_character.rs` became a façade.
-- **Similarity review:** pending.
+- **Coordinator decision on the exposures:** this session is not
+  assigned WP7 (regex) or WP9 (collator). Both exposures were minor:
+  about 100 lines of `quotation.rs` caller code, and about 20 lines of
+  `scripts/GenerateRegexTables.java` grep output.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session that wrote the inventory and did WP-L.
+  - **Reviewed:**
+    - `src/java/unicode/{mod,character,normalizer}.rs`;
+    - `filters/collation/decomposition.rs`;
+    - the new `regex/normalization.rs`, `custom/jdk_character.rs` and
+      `tika/pdf/font_data/unicode/mod.rs`.
+  - **Compared against the deleted or replaced ports (as of `7c92647`):**
+    - `filters/collation/normalizer.rs` (R24);
+    - the old `regex/normalization.rs`, `regex/unicode/mod.rs` and
+      `custom/jdk_character.rs`;
+    - the PDF table lookups.
+  - **Compared against the OpenJDK `jdk-21.0.10+7` sources:**
+    - `NormalizerImpl`, `NormalizerBase`, `Normalizer2` and
+      `Norm2AllModes`;
+    - `java.text.Normalizer`;
+    - `sun.text.ComposedCharIter`;
+    - `CharacterData`, `CharacterDataLatin1`, `CharacterData00` and
+      `CharacterData01` (templates);
+    - `GenerateCharacter`.
+  - **Identifiers.** Every name shared with the JDK is one of:
+    - a public API name: the `Character` type constants, method names
+      such as `isJavaIdentifierPart` and `toTitleCase`, and
+      `Normalizer`;
+    - a UCD property name (`Emoji_Modifier_Base`, …);
+    - a UAX #15 term (`starter`, `compose`, `decompose`);
+    - a Unicode §3.12 Hangul constant.
+
+    The names shared with the old ports fall into two groups:
+    - the callers' API, which process.md §2.2.6 requires keeping:
+      `combining_class`, `canonical_decomposition`,
+      `composed_characters`, `normalized_code_points`, `compose_pair`;
+    - names from the keep-classified regex module the session was
+      allowed to read: `order_canonically`, and the Hangul names
+      `LEADING_FIRST`, `VOWEL_FIRST` and `TRAILING_COUNT`.
+
+    `TRAILING_BASE` also appears in the deleted R24 port. It is the
+    Unicode Standard's `TBase` in English, so it is not evidence of
+    copying. No JDK-internal identifier appears: no `norm16`, trie,
+    `compositionsList`, `CharacterData` or `A[]`/`B[]` property words.
+  - **Constants and tables.** All data comes from one of three sources:
+    - `normalization.txt`, generated from the UCD files;
+    - `character.txt`, from the public-API probe;
+    - the Javadoc's literal ranges (the `isWhitespace` and
+      `isIdentifierIgnorable` ranges, the ASCII case fast paths).
+
+    No table of the old ports or the JDK is carried over.
+  - **Control structure.**
+    - **Normaliser:** a textbook UAX #15 pipeline. It expands
+      decompositions recursively into hash maps, stably sorts each run of
+      non-starters (§9), and composes by D117, using a "highest class
+      since the starter" test. The JDK's ICU instead decomposes and
+      composes in place through a trie, with norm16 values and
+      compositions lists. The R24 port and the new code both stably sort
+      the runs of non-starters; that is the algorithm UAX #15 defines, not
+      a mirrored structure. The new composition test is formulated
+      differently from both the old regex code and ICU.
+    - **Character:** a lookup in a run table over the probe dump, with
+      Javadoc-defined derived predicates. This is unrelated to the JDK's
+      `CharacterData*` property words.
+  - **Behavioural note (not a similarity finding).** The R24 port limited
+    `composed_characters` to the JDK's internal scan ranges. The new list
+    includes every canonically decomposable code point. The only one
+    outside those ranges is U+11938, whose decomposition is supplementary.
+    Probed in the image, a custom `RuleBasedCollator` mapping U+11935 and
+    U+11930 does not give U+11938 their order under `NO_DECOMPOSITION`.
+    froe agrees: its rule builder never adds an expansion for a
+    supplementary decomposition. There is no observable difference, so no
+    action is needed. WP9 should keep that behaviour covered.
+  - **Result:** no region needs an independent rewrite.
+
+## WP4a — Charsets part A
+
+- **Spec:** spec-java-charsets.md, part A (single-byte charsets, the
+  Unicode family, REPLACE/REPORT, name resolution, the
+  `InputStreamReader`/`BufferedReader` model; inventory R16–R17).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Sources consulted:** the spec; process.md, harness.md and the WP0
+  harness code; the Java SE 21 Javadoc of `Charset`, `CharsetDecoder`,
+  `CoderResult`, `InputStreamReader` and `BufferedReader`, the Unicode
+  Standard ch. 3, RFC 3629, RFC 2781 and Unicode TR #26 (all from general
+  knowledge, none fetched); black-box probes of the pinned image (below).
+  `inventory.md` was read for paths, names and callers of R16–R17 and of
+  the charset entries, including the rows and caller lists past the spec's
+  table. The callers of the replaced modules were read in full (allowed
+  by the brief): the Hunspell, custom-analyzer, Tika charset, Tika text,
+  MIF, Tika XML (`input.rs`, `entity.rs`, `mod.rs`, `encodings.rs`,
+  `decoder_tests.rs`), hyphenation-XML and RTF callers.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1, apart from the incidental exposures listed next: no
+  OpenJDK source, no body of an R-entry port file or its history, no
+  quarantined document, no dirty-room tool, and no reflection into JDK
+  internals in probes (the probes pass `lint-probes.sh`).
+- **Incidental exposure:**
+  - The old charset module was kept, unread, as a black box for the WP4b
+    families (moved by `git mv` to `crate::java_charset_legacy`, with one
+    blind path rewrite of `crate::java_charset` inside it). Its API was
+    learned only from rustdoc JSON signatures (`cargo rustdoc
+    --output-format json`, filtered with `jq`). One `jq` run listed the
+    names (not bodies) of crate-visible fields, constants and functions
+    across the module, WP4b files included.
+  - One `grep` over the tree printed two single lines of R-entry files:
+    the old `java_charset/stream.rs` line 108 (`past_end.set(true);`) and
+    the old `tika/xml/decoder.rs` line 42 (`fn available(&mut self) ->
+    i64;`, a trait signature the caller code also shows). Neither shapes
+    the new code beyond what the probes and callers show.
+  - The coordinator should weigh these when assigning WP4b; the exposure
+    to WP4b bodies is names only.
+- **Questions asked:** none. One correction (spec §2.1.2, `utf_8`), logged
+  in `questions/wp4a.md`.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp4a-charsets/CharsetTablesProbe.java`
+  (modes `names`, `single-byte`, `unicode`, `fuzz SEED COUNT`) and
+  `ReaderProbe.java`; public API only.
+- **Vector and data files** (all from `wp4a-charsets/vectors.manifest`):
+  - `src/java_charset/data/names.tsv`: 2,559 cases (names and aliases,
+    1,983 `forName` and 57 `InputStreamReader` lookups, replacements,
+    `maxCharsPerByte`);
+  - `src/java_charset/data/single-byte.tsv`: 173 cases (104 tables, 69
+    multi-byte classifications);
+  - `unicode.tsv.gz`: 18,351 cases (11 UTF charsets, hand-picked inputs,
+    every single byte, a UTF-8/CESU-8 two-byte sweep);
+  - `unicode-fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211;
+  - `reader.tsv.gz`: 22,176 cases (14 charsets, `InputStreamReader` and
+    `BufferedReader`, REPLACE and REPORT, four stream behaviours, logged
+    stream calls).
+- **Full fuzz run (not committed):** `CharsetTablesProbe fuzz 7340711 1000000` (1,000,000
+  cases, seed 7340711, 16 MB gzipped) compared through
+  `FROE_WP4A_FUZZ` on 2026-12-10: 0 divergences.
+- **Similarity review:** pending (analyst).
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
@@ -203,3 +338,87 @@ Copy this section for each work package.
   files explicitly, or by deleting the R-entry files first as process.md
   §5 step 2 prescribes).
 - **Coordinator decision:** pending.
+## WP2 — Number text
+
+- **Spec:** `spec-java-number-text.md`.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no R28/R29 port body or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in the probe. `inventory.md` was read only
+  for its tables of paths, names and callers (R28, R29, the keep rows for
+  the number helpers, §3's data line and the §4 quarantine list).
+- **How the R-entry code was removed without reading it:** the three R
+  functions (`custom/java.rs` `parse_int`, `jlang/mod.rs` `parse_int`,
+  `java/numbers.rs` `parse_java_i32`), and the keep-classified
+  `float_to_string`/`double_to_string` that share `jlang/mod.rs`, were cut
+  by a script that located each item by its signature line (found with
+  `grep` for the function name, which shows only that line) and its doc
+  comment, and replaced the span with a delegation to the new module,
+  printing only line counts. A now-unused import the compiler named was
+  deleted the same way. The bodies, and the module doc comments of those
+  three files, were not displayed. The coordinator should check those
+  module doc comments for prose that still describes the removed code.
+- **Incidental exposure:** the keep-classified `tika/javanum/mod.rs` (read
+  as a caller, permitted by §2.2.6) had a module doc comment naming two
+  JDK-internal identifiers of the `toString` algorithm. Nothing from it was
+  used; the new module was already written and its two-digit rule comes
+  from spec §2.2. That doc comment was replaced, since the `toString` code
+  it described now delegates to the new module.
+- **Public references:** the Java SE 21 Javadoc listed in spec §6; Rust
+  `core::fmt` documentation (`{:e}`, `{:.1e}`) and `str::parse::<f32|f64>`;
+  Unicode 15.0 `Nd` digit runs, taken from the probe's own digit table.
+- **Questions asked:** none; probe corrections are in `questions/wp2.md`.
+- **New module:** `crates/froe/src/java_number/` (public as
+  `froe::java_number`). It serves every `Double`/`Float.toString` consumer
+  except the segment store (see the residual divergence below), and
+  R28/R29. The other independent `parseInt`/`parseDouble`/`BigDecimal`
+  helpers (keep-classified) were not re-pointed.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp2-number-text/NumberTextProbe.java`.
+- **Vector files** (all produced by `wp2-number-text/vectors.manifest`;
+  seeded files use seed 20261210):
+  - `hand.tsv`: 3,525 hand-picked cases (toString specials and the spec's
+    subnormal lists, `valueOf(double)`, the parse grammar list, integer
+    boundaries and radices, the digit tables over all BMP units,
+    `BigDecimal` constructor, `compareTo` and layout sweeps);
+  - `double-sweep.tsv.gz`: 20,795 cases (significands 0–4096 of exponent
+    fields 0 and 1, ±; every power of ten 1e-325…1e308 ±3 ulp; 1e-3 and
+    1e7 ±5 ulp);
+  - `float-sweep.tsv.gz`: 16,959 cases (the same shape for `float`);
+  - `double-fuzz-seed-20261210.tsv.gz`, `float-fuzz-seed-20261210.tsv.gz`:
+    20,000 random bit patterns each;
+  - `parse-fuzz-seed-20261210.tsv.gz`: 10,000 inputs × (`parseDouble`,
+    `parseFloat`) = 20,000 cases (random decimals of 1–40 digits, exact
+    `double`/`float` halfway points ± one unit in the 40th digit, grammar
+    soup, hexadecimal literals);
+  - `int-fuzz-seed-20261210.tsv.gz`: 10,000 inputs × (`parseInt`,
+    `parseLong`) = 20,000 cases;
+  - `bigdecimal-fuzz-seed-20261210.tsv.gz`: 10,000 cases;
+  - `valueof-fuzz-seed-20261210.tsv.gz`: 10,000 cases;
+  - `float-digest-{000-064,064-128,128-192,192-256}.tsv`: 256 FNV-1a
+    digests, one per block of 2^24 `float` bit patterns, covering all 2^32.
+    CI checks block 0 (every subnormal); the ignored test
+    `every_float_bit_pattern_prints_as_java_prints_it` checks all 256 in
+    release (run 2026-12-10: all match, 83 s).
+- **Full local parity run** (uncommitted; `the_local_parity_corpora_match_java`
+  with `FROE_WP2_PARITY_CORPUS`), 2026-12-10, every case conforms:
+  10 × `double-fuzz SEED 1000000` (seeds 20261211–20261220, 10^7 random
+  doubles); `float-fuzz 20261211 1000000`; `parse-fuzz 20261211 1000000`
+  (2 × 10^6 cases); `int-fuzz 20261211 1000000` (2 × 10^6 cases);
+  `bigdecimal-fuzz 20261211 1000000`; `valueof-fuzz 20261211 100000`.
+- **Residual divergence, segment store (needs the owner's decision):**
+  `content/property.rs` `double_to_text`, the segment store's independent
+  `Double.toString`, was left untouched because the brief allows unifying
+  it only if its output stays byte-identical. It does not: it takes Rust's
+  tie-break (upwards) where Java takes the even candidate, and differs
+  from the image's `Double.toString` on 2,431 of the 10^7 random doubles
+  above (for example `43157a64a4d2830d`: froe `1.5113867978753953E15`,
+  Java `1.5113867978753952E15`; also `dtoa/430c6bf526340002` in
+  `double-sweep.tsv.gz`). Delegating it to
+  `froe::java_number::double_to_string` fixes this, but changes the bytes
+  froe writes for those values (towards what Oak writes).
+  **Resolved** by the coordinator in `1e4eaba`: `double_to_text` now
+  delegates to `java_number::double_to_string` (Oak writes Java's text).
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
