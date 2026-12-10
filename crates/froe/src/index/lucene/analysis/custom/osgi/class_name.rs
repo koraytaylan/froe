@@ -1,247 +1,204 @@
-//! What JDK 21 makes of a class name before any class loader sees it:
-//! `Class.forName0` (`Class.c`, with `check_classname.c`'s
-//! `verifyFixClassname` and `verifyClassname`) and `HotSpot`'s
-//! `SystemDictionary::class_name_symbol`.
+//! What `Class.forName(name, initialize, loader)` does with a name before
+//! any class loader is asked: the checks that reject it with
+//! `ClassNotFoundException`, and how an array name splits into its element.
 //!
-//! The C code walks the name's modified UTF-8, decoding each sequence to
-//! one UTF-16 unit, so walking the UTF-16 units is the same walk — with
-//! one C quirk kept: `last_ch == 0` means "at the first character", so a
-//! U+0000 looks like the start again.
+//! Spec: `docs/clean-room/spec-jdk-classloading.md` §2.1. Public
+//! references: JVMS (Java SE 21) §4.2.1 (binary names), §4.3.2 (field
+//! descriptors), §4.4.1 (255 dimensions), §4.4.7 (modified UTF-8); the
+//! `Class.forName` Javadoc. Probe corpus:
+//! `crates/froe/tests/fixtures/clean-room/wp14-jdk-classloading/`. Written
+//! clean-room; no JDK (`HotSpot` included) or prior-port source consulted.
 
-/// `Symbol::max_length()`.
-const MAX_LENGTH: usize = 65_535;
-/// `Exceptions::fthrow`'s message buffer, less its terminator.
-const MESSAGE_BYTES: usize = 1023;
-
-/// The verdict on a name.
-#[derive(Debug, PartialEq, Eq)]
+/// What a name given to `Class.forName` comes to before any loader is
+/// asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Checked {
-    /// An instance class name, for the loader.
-    Instance,
-    /// An array class: its dimensions and its element.
-    Array(usize, Element),
-    /// A `ClassNotFoundException` with this message, before any loader.
+    /// `ClassNotFoundException` with this message.
     Rejected(Vec<u16>),
+    /// A class or interface name, handed to the loader as given.
+    Instance,
+    /// An array: its dimensions and element.
+    Array(usize, Element),
 }
 
 /// An array's element type.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Element {
-    /// A primitive, by its descriptor character.
+    /// A primitive type: the array loads with no loader.
     Primitive,
-    /// A class, by its binary name (UTF-16).
+    /// A class or interface, by its name as given (dots kept), which the
+    /// loader loads without initialisation.
     Class(Vec<u16>),
 }
 
-/// `isJvmIdentifier`: everything but `.`, `/`, `;` and `[`.
-const fn is_jvm_identifier(unit: u16) -> bool {
-    !matches!(unit, 0x2e | 0x2f | 0x3b | 0x5b)
+/// The shape of a valid slashed name.
+enum Shape {
+    Instance,
+    PrimitiveArray(usize),
+    /// The dimensions and the element's length.
+    ObjectArray(usize, usize),
 }
 
-/// `skip_over_fieldname`: where the field name starting the slice ends, or
-/// `None` when it is not one.
-fn skip_over_field_name(units: &[u16], slash_okay: bool) -> Option<usize> {
-    let mut last = 0u16;
-    for (at, &unit) in units.iter().enumerate() {
-        if !is_jvm_identifier(unit) {
-            if slash_okay && unit == u16::from(b'/') && last != 0 {
-                if last == u16::from(b'/') {
-                    return None;
-                }
-            } else {
-                return if last == 0 { None } else { Some(at) };
-            }
-        }
-        last = unit;
-    }
-    if last == 0 { None } else { Some(units.len()) }
-}
+const SLASH: u16 = b'/' as u16;
+const DOT: u16 = b'.' as u16;
+const SEMICOLON: u16 = b';' as u16;
+const BRACKET: u16 = b'[' as u16;
+const OBJECT: u16 = b'L' as u16;
+/// The primitive descriptor letters (`V` is no array element).
+const PRIMITIVES: &[u8] = b"ZBCSIFJD";
+const MAX_DIMENSIONS: usize = 255;
+/// A name's limit in modified UTF-8 bytes: a constant-pool `u2` length.
+const MAX_BYTES: usize = 65_535;
+/// The bytes of the too-long message that survive.
+const MESSAGE_BYTES: usize = 1_023;
+const TOO_LONG: &str = "Class name exceeds maximum length of 65535: ";
 
-/// `skip_over_field_signature` with `void_okay` false: the end of the
-/// signature and its array dimensions.
-fn skip_over_field_signature(units: &[u16]) -> Option<(usize, usize)> {
-    let mut dimensions = 0;
-    let mut at = 0;
-    while at < units.len() {
-        match units[at] {
-            0x5a | 0x42 | 0x43 | 0x53 | 0x49 | 0x46 | 0x4a | 0x44 => {
-                return Some((at + 1, dimensions));
-            }
-            0x4c => {
-                let end = at + 1 + skip_over_field_name(&units[at + 1..], true)?;
-                if end > at + 1 && units.get(end) == Some(&u16::from(b';')) {
-                    return Some((end + 1, dimensions));
-                }
-                return None;
-            }
-            0x5b => {
-                dimensions += 1;
-                if dimensions > 255 {
-                    return None;
-                }
-                at += 1;
-            }
-            _ => return None,
-        }
-    }
-    None
-}
-
-/// The length of the units in modified UTF-8.
-fn modified_utf8_length(units: &[u16]) -> usize {
-    units
-        .iter()
-        .map(|&unit| match unit {
-            0x01..=0x7f => 1,
-            0x00 | 0x80..=0x7ff => 2,
-            _ => 3,
-        })
-        .sum()
-}
-
-/// The units in modified UTF-8.
-fn modified_utf8(units: &[u16]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(units.len());
-    for &unit in units {
-        match unit {
-            0x01..=0x7f => bytes.push(unit as u8),
-            0x00 | 0x80..=0x7ff => {
-                bytes.push(0xc0 | (unit >> 6) as u8);
-                bytes.push(0x80 | (unit & 0x3f) as u8);
-            }
-            _ => {
-                bytes.push(0xe0 | (unit >> 12) as u8);
-                bytes.push(0x80 | ((unit >> 6) & 0x3f) as u8);
-                bytes.push(0x80 | (unit & 0x3f) as u8);
-            }
-        }
-    }
-    bytes
-}
-
-/// `java_lang_String::create_from_str` over a C string: `HotSpot`'s
-/// `UTF8::next`, which turns a byte that starts no well-formed sequence
-/// into the character of that byte.
-fn hotspot_string(bytes: &[u8]) -> Vec<u16> {
-    let mut units = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    let continues = |index: usize| bytes.get(index).is_some_and(|byte| byte & 0xc0 == 0x80);
-    while at < bytes.len() {
-        let lead = bytes[at];
-        match lead >> 4 {
-            0xc | 0xd if continues(at + 1) => {
-                units.push((u16::from(lead & 0x1f) << 6) | u16::from(bytes[at + 1] & 0x3f));
-                at += 2;
-            }
-            0xe if continues(at + 1) && continues(at + 2) => {
-                units.push(
-                    (u16::from(lead & 0x0f) << 12)
-                        | (u16::from(bytes[at + 1] & 0x3f) << 6)
-                        | u16::from(bytes[at + 2] & 0x3f),
-                );
-                at += 3;
-            }
-            _ => {
-                units.push(u16::from(lead));
-                at += 1;
-            }
-        }
-    }
-    units
-}
-
-/// The checks `Class.forName` runs, in order: a name holding `/` is
-/// rejected as given; otherwise its dots become slashes and
-/// `verifyClassname` must accept it (rejected as slashed); then a name too
-/// long for a symbol is rejected with `HotSpot`'s message, cut to its buffer.
+/// Checks `name` as `Class.forName` does before asking a loader.
 pub(crate) fn check(name: &[u16]) -> Checked {
-    if name.contains(&u16::from(b'/')) {
+    if name.contains(&SLASH) {
         return Checked::Rejected(name.to_vec());
     }
     let slashed: Vec<u16> = name
         .iter()
-        .map(|&unit| {
-            if unit == u16::from(b'.') {
-                u16::from(b'/')
-            } else {
-                unit
-            }
-        })
+        .map(|&unit| if unit == DOT { SLASH } else { unit })
         .collect();
-    let array = if slashed.first() == Some(&u16::from(b'[')) {
-        match skip_over_field_signature(&slashed) {
-            Some((end, dimensions)) if end == slashed.len() => Some(dimensions),
-            _ => return Checked::Rejected(slashed),
-        }
+    let shape = if slashed.first() == Some(&BRACKET) {
+        array_shape(&slashed)
     } else {
-        if skip_over_field_name(&slashed, true) != Some(slashed.len()) {
-            return Checked::Rejected(slashed);
-        }
-        None
+        binary_name(&slashed).then_some(Shape::Instance)
     };
-    if modified_utf8_length(&slashed) > MAX_LENGTH {
-        let mut bytes = format!("Class name exceeds maximum length of {MAX_LENGTH}: ").into_bytes();
-        bytes.extend(modified_utf8(&slashed));
-        bytes.truncate(MESSAGE_BYTES);
-        return Checked::Rejected(hotspot_string(&bytes));
+    let Some(shape) = shape else {
+        return Checked::Rejected(slashed);
+    };
+    if modified_utf8_length(&slashed) > MAX_BYTES {
+        return Checked::Rejected(too_long_message(&slashed));
     }
-    match array {
-        None => Checked::Instance,
-        Some(dimensions) => {
-            let element = &name[dimensions..];
-            if element.first() == Some(&u16::from(b'L')) {
-                Checked::Array(
-                    dimensions,
-                    Element::Class(element[1..element.len() - 1].to_vec()),
-                )
-            } else {
-                Checked::Array(dimensions, Element::Primitive)
+    match shape {
+        Shape::Instance => Checked::Instance,
+        Shape::PrimitiveArray(dimensions) => Checked::Array(dimensions, Element::Primitive),
+        Shape::ObjectArray(dimensions, length) => {
+            // The brackets and `L`, then the element as given.
+            let start = dimensions + 1;
+            Checked::Array(
+                dimensions,
+                Element::Class(name[start..start + length].to_vec()),
+            )
+        }
+    }
+}
+
+/// Whether `units` is identifiers separated by single `/`, a trailing `/`
+/// allowed. A NUL counts as a start again: a `/` may not follow it, and
+/// the name may not end at it (probe `names`, `nul/*`).
+fn binary_name(units: &[u16]) -> bool {
+    // No identifier unit yet since the start, the last `/` or a NUL.
+    let mut at_start = true;
+    for &unit in units {
+        match unit {
+            SLASH if at_start => return false,
+            SLASH | 0 => at_start = true,
+            DOT | SEMICOLON | BRACKET => return false,
+            _ => at_start = false,
+        }
+    }
+    !at_start || units.last() == Some(&SLASH)
+}
+
+/// A field descriptor spanning the whole of `slashed`.
+fn array_shape(slashed: &[u16]) -> Option<Shape> {
+    let dimensions = slashed.iter().take_while(|&&unit| unit == BRACKET).count();
+    if dimensions > MAX_DIMENSIONS {
+        return None;
+    }
+    match &slashed[dimensions..] {
+        [unit] if PRIMITIVES.iter().any(|&letter| u16::from(letter) == *unit) => {
+            Some(Shape::PrimitiveArray(dimensions))
+        }
+        [OBJECT, element @ .., SEMICOLON] => {
+            binary_name(element).then_some(Shape::ObjectArray(dimensions, element.len()))
+        }
+        _ => None,
+    }
+}
+
+/// How many bytes `unit` takes in modified UTF-8 (JVMS §4.4.7): NUL takes
+/// two, a surrogate three on its own.
+const fn unit_bytes(unit: u16) -> usize {
+    match unit {
+        0x0001..=0x007F => 1,
+        0x0000 | 0x0080..=0x07FF => 2,
+        _ => 3,
+    }
+}
+
+fn modified_utf8_length(units: &[u16]) -> usize {
+    units.iter().map(|&unit| unit_bytes(unit)).sum()
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn push_modified_utf8(out: &mut Vec<u8>, unit: u16) {
+    match unit_bytes(unit) {
+        1 => out.push(unit as u8),
+        2 => out.extend([0xC0 | (unit >> 6) as u8, 0x80 | (unit & 0x3F) as u8]),
+        _ => out.extend([
+            0xE0 | (unit >> 12) as u8,
+            0x80 | ((unit >> 6) & 0x3F) as u8,
+            0x80 | (unit & 0x3F) as u8,
+        ]),
+    }
+}
+
+/// The message for a name too long: the prefix and the name in modified
+/// UTF-8, cut to 1,023 bytes, decoded leniently.
+fn too_long_message(slashed: &[u16]) -> Vec<u16> {
+    let mut bytes: Vec<u8> = TOO_LONG.bytes().collect();
+    for &unit in slashed {
+        if bytes.len() >= MESSAGE_BYTES {
+            break;
+        }
+        push_modified_utf8(&mut bytes, unit);
+    }
+    bytes.truncate(MESSAGE_BYTES);
+    lenient_decode(&bytes)
+}
+
+/// A well-formed one-, two- or three-byte sequence becomes its unit; any
+/// other byte the unit of its own value, decoding going on at the next. A
+/// sequence the cut left short becomes its lead byte alone: the bytes of it
+/// that remain are dropped (probe `names`, `length/3*/pad-2/*`).
+fn lenient_decode(bytes: &[u8]) -> Vec<u16> {
+    let continuation = |at: usize| {
+        bytes
+            .get(at)
+            .filter(|&&byte| byte & 0xC0 == 0x80)
+            .map(|&byte| u16::from(byte & 0x3F))
+    };
+    let mut units = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let lead = bytes[at];
+        if lead & 0xE0 == 0xC0 {
+            if let Some(low) = continuation(at + 1) {
+                units.push((u16::from(lead & 0x1F) << 6) | low);
+                at += 2;
+                continue;
+            }
+        } else if lead & 0xF0 == 0xE0 {
+            if let (Some(middle), Some(low)) = (continuation(at + 1), continuation(at + 2)) {
+                units.push((u16::from(lead & 0x0F) << 12) | (middle << 6) | low);
+                at += 3;
+                continue;
+            }
+            if at + 3 > bytes.len() {
+                units.push(u16::from(lead));
+                break;
             }
         }
+        units.push(u16::from(lead));
+        at += 1;
     }
+    units
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn units(text: &str) -> Vec<u16> {
-        text.encode_utf16().collect()
-    }
-
-    fn rejected(text: &str) -> String {
-        match check(&units(text)) {
-            Checked::Rejected(message) => String::from_utf16_lossy(&message),
-            other => panic!("{text:?} was not rejected: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn names_the_image_rejected_before_its_loader() {
-        assert_eq!(rejected("java.lang.Integer[]"), "java/lang/Integer[]");
-        assert_eq!(rejected("."), "/");
-        assert_eq!(rejected(""), "");
-        assert_eq!(rejected("a..b"), "a//b");
-        assert_eq!(rejected("[Ljava.lang.String"), "[Ljava/lang/String");
-        assert_eq!(rejected("[Lorg/apache/X;"), "[Lorg/apache/X;");
-        assert_eq!(rejected("[V"), "[V");
-        assert_eq!(rejected("x\u{0}"), "x\u{0}");
-        assert_eq!(rejected(&"[".repeat(256)), "[".repeat(256));
-        assert_eq!(check(&units("a.")), Checked::Instance);
-        assert_eq!(check(&units("a\u{0}b")), Checked::Instance);
-        assert_eq!(
-            check(&units(&format!("{}I", "[".repeat(255)))),
-            Checked::Array(255, Element::Primitive)
-        );
-    }
-
-    #[test]
-    fn a_name_too_long_for_a_symbol_has_hotspots_cut_message() {
-        let message = rejected(&"\u{4e2d}".repeat(21_846));
-        let prefix = "Class name exceeds maximum length of 65535: ";
-        assert!(message.starts_with(prefix));
-        assert!(message.ends_with("\u{4e2d}\u{e4}"));
-        assert_eq!(message.chars().count(), prefix.len() + 326 + 1);
-        assert_eq!(check(&units(&"a".repeat(65_535))), Checked::Instance);
-    }
-}
+mod tests;

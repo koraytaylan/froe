@@ -147,16 +147,7 @@ impl Parser<'_, '_> {
     /// element is empty.
     pub(super) fn scan_start_element11(&mut self) -> Result<bool> {
         let Some(mut element) = self.scan_qname(NameType::ElementStart)? else {
-            // A failed scanQName leaves its character unread, so
-            // seekCloseOfStartTag fails next, whatever the QName held
-            // (only the message, which this port does not keep, names it).
-            if self.stax {
-                return fatal("ElementUnterminated");
-            }
-            return Err(Error::Undecidable(
-                crate::tika::Undecidable::JvmHistory,
-                "a start tag Xerces names from a recycled QName".into(),
-            ));
+            return fatal("ElementUnterminated");
         };
         self.element_qname = element.clone();
         if self.bind_namespaces {
@@ -212,15 +203,7 @@ impl Parser<'_, '_> {
     /// `XML11NSDocumentScannerImpl.scanAttribute(attributes)`.
     fn scan_attribute11(&mut self) -> Result<()> {
         let Some(mut name) = self.scan_qname(NameType::AttributeName)? else {
-            // The unread character is not `=`: only the message names
-            // the recycled QName.
-            if self.stax {
-                return fatal("EqRequiredInAttribute");
-            }
-            return Err(Error::Undecidable(
-                crate::tika::Undecidable::JvmHistory,
-                "an attribute Xerces names from a recycled QName".into(),
-            ));
+            return fatal("EqRequiredInAttribute");
         };
         self.skip_spaces()?;
         if !self.skip_char(b'=', Some(NameType::Attribute))? {
@@ -235,6 +218,7 @@ impl Parser<'_, '_> {
         let is_ns_decl = self.bind_namespaces
             && (prefix == "xmlns" || (prefix.is_empty() && name.local == "xmlns"));
         let value = self.scan_attribute_value11(check_entities, is_ns_decl)?;
+        self.check_stax_namespace_uri(&prefix, &name.local, &value)?;
         if self.bind_namespaces {
             if is_ns_decl {
                 if value.len() > super::state::MAX_NAME_LIMIT {

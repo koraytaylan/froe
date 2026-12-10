@@ -3,7 +3,7 @@
 //! current entity's buffer.
 
 use super::chars;
-use super::entity::Limit;
+use super::limits::Limit;
 use super::state::{NameType, Parser, QName};
 use super::{Error, Result};
 

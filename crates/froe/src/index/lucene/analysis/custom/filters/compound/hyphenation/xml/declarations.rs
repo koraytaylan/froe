@@ -146,7 +146,7 @@ impl Scanner<'_> {
             Some(ParameterEntity::Internal(replacement)) => {
                 let replacement = replacement.clone();
                 self.push_parameter_entity(name.to_vec(), replacement);
-                Ok(())
+                self.entity_started()
             }
             Some(ParameterEntity::External {
                 public,
@@ -551,6 +551,9 @@ impl Scanner<'_> {
             )));
         }
         self.markup_depth -= 1;
+        if let Some(value) = &value {
+            self.entity_declared(parameter, &name, value.len())?;
+        }
         self.declare(name, parameter, notation, external, value);
         Ok(())
     }
