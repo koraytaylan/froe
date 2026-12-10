@@ -34,6 +34,7 @@ mod child_order;
 mod commit_writes;
 mod data_store;
 pub(crate) mod internal;
+mod java_names;
 mod locks;
 mod session;
 mod session_builder;
@@ -277,8 +278,16 @@ impl<'provider> EditTree<'provider> {
 
     /// Applies one operation, `index` being its position for error reports.
     pub fn apply(&mut self, index: usize, operation: &Operation) -> EditResult<()> {
+        let flushes = self.session.flushes();
         crate::writer::content_edit::hooks::check_operation(operation)
             .and_then(|()| self.apply_operation(operation))
+            .and_then(|()| {
+                if self.session.flushes() == flushes {
+                    Ok(())
+                } else {
+                    self.settle_flushed_java_names()
+                }
+            })
             .map_err(|error| error.at_operation(index))
     }
 

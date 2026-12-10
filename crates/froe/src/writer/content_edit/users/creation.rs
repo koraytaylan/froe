@@ -97,11 +97,13 @@ pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResu
         tree.write_property(&path, PASSWORD, Some(string(&hash)))?;
     }
     access_control_action(tree, request, &path)?;
+    let flushes = tree.flushes();
     let state = tree.user_state();
     state.created.push(Created {
         content_identifier: identifier,
         principal: request.principal.to_owned(),
         path: path.clone(),
+        flushes,
     });
     state.report(
         UserEventKind::Created,
@@ -310,7 +312,7 @@ fn folder_elements(
     id: &str,
 ) -> EditResult<Vec<String>> {
     let root_text = root.as_str();
-    let relative = match intermediate_path {
+    let relative: Vec<u16> = match intermediate_path {
         None | Some("") => return Ok(default_folders(node_name)),
         Some(path) if path == root_text => return Ok(default_folders(node_name)),
         Some(path) if path.starts_with('/') => {
@@ -324,32 +326,32 @@ fn folder_elements(
                 ));
             }
             // `substring(authRoot.length() + 1)`: one UTF-16 unit past the
-            // root, whatever it is.
-            let mut rest = path[root_text.len()..].chars();
-            match rest.next() {
-                Some(skipped) if skipped.len_utf16() == 1 => rest.as_str(),
-                _ => return Err(unspecified_path(id, path)),
-            }
+            // root, whatever it is — the high half of a supplementary
+            // character included, which leaves the low half behind.
+            path[root_text.len()..].encode_utf16().skip(1).collect()
         }
-        Some(path) => path,
+        Some(path) => path.encode_utf16().collect(),
     };
     // `root.getTree(authRoot + "/" + relative)` walks `PathUtils.elements`:
     // a trailing `/` adds nothing; an empty element fails `getChildNode`'s
     // `checkValidName`.
-    let elements: Vec<String> = path_elements(relative)
+    let elements: Vec<String> = unit_elements(&relative)
         .into_iter()
-        .map(str::to_owned)
+        .map(crate::java_name::name_of_units)
         .collect();
     for element in &elements {
         if element.is_empty() {
             return Err(api_refusal(id, "IllegalArgumentException: Invalid name: "));
         }
         if element != "." && element != ".." {
-            validate_item_name(element).map_err(|reason| {
+            // A lone surrogate passes `isValidLocalName` as `?` passes
+            // here: the stored form is what is checked.
+            let stored = crate::java_name::stored_form(element);
+            validate_item_name(&stored).map_err(|reason| {
                 api_refusal(
                     id,
                     format!(
-                        "RepositoryException: the intermediate path element {element:?} {reason}"
+                        "RepositoryException: the intermediate path element {stored:?} {reason}"
                     ),
                 )
             })?;
@@ -358,21 +360,20 @@ fn folder_elements(
     Ok(elements)
 }
 
-/// **R-um-path**, a decided refusal: an absolute intermediate path whose
-/// first character past the root is outside the Basic Multilingual Plane.
-/// Oak's `substring(authRoot.length() + 1)` keeps the low half of it, a
-/// lone surrogate no check rejects; the segment writer stores it as `?`
-/// while the map entry is hashed from the original name, an entry Oak's
-/// own lookups then miss.
-fn unspecified_path(id: &str, path: &str) -> EditError {
-    EditError::rule(
-        "R-um-path",
-        id,
-        format!(
-            "the intermediate path {path:?} is cut inside a character: Oak would store a lone \
-             surrogate as '?' under the hash of the uncut name"
-        ),
-    )
+/// `PathUtils.elements` over UTF-16 units: split at `/`, a trailing `/`
+/// giving no last element. A cut leaves a lone surrogate only in the
+/// first element, which [`crate::java_name::name_of_units`] carries as a
+/// Java-only name ([`EditTree::settle_java_names`]).
+fn unit_elements(units: &[u16]) -> Vec<&[u16]> {
+    const SLASH: u16 = b'/' as u16;
+    if units.is_empty() {
+        return Vec::new();
+    }
+    let mut elements: Vec<&[u16]> = units.split(|unit| *unit == SLASH).collect();
+    if units.last() == Some(&SLASH) {
+        elements.pop();
+    }
+    elements
 }
 
 /// The default structure: `defaultDepth` folders, each one character more

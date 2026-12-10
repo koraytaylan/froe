@@ -49,6 +49,8 @@ mod data_store_lucene_tests;
 #[cfg(test)]
 mod definition_settings_tests;
 #[cfg(test)]
+mod editor_paths_tests;
+#[cfg(test)]
 mod hybrid_aggregate_tests;
 #[cfg(test)]
 mod incremental_lucene_tests;

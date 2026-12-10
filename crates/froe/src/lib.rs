@@ -95,6 +95,7 @@ pub mod index;
 mod java;
 pub mod java_charset;
 pub(crate) mod java_hash;
+pub(crate) mod java_name;
 pub mod journal;
 pub(crate) mod md5;
 pub(crate) mod packed_records;

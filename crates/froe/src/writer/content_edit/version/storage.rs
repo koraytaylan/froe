@@ -550,8 +550,9 @@ pub(crate) fn no_primary_type(path: &ContentPath) -> EditError {
 /// in it nests the history deeper, as Oak's walk does, an absolute part
 /// failing `concat` and an empty element failing the builder's name check.
 pub(crate) fn history_path(identifier: &str, versionable: &ContentPath) -> EditResult<ContentPath> {
+    const SLASH: u16 = b'/' as u16;
     let units: Vec<u16> = identifier.encode_utf16().collect();
-    let mut relative = String::new();
+    let mut relative: Vec<u16> = Vec::new();
     for index in 0..3 {
         let (begin, end) = (index * 2, index * 2 + 2);
         let Some(pair) = units.get(begin..end) else {
@@ -561,19 +562,22 @@ pub(crate) fn history_path(identifier: &str, versionable: &ContentPath) -> EditR
                 format!("begin {begin}, end {end}, length {}", units.len()),
             ));
         };
-        // A pair splitting a surrogate pair is a name Java holds and a Rust
-        // string cannot: corrupt content froe does not write through.
-        let pair = String::from_utf16(pair).map_err(|_| crate::error::Error::InvalidFormat {
-            details: format!(
-                "the jcr:uuid of {versionable} splits a surrogate pair where Oak names a \
-                     version-storage node by its first six UTF-16 units"
-            ),
-        })?;
-        relative = java_concat(versionable, &relative, &pair)?;
+        relative = java_concat(versionable, &relative, pair)?;
     }
-    relative = java_concat(versionable, &relative, identifier)?;
+    relative = java_concat(versionable, &relative, &units)?;
     let mut path = storage_root();
-    for element in java_elements(&relative) {
+    // A pair splitting a surrogate pair leaves a lone surrogate in an
+    // element: a name only Java holds, stored as `?` under the hash of
+    // the Java string ([`crate::java_name`]).
+    let start = usize::from(relative.first() == Some(&SLASH));
+    let mut elements: Vec<&[u16]> = relative[start..].split(|unit| *unit == SLASH).collect();
+    if relative.len() > start && relative.last() == Some(&SLASH) {
+        elements.pop();
+    }
+    if relative.len() == start {
+        elements.clear();
+    }
+    for element in elements {
         if element.is_empty() {
             return Err(oak_runtime_failure(
                 versionable,
@@ -581,48 +585,36 @@ pub(crate) fn history_path(identifier: &str, versionable: &ContentPath) -> EditR
                 "Invalid name: ",
             ));
         }
-        path = child_path(&path, element);
+        path = child_path(&path, &crate::java_name::name_of_units(element));
     }
     Ok(path)
 }
 
-/// `PathUtils.concat(parent, sub)`.
-fn java_concat(versionable: &ContentPath, parent: &str, sub: &str) -> EditResult<String> {
+/// `PathUtils.concat(parent, sub)`, over UTF-16 units.
+fn java_concat(versionable: &ContentPath, parent: &[u16], sub: &[u16]) -> EditResult<Vec<u16>> {
+    const SLASH: u16 = b'/' as u16;
     if parent.is_empty() {
-        return Ok(sub.to_owned());
+        return Ok(sub.to_vec());
     }
     if sub.is_empty() {
-        return Ok(parent.to_owned());
+        return Ok(parent.to_vec());
     }
-    if sub.starts_with('/') {
+    if sub[0] == SLASH {
         return Err(oak_runtime_failure(
             versionable,
             ILLEGAL_ARGUMENT_EXCEPTION,
-            format!("Cannot append absolute path {sub}"),
+            format!(
+                "Cannot append absolute path {}",
+                crate::java_name::units_stored_form(sub)
+            ),
         ));
     }
-    Ok(if parent == "/" {
-        format!("/{sub}")
-    } else {
-        format!("{parent}/{sub}")
-    })
-}
-
-/// `PathUtils.elements(path)`: the parts between slashes, a leading one
-/// skipped and a trailing one ending the walk.
-fn java_elements(path: &str) -> Vec<&str> {
-    let mut elements = Vec::new();
-    let mut position = usize::from(path.starts_with('/'));
-    while position < path.len() {
-        if let Some(offset) = path[position..].find('/') {
-            elements.push(&path[position..position + offset]);
-            position += offset + 1;
-        } else {
-            elements.push(&path[position..]);
-            position = path.len();
-        }
+    let mut joined = parent.to_vec();
+    if parent != [SLASH] {
+        joined.push(SLASH);
     }
-    elements
+    joined.extend_from_slice(sub);
+    Ok(joined)
 }
 
 /// `Utils.isFrozenNodeReferenceable` (§2.3): a supertype of
@@ -747,6 +739,27 @@ mod tests {
             placed("abcdefgh/i/j").unwrap(),
             "/jcr:system/jcr:versionStorage/ab/cd/ef/abcdefgh/i/j"
         );
+    }
+
+    #[test]
+    fn a_pair_splitting_a_character_names_a_node_only_java_holds() {
+        // "a\u{1F600}bcdefgh": the pairs "a\uD83D" and "\uDE00b" keep lone
+        // surrogates, stored as `?` under the hashes of the Java strings.
+        let path = placed("a\u{1F600}bcdefgh").unwrap();
+        assert_eq!(
+            crate::java_name::scrub(&path),
+            "/jcr:system/jcr:versionStorage/a?/?b/cd/a\u{1F600}bcdefgh"
+        );
+        let elements: Vec<&str> = path.split('/').collect();
+        assert_eq!(
+            crate::java_name::java_units(elements[3]),
+            [u16::from(b'a'), 0xD83D]
+        );
+        assert_eq!(
+            crate::java_name::java_units(elements[4]),
+            [0xDE00, u16::from(b'b')]
+        );
+        assert_eq!(elements[5], "cd");
     }
 
     #[test]

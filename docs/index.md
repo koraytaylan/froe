@@ -280,6 +280,8 @@ froe index reindex REPOSITORY [--index PATH]… [--dry-run] [--yes]
                    [--binary-text oak|marker|skip]
                    [--pre-extracted-text-directory DIRECTORY]
                    [--sort-budget-mebibytes N]
+                   [--data-store DIR [--data-store-min-record-length BYTES]
+                                     [--data-store-length-in-id BOOL]]
 ```
 
 The repository must be offline: no Oak instance may be running against it.
@@ -418,8 +420,8 @@ reclaimed only by a `froe compact` run after those are released.
 
 ### 5.5 What a run refuses, after it has started
 
-Two refusals land during the apply rather than the plan, because neither can
-be known until the entries are read:
+Refusals land during the apply rather than the plan when they cannot
+be known until the entries are read or the segment is written:
 
 A **duplicate unique key** — two distinct nodes carrying the same value for
 a definition with `unique = true`. Oak's own commit refuses to create the
@@ -432,6 +434,15 @@ subtree it just built against the content it indexes under a budget of the
 collected entry count plus one. Reaching it means the written index holds
 more entries than the walk produced, which is a bug rather than a data
 condition; the head does not move, and the run should be reported.
+
+With `--data-store`, a Lucene rebuild writes no record for a **file
+Lucene wrote and deleted** before its commit — a compound segment's
+per-format files. Oak's async indexer writes through
+`CopyOnWriteDirectory`, which uploads each closed file on a copier thread
+and skips it only when Lucene deleted it first, so whether such a record
+and its tracker line exist is thread scheduling; froe writes the schedule
+in which the copier reaches each such file after Lucene deleted it, one
+Oak's own `IndexCopier` produces (`tests/fixtures/lucene-incremental/copier`).
 
 ### 5.6 Lucene definitions
 
@@ -458,6 +469,20 @@ list, so an aggregate declared for a type no indexing rule covers is still
 entered. What `excludeFromAggregation` leaves out is
 decided by the **rule covering that node**, which is a different question
 and a different lookup.
+
+**In a store with a data store, `--data-store` names it.** With a blob
+store bound, Oak's async indexer writes every Lucene index file through
+`BlobStoreBlobFactory` into that store, at every size
+([`index-lucene-storage.md`](analysis/index-lucene-storage.md) §4), and so
+does froe with `--data-store DIR` — the same flag, settings and checks as
+`froe content edit --data-store`: content up to
+`--data-store-min-record-length` (4096 by default) becomes an in-memory
+`0x` id, longer content a record in the `FileDataStore` layout, fsynced
+before the head moves, and each record's id is appended to the blob-id
+tracker beside the segment store, in the order Oak uploads them — each
+definition's files as Lucene closes them, the definitions of one cycle in
+its reindex map's order. `--binary-text oak` reads the content's own
+external binaries from that store too.
 
 **`--binary-text` is required for every Lucene definition**, whether it
 indexes a binary or not:
@@ -507,11 +532,15 @@ nothing registers is refused naming `Codec.forName`'s
 **What is refused, by name, before anything is written:**
 
 * any Lucene definition in a store whose archives reference external
-  binaries (`R-external-blob-store`): there Oak's Lucene provider writes
-  every index file into the deployment's blob store, at every size
-  ([`index-lucene-storage.md`](analysis/index-lucene-storage.md) §4), and
-  `froe index` takes no data store, so it does not write the files into
-  segments instead (`froe index import` refuses the same store);
+  binaries when no `--data-store` names its blob store
+  (`R-external-blob-store`): there Oak's Lucene provider writes every
+  index file into that blob store, and froe does not write them into
+  segments instead;
+* with `--data-store`, a store whose node-type index Oak's index path
+  service cannot read, or a Lucene `:data` file marked
+  `unsafeForActiveDeletion` (`R-lucene-active-deletion`): the async
+  indexer marks every file it writes while the deployment's deleted-blob
+  collector is flagged, a flag held in the JVM and not in the store;
 * `similarityTags`, `useInSimilarity`, `dynamicBoost`, `function` — each
   writes a field this version does not produce;
 * `compatVersion 1`, which names its analyzed fields without the `full:`
@@ -669,6 +698,20 @@ it. The regression that holds it to that compares a file snapshot of the
 store before and after, `repo.lock` included, and a second test runs a dump
 while another process holds the lock.
 
+**Which definitions.** Unnarrowed, the dump takes every `lucene`
+definition Oak's index path service lists — the same enumeration
+`froe index list` makes, nested definitions such as
+`/content/site/oak:index/search` included when the nodetype index declares
+`oak:QueryIndexDefinition`. When it does not, or cannot answer, only
+`/oak:index`'s children are dumped and the dump warns, on standard error,
+that the non-root definitions were not enumerated, exactly as `list` does.
+`--index` takes a definition's **full path**, nested or not, and resolves
+it directly without consulting the path service, as oak-run's
+`--index-paths` does. A nested definition's folder is named the way
+oak-run names it — the last three path elements with `oak:index` dropped,
+so `/content/site/oak:index/search` gives `site_search` — and its
+`index-details.txt` carries the full path.
+
 ### 6.1 What it writes
 
 ```
@@ -733,14 +776,24 @@ store.
 
 ```
 froe index import REPOSITORY --input DIRECTORY [--index PATH]… [--dry-run] [--yes]
+                  [--data-store DIR [--data-store-min-record-length BYTES]
+                                    [--data-store-length-in-id BOOL]]
 ```
 
 `--input` is a `<…>/index-dumps` directory: the one `froe index dump`
 wrote, or the one an oak-run out-of-band build produced.
 
-A store whose archives reference external binaries is refused
-(`R-external-blob-store`): Oak's importer writes the files into the
-deployment's blob store, and the command takes no data store.
+In a store with a data store, `--data-store` names it, as for
+`froe content edit` and `froe index reindex`: Oak's importer writes every
+file through `BlobStoreBlobFactory` into the deployment's blob store, and
+so does froe — an in-memory `0x` id up to the minimum record length, a
+record above it, each record's id appended to the blob-id tracker in the
+order `IndexImporter` writes them: lanes in its `HashMap`'s order, then
+each lane's index directories, their directories and their files in the
+order the platform lists them. A store whose archives reference external
+binaries is refused without it (`R-external-blob-store`). The importer
+writes a plain directory — no copier, no deletion callback — so neither
+the transient-file nor the active-deletion refusal of a reindex applies.
 
 The flow is `froe compact`'s. `--dry-run` plans read-only without the lock
 and prints what a run would do. Otherwise the run prepares under the lock,

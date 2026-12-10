@@ -36,6 +36,7 @@
 //! (both key classes are `Comparable`, so `tieBreakOrder` never runs). The load
 //! factor is always Java's default, which is the only one Oak's callers use.
 
+pub(crate) mod concurrent_set;
 pub(crate) mod immutable_set;
 mod tree_bin;
 
@@ -47,7 +48,7 @@ mod tests;
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 
-use crate::hashing::{compare_utf16_strings, utf16_string_hash};
+use crate::hashing::{compare_utf16_strings, java_name_hash};
 
 /// A Java key class whose `hashCode`, `equals` and `compareTo` a
 /// [`JavaHashMap`] replays: `String` (the default) or `Long` (`i64`).
@@ -66,9 +67,10 @@ pub(crate) trait JavaKey: Borrow<Self::Lookup> {
 impl JavaKey for String {
     type Lookup = str;
 
-    /// `String.hashCode`, over UTF-16 code units.
+    /// `String.hashCode`, over UTF-16 code units — of the Java string a
+    /// Java-only name stands for.
     fn hash_code(key: &str) -> i32 {
-        utf16_string_hash(key)
+        java_name_hash(key)
     }
 
     /// `String.compareTo`, by UTF-16 code unit.

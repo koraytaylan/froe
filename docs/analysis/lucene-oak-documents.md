@@ -676,10 +676,17 @@ The pattern is `valuePattern`, `valueIncludedPrefixes` and
 supports and therefore the ones this plan reaches.
 
 **The definition-level `valueRegex` is a different gate.** It is
-`PROP_VALUE_REGEX` on the definition, compiled once, and it is applied with
-`Matcher.find` — a *substring* match, not `matches` — and only inside the
-per-property fulltext loop. It does not gate the `:dv` field or the typed
-fields.
+`PROP_VALUE_REGEX` on the definition, read with
+`ConfigUtil.getOptionalValue(defn, "valueRegex", "")` — so a single value
+of another type is its text (a `LONG` `5` compiles `5`) and a multi-valued
+one is the constructor's `IllegalStateException` "Multiple values provided
+for property valueRegex in index definition . Single value was expected"
+— and compiled once. It is applied with `Matcher.find` — a *substring*
+match, not `matches` — inside the per-property fulltext loop, **before**
+the property's own inclusion test, and to the node name's `:fulltext`
+value (§3.7). It does not gate the `:dv` field, the typed fields or the
+facets. And it changes what the writer does with a document that is
+`:path` alone (§7.1).
 
 ### 3.5 The ordered doc value
 
@@ -782,6 +789,19 @@ of §2.4 — a node named `page` contributes `full::nodeName` holding
 `:nodeName`'s value and **two** `:fulltext` values of the node name: one
 from the per-property pass and one from this branch.
 
+The third is gated by the definition's `valueRegex` exactly as a property
+value is. Measured in the pinned image (its own `LuceneDocumentMaker` over
+memory node states): under `valueRegex = hello`, `/content/other` with
+`title = hello world` gets `:fulltext` `hello world` alone, and
+`/content/say-hello` gets `say-hello` after it.
+
+The name is `PathUtils.getName(path)` of the path the editor hands the
+maker, and that path is relative to the **definition's owner**:
+`FulltextIndexEditor`'s root editor has the path `/` whichever node owns
+the `oak:index` the definition lives in (`write-index-lifecycle.md` §4.1,
+invariant 3). A nested definition's `:path`, `:ancestors`, `:depth` and
+writer terms are all owner-relative.
+
 ### 3.8 The markers, the augmentation and the ancestors
 
 After the aggregates:
@@ -797,7 +817,13 @@ dirty |= augmentCustomFields(path, document, state);
 
 * `:nullProps` gets the **name** of every `nullCheckEnabled` property the
   node lacks; `:notNullProps` the name of every `notNullCheckEnabled`
-  property it has. Both are untokenized `StringField`s. The lists are the
+  property it has. A **relative** property is looked up on
+  `getPropertyNode`, its ancestors walked from the node, and when that
+  node does not exist `isPropertyNull` and `isPropertyNotNull` both return
+  `false`: a missing intermediate node is neither null nor present.
+  Measured in the pinned image: `jcr:content/foo` adds no `:nullProps` to
+  a node without `jcr:content`, and adds one to a node whose
+  `jcr:content` lacks `foo`. Both are untokenized `StringField`s. The lists are the
   ones `collectPropConfigs` fills as it **creates** each definition, in
   tree order — a definition a later case-insensitive `put` replaced in
   `propConfigs` stays in them, and `areAlMatchingNodeByTypeIndexed` reads
@@ -1004,7 +1030,7 @@ for (PropertyState property : result.nodeState.getProperties()) {
     PropertyDefinition pd = indexingRule.getConfig(propertyPath);
     if (pd != null) { if (!pd.index) continue; if (pd.excludeFromAggregate) continue; }
 
-    if (property.getType() == Type.BINARY) { … }
+    if (Type.BINARY == property.getType()) { … }
     else {
         PropertyDefinition pdAgg = ruleAggNode != null ? ruleAggNode.getConfig(pname) : null;
         if (pdAgg != null && !pdAgg.nodeScopeIndex) continue;
@@ -1037,6 +1063,16 @@ own rule restricts nothing, keep being — gate 1.
 
 A node no rule covers is gated by the document's own rule's types, and by
 nothing else.
+
+The binary test is an **identity** comparison with `Type.BINARY`, which a
+multi-valued `BINARIES` fails: an aggregated `BINARIES` takes the text
+branch, its blobs read as strings by `getValue(Type.STRINGS)` into unstored
+`:fulltext` (or `fullnode:`) values carrying the aggregated node's
+definition's boost, and only a single binary goes to text extraction. The
+list is read whole before the loop, so a blob stored externally — whose
+string read throws `IllegalStateException` — fails the commit. Measured in
+the pinned image: an aggregated `BINARIES` of `alpha text` and
+`beta words` adds those two values.
 
 ### 4.1.2 Re-aggregation
 
@@ -1188,12 +1224,39 @@ if (tag == Type.STRINGS.tag() && property.isArray()) {
 An empty value is skipped rather than refused; the facet field's *index*
 field name is `<property>_facet`.
 
-**Both arms test the type tag**, and `Type.STRINGS.tag()` *is*
-`Type.STRING.tag()` — an array shares its scalar's tag — so the pair reads
-"a string array, else a string". A faceted property of any other type adds
-**no facet field at all**, while `getFacetsConfig()` is still consulted for
-it, so §5.3's `facets` node still appears. Oak's own rebuild of a faceted
-`LONG` in the interop fixture writes no `_facet` field for it.
+**The tag is the declared one.** `FulltextDocumentMaker.indexFacets`
+replaces the property's tag with `pd.getType()` whenever they differ, and
+`getType()` is `STRING` when the definition declares no `type`:
+
+```java
+int tag = property.getType().tag();
+int idxDefinedTag = pd.getType();
+if (tag != idxDefinedTag) tag = idxDefinedTag;
+return indexFacetProperty(doc, tag, property, pname);
+```
+
+`Type.STRINGS.tag()` *is* `Type.STRING.tag()` — an array shares its
+scalar's tag — so the pair reads "a declared-string array, else a
+declared string". An **undeclared** facet over a `LONG`, `BOOLEAN` or any
+other type is therefore its values read as strings (`getValue(STRINGS)` /
+`getValue(STRING)`), multi-valued when the property is an array; a facet
+**declared** any other type adds no facet field at all, while
+`getFacetsConfig()` is still consulted for it, so §5.3's `facets` node
+still appears. Oak's own rebuild of the interop fixture's `variantRank`,
+declared `Long`, writes no `_facet` field for it.
+
+The whole arm is inside `catch (Throwable e)`: a value whose conversion
+throws (an external blob read as a string) adds none of the property's
+values, since the list is read whole first, and leaves the document
+clean. The array arm sets `fieldAdded = true` after its loop **whatever
+the values were**, so an array of empty strings, or an empty array,
+makes the document dirty — Oak writes a `:path`-only document for it —
+where an empty single value adds nothing.
+
+Measured in the pinned image: undeclared facets over `5L`, `[1L, 2L]` and
+`true` add `n␟5`, `m␟1`, `m␟2` and `b␟true`, with `m` multi-valued; one
+declared `Long` adds nothing; `["", ""]` and `[]` each yield a document
+holding `:path` alone; `""` yields none.
 
 ### 5.2 What the build pass turns them into
 
@@ -1212,6 +1275,18 @@ doc.add(new StringField(indexFieldName, facetField.dim, Field.Store.NO));
 **Three fields per facet value**, all under `<property>_facet`: one
 sorted-set doc value for counting and two unstored drill-down terms — the
 escaped full path and the bare dimension.
+
+**The dimensions come out in Java hash order.** `build` collates the
+facet fields into a `HashMap<String, List<…>>` keyed by each dimension's
+index field name, and `processSSDVFacetFields` walks its entry set: keys
+in bucket order of `<dimension>_facet`'s hash, two keys sharing a bucket
+in insertion order (the order the document added them), each key's
+values in the order added. The order fixes the facet fields' numbers in
+`.fnm`. Measured with the pinned image's `FacetsConfig`: dimensions added
+as `jcr:title`, `m`, `x1`, `beta`, `tags`, `zeta`, `alpha` come out as
+`beta`, `tags`, `x1`, `alpha`, `jcr:title`, `m`, `zeta`; added as `zeta`,
+`alpha`, `x1`, `jcr:title`, `m`, `beta`, `tags`, as `beta`, `tags`,
+`alpha`, `x1`, `jcr:title`, `zeta`, `m`.
 
 The path encoding, `FacetsConfig.pathToString`. The source declares the two
 characters as literals; they are written here as their Java escapes, since
@@ -1340,6 +1415,46 @@ suggester is rebuilt on its own schedule and not as part of a document.
 Plan 0008's import already reproduces the `:status`, `:version` and
 `:index-definition` bookkeeping; this plan reuses it rather than restating
 it.
+
+### 7.1 A `:path`-only document under a `valueRegex`
+
+`DefaultIndexWriter.updateDocument` looks at the document before writing
+it:
+
+```java
+Iterator<? extends IndexableField> f = doc.iterator();
+String fieldName = f.hasNext() ? f.next().name() : null;
+boolean containsOnlyPath = FieldNames.PATH.equals(fieldName) && !f.hasNext();
+boolean isPropertyRegexMatchingEnabled = definition.getPropertyRegex() != null;
+if (reindex) {
+    if (containsOnlyPath && isPropertyRegexMatchingEnabled) return;
+    getWriter().addDocument(doc);
+} else if (containsOnlyPath && isPropertyRegexMatchingEnabled) {
+    getWriter().deleteDocuments(newPathTerm(path));
+} else {
+    getWriter().updateDocument(newPathTerm(path), doc);
+}
+indexUpdated = true;
+```
+
+Under a definition with a `valueRegex`, a document holding `:path` alone
+— a rule that indexes every node of its type over a node none of whose
+values, nor whose name, the pattern finds; or an update made dirty only by
+`indexIfSinglePropertyRemoved` — is **not added** by a reindex and
+**deletes the path's term** on an incremental commit. Either way the
+editor has already counted it into `indexedNodes` (`addOrUpdate` returns
+`true` once the maker returned a document), and the delete sets
+`indexUpdated`.
+
+### 7.2 Paths relative to the definition's owner
+
+The editor the writer is driven by starts at the definition's owner with
+the path `/`, so the paths a nested definition's documents carry —
+`:path`, the writer's delete terms and prefixes, the node name, the
+ancestors — are relative to that owner: a definition at
+`/content/scope/oak:index/x` writes `/a` for `/content/scope/a`. froe's
+in-commit reindex walks from the owner, and its incremental editor hands
+the maker and the writer the same owner-relative paths.
 
 ---
 

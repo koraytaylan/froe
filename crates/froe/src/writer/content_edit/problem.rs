@@ -194,10 +194,14 @@ impl EditError {
         path: impl Into<String>,
         details: impl Into<String>,
     ) -> Self {
+        // A name only Java holds reads as Oak's message renders it once
+        // encoded as UTF-8 (`crate::java_name`).
+        let path: String = path.into();
+        let details: String = details.into();
         Self::refused(EditProblem::Refused {
             rule,
-            path: path.into(),
-            details: details.into(),
+            path: crate::java_name::scrub(&path).into_owned(),
+            details: crate::java_name::scrub(&details).into_owned(),
         })
     }
 

@@ -1,6 +1,6 @@
 //! zlib 1.3.1's `inflate.c` (with `inffast.c` in [`fast`] and
-//! `inftrees.c` in [`tables`]), as the image's JDK 21 bundles it in
-//! `libzip`: the raw (`nowrap`) and zlib wrapped streams
+//! `inftrees.c` in [`tables`]; upstream madler/zlib `v1.3.1`, zlib licence),
+//! the same code the image's JDK 21 bundles in `libzip`: the raw (`nowrap`) and zlib wrapped streams
 //! `java.util.zip.Inflater` opens with `inflateInit2(±MAX_WBITS)`, driven
 //! with `Z_PARTIAL_FLUSH` only.
 //!

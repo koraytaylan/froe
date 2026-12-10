@@ -1,0 +1,93 @@
+# probe: HarnessExampleProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+string-hash-code/0		0	\N	\N
+string-hash-code/1	a	97	\N	\N
+string-hash-code/2	Aa	2112	\N	\N
+string-hash-code/3	BB	2112	\N	\N
+string-hash-code/4	root	3506402	\N	\N
+string-hash-code/5	content	951530617	\N	\N
+string-hash-code/6	jcr:primaryType	1317115067	\N	\N
+string-hash-code/7	\u00E9t\u00E9	227742	\N	\N
+string-hash-code/8	\u4E2D\u6587	646394	\N	\N
+string-hash-code/9	\uD83D\uDE00	1772899	\N	\N
+string-hash-code/10	\uFFFF\u0000	2031585	\N	\N
+string-hash-code/11	the quick brown fox jumps over the lazy dog, repeatedly, to overflow	-146243355	\N	\N
+integer-to-string/0/10	0,10	0	\N	\N
+integer-to-string/0/2	0,2	0	\N	\N
+integer-to-string/0/16	0,16	0	\N	\N
+integer-to-string/0/36	0,36	0	\N	\N
+integer-to-string/0/1	0,1	0	\N	\N
+integer-to-string/0/37	0,37	0	\N	\N
+integer-to-string/0/0	0,0	0	\N	\N
+integer-to-string/0/-2147483648	0,-2147483648	0	\N	\N
+integer-to-string/1/10	1,10	1	\N	\N
+integer-to-string/1/2	1,2	1	\N	\N
+integer-to-string/1/16	1,16	1	\N	\N
+integer-to-string/1/36	1,36	1	\N	\N
+integer-to-string/1/1	1,1	1	\N	\N
+integer-to-string/1/37	1,37	1	\N	\N
+integer-to-string/1/0	1,0	1	\N	\N
+integer-to-string/1/-2147483648	1,-2147483648	1	\N	\N
+integer-to-string/-1/10	-1,10	-1	\N	\N
+integer-to-string/-1/2	-1,2	-1	\N	\N
+integer-to-string/-1/16	-1,16	-1	\N	\N
+integer-to-string/-1/36	-1,36	-1	\N	\N
+integer-to-string/-1/1	-1,1	-1	\N	\N
+integer-to-string/-1/37	-1,37	-1	\N	\N
+integer-to-string/-1/0	-1,0	-1	\N	\N
+integer-to-string/-1/-2147483648	-1,-2147483648	-1	\N	\N
+integer-to-string/35/10	35,10	35	\N	\N
+integer-to-string/35/2	35,2	100011	\N	\N
+integer-to-string/35/16	35,16	23	\N	\N
+integer-to-string/35/36	35,36	z	\N	\N
+integer-to-string/35/1	35,1	35	\N	\N
+integer-to-string/35/37	35,37	35	\N	\N
+integer-to-string/35/0	35,0	35	\N	\N
+integer-to-string/35/-2147483648	35,-2147483648	35	\N	\N
+integer-to-string/36/10	36,10	36	\N	\N
+integer-to-string/36/2	36,2	100100	\N	\N
+integer-to-string/36/16	36,16	24	\N	\N
+integer-to-string/36/36	36,36	10	\N	\N
+integer-to-string/36/1	36,1	36	\N	\N
+integer-to-string/36/37	36,37	36	\N	\N
+integer-to-string/36/0	36,0	36	\N	\N
+integer-to-string/36/-2147483648	36,-2147483648	36	\N	\N
+integer-to-string/2147483647/10	2147483647,10	2147483647	\N	\N
+integer-to-string/2147483647/2	2147483647,2	1111111111111111111111111111111	\N	\N
+integer-to-string/2147483647/16	2147483647,16	7fffffff	\N	\N
+integer-to-string/2147483647/36	2147483647,36	zik0zj	\N	\N
+integer-to-string/2147483647/1	2147483647,1	2147483647	\N	\N
+integer-to-string/2147483647/37	2147483647,37	2147483647	\N	\N
+integer-to-string/2147483647/0	2147483647,0	2147483647	\N	\N
+integer-to-string/2147483647/-2147483648	2147483647,-2147483648	2147483647	\N	\N
+integer-to-string/-2147483648/10	-2147483648,10	-2147483648	\N	\N
+integer-to-string/-2147483648/2	-2147483648,2	-10000000000000000000000000000000	\N	\N
+integer-to-string/-2147483648/16	-2147483648,16	-80000000	\N	\N
+integer-to-string/-2147483648/36	-2147483648,36	-zik0zk	\N	\N
+integer-to-string/-2147483648/1	-2147483648,1	-2147483648	\N	\N
+integer-to-string/-2147483648/37	-2147483648,37	-2147483648	\N	\N
+integer-to-string/-2147483648/0	-2147483648,0	-2147483648	\N	\N
+integer-to-string/-2147483648/-2147483648	-2147483648,-2147483648	-2147483648	\N	\N
+objects-check-index/0/1	0,1	0	\N	\N
+objects-check-index/2/3	2,3	2	\N	\N
+objects-check-index/3/3	3,3	\N	java.lang.IndexOutOfBoundsException	Index 3 out of bounds for length 3
+objects-check-index/-1/3	-1,3	\N	java.lang.IndexOutOfBoundsException	Index -1 out of bounds for length 3
+objects-check-index/0/0	0,0	\N	java.lang.IndexOutOfBoundsException	Index 0 out of bounds for length 0
+objects-check-index/0/-1	0,-1	\N	java.lang.IndexOutOfBoundsException	Index 0 out of bounds for length -1
+objects-check-index/-5/-5	-5,-5	\N	java.lang.IndexOutOfBoundsException	Index -5 out of bounds for length -5
+escape-identity/0			\N	\N
+escape-identity/1	\\	\\	\N	\N
+escape-identity/2	\\N	\\N	\N	\N
+escape-identity/3	\t\n\r	\t\n\r	\N	\N
+escape-identity/4	\u0000\u001F\u007F	\u0000\u001F\u007F	\N	\N
+escape-identity/5	~ 	~ 	\N	\N
+escape-identity/6	\u00A0	\u00A0	\N	\N
+escape-identity/7	\uD800	\uD800	\N	\N
+escape-identity/8	\uDFFF	\uDFFF	\N	\N
+escape-identity/9	\uDFFF\uD800	\uDFFF\uD800	\N	\N
+escape-identity/10	\uD834\uDD1E	\uD834\uDD1E	\N	\N
+escape-identity/null	\N	\N	\N	\N
+# end: 87

@@ -815,30 +815,42 @@ fn a_relative_pattern_matches_visible_names_only() {
     );
 }
 
-/// §5.1: a faceted property of a type other than `STRING` adds no facet
-/// field, because both of `indexFacetProperty`'s arms test the tag — and
-/// the tag of `Type.STRINGS` is the tag of `Type.STRING`.
+/// §5.1: both of `indexFacetProperty`'s arms test the **declared** type's
+/// tag (`pd.getType()`, `STRING` when none is declared), so an undeclared
+/// facet over a `LONG` is its text, and one declared `Long` adds no facet
+/// field while its dimension is still recorded — measured in the pinned
+/// image (`oak_probed`).
 #[test]
-fn a_faceted_long_adds_no_facet_field() {
-    let definition = definition_with(vec![
-        ("text", analyzed("jcr:title")),
-        (
-            "rank",
-            Node::new()
-                .string("name", "rank")
-                .boolean("propertyIndex", true)
-                .boolean("facets", true),
-        ),
-    ]);
+fn a_faceted_long_follows_its_declared_type() {
+    let rank = Node::new()
+        .string("name", "rank")
+        .boolean("propertyIndex", true)
+        .boolean("facets", true);
     let subject =
         unstructured()
             .string("jcr:title", "title")
             .single("rank", PropertyType::Long, "42");
-    let (_directory, made) = make("facet-long", &definition, &subject, marker_policy());
+    let undeclared = definition_with(vec![
+        ("text", analyzed("jcr:title")),
+        ("rank", rank.clone()),
+    ]);
+    let (_directory, made) = make("facet-long", &undeclared, &subject, marker_policy());
+    let made = made.expect("the node yields a document");
+    assert_eq!(
+        made.document.fields[0].doc_value,
+        Some(DocValue::SortedSet(vec![b"rank\x1f42".to_vec()])),
+        "an undeclared facet reads the long as a string: {:?}",
+        names(&made)
+    );
+    let declared = definition_with(vec![
+        ("text", analyzed("jcr:title")),
+        ("rank", rank.string("type", "Long")),
+    ]);
+    let (_directory, made) = make("facet-long-declared", &declared, &subject, marker_policy());
     let made = made.expect("the node yields a document");
     assert!(
         !names(&made).iter().any(|name| name.ends_with("_facet")),
-        "a long facet property adds no facet field: {:?}",
+        "a declared long facet adds no facet field: {:?}",
         names(&made)
     );
     assert_eq!(

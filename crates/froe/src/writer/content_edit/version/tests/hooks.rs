@@ -523,3 +523,28 @@ fn the_read_only_rule_reads_as_oak_on_a_moved_in_node() {
     ));
     assert_eq!(code, "OakVersion0000", "{details}");
 }
+
+#[test]
+fn an_identifier_split_inside_a_character_fails_on_its_format() {
+    // Oak 1.90.0 in the pinned image: `VersionHook` places the history
+    // under pairs keeping lone surrogates ("a\uD83D", "\uDE00b"), then
+    // `TypeEditor` refuses the identifier — OakConstraint0012 at
+    // /content/v, "Invalid UUID value in the jcr:uuid property".
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let (rule, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[
+            r#"{"op":"add-node","path":"/content/v","primaryType":"nt:unstructured","properties":{"jcr:uuid":{"type":"String","value":"a😀bcdefgh"}}}"#,
+            r#"{"op":"set-mixins","path":"/content/v","mixins":["mix:versionable"]}"#,
+        ],
+        true,
+    ));
+    assert_eq!(rule, "TypeEditor", "{details}");
+    assert!(
+        details.starts_with("constraint 12: invalid UUID value"),
+        "{details}"
+    );
+}

@@ -28,6 +28,7 @@ pub const INDEX_DEFINITIONS_FILE_NAME: &str = "index-definitions.json";
 pub struct LuceneImportOptions {
     input: PathBuf,
     indexes: Vec<String>,
+    data_store: Option<crate::writer::content_edit::DataStoreOptions>,
 }
 
 impl LuceneImportOptions {
@@ -37,7 +38,27 @@ impl LuceneImportOptions {
         Self {
             input,
             indexes: Vec::new(),
+            data_store: None,
         }
+    }
+
+    /// The `FileDataStore` every imported file goes to, as
+    /// `LuceneIndexImporter` writes them with a blob store bound
+    /// (`BlobStoreBlobFactory`): `froe index import --data-store`. Required
+    /// in a store whose archives reference an external blob store.
+    #[must_use]
+    pub fn with_data_store(
+        mut self,
+        data_store: crate::writer::content_edit::DataStoreOptions,
+    ) -> Self {
+        self.data_store = Some(data_store);
+        self
+    }
+
+    /// The data store named, when one is.
+    #[must_use]
+    pub fn data_store(&self) -> Option<&crate::writer::content_edit::DataStoreOptions> {
+        self.data_store.as_ref()
     }
 
     /// Restricts the import to these definition paths.
@@ -126,7 +147,9 @@ pub fn plan_lucene_import(
 ) -> Result<LuceneImportPlan> {
     let directory = crate::writer::maintenance::canonical_repository_directory(directory)?;
     let repository = Repository::open(&directory)?;
-    let plan = build_plan(&directory, &repository, options)?;
+    let data_store =
+        crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
+    let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;
     drop(repository);
     Ok(plan)
 }
@@ -136,9 +159,13 @@ pub(crate) fn build_plan(
     directory: &Path,
     repository: &Repository,
     options: &LuceneImportOptions,
+    data_store: Option<&crate::writer::content_edit::DataStore>,
 ) -> Result<LuceneImportPlan> {
-    crate::writer::index::lucene_directory::refuse_in_external_blob_store(
+    // `LuceneIndexImporter` writes a plain `OakDirectory` with no deletion
+    // callback: no copier and no active-deletion marking to check.
+    crate::writer::index::lucene_data_store::refuse_without_data_store(
         repository,
+        data_store,
         "importing Lucene index files",
     )?;
     let input = options.input();

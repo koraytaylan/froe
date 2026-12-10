@@ -1,6 +1,7 @@
 //! AES (FIPS 197) and the `javax.crypto` modes `PDFBox`'s security handler
-//! asks the JDK for: `AES/CBC/PKCS5Padding` decryption (with the JDK's
-//! `CipherCore` hold-back of the last block, which decides how much a
+//! asks the JDK for: `AES/CBC/PKCS5Padding` decryption (with the
+//! observable hold-back of the last block — a padded decryption never
+//! hands out its final block before `doFinal` — which decides how much a
 //! failing `CipherInputStream` has already handed out),
 //! `AES/CBC/NoPadding` and `AES/ECB/NoPadding`.
 
@@ -358,8 +359,8 @@ pub(super) fn decrypt_cbc_padded(
     iv: &[u8; 16],
     data: &[u8],
 ) -> Result<Vec<u8>, PaddedFailure> {
-    // CipherCore.update hands out complete blocks while keeping more than
-    // one block's worth back when decrypting with padding.
+    // A padded decryption's `update` hands out complete blocks but keeps at
+    // least one block's worth (plus any partial block) back for `doFinal`.
     let held_back = if data.len() > 16 {
         let available = data.len() - 16;
         available - available % 16

@@ -40,7 +40,7 @@ use super::{Cycle, NewWriter};
 pub(super) const SUGGEST_DATA: &str = crate::index::lucene::SUGGEST_DATA_CHILD_NAME;
 
 /// `IndexDefinition.DEFAULT_SUGGESTER_UPDATE_FREQUENCY_MINUTES`.
-const DEFAULT_FREQUENCY_MINUTES: i64 = 10;
+const DEFAULT_FREQUENCY_MINUTES: i32 = 10;
 
 /// `isSuggestEnabled`: a property definition of some rule, named or
 /// patterned, with `useInSuggest`.
@@ -57,16 +57,24 @@ pub(super) fn suggest_enabled(rules: &IndexingRules) -> bool {
 }
 
 /// `evaluateSuggesterUpdateFrequencyMinutes`: `suggestion/` when that
-/// child exists, the definition otherwise; a `LONG` read as Java's `int`.
-fn frequency_minutes(effective: &NodeState<'_>) -> EditResult<i64> {
+/// child exists, the definition otherwise, read by
+/// `ConfigUtil.getOptionalValue(node, name, int)` —
+/// `Math.toIntExact(getValue(Type.LONG))`, so a `"5"` string is 5. What
+/// that read throws (an overflowing long, a multi-valued or unparseable
+/// value) `IndexDefinition`'s constructor has already raised when the
+/// rules were read ([`crate::index::lucene::documents::definition_settings`]),
+/// before any suggester is due.
+fn frequency_minutes(effective: &NodeState<'_>, index_path: &str) -> EditResult<i64> {
     let node = effective.child_node("suggestion")?.unwrap_or(*effective);
-    Ok(match node.property("suggestUpdateFrequencyMinutes")? {
-        Some(property) => match property.values {
-            PropertyValues::Single(PropertyValue::Long(minutes)) => i64::from(minutes as i32),
-            _ => DEFAULT_FREQUENCY_MINUTES,
-        },
-        None => DEFAULT_FREQUENCY_MINUTES,
-    })
+    let reader = crate::index::lucene::documents::config_util::Reader::constructor(index_path);
+    let minutes = reader
+        .int(
+            &node,
+            "suggestUpdateFrequencyMinutes",
+            DEFAULT_FREQUENCY_MINUTES,
+        )
+        .map_err(|error| super::providers::index_failure(index_path, &error))?;
+    Ok(i64::from(minutes))
 }
 
 /// A `DATE` property in epoch milliseconds.
@@ -92,8 +100,7 @@ fn date_property(node: Option<NodeState<'_>>, name: &str) -> EditResult<Option<i
 /// is then at least a millisecond after it. That decides a zero
 /// `suggestUpdateFrequencyMinutes`: every commit of the batch rebuilds.
 pub(super) fn should_update(
-    definition_node: &NodeState<'_>,
-    effective: &NodeState<'_>,
+    (definition_node, effective, index_path): (&NodeState<'_>, &NodeState<'_>, &str),
     now: i64,
     writer_opened: bool,
     earlier_in_batch: bool,
@@ -107,7 +114,8 @@ pub(super) fn should_update(
     } else {
         now
     };
-    let next = last.saturating_add(frequency_minutes(effective)?.saturating_mul(60_000));
+    let next =
+        last.saturating_add(frequency_minutes(effective, index_path)?.saturating_mul(60_000));
     if now <= next {
         return Ok(false);
     }
@@ -155,8 +163,7 @@ pub(super) fn due(
     let now = cycle.values.time(&path, ":suggest-data/lastUpdated");
     let millis = crate::java::parse_epoch_milliseconds(&now).unwrap_or(0);
     Ok(should_update(
-        &judgement.node,
-        effective,
+        (&judgement.node, effective, &judgement.index_path),
         millis,
         writer_opened,
         earlier_in_batch,
@@ -410,7 +417,6 @@ pub(super) fn write_update<Sink: SegmentSink>(
                 written,
                 removed,
                 close_order,
-                transient: &[],
             };
             let record = write_directory(
                 cycle,
@@ -461,9 +467,6 @@ pub(super) struct DirectoryFiles<'files> {
     pub(super) removed: &'files BTreeSet<String>,
     /// The names of `written` in the order Lucene closed them.
     pub(super) close_order: &'files [String],
-    /// Files Lucene wrote and deleted before the commit, with their
-    /// lengths.
-    pub(super) transient: &'files [(String, u64)],
 }
 
 /// An `OakDirectory` node at `at`: the files of `existing` neither
@@ -472,7 +475,11 @@ pub(super) struct DirectoryFiles<'files> {
 /// provider's `BlobStoreBlobFactory` writes them
 /// (`index-lucene-storage.md` §4). The files the data store received go to
 /// the report's binaries in the order Oak's copy-on-write directory
-/// uploads them: Lucene's close order.
+/// uploads them: Lucene's close order. A file Lucene wrote and deleted
+/// before the commit is not among them: froe writes the copier schedule
+/// in which it reaches each such file after Lucene deleted it (the
+/// [`lucene_data_store`](crate::writer::index::lucene_data_store) module's
+/// "copier's schedule").
 pub(super) fn write_directory<Sink: SegmentSink>(
     cycle: &mut Cycle<'_, '_>,
     new_writer: &mut NewWriter<'_, Sink>,
@@ -483,7 +490,7 @@ pub(super) fn write_directory<Sink: SegmentSink>(
 ) -> EditResult<crate::segment::record::RecordIdentifier> {
     let data_store = cycle.values.data_store().cloned();
     if !files.written.is_empty() {
-        external_directory_guards(cycle, at, existing, data_store.as_ref(), files)?;
+        external_directory_guards(cycle, at, existing, data_store.as_ref())?;
     }
     let mut writer = new_writer()?;
     let listing = if definition.lucene.save_directory_listing {
@@ -491,8 +498,10 @@ pub(super) fn write_directory<Sink: SegmentSink>(
     } else {
         DirectoryListing::Omitted
     };
+    let order = listing_order(existing, definition, files)?;
     let mut directory = OakDirectoryWriter::new(&mut writer, definition.lucene.blob_size, listing)
-        .with_data_store(data_store.as_ref());
+        .with_data_store(data_store.as_ref())
+        .with_listing_order(order);
     if let Some(existing) = existing {
         for (name, file) in existing.child_node_entries()? {
             if !files.removed.contains(&name) && !files.written.contains_key(&name) {
@@ -547,24 +556,48 @@ pub(super) fn write_directory<Sink: SegmentSink>(
     Ok(record)
 }
 
-/// The rule for an index file Oak's copy-on-write directory may or may not
-/// upload.
-pub(super) const TRANSIENT_UPLOAD_RULE: &str = "R-lucene-transient-upload";
+/// The `dirListing` Oak stores for the directory `existing` (none: one
+/// `IndexUpdate` removed for a reindex, or never written) after `files`
+/// (`crate::writer::index::lucene_directory::listing`): the stored listing
+/// — or the child names, without one — reopened, the commit's files copied
+/// in from `BufferedOakDirectory`'s buffer, the deleted ones removed.
+fn listing_order(
+    existing: Option<&NodeState<'_>>,
+    definition: &IndexDefinition,
+    files: &DirectoryFiles<'_>,
+) -> EditResult<Vec<String>> {
+    use crate::writer::index::lucene_directory::listing::{buffered_order, updated_order};
+    let previous = match existing {
+        None => Vec::new(),
+        Some(node) => {
+            let stored = if definition.lucene.save_directory_listing {
+                node.property(crate::index::lucene::directory::DIRECTORY_LISTING_PROPERTY)?
+            } else {
+                None
+            };
+            match stored {
+                Some(property) => crate::index::lucene::directory::listing_names(&property),
+                None => node
+                    .child_node_entries()?
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect(),
+            }
+        }
+    };
+    Ok(updated_order(
+        &previous,
+        &buffered_order(files.close_order),
+        files.removed,
+    ))
+}
 
-/// The rule for a store whose deleted-blob collector was flagged.
-pub(super) const ACTIVE_DELETION_RULE: &str = "R-lucene-active-deletion";
+pub(super) use crate::writer::index::lucene_data_store::ACTIVE_DELETION_RULE;
 
 /// What froe cannot write as Oak would when the files go to a blob store:
 ///
 /// * the store keeps binaries in a blob store the batch does not name
 ///   (`R-external-blob-store`): Oak writes the files there;
-/// * a file Lucene wrote and deleted before the commit — a flushed
-///   segment's per-format files, a segment merged away — that
-///   `DataStoreBlobStore` would keep as a record: `CopyOnWriteDirectory`
-///   uploads a closed file on its copier thread and skips it only if
-///   Lucene deleted it first, so whether the store gains the record and
-///   the tracker its line is thread scheduling (`R-lucene-transient-upload`);
-///   one within the minimum record length leaves no trace either way;
 /// * a Lucene `:data` file marked `unsafeForActiveDeletion`: the marking
 ///   says the running JVM's deleted-blob collector was flagged — an `MBean`
 ///   operation, held in memory — and while the flag is up `OakDirectory`
@@ -575,7 +608,6 @@ fn external_directory_guards(
     at: &str,
     existing: Option<&NodeState<'_>>,
     data_store: Option<&crate::writer::content_edit::DataStore>,
-    files: &DirectoryFiles<'_>,
 ) -> EditResult<()> {
     use crate::writer::content_edit::problem::EditError;
     if cycle.values.external_blob_store_unnamed() {
@@ -586,127 +618,18 @@ fn external_directory_guards(
              writes every index file; froe writes there only to a data store the batch names",
         ));
     }
-    let Some(data_store) = data_store else {
+    if data_store.is_none() {
         return Ok(());
-    };
-    // `OakIndexFile`: the content and its sixteen key bytes.
-    if let Some((name, length)) = files
-        .transient
-        .iter()
-        .find(|(_, length)| length + 16 > data_store.min_record_length())
-    {
-        return Err(EditError::rule(
-            TRANSIENT_UPLOAD_RULE,
-            at,
-            format!(
-                "Lucene writes {name} ({length} bytes) and deletes it before the commit; \
-                 CopyOnWriteDirectory uploads it to the data store, leaving a record and a \
-                 blob-id tracker line, only if its copier thread reaches it first — thread \
-                 scheduling froe cannot know"
-            ),
-        ));
     }
-    if let Some(marked) = active_deletion_marking(cycle, at, existing)? {
+    if let Some(marked) = crate::writer::index::lucene_data_store::active_deletion_marking(
+        &cycle.commit.before_root,
+        at,
+        existing,
+    )? {
         return Err(EditError::rule(ACTIVE_DELETION_RULE, at, marked));
     }
     Ok(())
 }
-
-/// The first Lucene `:data` file — of the directory being written, then of
-/// every index path `ActiveDeletedBlobCollectorMBeanImpl` marks — that
-/// carries `unsafeForActiveDeletion = true`.
-///
-/// `markCurrentIndexFilesUnsafeForActiveDeletion` walks
-/// `IndexPathService.getIndexPaths()` ([`crate::index::definition::index_paths`]:
-/// every `oak:QueryIndexDefinition` the node-type index lists, or the
-/// root's when it does not declare the type) and marks each child of
-/// `:data` of those whose `type` is `lucene`. Where the path service
-/// throws (the node-type index unusable), the marking throws after the
-/// flag was raised and leaves no trace, so whether it is up cannot be read
-/// from the store at all: that is refused too.
-fn active_deletion_marking(
-    cycle: &Cycle<'_, '_>,
-    at: &str,
-    existing: Option<&NodeState<'_>>,
-) -> EditResult<Option<String>> {
-    let marked = |directory: &NodeState<'_>, path: &str| -> EditResult<Option<String>> {
-        for (name, file) in directory.child_node_entries()? {
-            let flagged = file
-                .property(UNSAFE_FOR_ACTIVE_DELETION)?
-                .is_some_and(|property| {
-                    matches!(
-                        property.values,
-                        PropertyValues::Single(PropertyValue::Boolean(true))
-                    )
-                });
-            if flagged {
-                return Ok(Some(format!("{path}/{name}")));
-            }
-        }
-        Ok(None)
-    };
-    if let Some(existing) = existing
-        && let Some(found) = marked(existing, at)?
-    {
-        return Ok(Some(marked_text(&found)));
-    }
-    let root = &cycle.commit.before_root;
-    let paths = match crate::index::definition::index_paths(root) {
-        Ok(paths) => paths,
-        Err(
-            error @ (crate::index::IndexError::NodeTypeIndexUnusable { .. }
-            | crate::index::IndexError::NodeTypeIndexHasNoData { .. }),
-        ) => {
-            return Ok(Some(format!(
-                "{error}: Oak's index path service throws there, so the deleted-blob \
-                 collector's MBean marks no file when it raises its flag, and whether the \
-                 running JVM holds that flag — which marks every file Oak writes — cannot be \
-                 read from the store"
-            )));
-        }
-        Err(error) => {
-            return Err(crate::writer::content_edit::problem::EditError::from(
-                crate::writer::index::property_collector::index_error_to_store_error(error),
-            ));
-        }
-    };
-    for path in paths {
-        let mut node = Some(*root);
-        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
-            node = match node {
-                Some(parent) => parent.child_node(segment)?,
-                None => None,
-            };
-        }
-        let Some(definition) = node else {
-            continue;
-        };
-        let lucene = definition.property("type")?.is_some_and(|property| {
-            matches!(&property.values, PropertyValues::Single(value) if value.as_text().as_deref() == Some("lucene"))
-        });
-        if !lucene {
-            continue;
-        }
-        if let Some(data) = definition.child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?
-            && let Some(found) = marked(&data, &format!("{path}/:data"))?
-        {
-            return Ok(Some(marked_text(&found)));
-        }
-    }
-    Ok(None)
-}
-
-/// The refusal's details for a marked file.
-fn marked_text(file: &str) -> String {
-    format!(
-        "{file} is marked unsafeForActiveDeletion: the deployment's deleted-blob collector \
-         was flagged (ActiveDeletedBlobCollectorMBean), and whether the running JVM still \
-         holds the flag — which marks every file Oak writes — is not in the store"
-    )
-}
-
-/// `OakDirectory.PROP_UNSAFE_FOR_ACTIVE_DELETION`.
-const UNSAFE_FOR_ACTIVE_DELETION: &str = "unsafeForActiveDeletion";
 
 /// [`build`] over the index a rebuild just wrote to `segment_directory`,
 /// into a suggest directory the reindex emptied: the near-real-time
@@ -745,5 +668,67 @@ pub(super) struct DiskFiles<'a> {
 impl IndexFiles for DiskFiles<'_> {
     fn read_file(&self, name: &str) -> crate::Result<Vec<u8>> {
         Ok(std::fs::read(self.directory.join(name))?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frequency_minutes;
+    use crate::content::node::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::writer::content_edit::fixture::{self, Node};
+
+    /// `frequency_minutes` of `definition`, or the failure's text.
+    fn minutes_of(definition: &Node) -> Result<i64, String> {
+        let mut writer = fixture::writer();
+        let head = fixture::write(&mut writer, definition);
+        let store = writer.finish().unwrap();
+        frequency_minutes(&NodeState::new(&store, head), "/oak:index/x")
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn the_frequency_is_read_as_config_util_reads_an_int() {
+        // `getOptionalValue(node, name, int)` is
+        // `Math.toIntExact(getValue(Type.LONG))`: a STRING "5" converts,
+        // a DOUBLE is cast.
+        let text = Node::default().string("suggestUpdateFrequencyMinutes", "5");
+        assert_eq!(minutes_of(&text), Ok(5));
+        let long = Node::default().prop("suggestUpdateFrequencyMinutes", PropertyType::Long, "7");
+        assert_eq!(minutes_of(&long), Ok(7));
+        let double =
+            Node::default().prop("suggestUpdateFrequencyMinutes", PropertyType::Double, "3.9");
+        assert_eq!(minutes_of(&double), Ok(3));
+        assert_eq!(minutes_of(&Node::default()), Ok(10));
+        // `suggestion/` decides once it exists, even without the setting.
+        let shadowed = long.clone().child("suggestion", Node::default());
+        assert_eq!(minutes_of(&shadowed), Ok(10));
+        let nested = Node::default().child(
+            "suggestion",
+            Node::default().string("suggestUpdateFrequencyMinutes", "2"),
+        );
+        assert_eq!(minutes_of(&nested), Ok(2));
+    }
+
+    #[test]
+    fn the_frequency_fails_where_math_to_int_exact_and_get_value_throw() {
+        let overflow = Node::default().prop(
+            "suggestUpdateFrequencyMinutes",
+            PropertyType::Long,
+            "4294967296",
+        );
+        let error = minutes_of(&overflow).unwrap_err();
+        assert!(error.contains("ArithmeticException"), "{error}");
+        assert!(error.contains("integer overflow"), "{error}");
+        let multiple = Node::default().multiple(
+            "suggestUpdateFrequencyMinutes",
+            PropertyType::Long,
+            &["1", "2"],
+        );
+        let error = minutes_of(&multiple).unwrap_err();
+        assert!(error.contains("IllegalStateException"), "{error}");
+        let text = Node::default().string("suggestUpdateFrequencyMinutes", "soon");
+        let error = minutes_of(&text).unwrap_err();
+        assert!(error.contains("NumberFormatException"), "{error}");
     }
 }

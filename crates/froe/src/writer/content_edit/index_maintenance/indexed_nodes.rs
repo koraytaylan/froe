@@ -147,7 +147,12 @@ impl<'provider> IndexedNodes<'provider> {
             let Some(rule) = level.rule else {
                 continue;
             };
-            let path = owner.absolute(&relative);
+            // `FulltextIndexEditor`'s root editor has the path `/`: every
+            // path it hands the maker and the writer is relative to the
+            // definition's owner, so a nested definition's `:path` is the
+            // node's path below that owner (`write-index-lifecycle.md`
+            // §4.1, invariant 3).
+            let path = relative.clone();
             let before = node_at(commit.before_root, owner, &relative)?;
             let after = node_at(commit.after_root, owner, &relative)?;
             let node = match after {
@@ -180,13 +185,17 @@ impl<'provider> IndexedNodes<'provider> {
                         None => plan.facet_dimensions.push(dimension),
                     }
                 }
-                events.push((
-                    EventKey::of(&relative, Moment::Leave),
+                // `DefaultIndexWriter.updateDocument`: a path-only document
+                // under a `valueRegex` deletes the path's term instead.
+                let call = if maker.path_only_under_value_regex(&made.document) {
+                    WriterCall::DeleteTerm { path }
+                } else {
                     WriterCall::Update {
                         path,
                         document: made.document,
-                    },
-                ));
+                    }
+                };
+                events.push((EventKey::of(&relative, Moment::Leave), call));
             }
         }
         self.deletes(cycle, owner, path_filter, &mut walk, &mut events)?;
@@ -229,8 +238,9 @@ impl<'provider> IndexedNodes<'provider> {
             }
             events.push((
                 EventKey::of(relative, Moment::Deleted),
+                // Owner-relative, as the editor's own paths are.
                 WriterCall::DeleteSubtree {
-                    path: owner.absolute(relative),
+                    path: relative.clone(),
                 },
             ));
         }

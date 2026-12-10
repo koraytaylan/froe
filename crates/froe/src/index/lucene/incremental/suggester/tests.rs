@@ -165,6 +165,29 @@ fn edge_grams_take_up_to_three_code_points() {
     assert_eq!(increments, [1, 0, 0, 1, 1, 0, 0]);
 }
 
+#[test]
+fn an_empty_token_gives_no_gram_and_passes_its_increment_on() {
+    // Lucene 4.7.2 `EdgeNGramTokenFilter.incrementToken`: `curGramSize`
+    // (1) > `curCodePointCount` (0) emits nothing for an empty token, and
+    // `savePosIncr += posIncr` hands its increment to the next first gram.
+    let token = |text: &str, increment: i32| Token {
+        bytes: text.as_bytes().to_vec(),
+        position_increment: increment,
+        start_offset: 0,
+        end_offset: i32::try_from(text.len()).unwrap(),
+        payload: None,
+    };
+    let grams = edge_grams(&[token("", 1), token("ab", 2), token("", 1)]);
+    let texts: Vec<String> = grams
+        .iter()
+        .map(|gram| String::from_utf8(gram.bytes.clone()).unwrap())
+        .collect();
+    assert_eq!(texts, ["a", "ab"]);
+    let increments: Vec<i32> = grams.iter().map(|gram| gram.position_increment).collect();
+    assert_eq!(increments, [3, 0]);
+    assert!(edge_grams(&[token("", 1)]).is_empty());
+}
+
 /// `FieldFactory.newPathField` and `newSuggestField`, as `SugProbe` adds
 /// them.
 fn probe_document(path: &str, words: Option<&str>) -> Document {
@@ -218,9 +241,11 @@ fn descriptors(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, (bool, i64
     clippy::too_many_lines,
     reason = "one replay of a probe script, read top to bottom"
 )]
-/// Replays `script`, returning for each close whether a merge's
-/// `_mergeInit` applied the session's deletes.
-fn replay(script: &str) -> Vec<bool> {
+/// The probes ran Oak's writer with `SerialMergeScheduler`
+/// (`DefaultDirectoryFactory` without a copier): the schedule froe writes,
+/// the merge thread running ahead of Oak's (`merge`'s "merge thread's
+/// schedule").
+fn replay(script: &str) {
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lucene-incremental/suggest");
     let text = std::fs::read_to_string(root.join("sugscripts").join(script)).unwrap();
@@ -236,7 +261,6 @@ fn replay(script: &str) -> Vec<bool> {
     let mut calls: Vec<WriterCall> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let mut closes = 0;
-    let mut raced = Vec::new();
     let mut policy = MergePolicyChoice::Tiered;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -313,7 +337,6 @@ fn replay(script: &str) -> Vec<bool> {
                     &settings,
                 )
                 .unwrap_or_else(|error| panic!("{script} close {closes}: {error}"));
-                raced.push(outcome.merge_init_deletes);
                 for name in &outcome.removed {
                     data.remove(name);
                 }
@@ -394,30 +417,35 @@ fn replay(script: &str) -> Vec<bool> {
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
-    raced
 }
 
 /// Updates and a delete with the suggester rebuilt, a commit inside the
 /// update interval, one with nothing to write, and a reindex.
 #[test]
 fn oak_s_writer_sessions_with_the_suggester_leave_lucene_s_files() {
-    assert!(!replay("s1").contains(&true));
+    replay("s1");
 }
 
 /// Ten segments merged in a commit that also deletes from the oldest: the
 /// near-real-time reader has the merge chosen before the delete applies.
 #[test]
 fn a_merge_chosen_by_the_near_real_time_reader_precedes_the_deletes() {
-    // The merge's `_mergeInit` applied the deletes: under Oak's
-    // `ConcurrentMergeScheduler` the writer's `close` may have first.
-    assert!(replay("s2").contains(&true));
+    // The merge's `_mergeInit` applied the deletes, which reach no other
+    // segment: had the writer's `close` applied them first, it would have
+    // checkpointed once in its place and the merge read the same live
+    // documents — the bytes are the same either way (the `race` probe's
+    // `pairmerge` scenario, forced both ways in the pinned image).
+    replay("s2");
 }
 
-/// The same with the oldest segment emptied: Lucene drops it at
-/// `_mergeInit` and merges the other nine.
+/// The same with the oldest segment emptied: with the merge thread ahead,
+/// Lucene drops it at `_mergeInit` and merges the other nine — what the
+/// image wrote. Had `close` applied the deletes first, the empty segment
+/// would have stayed in the merge (`mergeFactor` 10): the `race` probe's
+/// `both` scenario, `delay=3000`.
 #[test]
 fn a_segment_the_merge_empties_is_dropped_from_it() {
-    assert!(replay("s3").contains(&true));
+    replay("s3");
 }
 
 /// Ten small segments written under `NoMergePolicy`, then a commit that
@@ -426,7 +454,26 @@ fn a_segment_the_merge_empties_is_dropped_from_it() {
 /// and the merge writes nothing — though it took a segment name.
 #[test]
 fn a_merge_whose_segments_the_deletes_all_empty_writes_nothing() {
-    assert_eq!(replay("s4").last(), Some(&true));
+    replay("s4");
+}
+
+/// Eleven segments written under `NoMergePolicy`, the first far larger;
+/// the reader's `TieredMergePolicy` merges ten, and the commit deletes
+/// from one of them and from the large one it left out. With the merge
+/// thread ahead, its `_mergeInit` and the writer's `close` checkpoint
+/// once each — what the image wrote, and the `race` probe's `pairboth`
+/// scenario at `delay=0`; `close` first checkpoints once, its
+/// `segments_N` version one lower (`delay=3000`).
+#[test]
+fn deletes_reaching_the_merge_and_the_rest_follow_the_merge_thread() {
+    replay("s6");
+}
+
+/// The same with the delete reaching only the large segment: `close`
+/// alone applies it, whichever thread runs first.
+#[test]
+fn deletes_reaching_only_the_rest_are_close_s() {
+    replay("s7");
 }
 
 /// Twenty-two segments, twenty-one written under `NoMergePolicy`: one
@@ -435,5 +482,17 @@ fn a_merge_whose_segments_the_deletes_all_empty_writes_nothing() {
 #[test]
 fn one_reader_runs_two_merges_in_turn() {
     // No delete reaches a merging segment: either scheduler writes this.
-    assert!(!replay("s5").contains(&true));
+    replay("s5");
+}
+
+/// Nineteen one-document segments, eighteen written under
+/// `NoMergePolicy`: the reader's `findMerges` chooses one merge of ten
+/// (nine left, too few for another), and once it commits the policy finds
+/// the merged segment and the nine: the merge thread, running ahead, runs
+/// that merge too (`_j`, then `_k`, one segment left — the image's
+/// bytes). Had `close` set `closing` before the first merge finished, the
+/// second would never have run.
+#[test]
+fn a_merge_the_last_one_s_completion_finds_runs_ahead_of_close() {
+    replay("s8");
 }

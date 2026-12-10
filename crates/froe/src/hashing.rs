@@ -31,20 +31,45 @@ pub fn utf16_string_hash(text: &str) -> i32 {
 ///
 /// The result is returned as `u32` because readers compare and sort these
 /// hashes as unsigned 32-bit values (Java masks them with `0xFFFFFFFFL`).
+///
+/// A Java-only name (`crate::java_name`) is hashed over the units of the
+/// Java string it stands for, as Oak hashes the in-memory key.
 #[must_use]
 pub fn map_entry_hash(name: &str) -> u32 {
-    (utf16_string_hash(name) ^ MAP_HASH_MULTIPLIER)
+    (java_name_hash(name) ^ MAP_HASH_MULTIPLIER)
         .wrapping_mul(MAP_HASH_MULTIPLIER)
         .wrapping_add(MAP_HASH_INCREMENT) as u32
+}
+
+/// `String.hashCode` of the Java string the tree name `name` stands for:
+/// [`utf16_string_hash`], or the units of a Java-only name
+/// ([`crate::java_name`]).
+#[must_use]
+pub(crate) fn java_name_hash(name: &str) -> i32 {
+    match crate::java_name::decode(name) {
+        Some(java) => units_hash(&java.units),
+        None => utf16_string_hash(name),
+    }
+}
+
+/// `String.hashCode` over UTF-16 code units.
+fn units_hash(units: &[u16]) -> i32 {
+    units.iter().fold(0i32, |hash, code_unit| {
+        hash.wrapping_mul(31).wrapping_add(i32::from(*code_unit))
+    })
 }
 
 /// Compares two strings the way `java.lang.String::compareTo` does: by
 /// UTF-16 code units. This differs from Rust's `str` ordering for
 /// supplementary characters, which sort *after* the basic multilingual
 /// plane in Rust but *between* U+D7FF and U+E000 (as surrogates) in Java.
-/// Map leaf entries and template properties are ordered this way on disk.
+/// Map leaf entries and template properties are ordered this way on disk;
+/// a Java-only name compares by the units of its Java string.
 #[must_use]
 pub fn compare_utf16_strings(first: &str, second: &str) -> std::cmp::Ordering {
+    if crate::java_name::is_java_only(first) || crate::java_name::is_java_only(second) {
+        return crate::java_name::java_units(first).cmp(&crate::java_name::java_units(second));
+    }
     first.encode_utf16().cmp(second.encode_utf16())
 }
 
@@ -60,6 +85,24 @@ mod tests {
         // "Aa" and "BB" are a famous Java hash collision.
         assert_eq!(utf16_string_hash("Aa"), utf16_string_hash("BB"));
         assert_eq!(utf16_string_hash("jcr:primaryType"), 1_317_115_067);
+    }
+
+    #[test]
+    fn a_java_only_name_hashes_and_orders_by_its_units() {
+        // The image (`MapRecord.getHash`): "\uDE00abc" hashes to
+        // 0x14DE0C6E, its stored form "?abc" to 0xFDC85721.
+        let cut = crate::java_name::name_of_units(&[0xDE00, 0x61, 0x62, 0x63]);
+        assert_eq!(map_entry_hash(&cut), 0x14DE_0C6E);
+        assert_eq!(map_entry_hash("?abc"), 0xFDC8_5721);
+        // `compareTo` over units: 0xDE00 sorts after 'z', before U+E000.
+        assert_eq!(
+            compare_utf16_strings(&cut, "zzz"),
+            std::cmp::Ordering::Greater
+        );
+        assert_eq!(
+            compare_utf16_strings(&cut, "\u{E000}"),
+            std::cmp::Ordering::Less
+        );
     }
 
     #[test]

@@ -117,10 +117,35 @@ Four consequences:
 4. **Its stored order is neither sorted nor insertion order.** `fileNames` is
    `SetUtils.newConcurrentHashSet()`, so the array Oak writes is in that hash
    set's iteration order. Oak reads it back into a `LinkedHashSet`
-   (`SetUtils.toLinkedSet`) and only ever asks it set questions. **Compare a
-   `dirListing` as a set, never as a sequence** — a rebuild that sorted it
-   would be as correct as Oak's own output, and a comparison that demanded
-   the same order would fail against Oak for no reason.
+   (`SetUtils.toLinkedSet`) and only ever asks it set questions. The order
+   is still a function of the set's history, and froe writes it as Oak
+   would (`writer::index::lucene_directory::listing`, replaying JDK 21's
+   `ConcurrentHashMap` through `java_hash::concurrent_set`, checked against
+   the pinned image's JDK by `tests/fixtures/java-concurrent-hash-set`):
+   * the set opens with `addAll` of the stored listing in its order (the
+     child names without one); an import's or a reindex's directory opens
+     empty;
+   * an import copies `FSDirectory.listAll()` — `File.list`, the
+     directory's own order — into it;
+   * a commit's `BufferedOakDirectory.close` copies the buffer's files in
+     the buffer's iteration order — a second fresh set, which Sling's
+     copy-on-write directory fills on its copier thread in Lucene's close
+     order — then deletes the files Lucene deleted; an unchanged set is not
+     stored and keeps its order (fact 3).
+
+   One input is thread scheduling: a file Lucene writes and deletes before
+   the commit (a compound segment's per-format files) reaches the buffer
+   only if the copier gets to it first. Twelve live names double the
+   buffer's 16-bin table and reorder it, so when a commit's kept and
+   transient files together reach twelve, Oak's own order depends on the
+   copier's timing. froe writes the interleaving its data-store writes
+   follow too (§4, "the copier's schedule"): the copier reaches each such
+   file after Lucene deleted it, so the buffer only ever holds the
+   commit's files — an order Oak's own `IndexCopier` produces. A
+   comparison against a Sling-written listing therefore compares the set
+   (any schedule's order is Oak's); one against a history froe replays
+   exactly (a fresh import of the same directory) may compare the
+   sequence.
 
 The fixture's `:data` shows the disorder plainly (§9).
 
@@ -391,21 +416,33 @@ the task ran (`deletedFilesLocal`): a compound segment's per-format files,
 a segment merged away, a superseded deletions file. Whether those reach the
 data store is thread scheduling.
 
+**The copier's schedule froe writes.** Nothing on the writer's thread
+waits for the copier before `CopyOnWriteDirectory.close`, so every
+schedule from "each task as it is queued" to "no task before the writer's
+`close`" is one a JVM runs. froe writes the latter: the copier reaches
+each file Lucene deletes before the commit after Lucene deleted it, so no
+such file is uploaded — no record, no tracker line, no name in the
+buffer's set — and the kept files go up in Lucene's close order. The
+pinned image's own `IndexCopier` does exactly that with its executor held
+until `IndexWriter.close` returns, and uploads the per-format files too
+when it runs each task as queued (`CowProbe`,
+`tests/fixtures/lucene-incremental/copier/EXPECTED.txt`, both runs). An
+interop run against a live Sling therefore compares froe's records as a
+subset of Oak's: the content, the `:data` ids and every record froe wrote
+must be Oak's, while Oak's data store may hold the transient files'
+records its copier happened to upload.
+
 **What froe does with `--data-store`.** `OakDirectoryWriter::with_data_store`
 writes every file through the named data store's `writeBlob` rule and stores
 the id; the commit lists each file as a binary after its content's, in
 Lucene's close order (the copier's FIFO order), which is the blob-id
-tracker's order. The directory reader opens `0x` ids from the id and
-records from the named data store (`R-external-blob-store` without one).
-froe refuses:
+tracker's order. A file Lucene deletes before the commit gets no record
+(the copier's schedule above). The directory reader opens `0x` ids from
+the id and records from the named data store (`R-external-blob-store`
+without one). froe refuses:
 
 * a Lucene write in a store that uses an external blob store the batch does
   not name (`R-external-blob-store`);
-* a write in which a file Lucene deletes before the commit would be a record
-  (content plus its 16 key bytes past `minRecordLength`), since whether the
-  copier uploaded it — a record and a tracker line, or nothing — is thread
-  scheduling (`R-lucene-transient-upload`); within `minRecordLength` an
-  upload leaves no trace, and froe goes on;
 * a write while a Lucene `:data` file — of the directory written or of any
   index path the MBean marks — carries `unsafeForActiveDeletion = true`, or
   while those index paths cannot be listed (`R-lucene-active-deletion`,
@@ -441,13 +478,45 @@ non-`0x` id to the `BlobDeletionCallback`, which appends it to
 `<index dir>/deleted-blobs` on the deployment's file system, outside the
 store; froe writes nothing there.
 
-**Offline.** `froe index reindex` (its Lucene arm) and `froe index import`
-take no data store. In a store whose archives reference external binaries
-Oak's async indexer and its importer (`LuceneIndexImporter.copyDirectory`,
-given the blob store) write the files into the blob store, so both refuse
-at plan time (`R-external-blob-store`) rather than write them into
-segments; `froe apply --data-store` writes a synchronous definition's files
-as above.
+**Offline.** `froe index reindex --data-store` and `froe index import
+--data-store` write every Lucene file the same way; without the flag, a
+store whose archives reference external binaries is refused at plan time
+(`R-external-blob-store`) rather than written into segments. What
+surrounds the write differs by path, read from oak-lucene 1.90.0:
+
+* **The async indexer** (`AsyncIndexUpdate` → `IndexUpdate` →
+  `LuceneIndexEditorProvider`) builds the same `DefaultDirectoryFactory`
+  with the same `IndexCopier` whether or not it reindexes —
+  `wrapForWrite(…, reindex, …)` uses the flag only to register the local
+  directory for cleanup and to choose a log level — and the same deleted-blob
+  collector callback. A reindex is one writer close: Lucene flushes the
+  segment, writes its per-format files, folds them into `.cfs`/`.cfe` and
+  deletes them, and the copier races those deletions exactly as on the
+  content-edit path. froe's rebuild records each file as its writer closes
+  it, writes the copier's schedule above (no record for a per-format file
+  or any other file written and dropped), refuses at plan time on the
+  marking above
+  (`R-lucene-active-deletion`, against the head and the definition's own
+  `:data`), and writes the kept files in close order.
+  `CopyOnWriteDirectory.close` waits for its uploads, and each
+  `IndexUpdate` closes its reindexed definitions' writers in the iteration
+  order of its `HashMap<String, Editor> reindex` (keys
+  `<parent>/oak:index/<name>`, inserted in `oak:index` child order), the
+  root's before a nested one's; froe appends the tracker lines in that
+  order. Lanes run on their own threads, so between lanes any order is one
+  Oak produces.
+* **The importer** (`LuceneIndexImporter.copyDirectory`) opens a plain
+  `OakDirectory` with `BlobDeletionCallback.NOOP`: no copier, so no
+  transient file, and no marking, whatever the collector's flag. It copies
+  `FSDirectory.listAll()` — `File.list`, the platform's directory order —
+  for each directory `File.listFiles` gives, for each index of each lane in
+  `IndexImporter`'s `ArrayListValuedHashMap` (lanes in `HashMap` order,
+  indexes in `IndexerInfo.getIndexes`'s `LinkedHashMap`, itself in
+  `File.listFiles` order); froe tracks the records in that order, listing
+  the input as Oak would on the same file system.
+
+`froe content edit --data-store` writes a synchronous definition's files as
+above.
 
 ## 5. The consistency check
 
@@ -1094,8 +1163,10 @@ suggestions, and §7.4 says its absence is legal in any case.
    see; one that removes a node without removing the name has written a
    listing Oak will fail to open. Under `saveDirectoryListing = false` the
    property must be left alone, not "repaired".
-5. **Compare a `dirListing` as a set** (§1.1 fact 4). Its order is a hash
-   set's iteration order and carries no meaning.
+5. **Compare a Sling-written `dirListing` as a set** (§1.1 fact 4). Its
+   order is a hash set's iteration order, which the copier thread's timing
+   can change, and carries no meaning to Oak; froe writes the order one
+   schedule leaves (§4, "the copier's schedule").
 6. **`:suggest-data` may be absent** (§7.4), and so may `creationTimestamp` on
    a freshly reindexed or imported definition (§7.2). Neither is a defect.
 7. **`indexedNodes` is not a document count** (§7.1). A check that compared it

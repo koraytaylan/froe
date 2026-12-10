@@ -26,11 +26,13 @@ use crate::error::{Error, Result};
 use crate::index::IndexDefinition;
 use crate::progress::{ProgressObserver, Step, WorkUnit, count, observe};
 use crate::segment::record::RecordIdentifier;
+use crate::writer::content_edit::DataStore;
 use crate::writer::index::definition_update::{
     DefinitionEdits, INDEX_VERSION_PROPERTY, ReindexCount, STORED_DEFINITION_CHILD,
     clone_updated_definition_state, disabler_verdict, fresh_index_format_version,
     rewrite_definition,
 };
+use crate::writer::index::lucene_data_store::{ImportedDirectory, import_upload_order, track};
 use crate::writer::index::lucene_directory::{DirectoryListing, OakDirectoryWriter};
 use crate::writer::index::lucene_import::plan::PlannedImport;
 use crate::writer::index::lucene_import::prepared::PreparedLuceneImport;
@@ -141,6 +143,10 @@ pub(crate) fn apply_prepared(
     observer: &mut dyn ProgressObserver,
 ) -> Result<LuceneImportOutcome> {
     prepared.recheck_before_mutation()?;
+    let data_store = prepared.data_store.as_ref().map(DataStore::writing);
+    // The files read back, before publication and after, are in it.
+    let _scope =
+        crate::index::lucene::documents::custom_analyzers::with_data_store(data_store.as_ref());
 
     let store = WritableRepository::open_prepared(
         &prepared.directory,
@@ -149,7 +155,7 @@ pub(crate) fn apply_prepared(
     )?;
     let head_before = store.head();
 
-    let written = write_every_index(&store, prepared, observer);
+    let written = write_every_index(&store, prepared, data_store.as_ref(), observer);
 
     // On the way out of a failure, put the session's head back where it was
     // found, then close: closing seals the archive, and a run that failed
@@ -185,6 +191,7 @@ struct WrittenImport {
 fn write_every_index(
     store: &WritableRepository,
     prepared: &PreparedLuceneImport,
+    data_store: Option<&DataStore>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<WrittenImport> {
     let head_before = store.head();
@@ -192,15 +199,23 @@ fn write_every_index(
 
     let mut rewritten: BTreeMap<String, RecordIdentifier> = BTreeMap::new();
     let mut indexes = Vec::new();
+    let mut uploaded = Vec::new();
     {
         let mut writer = store.record_writer(store.writing_generation()?);
         let step = Step::new(COPY_STEP, WorkUnit::Files).with_total(count(total));
         let mut copied = 0usize;
         observe(observer, &step, |observer| {
             for import in &prepared.plan.imports {
-                let (record, imported) = import_one(store, &mut writer, import, &mut |written| {
-                    observer.step_advanced(count(copied + written));
-                })?;
+                let (record, imported) = import_one(
+                    store,
+                    &mut writer,
+                    import,
+                    data_store,
+                    &mut uploaded,
+                    &mut |written| {
+                        observer.step_advanced(count(copied + written));
+                    },
+                )?;
                 copied += imported.files.len();
                 rewritten.insert(import.path.clone(), record);
                 indexes.push(imported);
@@ -212,6 +227,7 @@ fn write_every_index(
         // references them is written.
         writer.finish()?;
     }
+    track_imported(store, prepared, &uploaded)?;
 
     let mut writer = store.record_writer(store.writing_generation()?);
     let head_after = rewrite_the_spine(store, &mut writer, head_before, &rewritten)?;
@@ -244,6 +260,8 @@ fn import_one<Sink: SegmentSink>(
     store: &WritableRepository,
     writer: &mut RecordWriter<Sink>,
     import: &PlannedImport,
+    data_store: Option<&DataStore>,
+    uploaded: &mut Vec<ImportedDirectory>,
     report: &mut dyn FnMut(usize),
 ) -> Result<(RecordIdentifier, ImportedIndex)> {
     let content_root =
@@ -262,10 +280,17 @@ fn import_one<Sink: SegmentSink>(
     let mut hidden_children = Vec::new();
     let mut files = Vec::new();
     for (jcr_name, source) in &import.mappings {
-        let (record, written) = write_directory(writer, &definition, source, &mut |count| {
-            report(files.len() + count);
-        })?;
+        let (record, written, uploads) =
+            write_directory(writer, &definition, source, data_store, &mut |count| {
+                report(files.len() + count);
+            })?;
         files.extend(written);
+        uploaded.push(ImportedDirectory {
+            lane: definition.lane.clone().unwrap_or_default(),
+            index_directory: import.directory.clone(),
+            source: source.clone(),
+            uploads,
+        });
         hidden_children.push((jcr_name.clone(), record));
     }
 
@@ -327,16 +352,29 @@ fn import_one<Sink: SegmentSink>(
     ))
 }
 
+/// What one directory's copy produced: the `:data`-shaped record, each file
+/// with its byte count, and each file with the data-store id it went to.
+type WrittenDirectory = (RecordIdentifier, Vec<(String, u64)>, Vec<(String, String)>);
+
 /// One local directory, streamed into a `:data`-shaped subtree.
 fn write_directory<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
     definition: &IndexDefinition,
     source: &Path,
+    data_store: Option<&DataStore>,
     report: &mut dyn FnMut(usize),
-) -> Result<(RecordIdentifier, Vec<(String, u64)>)> {
+) -> Result<WrittenDirectory> {
     let mut names: Vec<PathBuf> = std::fs::read_dir(source)?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.is_file())
+        .collect();
+    // `LuceneIndexImporter.copyDirectory` copies `FSDirectory.listAll()` —
+    // `File.list`, the directory's own order — into a fresh `OakDirectory`,
+    // whose concurrent set stores `dirListing` in that history's order.
+    let listed: Vec<String> = names
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .map(str::to_owned)
         .collect();
     names.sort();
 
@@ -350,7 +388,13 @@ fn write_directory<Sink: SegmentSink>(
     } else {
         DirectoryListing::Omitted
     };
-    let mut builder = OakDirectoryWriter::new(writer, blob_size, listing);
+    let mut builder = OakDirectoryWriter::new(writer, blob_size, listing)
+        .with_data_store(data_store)
+        .with_listing_order(
+            crate::writer::index::lucene_directory::listing::fresh_order(
+                listed.iter().map(String::as_str),
+            ),
+        );
 
     // The largest file is where a copy spends its time and where an
     // exhausted filesystem stops it, so that is where the cutpoint sits.
@@ -388,7 +432,34 @@ fn write_directory<Sink: SegmentSink>(
         written.push((name, length));
         report(written.len());
     }
-    Ok((builder.finish()?, written))
+    let uploads = builder
+        .take_blobs()
+        .into_iter()
+        .map(|blob| (blob.name, blob.identifier))
+        .collect();
+    Ok((builder.finish()?, written, uploads))
+}
+
+/// Appends the import's data-store records to the blob-id tracker, in the
+/// order `IndexImporter` writes them, before the head moves.
+fn track_imported(
+    store: &WritableRepository,
+    prepared: &PreparedLuceneImport,
+    uploaded: &[ImportedDirectory],
+) -> Result<()> {
+    let records = uploaded
+        .iter()
+        .flat_map(|directory| &directory.uploads)
+        .any(|(_, identifier)| !identifier.starts_with("0x"));
+    if !records {
+        return Ok(());
+    }
+    let Some(content_root) = store.head_node().child_node("root")? else {
+        return Ok(());
+    };
+    let order = import_upload_order(&prepared.plan.input, uploaded)?;
+    track(&prepared.directory, &content_root, &order);
+    Ok(())
 }
 
 /// A reader that fires the mid-copy cutpoint partway through one file.
