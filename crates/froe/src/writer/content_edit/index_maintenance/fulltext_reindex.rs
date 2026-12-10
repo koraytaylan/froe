@@ -73,7 +73,7 @@ pub(super) fn reindex<Sink: SegmentSink>(
     };
     let index_path = judgement.index_path.as_str();
     let path = ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root());
-    let merge_policy = merge_policy_of(&judgement.node)?;
+    let merge_policy = merge_policy_of(&judgement.node, index_path)?;
     let (walked, outcome, directory) = with_clock_readings(
         cycle.values,
         (&path, ":data/timestamp"),
@@ -93,7 +93,6 @@ pub(super) fn reindex<Sink: SegmentSink>(
         written: &outcome.written,
         removed: &outcome.removed,
         close_order: &outcome.close_order,
-        transient: &outcome.transient,
     };
     let at = format!(
         "{index_path}/{}",

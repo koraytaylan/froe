@@ -37,6 +37,9 @@ jobs:
       # clippy has no file-length lint, so the thousand-line rule in
       # CONTRIBUTING.md is enforced by a script rather than by the compiler.
       - run: scripts/oversized-files.sh
+      # Clean-room probes may use only public Java API (docs/clean-room/process.md
+      # §2.1.5); the same marker list also gates the test suite.
+      - run: crates/froe/tests/fixtures/clean-room/lint-probes.sh
       - run: cargo test --workspace
       - run: cargo test --workspace --release
       - run: cargo clippy --workspace --all-targets

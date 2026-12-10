@@ -11,11 +11,15 @@
 //! the write:
 //!
 //! * **The async indexer** wraps the directory in `IndexCopier`'s
-//!   `CopyOnWriteDirectory` (on by default, whatever the reindex flag), so
-//!   a file Lucene writes and deletes before the commit is uploaded only
-//!   when the copier thread reaches it first (`R-lucene-transient-upload`),
-//!   and it hands the directory the active deleted-blob collector's
-//!   callback, which marks every new file while the collector's flag is up
+//!   `CopyOnWriteDirectory` (on by default, whatever the reindex flag),
+//!   whose copier thread uploads each file Lucene closes and skips one
+//!   Lucene deleted first. Whether it reaches a file Lucene writes and
+//!   deletes before the commit (a compound segment's per-format files, a
+//!   segment merged away) is thread scheduling; froe writes the
+//!   interleaving in which the copier reaches each such file only after
+//!   Lucene deleted it (below): no record and no tracker line for it. It
+//!   hands the directory the active deleted-blob collector's callback,
+//!   which marks every new file while the collector's flag is up
 //!   (`R-lucene-active-deletion`). Within one `IndexUpdate`, the reindexed
 //!   definitions' writers close in the iteration order of its
 //!   `HashMap<String, Editor> reindex`, and `CopyOnWriteDirectory.close`
@@ -28,6 +32,28 @@
 //!   gave them — then each index's directories and files in
 //!   `File.list` order: the platform's directory order, which froe reads the
 //!   same way.
+//!
+//! # The copier's schedule
+//!
+//! `CopyOnWriteDirectory` queues a copy task as Lucene closes each file
+//! and runs the queue, one task at a time, on `IndexCopier`'s executor; a
+//! task skips its file when Lucene deleted it first (`deletedFilesLocal`,
+//! `addCopyTask`), and `close` waits for the queue. Nothing on the
+//! writer's thread waits for the copier before that `close`, so every
+//! schedule from "each task as it is queued" to "no task before the
+//! writer's `close`" is one a JVM can run, and they differ only in the
+//! files Lucene writes and deletes before the commit: uploaded (a data
+//! store record, a blob-id tracker line, a name in the buffered
+//! directory's set) or not. froe writes the latter — the copier thread
+//! reaches each such file only after Lucene deleted it — so none is
+//! uploaded and the kept files go up in Lucene's close order. The pinned
+//! image's own `IndexCopier`, its executor held until `IndexWriter.close`
+//! returns, uploads exactly that
+//! (`tests/fixtures/lucene-incremental/copier/EXPECTED.txt`, `lazy`); run
+//! task by task as queued, it uploads the per-format files too (`eager`).
+//! The content edit's `dirListing` order
+//! ([`lucene_directory::listing`](crate::writer::index::lucene_directory::listing))
+//! follows the same schedule.
 
 use std::path::{Path, PathBuf};
 
@@ -40,10 +66,6 @@ use crate::writer::content_edit::{DataStore, DataStoreOptions, EditError};
 
 /// The rule for a store whose binaries live in a blob store not named.
 pub(crate) const EXTERNAL_BLOB_STORE_RULE: &str = "R-external-blob-store";
-
-/// The rule for an index file Oak's copy-on-write directory may or may not
-/// upload.
-pub(crate) const TRANSIENT_UPLOAD_RULE: &str = "R-lucene-transient-upload";
 
 /// The rule for a store whose deleted-blob collector was flagged.
 pub(crate) const ACTIVE_DELETION_RULE: &str = "R-lucene-active-deletion";
@@ -102,29 +124,6 @@ pub(crate) fn refuse_without_data_store(
         ));
     }
     Ok(())
-}
-
-/// Why a file Lucene wrote and deleted before the commit cannot be written
-/// as Oak would: `CopyOnWriteDirectory` uploads it on its copier thread
-/// and skips it only if Lucene deleted it first, so whether a record and a
-/// tracker line exist is thread scheduling. A file within the minimum
-/// record length leaves no trace either way.
-pub(crate) fn transient_upload(
-    transient: &[(String, u64)],
-    min_record_length: u64,
-) -> Option<String> {
-    // `OakIndexFile`: the content and its sixteen key bytes.
-    transient
-        .iter()
-        .find(|(_, length)| length + 16 > min_record_length)
-        .map(|(name, length)| {
-            format!(
-                "Lucene writes {name} ({length} bytes) and deletes it before the commit; \
-                 CopyOnWriteDirectory uploads it to the data store, leaving a record and a \
-                 blob-id tracker line, only if its copier thread reaches it first — thread \
-                 scheduling froe cannot know"
-            )
-        })
 }
 
 /// The first Lucene `:data` file — of `existing`, then of every index path
@@ -478,6 +477,25 @@ fn listed_position(listed: &[std::ffi::OsString], path: &Path) -> usize {
     path.file_name()
         .and_then(|name| listed.iter().position(|listed| listed == name))
         .unwrap_or(usize::MAX)
+}
+
+/// The pinned image's `CopyOnWriteDirectory` run under the copier schedule
+/// `mode` names (`lazy`, the one froe writes, or `eager`): the files it
+/// uploaded to the remote directory, in order
+/// (`tests/fixtures/lucene-incremental/copier`).
+#[cfg(test)]
+pub(crate) fn image_copier_uploads(mode: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/lucene-incremental/copier/EXPECTED.txt"),
+    )
+    .expect("the copier fixture");
+    text.split("== ")
+        .find_map(|run| run.strip_prefix(mode).map(str::to_owned))
+        .expect("the run")
+        .lines()
+        .filter_map(|line| line.strip_prefix("upload ").map(str::to_owned))
+        .collect()
 }
 
 #[cfg(all(test, unix))]

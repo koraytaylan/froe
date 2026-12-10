@@ -16,6 +16,19 @@
 //! generations and `segments_N` the commits left — and the bytes of every
 //! file that carries no commit time (`.si` and `segments_N` hold Oak's
 //! clock and `.cfs`/`.cfe` order their entries by a hash set).
+//!
+//! Oak's writer merges on a concurrent merge thread, so a merge that runs
+//! before `close` — the suggester's near-real-time reader's, or one found
+//! after a mid-session flush — can write different bytes as that thread
+//! and Oak's interleave. froe writes the merge thread running ahead
+//! (`index::lucene::incremental::merge`, "the merge thread's schedule").
+//! The batches here are small, so no session flushes before `close`, and
+//! every near-real-time merge they reach is of a kind whose two orders
+//! write the same bytes (`Race.java`'s `pairmerge`/`mergeonly`) — they
+//! passed while froe still refused the other kinds — so the byte
+//! comparison holds for every schedule Oak runs. `dirListing`, whose
+//! order the copier's timing can change, enters only as the set of names
+//! the directory opens.
 
 use std::collections::BTreeMap;
 
@@ -146,6 +159,34 @@ pub(crate) fn run(r: &mut Runner) {
         ],
     ));
     r.run(&Case::saved("LI-large-segment", &large_segment()));
+    // The session's settings read as `ConfigUtil` reads them: a STRING
+    // interval converts (`Math.toIntExact(getValue(LONG))`), and the
+    // policy's name matches `equalsIgnoreCase` — `ı` upper-cases to `I`,
+    // so this is `CommitMitigatingTieredMergePolicy`. The commits after
+    // write under both.
+    let suggest = crate::content_edit_lucene::synchronous_path(SUGGEST);
+    r.run(&Case::saved(
+        "LI-settings-as-config-util-reads-them",
+        &[
+            set(&suggest, "mergePolicy", &string("Mıtigated")),
+            set(&suggest, "suggestUpdateFrequencyMinutes", &string("0")),
+        ],
+    ));
+    for index in 0..3 {
+        r.run(&Case::saved(
+            &format!("LI-after-settings-{index}"),
+            &[
+                add_with(
+                    &format!("{}/s{index}", root()),
+                    &format!(
+                        r#""primaryType":"nt:unstructured","properties":{{"jcr:title":{}}}"#,
+                        string(&format!("quagga {index} hello"))
+                    ),
+                ),
+                remove(&format!("{}/n{}", root(), 4 + index)),
+            ],
+        ));
+    }
 }
 
 /// A first commit whose segment file outgrows one 256 KiB bulk segment, a

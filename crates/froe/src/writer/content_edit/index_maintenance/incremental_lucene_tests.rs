@@ -331,17 +331,18 @@ fn descriptor_named(store: &MemorySegments, head: RecordIdentifier, name: &str) 
     bytes
 }
 
-/// `R-merge-scheduling`, through whole commits: with
-/// `suggestUpdateFrequencyMinutes` 0 every later commit rebuilds the
-/// suggester from a near-real-time reader, which flushes and picks the
-/// merges before the commit's deletes are applied. The commit that makes
-/// the tenth segment merges all ten, and its update deletes `/content/a`'s
-/// document in the reindexed segment among them: that merge's
-/// `_mergeInit` applies the delete on the merge thread while Oak's
-/// thread goes on to `close`, whose `applyAllDeletes` races it — refused.
+/// Through whole commits: with `suggestUpdateFrequencyMinutes` 0 every
+/// later commit rebuilds the suggester from a near-real-time reader, which
+/// flushes and picks the merges before the commit's deletes are applied.
+/// The commit that makes the tenth segment merges all ten, and its update
+/// deletes `/content/a`'s document in the reindexed segment among them:
+/// that merge's `_mergeInit` applies the delete on the merge thread while
+/// Oak's thread goes on to `close`. No delete reaches a segment outside
+/// the merge, so whichever applies it first, one checkpoint counts it and
+/// the merge reads the same live documents: written, not refused.
 #[test]
-fn a_merge_whose_init_applies_the_commit_s_deletes_is_refused() {
-    use super::lifecycle_tests::{commit_at, failure};
+fn a_merge_whose_init_applies_the_commit_s_deletes_is_written() {
+    use super::lifecycle_tests::commit_at;
     use crate::content::property::PropertyType;
     let definition = Node::typed("oak:QueryIndexDefinition")
         .string("type", "lucene")
@@ -406,14 +407,25 @@ fn a_merge_whose_init_applies_the_commit_s_deletes_is_refused() {
     // The tenth segment, with an update of the reindexed `/content/a`.
     let update = set_line("/content/a", "jcr:title", "String", r#""brave new world""#);
     let tenth = add(9);
-    let result = commit_at(
+    let (head, _) = commit_at(
         &mut store,
         head,
         &[&update, &tenth],
         "2024-05-06T07:30:09.010Z",
+    )
+    .unwrap();
+    // The ten merged into one.
+    assert_eq!(
+        data_files(&store, head)
+            .iter()
+            .filter(|name| {
+                std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|extension| extension == "si")
+            })
+            .count(),
+        1
     );
-    let refusal = failure(result);
-    assert!(refusal.starts_with("R-merge-scheduling "), "{refusal}");
 }
 
 /// A reindex in the commit whose documents outgrow Lucene's 16 MiB RAM

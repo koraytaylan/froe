@@ -368,6 +368,14 @@ fn write_directory<Sink: SegmentSink>(
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.is_file())
         .collect();
+    // `LuceneIndexImporter.copyDirectory` copies `FSDirectory.listAll()` —
+    // `File.list`, the directory's own order — into a fresh `OakDirectory`,
+    // whose concurrent set stores `dirListing` in that history's order.
+    let listed: Vec<String> = names
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .map(str::to_owned)
+        .collect();
     names.sort();
 
     // The definition's own settings, already resolved by the model: the
@@ -380,8 +388,13 @@ fn write_directory<Sink: SegmentSink>(
     } else {
         DirectoryListing::Omitted
     };
-    let mut builder =
-        OakDirectoryWriter::new(writer, blob_size, listing).with_data_store(data_store);
+    let mut builder = OakDirectoryWriter::new(writer, blob_size, listing)
+        .with_data_store(data_store)
+        .with_listing_order(
+            crate::writer::index::lucene_directory::listing::fresh_order(
+                listed.iter().map(String::as_str),
+            ),
+        );
 
     // The largest file is where a copy spends its time and where an
     // exhausted filesystem stops it, so that is where the cutpoint sits.

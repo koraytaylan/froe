@@ -58,9 +58,6 @@ struct Session<'a> {
 /// object reference size refuses by.
 pub(crate) const RAM_FLUSH_RULE: &str = "R-lucene-ram-flush";
 
-/// The rule a merge started before `close` refuses by.
-pub(crate) const MERGE_SCHEDULING_RULE: &str = "R-merge-scheduling";
-
 /// Runs one writer session over the index `places` hold, replaying
 /// `calls`.
 ///
@@ -108,10 +105,16 @@ impl<'a> SessionFeed<'a> {
     /// # Errors
     ///
     /// A failed write, Oak's own failure while a document is inverted, or
-    /// a refusal (`R-lucene-ram-flush`, `R-merge-scheduling`).
+    /// a refusal (`R-lucene-ram-flush`).
     pub fn call(&mut self, request: &WriterCall) -> Result<()> {
         self.calls += 1;
-        self.session.call(&mut self.writer, request, self.calls)
+        self.session.call(&mut self.writer, request, self.calls)?;
+        #[cfg(test)]
+        {
+            let bytes = self.session.control.counts(0).1;
+            self.session.outcome.delete_bytes.push(bytes);
+        }
+        Ok(())
     }
 
     /// `close`: the full flush, the deletes, the merges and the commit.
@@ -141,17 +144,19 @@ impl<'a> Session<'a> {
         if self.settings.near_real_time {
             // `DirectoryReader.open(writer, false)`: the flush above, a reader
             // over every segment with a live document, and the merges chosen
-            // with the deletes still buffered; each merge applies them to its
-            // own segments, and `close` to the rest.
+            // with the deletes still buffered, the merge thread running
+            // ahead of Oak's: each merge applies them to its own segments,
+            // every merge its completion finds runs too, and `close` applies
+            // them to the rest.
             self.outcome.suggest_terms = self.reader_terms()?;
             if flushed {
-                self.merge(true)?;
+                self.merge(Some(true))?;
             }
             self.apply_deletes()?;
         } else {
             self.apply_deletes()?;
             if flushed {
-                self.merge(false)?;
+                self.merge(None)?;
             }
         }
         if self.version == self.start_version {
@@ -276,7 +281,10 @@ impl<'a> Session<'a> {
             && let Some(done) = writer.take()
         {
             self.flush(done)?;
-            let apply = self.control.flushed();
+            let (apply, generation) = self.control.flushed();
+            if let Some(segment) = self.segments.last_mut() {
+                segment.delete_generation = generation;
+            }
             decided(apply, call, "apply every buffered delete after the flush")?;
             threshold = apply[0];
             flushed = true;
@@ -284,18 +292,10 @@ impl<'a> Session<'a> {
         if pressure.apply[0] {
             self.apply_now()?;
         }
-        if flushed && merge::any_merge(self.settings, &self.segments)? {
-            return Err(Error::IndexingStopped {
-                rule: Some(MERGE_SCHEDULING_RULE),
-                exception: None,
-                details: format!(
-                    "call {call} of the session filled Lucene's 16 MiB RAM buffer, and the \
-                     merge policy found a merge after that flush: ConcurrentMergeScheduler \
-                     runs it on its own thread while Oak's thread goes on writing, and which \
-                     takes the next segment name and the buffered deletes first depends on \
-                     the JVM's thread scheduling"
-                ),
-            });
+        if flushed {
+            // `MergePendingEvent`'s `maybeMerge`: the merge thread runs
+            // ahead of Oak's, finishing every merge before the next event.
+            self.merge(Some(false))?;
         }
         if threshold {
             self.apply_now()?;
@@ -310,7 +310,11 @@ impl<'a> Session<'a> {
     fn apply_now(&mut self) -> Result<()> {
         self.apply_deletes()?;
         self.write_pending_deletions()?;
-        self.control.applied_all();
+        if let Some(generation) = self.control.applied_all() {
+            for segment in &mut self.segments {
+                segment.delete_generation = generation;
+            }
+        }
         Ok(())
     }
 
@@ -371,12 +375,19 @@ impl<'a> Session<'a> {
     fn flush(&mut self, writer: LuceneIndexWriter<ScratchDirectory>) -> Result<()> {
         let global = writer.global_fields().cloned().unwrap_or_default();
         let generation = self.flushed.len();
+        // The clock readings go in order: each flush's, and each merge's.
+        let reading = self
+            .outcome
+            .readings
+            .iter()
+            .max()
+            .map_or(0, |last| last + 1);
         let options = SegmentOptions {
             compound: true,
-            diagnostics: lucene_diagnostics("flush", self.settings.timestamp(generation), &[]),
+            diagnostics: lucene_diagnostics("flush", self.settings.timestamp(reading), &[]),
             java_file_order: true,
         };
-        self.outcome.readings.push(generation);
+        self.outcome.readings.push(reading);
         let (directory, flushed) = writer.finish_segment(&options)?;
         // What an apply-all wrote while the writer held the directory.
         let interim = std::mem::replace(&mut self.directory, directory);
@@ -419,6 +430,8 @@ impl<'a> Session<'a> {
                 .iter()
                 .map(|info| (info.name.clone(), info.number, info.doc_values))
                 .collect(),
+            deletes_from: 0,
+            delete_generation: 0,
         };
         for name in &segment.files {
             let length = std::fs::metadata(self.places.scratch.join(name))?.len();
@@ -458,16 +471,12 @@ impl<'a> Session<'a> {
         }
         let mut any_new = false;
         let mut all_deleted: Vec<usize> = Vec::new();
+        let files = merge::SessionFiles {
+            files: self.places.files,
+            written: &self.directory.written,
+        };
         for (at, segment) in self.segments.iter_mut().enumerate() {
-            let newly = match generation_of(&self.flushed, &segment.name) {
-                Some(generation) => apply_to_new(
-                    segment,
-                    &self.deletes,
-                    &self.flushed[generation].paths,
-                    generation,
-                ),
-                None => apply_to_existing(self.places.files, segment, &self.deletes)?,
-            };
+            let newly = apply_to_segment(&files, &self.flushed, &self.deletes, segment)?;
             any_new |= newly > 0;
             if segment.deleted_count() == segment.document_count {
                 all_deleted.push(at);
@@ -485,28 +494,33 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// `maybeMerge` after the flush; with `deferred` deletes, each merge's
-    /// `_mergeInit` applies them to its own segments first.
-    fn merge(&mut self, deferred: bool) -> Result<()> {
-        let files = self.places.files;
+    /// `maybeMerge` after a flush. `ahead` — `Some(pooled)` — when the
+    /// merges run before `close` with the session's deletes still buffered
+    /// (after a flush mid-session, or a near-real-time reader's, whose
+    /// writer pools its readers): the merge thread runs ahead of Oak's,
+    /// each merge's `_mergeInit` applying the deletes to its own segments
+    /// and pruning the packets every segment has seen, and every merge its
+    /// completion finds running too. `None` at `close`, the deletes
+    /// applied.
+    fn merge(&mut self, ahead: Option<bool>) -> Result<()> {
         let deletes = &self.deletes;
         let flushed = &self.flushed;
-        let mut applied = false;
-        let mut init = |segments: &mut Vec<LiveSegment>, names: &mut Vec<String>| -> Result<i64> {
+        let control = &mut self.control;
+        let mut init = |files: &dyn IndexFiles,
+                        segments: &mut Vec<LiveSegment>,
+                        names: &mut Vec<String>|
+         -> Result<i64> {
+            let generation = control.apply_generation();
             let mut any_new = false;
             let mut emptied: Vec<String> = Vec::new();
             for segment in segments.iter_mut() {
                 if !names.contains(&segment.name) {
                     continue;
                 }
-                let newly = match generation_of(flushed, &segment.name) {
-                    Some(generation) => {
-                        apply_to_new(segment, deletes, &flushed[generation].paths, generation)
-                    }
-                    None => apply_to_existing(files, segment, deletes)?,
-                };
-                any_new |= newly > 0;
-                applied |= newly > 0;
+                any_new |= apply_to_segment(files, flushed, deletes, segment)? > 0;
+                if let Some(generation) = generation {
+                    segment.delete_generation = generation;
+                }
                 if segment.deleted_count() == segment.document_count {
                     emptied.push(segment.name.clone());
                 }
@@ -517,8 +531,18 @@ impl<'a> Session<'a> {
                 names.retain(|name| !emptied.contains(name));
                 increments += 1;
             }
+            control.prune(
+                segments
+                    .iter()
+                    .map(|segment| segment.delete_generation)
+                    .min(),
+            );
             Ok(increments)
         };
+        let mut thread = ahead.map(|pooled| merge::MergeThread {
+            init: &mut init,
+            pooled,
+        });
         let mut context = MergeContext {
             files: self.places.files,
             scratch: self.places.scratch,
@@ -529,11 +553,14 @@ impl<'a> Session<'a> {
             global: &mut self.global,
             counter: &mut self.counter,
             readings: &mut self.outcome.readings,
+            deletes_buffered: deletes.buffered.len(),
         };
-        let prepare: Option<&mut merge::MergeInit<'_>> =
-            if deferred { Some(&mut init) } else { None };
-        self.version = merge::maybe_merge(&mut context, &mut self.segments, self.version, prepare)?;
-        self.outcome.merge_init_deletes |= applied;
+        self.version = merge::maybe_merge(
+            &mut context,
+            &mut self.segments,
+            self.version,
+            thread.as_mut(),
+        )?;
         Ok(())
     }
 
@@ -624,7 +651,6 @@ impl<'a> Session<'a> {
             }
         }
         let mut outcome = self.outcome;
-        outcome.transient = compound_parts(&self.directory.written)?;
         for name in self.places.listing {
             if !kept.contains(name) && name != "segments.gen" {
                 outcome.removed.insert(name.clone());
@@ -634,8 +660,9 @@ impl<'a> Session<'a> {
             if kept.contains(name) {
                 outcome.written.insert(name.clone(), path.clone());
             } else {
-                let length = std::fs::metadata(path)?.len();
-                outcome.transient.push((name.clone(), length));
+                // Written and deleted before the commit: froe writes the
+                // copy-on-write copier's schedule that uploads none of
+                // these (`writer::index::lucene_data_store`).
                 let _ = std::fs::remove_file(path);
             }
         }
@@ -662,43 +689,21 @@ impl ScratchDirectory {
     }
 }
 
-/// The per-format files of each compound segment the session wrote, by
-/// name, with their lengths, as its `.cfe` lists them: Lucene writes each
-/// one and deletes it once `.cfs` holds it.
-pub(crate) fn compound_parts(
-    written: &BTreeMap<String, std::path::PathBuf>,
-) -> Result<Vec<(String, u64)>> {
-    let lucene = |error: crate::index::lucene::read::LuceneReadError| Error::InvalidFormat {
-        details: error.to_string(),
-    };
-    let mut parts = Vec::new();
-    for (name, path) in written {
-        let Some(segment) = name.strip_suffix(".cfe") else {
-            continue;
-        };
-        let Some(data) = written.get(&format!("{segment}.cfs")) else {
-            continue;
-        };
-        let data_length = std::fs::metadata(data)?.len();
-        let entries = std::fs::File::open(path)?;
-        let length = entries.metadata()?.len();
-        let mut reader = crate::index::lucene::read::Reader::new(entries, name.clone(), length);
-        let table = crate::index::lucene::compound::read_table_of_contents(
-            &mut reader,
-            i64::try_from(data_length).unwrap_or(i64::MAX),
-        )
-        .map_err(lucene)?;
-        for entry in table.entries {
-            parts.push((
-                format!("{segment}{}", entry.name),
-                u64::try_from(entry.length).unwrap_or(0),
-            ));
-        }
-    }
-    Ok(parts)
+/// The flush generation of the session's segment `name`.
+/// The buffered deletes applied to `segment`, flushed this session or
+/// not; the documents they newly delete.
+fn apply_to_segment(
+    files: &dyn IndexFiles,
+    flushed: &[Generation],
+    deletes: &Deletes,
+    segment: &mut LiveSegment,
+) -> Result<usize> {
+    Ok(match generation_of(flushed, &segment.name) {
+        Some(generation) => apply_to_new(segment, deletes, &flushed[generation].paths, generation),
+        None => apply_to_existing(files, segment, deletes)?,
+    })
 }
 
-/// The flush generation of the session's segment `name`.
 fn generation_of(flushed: &[Generation], name: &str) -> Option<usize> {
     flushed
         .iter()

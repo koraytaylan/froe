@@ -714,8 +714,11 @@ Three differences are legitimate, and the phase says why rather than
 excluding them quietly:
 
 * `dirListing` is compared as a **set**. Oak stores it in a concurrent hash
-  set's iteration order and reads it back as a set; froe writes it in name
-  order, a deviation recorded at the writer.
+  set's iteration order and reads it back as a set; froe replays an
+  import's history (a fresh set, the files in `File.list` order), but the
+  original listing came from Sling's commits — another history, part of
+  it the copy-on-write copier's timing
+  (`docs/analysis/index-lucene-storage.md` §1.1 fact 4).
 * `reindexCount` is normalized in the digest and asserted exactly on its
   own, since advancing it is the point.
 * `jcr:data` is compared **by length in the digest and by bytes through the

@@ -22,8 +22,11 @@
 //!   (`ram_flush`), after which the next document starts the next segment
 //!   and a delete reaches every document of the earlier ones. A flush
 //!   the two JVM reference sizes place on different calls is refused
-//!   (`R-lucene-ram-flush`), as is one before `close` after which the
-//!   policy finds a merge (`R-merge-scheduling`).
+//!   (`R-lucene-ram-flush`). After a flush before `close` the policy may
+//!   find a merge, which the merge thread runs ahead of Oak's (`merge`'s
+//!   "merge thread's schedule"): its `_mergeInit` applies the buffered
+//!   deletes to its segments and prunes the delete packets every segment
+//!   has seen, and later deletes reach the merged segment whole.
 //! * **Apply deletes.** `BufferedUpdatesStream` resolves the buffered
 //!   deletes against every older segment's live documents; a segment left
 //!   with none is dropped.
@@ -67,7 +70,6 @@ use crate::java_hash::JavaHashMap;
 
 pub use commit::{CommitEntry, commit_file_name, deletions_file_name, radix_36, segment_name};
 pub use merge_policy::MergePolicyChoice;
-pub(crate) use session::compound_parts;
 pub use session::{SessionFeed, SessionPlaces, run_session};
 
 /// `FieldNames.PATH`.
@@ -143,12 +145,6 @@ pub struct SessionOutcome {
     pub removed: BTreeSet<String>,
     /// The names of `written` in the order Lucene closed them.
     pub close_order: Vec<String>,
-    /// Files the session wrote and deleted again before its commit — a
-    /// segment flushed and merged away, a superseded deletions file — by
-    /// name, with their lengths; and each compound segment's per-format
-    /// files, which Lucene writes and deletes once its `.cfs` holds them,
-    /// as the `.cfe` lists them.
-    pub transient: Vec<(String, u64)>,
     /// Whether a new commit point was written.
     pub committed: bool,
     /// The commit's generation afterwards.
@@ -160,18 +156,13 @@ pub struct SessionOutcome {
     /// session opened one and a document of it carries the field.
     pub suggest_terms: Option<Vec<Vec<u8>>>,
     /// Which of [`WriterSettings::timestamps`] the session read, in
-    /// order: `0`, `1`, … for its flushes, then each merge that wrote a
-    /// segment — the clock readings a descriptor records.
+    /// order: `0`, `1`, … for each flush and each merge that wrote a
+    /// segment, as they came — the clock readings a descriptor records.
     pub readings: Vec<usize>,
-    /// Whether a merge the near-real-time reader chose had its
-    /// `_mergeInit` apply some of the session's deletes to its segments.
-    /// Under Oak's `ConcurrentMergeScheduler` that merge runs on its own
-    /// thread while the session's thread goes on to `close`, whose
-    /// `applyAllDeletes` may reach those segments first: what Lucene
-    /// writes then depends on which thread the scheduler runs first.
-    /// This session wrote the merge thread's outcome, which a
-    /// `SerialMergeScheduler` always writes.
-    pub merge_init_deletes: bool,
+    /// The flush control's delete bytes (compressed references) after
+    /// each call, as a probe's trace reads `getDeleteBytesUsed`.
+    #[cfg(test)]
+    pub(crate) delete_bytes: Vec<i64>,
 }
 
 impl SessionOutcome {
@@ -248,6 +239,7 @@ impl SegmentDirectory for &mut ScratchDirectory {
 }
 
 /// A segment of the index as the session sees it.
+#[derive(Clone)]
 pub(crate) struct LiveSegment {
     pub(crate) name: String,
     pub(crate) codec_name: String,
@@ -272,6 +264,12 @@ pub(crate) struct LiveSegment {
         i32,
         Option<crate::index::lucene::codec::field_infos::DocValuesType>,
     )>,
+    /// For a segment the session merged, the first buffered delete that
+    /// reaches it: the earlier ones reached the segments it merged.
+    pub(crate) deletes_from: usize,
+    /// `SegmentCommitInfo.bufferedDeletesGen`: the delete packets older
+    /// than every segment's are pruned.
+    pub(crate) delete_generation: i64,
 }
 
 impl LiveSegment {
@@ -401,6 +399,8 @@ fn open_segment(files: &dyn IndexFiles, entry: &SegmentEntry) -> Result<LiveSegm
         entry: Some(entry.clone()),
         file_lengths,
         field_names,
+        deletes_from: 0,
+        delete_generation: 0,
     })
 }
 
@@ -423,16 +423,24 @@ fn field_infos_of(
         .collect())
 }
 
-/// Applies every buffered delete to an older segment's live documents and
-/// returns how many it newly deleted.
+/// Applies the buffered deletes that reach a segment the session did not
+/// flush — every one for a segment of the index, those buffered after its
+/// merge for one the session merged (read through `files`, which must see
+/// the session's own) — and returns how many documents they newly
+/// deleted.
 fn apply_to_existing(
     files: &dyn IndexFiles,
     segment: &mut LiveSegment,
     deletes: &Deletes,
 ) -> Result<usize> {
-    let Some(entry) = segment.entry.clone() else {
+    let reaching = deletes
+        .buffered
+        .get(segment.deletes_from..)
+        .unwrap_or_default();
+    if reaching.is_empty() {
         return Ok(0);
-    };
+    }
+    let entry = merge::entry_of(segment);
     let reader = SegmentFiles::open(files, &entry)?;
     let fields = reader.field_infos()?;
     let terms = reader.terms(&fields, PATH_FIELD)?;
@@ -442,7 +450,7 @@ fn apply_to_existing(
             .collect()
     });
     let mut newly = 0usize;
-    for (delete, _) in &deletes.buffered {
+    for (delete, _) in reaching {
         for term in &terms {
             let matches = match delete {
                 BufferedDelete::Term(path) => term.term == path.as_bytes(),

@@ -1,0 +1,32 @@
+updated=true
+:data exists=true
+  @dirListing=[_0.si, _3.si, _1.cfe, _1.si, _2.si, _0.cfs, _2.cfs, _3.cfe, segments_4, _1.cfs, _0.cfe, _2.cfe, _3.cfs, segments.gen]
+  _0.cfe 182
+  _0.cfs 3839
+  _0.si 232
+  _1.cfe 182
+  _1.cfs 543
+  _1.si 232
+  _2.cfe 182
+  _2.cfs 543
+  _2.si 232
+  _3.cfe 182
+  _3.cfs 543
+  _3.si 232
+  segments.gen 20
+  segments_4 189
+:suggest-data exists=true
+  @lastUpdated=2001-09-09T02:21:40.000Z
+  @dirListing=[_3.fdx, _3.si, _3_Lucene41_0.doc, _3_Lucene41_0.tim, _3_Lucene41_0.tip, _3.fnm, segments_4, _3_Lucene45_0.dvm, segments.gen, _3_Lucene45_0.dvd, _3.fdt]
+  _3.fdt 44
+  _3.fdx 45
+  _3.fnm 383
+  _3.si 350
+  _3_Lucene41_0.doc 146
+  _3_Lucene41_0.tim 2905
+  _3_Lucene41_0.tip 147
+  _3_Lucene45_0.dvd 3310
+  _3_Lucene45_0.dvm 95
+  segments.gen 20
+  segments_4 81
+:status @lastUpdated=2001-09-09T02:21:40.000Z

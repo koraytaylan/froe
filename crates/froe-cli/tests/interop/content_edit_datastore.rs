@@ -427,6 +427,15 @@ pub(crate) fn run(start: &Path, work: &Path) -> (usize, usize) {
 /// Every record froe's data store holds is Oak's, byte for byte — but the
 /// records of `varying` Lucene files — and the batch added some. Returns
 /// how many.
+///
+/// A subset, not equality: besides its boot records, Oak's data store may
+/// hold a record for a Lucene file the writer deleted before the commit
+/// (a compound segment's per-format files), uploaded or not as its
+/// copy-on-write copier's thread happened to reach the file first. froe
+/// writes the schedule that uploads none of them
+/// (`writer::index::lucene_data_store`, "the copier's schedule"), so
+/// every run of Oak's holds at least froe's records and the comparison
+/// cannot flake on the copier's timing.
 fn records_agree(froe: &Path, oak: &Path, seeded: usize, varying: &[String]) -> usize {
     let ours = tree(froe);
     let theirs = tree(oak);

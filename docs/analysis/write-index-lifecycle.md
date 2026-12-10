@@ -1078,9 +1078,27 @@ a flush), falls on one call under one size and not under the other —
 the commit is refused (`R-lucene-ram-flush`). Many small documents
 usually part (each `updateDocument` costs 72 bytes more under 8-byte
 references); few large ones agree. A flush before `close` after which
-the merge policy finds a merge is refused too (`R-merge-scheduling`):
-`ConcurrentMergeScheduler` starts it on its own thread while Oak's goes
-on. `ram_tests.rs` replays `IncProbe`'s `trace` — the flush control's
+the merge policy finds a merge starts it on `ConcurrentMergeScheduler`'s
+thread while Oak's goes on, and what the commit holds then depends on
+which thread gets ahead (the merged segment's name against the next
+flush's, the deletes `_mergeInit` applies and the packets it prunes —
+which the next flush weighs). froe writes the merge thread running ahead
+(the "merge thread's schedule" below): `_mergeInit` applies the buffered
+deletes to the merge's segments, sets their buffered-deletes generation
+and prunes every packet all segments have seen
+(`BufferedUpdatesStream.prune`, modelled packet by packet with their
+generations), the merge commits, every merge its completion finds runs,
+and only then does Oak's thread go on; later deletes reach the merged
+segment whole. `ram/ahead` pins it: nine one-document sessions, then a
+session that flushes a tenth segment at call 38 and merges the ten. The
+image wrote it with Oak's thread waiting for the merge thread after each
+`merge` call (`IncProbe`'s `scheduler cmssync`) and identically with
+`SerialMergeScheduler`; froe matches its files (`_a` merged, loose, its
+later deletes in `_a_1.del`; `_b`, `_c`; `segments_a` at version 28) and
+its delete bytes after every call (zero at call 39, the packets pruned).
+The plain scheduler's run of the same script wrote the other order (the
+merged segment `_b`, after the flushed `_a`; 1 088 delete bytes left at
+call 39): both are Oak's. `ram_tests.rs` replays `IncProbe`'s `trace` — the flush control's
 `activeBytes`, `getDeleteBytesUsed` and flush count after every call,
 under both JVM settings — for 48 000 mixed updates (`ram/mixed`: every
 field kind, offsets, frequencies-only postings, payloads, sorted sets, a
@@ -1112,10 +1130,10 @@ plan 0010's walk into that session document by document
 (`index_maintenance::fulltext_reindex`): a segment flushed each time the
 buffer fills, Lucene's descriptors with their clock readings drawn as
 `:data/timestamp` values, the merge policy's merges at `close`, and the
-refusals above — `R-lucene-ram-flush` where the two reference sizes
-flush at different documents, `R-merge-scheduling` where a merge is
-found after a flush before `close` (ten flushed segments under the tiered
-policy). `ram/reindex` pins it: 120 `addDocument` calls of some 350 KiB
+refusal above — `R-lucene-ram-flush` where the two reference sizes
+flush at different documents — and, where a merge is found after a flush
+before `close` (ten flushed segments under the tiered policy), the merge
+thread running ahead as above. `ram/reindex` pins it: 120 `addDocument` calls of some 350 KiB
 of text flush after documents 38, 76 and 114 under both sizes, and froe
 writes the four segments and the commit as the image does. (Before, the
 rebuild wrote plan 0010's single segment with froe's own diagnostics.)
@@ -1177,13 +1195,28 @@ kept at commit as `DefaultIndexWriter.close(now)` keeps it (oak-lucene
   near-real-time reader the session's deletes are applied before
   `maybeMerge` and `close` waits for the merges: the result is the serial
   one. With the reader, a chosen merge starts while the committing thread
-  builds the suggester and closes; when the session's deletes reach a
-  document of the merge's segments, whether the merge's `_mergeInit` or
-  `close`'s `applyAllDeletes` applies them first changes the segments
-  merged (a segment emptied first is merged rather than dropped) and the
-  `version`: froe refuses that commit (`R-merge-scheduling`). The reader's
-  merges are otherwise bound to names in order on the one merge thread, as
-  the serial scheduler binds them.
+  builds the suggester and closes. `getReader` stalls until the merge
+  thread has taken the last pending merge, so every merge but the last —
+  and the further merges each one's commit finds
+  (`updatePendingMerges(MERGE_FINISHED)`, which runs while `closing` is
+  still false) — runs before `close` can interfere; froe replays that
+  cascade, with the merging segments left out of the policy's view as
+  `TieredMergePolicy` and `LogMergePolicy` leave them and the reader's
+  unwritten deletes not yet in `sizeInBytes`. The last merge races
+  `close`, and `Race.java` (`tests/fixtures/lucene-incremental/race`, a
+  merge scheduler slowed to force each order in the image) shows where the
+  bytes differ — `_mergeInit` empties a merge segment (merged rather than
+  dropped: `version` 33 against 31, `mergeFactor` 9 against 10), the
+  deletes reach both the merge's segments and others (`version` 31 against
+  30), the compound decision differs over the two views, or a further
+  merge follows (run only when the last merge committed before `close`
+  set `closing`); deletes that reach only the merge's segments
+  (`pairmerge`) or only the rest (`mergeonly`) leave both orders
+  identical. froe writes one interleaving, **the merge thread's schedule**
+  (`index::lucene::incremental::merge`): the merge thread runs ahead —
+  the last merge, and every merge its completion finds, commits before
+  Oak's thread reaches `close` — the `delay=0` order, and exactly what
+  `SerialMergeScheduler` (the probes below) writes.
 
 `incremental/suggester/tests.rs` replays scripts run through Oak's own
 `DefaultIndexWriterFactory` in the image (`SugProbe.java`, a serial
@@ -1193,8 +1226,24 @@ build, rebuilds over a previous build, a reindex, a merge the reader chose
 before the deletes, a segment the merge's deletes emptied, a merge whose
 ten segments the deletes all emptied (`s4`: dropped at `_mergeInit`, it
 writes nothing but takes a segment name), and two merges one reader chose
-(`s5`). Each run reports whether a merge's `_mergeInit` applied deletes,
-the case `R-merge-scheduling` refuses.
+(`s5`), deletes reaching the merge's segments and the rest (`s6`, the
+merge thread's order: two checkpoints) or only the rest (`s7`), and a
+merge the last one's completion finds (`s8`: nineteen one-document
+segments, a merge of ten, then the merged segment and the other nine —
+`_j`, then `_k`, the cascade the merge thread runs ahead of `close`).
+Being serial, the probes write the schedule froe writes.
+
+The session's settings read as Oak reads them. `mergePolicy` is
+`ConfigUtil.getOptionalValue(definition, "mergePolicy", null)` — any
+single value as its string, a multi-valued one failing with Oak's
+`IllegalStateException` — matched with `String.equalsIgnoreCase` (per
+UTF-16 unit, upper then lower case: `Mıtigated` is `mitigated`) in Oak's
+order: `no`, `mitigated`, `logbyte`, `logdoc`, anything else tiered.
+`suggestUpdateFrequencyMinutes` is `Math.toIntExact(getValue(LONG))`: a
+string converts, a double truncates, past `int` it fails with
+`ArithmeticException` "integer overflow". The suggester's
+`EdgeNGramTokenFilter` gives an empty token no gram and carries its
+position increment on to the next gram, as Lucene 4.7.2's does.
 
 *Correction (plan 0012) — a definition without `indexRules` on this path.*
 Reproduced rather than refused, from `oak-search` 1.90.0:

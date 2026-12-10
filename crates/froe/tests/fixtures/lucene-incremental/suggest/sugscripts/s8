@@ -1,0 +1,57 @@
+open reindex no
+upd /n00 n00
+close 1000000000000
+open update no
+upd /n01 n01
+close 1000000700000
+open update no
+upd /n02 n02
+close 1000001400000
+open update no
+upd /n03 n03
+close 1000002100000
+open update no
+upd /n04 n04
+close 1000002800000
+open update no
+upd /n05 n05
+close 1000003500000
+open update no
+upd /n06 n06
+close 1000004200000
+open update no
+upd /n07 n07
+close 1000004900000
+open update no
+upd /n08 n08
+close 1000005600000
+open update no
+upd /n09 n09
+close 1000006300000
+open update no
+upd /n10 n10
+close 1000007000000
+open update no
+upd /n11 n11
+close 1000007700000
+open update no
+upd /n12 n12
+close 1000008400000
+open update no
+upd /n13 n13
+close 1000009100000
+open update no
+upd /n14 n14
+close 1000009800000
+open update no
+upd /n15 n15
+close 1000010500000
+open update no
+upd /n16 n16
+close 1000011200000
+open update no
+upd /n17 n17
+close 1000011900000
+open update
+upd /n18 n18
+close 1000012600000

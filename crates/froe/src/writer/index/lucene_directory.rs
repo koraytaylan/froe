@@ -14,11 +14,11 @@
 //! why plan 0008's round-trip comparison is against the reader's view of the
 //! files rather than against the blobs.
 //!
-//! **`dirListing`'s order is froe's, not Oak's.** Oak stores it in the
-//! iteration order of a concurrent hash set and reads it back as a set, so
-//! there is no order to reproduce. froe writes it in name order — a
-//! deviation recorded here — and every comparison against an Oak-written
-//! listing is a set comparison.
+//! **`dirListing` in Oak's order.** Oak stores it in the iteration order of
+//! the directory's JDK 21 concurrent hash set, which depends on the set's
+//! history; `listing` replays it and a caller hands the order over
+//! (`OakDirectoryWriter::with_listing_order`). A writer given none lists
+//! its files by name.
 //!
 //! **Through the data store, when one is named.** With a
 //! `GarbageCollectableBlobStore` bound, Oak's Lucene provider hands its
@@ -37,6 +37,8 @@
 //! content edit and an offline reindex through a data store refuse a store
 //! that shows the flag was ever set (`R-lucene-active-deletion`). The
 //! importer's directory takes no deletion callback and never marks.
+
+pub(crate) mod listing;
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -65,7 +67,7 @@ pub const DEFAULT_BLOB_SIZE: i64 = 1_048_576 - 4096;
 /// the child nodes instead.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DirectoryListing {
-    /// Write `dirListing`, in name order.
+    /// Write `dirListing`.
     Saved,
     /// Write none.
     Omitted,
@@ -76,8 +78,11 @@ pub struct OakDirectoryWriter<'writer, Sink: SegmentSink> {
     writer: &'writer mut RecordWriter<Sink>,
     blob_size: i64,
     listing: DirectoryListing,
-    /// The written children, by name, which is also the listing's order.
+    /// The written children, by name.
     files: BTreeMap<String, RecordIdentifier>,
+    /// The listing's order, when the caller replayed Oak's; name order
+    /// otherwise.
+    listing_order: Option<Vec<String>>,
     /// The data store files go to, when one is named.
     data_store: Option<DataStore>,
     /// What went to the data store, in write order.
@@ -126,9 +131,19 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
             blob_size,
             listing,
             files: BTreeMap::new(),
+            listing_order: None,
             data_store: None,
             blobs: Vec::new(),
         }
+    }
+
+    /// Writes `dirListing` in `order` — Oak's, as [`listing`] replays it —
+    /// which must name exactly the directory's files; any other order
+    /// falls back to name order.
+    #[must_use]
+    pub(crate) fn with_listing_order(mut self, order: Vec<String>) -> Self {
+        self.listing_order = Some(order);
+        self
     }
 
     /// Writes every file into `data_store` (none: into segments), as the
@@ -261,9 +276,20 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
 
         let mut properties = Vec::new();
         if self.listing == DirectoryListing::Saved {
-            let names: Vec<RecordIdentifier> = self
-                .files
-                .keys()
+            let ordered = self.listing_order.as_ref().filter(|order| {
+                order.len() == self.files.len()
+                    && order.iter().all(|name| self.files.contains_key(name))
+            });
+            debug_assert!(
+                self.listing_order.is_none() || ordered.is_some(),
+                "the listing order names other files than the directory's"
+            );
+            let in_order: Vec<&String> = match ordered {
+                Some(order) => order.iter().collect(),
+                None => self.files.keys().collect(),
+            };
+            let names: Vec<RecordIdentifier> = in_order
+                .into_iter()
                 .map(|name| self.writer.write_string(name))
                 .collect::<Result<_>>()?;
             properties.push(PropertyToWrite {

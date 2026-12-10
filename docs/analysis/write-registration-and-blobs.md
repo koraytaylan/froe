@@ -973,9 +973,12 @@ Lucene provider's `BlobStoreBlobFactory` hands every index file to
 `writeBlob` whatever its length, so with a named data store every
 `:data`/`:suggest-data` file is a `0x…` id or a record, never a segment
 value record, and each record id reaches the tracker (§6.7) after the
-content's, in Lucene's close order. The details, and the files whose upload
-is thread scheduling (**R-lucene-transient-upload**) or depends on the JVM's
-deleted-blob collector (**R-lucene-active-deletion**), are in
+content's, in Lucene's close order. A file Lucene writes and deletes
+before the commit gets no record: whether Oak's copy-on-write copier
+uploads one is thread scheduling, and froe writes the schedule in which it
+does not (one Oak's own `IndexCopier` produces). The details, and the
+files whose marking depends on the JVM's deleted-blob collector
+(**R-lucene-active-deletion**), are in
 [`index-lucene-storage.md`](index-lucene-storage.md) §4.
 
 Durability is froe's addition, not Oak's: fsync the record and its new
@@ -1090,7 +1093,6 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | namespace mapped to the empty URI (plan 0012) | `buildIndexNode` sets a property named `""` | `IllegalArgumentException` *Invalid name* |
 | **R-hash-order** | a simulated hash bucket reaches 9 entries | — |
 | **R-external-blob-store** | new binary ≥ 16 512 bytes, or a Lucene index file of any size, external references present, no `--data-store`; or a cloud data store | — |
-| **R-lucene-transient-upload** | with `--data-store`, a Lucene file deleted before the commit would be a record (`index-lucene-storage.md` §4) | — |
 | **R-lucene-active-deletion** | with `--data-store`, a Lucene `:data` file is marked `unsafeForActiveDeletion` | — |
 
 ---

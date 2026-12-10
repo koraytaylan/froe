@@ -120,9 +120,10 @@ impl<'provider> OakDirectory<'provider> {
 
     /// The file names, in the order the listing or the child map gives them.
     ///
-    /// **Compare this as a set, never as a sequence.** Oak writes the
-    /// property from a concurrent hash set, so its order is that set's
-    /// iteration order and carries no meaning.
+    /// Oak writes the property from a concurrent hash set, so its order is
+    /// that set's iteration order: a function of the set's history
+    /// (`writer::index::lucene_directory::listing`), which no reader
+    /// relies on.
     #[must_use]
     pub fn file_names(&self) -> &[String] {
         &self.file_names
@@ -668,7 +669,7 @@ fn declared_length(
 
 /// `dirListing` read as Oak reads it: `listing.getValue(Type.STRINGS)`,
 /// which converts.
-fn listing_names(property: &PropertyState) -> Vec<String> {
+pub(crate) fn listing_names(property: &PropertyState) -> Vec<String> {
     values_of(property)
         .iter()
         .filter_map(crate::content::PropertyValue::as_text)

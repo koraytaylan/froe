@@ -36,6 +36,7 @@
 //! (both key classes are `Comparable`, so `tieBreakOrder` never runs). The load
 //! factor is always Java's default, which is the only one Oak's callers use.
 
+pub(crate) mod concurrent_set;
 pub(crate) mod immutable_set;
 mod tree_bin;
 
