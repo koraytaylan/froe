@@ -30,33 +30,38 @@ use std::collections::BTreeMap;
 use crate::content::map::map_layout;
 use crate::content::node::NodeState;
 use crate::content::template::ChildNodeArity;
-use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::segment::identifier::SegmentIdentifier;
+use crate::writer::content_edit::model::ContentPath;
+use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::users::{GROUPS_PATH, USERS_PATH};
 
-use super::oak_map::{Children, Tie};
+use super::oak_map::{Children, tie_floor};
 use super::{EditTree, EditedNode, detach_child, present_child_names};
 
 /// The authorizable roots' children as Oak last wrote them in this
-/// session, and the sequence telling stale names apart.
+/// session, the sequence telling stale names apart, and what a tie
+/// between entries of one hash and key asks of the commit's writer
+/// ([`super::oak_map`]): its segments drawn after `floor` and in order,
+/// and each tied root's children written in their storage order.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WrittenRoots {
     roots: BTreeMap<&'static str, Children>,
     sequence: u32,
+    tied: bool,
+    floor: Option<SegmentIdentifier>,
+    write_orders: BTreeMap<&'static str, Vec<String>>,
+}
+
+/// What the commit's writer must keep for a tie: segments after `floor`
+/// and in order, and the children of each path written in the order
+/// given.
+pub(crate) struct SegmentOrder {
+    pub(crate) floor: Option<SegmentIdentifier>,
+    pub(crate) write_orders: Vec<(ContentPath, Vec<String>)>,
 }
 
 fn segments(root: &str) -> Vec<&str> {
     root[1..].split('/').collect()
-}
-
-fn tie(root: &str, Tie(name): Tie) -> EditError {
-    EditError::rule(
-        "R-um-java-order",
-        root,
-        format!(
-            "two entries {name} of one map leaf share their hash: Oak orders them by record \
-             identifiers its random segment identifiers decide"
-        ),
-    )
 }
 
 impl EditTree<'_> {
@@ -122,14 +127,33 @@ impl EditTree<'_> {
             }
             if !targets.is_empty() {
                 let present = self.present_names(root)?.unwrap_or_default();
-                let after = written
-                    .write(&targets, &present)
-                    .map_err(|t| tie(root, t))?;
+                let after = written.write(&targets, &present);
                 let after = self.place(root, &after)?;
                 self.java_names.roots.insert(root, after);
             }
         }
         Ok(())
+    }
+
+    /// What a tie asks of the commit's writer (`WrittenRoots`), if any
+    /// write of the session left one.
+    pub(crate) fn segment_order(&self) -> Option<SegmentOrder> {
+        self.java_names.tied.then(|| SegmentOrder {
+            floor: self.java_names.floor,
+            write_orders: self
+                .java_names
+                .write_orders
+                .iter()
+                .map(|(root, order)| {
+                    (
+                        ContentPath::parse(root).unwrap_or_else(|_| {
+                            unreachable!("an authorizable root is a valid path")
+                        }),
+                        order.clone(),
+                    )
+                })
+                .collect(),
+        })
     }
 
     /// The root flushes the session has made.
@@ -186,7 +210,7 @@ impl EditTree<'_> {
             return Ok(None);
         };
         let present = self.present_names(root)?.unwrap_or_default();
-        let after = before.write(keys, &present).map_err(|t| tie(root, t))?;
+        let after = before.write(keys, &present);
         let after = self.place(root, &after)?;
         self.java_names.roots.insert(root, after.clone());
         Ok(Some(after))
@@ -203,14 +227,18 @@ impl EditTree<'_> {
             let name = if children.is_found(entry) {
                 entry.name.clone()
             } else {
+                // Stored under the hash of its key (rehashed beside a
+                // namesake) or of the Java string it was written from.
+                let units: Vec<u16> = if crate::hashing::map_entry_hash(&entry.name) == entry.hash {
+                    entry.name.encode_utf16().collect()
+                } else {
+                    crate::java_name::java_units(&entry.child)
+                };
                 match crate::java_name::decode(&entry.child) {
-                    Some(java) if java.stale => entry.child.clone(),
+                    Some(java) if java.stale && java.units == units => entry.child.clone(),
                     _ => {
                         self.java_names.sequence += 1;
-                        crate::java_name::stale_name(
-                            &crate::java_name::java_units(&entry.child),
-                            self.java_names.sequence,
-                        )
+                        crate::java_name::stale_name(&units, self.java_names.sequence)
                     }
                 }
             };
@@ -242,12 +270,39 @@ impl EditTree<'_> {
                 .children
                 .insert(name, super::EditedChild::Present(Box::new(node)));
         }
-        Ok(children.renamed(&|entry| {
+        let placed = children.renamed(&|entry| {
             renames
                 .get(&entry.child)
                 .cloned()
                 .unwrap_or_else(|| entry.child.clone())
-        }))
+        });
+        let (tied, floor) = tie_floor(&placed);
+        if tied {
+            self.java_names.tied = true;
+            if let Some(floor) = floor
+                && self
+                    .java_names
+                    .floor
+                    .is_none_or(|known| floor.oak_order(&known) == std::cmp::Ordering::Greater)
+            {
+                self.java_names.floor = Some(floor);
+            }
+        }
+        if self.java_names.tied
+            && let Some(root) = [USERS_PATH, GROUPS_PATH]
+                .into_iter()
+                .find(|known| *known == root)
+        {
+            self.java_names.write_orders.insert(
+                root,
+                placed
+                    .entries()
+                    .into_iter()
+                    .map(|entry| entry.child)
+                    .collect(),
+            );
+        }
+        Ok(placed)
     }
 
     /// `VersionEditor`'s `node.child(name)` along the added subtree at

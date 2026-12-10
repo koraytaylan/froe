@@ -9,6 +9,10 @@ use crate::writer::content_edit::fixture::Node;
 use crate::writer::content_edit::pipeline::{StagedBatch, StagedSegments};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 
+use crate::content::map::{MapLayout, map_layout};
+use crate::hashing::map_entry_hash;
+use crate::writer::content_edit::system::tests::node;
+
 use super::{apply, bootstrap, children, exists, grafted, initial, run, texts};
 
 /// The rule, path and details of a refusal.
@@ -421,37 +425,110 @@ fn a_root_flush_reads_a_single_cut_folder_back_by_its_stored_form() {
         ["g1g1g1g1g1g1g1g1g1g1g"]
     );
 }
-
-#[test]
-fn two_entries_of_one_name_merged_into_a_leaf_are_refused() {
-    // A branch map's buckets merged into one leaf (`writeMapBucket`, the
-    // size back to 32 or fewer) are rehashed from their stored keys: the
-    // cut folder, written under the Java string's hash in one bucket, and
-    // a committed "?abc" in another become two entries of one hash and one
-    // name, which `MapEntry.compareTo` orders by their record identifiers
-    // — random segment identifiers decide which one "?abc" finds.
-    let (segments, head) = initial();
-    let staged = StagedSegments::new(&segments);
-    let mut head = bootstrap(&staged, head);
+/// A users root of 43 children (a branch map) holding a committed `?abc`
+/// folder (with `keep` below it when `keep`), and the batch lines that
+/// cut a folder, flush, and shrink the root to one leaf: 30 removals.
+fn merged_leaf(
+    staged: &StagedSegments<'_>,
+    head: crate::segment::record::RecordIdentifier,
+    keep: bool,
+    lines: &[String],
+) -> (crate::segment::record::RecordIdentifier, Vec<String>) {
+    let mut head = bootstrap(staged, head);
     let folder = Node::typed("rep:AuthorizableFolder");
     let folders: Vec<String> = (0..40).map(|index| format!("f{index:02}")).collect();
-    for name in folders.iter().map(String::as_str).chain(["?abc"]) {
-        head = grafted(&staged, head, "/home/users", name, &folder);
+    for name in &folders {
+        head = grafted(staged, head, "/home/users", name, &folder);
     }
-    let mut lines = vec![
-        create("user", "cut", Some("/home/users😀abc")),
-        create("user", "plain", None),
-    ];
-    lines.extend(
+    let genuine = if keep {
+        folder.clone().child("keep", folder.clone())
+    } else {
+        folder
+    };
+    head = grafted(staged, head, "/home/users", "?abc", &genuine);
+    let mut batch = lines.to_vec();
+    batch.extend(
         folders[..30]
             .iter()
             .map(|name| format!(r#"{{"op":"remove-node","path":"/home/users/{name}"}}"#)),
     );
+    (head, batch)
+}
+
+#[test]
+fn entries_of_one_name_merged_into_a_leaf_order_a_stored_value_first() {
+    // A branch map's buckets merged into one leaf (`writeMapBucket`, the
+    // size back to 32 or fewer) are rehashed from their stored keys: the
+    // cut folder, written under the Java string's hash in one bucket, and
+    // the committed "?abc" in another become two entries of one hash and
+    // one key. `MapEntry.compareTo` orders them by their values' record
+    // identifiers, which Oak's random segment identifiers decide; froe
+    // writes the cut folder's into segments drawn after the committed
+    // one's, so "?abc" finds the committed folder and `VersionEditor`
+    // mirrors the cut user into it: OakConstraint0021 on the empty
+    // `rep:User`. Observed in the image (JspRun TIE1-TIE6, the same batch
+    // with `add-node`d folders): "OakConstraint0021:
+    // /home/users/?abc/cut[[rep:User]]" every time.
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let (head, lines) = merged_leaf(
+        &staged,
+        head,
+        false,
+        &[
+            create("user", "cut", Some("/home/users😀abc")),
+            create("user", "plain", None),
+        ],
+    );
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let (rule, path, details) = refused(run(&staged, head, &refs));
-    assert_eq!((rule, path.as_str()), ("R-um-java-order", "/home/users"));
-    assert!(
-        details.starts_with("two entries ?abc of one map leaf"),
-        "{details}"
+    assert_eq!(
+        (rule, path.as_str()),
+        ("TypeEditor", "/home/users/?abc/cutcutcutcutcutcutcut")
+    );
+    assert!(details.starts_with("constraint 21"), "{details}");
+}
+
+#[test]
+fn a_merged_leaf_keeps_both_entries_in_record_order() {
+    // The cut folder emptied before the lookup's flush mirrors nothing:
+    // the save keeps both `?abc` entries under one hash, the committed
+    // folder's value first, and "?abc" finds it (JspRun TIES2: saved, the
+    // lookup finding `[keep]`; Oak's other draw, TIES1, puts the new value
+    // first and refuses).
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let (head, lines) = merged_leaf(
+        &staged,
+        head,
+        true,
+        &[
+            create("user", "cut", Some("/home/users😀abc")),
+            r#"{"op":"remove-authorizable","id":"cut"}"#.to_owned(),
+            create("user", "plain", None),
+        ],
+    );
+    let committed = node(&staged, head, "/home/users/?abc")
+        .unwrap()
+        .record_identifier();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (_, after) = apply(&staged, head, &refs);
+    let names = children(&staged, after, "/home/users");
+    assert_eq!(names.iter().filter(|name| *name == "?abc").count(), 2);
+    assert!(exists(&staged, after, "/home/users/?abc/keep"));
+    let users = node(&staged, after, "/home/users").unwrap();
+    let layout = map_layout(&staged, users.child_map_identifier().unwrap()).unwrap();
+    let MapLayout::Leaf { entries, .. } = layout else {
+        panic!("the merged root is one leaf: {layout:?}");
+    };
+    let tied: Vec<_> = entries.iter().filter(|(name, ..)| name == "?abc").collect();
+    assert_eq!(tied.len(), 2);
+    assert_eq!(tied[0].1, map_entry_hash("?abc"));
+    assert_eq!(tied[1].1, map_entry_hash("?abc"));
+    assert_eq!(tied[0].2, committed);
+    assert_eq!(
+        tied[0].2.oak_order(&tied[1].2),
+        std::cmp::Ordering::Less,
+        "the committed value's record orders first"
     );
 }

@@ -14,6 +14,7 @@ fn leaf(names: &[&str]) -> Children {
             name: (*name).to_owned(),
             hash: map_entry_hash(name),
             child: (*name).to_owned(),
+            record: None,
         })
         .collect();
     entries.sort_by_key(|entry| entry.hash);
@@ -28,12 +29,10 @@ fn owned(names: &[&str]) -> Vec<String> {
 fn an_added_java_string_keeps_its_hash_under_its_decoded_key() {
     let cut = cut();
     let before = leaf(&["a", "b"]);
-    let after = before
-        .write(
-            std::slice::from_ref(&cut),
-            &[owned(&["a", "b"]), vec![cut.clone()]].concat(),
-        )
-        .unwrap();
+    let after = before.write(
+        std::slice::from_ref(&cut),
+        &[owned(&["a", "b"]), vec![cut.clone()]].concat(),
+    );
     let entry = after
         .entries()
         .into_iter()
@@ -50,18 +49,16 @@ fn an_added_java_string_keeps_its_hash_under_its_decoded_key() {
 fn a_later_leaf_rebuild_hashes_the_entry_from_its_decoded_key() {
     let cut = cut();
     let present = [owned(&["a", "b"]), vec![cut.clone()]].concat();
-    let flushed = leaf(&["a", "b"])
-        .write(std::slice::from_ref(&cut), &present)
-        .unwrap();
+    let flushed = leaf(&["a", "b"]).write(std::slice::from_ref(&cut), &present);
     // One changed child the map holds: a diff record, the entry stays.
-    let diff = flushed.write(&owned(&["a"]), &present).unwrap();
+    let diff = flushed.write(&owned(&["a"]), &present);
     assert!(matches!(diff, Children::Map(Record::Diff { .. })));
     let stale = diff.entries().into_iter().find(|e| e.child == cut).unwrap();
     assert!(!diff.is_found(&stale));
     // An added child rebuilds the leaf (the diff's key joining the
     // changes): the entry is then found by `?abc`.
     let present = [present, owned(&["x"])].concat();
-    let rebuilt = diff.write(&owned(&["x"]), &present).unwrap();
+    let rebuilt = diff.write(&owned(&["x"]), &present);
     let entry = rebuilt
         .entries()
         .into_iter()
@@ -74,9 +71,8 @@ fn a_later_leaf_rebuild_hashes_the_entry_from_its_decoded_key() {
 #[test]
 fn a_single_child_is_stored_in_the_template_and_found_by_its_stored_form() {
     let cut = cut();
-    let after = Children::Template(None)
-        .write(std::slice::from_ref(&cut), std::slice::from_ref(&cut))
-        .unwrap();
+    let after =
+        Children::Template(None).write(std::slice::from_ref(&cut), std::slice::from_ref(&cut));
     let entry = after.entries().pop().unwrap();
     assert_eq!(entry.name, stored_form(&cut));
     assert!(after.is_found(&entry));
@@ -86,12 +82,10 @@ fn a_single_child_is_stored_in_the_template_and_found_by_its_stored_form() {
 fn a_rebuilt_leaf_keeps_one_entry_per_decoded_key() {
     let cut = cut();
     let present = [owned(&["a", "b"]), vec![cut.clone()]].concat();
-    let flushed = leaf(&["a", "b"])
-        .write(std::slice::from_ref(&cut), &present)
-        .unwrap();
+    let flushed = leaf(&["a", "b"]).write(std::slice::from_ref(&cut), &present);
     // `VersionEditor` adds an empty `?abc`: it replaces the entry.
     let present = [present, owned(&["?abc"])].concat();
-    let after = flushed.write(&owned(&["?abc"]), &present).unwrap();
+    let after = flushed.write(&owned(&["?abc"]), &present);
     let children: Vec<String> = after.entries().into_iter().map(|e| e.child).collect();
     assert_eq!(children.len(), 3);
     assert!(children.contains(&"?abc".to_owned()));

@@ -346,8 +346,11 @@ longer exists, `UserUtil.isType` answers false, and creation proceeds.
 >   changes (Java strings) put last; a branch is written bucket by bucket,
 >   stays a branch above 32 entries, and otherwise merges its buckets into
 >   one leaf (rehashed by `MapEntry.compareTo`, which orders two entries of
->   one name and hash by record identifier: refused as
->   **R-um-java-order**).
+>   one name and hash by their values' record identifiers; froe writes
+>   those records, drawing its segments after the stored values' and in
+>   write order, so a stored value comes first — one of Oak's draws, the
+>   one the image showed in every run of TIE1–TIE6 — and `getEntry`'s
+>   interpolation search finds the entry its probe lands on).
 >
 > Which calls flush, read in Oak 1.90.0 and observed in the image with
 > `JspRun` (plain Oak, Sling's `importBehavior` `besteffort`): every

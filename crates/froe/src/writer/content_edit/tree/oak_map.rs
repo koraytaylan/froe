@@ -10,10 +10,21 @@
 //! which namesake — depends on every write of the map since the session
 //! started; this module replays them. An entry is *found* by a name when
 //! `MapRecord.getEntry` of that Java string returns it.
+//!
+//! When a branch's buckets merge back into one leaf, two entries can share
+//! a hash and a key — the folder a cut left and a namesake. `MapEntry`
+//! orders them by their values' record identifiers, and the interpolation
+//! search of `getEntry` finds whichever its probe lands on. froe writes
+//! the records, so it decides that order as one of Oak's draws would:
+//! a stored value before every new one, new values in the order written
+//! (the commit's writer then draws its segments after the stored values'
+//! and in order, [`crate::writer::record_writer::RecordWriter::order_segments_after`]).
 
-use crate::content::map::MapLayout;
+use crate::content::map::{MapLayout, interpolation_search};
 use crate::hashing::map_entry_hash;
 use crate::java_name;
+use crate::segment::identifier::SegmentIdentifier;
+use crate::segment::record::RecordIdentifier;
 
 /// `MapRecord.BUCKETS_PER_LEVEL`.
 const BUCKETS: usize = 32;
@@ -22,12 +33,15 @@ const BUCKETS: usize = 32;
 const MAXIMUM_LEVEL: u32 = 7;
 
 /// One stored entry: the key as the reader decodes it, the hash the
-/// writer stored, and the overlay child holding the entry's node.
+/// writer stored, the overlay child holding the entry's node, and the
+/// value's record when it is the stored one (`None` for a value the
+/// session writes).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
     pub(super) name: String,
     pub(super) hash: u32,
     pub(super) child: String,
+    pub(super) record: Option<RecordIdentifier>,
 }
 
 /// A map record.
@@ -54,16 +68,10 @@ pub(super) enum Children {
     Map(Record),
 }
 
-/// Two entries of one leaf with the same hash and name: `MapEntry`
-/// orders them by their record identifiers, which random segment
-/// identifiers decide. Carries the name.
-#[derive(Debug)]
-pub(super) struct Tie(pub(super) String);
-
 /// A change the writer applies: the Java string (an overlay name, or a
-/// decoded key) and the overlay child holding the new node, `None` for a
-/// removal.
-pub(super) type Change = (String, Option<String>);
+/// decoded key), the overlay child holding the new node (`None` for a
+/// removal) and the value's stored record, if it is one.
+pub(super) type Change = (String, Option<String>, Option<RecordIdentifier>);
 
 impl Children {
     /// The stored children of a node, as the reader sees them.
@@ -99,15 +107,15 @@ impl Children {
     /// `writeNode` of the node whose base children are `self`: `keys` its
     /// builder's touched children (the `nodes` map, in its order), `present`
     /// the children it has.
-    pub(super) fn write(&self, keys: &[String], present: &[String]) -> Result<Self, Tie> {
+    pub(super) fn write(&self, keys: &[String], present: &[String]) -> Self {
         let after = present.len();
         let mut changes: Vec<Change> = Vec::new();
         for key in keys {
             let exists = present.contains(key);
             if exists {
-                changes.push((key.clone(), Some(key.clone())));
+                changes.push((key.clone(), Some(key.clone()), None));
             } else if self.find(key).is_some() {
-                changes.push((key.clone(), None));
+                changes.push((key.clone(), None, None));
             }
         }
         if let Self::Map(record) = self
@@ -115,16 +123,13 @@ impl Children {
             && after > 1
         {
             // `writeChildNodes` against the base map.
-            return Ok(Self::Map(record.write(changes)?));
+            return Self::Map(record.write(changes));
         }
         match after {
-            0 => Ok(Self::Template(None)),
+            0 => Self::Template(None),
             1 => {
                 let child = &present[0];
-                Ok(Self::Template(Some(entry_named(
-                    &java_name::stored_form(child),
-                    child,
-                ))))
+                Self::Template(Some(entry_named(&java_name::stored_form(child), child)))
             }
             _ => {
                 // A fresh map of `getChildNodeEntries()`: the base entries
@@ -132,15 +137,16 @@ impl Children {
                 let mut pending = Vec::new();
                 for entry in self.entries() {
                     if !keys.iter().any(|key| same_java(&entry.name, key)) {
-                        put(&mut pending, entry.name, entry.child);
+                        put(&mut pending, entry.name, entry.child, entry.record);
                     }
                 }
                 for key in keys.iter().filter(|key| present.contains(key)) {
-                    put(&mut pending, key.clone(), key.clone());
+                    put(&mut pending, key.clone(), key.clone(), None);
                 }
-                Ok(Self::Map(write_bucket(None, pending, 0)?.unwrap_or_else(
-                    || unreachable!("level 0 always has a map"),
-                )))
+                Self::Map(
+                    write_bucket(None, pending, 0)
+                        .unwrap_or_else(|| unreachable!("level 0 always has a map")),
+                )
             }
         }
     }
@@ -164,10 +170,11 @@ impl Record {
                 level,
                 entries: entries
                     .into_iter()
-                    .map(|(name, hash)| Entry {
+                    .map(|(name, hash, value)| Entry {
                         child: name.clone(),
                         name,
                         hash,
+                        record: Some(value),
                     })
                     .collect(),
             },
@@ -179,13 +186,14 @@ impl Record {
                     .collect(),
             },
             MapLayout::Diff {
-                entry: (name, hash),
+                entry: (name, hash, value),
                 base,
             } => Self::Diff {
                 entry: Entry {
                     child: name.clone(),
                     name,
                     hash,
+                    record: Some(value),
                 },
                 base: Box::new(Self::stored(*base)),
             },
@@ -211,9 +219,23 @@ impl Record {
                     base.find(key)
                 }
             }
-            Self::Leaf { entries, .. } => entries
-                .iter()
-                .find(|entry| entry.hash == hash && same_java(&entry.name, key)),
+            Self::Leaf { level, entries } => {
+                let units = java_name::java_units(key);
+                interpolation_search(
+                    entries.len(),
+                    *level,
+                    hash,
+                    |position| Ok(entries[position].hash),
+                    |position| {
+                        Ok(entries[position]
+                            .name
+                            .encode_utf16()
+                            .cmp(units.iter().copied()))
+                    },
+                )
+                .unwrap_or_else(|_| unreachable!("an in-memory leaf reads without failing"))
+                .map(|position| &entries[position])
+            }
             Self::Branch { level, buckets } => buckets[bucket_index(hash, *level)]
                 .as_ref()
                 .and_then(|bucket| bucket.find(key)),
@@ -242,37 +264,45 @@ impl Record {
     }
 
     /// `writeMap(base, changes)`.
-    fn write(&self, mut changes: Vec<Change>) -> Result<Self, Tie> {
+    fn write(&self, mut changes: Vec<Change>) -> Self {
         let mut base = self;
         if let Self::Diff { entry, base: inner } = self {
-            if !changes.iter().any(|(key, _)| same_java(&entry.name, key)) {
-                changes.push((entry.name.clone(), Some(entry.child.clone())));
+            if !changes
+                .iter()
+                .any(|(key, _, _)| same_java(&entry.name, key))
+            {
+                changes.push((entry.name.clone(), Some(entry.child.clone()), entry.record));
             }
             base = inner;
         }
         // One change of a key the map holds: a diff record, which keeps
         // every other entry where it stands. (A touched child is always
         // rewritten, so its value never equals the old one.)
-        if let [(key, Some(child))] = changes.as_slice()
+        if let [(key, Some(child), record)] = changes.as_slice()
             && let Some(found) = base.find(key)
         {
-            return Ok(Self::Diff {
+            return Self::Diff {
                 entry: Entry {
                     name: found.name.clone(),
                     hash: map_entry_hash(&found.name),
                     child: child.clone(),
+                    record: *record,
                 },
                 base: Box::new(base.clone()),
-            });
+            };
         }
         let mut pending = Vec::new();
-        for (key, child) in changes {
+        for (key, child, record) in changes {
             if child.is_some() || base.find(&key).is_some() {
-                pending.push(Pending { java: key, child });
+                pending.push(Pending {
+                    java: key,
+                    child,
+                    record,
+                });
             }
         }
-        Ok(write_bucket(Some(base.clone()), pending, 0)?
-            .unwrap_or_else(|| unreachable!("level 0 always has a map")))
+        write_bucket(Some(base.clone()), pending, 0)
+            .unwrap_or_else(|| unreachable!("level 0 always has a map"))
     }
 
     fn renamed(&self, rename: &dyn Fn(&Entry) -> String) -> Self {
@@ -300,39 +330,41 @@ impl Record {
     }
 }
 
-/// A `MapEntry` to write: its Java string, and its node (`None` removes).
+/// A `MapEntry` to write: its Java string, its node (`None` removes) and
+/// the value's stored record, if it is one.
 #[derive(Clone, Debug)]
 struct Pending {
     java: String,
     child: Option<String>,
+    record: Option<RecordIdentifier>,
 }
 
 /// `HashMap.put` by Java string.
-fn put(pending: &mut Vec<Pending>, java: String, child: String) {
+fn put(pending: &mut Vec<Pending>, java: String, child: String, record: Option<RecordIdentifier>) {
     match pending.iter_mut().find(|entry| entry.java == java) {
-        Some(entry) => entry.child = Some(child),
+        Some(entry) => {
+            entry.child = Some(child);
+            entry.record = record;
+        }
         None => pending.push(Pending {
             java,
             child: Some(child),
+            record,
         }),
     }
 }
 
 /// `writeMapBucket(base, entries, level)`.
-fn write_bucket(
-    base: Option<Record>,
-    entries: Vec<Pending>,
-    level: u32,
-) -> Result<Option<Record>, Tie> {
+fn write_bucket(base: Option<Record>, entries: Vec<Pending>, level: u32) -> Option<Record> {
     if entries.is_empty() {
-        return Ok(match base {
+        return match base {
             Some(base) => Some(base),
             None if level == 0 => Some(Record::Leaf {
                 level,
                 entries: Vec::new(),
             }),
             None => None,
-        });
+        };
     }
     match base {
         None => {
@@ -341,7 +373,7 @@ fn write_bucket(
                 .filter(|entry| entry.child.is_some())
                 .collect();
             if entries.len() <= BUCKETS || level == MAXIMUM_LEVEL {
-                return leaf(level, entries).map(Some);
+                return Some(leaf(level, entries));
             }
             let mut split = vec![Vec::new(); BUCKETS];
             for entry in entries {
@@ -350,8 +382,8 @@ fn write_bucket(
             let buckets = split
                 .into_iter()
                 .map(|bucket| write_bucket(None, bucket, level + 1))
-                .collect::<Result<Vec<_>, Tie>>()?;
-            Ok(Some(Record::Branch { level, buckets }))
+                .collect();
+            Some(Record::Branch { level, buckets })
         }
         Some(Record::Branch {
             buckets: old_buckets,
@@ -363,15 +395,15 @@ fn write_bucket(
             }
             let mut buckets = Vec::with_capacity(BUCKETS);
             for (old, changes) in old_buckets.into_iter().zip(split) {
-                buckets.push(write_bucket(old, changes, level + 1)?);
+                buckets.push(write_bucket(old, changes, level + 1));
             }
             let size: usize = buckets.iter().flatten().map(Record::size).sum();
             let count = buckets.iter().flatten().count();
             if size > BUCKETS {
-                Ok(Some(Record::Branch { level, buckets }))
+                Some(Record::Branch { level, buckets })
             } else if count <= 1 {
                 match buckets.into_iter().flatten().next() {
-                    Some(bucket) => Ok(Some(bucket)),
+                    Some(bucket) => Some(bucket),
                     None => write_bucket(None, Vec::new(), level),
                 }
             } else {
@@ -382,9 +414,10 @@ fn write_bucket(
                     .map(|entry| Pending {
                         java: entry.name,
                         child: Some(entry.child),
+                        record: entry.record,
                     })
                     .collect();
-                leaf(level, list).map(Some)
+                Some(leaf(level, list))
             }
         }
         // A leaf (or a diff, which only stands at the top): rebuilt in
@@ -392,12 +425,12 @@ fn write_bucket(
         Some(base) => {
             let mut map = Vec::new();
             for entry in base.entries() {
-                put(&mut map, entry.name, entry.child);
+                put(&mut map, entry.name, entry.child, entry.record);
             }
             for entry in entries {
                 match entry.child {
                     None => map.retain(|kept: &Pending| kept.java != entry.java),
-                    Some(child) => put(&mut map, entry.java, child),
+                    Some(child) => put(&mut map, entry.java, child, entry.record),
                 }
             }
             write_bucket(None, map, level)
@@ -405,11 +438,16 @@ fn write_bucket(
     }
 }
 
-/// `writeMapLeaf`: the entries sorted by hash, then Java string.
-fn leaf(level: u32, entries: Vec<Pending>) -> Result<Record, Tie> {
-    let mut keyed: Vec<(u32, Vec<u16>, Entry)> = entries
+/// `writeMapLeaf`: the entries sorted as `MapEntry.compareTo` sorts them —
+/// hash, Java string, then the value's record identifier, which for two
+/// entries of one hash and string puts a stored value before a new one
+/// and new ones in the order they come (the order froe writes them in;
+/// module documentation).
+fn leaf(level: u32, entries: Vec<Pending>) -> Record {
+    let mut keyed: Vec<(u32, Vec<u16>, usize, Entry)> = entries
         .into_iter()
-        .map(|entry| {
+        .enumerate()
+        .map(|(position, entry)| {
             let hash = map_entry_hash(&entry.java);
             let units = java_name::java_units(&entry.java);
             let stored = java_name::stored_form(&entry.java).into_owned();
@@ -419,25 +457,74 @@ fn leaf(level: u32, entries: Vec<Pending>) -> Result<Record, Tie> {
             (
                 hash,
                 units,
+                position,
                 Entry {
                     name: stored,
                     hash,
                     child,
+                    record: entry.record,
                 },
             )
         })
         .collect();
-    keyed.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
-    if let Some(pair) = keyed
-        .windows(2)
-        .find(|pair| pair[0].0 == pair[1].0 && pair[0].1 == pair[1].1)
-    {
-        return Err(Tie(pair[0].2.name.clone()));
-    }
-    Ok(Record::Leaf {
+    keyed.sort_by(|left, right| {
+        (left.0, &left.1).cmp(&(right.0, &right.1)).then_with(|| {
+            match (left.3.record, right.3.record) {
+                (Some(first), Some(second)) => first.oak_order(&second),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => left.2.cmp(&right.2),
+            }
+        })
+    });
+    Record::Leaf {
         level,
-        entries: keyed.into_iter().map(|(_, _, entry)| entry).collect(),
-    })
+        entries: keyed.into_iter().map(|(_, _, _, entry)| entry).collect(),
+    }
+}
+
+/// The largest segment holding a stored value tied with a new one in a
+/// leaf of `children` — entries of one hash and key — and whether any
+/// such tie exists: the commit's writer must then draw its segments after
+/// that one, and in order.
+pub(super) fn tie_floor(children: &Children) -> (bool, Option<SegmentIdentifier>) {
+    let Children::Map(record) = children else {
+        return (false, None);
+    };
+    let mut tied = false;
+    let mut floor: Option<SegmentIdentifier> = None;
+    record.visit_leaves(&mut |entries| {
+        for pair in entries.windows(2) {
+            if pair[0].hash != pair[1].hash || pair[0].name != pair[1].name {
+                continue;
+            }
+            tied = true;
+            for entry in pair {
+                if let Some(record) = entry.record
+                    && floor.is_none_or(|floor| {
+                        record.segment.oak_order(&floor) == std::cmp::Ordering::Greater
+                    })
+                {
+                    floor = Some(record.segment);
+                }
+            }
+        }
+    });
+    (tied, floor)
+}
+
+impl Record {
+    fn visit_leaves(&self, visit: &mut dyn FnMut(&[Entry])) {
+        match self {
+            Self::Leaf { entries, .. } => visit(entries),
+            Self::Branch { buckets, .. } => {
+                for bucket in buckets.iter().flatten() {
+                    bucket.visit_leaves(visit);
+                }
+            }
+            Self::Diff { base, .. } => base.visit_leaves(visit),
+        }
+    }
 }
 
 /// An entry keyed by `name` holding the overlay child `child`.
@@ -446,6 +533,7 @@ fn entry_named(name: &str, child: &str) -> Entry {
         name: name.to_owned(),
         hash: map_entry_hash(name),
         child: child.to_owned(),
+        record: None,
     }
 }
 
