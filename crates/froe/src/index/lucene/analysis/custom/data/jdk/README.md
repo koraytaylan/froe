@@ -12,18 +12,24 @@ as it is.
 
 These files are embedded by:
 
-- `filters/thai/tables.rs`
 - `filters/collation/locales.rs`
-- `analyzers/legacy/lower_case.rs`, through `filters/thai/tables.rs`
 - the hyphenation XML reader (`xerces-encoding-map.txt`, `xml-chars.txt`)
 - `osgi/`
 
-| file | origin | extractor (`tests/fixtures/lucene-custom-analysis/`) | sha256 |
+| file | origin | extractor | sha256 |
 | --- | --- | --- | --- |
-| `thai/WordBreakIteratorData_th` | `jdk.localedata` resource `sun/text/resources/ext/WordBreakIteratorData_th`, copied verbatim | `ThaiBreakData.java` | `c295e2797a3cb07074c9f84a5b59fccf7328ca595659f8cfa5be46226b97b710` |
-| `thai/thai_dict` | `jdk.localedata` resource `sun/text/resources/ext/thai_dict`, copied verbatim; it derives from the IBM/ICU Thai word list | `ThaiBreakData.java` | `c5129c3875aecbdf860005efb4a720d94eddbd19e5ea63bbc1f0d378a9482e7a` |
-| `collation-rules.txt` | `CollationRules.DEFAULTRULES` plus the tailoring of each of the 39 `sun.text.resources.ext.CollationData_*` bundles | `CollationData.java` | `3bfe899a6cde9c914c1cb9d6b8db0271904d9b861d320dd3ddc1535622f3d20d` |
-| `WordBreakIteratorData` | `java.base` resource `sun/text/resources/WordBreakIteratorData` (18884 bytes), copied verbatim: the rules of the base word `BreakIterator` that `String.toLowerCase` consults for a final sigma (`fr_FR`, `nl_NL` and the root locale) | `WordBreakData.java` | `5357c31b14c2c32cf958131c80991e8fd91b5dc1a36e6da365bc3e795bcc2c94` |
+| `collation-rules.tsv` | public API only: `((RuleBasedCollator) Collator.getInstance(locale)).getRules()` for `Locale.ROOT` (row `root`) and every `Collator.getAvailableLocales()` entry; each distinct text after the root rules is a row `tailoring/N` (30), and each available locale a row `locale/L\|S\|C\|V` naming its tailoring (-1: the root rules) | `CollatorProbe.java data` (`tests/fixtures/clean-room/wp9-collator/`, WP9) | `a58fb703706afbac2e2742f9eb0d67b876412cad36d4c3e17634565465463e99` |
+
+`collation-rules.tsv` is a clean-room harness vector file (see
+`docs/clean-room/harness.md` for the escaping): run the probe through
+`tests/fixtures/clean-room/run-probe.sh` with this file as its output to
+regenerate it.
+
+The word `BreakIterator` data (the base and Thai rules and the Thai
+dictionary) is no longer kept here either: `crates/froe/src/java/break_iterator/`
+carries a black-box model of both iterators and the Thai word list, the
+word set of the image's `thai_dict` (licence:
+`LICENSES/thai-dictionary.txt`; see `docs/clean-room/provenance.md`, WP8).
 
 `java.lang.Character` and `java.text.Normalizer` data is no longer kept
 here: the shared Unicode foundation, `crates/froe/src/java/unicode/`,
@@ -50,11 +56,11 @@ regenerated with `tests/fixtures/lucene-custom-analysis/gen-osgi/`; see
   copied verbatim: 6,022 bytes, sha256
   `431f5dede5119d3b9f0a13b49e2f41a7e693c74733e7bdfb553809c80ef554bf`.
 
-To regenerate a file, run its extractor with the fixture directory's
-`run.sh`.
+To regenerate an `osgi` file, run its extractor with the fixture
+directory's `run.sh`.
 
-`docs/analysis/lucene-thai-word-filter.md` and
-`docs/analysis/lucene-collation.md` describe the formats. The test fixture
+`docs/analysis/lucene-thai-word-filter.md` describes its format;
+`docs/clean-room/spec-java-collator.md` covers the collator. The test fixture
 `tests/fixtures/lucene-custom-analysis/collation-locales.txt` (the image's
 bundle resolution for 8680 locale triples) also records JDK behaviour. It
 is used only by tests.

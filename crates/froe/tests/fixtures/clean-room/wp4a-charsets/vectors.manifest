@@ -10,3 +10,5 @@ CharsetTablesProbe.java   ../../../../src/java_charset/data/single-byte.tsv  sin
 CharsetTablesProbe.java   unicode.tsv.gz                                unicode
 CharsetTablesProbe.java   unicode-fuzz-seed-20261211.tsv.gz             fuzz 20261211 20000
 ReaderProbe.java          reader.tsv.gz
+BufferedReaderProbe.java  buffered-reader.tsv.gz
+BufferedReaderProbe.java  buffered-reader-fuzz-seed-20261212.tsv.gz      fuzz 20261212 5000

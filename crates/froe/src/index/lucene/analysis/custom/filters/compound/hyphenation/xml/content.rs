@@ -9,6 +9,7 @@ use super::chars;
 use super::dtd::EntityDeclaration;
 use super::entities::ExternalReference;
 use super::input::{EntityKind, OpenElement, Scanner, is_space};
+use super::limits::TextEnd;
 use super::loads::Scan;
 use super::namespaces::{self, QualifiedName, TagAttribute};
 
@@ -67,6 +68,9 @@ impl Scanner<'_> {
                 None => return Err(self.unexpected_end()),
                 Some(0x3C) => {
                     self.advance();
+                    if self.peek_at(0) != Some(u16::from(b'/')) {
+                        self.text_ended()?;
+                    }
                     self.markup_depth += 1;
                     self.scan_markup()?;
                     if self.elements.is_empty() {
@@ -74,7 +78,11 @@ impl Scanner<'_> {
                     }
                 }
                 Some(0x26) => {
-                    self.advance();
+                    if self.text_crossed() {
+                        self.text_ended()?;
+                    }
+                    self.uncounted(|scanner| Ok(scanner.advance()))?;
+                    self.text_ended()?;
                     self.markup_depth += 1;
                     self.scan_reference()?;
                 }
@@ -101,6 +109,7 @@ impl Scanner<'_> {
             return Err(self.expected(CONTENT_MARKUP));
         }
         if self.skip_char(b'/')? {
+            self.text_ended()?;
             return self.scan_end_element();
         }
         if self.name_starts_here() {
@@ -114,31 +123,47 @@ impl Scanner<'_> {
     /// more — one `characters` call.
     fn scan_text(&mut self) -> Result<(), XmlError> {
         let previous = self.set_scan(Scan::Text);
-        let chunk = self.scan_text_calls();
+        if self.text_continues() {
+            // The second call of an event whose first ran to the end of
+            // the entity inside this one: the event ends here.
+            let mut chunk = Vec::new();
+            let scanned = self.scan_content_call(&mut chunk);
+            self.set_scan(previous);
+            scanned?;
+            self.text_scanned(&chunk, TextEnd::Second)?;
+            return self.deliver(&chunk, true);
+        }
+        let scanned = self.scan_text_calls();
         self.set_scan(previous);
-        self.deliver(&chunk?, true)
+        let (chunk, ending) = scanned?;
+        self.text_scanned(&chunk, ending)?;
+        self.deliver(&chunk, true)
     }
 
-    fn scan_text_calls(&mut self) -> Result<Vec<u16>, XmlError> {
+    /// The character data, and how its event ended: whether the first
+    /// `scanContent` call ran to the entity's end (where the second goes on
+    /// in the entity around it), or a second call made it.
+    fn scan_text_calls(&mut self) -> Result<(Vec<u16>, TextEnd), XmlError> {
         let mut chunk = Vec::new();
         let stop = self.scan_content_call(&mut chunk)?;
         match self.peek()? {
-            None | Some(0x3C) => return Ok(chunk),
+            None => return Ok((chunk, TextEnd::Crossing)),
+            Some(0x3C) => return Ok((chunk, TextEnd::First)),
             Some(_) => {}
         }
         match stop {
             Some(0x5D) => self.scan_brackets(&mut chunk)?,
-            Some(0x26) => return Ok(chunk),
+            Some(0x26) => return Ok((chunk, TextEnd::First)),
             Some(unit) if !self.line_end_here() && !chars::is_content(unit, self.xml11) => {
                 self.take_valid(&mut chunk, |code| {
                     format!("An invalid XML character (Unicode: 0x{code}) was found in the element content of the document.")
                 })?;
-                return Ok(chunk);
+                return Ok((chunk, TextEnd::First));
             }
             _ => {}
         }
         self.scan_content_call(&mut chunk)?;
-        Ok(chunk)
+        Ok((chunk, TextEnd::Second))
     }
 
     /// `XMLEntityScanner.scanContent`: line ends first, then content
@@ -146,6 +171,10 @@ impl Scanner<'_> {
     /// (`None` at the buffer's end, or after line ends stopping one short
     /// of it).
     fn scan_content_call(&mut self, chunk: &mut Vec<u16>) -> Result<Option<u16>, XmlError> {
+        self.checked_once(|scanner| scanner.scan_content_once(chunk))
+    }
+
+    fn scan_content_once(&mut self, chunk: &mut Vec<u16>) -> Result<Option<u16>, XmlError> {
         self.enter_text()?;
         if self.peek()?.is_some() && self.line_end_here() && self.take_line_ends(chunk)? {
             return Ok(None);
@@ -190,17 +219,20 @@ impl Scanner<'_> {
             format!("An invalid XML character (Unicode: 0x{code}) was found in the CDATA section.")
         })?;
         self.markup_depth -= 1;
+        self.node_made()?;
         self.deliver(&data, false)
     }
 
     /// A reference in content after `&`.
     fn scan_reference(&mut self) -> Result<(), XmlError> {
-        if self.skip_char(b'#')? {
-            let value = self.scan_character_reference()?;
+        if self.uncounted(|scanner| scanner.skip_char(b'#'))? {
+            let value = self.uncounted(Self::scan_character_reference)?;
+            self.character_reference_resolved(value.len())?;
             self.markup_depth -= 1;
+            self.node_made()?;
             return self.deliver(&value, true);
         }
-        let name = self.scan_entity_name()?;
+        let name = self.uncounted(|scanner| scanner.scan_entity_name(false))?;
         if let Some(EntityDeclaration::External { unparsed: true, .. }) = self.grammar.entity(&name)
         {
             return Err(self.fatal(format!(
@@ -210,7 +242,9 @@ impl Scanner<'_> {
         }
         self.markup_depth -= 1;
         if let Some(unit) = built_in(&name) {
-            return self.deliver(&[unit], true);
+            self.reference_resolved(1)?;
+            self.deliver(&[unit], true)?;
+            return self.node_made();
         }
         let Some(replacement) = self.entity_text(&name, false)? else {
             return Ok(());
@@ -219,6 +253,7 @@ impl Scanner<'_> {
         match replacement {
             Replacement::Internal(text) => {
                 self.push_entity(name.clone(), text);
+                self.entity_started()?;
                 self.check_standalone(&name)?;
             }
             Replacement::External {
@@ -248,9 +283,15 @@ impl Scanner<'_> {
         Ok(())
     }
 
-    /// An entity reference's name and `;`.
-    fn scan_entity_name(&mut self) -> Result<Vec<u16>, XmlError> {
-        let Some(name) = self.scan_name()? else {
+    /// An entity reference's name and `;`, the `;` not counted; the name
+    /// counted in an attribute value (`counted`).
+    fn scan_entity_name(&mut self, counted: bool) -> Result<Vec<u16>, XmlError> {
+        let name = if counted {
+            self.counted(Self::scan_name)?
+        } else {
+            self.scan_name()?
+        };
+        let Some(name) = name else {
             return Err(self.expected(
                 "The entity name must immediately follow the '&' in the entity reference.",
             ));
@@ -393,6 +434,7 @@ impl Scanner<'_> {
             }
             return Err(self.fatal(CONTENT_MARKUP));
         };
+        self.node_made()?;
         self.last_element_name = Some(name.raw.clone());
         let validator = self.doctype.present;
         if !validator {
@@ -419,9 +461,11 @@ impl Scanner<'_> {
             }
             let mut attribute = self.scan_attribute(&name.raw, &attributes)?;
             if !validator {
+                self.check_namespace_uri(&attribute.name.raw, &attribute.value)?;
                 self.declare_while_scanning(&name.raw, &mut attribute, &mut xmlns_declared)?;
             }
             attributes.push(attribute);
+            self.check_attribute_count(&name.raw, attributes.len())?;
         };
         if validator {
             for (raw, value) in self.grammar.defaults(&name.raw, &attributes) {
@@ -474,6 +518,7 @@ impl Scanner<'_> {
             }
             return Err(self.fatal(unterminated(element)));
         };
+        self.node_made()?;
         self.last_attribute_name = Some(name.raw.clone());
         self.skip_spaces()?;
         if !self.skip_char(b'=')? {
@@ -540,7 +585,8 @@ impl Scanner<'_> {
             }
             entered = false;
             let before = value.len();
-            let stop = self.scan_literal_call(quote, depth, &mut value)?;
+            let stop =
+                self.checked_once(|scanner| scanner.scan_literal_call(quote, depth, &mut value))?;
             if namespace {
                 self.check_name_limit(value.len() - before, None)?;
             }
@@ -615,18 +661,26 @@ impl Scanner<'_> {
         value: &mut Vec<u16>,
     ) -> Result<(), XmlError> {
         if unit == u16::from(b'&') {
-            self.advance();
-            if self.skip_char(b'#')? {
-                value.extend(self.scan_character_reference()?);
+            self.uncounted(|scanner| Ok(scanner.advance()))?;
+            if self.uncounted(|scanner| scanner.skip_char(b'#'))? {
+                let resolved = self.uncounted(Self::scan_character_reference)?;
+                self.character_reference_resolved(resolved.len())?;
+                value.extend(resolved);
                 return Ok(());
             }
             self.note_external_markup();
-            let entity = self.scan_entity_name()?;
+            let entity = self.uncounted(|scanner| scanner.scan_entity_name(true))?;
             if let Some(unit) = built_in(&entity) {
+                // `resolveCharacter` counts `>` and `"` once more.
+                if unit == u16::from(b'>') || unit == u16::from(b'"') {
+                    self.reference_resolved(1)?;
+                }
+                self.reference_resolved(1)?;
                 value.push(unit);
             } else if let Some(Replacement::Internal(text)) = self.entity_text(&entity, true)? {
                 self.check_recursion(&entity)?;
                 self.push_entity(entity.clone(), text);
+                self.entity_started()?;
                 self.check_standalone(&entity)?;
             }
             return Ok(());
@@ -645,6 +699,26 @@ impl Scanner<'_> {
                 text(element)
             )
         })
+    }
+
+    /// Hands `text` to `characters`, unless it is whitespace in
+    /// element-only content, which Xerces reports as ignorable.
+    pub(super) fn deliver(
+        &mut self,
+        text: &[u16],
+        ignorable_candidate: bool,
+    ) -> Result<(), XmlError> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let in_element_content = self
+            .elements
+            .last()
+            .is_some_and(|element| element.element_content);
+        if ignorable_candidate && in_element_content && text.iter().all(|&unit| is_space(unit)) {
+            return Ok(());
+        }
+        self.handler.characters(text).map_err(XmlError::Handler)
     }
 
     /// `scanEndElement` after `</`.

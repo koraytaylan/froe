@@ -50,6 +50,10 @@ pub(crate) struct WrittenRoots {
     tied: bool,
     floor: Option<SegmentIdentifier>,
     write_orders: BTreeMap<&'static str, Vec<String>>,
+    /// The roots whose commit write leaves two entries of one key in a
+    /// leaf: the map as that write left it, which the commit's writer
+    /// writes record for record (`EditTree::committed_maps`).
+    committed: BTreeMap<&'static str, Children>,
 }
 
 /// What the commit's writer must keep for a tie: segments after `floor`
@@ -135,14 +139,40 @@ impl EditTree<'_> {
                     targets.push(entry.name);
                 }
             }
-            if !targets.is_empty() {
+            let written = if targets.is_empty() {
+                written
+            } else {
                 let present = self.present_names(root)?.unwrap_or_default();
                 let after = written.write(&targets, &present);
                 let after = self.place(root, &after)?;
-                self.java_names.roots.insert(root, after);
+                self.java_names.roots.insert(root, after.clone());
+                after
+            };
+            if tie_floor(&written).0 {
+                self.java_names.committed.insert(root, written);
             }
         }
         Ok(())
+    }
+
+    /// The authorizable roots whose map the commit writes as Oak's writes
+    /// of the session left it, record for record: one whose leaf holds two
+    /// entries of one key. Oak's commit writes each root's map over the
+    /// map its last flush wrote — a diff record over a leaf the flush
+    /// merged, say — and a fresh map of the same entries would differ in
+    /// which entry a later write keeps (`super::oak_map`).
+    pub(super) fn committed_maps(&self) -> Vec<(ContentPath, Children)> {
+        self.java_names
+            .committed
+            .iter()
+            .map(|(root, children)| {
+                (
+                    ContentPath::parse(root)
+                        .unwrap_or_else(|_| unreachable!("an authorizable root is a valid path")),
+                    children.clone(),
+                )
+            })
+            .collect()
     }
 
     /// What a tie asks of the commit's writer (`WrittenRoots`), if any

@@ -39,8 +39,8 @@ writes the inputs under `<work>/in/thai/` and two jobs files,
 and the outputs under `<work>/out/thai/` are copied here.
 
 The inputs are seeded (`random.Random(0x7A1…0x7A4)`). Words come from the
-JDK's own `thai_dict`, which the generator decodes from froe's embedded
-copy (31,992 words over a 70-character alphabet): dictionary words joined
+JDK's own `thai_dict`, which the generator reads from froe's word list
+`src/java/break_iterator/thai-words.txt` (31,992 words over a 70-character alphabet): dictionary words joined
 with random Thai syllables, random characters of the dictionary alphabet,
 and noise — spaces, punctuation, ASCII and Thai digits, `ๆ`, `ฯ`, lone tone
 marks and vowels, U+200B, U+00A0, U+3000, U+FFFF (the iterator's `DONE`

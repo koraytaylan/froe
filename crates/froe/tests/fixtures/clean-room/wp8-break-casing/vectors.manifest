@@ -1,0 +1,14 @@
+# How every vector file of WP8 (spec-java-breakiterator.md,
+# spec-java-string-character.md §3) was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# The data froe's word iterators load (src/java/break_iterator/word-break.txt
+# and thai-words.txt) is not a probe output: see docs/clean-room/provenance.md
+# (WP8) for how it was fitted and extracted; `WordBreakProbe.java classes
+# LOCALE` reproduces the class signatures it starts from.
+# PROBE                 OUTPUT                                  ARGS
+WordBreakProbe.java     word-break-hand.tsv                     hand
+WordBreakProbe.java     root-fuzz-seed-20261212.tsv.gz          fuzz root 20261212 10000
+WordBreakProbe.java     th-fuzz-seed-20261212.tsv.gz            fuzz th 20261212 20000
+CasingProbe.java        casing-hand.tsv                         hand
+CasingProbe.java        casing-context.tsv.gz                   context
+CasingProbe.java        casing-fuzz-seed-20261212.tsv.gz        fuzz 20261212 10000

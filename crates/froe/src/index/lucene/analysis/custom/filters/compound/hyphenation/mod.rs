@@ -66,6 +66,15 @@ pub(crate) fn load(
                 crate::index::lucene::analysis::custom::HYPHENATION_GRAMMAR_PREFIX
             )));
         }
+        Err(XmlError::Undecidable(cause, what)) => {
+            return Err(AnalysisError::Undecidable(
+                cause,
+                format!(
+                    "{}{system_id}: {what}",
+                    crate::index::lucene::analysis::custom::HYPHENATION_GRAMMAR_PREFIX
+                ),
+            ));
+        }
     }
     tree.finish()?;
     Ok(tree)

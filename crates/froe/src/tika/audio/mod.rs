@@ -5,12 +5,12 @@
 //! The parser writes no text: its output is the XHTML head, one newline per
 //! metadata value, so what matters is which metadata names it sets, and
 //! whether the parse throws. `AudioSystem` asks each `AudioFileReader`
-//! provider in turn — `JDK13Services.getProviders` reverses `java.desktop`'s
-//! `provides` list, and the image adds none — until one answers:
+//! provider of the image in turn (spec-java-sound.md §2.2) until one
+//! answers:
 //! `WaveExtensibleFileReader`, `WaveFloatFileReader`, `WaveFileReader`,
 //! `SoftMidiAudioFileReader`, `AuFileReader`, `AiffFileReader`. Each starts
 //! from the beginning of the stream; an `UnsupportedAudioFileException` (and
-//! an `EOFException`, which `SunFileReader` turns into one) passes to the
+//! an `EOFException`, which the chain reports as one) passes to the
 //! next, anything else fails the parse (`CompositeParser` wraps it in a
 //! `TikaException`): an `ArithmeticException` for an extensible WAVE whose
 //! block align is 0, an `IllegalArgumentException` for a MIDI header
@@ -24,9 +24,13 @@
 //! `channelMask` and `validBitsPerSample`; no reader sets file properties.
 //! A MIDI file reads as 44.1 kHz 16-bit stereo PCM.
 
+mod aiff;
+mod au;
 mod riff;
 mod stream;
-mod sun;
+#[cfg(test)]
+mod tests;
+mod wave;
 
 use super::jlang::float_to_string;
 use super::metadata::Metadata;
@@ -144,10 +148,10 @@ fn audio_file_format(content: &[u8]) -> Step<Option<Format>> {
     let readers: [fn(&mut Stream<'_>) -> Read<Format>; 6] = [
         riff::wave_extensible,
         riff::wave_float,
-        sun::wave,
+        wave::wave,
         soft_midi,
-        sun::au,
-        sun::aiff,
+        au::au,
+        aiff::aiff,
     ];
     for reader in readers {
         match reader(&mut Stream::new(content)) {

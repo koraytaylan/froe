@@ -10,7 +10,7 @@
 //! reads them as they stand when it runs, as Java's argument evaluation
 //! does.
 
-use super::jvm::{is_letter, is_upper_case, lower_case_with_locale};
+use super::jdk_text::{is_letter, is_upper_case, lower_case_with_locale};
 
 /// Which of the stemmer's strings a rule reads.
 #[derive(Clone, Copy)]

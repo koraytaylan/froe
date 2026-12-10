@@ -263,7 +263,7 @@ impl Scanner<'_> {
         })?;
         if self.skip_char(b'>')? {
             self.markup_depth -= 1;
-            return Ok(());
+            return self.node_made();
         }
         Err(self.expected("The string \"--\" is not permitted within comments."))
     }
@@ -292,7 +292,7 @@ impl Scanner<'_> {
         if !self.skip_spaces()? {
             if self.skip_string("?>")? {
                 self.markup_depth -= 1;
-                return Ok(());
+                return self.node_made();
             }
             return Err(self.expected(
                 "White space is required between the processing instruction target and data.",
@@ -303,7 +303,7 @@ impl Scanner<'_> {
             format!("An invalid XML character (Unicode: 0x{code}) was found in the processing instruction.")
         })?;
         self.markup_depth -= 1;
-        Ok(())
+        self.node_made()
     }
 
     /// `scanDoctypeDecl` after `<!DOCTYPE`, the internal subset, and then
@@ -331,6 +331,7 @@ impl Scanner<'_> {
         self.doctype.scanning = self.skip_char(b'[')?;
         if self.doctype.scanning {
             self.scan_declarations()?;
+            self.internal_subset_scanned();
             if !self.skip_char(b']')? {
                 return Err(self.dtd_driver_error(format!(
                     "The document type declaration for root element type \"{root}\" must be closed with ']'."

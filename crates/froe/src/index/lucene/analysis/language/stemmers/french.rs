@@ -5,7 +5,7 @@
 //! `Character.isLetter(char)` — the running JVM's — whether a unit is one.
 
 use super::buffer::{delete, ends_with, fold, unit};
-use super::jvm::is_letter;
+use super::jdk_text::is_letter;
 
 fn at(s: &[u16], index: usize, character: char) -> bool {
     s[index] == unit(character)

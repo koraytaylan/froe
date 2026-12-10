@@ -284,6 +284,7 @@ fn perturb<Sink: SegmentSink>(
                     }],
                     property_removals: Vec::new(),
                     child_edits: crate::writer::commit::ChildEdits::new(),
+                    child_map: None,
                 },
             )?
         }

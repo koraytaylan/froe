@@ -33,10 +33,11 @@ mod external;
 #[cfg(test)]
 mod image_cases;
 mod input;
-mod jar;
-mod java_uri;
 mod jdk_reader;
 mod jrt;
+#[cfg(test)]
+mod limit_cases;
+mod limits;
 mod loads;
 mod namespaces;
 #[cfg(test)]
@@ -47,7 +48,6 @@ mod subset;
 #[cfg(test)]
 mod sweep;
 mod system_id;
-mod url;
 #[cfg(test)]
 mod vector_cases;
 mod version;
@@ -87,6 +87,8 @@ pub(crate) enum XmlError {
     Handler(JavaException),
     /// Something the port does not reproduce.
     Unsupported(Unsupported),
+    /// An outcome the named cause decides (`crate::tika::Undecidable`).
+    Undecidable(crate::tika::Undecidable, String),
     /// A cut-dependent JDK reader's reads chose another decoding than the
     /// run read it with: the parse runs again with what they gave.
     Rerun,

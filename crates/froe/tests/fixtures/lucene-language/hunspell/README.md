@@ -72,9 +72,9 @@ Three programs, each run in the image like this:
       -c 'cd /work && javac -d . <Program>.java && java <options> -cp . <Program> <arguments>'
 
 * `CharsetTables.java` (every charset of `Charset.availableCharsets()`
-  with its aliases) and `CharsetTries.java` with `pack_charsets.py` (each
-  decoder as byte tries, one per state) made the tables froe decoded with
-  before `crate::java_charset` replaced them; their output is no longer
+  with its aliases) made, with two programs since deleted (byte tries
+  per decoder state), the tables froe decoded with before
+  `crate::java_charset` replaced them; its output is no longer
   committed.
 * `CharsetVectors.java` decodes seeded random byte streams — mostly text
   the charset itself encoded, then mutated — the way the dictionary reads

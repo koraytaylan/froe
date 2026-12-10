@@ -143,6 +143,18 @@ Every byte maps to the unit of the same value. Never an error.
 - The complete per-pair outcome is captured by a 256×256 black-box
   table (unit, or error kind + length), which is exact because the
   decoder is stateless.
+- **`Big5` depends on the JVM's history (decision O2).** In a fresh JVM,
+  `Big5` rejects `F9 D6`–`F9 DC`: `F9` is malformed 1 and the next byte
+  starts a new step (`F9 D9` -> `FFFD FFFD`). Once the same JVM has
+  decoded anything with `x-Big5-Solaris` (`Charset.forName` alone does
+  not do it), `Big5` maps those seven pairs as `x-Big5-Solaris` does,
+  to U+7881, U+92B9, U+88CF, U+58BB, U+6052, U+7CA7, U+5AFA; `F9 DD`
+  stays malformed. Coordinator decision O2 (2026-12-10): "Big5's
+  F9D6–F9DC change after the JVM has used x-Big5-Solaris is JVM history
+  (a decided cause per the owner's rules); froe reproduces a fresh JVM,
+  documented in the spec and SCOPE/ARCHITECTURE where JVM-history causes
+  are listed." froe's `Big5` is the fresh-JVM one; a vector run that
+  used `x-Big5-Solaris` before `Big5` must not pin these seven pairs.
 
 #### 2.3.5 DB-ONLY — pairs only (`JIS_X0212-1990`, `x-JIS0208`, `x-IBM300`, `x-IBM834`)
 No single-byte characters: every position consumes a pair. An unmapped
@@ -231,8 +243,14 @@ is unmappable length 2 unless its lead is `8E`/`8F` (malformed 1).
   -> malformed 2. An incomplete escape waits.
 - `0E` (SO): halfwidth katakana mode, remembering the current mode;
   `0F` (SI): back to the remembered mode.
-- Katakana modes: byte `21`–`5F` -> U+FF40 + byte value (`21` -> U+FF61);
-  bytes above `5F` -> malformed 1.
+- Katakana modes (after `0E`, or after `ESC ( I`; both decode alike):
+  every byte `00`–`5F` other than `0E`, `0F` and `1B` -> U+FF40 + byte
+  value, control bytes included (`21` -> U+FF61, `0A` -> U+FF4A);
+  `60`–`FF` -> malformed 1. With no output room, `60`–`7F` report
+  overflow first and `80`–`FF` report malformed first. (Probed:
+  `trie/ISO-2022-JP/kana/` rows of `java_charset/data/multi-byte.tsv`.)
+- State: one mode (ASCII, Roman, katakana, JIS X 0208, JIS X 0212) plus
+  the mode `0E` saved; an escape sets the mode only.
 - JIS X 0208/0212 modes: pairs; unmapped -> unmappable 2; a single byte
   left waits (at end: malformed 1). The windows variants use Microsoft
   tables.
@@ -276,13 +294,25 @@ context rules; these are observable and must be pinned by vectors:
   the next character.
 - Halant + halant -> halant, ZWNJ (U+200C); halant + nukta -> halant,
   ZWJ (U+200D) (verify by probe: exact unit sequence).
-- An unmapped byte is unmappable 1, except that when a character is
-  held back the held character is written first (verify by probe).
+- An unmapped byte with no character held is unmappable 1. With a
+  character held, the decoder writes the held character and then
+  U+FFFF, as ordinary output with **no error** even under REPORT
+  (`A1 81` -> `0901 FFFF`).
+- Bytes `EF` and `F0` with no character held write U+FFFD as ordinary
+  output (no error) and swallow the next byte (`EF 41` and `F0 41` ->
+  `FFFD FFFD`). After a held character, `EF` writes the held character
+  and one U+FFFD (`A1 EF` -> `0901 FFFD`). (Probed: `iscii/` vectors of
+  `iscii-pairs.tsv.gz`; the full behaviour is the probe-explored state
+  machine `java_charset/data/iscii.tsv`.)
+- `reset()` (O1, nothing froe does depends on it): the image's reset
+  appears not to clear a held character. froe creates a fresh decoder
+  for every decode and every reader, and its reset returns to the
+  initial state; no vector pins the image's behaviour.
 - **End of stream differs by API**: a whole-array decode writes a held
   character at the end (`41 A1` -> `0041 0901`); `InputStreamReader`
   drops it (`41 A1` -> `0041`), because the reader resets rather than
   flushes at end of stream (pinned by `java_charset/tests/mod.rs`
-  test `the_earlier_port_families_decode_through_the_driver`).
+  test `the_multi_byte_families_decode_through_the_driver`).
 
 #### 2.3.15 x-JISAutoDetect
 Decodes Japanese text in an encoding it guesses once per stream:
@@ -441,28 +471,50 @@ read past its end.
 ### 2.5 `BufferedReader` behaviour
 
 1. 8192-unit buffer, filled by one `read` of the underlying reader into
-   the whole free buffer.
+   the whole free buffer, repeated while that read answers 0. After the
+   end (-1) every later call that needs units asks the reader again;
+   nothing remembers the end. (Probed, WP4a follow-up:
+   `BufferedReaderProbe.java`, `buffered-reader.tsv.gz`,
+   `buffered-reader-fuzz-seed-20261212.tsv.gz`; a scripted reader logs
+   every `read` and `ready()` call.)
 2. `read()` returns the next unit, filling when empty; -1 at end.
-3. `read(cbuf, off, len)`: if the buffer is empty, `len >= 8192` and no
-   mark is set, it reads directly from the underlying reader; otherwise
-   it copies from the buffer (filling if empty). Then, while fewer than
-   `len` units were delivered and the underlying reader is `ready()`, it
-   repeats. Returns -1 only if nothing was available at all.
+   `skip(n)` consumes across fills until `n` units or the end, without
+   consulting `ready()`.
+3. `read(cbuf, off, len)`: if the buffer is empty, `len >= 8192`, no
+   mark is set and no `\n` is owed to a line that ended at `\r` (item 5),
+   it reads directly from the underlying reader; otherwise it copies from
+   the buffer (filling if empty). Then, while the last step delivered at
+   least one unit, fewer than `len` units were delivered and the
+   underlying reader is `ready()`, it repeats. A step that delivers 0
+   units (the reader below answering 0 to a direct read) ends the loop at
+   once **without** a `ready()` call; a first step of 0 returns 0
+   (probed: `fuzz/0`, `fuzz/41`, `pick/360`). Returns -1 only if nothing
+   was available at all. Whether a read of exactly 8192 units goes direct
+   or through a fill is not observable: both ask the reader below for
+   8192. An exception of the reader below propagates unchanged, and the
+   units this call had already gathered are lost.
 4. `mark(limit)` / `reset()`: reset returns to the mark if the mark is
    still valid; a mark becomes invalid only when a fill happens after
    `limit` or more units have been read past it (so with `mark(1)`,
    reading one unit and resetting always works if no fill happened in
-   between). When the limit exceeds the buffer size the buffer grows to
-   the limit. `reset()` without a valid mark throws
-   `IOException("Mark invalid")`, and with no mark ever set
-   `IOException("Stream not marked")` (verify messages by probe). MIF
-   relies on this (`tika/mif/mod.rs`, `docs/analysis/tika-docs.md`
-   "Version").
+   between). A fill that keeps a marked stretch moves it to the buffer's
+   front and reads only into the space left; when the limit exceeds the
+   buffer size the buffer grows to the limit at that fill. `reset()`
+   keeps the mark, so it can be reset to again. `reset()` without a valid
+   mark throws `IOException("Mark invalid")`, and with no mark ever set
+   `IOException("Stream not marked")` (both probed). MIF relies on this
+   (`tika/mif/mod.rs`, `docs/analysis/tika-docs.md` "Version").
 5. `readLine()`: a line ends at `\n`, `\r`, or `\r\n` (Javadoc); the
    terminator is not returned; a final line without a terminator is
    returned; no empty line after a final terminator; `null` at end.
    A `\r` at the end of one fill followed by `\n` at the start of the
-   next is still one terminator.
+   next is still one terminator. More generally, a line ended at `\r`
+   makes the next `read()`, `read(cbuf…)`, `readLine()`, `skip()` and
+   `ready()` drop a `\n` that comes next, even when it arrives with a
+   later fill. In that state `ready()` with an empty buffer asks the
+   reader below `ready()`, fills only if it says true, and then answers
+   from the buffer or a second `ready()` call. `mark` records the state
+   and `reset` restores it.
 6. Tika's `AutoDetectReader` pattern used by froe: `mark(1)`, read one
    unit, `reset()` unless it was U+FEFF.
 
@@ -572,15 +624,11 @@ All probes run in the image with public API only
 
 ## 5. Data that stays and data to regenerate
 
-- `crates/froe/src/java_charset_legacy/data/charsets.bin` (moved there by
-  WP4a; WP4a's own families use the probe-generated
-  `java_charset/data/single-byte.tsv` and `names.tsv`, and only the
-  earlier port's multi-byte decoders still read it) is a reflection dump
-  of JDK decoder **private fields** (field names, row-sharing identity,
-  internal probe methods); its key layout mirrors JDK internals. The
-  mapping *data* is permissible, but the clean implementation should
-  consume a table regenerated by probe 2 (public API only), so no JDK
-  structure leaks through the format.
+- The reflection dump `charsets.bin` and its generator are retired:
+  the dump was deleted with the earlier multi-byte port in WP4b, and
+  the generator after the WP4b review. Every decoder now reads
+  probe-generated data (public API only): `java_charset/data/names.tsv`,
+  `single-byte.tsv`, `multi-byte.tsv`, `gb18030.tsv` and `iscii.tsv`.
 - Black-box vectors (keep): `tests/fixtures/java_charset/hashes.tsv`,
   `malformed.tsv`, `roundtrip.tsv`; `tests/fixtures/tika/charsets.txt`,
   `charset-decodes.txt`; `tests/fixtures/lucene-custom-analysis/jdk-decoders.txt`;

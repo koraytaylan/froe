@@ -58,6 +58,7 @@ crate reproduces the exact Java behaviour.
 | R21 | Collation rule pre-normalisation | `collation/quotation.rs` | 456 | `NormalizerImpl` (single-quotation decomposition) | GPLv2+CE + IBM/ICU | same | same | no | spec-java-collator |
 | R22 | Collation tables | `collation/tables.rs` | 434 | `RBTableBuilder`, `RBCollationTables`, `UCompactIntArray`, `ComposedCharIter` | GPLv2+CE + Taligent/IBM | same | same | no | spec-java-collator |
 | R23 | Collation elements and keys | `collation/elements.rs` | 246 | `CollationElementIterator`, `RuleBasedCollator` | GPLv2+CE + Taligent/IBM | same | same | no | spec-java-collator |
+| R23b | Collation key building (found in the WP9 review, 2026-12-11; the file was taken as Lucene-side and kept) | `collation/collator.rs` `Collator::key` (the level runs, ignorable offsets, French reversal and level assembly) | ~55 | `RuleBasedCollator` (collation keys) | GPLv2+CE + Taligent/IBM | `collationKey` filter | `collation.*` vectors, `wp9-collator/collator-hand.tsv.gz` | no | spec-java-collator §6.2 |
 | R24 | Collation NFD/NFKD | `collation/normalizer.rs` | 240 | `NormalizerBase` | GPLv2+CE + IBM/ICU | same | same | yes: `unicode-normalization` / `icu_normalizer` pinned to Unicode 15.0 | spec-java-normalizer |
 | R25 | Thai dictionary break iterator | `LA/custom/filters/thai/breaker.rs`, `thai/tables.rs` | 445 + 343 | `RuleBasedBreakIterator`, `DictionaryBasedBreakIterator`, `BreakDictionary`, `CompactByteArray`, `SupplementaryCharacterData` | GPLv2+CE + Taligent/IBM | `thaiword`, `ThaiAnalyzer`, final sigma | `thai.*`, `lucene-language/thai/data.z`, `lower-case-sigma.vectors.txt` | no (UAX #29 differs) | spec-java-breakiterator |
 | R26 | Base word break iterator (2nd port) | `LA/language/stemmers/word_breaks.rs` | 286 | `RuleBasedBreakIterator`, `StringCharacterIterator` | GPLv2+CE + Taligent/IBM | stemmers, Hunspell lower-casing | stemmers `data.z` | no | spec-java-breakiterator |
@@ -75,8 +76,10 @@ crate reproduces the exact Java behaviour.
 | R38 | URL parse and open | `HX/url.rs` | 825 | `URL`, `URLStreamHandler`, `sun.net.www.ParseUtil`, `IPAddressUtil`, protocol handlers | GPLv2+CE | hyphenation entity resolution | `url.rs` tests, `hyphenation-xml*.txt` | no | spec-java-net-uri-url |
 | R39 | `jar:` and `jrt:` connections | `HX/jar.rs`, `HX/jrt.rs` | 272 | `JarURLConnection`, `URLJarFile`, `JavaRuntimeURLConnection`, `ImageReader` | GPLv2+CE | `url.rs` | `hyphenation-xml-image-files.expected.txt` | no | spec-java-net-uri-url |
 | R40 | `file:` opener, `File` normalisation | `HX/external.rs`, normalisation in `LA/custom/image_files.rs` | ~174 | `FileURLConnection`, `UnixFileSystem.normalize` | GPLv2+CE | hyphenation, MappingCharFilter | `mapping-image-files.*`, `image-file-exists.txt` | trivial | spec-java-net-uri-url |
+| R35b | IPv6 literal parser (found in the WP12 review, 2026-12-11) | `java/net/uri.rs` `ipv6`, `after_gap`, `hex_sequence` (and the `hex_digits`/`at_gap` helpers they use) | ~110 | `java.net.URI` (the IPv6 reference parser) | GPLv2+CE | `java::net` URI parsing (U1, U2, U3) | `java/net/tests.rs` `uri*.tsv.gz`, `resolve*.tsv.gz` | no | spec-java-net-uri-url §2.4, `questions/wp12.md` |
 | R41 | `jdk.xml` limit bookkeeping | `tika/xml/state.rs` (`Limits`); `tika/xml/entity.rs` limit checks; `HX/reads.rs` name limit and recycled-buffer refusal | ~250 | `XMLLimitAnalyzer`, `XMLSecurityManager`, `JdkConstants`, `BufferAllocator`, `ThreadLocalBufferAllocator` | GPLv2+CE | all XML parsing | `tika/xml.zip` `c*`/`l*` families, `HX/reader_cases.rs` | no | spec-jdk-xml |
 | R42 | SJSXP (StAX) behaviour | `tika/xml/sax.rs` `parse_stax` and the `stax` branches in `entity.rs`, `document.rs`, `element.rs`, `document11.rs`, `input.rs` | ~60 | `XMLStreamReaderImpl`, `PropertyManager`, `XMLInputFactoryImpl` | GPLv2+CE | `tika/pdf/extract/xfa.rs` | PDF packs with XFA | no | spec-jdk-xml |
+| R41b | Pooled-buffer tracking (found in the WP13 review, 2026-12-10) | `tika/xml/state.rs` `Entity::written`/`fresh` and the checks reading them; their initialisers in `tika/xml/entity.rs`; `tika/xml/input.rs` UCS reader `written`, the `fresh` argument of `Reader::ucs`, the byte-store helper; `HX/reads.rs` the `odd` per-byte map, its updates in `read_ucs2`, and the module doc's buffer-pool paragraph | ~120 | `ThreadLocalBufferAllocator`, `BufferAllocator` (the scanned entity's and the UCS reader's pooled buffers) | GPLv2+CE | all XML parsing (C1, C2, C4) | `tika/xml` `pool.tsv` (WP13), `HX/reader_cases.rs` | no | spec-jdk-xml §3.4, §4 |
 | R43 | Class-name validation | `LA/custom/osgi/class_name.rs` | 247 | `Class.c`, `check_classname.c`, HotSpot `systemDictionary.cpp` | GPLv2+CE; **GPLv2 only** (HotSpot) | OSGi `for_name` | `class_name.rs` tests, `classpath-resolution.*` | no | spec-jdk-classloading |
 | R44 | Platform-loader resource rules | `builtin_resource` in `LA/custom/osgi/mod.rs` (the rest is Felix, keep) | small | `BuiltinClassLoader.findResource` | GPLv2+CE | resources, analyzers, DTD lookup | `osgi/tests.rs` | n/a | spec-jdk-classloading |
 | R45 | DCTFilter + `JPEGImageReader` state | `tika/pdf/filter/dct/mod.rs` | 586 | `JPEGImageReader.java` (+ PDFBox `DCTFilter`, Apache) | GPLv2+CE + Apache-2.0 | PDF `DCTDecode` | `dct/tests.rs` over `pdf-dct.pack.zip` (4340 vectors) | no | spec-java-imageio-jpeg |
@@ -114,7 +117,7 @@ crate reproduces the exact Java behaviour.
 | libjpeg 6b decoder core | `tika/pdf/filter/dct/{markers,entropy,output}.rs` (+ IJG parts of `scan.rs`, `native.rs`) | ~1550 | jpeg-6b `jdmarker.c`, `jdhuff.c`, `jdphuff.c`, `jidctint.c`, `jdsample.c`, `jdcolor.c`, … | IJG (the JDK copy carries the IJG notice only) | **Done (WP-L):** re-attributed to IJG 6b and checked against `jpegsrc.v6b`; the JDK's deltas (unknown marker as warning, duplicate scan component, APP0 rule, saved APP1) are listed in the file headers and `THIRD-PARTY.md`; the IJG README is `LICENSES/IJG-jpeg-6b-README.txt`, and `NOTICE` carries the "based in part on the work of the Independent JPEG Group" line. |
 | LittleCMS 2.17 engine | `dct/lcms/{curve,interpolate,link,lut,mpe,number,optimize,pcs,pipeline,profile,tags,types}.rs` | ~4450 | lcms2 2.17 | MIT (the JDK copy adds an Oracle GPL preamble) | **Done (WP-L):** re-attributed to upstream lcms2 2.17 (all 29 JDK files identical to it apart from the preamble); notice in `LICENSES/lcms2-2.17.txt`. |
 | libm for LCMS | `dct/lcms/libm/*` | 964 | Arm optimized-routines `exp`/`log`/`pow`; fdlibm `log10` | MIT OR Apache-2.0 WITH LLVM-exception; Sun permissive | **Done (WP-L):** algorithms and table constants match Arm optimized-routines `v24.01` in its default configuration (glibc's copies differ only by macros and removed `#if` branches); `log10` matches netlib fdlibm. Re-cited; `LICENSES/arm-optimized-routines.txt`. |
-| Xerces ports | `HX/{mod,content,declarations,document,dtd,entities,input,namespaces,setup,subset,version,xerces_uri,system_id,chars,loads}.rs` and the rest of `HX/reads.rs`; `tika/xml/*` (except R41/R42); `tika/pdf/extract/xmp/dom.rs` | ~14,000 | JDK-internal Xerces (`com.sun.org.apache.xerces.internal.*`) | Apache-2.0 (header: Oracle copyright + Apache text) | Keep. **Done (WP-L):** Xerces NOTICE in `NOTICE`, the message texts listed in `THIRD-PARTY.md`. |
+| Xerces ports | `HX/{mod,content,declarations,document,dtd,entities,input,namespaces,setup,subset,version,xerces_uri,system_id,chars,loads}.rs` and the rest of `HX/reads.rs`; `tika/xml/*` (except R41/R41b/R42); `tika/pdf/extract/xmp/dom.rs` | ~14,000 | JDK-internal Xerces (`com.sun.org.apache.xerces.internal.*`) | Apache-2.0 (header: Oracle copyright + Apache text) | Keep. **Done (WP-L):** Xerces NOTICE in `NOTICE`, the message texts listed in `THIRD-PARTY.md`. |
 | Xerces-reader half of decoding | `HX/decode.rs` (Xerces readers) | ~450 | Xerces `impl/io` | Apache-2.0 | Keep. The JDK seam goes through R16/R17. |
 | `NFC` for `(?c)` | `regex/normalization.rs` | 100 | UAX #15 over dumped tables | public | independent |
 | Unicode table glue | `regex/unicode/mod.rs`, `names.rs` | 306 | — | — | independent; review after the rewrite |
@@ -151,15 +154,15 @@ through the public API when the consuming module is rewritten.
   * `regex/unicode/{general_category,properties,case_mapping,script,block}.rs` (WP1 deleted `decomposition.rs` and `composition.rs`), `regex/unicode/names.bin` (R: `scripts/GenerateRegexTables.java` uses `--add-opens` for the `forName` key sets; since WP1 it no longer reads `jdk.internal.icu`).
   * `LA/unicode/lower_case.rs`, `tests/fixtures/java-lower-case-table.tsv`.
   * *(Deleted by WP1: `LA/custom/data/jdk/jdk21-character.bin` and `collation-normalization.bin`, replaced by `src/java/unicode/{character,normalization}.txt`; the PDF `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of `directionality.rs`. The generators no longer write them.)*
-  * `LA/language/stemmers/data/jvm-characters.tsv`.
+  * *(Deleted by WP8: `LA/language/stemmers/data/jvm-characters.tsv`; the stemmers read `src/java/unicode/` through `crate::java`.)*
 * Break iteration and collation:
-  * `LA/language/stemmers/data/jvm-word-breaks.tsv` (R: reflection dump of the compiled word-break tables).
-  * `LA/custom/data/jdk/collation-rules.txt` (can be re-dumped via public `RuleBasedCollator.getRules()`).
+  * *(Deleted by WP8: `LA/language/stemmers/data/jvm-word-breaks.tsv`, `LA/custom/data/jdk/WordBreakIteratorData`, `LA/custom/data/jdk/thai/{WordBreakIteratorData_th,thai_dict}`; replaced by the black-box model data `src/java/break_iterator/word-break.txt` and the word list `thai-words.txt`.)*
+  * *(Replaced by WP9: `LA/custom/data/jdk/collation-rules.txt` is now `collation-rules.tsv`, re-dumped through the public `RuleBasedCollator.getRules()` by `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`.)*
 * Bidi and PDF Unicode: `tika/pdf/text/bidi/tables.rs`; `tika/pdf/font_data/unicode/*.rs` (+ `tika/pdf/text/unicode.rs` accessor).
 * Time zones:
   * `tika/javatime/zones.txt` (IANA tzdb; R: dumped by reflection, the layout mirrors `ZoneInfo`).
   * `tika/javatime/zone_names.txt` (CLDR; R).
-* Charsets: `java_charset/data/charsets.bin` (1.0 MB; R: `GenerateCharsetTables.java` reflects on private decoder fields).
+* Charsets: `java_charset/data/charsets.bin` (1.0 MB; R: `GenerateCharsetTables.java` reflects on private decoder fields). Retired: deleted with the earlier multi-byte port in WP4b; the generator was deleted after the WP4b review.
 * XML and class loading:
   * `LA/custom/data/jdk/xml-chars.txt`, `xerces-encoding-map.txt` (Apache origin anyway).
   * `LA/custom/data/jdk/osgi-classes.txt`, `LA/custom/data/osgi/bundles.txt`, `files.rs`.
@@ -221,8 +224,8 @@ Extracted from JDK source:
 Dirty-room tools (generators that reflect on JDK internals). These must not be handed to implementers; their outputs are data:
 
 * `scripts/GenerateRegexTables.java`
-* `tests/fixtures/java_charset/GenerateCharsetTables.java`
-* `CollationData.java`, `ThaiBreakData.java`, `WordBreakData.java`, `StemmersJudge.java`, `ThaiJudge.java`
+* `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
+* `CollationData.java`, `StemmersJudge.java` (its reflective `tables` and `breaks` modes removed after the WP8 review), `ThaiJudge.java`; `ThaiBreakData.java` and `WordBreakData.java` were deleted after the WP8 review (the public-API sigma vectors moved to `SigmaVectors.java`)
 * `TzDump.java`, `ZoneNames.java`
 
 Tests whose comments or identifiers restate JDK internals (the vectors stay; implementers get the vectors only, and the harness is rewritten):
@@ -251,7 +254,7 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
 | spec-java-number-text.md | R28–R29, `Double`/`Float.toString`, `parseDouble`, `BigDecimal` subset |
 | spec-java-legacy-datetime.md | R31–R34 (+ ISO 8601, Tika `DateUtils`) |
 | spec-java-net-uri-url.md | R35–R40 |
-| spec-jdk-xml.md | R41–R42 (+ per-file licence map of the JDK XML stack) |
+| spec-jdk-xml.md | R41, R41b, R42 (+ per-file licence map of the JDK XML stack) |
 | spec-jdk-classloading.md | R43–R44 |
 | spec-java-imageio-jpeg.md | R45–R51 (+ which layers come from IJG/lcms2/Arm upstream) |
 | spec-java-awt-geom.md | R52–R53 |

@@ -18,22 +18,6 @@ use super::chars;
 use super::input::Scanner;
 use super::reads::Loaded;
 
-/// `jdk.xml.maxXMLNameLimit` as the image's `jaxp.properties` sets it.
-const NAME_LIMIT: usize = 1000;
-
-/// A count as `MessageFormat` writes it: thousands grouped with commas.
-fn grouped(count: usize) -> String {
-    let digits = count.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 /// How the characters ahead meet a `scanData` delimiter.
 enum Delimiter {
     /// All of it.
@@ -62,46 +46,6 @@ impl Scanner<'_> {
         self.scan.replace(scan)
     }
 
-    /// `checkLimit(MAX_NAME_LIMIT)`: a name (or a namespace URI read by
-    /// one `scanLiteral`) of `length` characters past the image's
-    /// `jdk.xml.maxXMLNameLimit`, fatal where the scanner stands or at
-    /// `at` (the name's start, before its column is counted).
-    pub(super) fn check_name_limit(
-        &self,
-        length: usize,
-        at: Option<(i32, i32)>,
-    ) -> Result<(), XmlError> {
-        if length <= NAME_LIMIT {
-            return Ok(());
-        }
-        let mut error = self.fatal(format!(
-            "JAXP00010005: The length of entity \"{}\" is \"{}\" that exceeds the \"1,000\" limit set by \"jaxp.properties\".",
-            self.entity_display_name(),
-            grouped(length)
-        ));
-        if let (Some((line, column)), XmlError::Fatal(fatal)) = (at, &mut error) {
-            fatal.line = line;
-            fatal.column = column;
-        }
-        Err(error)
-    }
-
-    /// `checkBeforeLoad`: a name that has `length` characters (from its
-    /// colon, once it has one) when it reaches the buffer's end, checked
-    /// before the load. Every reader of the image is followed
-    /// (`super::jdk_reader` for the JDK's); an entity without a model (an
-    /// internal one, or a stand-in charset's) has no buffer end.
-    pub(super) fn check_name_before_load(
-        &self,
-        length: usize,
-        start: (i32, i32),
-    ) -> Result<(), XmlError> {
-        match self.at_buffer_end() {
-            Some(true) => self.check_name_limit(length, Some(start)),
-            Some(false) | None => Ok(()),
-        }
-    }
-
     /// The innermost entity's position in its units.
     pub(super) fn position(&self) -> usize {
         self.top_model().0
@@ -112,6 +56,21 @@ impl Scanner<'_> {
     pub(super) fn buffered(&self) -> Option<usize> {
         let (at, model) = self.top_model();
         model.map(|model| model.borrow().end() - at)
+    }
+
+    /// Where `skipSpaces` counts the space at the position from: its index
+    /// in the buffer; 0 for a line end ending the buffer, which
+    /// `skipSpaces` keeps at the buffer's start, loading, before it counts.
+    pub(super) fn space_index(&self) -> i64 {
+        let (at, model) = self.top_model();
+        let Some(model) = model else {
+            return at as i64;
+        };
+        let model = model.borrow();
+        if self.line_end_here() && model.end() - at == 1 {
+            return 0;
+        }
+        (model.count() - (model.end() - at)) as i64
     }
 
     /// A load keeping `offset` characters: whether more came; the reader's
@@ -148,7 +107,7 @@ impl Scanner<'_> {
             Loaded::More => Ok(true),
             Loaded::End => Ok(false),
             Loaded::Failed(message) => Err(self.decode_failure(&message)),
-            Loaded::Refused(refusal) => Err(refusal.into()),
+            Loaded::Undecidable(cause, what) => Err(XmlError::Undecidable(cause, what)),
             Loaded::Truncated => unreachable!(
                 "no parse reads past the bytes the image's data carries: {}",
                 self.truncation()
@@ -290,58 +249,99 @@ impl Scanner<'_> {
         message: &dyn Fn(&str) -> String,
     ) -> Result<(), XmlError> {
         let delimiter: Vec<u16> = delimiter.encode_utf16().collect();
+        while !self.checked_once(|scanner| scanner.scan_data_call(&delimiter, data, message))? {}
+        Ok(())
+    }
+
+    /// One `scanData` call: whether it found the delimiter.
+    fn scan_data_call(
+        &mut self,
+        delimiter: &[u16],
+        data: &mut Vec<u16>,
+        message: &dyn Fn(&str) -> String,
+    ) -> Result<bool, XmlError> {
+        let whole = self.data_start(delimiter.len())?;
+        if !whole && self.buffered().is_some_and(|left| left > 0) {
+            // Fewer characters than the delimiter's left at the end:
+            // taken as they are.
+            while self.buffered().is_some_and(|left| left > 0) {
+                if let Some(unit) = self.advance() {
+                    data.push(unit);
+                }
+            }
+            return Ok(false);
+        }
+        if self.peek()?.is_some() && self.line_end_here() && self.take_line_ends(data)? {
+            return Ok(false);
+        }
+        let mut first = true;
         loop {
-            let whole = self.data_start(delimiter.len())?;
-            if !whole && self.buffered().is_some_and(|left| left > 0) {
-                // Fewer characters than the delimiter's left at the end:
-                // taken as they are.
-                while self.buffered().is_some_and(|left| left > 0) {
-                    if let Some(unit) = self.advance() {
-                        data.push(unit);
-                    }
-                }
-                continue;
+            if !first && self.buffered() == Some(0) {
+                return Ok(false);
             }
-            if self.peek()?.is_some() && self.line_end_here() && self.take_line_ends(data)? {
-                continue;
+            first = false;
+            let unit = self.require()?;
+            if self.line_end_here() {
+                return Ok(false);
             }
-            let mut first = true;
-            loop {
-                if !first && self.buffered() == Some(0) {
-                    break;
-                }
-                first = false;
-                let unit = self.require()?;
-                if self.line_end_here() {
-                    break;
-                }
-                if unit == delimiter[0] {
-                    match self.delimiter_here(&delimiter, whole) {
-                        Delimiter::Found => {
-                            for _ in 0..delimiter.len() {
-                                self.advance();
-                            }
-                            return Ok(());
+            if unit == delimiter[0] {
+                match self.delimiter_here(delimiter, whole) {
+                    Delimiter::Found => {
+                        for _ in 0..delimiter.len() {
+                            self.advance();
                         }
-                        Delimiter::Cut => break,
-                        // `XML11EntityScanner.scanData` steps back one
-                        // character from a mismatch, keeping the start of
-                        // the delimiter matched so far consumed.
-                        Delimiter::Absent(offset) if self.xml11 && offset > 1 => {
-                            data.extend((0..offset).filter_map(|_| self.advance()));
-                            continue;
-                        }
-                        Delimiter::Absent(_) => {}
+                        return Ok(true);
                     }
+                    Delimiter::Cut => return Ok(false),
+                    // `XML11EntityScanner.scanData` steps back one
+                    // character from a mismatch, keeping the start of
+                    // the delimiter matched so far consumed.
+                    Delimiter::Absent(offset) if self.xml11 && offset > 1 => {
+                        data.extend((0..offset).filter_map(|_| self.advance()));
+                        continue;
+                    }
+                    Delimiter::Absent(_) => {}
                 }
-                if !chars::is_valid_literal(unit, self.xml11) {
-                    self.take_valid(data, message)?;
-                    break;
-                }
-                self.advance();
-                data.push(unit);
+            }
+            if !chars::is_valid_literal(unit, self.xml11) {
+                self.take_valid(data, message)?;
+                return Ok(false);
+            }
+            self.advance();
+            data.push(unit);
+        }
+    }
+
+    /// A run of line ends as `normalizeNewlines` reads one in the
+    /// document entity: each becomes `\n`, and a lone `\r` is counted
+    /// twice among the newlines Xerces takes off the run's length when it
+    /// adds the length to the column, so each costs the line a column.
+    ///
+    /// In `scanContent`, `scanLiteral` and `scanData` the run stops at the
+    /// buffer's end, and one short of it, where the scan returns before
+    /// counting the columns: `true` then.
+    pub(super) fn take_line_ends(&mut self, out: &mut Vec<u16>) -> Result<bool, XmlError> {
+        let external = self.top().external;
+        let text = self.scan.get() == Scan::Text;
+        let mut lone = 0;
+        while self.peek()?.is_some() && self.line_end_here() {
+            let unit = self.peek_at(0);
+            let next = self.peek_at(1);
+            if unit == Some(0x0D) && next != Some(0x0A) && !(self.xml11 && next == Some(0x85)) {
+                lone += 1;
+            }
+            self.advance();
+            out.push(0x0A);
+            match self.buffered().filter(|_| text) {
+                Some(1) => return Ok(true),
+                Some(0) => break,
+                _ => {}
             }
         }
+        if external {
+            self.top_mut().column -= lone;
+        }
+        Ok(false)
     }
 
     /// Whether the delimiter is ahead; one cut by the buffer's end only

@@ -5,23 +5,16 @@
 //! `ch.length - offset` more (28 until the declaration is read). How many
 //! bytes a read takes follows from that: `UTF8Reader` and `ASCIIReader`
 //! read that many bytes, `UTF16Reader` and `UCSReader` two or four a
-//! character, all capped at their 8192-byte buffer. So where a reader's
-//! error surfaces — an eager one fails the read meeting it, losing its
-//! characters; a lazy one the read after the last good character — and
-//! which byte a UCS-2 stream's odd last byte is paired with depend on the
+//! character, all capped at their 8192-byte buffer. Those reads decide
+//! where a reader's error surfaces (an eager one fails the read meeting
+//! it, losing its characters; a lazy one the read after the last good
+//! character), what a UCS-2 stream's odd last byte pairs with, and the
 //! characters each scan method carries over when it reaches the buffer's
 //! end. [`Model`] keeps the buffer's `count` and how many of the entity's
 //! characters it has loaded, and replays each read on the decoded units:
 //! the scanner calls [`Model::load`] with the carried count at the moments
 //! Xerces does (`super::loads`).
-//!
-//! The readers' byte buffers come from a thread-local `BufferAllocator`,
-//! which hands back a buffer an earlier reader on the thread returned: its
-//! bytes are what an earlier parse left, so a UCS-2 odd byte paired with a
-//! byte no read of this reader wrote is refused. The character buffer's
-//! recycled contents never show: every load writes what it keeps.
 
-use super::Unsupported;
 use super::decode::{self, ByteOrder, CUT_DEPENDENT, Decoded, ReadPlan, Reader};
 use super::jdk_reader::JdkReader;
 use crate::java_charset::Charset;
@@ -32,6 +25,14 @@ const BUFFER: usize = 8192;
 /// `Entity.ScannedEntity.DEFAULT_XMLDECL_BUFFER_SIZE`: the longest read
 /// until the declaration is read, and the stream's first read.
 const DECLARATION_CHUNK: usize = 28;
+/// An internal entity's character buffer (`fInternalBufferSize`), probed:
+/// its replacement text is read through it in loads of at most
+/// [`INTERNAL_LOAD`] characters, the reads of an entity that may not read
+/// chunks (probe `reduced`, `c4/total/chunk/*`: the first check in a second
+/// entity counts 64 characters).
+const INTERNAL_BUFFER: usize = 1024;
+/// The most one load of an internal entity reads.
+const INTERNAL_LOAD: usize = 64;
 
 /// The reader, as far as reads go.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,8 @@ enum Kind {
     Ascii,
     /// The JDK's `InputStreamReader`.
     Java(Charset),
+    /// An internal entity's replacement text, read from a `StringReader`.
+    Text,
 }
 
 /// What a load gives.
@@ -53,8 +56,8 @@ pub(super) enum Loaded {
     End,
     /// The reader's exception.
     Failed(String),
-    /// What the port does not follow.
-    Refused(Unsupported),
+    /// What the named cause decides.
+    Undecidable(crate::tika::Undecidable, String),
     /// A read past the bytes the image's data carries.
     Truncated,
     /// A cut-dependent JDK decoder whose reads gave other characters than
@@ -154,7 +157,6 @@ struct Reads {
     base: usize,
     /// The offset of each unit's sequence, then the offset after the last.
     starts: Vec<usize>,
-    /// The decoded units, a UCS-2 odd byte's not counted.
     units: usize,
     /// The reader's first error: offset, eagerness, message.
     error: Option<(usize, bool, String)>,
@@ -164,14 +166,40 @@ struct Reads {
     /// The units handed out.
     next: usize,
     stash: Stash,
-    /// For a UCS-2 stream of an odd length: its bytes, and what each byte
-    /// of the reader's buffer holds as far as this reader wrote it.
-    odd: Option<(Vec<u8>, Vec<Option<u8>>)>,
-    /// The unit the odd byte and its pairing byte make, once read.
     tail: Option<u16>,
     /// A JDK reader, its bytes, the characters the run decoded it with and,
     /// for a cut-dependent one, its occurrence.
     java: Option<JavaState>,
+    /// A UCS-2 reader's byte buffer as far as this parse filled it.
+    pairing: Option<Pairing>,
+}
+
+/// A UCS-2 reader's view of its byte buffer (spec-jdk-xml §4): the buffer
+/// comes from the thread's pool uncleared, so past what this parse's reads
+/// stored in it, it holds an earlier parse's bytes.
+struct Pairing {
+    /// The entity's bytes.
+    bytes: Vec<u8>,
+    /// The buffer's first bytes, as this parse's reads left them: the
+    /// longest read decides how many are known.
+    stored: Vec<u8>,
+}
+
+impl Pairing {
+    /// A read stored the bytes from `from` on, `length` of them, at the
+    /// buffer's start.
+    fn store(&mut self, from: usize, length: usize) {
+        let read = &self.bytes[from..from + length];
+        if self.stored.len() < length {
+            self.stored.resize(length, 0);
+        }
+        self.stored[..length].copy_from_slice(read);
+    }
+
+    /// The byte at `index` this parse stored there, if any.
+    fn stored_at(&self, index: usize) -> Option<u8> {
+        self.stored.get(index).copied()
+    }
 }
 
 /// A JDK reader, its bytes, the characters the run decoded it with and,
@@ -207,10 +235,11 @@ fn kind_of(reader: &Reader) -> Option<Kind> {
 
 impl Reads {
     fn new(bytes: &[u8], decoded: &Decoded, kind: Kind, stream: Stream, base: usize) -> Self {
-        let odd = (matches!(kind, Kind::Ucs2(_)) && !bytes.len().is_multiple_of(2))
-            .then(|| (bytes.to_vec(), vec![None; BUFFER + 2]));
         let truncated = stream.length == usize::MAX;
-        let units = decoded.units.len() - usize::from(odd.is_some());
+        // A UCS-2 stream's odd last byte decodes to a placeholder unit,
+        // which only the last read makes (`Reads::read_ucs2`).
+        let odd_tail = matches!(kind, Kind::Ucs2(_)) && bytes.len() % 2 == 1;
+        let units = decoded.units.len() - usize::from(odd_tail);
         Self {
             kind,
             base,
@@ -224,7 +253,6 @@ impl Reads {
             stream,
             next: 0,
             stash: Stash::None,
-            odd,
             tail: None,
             java: match kind {
                 Kind::Java(charset) => Some((
@@ -235,6 +263,10 @@ impl Reads {
                 )),
                 _ => None,
             },
+            pairing: matches!(kind, Kind::Ucs2(_)).then(|| Pairing {
+                bytes: bytes.to_vec(),
+                stored: Vec::new(),
+            }),
         }
     }
 
@@ -274,6 +306,7 @@ impl Reads {
                 }
                 Ok(self.hand_out(got / 2))
             }
+            Kind::Ucs2(order) => self.read_ucs2(order, length),
             Kind::Ucs4 => {
                 let got = self.stream.read((length * 4).min(BUFFER));
                 for _ in 0..(4 - got % 4) % 4 {
@@ -281,8 +314,8 @@ impl Reads {
                 }
                 Ok(self.hand_out(got.div_ceil(4)))
             }
-            Kind::Ucs2(order) => self.read_ucs2(length, order),
             Kind::Java(_) => self.read_java(length),
+            Kind::Text => Ok(self.hand_out(length.min(INTERNAL_LOAD))),
         }
     }
 
@@ -322,43 +355,53 @@ impl Reads {
 
     /// Hands out `count` units, no more than there are.
     fn hand_out(&mut self, count: usize) -> usize {
-        let count = count.min(self.units + usize::from(self.odd.is_some()) - self.next);
+        // A UCS-2 stream's odd last byte gives one more once paired.
+        let there = self.units + usize::from(self.tail.is_some());
+        let count = count.min(there.saturating_sub(self.next));
         self.next += count;
         count
     }
 
-    /// `UCSReader` for UCS-2: an odd count takes one more byte, or at the
-    /// end pairs the last byte with the one the buffer holds after it.
-    fn read_ucs2(&mut self, length: usize, order: ByteOrder) -> Result<usize, Loaded> {
-        let start = self.stream.cursor;
-        let got = self.stream.read((length * 2).min(BUFFER));
-        if let Some((bytes, buffer)) = &mut self.odd {
-            for (slot, &byte) in buffer.iter_mut().zip(&bytes[start..start + got]) {
-                *slot = Some(byte);
-            }
+    /// `UCSReader.read` for UCS-2: two bytes a character. An odd count
+    /// takes one more byte; at the stream's end there is none, and the last
+    /// character pairs the odd byte with the one the buffer holds after it:
+    /// one an earlier read of this parse stored, else an earlier parse's
+    /// (refused, spec-jdk-xml §4).
+    fn read_ucs2(&mut self, order: ByteOrder, length: usize) -> Result<usize, Loaded> {
+        let from = self.stream.cursor;
+        let mut got = self.stream.read((length * 2).min(BUFFER));
+        if got == 0 {
+            return Ok(0);
         }
+        let Some(pairing) = self.pairing.as_mut() else {
+            return Ok(self.hand_out(got / 2));
+        };
+        pairing.store(from, got);
         if got % 2 == 1 {
-            let read = self.stream.read_byte();
-            if let Some((bytes, buffer)) = &mut self.odd {
-                if let Some(byte) = read {
-                    buffer[got] = Some(bytes[byte]);
-                } else {
-                    let Some(pairing) = buffer[got] else {
-                        return Err(Loaded::Refused(Unsupported(format!(
-                            "a UCS-2 stream of an odd byte count ({} bytes) whose last read pairs its odd byte with a byte no read of the reader wrote there: a recycled buffer's, which an earlier parse on the thread left",
-                            bytes.len()
-                        ))));
-                    };
-                    buffer[got + 1] = Some(0);
-                    let last = bytes[bytes.len() - 1];
-                    self.tail = Some(match order {
-                        ByteOrder::Big => u16::from_be_bytes([last, pairing]),
-                        ByteOrder::Little => u16::from_le_bytes([last, pairing]),
-                    });
-                }
+            if let Some(at) = self.stream.read_byte() {
+                pairing.store(from, at + 1 - from);
+            } else {
+                let Some(after) = pairing.stored_at(got) else {
+                    let cause = crate::tika::Undecidable::JvmHistory;
+                    return Err(Loaded::Undecidable(
+                        cause,
+                        format!(
+                            "{}: a UCS-2 grammar of odd length whose last byte pairs with a \
+                             byte an earlier parse on the thread left in the pooled reader \
+                             buffer",
+                            cause.describe()
+                        ),
+                    ));
+                };
+                let last = pairing.stored[got - 1];
+                self.tail = Some(match order {
+                    ByteOrder::Big => u16::from_be_bytes([last, after]),
+                    ByteOrder::Little => u16::from_le_bytes([last, after]),
+                });
             }
+            got += 1;
         }
-        Ok(self.hand_out(got.div_ceil(2)))
+        Ok(self.hand_out(got / 2))
     }
 
     /// `UTF8Reader.read`: the sequences starting in the bytes read, the
@@ -456,6 +499,37 @@ impl Model {
         })
     }
 
+    /// The model of an internal entity's `units` replacement characters.
+    pub(super) fn internal(units: usize) -> Self {
+        let stream = Stream {
+            length: 0,
+            cursor: 0,
+            buffered: 0,
+            declaration_chunk_read: true,
+            chunks_from: 0,
+        };
+        Self {
+            count: 0,
+            capacity: INTERNAL_BUFFER,
+            ended: false,
+            failure: None,
+            reads: Reads {
+                kind: Kind::Text,
+                base: 0,
+                starts: Vec::new(),
+                units,
+                error: None,
+                truncated: false,
+                stream,
+                next: 0,
+                stash: Stash::None,
+                tail: None,
+                java: None,
+                pairing: None,
+            },
+        }
+    }
+
     /// The model after `setEncoding` at unit `at`: the buffer kept, a new
     /// reader (in chunks: the declaration is read) over `bytes`, the rest.
     pub(super) fn switched(
@@ -513,10 +587,7 @@ impl Model {
 
     /// Keeps a failed load's exception for the next use.
     pub(super) fn defer(&mut self, loaded: Loaded) {
-        if matches!(
-            loaded,
-            Loaded::Failed(_) | Loaded::Refused(_) | Loaded::Truncated | Loaded::Diverged { .. }
-        ) {
+        if !matches!(loaded, Loaded::More | Loaded::End) {
             self.failure = Some(loaded);
         }
     }
@@ -562,7 +633,9 @@ impl Model {
         self.count = self.end();
     }
 
-    /// The unit a UCS-2 odd byte made, and its index, once read.
+    /// A UCS-2 stream's last character, which its odd last byte and the
+    /// byte after it in the reader's buffer make: the entity's unit index
+    /// and the unit, once the last read made it.
     pub(super) fn tail(&self) -> Option<(usize, u16)> {
         self.reads
             .tail

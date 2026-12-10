@@ -8,9 +8,9 @@ Behavioural only; *(verify by probe)* marks dirty-room knowledge.
 | API | froe consumers |
 | --- | --- |
 | `Character.getType(int)`, `isLetter`, `isDigit`, `isLetterOrDigit`, `isWhitespace`, `isLowerCase`, `isUpperCase`, `isSpaceChar`, `toLowerCase(int)`, `toUpperCase(int)`, `digit(int,10)`, surrogate predicates | `custom/jdk_character.rs` and its many users (char tokenizers, word delimiter, synonym, folding, hyphenation XML/URL, collation, `java.rs`) |
-| `Character.isLetter(char)`, `isUpperCase(char)` (per UTF-16 unit) | legacy stemmers (`language/stemmers/jvm.rs`, `custom/analyzers/legacy/{dutch,french}.rs`) |
+| `Character.isLetter(char)`, `isUpperCase(char)` (per UTF-16 unit) | legacy stemmers (`language/stemmers/jdk_text.rs`, `custom/analyzers/legacy/{dutch,french}.rs`) |
 | `Character.digit(char,16)`, `getDirectionality`, `isMirrored`, `getType(char)` | PDF text (`tika/pdf/font_data/unicode/`, `tika/pdf/text/unicode.rs`) |
-| `String.toLowerCase(Locale)` for `Locale.ROOT`, `de_DE`, `fr_FR`, `nl_NL`, `pt_BR` | stemmers (`stemmers/jvm.rs`), legacy analyzers (`legacy/lower_case.rs`), Hunspell (`hunspell/text.rs`), SPI name lookup (`custom/registry.rs`, `toLowerCase(Locale.ROOT)`) |
+| `String.toLowerCase(Locale)` for `Locale.ROOT`, `de_DE`, `fr_FR`, `nl_NL`, `pt_BR` | `java/casing.rs` (`crate::java::to_lower_case`), for the stemmers (`stemmers/jdk_text.rs`), legacy analyzers and Hunspell (`hunspell/text.rs`), SPI name lookup (`custom/registry.rs`, `toLowerCase(Locale.ROOT)`) |
 | `String.equalsIgnoreCase` | factory argument names (`custom/arguments.rs`, collation strength names) |
 | `String.trim`, `String.split("\\s+")`, `split(",")`, `BufferedReader.readLine` | factories (`custom/java.rs`), Hunspell (`hunspell/text.rs`) |
 | `Integer.parseInt(String)`, `Float.parseFloat(String)`, `Boolean.parseBoolean(String)` | factory argument parsing (`custom/java.rs`) |
@@ -43,8 +43,7 @@ All follow the Javadoc definitions over Unicode 15.0 data:
 Kept data (black-box dumps, Unicode facts), *(Amended after WP1.)*: `crates/froe/src/java/unicode/character.txt`
 (WP1; written by `wp1-unicode/make-character-table.sh` from `CharacterProbe.java`, a public-API
 dump of every predicate, mapping, script and block),
-`language/stemmers/data/jvm-characters.tsv` (`StemmersJudge.java`, also holds the "cased" set
-below), the bidi `ICU` table in `tika/pdf/font_data/unicode/directionality.rs`, and the existing
+the bidi `ICU` table in `tika/pdf/font_data/unicode/directionality.rs`, and the existing
 `index/lucene/analysis/unicode/lower_case.rs` table. WP1 deleted
 `custom/data/jdk/jdk21-character.bin` with its generator `CharacterTable.java`, and the PDF
 tables `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of
@@ -70,9 +69,13 @@ the Σ, while the offset is not a word boundary, no cased code point is found. T
 stops immediately if the Σ itself starts at a boundary. Unicode's Case_Ignorable is **not**
 consulted.
 
-"Cased" is a JDK-specific set (General_Category Lu/Ll/Lt plus a fixed list of
-Other_Lowercase/Other_Uppercase ranges); use the dumped `cased` ranges in
-`jvm-characters.tsv` (e.g. U+2160 Ⅰ counts as cased).
+"Cased" is a JDK-specific set, narrower than `isLowerCase || isUpperCase || isTitleCase`:
+General_Category Lu/Ll/Lt plus exactly U+02B0–02B8, U+02C0–02C1, U+02E0–02E4, U+0345,
+U+037A, U+1D2C–1D61, U+2160–217F, U+24B6–24E9 (probed, WP8 `casing-context.tsv.gz`, every
+code point beside a sigma: `"ªΣ"` → `"ªσ"`, `"ΑΣª"` → `"αςª"`, `"ΑΣⁱ"` → `"αςⁱ"`,
+`"ʰΣ"` → `"ʰς"`; U+1D78 is not cased). Code points that never share a word with a sigma are
+unobservable; this is the simplest set consistent with every probed run. (The earlier
+`jvm-characters.tsv` dump was deleted with the R-entry in WP8.)
 
 Probe results (ROOT): `ΑΣ`→`ας`, `ΑΣ.`→`ας.`, `ΑΣΑ`→`ασα`, `Σ`→`σ`, `ΑΣ'Β`→`ασ'β`, `Α'Σ`→`α'ς`,
 `ΑΣ́`→`ας́`, `ΑΣ1`→`ας1`, `1Σ`→`1σ`, `ΑΣ-Β`→`ασ-β`, `ΑΣ_Β`→`ασ_β`, `ΑΣ.Β`→`ασ.β`,
@@ -159,8 +162,10 @@ UAX #44.
   exception) via `language/stemmers/vectors.rs`
 - `crates/froe/tests/fixtures/lucene-custom-analysis/analyzers-legacy.*`, `case-folding.*`,
   `construction.*` (argument parsing errors), and the families using `jdk_character.rs`
-- unit tests in `language/hunspell/text.rs`, `language/stemmers/jvm.rs`,
-  `custom/analyzers/legacy/lower_case.rs`
+- unit tests in `language/hunspell/text.rs` and `java/casing/tests.rs` (WP8; the R27 files
+  `language/stemmers/jvm.rs` and `custom/analyzers/legacy/lower_case.rs` and their tests were
+  deleted, and no test reads `lower-case-sigma.vectors.txt` since — a clean-room harness is
+  outstanding)
 
 ## 10. Acceptance criteria
 

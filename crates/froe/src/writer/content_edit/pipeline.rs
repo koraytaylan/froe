@@ -287,7 +287,24 @@ impl Batch<'_> {
         let generated = tree.take_generated();
         let data_store = self.data_store();
         let mut writer = new_writer()?;
-        let written = tree.write_with_data_store(&mut writer, data_store)?;
+        let written = tree
+            .write_with_data_store(&mut writer, data_store)
+            .map_err(|error| match error {
+                // Oak's segment writer throws while writing a node
+                // (`commit::updated_children`): the commit fails with it.
+                crate::Error::IndexingStopped {
+                    rule: None,
+                    exception: Some(exception),
+                    details,
+                } => {
+                    let rule = match exception.rsplit('.').next() {
+                        Some("NoSuchElementException") => "NoSuchElementException",
+                        _ => "RuntimeException",
+                    };
+                    EditError::rule(rule, &details, exception)
+                }
+                other => EditError::from(other),
+            })?;
         writer.finish()?;
         let Some(written) = written else {
             return Ok(None);

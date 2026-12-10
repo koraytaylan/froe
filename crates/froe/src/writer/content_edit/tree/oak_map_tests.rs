@@ -91,3 +91,32 @@ fn a_rebuilt_leaf_keeps_one_entry_per_decoded_key() {
     assert!(children.contains(&"?abc".to_owned()));
     assert!(!children.contains(&cut));
 }
+
+#[test]
+fn a_diff_over_namesakes_replaces_only_the_entry_its_key_finds() {
+    // `writeMap` writes a diff with the key record of the entry
+    // `getEntry` found, and `getEntries` replaces only the entry holding
+    // that key record: the other namesake stays (JspRun TIEH, the state
+    // after `VersionHook`: a diff over a leaf of two `?abc`, the found one
+    // holding the mirrored node, the cut folder unchanged).
+    let segment = crate::segment::parsed_segment::tests::data_segment_identifier(7);
+    let record = |number| crate::segment::record::RecordIdentifier::new(segment, number);
+    let namesake = |child: &str, number| Entry {
+        name: "?abc".to_owned(),
+        hash: map_entry_hash("?abc"),
+        child: child.to_owned(),
+        record: Some(record(number)),
+    };
+    let entries = vec![namesake("?abc", 1), namesake("cut", 2)];
+    let before = Children::Map(Record::Leaf { level: 0, entries });
+    let present = owned(&["?abc", "cut"]);
+    let after = before.write(&owned(&["?abc"]), &present);
+    assert!(matches!(after, Children::Map(Record::Diff { .. })));
+    let entries = after.entries();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        (entries[0].child.as_str(), entries[0].record),
+        ("?abc", None)
+    );
+    assert_eq!(entries[1], namesake("cut", 2));
+}

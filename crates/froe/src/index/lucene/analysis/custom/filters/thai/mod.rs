@@ -1,8 +1,6 @@
 //! `org.apache.lucene.analysis.th`: `ThaiWordFilter` and its factory
-//! (Lucene 4.7.2), over a port of the JDK's Thai word `BreakIterator`.
-
-mod breaker;
-mod tables;
+//! (Lucene 4.7.2), over the image's Thai word `BreakIterator`
+//! ([`crate::java::BreakIterator`]).
 
 use std::sync::OnceLock;
 
@@ -12,37 +10,17 @@ use super::super::factory::TokenFilterFactory;
 use super::super::stream::{Attributes, TokenStream, delegate_to_input_except_reset};
 use super::super::version::Version;
 use super::core::LowerCaseFilter;
-use breaker::{DONE, ThaiBreakIterator};
-use tables::{ThaiBreakData, thai_break_data, word_break_data};
+use crate::java::BreakIterator;
 
-/// `BreakIterator.getWordInstance(locale)` for a locale without break data
-/// of its own (`fr_FR`, `nl_NL`): a `RuleBasedBreakIterator` over the base
-/// word rules, run by the same engine as the Thai iterator.
-pub(crate) struct WordBreakIterator {
-    breaker: ThaiBreakIterator,
-}
-
-impl WordBreakIterator {
-    /// The word instance after `setText(text)`.
-    pub(crate) fn new(text: &[u16]) -> Self {
-        let mut breaker = ThaiBreakIterator::new(word_break_data());
-        breaker.set_text(text);
-        Self { breaker }
-    }
-
-    /// `isBoundary(offset)`, for an offset within the text.
-    pub(crate) fn is_boundary(&mut self, offset: usize) -> bool {
-        self.breaker
-            .is_boundary(i32::try_from(offset).unwrap_or(i32::MAX))
-    }
-}
+/// `BreakIterator.DONE`.
+const DONE: i32 = BreakIterator::DONE;
 
 /// `BreakIterator.getWordInstance(new Locale("th"))` after `setText(text)`:
 /// the image's `DictionaryBasedBreakIterator`, the one Thai iterator of the
 /// crate. Both `ThaiWordFilter` ports — this pull-model one and
 /// `language::thai`'s stream one — split through it.
 pub(crate) struct ThaiWordBreaker {
-    breaker: ThaiBreakIterator,
+    breaker: BreakIterator,
 }
 
 impl ThaiWordBreaker {
@@ -50,11 +28,11 @@ impl ThaiWordBreaker {
     pub(crate) const DONE: i32 = DONE;
 
     /// The Thai iterator over `text`, or `None` when `DBBI_AVAILABLE` is
-    /// false — which, over the JDK data embedded here, it never is.
+    /// false — which, over the word list embedded here, it never is.
     pub(crate) fn new(text: &[u16]) -> Option<Self> {
-        let mut breaker = ThaiBreakIterator::new(dbbi_available()?);
-        breaker.set_text(text);
-        Some(Self { breaker })
+        dbbi_available().then(|| Self {
+            breaker: BreakIterator::thai_words(text),
+        })
     }
 
     /// `next()`: the next boundary, or [`Self::DONE`].
@@ -71,22 +49,19 @@ impl ThaiWordBreaker {
 /// `ThaiWordFilter.DBBI_AVAILABLE`: the prototype iterator, given
 /// "ภาษาไทย", reports a boundary at 4. Evaluated once, as the class's
 /// static initializer is.
-fn dbbi_available() -> Option<&'static ThaiBreakData> {
+fn dbbi_available() -> bool {
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    let data = thai_break_data()?;
-    let available = *AVAILABLE.get_or_init(|| {
-        let mut prototype = ThaiBreakIterator::new(data);
-        prototype.set_text(&"ภาษาไทย".encode_utf16().collect::<Vec<_>>());
-        prototype.is_boundary(4)
-    });
-    available.then_some(data)
+    *AVAILABLE.get_or_init(|| {
+        let text: Vec<u16> = "ภาษาไทย".encode_utf16().collect();
+        BreakIterator::thai_words(&text).is_boundary(4)
+    })
 }
 
 /// `ThaiWordFilter`: splits each token whose first unit is in the Thai
 /// block into the words the break iterator finds.
 pub(crate) struct ThaiWordFilter {
     input: Box<dyn TokenStream>,
-    breaker: ThaiBreakIterator,
+    breaker: BreakIterator,
     handle_position_increments: bool,
     cloned_token: Option<Attributes>,
     has_more_tokens_in_clone: bool,
@@ -107,14 +82,14 @@ impl ThaiWordFilter {
         } else {
             Box::new(LowerCaseFilter::new(input, version))
         };
-        let Some(data) = dbbi_available() else {
+        if !dbbi_available() {
             return Err(JavaException::unsupported_operation(
                 "This JRE does not have support for Thai segmentation",
             ));
-        };
+        }
         Ok(Self {
             input,
-            breaker: ThaiBreakIterator::new(data),
+            breaker: BreakIterator::thai_words(&[]),
             handle_position_increments: version.on_or_after(Version::Lucene31),
             cloned_token: None,
             has_more_tokens_in_clone: false,

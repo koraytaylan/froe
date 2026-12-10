@@ -18,7 +18,7 @@ pub(crate) struct Attribute {
     pub(crate) uri: String,
     /// The local name.
     pub(crate) local_name: String,
-    /// The qualified name as written.
+    /// The qualified name.
     pub(crate) qname: String,
     /// The normalized value as UTF-16 units.
     pub(crate) value: Vec<u16>,
@@ -170,20 +170,22 @@ pub(crate) fn parse_dom(
     run(&mut parser)
 }
 
-/// The events `XMLStreamReader.next()` returns for the reader
-/// `XMLReaderUtils.getXMLInputFactory()` creates (the JDK's SJSXP, which
-/// drives the same Xerces scanner): entity references replaced, a new
-/// reader's fresh buffers, the JDK's limit of 64000 entity expansions, and
-/// any external DTD or entity refused, as the image's `accessExternalDTD`
-/// refuses them. Character data, CDATA sections and element-content
-/// whitespace (`SPACE`) arrive as [`ContentHandler::characters`],
-/// [`ContentHandler::start_cdata`] and
-/// [`ContentHandler::ignorable_whitespace`].
+/// The `XMLStreamReader` Tika's `ParseContext.getXMLInputFactory()` makes
+/// (the JDK's own `StAX` reader) run over `bytes` to the end, its events
+/// delivered as SAX calls: elements, `characters` (`CDATA` sections between
+/// `start_cdata` and `end_cdata`), and whitespace in DTD-declared element
+/// content as `ignorable_whitespace`.
+///
+/// The reader differs from [`parse`]'s parser where spec-jdk-xml.md §3
+/// says: the default entity expansion limit, external DTDs and entities
+/// refused, and buffers of its own rather than the thread's recycled ones.
+/// Written clean-room from that spec and probes.
 ///
 /// # Errors
 ///
-/// As [`parse`]: [`SaxError::Parse`] where `next()` throws an
-/// `XMLStreamException`.
+/// [`SaxError::Parse`] where `next()` throws an `XMLStreamException`
+/// (everything delivered before stays delivered), [`SaxError::Handler`]
+/// and [`SaxError::Other`] as for [`parse`].
 pub(crate) fn parse_stax(bytes: &[u8], handler: &mut dyn ContentHandler) -> Result<(), SaxError> {
     let mut stream = SliceStream::new(bytes);
     let mut parser = Parser::new(Rewindable::new(&mut stream), handler);
@@ -192,7 +194,7 @@ pub(crate) fn parse_stax(bytes: &[u8], handler: &mut dyn ContentHandler) -> Resu
 }
 
 /// Scans the document with `parser`.
-fn run(parser: &mut Parser<'_, '_>) -> Result<(), SaxError> {
+pub(super) fn run(parser: &mut Parser<'_, '_>) -> Result<(), SaxError> {
     let result = parser
         .setup_document_entity()
         .and_then(|()| parser.determine_doc_version())

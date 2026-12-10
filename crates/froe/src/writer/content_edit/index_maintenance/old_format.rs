@@ -286,6 +286,7 @@ pub(super) fn write_rewritten_definition<Sink: SegmentSink>(
             .map(|name| (*name).to_owned())
             .collect(),
         child_edits: BTreeMap::new(),
+        child_map: None,
     };
     edits.child_edits.insert(PROPERTIES_CHILD.to_owned(), None);
     edits

@@ -1,7 +1,6 @@
 //! The stream `AudioSystem.getAudioFileFormat` hands each reader:
 //! `AudioParser`'s `SkipFullyInputStream` over Tika's `TikaInputStream`,
-//! rewound to the start between readers (`SunFileReader` marks and resets
-//! it). A `skip` either skips every byte asked (`IOUtils.skipFully`) or
+//! rewound to the start between readers (spec-java-sound.md §2.2). A `skip` either skips every byte asked (`IOUtils.skipFully`) or
 //! throws: `EOFException` at the end, `IllegalArgumentException` for a
 //! negative count.
 
@@ -10,8 +9,8 @@
 pub(super) enum Thrown {
     /// `UnsupportedAudioFileException`.
     Unsupported,
-    /// `EOFException`, which `SunFileReader` turns into
-    /// `UnsupportedAudioFileException`.
+    /// `EOFException`, which the reader chain reports as
+    /// `UnsupportedAudioFileException` (spec-java-sound.md §2.2).
     Eof,
     /// Anything else, which fails the parse.
     Failed(String),
@@ -39,29 +38,11 @@ impl<'a> Stream<'a> {
         self.data
     }
 
-    /// How many bytes were read.
-    pub(super) fn position(&self) -> usize {
-        self.position
-    }
-
     /// `read()`: `None` at the end.
     pub(super) fn byte(&mut self) -> Option<u8> {
         let byte = *self.data.get(self.position)?;
         self.position += 1;
         Some(byte)
-    }
-
-    /// `read(b, off, length)`: how many bytes it read, `None` at the end.
-    pub(super) fn read(&mut self, length: usize) -> Option<usize> {
-        if length == 0 {
-            return Some(0);
-        }
-        let count = length.min(self.data.len() - self.position);
-        if count == 0 {
-            return None;
-        }
-        self.position += count;
-        Some(count)
     }
 
     /// `skip(count)`: `IOUtils.skipFully`.
@@ -101,13 +82,13 @@ impl<'a> Stream<'a> {
         Ok(i32::from(self.short()?.cast_unsigned()))
     }
 
-    /// `SunFileReader.rllong`: a little-endian `int`.
-    pub(super) fn rl_int(&mut self) -> Read<i32> {
+    /// A little-endian `int`.
+    pub(super) fn le_int(&mut self) -> Read<i32> {
         Ok(self.int()?.swap_bytes())
     }
 
-    /// `SunFileReader.rlshort`: a little-endian `short`.
-    pub(super) fn rl_short(&mut self) -> Read<i16> {
+    /// A little-endian `short`.
+    pub(super) fn le_short(&mut self) -> Read<i16> {
         Ok(self.short()?.swap_bytes())
     }
 

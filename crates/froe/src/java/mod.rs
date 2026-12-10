@@ -24,28 +24,33 @@
 //!   accepts an escaped key; that a helper in isolation does is not the
 //!   property anyone relies on.
 //! * The **Java-semantics primitives** the index plans add — [`url_encoder`],
-//!   [`iso8601`] and [`uri`] — are tested here, by replaying vectors a real JDK
+//!   [`iso8601`] and [`uri`] — and the analysis ones — [`break_iterator`] and
+//!   [`casing`] — are tested here, by replaying vectors a real JDK
 //!   produced. The
 //!   property being pinned *is* "this function equals Java's", so the test
 //!   belongs with the function, and the oracle is a file rather than a
 //!   hand-written expectation. A caller-side test could not distinguish a
 //!   wrong encoder from a wrong caller.
 
+mod break_iterator;
+mod casing;
 mod floating;
 mod iso8601;
+pub(crate) mod net;
 mod numbers;
 mod properties;
 mod random;
 mod split;
 pub(crate) mod unicode;
-mod uri;
 mod url_encoder;
 
+pub(crate) use break_iterator::BreakIterator;
+pub(crate) use casing::to_lower_case;
 pub(crate) use floating::*;
 pub(crate) use iso8601::*;
+pub(crate) use net::is_valid_java_uri;
 pub(crate) use numbers::*;
 pub(crate) use properties::*;
 pub(crate) use random::*;
 pub(crate) use split::*;
-pub(crate) use uri::*;
 pub(crate) use url_encoder::*;

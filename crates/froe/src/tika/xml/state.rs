@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 
 use super::input::{Reader, Rewindable};
+use super::limits::Limits;
+pub(super) use super::limits::{ELEMENT_ATTRIBUTE_LIMIT, MAX_NAME_LIMIT};
 use super::sax::ContentHandler;
 use super::{Error, Result};
 
@@ -19,9 +21,6 @@ pub(super) struct Entity {
     pub(super) name: String,
     /// `ch`.
     pub(super) ch: Vec<u16>,
-    /// How much of `ch` this parse has written: `ch` comes from a
-    /// thread-local pool, so what lies past it is another parse's text.
-    pub(super) written: usize,
     /// `position`.
     pub(super) position: usize,
     /// `count`.
@@ -40,9 +39,54 @@ pub(super) struct Entity {
     pub(super) xml_decl_chunk_read: bool,
     /// `encoding`.
     pub(super) encoding: Option<String>,
-    /// Whether `ch` is a new array (a `StAX` reader's own pool), so what
-    /// lies past `written` is zeros.
-    pub(super) fresh: bool,
+    /// What this parse knows of `ch`: below `known` what it wrote; from
+    /// there to `inherited` what an earlier parse on the thread left in the
+    /// pooled array (spec-jdk-xml §4); past that zeros.
+    pub(super) contents: Contents,
+}
+
+/// What a parse knows of an entity's character array (spec-jdk-xml §4).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Contents {
+    /// The units from the start this parse has written.
+    known: usize,
+    /// The end of the units an earlier parse left.
+    inherited: usize,
+}
+
+impl Contents {
+    /// An array of `length` units: taken from the thread's pool (`pooled`),
+    /// holding what an earlier parse left, or newly allocated, zeros.
+    pub(super) const fn new(length: usize, pooled: bool) -> Self {
+        Self {
+            known: 0,
+            inherited: if pooled { length } else { 0 },
+        }
+    }
+
+    /// Units `from..from + length` written.
+    pub(super) fn wrote(&mut self, from: usize, length: usize) {
+        if from <= self.known {
+            self.known = self.known.max(from + length);
+        }
+    }
+
+    /// Whether reading `from..from + length` shows an earlier parse's units.
+    const fn shows_history(self, from: usize, length: usize) -> bool {
+        let end = from + length;
+        let start = if from > self.known { from } else { self.known };
+        start < end && start < self.inherited
+    }
+}
+
+/// The refusal of a read that would show an earlier parse's units.
+fn history() -> Error {
+    Error::Undecidable(
+        crate::tika::Undecidable::JvmHistory,
+        "a read of entity buffer units this parse never wrote, which hold what an earlier parse \
+         on the thread left in the pooled array"
+            .into(),
+    )
 }
 
 impl Entity {
@@ -53,13 +97,20 @@ impl Entity {
                 "ArrayIndexOutOfBoundsException in the entity buffer".into(),
             ));
         }
-        if index >= self.written && !self.fresh {
-            return Err(Error::Undecidable(
-                crate::tika::Undecidable::JvmHistory,
-                "Xerces reads a pooled buffer past what this parse wrote".into(),
-            ));
+        if self.contents.shows_history(index, 1) {
+            return Err(history());
         }
         Ok(self.ch[index])
+    }
+
+    /// `ch` replaced by a new array of `length` units holding the first
+    /// `copied` of the old: the rest zeros.
+    pub(super) fn grow(&mut self, length: usize, copied: usize) {
+        let mut grown = vec![0_u16; length];
+        grown[..copied].copy_from_slice(&self.ch[..copied]);
+        self.ch = grown;
+        self.contents.known = self.contents.known.min(copied);
+        self.contents.inherited = self.contents.inherited.min(copied);
     }
 
     /// `ch[index] = value`.
@@ -70,7 +121,7 @@ impl Entity {
             ));
         }
         self.ch[index] = value;
-        self.written = self.written.max(index + 1);
+        self.contents.wrote(index, 1);
         Ok(())
     }
 
@@ -84,14 +135,11 @@ impl Entity {
                 "ArrayIndexOutOfBoundsException in the entity buffer".into(),
             ));
         }
-        if from + length > self.written && !self.fresh {
-            return Err(Error::Undecidable(
-                crate::tika::Undecidable::JvmHistory,
-                "Xerces copies a pooled buffer past what this parse wrote".into(),
-            ));
+        if self.contents.shows_history(from, length) {
+            return Err(history());
         }
         self.ch.copy_within(from..from + length, to);
-        self.written = self.written.max(to + length);
+        self.contents.wrote(to, length);
         Ok(())
     }
 
@@ -100,11 +148,8 @@ impl Entity {
         if length == 0 {
             return Ok(Vec::new());
         }
-        if from + length > self.written && !self.fresh {
-            return Err(Error::Undecidable(
-                crate::tika::Undecidable::JvmHistory,
-                "Xerces reads a pooled buffer past what this parse wrote".into(),
-            ));
+        if self.contents.shows_history(from, length) {
+            return Err(history());
         }
         Ok(self.ch[from..from + length].to_vec())
     }
@@ -314,32 +359,6 @@ impl Namespaces {
     }
 }
 
-/// `XMLLimitAnalyzer` with the image's `XMLSecurityManager` limits under
-/// secure processing (`entityExpansionLimit` set to 20 by Tika).
-#[derive(Default)]
-pub(super) struct Limits {
-    pub(super) expansion: i64,
-    pub(super) total_entity_size: i64,
-    pub(super) entity_replacement: i64,
-    pub(super) parameter_sizes: HashMap<String, i64>,
-    pub(super) parameter_max: i64,
-}
-
-/// Tika's `MAX_ENTITY_EXPANSIONS`.
-pub(super) const ENTITY_EXPANSION_LIMIT: i64 = 20;
-/// `jdk.xml.entityExpansionLimit`'s default, which a `StAX` reader keeps.
-pub(super) const STAX_ENTITY_EXPANSION_LIMIT: i64 = 64_000;
-/// `jdk.xml.elementAttributeLimit`.
-pub(super) const ELEMENT_ATTRIBUTE_LIMIT: usize = 10_000;
-/// `jdk.xml.totalEntitySizeLimit`.
-pub(super) const TOTAL_ENTITY_SIZE_LIMIT: i64 = 50_000_000;
-/// `jdk.xml.maxParameterEntitySizeLimit`.
-pub(super) const PARAMETER_ENTITY_SIZE_LIMIT: i64 = 1_000_000;
-/// `jdk.xml.entityReplacementLimit`.
-pub(super) const ENTITY_REPLACEMENT_LIMIT: i64 = 3_000_000;
-/// `jdk.xml.maxXMLNameLimit`.
-pub(super) const MAX_NAME_LIMIT: usize = 1000;
-
 /// One parse.
 #[allow(
     clippy::struct_excessive_bools,
@@ -410,10 +429,8 @@ pub(super) struct Parser<'p, 's> {
     pub(super) in_cdata_section: bool,
     /// `fCreateEntityRefNodes`: references in content stay unexpanded.
     pub(super) entity_reference_nodes: bool,
-    /// The `StAX` reader `XMLInputFactory.newFactory()` makes for
-    /// `XMLReaderUtils.getXMLInputFactory()`: fresh buffers, the JDK's
-    /// own entity expansion limit, and external DTDs and entities refused
-    /// by `accessExternalDTD`.
+    /// Whether this is the `StAX` reader Tika's `ParseContext` makes
+    /// (spec-jdk-xml.md §3), not `parseSAX`'s pooled parser.
     pub(super) stax: bool,
 }
 

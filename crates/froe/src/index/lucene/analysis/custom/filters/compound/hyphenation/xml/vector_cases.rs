@@ -110,7 +110,9 @@ fn outcome(system: &str, encoding: Option<&str>, bytes: &[u8]) -> String {
     match super::super::load(bytes, encoding, system) {
         Ok(_) => "OK".to_owned(),
         Err(AnalysisError::Java(exception)) => escape(&exception.to_string()),
-        Err(AnalysisError::Unsupported(what)) => format!("unsupported: {}", escape(&what)),
+        Err(AnalysisError::Unsupported(what) | AnalysisError::Undecidable(_, what)) => {
+            format!("unsupported: {}", escape(&what))
+        }
     }
 }
 

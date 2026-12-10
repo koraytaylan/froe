@@ -367,7 +367,7 @@ pub(super) fn build(
                 SuggestUpdate::Failed
             }
             AnalysisError::Java(_) => SuggestUpdate::Swallowed,
-            AnalysisError::Unsupported(reason) => {
+            AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason) => {
                 return Err(crate::Error::IndexingStopped {
                     rule: Some(crate::index::lucene::analysis::custom::unsupported_rule(
                         reason,

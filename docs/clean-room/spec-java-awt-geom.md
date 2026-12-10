@@ -32,8 +32,10 @@ mapped by the matrix after both scale factors are multiplied by 1000
 (public Javadoc formula: `x' = m00·x + m01·y + m02`). Java does **not**
 evaluate that general formula; it omits terms according to which matrix
 entries are *exactly* zero or one, and that is observable for signed
-zeros, NaN and infinities. Required behaviour (verify every row by probe,
-§4):
+zeros, NaN and infinities. Required behaviour (every row probed, WP16:
+`width/hand/*`, `width/entry/*`, `width/product/*` and the seeded corpus,
+reproduced bit for bit; a NaN's bits come from the host CPU, so only
+"NaN" is compared):
 
 Classify the **original** matrix (comparisons are Java `double ==`: `-0.0`
 equals `0.0`, NaN equals nothing):
@@ -51,7 +53,10 @@ Apply the scale by 1000 (both axes):
   (class stays SH: a non-zero `b`/`c` cannot become zero).
 - **H**: `b ← b·1000`, `c ← c·1000`; `a` and `d` stay as they are (zero).
 - **S**: `a ← a·1000`, `d ← d·1000`; if afterwards `a == 1` and `d == 1`
-  exactly, the class becomes **I**.
+  exactly, the class becomes **I**. (No `float` `a` makes `(double) a ·
+  1000` exactly 1: WP16 searched ±100,000 ulps around `0.001f`. And I maps
+  `w` to `w`, which `w · 1` equals bit for bit, so this edge is not
+  observable.)
 - **I**: `a` and `d` are *set* to 1000 (not multiplied); class becomes
   **S**.
 
@@ -91,11 +96,10 @@ MOVE, DRAW (line or cubic), CLOSE. Starting empty:
   issued when a current point exists; when none exists the handler issues
   `moveTo` instead — that is FontBox logic.)
 - `closePath`: if the path is non-empty and the last segment is not CLOSE,
-  append CLOSE; otherwise nothing.
+  append CLOSE; otherwise nothing (probed, WP16: `path/hand/9`, `/10`).
 - `getCurrentPoint()` is non-null exactly when the path has at least one
-  segment (verify by probe for a path whose last segment is CLOSE: Java
-  reports the point of the preceding MOVE; for this model only "non-empty"
-  matters).
+  segment, including a path whose last segment is CLOSE (probed, WP16:
+  `path/hand/6`, `/8`, `/9`, `path/size/z/*`).
 - `append(other.getPathIterator(null), false)` for a *different* path:
   every segment of `other` is replayed; its first segment is a MOVE (all
   paths here start with one), which, by the `moveTo` rule, *replaces* a
@@ -107,9 +111,11 @@ MOVE, DRAW (line or cubic), CLOSE. Starting empty:
   it completes with no change; with two or more segments Java throws an
   `ArrayIndexOutOfBoundsException` (the iterator reads past data that
   grows under it). froe only needs "throws a runtime exception, failing the
-  glyph" — the exact message is not observed by any consumer (verify by
-  probe that the exception class is `ArrayIndexOutOfBoundsException` for
-  2-, 3- and 10-segment paths and that 0/1-segment paths succeed).
+  glyph" — the exact message is not observed by any consumer. Probed,
+  WP16 (`path/size/*/0..120`, `path/all/*`, the seeded corpus): the class
+  is `ArrayIndexOutOfBoundsException` for every path of two or more
+  segments at every size tried, curves included; 0/1-segment paths are
+  unchanged.
 
 ## 3. Public references
 
@@ -148,10 +154,11 @@ Run in the image with `java Probe.java` (single-file launch):
 
 ## 5. Existing froe tests and fixtures that must keep passing
 
-- `crates/froe/src/tika/pdf/font/affine.rs` unit test
-  `states_pick_the_terms` (black-box expectations; move to the new module).
-- `crates/froe/src/tika/pdf/font/charstring.rs` tests around
-  `append_itself` (lines ~585–595).
+- `crates/froe/src/tika/pdf/font/geom/tests.rs` (the WP16 probe corpus,
+  `tests/fixtures/clean-room/wp16-awt-geom/`; it replaces the deleted R52
+  port's `states_pick_the_terms`).
+- `crates/froe/src/tika/pdf/font/charstring.rs` tests of the `seac`
+  self-append (`Shape::append_itself`).
 - PDF font vectors: `crates/froe/tests/fixtures/tika/pdf-font.pack.zip`,
   `pdf-font-data.pack.zip`, `pdf-text.pack.zip`, run by
   `crates/froe/tests/tika_pdf_tests.rs` and the in-crate font tests (widths
