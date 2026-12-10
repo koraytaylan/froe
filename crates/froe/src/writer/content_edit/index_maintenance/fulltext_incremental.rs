@@ -161,12 +161,14 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
     } else {
         let _ = std::fs::remove_dir_all(&work);
     }
-    let updated = outcome.committed
-        || plan
-            .calls
-            .iter()
-            .any(|call| matches!(call, WriterCall::Update { .. }));
-    if !updated {
+    // `indexUpdated`: an `updateDocument` that returned, or a new commit.
+    let update_calls = plan
+        .calls
+        .iter()
+        .filter(|call| matches!(call, WriterCall::Update { .. }))
+        .count();
+    let index_updated = outcome.committed || update_calls > outcome.failed_updates;
+    if !index_updated {
         return Ok(());
     }
     // `closeWriter`: `lastUpdated` and `indexedNodes`; the `uid` and the
@@ -180,7 +182,10 @@ pub(super) fn write_incrementally<'provider, Sink: SegmentSink>(
         cycle,
         &status,
         "indexedNodes",
-        TypedValue::Long(i64::try_from(plan.indexed).unwrap_or(i64::MAX)),
+        TypedValue::Long(
+            i64::try_from(plan.indexed.saturating_sub(outcome.failed_updates as u64))
+                .unwrap_or(i64::MAX),
+        ),
     )?;
     write_facets(cycle, judgement, plan)
 }

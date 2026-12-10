@@ -13,7 +13,13 @@
 //! which a descendant where an include ended raises for its root when a
 //! changed property's name is one the include `aggregatesProperty`.
 //! `addOrUpdate` returns `true` when `makeDocument` returns a document
-//! ([`DocumentMaker::yields_document`]).
+//! whose inversion does not throw an `IllegalArgumentException`.
+//!
+//! Such a document still reaches the writer, which keeps it deleted, and
+//! `updateDocument` never applies its delete term, so the document an
+//! earlier commit wrote for the path stays live (checked in the image:
+//! `m:old` still matches after the failed update). The incremental session
+//! replays exactly that; any other exception fails the commit.
 //!
 //! The walk is Oak's: hidden nodes and properties are invisible
 //! (`VisibleEditor`), an editor exists where [`Walk`] says one does — a
@@ -23,19 +29,29 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::node::{NodeState, PropertyState};
-use crate::index::lucene::documents::document_maker::DocumentMaker;
+use crate::index::lucene::documents::document_maker::{DocumentMaker, inversion_failure};
 use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
 use crate::index::lucene::incremental::WriterCall;
+use crate::index::lucene::writer::first_inversion_failure;
 use crate::index::path_filter::PathFilter;
 use crate::index::path_filter::PathVerdict;
 use crate::writer::content_edit::changes::NodeChange;
-use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::problem::{EditError, EditResult};
+
 use crate::writer::record_writer::{ChildNodesToWrite, SegmentSink};
 
 use super::hybrid::aggregates::Walk;
 use super::providers::index_failure;
 use super::{Cycle, NewWriter, Owner};
+
+/// The maker's or the writer's failure, as the commit meets it.
+fn store_failure(index_path: &str, error: crate::index::IndexError) -> EditError {
+    super::fulltext::sync_lucene_failure(
+        index_path,
+        crate::writer::index::property_collector::index_error_to_store_error(error),
+    )
+}
 
 /// One node the commit reported below the owner, outside its `oak:index`.
 struct Reported<'provider> {
@@ -141,13 +157,18 @@ impl<'provider> IndexedNodes<'provider> {
             // The maker's failure is the writer's, as the rebuild meets it.
             let made = maker
                 .make_for_editor(&node, &path, &rule, before.is_some(), &modified)
-                .map_err(|error| {
-                    super::fulltext::sync_lucene_failure(
-                        index_path,
-                        crate::writer::index::property_collector::index_error_to_store_error(error),
-                    )
-                })?;
+                .map_err(|error| store_failure(index_path, error))?;
             if let Some(made) = made {
+                // A document whose inversion throws an
+                // `IllegalArgumentException` reaches the writer, which keeps
+                // it deleted and never applies its delete term — the path's
+                // earlier document stays live — and the editor logs it and
+                // does not count it. Any other exception fails the commit.
+                if let Some(failure) = first_inversion_failure(&made.document)
+                    && let Some(error) = inversion_failure(&path, &failure)
+                {
+                    return Err(store_failure(index_path, error));
+                }
                 plan.indexed += 1;
                 for dimension in made.facet_dimensions {
                     match plan
@@ -222,7 +243,8 @@ impl<'provider> IndexedNodes<'provider> {
 pub(super) struct WritePlan {
     /// The writer calls, in the editor's order.
     pub(super) calls: Vec<WriterCall>,
-    /// `indexedNodes`: the documents written.
+    /// The documents made, before the writer judges their inversion:
+    /// `indexedNodes` less the updates that throw.
     pub(super) indexed: u64,
     /// The facet dimensions the documents indexed.
     pub(super) facet_dimensions: Vec<FacetDimension>,

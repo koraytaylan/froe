@@ -121,6 +121,9 @@ pub struct SessionOutcome {
     pub committed: bool,
     /// The commit's generation afterwards.
     pub generation: i64,
+    /// How many `updateDocument` calls threw: Lucene numbered the document
+    /// and keeps it deleted, never applying its delete term.
+    pub failed_updates: usize,
 }
 
 impl SessionOutcome {

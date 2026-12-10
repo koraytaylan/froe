@@ -782,8 +782,8 @@ the same options, the same terms with the same postings, the same stored
 values, doc values and norms, over the same documents.
 
 It does **not** prove the two indexes are the same bytes, and they are not.
-froe writes `PACKED` for every bit width where Lucene's own selection uses
-`PACKED_SINGLE_BLOCK` for three of them; froe's transducers carry linear
+froe writes postings field by field in number order where Lucene goes by
+name; froe's transducers carry linear
 arcs where Lucene emits a fixed array for a wide node; froe orders a
 `TABLE_COMPRESSED` value table ascending where Lucene leaves it in hash
 order. Each is a choice the reader dispatches on, recorded in §10.3 of the

@@ -29,12 +29,12 @@ use crate::error::{Error, Result};
 use crate::external_sort::{RunLocation, SortBudget, SortedRuns, SpillRecord};
 use crate::index::lucene::codec::doc_values::NumericRecord;
 use crate::index::lucene::codec::field_infos::DocValuesType;
-use crate::index::lucene::codec::norms::{NormRecord, norm_byte};
+use crate::index::lucene::codec::norms::NormRecord;
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
-use crate::index::lucene::writer::codec::{AnyStoredFieldsWriter, ReadOnlyFailure, SegmentCodec};
+use crate::index::lucene::writer::codec::{AnyStoredFieldsWriter, SegmentCodec};
 use crate::index::lucene::writer::global_fields::GlobalFieldNumbers;
-use crate::index::lucene::writer::{DocValue, Document, Field, MAXIMUM_TERM_LENGTH, borrow_stored};
+use crate::index::lucene::writer::{DocValue, Field};
 
 /// How the writer's refusal of a doc-value type change begins.
 const DOC_VALUES_TYPE_CHANGE: &str = "doc-value type change: the field";
@@ -45,7 +45,7 @@ const DOC_VALUES_TYPE_CHANGE: &str = "doc-value type change: the field";
 /// field …")` there, a non-aborting exception that leaves the document
 /// behind as a deleted one, which [`LuceneIndexWriter::add_document`]
 /// writes.
-fn is_doc_values_type_change(error: &Error) -> bool {
+pub(super) fn is_doc_values_type_change(error: &Error) -> bool {
     matches!(
         error,
         Error::InvalidFormat { details }
@@ -55,10 +55,16 @@ fn is_doc_values_type_change(error: &Error) -> bool {
 
 /// The analyzer's default position-increment gap between two values of one
 /// field: **zero**, so the next value continues where the last left off.
-const POSITION_INCREMENT_GAP: i64 = 0;
+pub(super) const POSITION_INCREMENT_GAP: i32 = 0;
 
 /// The analyzer's default offset gap: **one**.
-const OFFSET_GAP: i64 = 1;
+pub(super) const OFFSET_GAP: i32 = 1;
+
+/// `String.compareTo`, which `DocFieldProcessor.fieldsComp` sorts a
+/// document's fields by before inverting them: UTF-16 code units.
+pub(super) fn java_string_order(left: &str, right: &str) -> std::cmp::Ordering {
+    left.encode_utf16().cmp(right.encode_utf16())
+}
 
 /// The segment every index froe writes holds.
 const SEGMENT: &str = "_0";
@@ -84,6 +90,9 @@ pub(super) struct PostingPosition {
     pub(super) position: i32,
     pub(super) start_offset: i32,
     pub(super) end_offset: i32,
+    /// A non-empty payload, which `FreqProxTermsWriterPerField.writeProx`
+    /// keeps beside the position.
+    pub(super) payload: Option<Vec<u8>>,
 }
 
 /// One document's contribution to a `SORTED` or `SORTED_SET` field.
@@ -109,6 +118,9 @@ impl SpillRecord for PostingRecord {
             buffer.extend_from_slice(&position.position.to_be_bytes());
             buffer.extend_from_slice(&position.start_offset.to_be_bytes());
             buffer.extend_from_slice(&position.end_offset.to_be_bytes());
+            let payload = position.payload.as_deref().unwrap_or_default();
+            buffer.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            buffer.extend_from_slice(payload);
         }
     }
 
@@ -122,10 +134,16 @@ impl SpillRecord for PostingRecord {
         let count = reader.int()? as usize;
         let mut positions = Vec::with_capacity(count);
         for _ in 0..count {
+            let position = reader.int()?;
+            let start_offset = reader.int()?;
+            let end_offset = reader.int()?;
+            let length = reader.int()? as usize;
+            let payload = reader.take(length)?;
             positions.push(PostingPosition {
-                position: reader.int()?,
-                start_offset: reader.int()?,
-                end_offset: reader.int()?,
+                position,
+                start_offset,
+                end_offset,
+                payload: (!payload.is_empty()).then(|| payload.to_vec()),
             });
         }
         Ok(Self {
@@ -138,9 +156,14 @@ impl SpillRecord for PostingRecord {
     }
 
     fn resident_size(&self) -> usize {
-        // The record's own bytes: the fixed head, the term, and twelve per
-        // position.
-        20 + self.term.len() + self.positions.len() * 12
+        // The record's own bytes: the fixed head, the term, sixteen per
+        // position and the payloads.
+        20 + self.term.len()
+            + self
+                .positions
+                .iter()
+                .map(|position| 16 + position.payload.as_ref().map_or(0, Vec::len))
+                .sum::<usize>()
     }
 }
 
@@ -206,19 +229,31 @@ impl<'bytes> ByteReader<'bytes> {
 /// What the writer observed that a caller may want to know.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndexWriterStatistics {
-    /// Terms above [`MAXIMUM_TERM_LENGTH`] that were skipped. Their
+    /// Terms above [`MAXIMUM_TERM_LENGTH`](super::MAXIMUM_TERM_LENGTH) that were skipped. Their
     /// documents were kept, and the position each occupied still counted
     /// toward its field's norm length — which is what Lucene does.
     pub skipped_over_long_terms: u64,
 }
 
 /// One field of the segment, as the documents seen so far describe it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Lucene's FieldInfo flags and FreqProxTermsWriterPerField's sticky payload flag, one to one"
+)]
 pub(super) struct FieldState {
     pub(super) name: String,
     pub(super) number: i32,
     pub(super) indexed: bool,
     pub(super) options: IndexOptions,
     pub(super) omit_norms: bool,
+    /// `FreqProxTermsWriterPerField.hasPayloads`: a token of some document
+    /// was inverted with a non-empty payload. Sticky, and only turned into
+    /// [`Self::store_payloads`] when a document finishes the field.
+    pub(super) payloads_seen: bool,
+    /// `FieldInfo.storePayloads`, which `FreqProxTermsWriterPerField.finish`
+    /// sets once a document finishes the field after a payload was seen,
+    /// and a downgrade below positions clears.
+    pub(super) store_payloads: bool,
     pub(super) doc_values: Option<DocValuesType>,
     /// Documents that contributed at least one term, which is
     /// `FieldStatistics.document_count` and the one value no accumulation
@@ -231,6 +266,20 @@ pub(super) struct FieldState {
     pub(super) numeric: Option<SortedRuns<NumericRecord>>,
     pub(super) values: Option<SortedRuns<ValueRecord>>,
     pub(super) norms: Option<SortedRuns<NormRecord>>,
+}
+
+impl FieldState {
+    /// The first document a dense stream still lacks: past the documents
+    /// already offered when the stream exists, and every document when it
+    /// starts now — a field can be met before its first norm, in a document
+    /// whose inversion threw before finishing it.
+    fn backfill_from(&self, stream_exists: bool) -> i32 {
+        if stream_exists {
+            self.emitted_documents
+        } else {
+            0
+        }
+    }
 }
 
 /// Writes one Lucene segment and the commit over it.
@@ -336,18 +385,22 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     }
 
     /// The field's number.
-    fn number_of(&self, name: &str) -> Result<i32> {
+    pub(super) fn number_of(&self, name: &str) -> Result<i32> {
         self.index_of(name).map(|index| self.fields[index].number)
     }
 
     /// Finds or creates the field, reconciling it with what earlier
     /// documents said (§4.4).
-    fn field_state(&mut self, field: &Field) -> Result<usize> {
+    pub(super) fn field_state(&mut self, field: &Field) -> Result<usize> {
         if let Some(index) = self.by_name.get(&field.name) {
             let index = *index;
             let state = &mut self.fields[index];
-            // Index options downgrade to the lesser, for the whole segment.
+            // Index options downgrade to the lesser, for the whole segment,
+            // and a field without positions cannot store payloads.
             state.options = state.options.min(field.options);
+            if !state.options.has_positions() {
+                state.store_payloads = false;
+            }
             state.indexed |= field.indexed;
             // `omitNorms` is sticky once true, and the norms already
             // computed are discarded.
@@ -402,6 +455,8 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             indexed: field.indexed,
             options: field.options,
             omit_norms: field.omit_norms,
+            payloads_seen: false,
+            store_payloads: false,
             doc_values: field.doc_value.as_ref().map(DocValue::kind),
             visited_documents: 0,
             emitted_documents: 0,
@@ -412,209 +467,6 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         self.by_name
             .insert(field.name.clone(), self.fields.len() - 1);
         Ok(self.fields.len() - 1)
-    }
-}
-
-impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
-    /// Adds one document.
-    ///
-    /// Stored fields go out immediately; everything else is inverted into
-    /// the spilling runs. A document that gives a field a second doc-value
-    /// type is **dropped**, not refused: it keeps its number as a deleted
-    /// document, as Lucene's own writer leaves it, and the call succeeds —
-    /// [`LuceneIndexWriter::dropped_documents`] counts it.
-    ///
-    /// Under `Lucene41`'s read-only codec the first document fails, as
-    /// Lucene's own `StoredFieldsProcessor` does when it opens the
-    /// stored-fields writer that codec refuses
-    /// ([`crate::Error::LuceneCodecCannotWrite`]).
-    pub fn add_document(&mut self, document: &Document) -> Result<()> {
-        self.codec.fail_if(ReadOnlyFailure::AtFirstDocument)?;
-        let this_document = self.document_count;
-        // Field numbers are assigned in **document order**, as Lucene's own
-        // field infos assign them, and every field of a group reconciles —
-        // not only the first, since it is a later value of a name that can
-        // omit norms or narrow the options.
-        for (at, field) in document.fields.iter().enumerate() {
-            if let Err(error) = self.field_state(field) {
-                if is_doc_values_type_change(&error) {
-                    return self.drop_document(&document.fields[..at]);
-                }
-                return Err(error);
-            }
-        }
-        self.write_stored_fields(document)?;
-
-        // Fields of one name compose, and the groups keep the order their
-        // first member appeared in.
-        let mut order: Vec<String> = Vec::new();
-        let mut groups: BTreeMap<&str, Vec<&Field>> = BTreeMap::new();
-        for field in &document.fields {
-            if !groups.contains_key(field.name.as_str()) {
-                order.push(field.name.clone());
-            }
-            groups.entry(&field.name).or_default().push(field);
-        }
-
-        let mut norms: BTreeMap<usize, u8> = BTreeMap::new();
-        let mut values: BTreeMap<usize, DocValue> = BTreeMap::new();
-        for name in &order {
-            let group = &groups[name.as_str()];
-            let index = self.index_of(name)?;
-            if let Some(norm) = self.invert_group(index, group, this_document)? {
-                norms.insert(index, norm);
-            }
-            if let Some(value) = document_doc_value(name, group)? {
-                values.insert(index, value);
-            }
-        }
-
-        // Every field the segment has seen owes this document an entry in
-        // its dense streams, whether or not the document carried it.
-        self.flush_document_streams(this_document, &norms, &values)?;
-        self.document_count = this_document
-            .checked_add(1)
-            .ok_or_else(|| Error::InvalidFormat {
-                details: "a segment holds fewer documents than an int can count".to_owned(),
-            })?;
-        Ok(())
-    }
-
-    /// Opens `.fdt` and `.fdx` on the first document, so a writer that
-    /// receives none leaves no segment file behind, and writes this
-    /// document's stored fields.
-    pub(super) fn write_stored_fields(&mut self, document: &Document) -> Result<()> {
-        if self.stored.is_none() {
-            let data = self.temporary("fdt")?;
-            let index = self.temporary("fdx")?;
-            self.stored = Some(AnyStoredFieldsWriter::new(self.codec, data, index)?);
-        }
-        let stored: Vec<&Field> = document
-            .fields
-            .iter()
-            .filter(|field| field.stored.is_some())
-            .collect();
-        // The count is written before the fields and cannot be revised, so
-        // it is counted first.
-        let numbers: Vec<i32> = stored
-            .iter()
-            .map(|field| self.number_of(&field.name))
-            .collect::<Result<_>>()?;
-        let writer = self.stored.as_mut().expect("opened above");
-        writer.start_document(stored.len())?;
-        for (field, number) in stored.iter().zip(numbers) {
-            let value = field.stored.as_ref().expect("filtered above");
-            writer.write_field(number, borrow_stored(value))?;
-        }
-        writer.finish_document()
-    }
-
-    /// `DocInverterPerField.processFields`, for one field name's values.
-    fn invert_group(
-        &mut self,
-        index: usize,
-        group: &[&Field],
-        document: i32,
-    ) -> Result<Option<u8>> {
-        if !self.fields[index].indexed {
-            return Ok(None);
-        }
-        let mut position: i64 = 0;
-        let mut offset: i64 = 0;
-        let mut length: u32 = 0;
-        let mut overlaps: u32 = 0;
-        let mut boost: f32 = 1.0;
-        let mut terms: BTreeMap<Vec<u8>, (i32, Vec<PostingPosition>)> = BTreeMap::new();
-        let field_number = self.fields[index].number;
-        let options = self.fields[index].options;
-        let mut skipped = 0u64;
-
-        for (value_index, field) in group.iter().enumerate() {
-            if field.omit_norms && (field.boost - 1.0).abs() > f32::EPSILON {
-                return Err(Error::InvalidFormat {
-                    details: format!(
-                        "the field {} omits norms, so its boost of {} would be discarded \
-                         rather than applied; Lucene refuses the document instead",
-                        field.name, field.boost
-                    ),
-                });
-            }
-            if value_index > 0 {
-                position += POSITION_INCREMENT_GAP;
-            }
-            for token in &field.tokens {
-                let increment = i64::from(token.position_increment);
-                if position == 0 && increment == 0 {
-                    return Err(Error::InvalidFormat {
-                        details: format!(
-                            "the first position increment of {} is zero, which would put \
-                             the token before the field's first position",
-                            field.name
-                        ),
-                    });
-                }
-                // The decrement mirrors the increment below, so the first
-                // token of a field lands at position zero.
-                let mut at = position + increment;
-                if at > 0 {
-                    at -= 1;
-                }
-                position = at;
-                if increment == 0 {
-                    overlaps += 1;
-                }
-                let start = offset + i64::from(token.start_offset);
-                let end = offset + i64::from(token.end_offset);
-                if start < 0 || end < start {
-                    return Err(Error::InvalidFormat {
-                        details: format!(
-                            "offsets increase and enclose their token: {start}..{end} in {}",
-                            field.name
-                        ),
-                    });
-                }
-                // The over-long term is dropped and its document kept, and
-                // the position it occupied still counts toward the norm.
-                if token.bytes.len() <= MAXIMUM_TERM_LENGTH {
-                    let entry = terms.entry(token.bytes.clone()).or_insert((0, Vec::new()));
-                    entry.0 += 1;
-                    if options.has_positions() {
-                        entry.1.push(PostingPosition {
-                            position: at as i32,
-                            start_offset: start as i32,
-                            end_offset: end as i32,
-                        });
-                    }
-                } else {
-                    skipped += 1;
-                }
-                length += 1;
-                position += 1;
-            }
-            position += i64::from(field.final_position_increment);
-            offset += i64::from(field.final_offset);
-            offset += OFFSET_GAP;
-            boost *= field.boost;
-        }
-
-        self.statistics.skipped_over_long_terms += skipped;
-        if !terms.is_empty() {
-            self.fields[index].visited_documents += 1;
-        }
-        for (term, (frequency, positions)) in terms {
-            self.postings.push(PostingRecord {
-                field: field_number,
-                term,
-                document,
-                frequency,
-                positions,
-            })?;
-        }
-
-        // A document that carries the field takes a norm even when it
-        // yielded no token: `1.0 / sqrt(0)` is infinite, which quantizes to
-        // `0xff`.
-        Ok((!self.fields[index].omit_norms).then(|| norm_byte(boost, length - overlaps)))
     }
 }
 
@@ -664,7 +516,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             if numeric.is_some() || self.fields[index].numeric.is_some() {
                 let location = self.field_runs(number, "numeric");
                 let budget = self.budget.clone();
-                let from = self.fields[index].emitted_documents;
+                let from = self.fields[index].backfill_from(self.fields[index].numeric.is_some());
                 let runs = self.fields[index]
                     .numeric
                     .get_or_insert_with(|| SortedRuns::new(location, budget));
@@ -687,7 +539,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             if sorted.is_some() || self.fields[index].doc_values == Some(DocValuesType::Sorted) {
                 let location = self.field_runs(number, "values");
                 let budget = self.budget.clone();
-                let from = self.fields[index].emitted_documents;
+                let from = self.fields[index].backfill_from(self.fields[index].values.is_some());
                 let runs = self.fields[index]
                     .values
                     .get_or_insert_with(|| SortedRuns::new(location, budget));
@@ -707,7 +559,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             if norm.is_some() || self.fields[index].norms.is_some() {
                 let location = self.field_runs(number, "norms");
                 let budget = self.budget.clone();
-                let from = self.fields[index].emitted_documents;
+                let from = self.fields[index].backfill_from(self.fields[index].norms.is_some());
                 let runs = self.fields[index]
                     .norms
                     .get_or_insert_with(|| SortedRuns::new(location, budget));
@@ -840,7 +692,8 @@ mod tests {
                 bytes: term.as_bytes().to_vec(),
                 position_increment: 1,
                 start_offset: 0,
-                end_offset: term.len() as u32,
+                end_offset: term.len() as i32,
+                payload: None,
             }],
         );
         field.omit_norms = true;

@@ -18,6 +18,7 @@ use super::{LiveSegment, ScratchDirectory, WriterSettings, lucene_diagnostics, s
 use crate::error::{Error, Result};
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::live_documents::write_live_documents;
+use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::{
     SegmentDirectory, SegmentOptions, SegmentOutputs, assemble_segment_with,
 };
@@ -156,6 +157,13 @@ fn merge_field(into: &mut MergedFieldInfo, from: &MergedFieldInfo) {
     if from.norms && !into.omit_norms && into.indexed {
         into.norms = true;
     }
+    if from.indexed {
+        into.payloads |= from.payloads;
+    }
+    // `FieldInfo.update`: no payloads below positions.
+    if into.options < IndexOptions::DocumentsAndFrequenciesAndPositions {
+        into.payloads = false;
+    }
 }
 
 /// One segment a merge reads, with its deleted documents.
@@ -209,9 +217,6 @@ fn open_readers(
         let mut infos = reader.field_infos()?;
         infos.sort_by_key(|field| field.info.number);
         for field in &infos {
-            if field.payloads {
-                return Err(payload_refusal(&field.info.name));
-            }
             let candidate = MergedFieldInfo {
                 name: field.info.name.clone(),
                 number: field.info.number,
@@ -220,6 +225,7 @@ fn open_readers(
                 omit_norms: field.info.omits_norms,
                 doc_values: field.info.doc_values,
                 norms: field.info.norms.is_some(),
+                payloads: field.payloads,
             };
             if let Some(known) = merged_fields
                 .iter_mut()
@@ -242,15 +248,6 @@ fn open_readers(
     }
     merged_fields.sort_by_key(|field| field.number);
     Ok((readers, merged_fields))
-}
-
-/// A payload a merge would carry: froe's postings writer stores none.
-fn payload_refusal(field: &str) -> Error {
-    Error::IndexingStopped {
-        rule: Some("R-analysis-gap"),
-        exception: None,
-        details: format!("a merge would carry payloads of {field}, which froe does not write"),
-    }
 }
 
 /// Whether `name` has the extension `extension`.
@@ -407,13 +404,6 @@ fn live_postings(
                 if !live {
                     continue;
                 }
-                if posting
-                    .positions
-                    .iter()
-                    .any(|position| position.payload.is_some())
-                {
-                    return Err(payload_refusal(&field_name));
-                }
                 postings
                     .entry(posting.document)
                     .or_default()
@@ -429,6 +419,10 @@ fn live_postings(
                                     position.position,
                                     position.start_offset,
                                     position.end_offset,
+                                    position
+                                        .payload
+                                        .clone()
+                                        .filter(|payload| !payload.is_empty()),
                                 )
                             })
                             .collect(),

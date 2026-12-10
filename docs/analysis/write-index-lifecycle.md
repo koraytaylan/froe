@@ -690,9 +690,9 @@ this means:
 
 Reproducing the incremental case needs Lucene's incremental `IndexWriter`
 semantics (segment generations, buffered deletes and `.del` files, the
-`CommitMitigatingTieredMergePolicy` merges, OakDirectory file naming), which no
-froe specification covers; the rebuild case is plan 0010's offline reindex
-with the in-commit bookkeeping above. **Decision: Q1.** Neither the fixture nor
+merge policies, OakDirectory file naming); the rebuild case is plan 0010's
+offline reindex with the in-commit bookkeeping above. **Decision: Q1**,
+superseded by the incremental-writer correction below. Neither the fixture nor
 Sling's `LuceneIndexRepositoryInitializer` creates such a definition.
 
 *Correction (plan 0012) — binaries on this path.* `FulltextBinaryTextExtractor`
@@ -874,8 +874,22 @@ default analyzer through the custom-analysis port
 (`PerFieldAnalyzerWrapper` for `:ancestors`, `LimitTokenCountAnalyzer`
 at `maxFieldLength`); a node Oak fails to build fails the commit with
 Oak's exception, an `IOException` mid-document as
-`OakFulltext0003`, and what the port does not build is
-`R-analysis-gap`.
+`OakFulltext0003`. An `IllegalArgumentException` while the writer inverts
+a document — a negative position increment, offsets going backwards on a
+field indexing them, a position overflow, a stream's own, such as a
+payload encoder's `NumberFormatException` — is Lucene 4.7.2's
+`DocInverterPerField` check or the stream's throw: `DocumentsWriterPerThread`
+keeps the document, marked deleted, with the postings and doc values of
+what it had inverted, no norms for the unfinished field and an empty
+stored-fields record, and `FulltextIndexEditor.addOrUpdate` logs it and
+does not count it in `indexedNodes`. froe writes the same segment
+(`lucene_writer_gap_tests.rs` compares the image's bytes). On an
+incremental commit Lucene's `updateDocument` never applies that
+document's delete term, so the path's earlier document stays live; froe's
+incremental writer (below) replays exactly that. What
+depends on the consumer JVM or deployment is `R-analysis-undecidable`,
+and a hyphenation grammar's XML the parser port refuses is
+`R-hyphenation-xml`.
 
 *Correction (plan 0012) — when the index and `:status` change.* Oak's
 `FulltextIndexEditor` computes an indexing rule only for a path its filter
@@ -901,11 +915,61 @@ hybrid maintenance does and asking the document maker the same
 question), and writes it in place of the rebuilt index's document count.
 A commit that makes no document and removes nothing opens no writer in
 Oak, so `:data` and `:status` are left alone; froe now leaves them alone
-too. Still unlike Oak's incremental writer: froe rebuilds the whole
-index from the head where it writes at all, so a document Oak's
-incremental update leaves behind (the `:path`-only document after a
-node's last indexed property is removed, a stale document an update
-that made no field dirty keeps) is not reproduced.
+too. (froe then rebuilt the whole index where it wrote at all; the next
+correction replaces that with Oak's incremental writer.)
+
+*Correction (plan 0012) — the incremental writer.* Outside a rebuild, froe
+now replays the editor's calls on `DefaultIndexWriter` over the index
+`:data` holds, as Lucene 4.7's `IndexWriter` (oak-lucene 1.90.0's inlined
+copy, `IndexWriterUtils.getIndexWriterConfig`) runs them in one session
+(`index::lucene::incremental`, driven by
+`index_maintenance::fulltext_incremental`):
+
+* **The calls, in the editor's order.** `leave` calls `updateDocument`
+  (`:path` term) for a node whose `makeDocument` returns a document
+  (`DocumentMaker::make_for_editor`, Oak's order with the update check);
+  `childNodeDeleted` calls `deleteDocuments` with the `:path` term and a
+  `PrefixQuery` on `path/` for a removed subtree's root whose parent still
+  has an editor and whose path the filter does not exclude. Sibling order
+  is the segment store's map order (the diff's), a node's deletes before
+  its children's events and its own `leave`.
+* **The session.** The writer opens lazily (no call, no write). Documents
+  go to one `DocumentsWriterPerThread` flushed at close into the next
+  segment `_<counter>` (compound, `source=flush` diagnostics). A delete
+  issued after the segment's first document is its private packet,
+  applied to the documents numbered before it; global deletes apply to
+  older segments, read through their `:path` postings and `.del` files,
+  and are written as `_<seg>_<delGen+1>.del`; a segment left with no live
+  document is dropped. A document whose inversion throws (a doc-value
+  type change included) is numbered, kept deleted, and its delete term is
+  never buffered, so the path's earlier document stays live.
+* **Merges.** `maybeMerge` after the flush runs the definition's
+  `mergePolicy`: `tiered` (default; floor 2 MB, 10 per tier, at most 10 at
+  once, 5 GB, `reclaimDeletesWeight` 2), `logbyte`, `logdoc`, `no`. Each
+  merge takes the next segment name, writes the live documents of its
+  segments in the policy's order (size descending, name), compound when
+  the merged size is at most 10% of the index (`noCFSRatio`), with
+  `source=merge` diagnostics, and takes the place of its first segment.
+  `mitigated` (`CommitMitigatingTieredMergePolicy`) measures the commit
+  rate on the JVM's wall clock and is refused (`R-merge-mitigated`).
+* **The commit.** The version counts each `changed()` Lucene makes (new
+  segment name, flush, applied deletes, dropped segments, each merge); a
+  session whose version did not move writes no commit. Otherwise
+  `segments_<gen+1>` and `segments.gen` are written, and the files no
+  commit references are deleted as `IndexFileDeleter` deletes them.
+  `:status` is written only when `indexUpdated` holds (an
+  `updateDocument` that returned, or a new generation): `lastUpdated`,
+  `indexedNodes` (less the updates that threw); `uid` and
+  `reindexCompletionTimestamp` stay as the reindex wrote them.
+
+`incremental/tests.rs` replays scripts run through the image's Lucene
+(`tests/fixtures/lucene-incremental`, `IncProbe.java`): every close's
+file names and lengths match, and `segments_N`, `segments.gen`, `.si`
+and `.del` files are byte-identical, across updates, deletes, dropped
+segments, and two tiered merges, one written compound and one not. What stays approximate: the segment
+diagnostics' `os.version` is the image's and `timestamp` froe's clock;
+the RAM-buffer flush of a commit past 16 MB of buffered documents is not
+emulated.
 
 *Correction (plan 0012) — a definition without `indexRules` on this path.*
 Reproduced rather than refused, from `oak-search` 1.90.0:

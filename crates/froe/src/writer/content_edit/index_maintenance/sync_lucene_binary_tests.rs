@@ -3,7 +3,6 @@
 //! refuses by name.
 
 use crate::writer::content_edit::fixture::Node;
-use crate::writer::content_edit::problem::{EditError, EditProblem};
 
 use super::lifecycle_tests::{commit, failure, node, repository};
 
@@ -222,8 +221,40 @@ fn an_analyzer_oak_cannot_build_fails_the_commit_as_oak_does() {
     assert!(outcome.contains("IllegalArgumentException"), "{outcome}");
 }
 
+/// A token payload is written to the postings as Lucene writes it
+/// (`lucene_writer_gap_tests.rs` compares the bytes), and a value the
+/// float encoder cannot parse throws `NumberFormatException` — an
+/// `IllegalArgumentException`, which Oak's editor logs, leaving the
+/// document deleted in the segment and the commit standing.
 #[test]
-fn a_payload_froes_postings_writer_cannot_store_is_refused_by_name() {
+fn a_payload_is_indexed_and_an_unparsable_one_leaves_the_node_unindexed() {
+    let analyzer = Node::typed("nt:unstructured")
+        .child(
+            "tokenizer",
+            Node::typed("nt:unstructured").string("name", "Whitespace"),
+        )
+        .child(
+            "filters",
+            Node::typed("nt:unstructured").child(
+                "DelimitedPayload",
+                Node::typed("nt:unstructured").string("encoder", "float"),
+            ),
+        );
+    let field = "full:jcr:title";
+    assert_eq!(
+        titled_paths(Some(analyzer.clone()), "zebra|1.5", field, "zebra"),
+        ["/content/a"]
+    );
+    assert!(titled_paths(Some(analyzer), "zebra|x", field, "zebra").is_empty());
+}
+
+/// An update whose document throws leaves the node's earlier document live
+/// in Oak's index — `updateDocument` numbers the failing document, keeps it
+/// deleted and never applies its delete term — and the commit stands with
+/// nothing counted (checked in the image: the earlier document's term still
+/// has one hit, `numDocs` 1).
+#[test]
+fn an_update_whose_document_throws_leaves_the_earlier_document_live() {
     let analyzer = Node::typed("nt:unstructured")
         .child(
             "tokenizer",
@@ -240,16 +271,49 @@ fn a_payload_froes_postings_writer_cannot_store_is_refused_by_name() {
         vec![("lucene", binary_lucene(Some(analyzer)))],
         Node::typed("nt:unstructured"),
     );
-    let line = r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"zebra|1.5"}}}"#;
-    let Err(EditError::Refused {
-        problem: EditProblem::Refused { rule, details, .. },
-        ..
-    }) = commit(&mut store, head, &[line])
-    else {
-        panic!("a payload is refused");
+    let added = r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"zebra|1.5"}}}"#;
+    let (head, _) = commit(&mut store, head, &[added]).unwrap();
+    let changed = r#"{"op":"set","path":"/content/a","property":"jcr:title","value":{"type":"String","value":"okapi|x"}}"#;
+    let (head, _) = commit(&mut store, head, &[changed]).unwrap();
+    let definition = node(&store, head, "/oak:index/lucene");
+    let read =
+        crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene").unwrap();
+    let paths = |term: &str| {
+        crate::index::lucene::term_lookup::stored_paths_for_term(
+            &store,
+            &definition,
+            &read,
+            "full:jcr:title",
+            term,
+            10,
+        )
+        .unwrap()
     };
-    assert_eq!(rule, "R-analysis-gap");
-    assert!(details.contains("payload"), "{details}");
+    assert_eq!(paths("zebra"), ["/content/a"]);
+    assert!(paths("okapi").is_empty());
+    let data = definition.child_node(":data").unwrap().expect("written");
+    let files: Vec<String> = data
+        .child_node_entries()
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    // The failing document's segment, with its deletion, beside the first.
+    assert!(files.iter().any(|name| name == "_1_1.del"), "{files:?}");
+    assert!(files.iter().any(|name| name == "segments_2"), "{files:?}");
+    let indexed = definition
+        .child_node(":status")
+        .unwrap()
+        .expect("written")
+        .property("indexedNodes")
+        .unwrap()
+        .map(|property| property.values);
+    assert_eq!(
+        indexed,
+        Some(crate::content::node::PropertyValues::Single(
+            crate::content::PropertyValue::Long(0)
+        ))
+    );
 }
 
 /// Oak's editor opens no writer for a change its path filter only

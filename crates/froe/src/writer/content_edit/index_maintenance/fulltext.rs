@@ -23,8 +23,9 @@
 //! `TextExtractionError`. The definition's `analyzers` node builds its
 //! default analyzer. What remains refused is named: `R-tika-undecidable`
 //! and `R-tika-gap` for a parse, `R-tika-config` for a custom
-//! `tika/config.xml`, `R-analysis-gap` for tokens froe's writer does not
-//! invert as Lucene does, and Oak's own failures as Oak's exceptions.
+//! `tika/config.xml`, `R-analysis-undecidable` for an analyzer whose
+//! outcome depends on the JVM's heap, stack or file system, and Oak's own
+//! failures as Oak's exceptions.
 
 use std::sync::Arc;
 
@@ -220,11 +221,16 @@ fn rules_failure(index_path: &str, error: IndexError) -> EditResult<Provided> {
             Err(refusal("R-java-stack-depth", index_path, feature.clone()))
         }
         IndexError::Refused { rule, reason, .. } => Err(refusal(rule, index_path, reason)),
-        IndexError::UnsupportedDefinition { feature, .. } => Err(refusal(
-            "R-analysis-gap",
-            index_path,
-            format!("froe does not reproduce how Oak builds this definition: {feature}"),
-        )),
+        // The synchronous reading builds every feature plan 0010's reindex
+        // refuses, and an old-format definition is rewritten before it is
+        // read, so no other refusal reaches here.
+        IndexError::UnsupportedDefinition { feature, .. } => {
+            Err(EditError::Store(crate::Error::InvalidFormat {
+                details: format!(
+                    "{index_path}: the synchronous reading refused what it builds: {feature}"
+                ),
+            }))
+        }
         other => Err(index_failure(index_path, &other)),
     }
 }

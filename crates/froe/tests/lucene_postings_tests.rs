@@ -34,6 +34,7 @@ fn write_with(
         document_count: segment_documents,
         any_field_has_positions: options.has_positions(),
         any_field_has_offsets: options.has_offsets(),
+        any_field_has_payloads: false,
     };
     let mut writer = PostingsWriter::new(
         shape,
@@ -88,12 +89,19 @@ fn header(name: &str) -> Vec<u8> {
 }
 
 /// `.doc`'s header and the `ForUtil` format table that follows it: the
-/// packed-integer version, then 32 entries of `PACKED << 5 | (width - 1)`,
-/// which for `PACKED`'s id of zero are the widths less one.
+/// packed-integer version, then 32 entries of `format << 5 | (width - 1)`
+/// — `PACKED_SINGLE_BLOCK` (1) for 1, 2 and 4 bits, as
+/// `fastestFormatAndBits` gives them under `COMPACT`, and `PACKED` (0) for
+/// the rest. The image's own `.doc` carries `0x20`, `0x21` and `0x23` there
+/// (`fixtures/lucene-4-7-analysis-gap`, compared whole by
+/// `lucene_writer_gap_tests.rs`).
 fn document_preamble() -> Vec<u8> {
     let mut bytes = header("Lucene41PostingsWriterDoc");
     bytes.push(0x01);
-    bytes.extend(0..32u8);
+    bytes.extend((0..32u8).map(|less_one| match less_one + 1 {
+        1 | 2 | 4 => 0x20 | less_one,
+        _ => less_one,
+    }));
     bytes
 }
 
@@ -120,11 +128,14 @@ fn assert_bytes(what: &str, produced: &[u8], expected: &[u8]) {
 }
 
 /// The packed block a run of `[0, 1, 1, …]` of 128 values produces: one
-/// byte of width 1, then the bits most significant first — a zero and then
-/// 127 ones.
+/// byte of width 1, then — a width `ForUtil` packs as
+/// `PACKED_SINGLE_BLOCK` — two big-endian longs of 64 values each, the
+/// first value in the low bit: a zero and then 127 ones. The image's own
+/// `.doc` holds these bytes for such a block (`fixtures/lucene-4-7-analysis-gap`).
 fn one_bit_block() -> Vec<u8> {
-    let mut bytes = vec![0x01, 0x7f];
-    bytes.extend(std::iter::repeat_n(0xffu8, 15));
+    let mut bytes = vec![0x01];
+    bytes.extend((!1u64).to_be_bytes());
+    bytes.extend(u64::MAX.to_be_bytes());
     bytes
 }
 
@@ -351,11 +362,14 @@ fn a_filled_position_block_sends_its_offsets_to_the_payload_file() {
     assert_bytes("the .pos", &written.position.expect("a .pos"), &position);
 
     // `.pay` takes the offset start deltas — 0 then 127 twos, two bits
-    // each — and then the lengths, which are all one.
+    // each, `PACKED_SINGLE_BLOCK`: four big-endian longs of 32 values, the
+    // first value lowest, so the zero sits in the first long's last byte —
+    // and then the lengths, which are all one.
     let mut payload = header("Lucene41PostingsWriterPay");
     payload.push(0x02);
-    payload.push(0x2a);
-    payload.extend(std::iter::repeat_n(0xaau8, 31));
+    payload.extend(std::iter::repeat_n(0xaau8, 7));
+    payload.push(0xa8);
+    payload.extend(std::iter::repeat_n(0xaau8, 24));
     payload.extend(all_equal_block(0x01));
     assert_bytes("the .pay", &written.payload.expect("a .pay"), &payload);
 
@@ -407,6 +421,7 @@ fn the_long_count_follows_the_field_options() {
             document_count: 1,
             any_field_has_positions: options.has_positions(),
             any_field_has_offsets: options.has_offsets(),
+            any_field_has_payloads: false,
         };
         let mut writer = PostingsWriter::new(
             shape,
@@ -660,6 +675,7 @@ fn documents_out_of_order_are_refused() {
         document_count: 4,
         any_field_has_positions: false,
         any_field_has_offsets: false,
+        any_field_has_payloads: false,
     };
     let mut writer = PostingsWriter::new(shape, Vec::new(), None, None).expect("open");
     writer
@@ -683,6 +699,7 @@ fn a_position_in_a_field_without_positions_is_refused() {
         document_count: 4,
         any_field_has_positions: false,
         any_field_has_offsets: false,
+        any_field_has_payloads: false,
     };
     let mut writer = PostingsWriter::new(shape, Vec::new(), None, None).expect("open");
     writer
@@ -703,6 +720,7 @@ fn offsets_that_move_backwards_are_refused() {
         document_count: 4,
         any_field_has_positions: true,
         any_field_has_offsets: true,
+        any_field_has_payloads: false,
     };
     let mut writer =
         PostingsWriter::new(shape, Vec::new(), Some(Vec::new()), Some(Vec::new())).expect("open");
@@ -725,6 +743,7 @@ fn a_file_set_that_does_not_match_the_segment_is_refused() {
         document_count: 4,
         any_field_has_positions: true,
         any_field_has_offsets: false,
+        any_field_has_payloads: false,
     };
     let Err(refusal) = PostingsWriter::new(shape, Vec::new(), None, None) else {
         panic!("a segment with positions needs a .pos");
@@ -735,6 +754,7 @@ fn a_file_set_that_does_not_match_the_segment_is_refused() {
         document_count: 4,
         any_field_has_positions: false,
         any_field_has_offsets: true,
+        any_field_has_payloads: false,
     };
     let Err(refusal) = PostingsWriter::new(shape, Vec::new(), None, Some(Vec::new())) else {
         panic!("offsets without positions is not an index option");
@@ -751,6 +771,7 @@ fn a_term_with_no_documents_is_refused() {
         document_count: 4,
         any_field_has_positions: false,
         any_field_has_offsets: false,
+        any_field_has_payloads: false,
     };
     let mut writer = PostingsWriter::new(shape, Vec::new(), None, None).expect("open");
     writer

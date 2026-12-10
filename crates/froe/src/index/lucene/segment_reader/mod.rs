@@ -219,6 +219,7 @@ fn read_field_infos(name: &str, bytes: &[u8]) -> Result<Vec<ReadFieldInfo>> {
                 indexed,
                 options,
                 omits_norms: bits & OMIT_NORMS != 0,
+                store_payloads: bits & STORE_PAYLOADS != 0,
                 doc_values,
                 norms,
                 doc_values_generation,

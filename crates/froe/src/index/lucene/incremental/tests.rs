@@ -49,8 +49,9 @@ fn whitespace_tokens(text: &str) -> Vec<Token> {
                 tokens.push(Token {
                     bytes: text.as_bytes()[from..at].to_vec(),
                     position_increment: 1,
-                    start_offset: from as u32,
-                    end_offset: at as u32,
+                    start_offset: from as i32,
+                    end_offset: at as i32,
+                    payload: None,
                 });
                 start = None;
             }
@@ -70,7 +71,8 @@ fn string_field(name: &str, value: &str, stored: bool) -> Field {
             bytes: value.as_bytes().to_vec(),
             position_increment: 1,
             start_offset: 0,
-            end_offset: value.len() as u32,
+            end_offset: value.len() as i32,
+            payload: None,
         }],
     );
     field.omit_norms = true;

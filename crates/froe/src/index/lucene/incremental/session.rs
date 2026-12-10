@@ -192,6 +192,8 @@ impl<'a> Session<'a> {
                         self.deletes
                             .buffered
                             .push((BufferedDelete::Term(path.clone()), Some(number)));
+                    } else {
+                        self.outcome.failed_updates += 1;
                     }
                 }
                 WriterCall::DeleteTerm { path } => {

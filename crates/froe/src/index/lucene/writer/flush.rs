@@ -173,6 +173,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 // froe. A reader normalizes it away again, so what this
                 // buys is byte identity rather than behaviour.
                 omits_norms: field.indexed && field.omit_norms,
+                store_payloads: field.indexed && field.store_payloads,
                 doc_values: field.doc_values,
                 norms: (field.indexed && !field.omit_norms && *with_norms)
                     .then_some(DocValuesType::Numeric),
@@ -275,14 +276,16 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 .fields
                 .iter()
                 .any(|field| field.indexed && field.options.has_offsets()),
+            any_field_has_payloads: self.fields.iter().any(|field| {
+                field.indexed && field.store_payloads && field.options.has_positions()
+            }),
         };
         let document = self.temporary("doc")?;
         let position = shape
             .any_field_has_positions
             .then(|| self.temporary("pos"))
             .transpose()?;
-        let payload = shape
-            .any_field_has_offsets
+        let payload = (shape.any_field_has_offsets || shape.any_field_has_payloads)
             .then(|| self.temporary("pay"))
             .transpose()?;
         // `.doc`, `.tim`, `.tip` and at most `.pos` and `.pay`: the widest
@@ -318,6 +321,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     TermsFieldInfo {
                         number: field.number,
                         options: field.options,
+                        has_payloads: field.store_payloads,
                     },
                     &mut postings,
                 )?;
@@ -334,9 +338,13 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             // flush does: it reads the field's options at flush time and
             // leaves what it buffered unwritten.
             if self.fields[index].options.has_positions() {
+                // A payload buffered for a field whose info does not store
+                // them is read back and dropped, as `Lucene41PostingsWriter`
+                // drops it under `fieldHasPayloads` false.
                 for position in &record.positions {
-                    postings.add_position(
+                    postings.add_position_with_payload(
                         position.position,
+                        position.payload.as_deref(),
                         position.start_offset,
                         position.end_offset,
                     )?;

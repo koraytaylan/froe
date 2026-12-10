@@ -1,30 +1,27 @@
 //! What a binary property's node declares to Oak's extraction, and what
-//! Oak does when the definition's analyzer throws.
+//! Oak does when a document's inversion throws.
 
 use crate::content::node::NodeState;
 use crate::index::lucene::documents::extraction::BinaryGate;
 use crate::index::{IndexError, IndexResult};
 
-/// What Oak does when the definition's analyzer throws inside
-/// `IndexWriter.updateDocument` (`lucene-language-analysis.md` §3.1,
-/// `FulltextIndexEditor.addOrUpdate`): an `IOException` fails the commit
-/// as `OakFulltext0003`, and any other exception but an
-/// `IllegalArgumentException` leaves the editor and fails it too. An
-/// `IllegalArgumentException` is caught, and the half-inverted document
-/// stays in the segment, deleted; no filter of the image throws one
-/// mid-stream, so froe does not write that document and refuses instead.
-pub(super) fn analysis_failure(
+/// What Oak does when `IndexWriter.updateDocument` throws while inverting
+/// a document — an analyzer's exception or one of `DocInverterPerField`'s
+/// checks (`lucene-language-analysis.md` §3.1,
+/// `FulltextIndexEditor.addOrUpdate`): `None` for an
+/// `IllegalArgumentException`, which Oak catches and logs, going on with
+/// the commit (`addOrUpdate` returns `false`, so the node is not counted
+/// into `indexedNodes`) while Lucene keeps the half-inverted document,
+/// deleted; an `IOException` fails the commit as `OakFulltext0003`; any
+/// other exception leaves the editor and fails it as itself. A case froe
+/// refuses by decision (an analyzer whose answer depends on the consumer
+/// JVM) is `R-analysis-undecidable`.
+#[must_use]
+pub fn inversion_failure(
     path: &str,
-    failed: crate::index::lucene::analysis::AnalysisFailed,
-) -> IndexError {
+    failed: &crate::index::lucene::writer::InversionFailure,
+) -> Option<IndexError> {
     use crate::index::lucene::analysis::custom::AnalysisError;
-    const ILLEGAL_ARGUMENT: &[&str] = &[
-        "java.lang.IllegalArgumentException",
-        "java.lang.NumberFormatException",
-        "java.util.regex.PatternSyntaxException",
-        "java.nio.charset.IllegalCharsetNameException",
-        "java.nio.charset.UnsupportedCharsetException",
-    ];
     const INPUT_OUTPUT: &[&str] = &[
         "java.io.IOException",
         "java.io.FileNotFoundException",
@@ -33,40 +30,30 @@ pub(super) fn analysis_failure(
         "java.nio.charset.MalformedInputException",
         "java.nio.charset.UnmappableCharacterException",
     ];
-    match failed.error {
+    if failed.is_illegal_argument() {
+        return None;
+    }
+    Some(match &failed.error {
         AnalysisError::Unsupported(reason) => IndexError::Refused {
             path: path.to_owned(),
-            rule: "R-analysis-gap",
+            rule: crate::index::lucene::analysis::custom::unsupported_rule(reason),
             reason: format!("analyzing {}: {reason}", failed.field),
         },
-        AnalysisError::Java(exception)
-            if ILLEGAL_ARGUMENT.contains(&exception.class_name.as_str()) =>
-        {
-            IndexError::Refused {
-                path: path.to_owned(),
-                rule: "R-analysis-gap",
-                reason: format!(
-                    "the analyzer throws {exception} inverting {}: Oak keeps the half-inverted \
-                     document, deleted, which froe does not write",
-                    failed.field
-                ),
-            }
-        }
         AnalysisError::Java(exception) if INPUT_OUTPUT.contains(&exception.class_name.as_str()) => {
             IndexError::AnalysisFailed {
                 path: path.to_owned(),
-                field: failed.field,
+                field: failed.field.clone(),
                 exception: "CommitFailedException".to_owned(),
                 details: format!("OakFulltext0003: Failed to index the node {path}: {exception}"),
             }
         }
         AnalysisError::Java(exception) => IndexError::AnalysisFailed {
             path: path.to_owned(),
-            field: failed.field,
+            field: failed.field.clone(),
             exception: exception.class_name.clone(),
             details: exception.to_string(),
         },
-    }
+    })
 }
 
 /// What `newBinary` reads of the node gating a binary: `getString` of

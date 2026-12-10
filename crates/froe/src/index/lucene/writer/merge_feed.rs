@@ -22,6 +22,10 @@ use crate::index::lucene::writer::{DocValue, LuceneIndexWriter, StoredValue, bor
 
 /// One field of the merged `FieldInfos`.
 #[derive(Clone, Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags of Lucene's FieldInfo, as SegmentMerger merges them"
+)]
 pub struct MergedFieldInfo {
     /// Its name.
     pub name: String,
@@ -37,6 +41,8 @@ pub struct MergedFieldInfo {
     pub doc_values: Option<DocValuesType>,
     /// Whether some segment gave it norms.
     pub norms: bool,
+    /// `storePayloads`, sticky.
+    pub payloads: bool,
 }
 
 /// One live document's postings for one term.
@@ -48,8 +54,9 @@ pub struct MergedPosting {
     pub term: Vec<u8>,
     /// Its frequency.
     pub frequency: i32,
-    /// `(position, start offset, end offset)`.
-    pub positions: Vec<(i32, i32, i32)>,
+    /// `(position, start offset, end offset, payload)`, a payload only
+    /// where one is not empty.
+    pub positions: Vec<(i32, i32, i32, Option<Vec<u8>>)>,
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
@@ -78,6 +85,8 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 numeric: None,
                 values: None,
                 norms: None,
+                payloads_seen: field.payloads,
+                store_payloads: field.payloads,
             };
             // A field the merged infos give norms or numeric values to
             // gets them for every document, even when no live document
@@ -203,11 +212,14 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 positions: posting
                     .positions
                     .into_iter()
-                    .map(|(position, start_offset, end_offset)| PostingPosition {
-                        position,
-                        start_offset,
-                        end_offset,
-                    })
+                    .map(
+                        |(position, start_offset, end_offset, payload)| PostingPosition {
+                            position,
+                            start_offset,
+                            end_offset,
+                            payload,
+                        },
+                    )
                     .collect(),
             })?;
         }
