@@ -127,7 +127,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     }
     if audio_frame? {
         return Err(Halt::failed(
-            "NoClassDefFoundError: org/apache/poi/util/IOUtils",
+            "java.lang.NoClassDefFoundError: org/apache/poi/util/IOUtils",
         ));
     }
     document.bytes_read = stream.consumed() as u64;

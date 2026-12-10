@@ -67,8 +67,11 @@ Every CHM parse throws in the image, with no text written, so froe answers
 confirmed by the vectors:
 
 1. `new ChmExtractor(stream)` parses the ITSF/ITSP headers, the PMGL chain,
-   LZXC control data and reset table. It throws on a malformed file
-   (`TikaException`, `ChmParsingException`, runtime exceptions).
+   LZXC control data and reset table (`chm/extractor.rs`). It throws on a
+   malformed file (`TikaException`, `ChmParsingException`, runtime
+   exceptions, which `CompositeParser` wraps in a `TikaException` naming
+   the parser and its identity hash). An `IOException` from the stream
+   (a zip entry's read) is caught and logged, and the parse goes on.
 2. `xhtml.startDocument()` writes nothing.
 3. No `HtmlParser` is among Oak's parsers, so `ChmParser` calls
    `new HtmlParser()`. Its static `HTML_SCHEMA = new HTMLSchema()` needs
@@ -83,6 +86,15 @@ So the LZX decoder (`ChmLzxBlock`, `ChmLzxState`, `ChmSection`) and the
 per-entry extraction never run in the image. They have no effect on what
 Oak indexes, and they are not ported: no vector could check them.
 
+Which of the two throws a file meets matters where the CHM is embedded:
+the `NoClassDefFoundError` is an `Error`, which fails the container (an
+ODT whose picture it is, and an ODT holding that ODT), while the
+container swallows the extractor's exception. A picture whose entry's
+read throws reaches `new HtmlParser()` whatever its bytes. The port
+follows the constructor field by field, as Java reads them (wrapping
+`int` arithmetic, `long`s cast to `int`, sign-extended "unsigned"
+reads), and answers the image's `toString()`.
+
 **Termination.** The extractor's constructor is bounded by the input:
 - `ChmCommons.copyOfRange` checks the bounds before it allocates;
 - the reset table keeps at most 5000 addresses;
@@ -96,7 +108,12 @@ So no input hangs, and the answer is `Failed` for all of them.
 
 **Verification.** 300 vectors (`gen_chm.py`: well-formed ITSF v3 files
 with entries in both sections, and mutations): 250 `NoClassDefFoundError`,
-50 extractor exceptions, all with empty text. 1200 comparisons agree.
+50 extractor exceptions, all with empty text. 1200 comparisons agree, each
+failing with the image's kind of throwable; `chm/throwables.txt` records
+what the image's `AutoDetectParser` threw for each, which froe's reason
+matches exactly (up to the identity hash of the one `RuntimeException`).
+CHM pictures (accepted, refused, failing, and nested in an ODT picture)
+are pinned in `odf-picture-reads.zip`.
 
 ## 3. MIF (`MIFParser`) and `HtmlEncodingDetector`
 

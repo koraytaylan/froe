@@ -32,8 +32,9 @@ pub(crate) struct EntryStream<'p> {
 enum Follows {
     /// It reads through a stream that ends or throws as the entry's does
     /// ([`Document::input`]): `TextAndCSVParser`'s and `MIFParser`'s
-    /// readers, Xerces, and `IptcAnpaParser`'s sections, which catch the
-    /// throw.
+    /// readers, Xerces, `IptcAnpaParser`'s sections, which catch the
+    /// throw, and `ChmExtractor`'s `IOUtils.toByteArray`, which catches
+    /// it and leaves `ChmParser` to throw `NoClassDefFoundError`.
     Natively,
     /// Its reader raises [`Document::input`]'s `past_end` at the read
     /// that asks past the data, after which Java writes nothing more:
@@ -63,7 +64,8 @@ fn follows(parser: LeafParser) -> Follows {
         | LeafParser::Dif
         | LeafParser::SpreadsheetMl
         | LeafParser::FictionBook
-        | LeafParser::FlatOpenDocument => Follows::Natively,
+        | LeafParser::FlatOpenDocument
+        | LeafParser::Chm => Follows::Natively,
         LeafParser::Rtf
         | LeafParser::Mbox
         | LeafParser::Dbf

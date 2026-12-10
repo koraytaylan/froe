@@ -405,5 +405,26 @@ fn a_failing_picture_of_a_picture_leaves_the_package_whole() {
     assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nOuter\nInner\n\n");
 }
 
+/// A CHM picture: `ChmExtractor` reads the whole entry, catching a failing
+/// read's `IOException`, so `new HtmlParser()`'s `NoClassDefFoundError` —
+/// an `Error`, which no package catches — follows a picture the extractor
+/// accepts or whose read throws, failing the package and a package holding
+/// it. A picture whose ITSF version the extractor refuses throws its
+/// `ChmParsingException`, which the package swallows.
+#[test]
+fn a_chm_picture_fails_the_package_unless_its_extractor_refuses_it() {
+    for name in ["chm-ok.odt", "chm.odt", "chm-v9.odt", "chm-v9-in-odt.odt"] {
+        assert_eq!(
+            failure(&parse_probe(name, ODT, None)),
+            Some("java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup/Schema"),
+            "{name}"
+        );
+    }
+    let text = parse_probe("chm-v9-ok.odt", ODT, None).expect("parses");
+    assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nHi\n");
+    let text = parse_probe("chm-v9-ok-in-odt.odt", ODT, None).expect("parses");
+    assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nHi\nHi\n\n");
+}
+
 /// The ODT type.
 const ODT: &str = "application/vnd.oasis.opendocument.text";

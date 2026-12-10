@@ -162,6 +162,17 @@ impl ExtractionError {
             reason: reason.into(),
         }
     }
+
+    /// Whether this is a [`Failed`](Self::Failed) parse whose throwable is
+    /// a Java `Error` (`NoClassDefFoundError`, `StackOverflowError`, …)
+    /// rather than an exception. Oak indexes `TextExtractionError` either
+    /// way and logs the throwable's text only; the class is what a
+    /// container sees when the parse is embedded: no Tika class catches an
+    /// `Error`, so it fails the container's parse too.
+    #[must_use]
+    pub fn is_java_error(&self) -> bool {
+        matches!(self, Self::Failed { reason } if registry::is_java_error(reason))
+    }
 }
 
 /// How one parse is run: the parts of Oak's setup that are not the binary.

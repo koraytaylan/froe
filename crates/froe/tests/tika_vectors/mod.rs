@@ -21,6 +21,8 @@ use froe::tika::{ExtractionError, JavaCharsets, Metadata, Options, parse};
 pub(crate) struct Expected {
     /// Whether the parse threw.
     pub(crate) failed: bool,
+    /// The class of what it threw (empty when it did not).
+    pub(crate) thrown: String,
     /// The text the handler held (the partial text when it threw).
     pub(crate) units: Vec<u16>,
 }
@@ -48,8 +50,15 @@ pub(crate) fn read_expected(content: &[u8]) -> Expected {
         .collect();
     Expected {
         failed: status.starts_with("ERROR"),
+        thrown: thrown_class(status),
         units,
     }
+}
+
+/// The class a status line `ERROR <throwable>` names.
+pub(crate) fn thrown_class(status: &str) -> String {
+    let throwable = status.strip_prefix("ERROR").unwrap_or_default().trim();
+    throwable.split(':').next().unwrap_or_default().to_owned()
 }
 
 /// `tests/fixtures/tika`.
@@ -171,11 +180,18 @@ pub(crate) fn judge_with(
         (Err(ExtractionError::Undecidable { cause, reason }), _) => {
             Verdict::Refused(format!("{reason} (depends on {})", cause.describe()))
         }
-        (Err(ExtractionError::Failed { .. }), None) => Verdict::Agrees,
+        // A Java `Error` escapes a container's parse where an exception
+        // does not: froe must fail with the same kind.
+        (Err(error @ ExtractionError::Failed { .. }), None)
+            if error.is_java_error() == expected.thrown.ends_with("Error") =>
+        {
+            Verdict::Agrees
+        }
         (Ok(text), Some(units)) if text.units() == units.as_slice() => Verdict::Agrees,
         (found, oak) => Verdict::Differs(format!(
-            "froe {found:?}\n oak {:?}",
-            oak.map(|units| String::from_utf16_lossy(&units))
+            "froe {found:?}\n oak {:?} {}",
+            oak.map(|units| String::from_utf16_lossy(&units)),
+            expected.thrown
         )),
     }
 }
