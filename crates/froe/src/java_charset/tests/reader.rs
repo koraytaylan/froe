@@ -304,3 +304,11 @@ fn readers_read_as_the_image_does() {
     let vectors = clean_room::load("wp4a-charsets/reader.tsv.gz");
     vectors.compare(scenario).assert_conforms();
 }
+
+/// The same scenarios over the multi-byte charsets (`WP4b`,
+/// `MultiByteReaderProbe.java`).
+#[test]
+fn multi_byte_readers_read_as_the_image_does() {
+    let vectors = clean_room::load("wp4b-charsets/reader.tsv.gz");
+    vectors.compare(scenario).assert_conforms();
+}

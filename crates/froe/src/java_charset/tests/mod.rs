@@ -7,6 +7,7 @@
 
 mod buffered;
 mod fixtures;
+mod multi_byte;
 mod probes;
 mod reader;
 
@@ -118,12 +119,11 @@ pub(crate) fn hex_units(text: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The multi-byte families still decoded by the earlier port, through this
-/// module's driver: replacement of a truncated end, a supplementary
+/// The multi-byte families through this module's driver: replacement of a truncated end, a supplementary
 /// character, and the character ISCII91 holds back, which `decode(ByteBuffer)`
 /// flushes and an `InputStreamReader` drops.
 #[test]
-fn the_earlier_port_families_decode_through_the_driver() {
+fn the_multi_byte_families_decode_through_the_driver() {
     use super::{Availability, Charset};
     let charset = |name| Charset::for_name(name).expect("a charset of the image");
     assert_eq!(
