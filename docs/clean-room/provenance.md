@@ -14,7 +14,7 @@ wait for the package to land.
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Pending |
+| WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -529,4 +529,33 @@ Copy this section for each work package.
   `java_hash::probe_tests::full_*` and
   `java_hash::immutable_set::tests::every_local_launch_*`.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Follow-up after merge:**
+  - The WP3 commits `8c9b54e` and `4810ab6` changed the test include lines
+    of WP1 and WP4a to share the one `crate::clean_room` harness module.
+    That is test wiring only; no WP1 or WP4a code changed.
+  - The dirty-room analyst folded `questions/wp3.md` into
+    `spec-java-hash-collections.md` (§3.1, §3.2, §4.3, §4.5, §5, §6) and
+    replaced §9.3's reflection probe with the per-launch consistency check.
+    §6 now states that froe's salt-0 `Set.of` order is one valid outcome of
+    the image's JVM, under the owner's race policy. §3.6, §4.1 and §10 no
+    longer cite the deleted R-entry tests.
+  - `docs/analysis/tika-media.md` and `tika-parsers.md` now name
+    `crate::java_hash` instead of the deleted hash modules.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java_hash.rs`,
+    `java_hash/{table,tree_slot,red_black,concurrent_set,immutable_set,keys,to_string}.rs`,
+    and the re-pointed callers.
+  - **Compared against:** the deleted R6–R11 ports as of `fadc42c`, and
+    the OpenJDK `jdk-21.0.10+7` sources of `HashMap`, `HashSet`,
+    `ConcurrentHashMap`, `ImmutableCollections`, `AbstractMap` and
+    `AbstractCollection`.
+  - **Result:** no region needs an independent rewrite.
+    - The shared names come from the public API, from CLRS, or from the
+      spec's own wording.
+    - Constants and growth rules follow spec §3–§6.
+    - The data structures are the implementer's own.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").

@@ -102,10 +102,14 @@ the same constructor arguments; everything below applies to both.
   **ceil(size(m) / 0.75)** computed in double precision (JDK 19 and later;
   older JDKs used `floor(size/0.75f + 1)`, which differs e.g. at size 6, 12,
   24 — see risk note in §10). Then every entry of `m` is put **in `m`'s
-  iteration order**.
+  iteration order**. A `putAll` into a map presized with `new HashMap(n)`
+  that has no table yet takes the **larger** of the presized capacity and
+  that ceil-based capacity; a plain `new HashMap()` takes the latter alone,
+  so a copy of a 2-entry map has capacity 4, not 16 (probed, WP3:
+  `put-all/*/N2/-1/*`, `put-all/*/N64/-1/*`).
 * `new HashSet(collection)` = a map created as `new HashMap(ceil(max(size, 12) / 0.75))`
   (so capacity ≥ 16), then `add` of each element in the collection's
-  iteration order *(verify by probe; JDK 19+ behaviour)*.
+  iteration order (JDK 19+ behaviour; probed, WP3: `sizing/copy-set/*`).
 
 ### 3.2 Growth
 
@@ -118,6 +122,9 @@ the same constructor arguments; everything below applies to both.
   anything, the capacity doubles repeatedly while size(m) > limit(C) (note:
   compares the *argument's* size, not the combined size); then each entry of
   m is put in m's iteration order with the normal rules.
+* `HashSet.addAll(c)` does **not** pre-grow: it is one `add` per element in
+  c's order (probed, WP3: `put-all/set/*`). Only `HashMap.putAll` doubles up
+  front.
 
 ### 3.3 Doubling preserves relative order
 
@@ -151,16 +158,16 @@ use this closed form.
 
 Slots in ascending index 0 … C−1; within a slot, its slot sequence.
 
-### 3.6 Worked examples pinned by froe tests
+### 3.6 Worked examples
+
+(The R-entry tests these were first pinned by were deleted unread by WP3;
+the cases are covered by the WP3 probe corpus, §10.)
 
 * 16 buckets, keys "width","height","duration","framerate","a","b" put in
-  that order iterate `duration, a, b, framerate, width, height`
-  (`tika/jlang/hash_map/tests.rs`).
+  that order iterate `duration, a, b, framerate, width, height`.
 * `rep:privileges` built-in names' slots under 16/32/64:
-  `writer/content_edit/access_control` spec table, re-checked in
-  `java_hash/tests.rs::bucket_indexes_match_the_jdk_computed_privilege_table`.
-* 13th insertion doubles 16→32, 25th → 64
-  (`java_hash/tests.rs::the_table_doubles_past_three_quarters_full`).
+  `writer/content_edit/access_control` spec table.
+* 13th insertion doubles 16→32, 25th → 64.
 
 ---
 
@@ -192,7 +199,7 @@ Observable rules *(each verify by probe; the corpus in §9 pins them)*:
 The keys of the slot are inserted into an empty red-black tree one by one, in
 the slot's current sequence order. Afterwards the tree's **root key is moved
 to the front** of the slot sequence; all other keys keep their order.
-Example (pinned, `java_hash/tests.rs::a_treeified_bin_iterates_from_its_root_then_in_list_order`):
+Example (first pinned by a deleted R-entry test; now in the WP3 corpus):
 nine keys inserted in ascending tree order → the fourth key (the root of the
 CLRS tree after ascending inserts 1…9) iterates first, then keys 1,2,3,5,…,9.
 
@@ -212,8 +219,10 @@ nothing.
 3. Otherwise the key is deleted from the red-black tree (CLRS deletion with
    successor exchange and delete-fixup; the exchange does not move anything
    in the sequence), and the root key is moved to the front of the sequence.
-   *(Fine point to probe: colour handling when the replacement becomes the
-   root.)*
+   Colour handling is textbook CLRS RB-DELETE / RB-DELETE-FIXUP: the
+   successor takes the deleted node's place and colour, and the fixup ends
+   by colouring its node black, including when the replacement becomes the
+   root (probed, WP3: `tree-remove/*` and the seeded corpus).
 
 ### 4.4 Re-put / lookup
 No effect on order.
@@ -225,6 +234,9 @@ For each non-empty half:
 * > 6 keys and the other half is non-empty → rebuilt as a tree from its
   current order exactly as §4.1 (root moved to front);
 * > 6 keys and the other half empty → stays the same tree, order unchanged.
+
+A tree of ≤ 6 keys whose keys all go to one half becomes a plain slot like
+any other half of ≤ 6 keys (probed, WP3: seeded corpus).
 
 ### 4.6 Not required
 Tie-breaking for keys whose `compareTo` is 0 while not equal (would consult
@@ -249,7 +261,10 @@ corpus pins them):
   was already present**:
   * if C < 64 the table grows to the smallest power-of-two capacity whose
     limit is ≥ the smallest power of two ≥ (3·C + 1) — in practice **×8**
-    (16 → 128, 32 → 256) — and no tree is made;
+    (16 → 128, 32 → 256) — and no tree is made. The growth is repeated
+    doublings, each splitting slots by the tail rule below, and the crowded
+    rule is applied **before** the size check of the same `add` (probed,
+    WP3: `equal-hashes/*`, `re-add/*`, seeded corpus);
   * otherwise the slot becomes a tree slot, **keeping its sequence order**;
 * doubling splits each plain slot as follows: find the longest *tail* of the
   slot sequence whose keys all go to the same half; that tail keeps its order
@@ -264,7 +279,14 @@ corpus pins them):
   slot turns into a plain slot in the current order, otherwise the key is
   deleted from the tree (no reordering of the sequence — no root-to-front);
 * doubling a tree slot splits it in order; a half with ≤ 6 keys becomes plain,
-  a larger half is a (re-built) tree, order unchanged either way;
+  order unchanged. When both halves are non-empty, a half with more than 6
+  keys is a re-built tree. When every key goes to one half and there are more
+  than 6, the **same tree, shape included,** moves to that half, as §4.5 says
+  for `HashMap`. Rebuilding would change later "small tree" decisions (probed,
+  WP3: full local corpus seed 2001 case 8613, committed as
+  `concurrent-set-regressions.tsv.gz`);
+* `addAll(c)` (how Oak opens a directory listing) is one `add` per element in
+  c's order (probed, WP3: `add-all/listing`);
 * iteration: slots ascending, each slot's sequence.
 
 froe consumers then apply Oak's history (open with `addAll` of the stored
@@ -288,11 +310,17 @@ is consumer logic, not part of this spec.
 * The start and direction come from a 32-bit per-JVM value (the **salt**)
   drawn at JVM start from the clock: the direction is ascending when the salt
   is even, descending when odd; the start position is
-  floor(salt × 2n / 2^32). The two-element case is reversed (`e1, e0`) exactly
-  when the salt is even. Observed: the salt differs on every JVM launch
+  floor(salt × 2n / 2^32). The walk advances before each read in its
+  direction, so the start position is read **last** in either direction
+  (probed for odd salts, WP3: 50 local launches, 23 even and 27 odd, each
+  launch's 329 orders explained by one value). The two-element case is
+  reversed (`e1, e0`) exactly when the salt is even. Observed: the salt differs on every JVM launch
   (16 launches gave 16 different salts, both parities) — so **Oak's own output
   is nondeterministic here**.
-* **froe's choice:** reproduce the JVM whose salt is **0**: two elements
+* **froe's choice:** reproduce the JVM whose salt is **0**. Under the
+  owner's policy for start-up and thread-timing races (produce one real Oak
+  outcome rather than refuse), this is one valid outcome of the image's JVM,
+  not a claim about every launch. Two elements
   iterate `e1, e0`; n ≥ 3 iterate positions 1, 2, …, 2n−1, then 0 (ascending).
   This is an order real JVMs produce: in the probe run below, salts
   416785548, 615113896 and 384399240 (start position 0, ascending) printed
@@ -371,14 +399,14 @@ implementation is differential-tested against the printed orders.
    add/remove, `growing`, `colliding`: "Aa"/"BB" words forcing the ×8 presize
    and tree slots). Add: re-adding an existing key at position ≥ 8 of a plain
    slot; removals from tree slots of each shape; splits with every tail shape.
-3. **Set.of / Set.copyOf salt** — print the salt by reflection
-   (`--add-opens java.base/java.util=ALL-UNNAMED`, private static field of
-   `java.util.ImmutableCollections`) together with `Set.of(...)` /
-   `Set.copyOf(...)` orders for sets of sizes 2…40, over ≥ 50 launches;
-   assert every printed order equals the model of §6 for the printed salt,
-   and that salt-0 predictions match launches whose start position is 0
-   ascending. (Without reflection: assert each order is one of the 2·2n
-   rotations the model allows.)
+3. **Set.of / Set.copyOf salt.** No reflection into JDK internals (process.md
+   §2.1 forbids it in probes). Print `Set.of(...)` / `Set.copyOf(...)`
+   orders for sets of sizes 2…40, in one file per JVM launch, over ≥ 50
+   launches, and check **consistency**: every order of one launch is
+   explained by **one** start-up value under the model of §6, and some
+   launches are explained by the value 0 (the salt-0 order froe
+   reproduces). WP3 committed two launches
+   (`immutable-set-launch-{1,2}.tsv.gz`) and ran 50 locally.
 4. **toString** — maps/lists with null, nested, empty, self-reference.
 
 Expected differential acceptance: every printed order identical, every
@@ -388,19 +416,21 @@ scenario.
 
 ## 10. Existing froe tests and fixtures that must keep passing
 
-* `crates/froe/src/java_hash/tests.rs` — slots, doubling, sizing (incl.
-  `a_copy_is_presized_with_math_ceil`), closed form, tree creation/insertion/
-  removal/split.
+* `crates/froe/src/java_hash/probe_tests.rs` — the WP3 probe corpus
+  (`tests/fixtures/clean-room/wp3-hash-collections/`): hand-picked and seeded
+  `HashMap`/`HashSet` and key-set scripts, the key-set regression case, and
+  the recorded `pdf-parser.pack.zip` `hashmap.txt` scenarios. It replaces the
+  deleted R-entry tests `java_hash/tests.rs`,
+  `tika/pdf/parser/java_map/tests.rs`, `tika/pdf/font/java_hash.rs` and
+  `tika/jlang/hash_map/tests.rs`.
 * `crates/froe/src/java_hash/long_tests.rs` — `HashSet<Long>` orders printed by
   the image's JDK, including the 231-value table of
   `fixtures/lucene-4-7-table-compressed` (tree slot split by resizes).
 * `crates/froe/src/java_hash/concurrent_set.rs` tests +
   `crates/froe/tests/fixtures/java-concurrent-hash-set/{lucene,growing,colliding}.{ops,orders}`.
-* `crates/froe/src/java_hash/immutable_set.rs` tests (salt-0 orders).
-* `crates/froe/src/tika/pdf/parser/java_map/tests.rs` +
-  `tests/fixtures/tika/pdf-parser.pack.zip` (`hashmap.txt`).
-* `crates/froe/src/tika/pdf/font/java_hash.rs` tests (HashOrder vectors).
-* `crates/froe/src/tika/jlang/hash_map/tests.rs` (HM.java orders, tree cases c1–c4).
+* `crates/froe/src/java_hash/immutable_set.rs` tests (salt-0 orders and
+  the per-launch consistency check of §9.3).
+* `crates/froe/src/java_hash/to_string.rs` tests (§7).
 * `crates/froe/src/hashing.rs` tests.
 * Consumers: `writer/content_edit/tree/session_order_tests.rs`,
   `writer/content_edit/users/tests/{membership,calls}.rs` (60-ID map, tree-slot

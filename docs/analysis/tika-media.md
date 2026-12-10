@@ -220,10 +220,11 @@ How the values are formatted:
 - Dates use `new Date((long) d).toString()` in UTC, Julian before
   1582-10-15 (a BCE year prints as its year of era).
 - Objects and arrays use `HashMap.toString`, in `HashMap` iteration order.
-  froe models JDK 21's table: its resizes, and tree bins (`treeifyBin`,
-  `putTreeVal`, `moveRootToFront`, `split` on resize, the red-black
-  balancing), whose `next` order is the iteration order
-  (`tika/jlang/hash_map.rs`, pinned by orders the image printed).
+  froe models JDK 21's table, its resizes and its tree slots with the
+  crate's one clean-room hash-order model (`crate::java_hash`:
+  `JavaHashMap` and `java_hash::to_string`; spec
+  `docs/clean-room/spec-java-hash-collections.md`), pinned by orders the
+  image printed.
 - Strict arrays use `ArrayList.toString`.
 - Type 13 is the string `UNDEFINED`; unknown types are `null`.
 

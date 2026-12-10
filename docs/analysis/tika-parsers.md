@@ -291,7 +291,8 @@ Closed since the first port:
 - `cos::Real` keeps the `BigDecimal`'s float, double and `long` values, so
   `COSFloat.intValue` is exact.
 - The brute-force repair paths are ported, including JDK 21's `HashMap`
-  iteration order.
+  iteration order (`crate::java_hash`'s `JavaHashMap`, through
+  `pdf/parser`'s `KeyedHashMap`).
 - Embedded Type 1 (PFA/PFB), bare CFF, CID-keyed CFF and OpenType CFF
   programs are ported.
 - On the image-only filters: image XObjects and inline images are never
@@ -345,8 +346,9 @@ Reproduced since (each pinned by a vector from the image):
   in `PDFDocEncoding` included, is "No security handler for filter".
 - Text and Unicode mappings stay Java strings to the handler, unpaired
   surrogates included; font strings decode as `COSString.getString`.
-- `JavaHashOrder` is JDK 21's `HashMap` with treeified bins, so
-  `HashMap` order holds at any size (CID widths included).
+- Font key sets use `crate::java_hash`'s `JavaHashSet`, JDK 21's
+  `HashMap` order with tree slots, so `HashMap` order holds at any size (CID widths
+  included).
 - Diacritics and presentation forms: `mergeDiacritic` only takes one
   unit and the NFKC tables cover every unit that reaches them.
 - `getCodesFromUnicode(" ")`: the `CMap` keeps the codes of its last own

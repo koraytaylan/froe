@@ -5,7 +5,8 @@ covering [`spec-java-hash-collections.md`](../spec-java-hash-collections.md).
 
 No questions went to the dirty-room analyst. Every point the spec left open
 was settled by a black-box probe in the pinned image instead; they are
-recorded below so the analyst can fold them into the spec.
+recorded below so the analyst can fold them into the spec. The analyst
+folded every row into the spec on 2026-12-10.
 
 ## Points settled by probe (spec silent or marked "verify by probe")
 
