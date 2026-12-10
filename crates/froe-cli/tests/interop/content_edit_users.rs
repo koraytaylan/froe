@@ -247,7 +247,98 @@ fn run_part_3(r: &mut Runner) {
             create_user("froe-um-İd", ""),
         ],
     ));
+    hash_order_cases(r);
     refusals(r);
+}
+
+/// The IDs `{prefix}{n}` for each suffix.
+fn suffixed(prefix: &str, suffixes: &[u32]) -> Vec<String> {
+    suffixes.iter().map(|n| format!("{prefix}{n}")).collect()
+}
+
+/// U16 – U18 (`write-user-management.md` §3.2, §4.3): the orders a Java
+/// hash collection or the session's child order decides. The ID sets are
+/// chosen so that `HashMap`/`HashSet` buckets treeify: nine of the sixty
+/// `froe-um-tb` content IDs share a bucket of 128, twelve of the 150
+/// `froe-um-tc` ones a bucket of 256, and ten of the thirty `froe-um-imp`
+/// principal names a bucket of 64 (the crowded IDs come first).
+fn hash_order_cases(r: &mut Runner) {
+    // A group with 100 values on its node, then overflow nodes `0` (99)
+    // and `1` (98).
+    let tie = ids("froe-um-t", 300);
+    r.run(&Case::saved(
+        "U16-setup",
+        &[
+            create_group("froe-um-tie", ""),
+            members("add-members", "froe-um-tie", &tie[..100]),
+            members("add-members", "froe-um-tie", &tie[100..200]),
+            members("add-members", "froe-um-tie", &tie[200..]),
+            members("remove-members", "froe-um-tie", &tie[100..101]),
+            members("remove-members", "froe-um-tie", &tie[200..202]),
+        ],
+    ));
+    // The removal touches `0`, so `getChildren()` yields the untouched
+    // `1` first: of the two tied at 98, `1` takes the new member.
+    r.run(&Case::saved(
+        "U16",
+        &[
+            members("remove-members", "froe-um-tie", &tie[101..102]),
+            members(
+                "add-members",
+                "froe-um-tie",
+                &["froe-um-tie-new".to_owned()],
+            ),
+        ],
+    ));
+    let mut sixty = vec![10, 72, 119, 1190, 1192, 1424, 1601, 1701, 1725];
+    sixty.extend([0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 16, 18, 19]);
+    sixty.extend((20..34).chain([36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 50]));
+    sixty.extend([52, 53, 55, 56, 57, 58, 59, 61, 62, 65]);
+    let mut many = vec![
+        95, 492, 541, 750, 781, 892, 1005, 1359, 1931, 2426, 2640, 3161,
+    ];
+    many.extend([0, 1, 2, 3, 5, 6, 7, 9]);
+    many.extend((10..37).chain([38, 39, 40, 42, 43, 45, 46, 48, 49]));
+    many.extend((51..61).chain([62, 63, 64, 67, 68, 69]));
+    many.extend((70..77).chain([78, 80, 81, 82, 83, 84, 85, 87, 88, 89, 90, 91]));
+    many.extend([93, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108]);
+    many.extend([110, 111, 113, 114, 117, 118, 120, 124, 125, 126, 127, 128]);
+    many.extend([130, 131, 134, 139, 140, 141, 144, 146, 147, 149, 150, 153]);
+    many.extend([154, 156, 157, 161, 164, 165, 167, 168, 170, 172, 173, 174]);
+    many.extend([175, 176, 179, 180, 181, 183, 186, 189, 191, 192, 195]);
+    r.run(&Case::saved(
+        "U17",
+        &[
+            create_group("froe-um-tb", ""),
+            members("add-members", "froe-um-tb", &suffixed("froe-um-tb", &sixty)),
+            create_group("froe-um-tc", ""),
+            members("add-members", "froe-um-tc", &suffixed("froe-um-tc", &many)),
+        ],
+    ));
+    let mut thirty = vec![1001, 1023, 1045, 1067, 1089, 1100, 1122, 1144, 1166, 1188];
+    thirty.extend(0..20);
+    let principals = suffixed("froe-um-imp", &thirty);
+    let mut users = vec![create_user("froe-um-imp-target", "")];
+    users.extend(principals.iter().map(|id| create_user(id, "")));
+    r.run(&Case::saved("U18-setup", &users));
+    let mut grants: Vec<String> = principals
+        .iter()
+        .map(|id| {
+            on(
+                "grant-impersonation",
+                "froe-um-imp-target",
+                &format!(r#","principal":{}"#, quoted(id)),
+            )
+        })
+        .collect();
+    for position in [0, 5, 12] {
+        grants.push(on(
+            "revoke-impersonation",
+            "froe-um-imp-target",
+            &format!(r#","principal":{}"#, quoted(&principals[position])),
+        ));
+    }
+    r.run(&Case::saved("U18", &grants));
 }
 
 /// U11: generic operations on user content, where Oak allows them.

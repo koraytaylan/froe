@@ -267,13 +267,15 @@ impl<'provider> Editor<'_, '_, 'provider> {
     }
 
     /// The read-only rule for one property: fails (or records) when the
-    /// node is read-only and the property's action is not `IGNORE`.
+    /// node is read-only and the property's action is not `IGNORE`. An
+    /// `exempt` property — a lock property `propertyAdded` lets through —
+    /// is let through only once its action is known, as `propertyAdded`
+    /// asks `getOPV` first, which may fail.
     fn read_only_rule(
         &mut self,
         path: &ContentPath,
         read_only: Option<&CheckedIn>,
-        name: &str,
-        multiple: bool,
+        (name, multiple, exempt): (&str, bool, bool),
         details: String,
     ) -> EditResult<()> {
         let Some(checked_in_node) = read_only else {
@@ -288,7 +290,7 @@ impl<'provider> Editor<'_, '_, 'provider> {
             }
             Err(failure) => return Err(failure),
         };
-        if action == OnParentVersion::Ignore {
+        if action == OnParentVersion::Ignore || exempt {
             return Ok(());
         }
         // `CommitFailedException(VERSION, 1, …)`.
@@ -317,15 +319,18 @@ impl<'provider> Editor<'_, '_, 'provider> {
                 continue;
             }
             match before.get(name) {
+                // `propertyAdded`: `getOPV`, then the lock properties'
+                // exemption ("JCR allows to put a lock on a checked in
+                // node").
                 None => {
-                    if LOCK_PROPERTIES.contains(&name.as_str()) {
-                        continue;
-                    }
                     self.read_only_rule(
                         path,
                         read_only,
-                        name,
-                        value.is_multiple(),
+                        (
+                            name,
+                            value.is_multiple(),
+                            LOCK_PROPERTIES.contains(&name.as_str()),
+                        ),
                         format!("Cannot add property {name} on checked in node"),
                     )?;
                 }
@@ -340,8 +345,7 @@ impl<'provider> Editor<'_, '_, 'provider> {
                     self.read_only_rule(
                         path,
                         read_only,
-                        name,
-                        value.is_multiple(),
+                        (name, value.is_multiple(), false),
                         format!("Cannot change property {name} on checked in node"),
                     )?;
                 }
@@ -355,12 +359,12 @@ impl<'provider> Editor<'_, '_, 'provider> {
             {
                 continue;
             }
+            // `propertyDeleted`'s message names no property.
             self.read_only_rule(
                 path,
                 read_only,
-                name,
-                value.is_multiple(),
-                format!("Cannot delete property {name} on checked in node"),
+                (name, value.is_multiple(), false),
+                "Cannot delete property on checked in node".to_owned(),
             )?;
         }
         Ok(())
@@ -408,8 +412,7 @@ impl<'provider> Editor<'_, '_, 'provider> {
         self.read_only_rule(
             path,
             read_only,
-            name,
-            value.is_multiple(),
+            (name, value.is_multiple(), false),
             format!("Cannot change property {name} on checked in node"),
         )
     }

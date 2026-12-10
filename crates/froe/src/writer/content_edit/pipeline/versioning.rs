@@ -21,8 +21,7 @@ use crate::writer::content_edit::version::operations::{self, Step};
 use crate::writer::content_edit::version::storage::VersionWrites;
 use crate::writer::content_edit::version::view::{is_versionable_state, property_of};
 use crate::writer::content_edit::version::{
-    BASE_VERSION, CheckedIn, CheckedInPolicy, IS_CHECKED_OUT, auto, boolean, is_in_version_storage,
-    single_text,
+    BASE_VERSION, CheckedIn, CheckedInPolicy, IS_CHECKED_OUT, auto, boolean, single_text,
 };
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 use crate::writer::segment_builder::GarbageCollectionGeneration;
@@ -82,25 +81,6 @@ impl Batch<'_> {
             .property(BASE_VERSION)?
             .map(crate::writer::content_edit::snapshot::typed_property)
             .and_then(|property| single_text(&property)))
-    }
-
-    /// The decided refusal of a `copy` out of version storage (plan 0012's
-    /// scope), checked once the copy's commit has passed every check Oak
-    /// runs, so that a copy Oak itself fails — `TreeUtil.addChild` cannot
-    /// autocreate a frozen node's, version's or history's version
-    /// properties, which the copy drops — is refused with Oak's failure.
-    pub(super) fn check_copy_source(&self, index: usize) -> EditResult<()> {
-        match self.operations.get(index) {
-            Some(Operation::Copy { from, .. }) if is_in_version_storage(from) => Err(
-                crate::writer::content_edit::problem::EditError::rule(
-                    "R-copy-version-storage",
-                    from.as_str(),
-                    "a copy out of version storage is refused by policy, though Oak accepts this one",
-                )
-                .at_operation(index),
-            ),
-            _ => Ok(()),
-        }
     }
 
     /// `VersionHook` over a commit that wrote `changes` from `base` to the
@@ -163,11 +143,12 @@ impl Batch<'_> {
         let Some(Operation::Version { path, action }) = self.operations.get(index) else {
             return Ok(Vec::new());
         };
+        let tokens = operations::held_locks(&self.operations[..index]);
         let mut head = base;
         let mut commits = Vec::new();
         for call in operations::calls(action) {
             let root = content_root(self.provider, head)?;
-            let Some(step) = operations::step(root, path, &call)? else {
+            let Some(step) = operations::step(root, path, &call, &tokens)? else {
                 continue;
             };
             let commit = match &step {
@@ -303,8 +284,19 @@ impl Batch<'_> {
             return self.run_segments(s0, segments, commits, new_writer);
         }
         let members = self.trial_members(s0, segments)?;
+        // `vm.checkout` runs `checkNotLocked` first, with the lock tokens
+        // the session holds at the call: those of the batch's `lock`s
+        // before the phase, then before its end.
+        let held_before = operations::held_locks(&self.operations[..segments[0].start]);
+        let held_after =
+            operations::held_locks(&self.operations[..segments[segments.len() - 1].end]);
         let mut head = s0;
         for member in members.iter().filter(|member| !member.checked_out) {
+            operations::check_not_locked(
+                content_root(self.provider, head)?,
+                &member.path_before,
+                &held_before,
+            )?;
             if let Some(commit) = self.commit_versionable_write(
                 head,
                 &member.path_before,
@@ -325,6 +317,13 @@ impl Batch<'_> {
                 &[false]
             };
             for &flag in flags {
+                if flag {
+                    operations::check_not_locked(
+                        content_root(provider, head)?,
+                        &path,
+                        &held_after,
+                    )?;
+                }
                 if self.checked_out_at(head, &path)? == Some(flag) {
                     continue;
                 }
@@ -377,6 +376,7 @@ impl Batch<'_> {
                 ..Versioning::default()
             }),
             users: RefCell::new(Vec::new()),
+            created: RefCell::new(Vec::new()),
         };
         let mut written = Vec::new();
         let s1 = trial.run_segments(s0, segments, &mut written, &mut || {

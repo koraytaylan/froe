@@ -91,6 +91,11 @@ pub(super) fn reindex<Sink: SegmentSink>(
     )?;
     let data_record = suggest_maintenance::write_directory(
         new_writer,
+        (
+            &mut *cycle.values,
+            index_path,
+            crate::index::lucene::INDEX_DATA_CHILD_NAME,
+        ),
         None,
         definition,
         &outcome.written,

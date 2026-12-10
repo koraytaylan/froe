@@ -7,15 +7,15 @@
 //! the rest on overflow nodes `rep:membersList/0`, `1`, … The order of the
 //! values is content: new IDs are appended in Java `HashMap` (one chunk) or
 //! `HashSet` (one per overflow chunk) iteration order, which
-//! [`crate::java_hash`] replays. A collection that would hold a tree bin is
-//! refused (**R-um-hash-order**), and so is a tie between overflow
-//! candidates whose order the session changed (**R-um-member-tiebreak**).
+//! [`crate::java_hash`] replays, tree bins included; the overflow nodes are
+//! visited in `Tree.getChildren()` order, the session's own when it changed
+//! `rep:membersList`.
 
 use crate::content::property::PropertyType;
 use crate::java_hash::{JavaHashMap, JavaHashSet};
 use crate::writer::content_edit::access_control::value_text;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
-use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::tree::EditTree;
 
 use super::content_identifier::content_identifier;
@@ -94,9 +94,6 @@ fn update_members(
             update.insert(content_identifier(member), member.clone());
         }
     }
-    if update.was_treeified() {
-        return Err(hash_order(&group.path));
-    }
     // A valid ID leaves `failedIds`; only the group's own ID stays.
     let mut failed: Vec<String> = distinct(members)
         .into_iter()
@@ -128,16 +125,6 @@ fn distinct(members: &[String]) -> Vec<String> {
     distinct
 }
 
-/// **R-um-hash-order**: a Java hash collection would hold a tree bin.
-fn hash_order(path: &ContentPath) -> EditError {
-    EditError::rule(
-        "R-um-hash-order",
-        path.as_str(),
-        "a Java hash collection of the member IDs would treeify a bucket; froe does not \
-         reproduce that iteration order (probability below one in a billion)",
-    )
-}
-
 /// One tree that can hold `rep:members`: the group node, or an overflow
 /// node.
 struct Holder {
@@ -146,28 +133,28 @@ struct Holder {
 }
 
 /// The group node, then the children of `rep:membersList` in
-/// `getChildren()` order, each with its `rep:members` values; and whether
-/// that order is the session's rather than the stored one.
-fn holders(tree: &EditTree<'_>, group: &ContentPath) -> EditResult<(Vec<Holder>, bool)> {
+/// `getChildren()` order, each with its `rep:members` values: the stored
+/// order of an unchanged list, else the session builder's
+/// (`write-session-semantics.md` §4.3).
+fn holders(tree: &EditTree<'_>, group: &ContentPath) -> EditResult<Vec<Holder>> {
     let mut holders = vec![Holder {
         path: group.clone(),
         values: members_of(tree, group)?,
     }];
     let list = group.stored_child(MEMBERS_LIST);
-    let (names, transient) = if !tree.exists(&list)? {
-        (Vec::new(), false)
+    let names = if !tree.exists(&list)? {
+        Vec::new()
     } else if !tree.is_changed_in_session(&list)
         && let Some(stored) = tree.stored_view(&list)?
     {
-        let names = stored
+        stored
             .child_node_entries()?
             .into_iter()
             .map(|(name, _)| name)
             .filter(|name| !name.starts_with(':'))
-            .collect();
-        (names, false)
+            .collect()
     } else {
-        (tree.visible_child_names(&list)?, true)
+        tree.visible_child_names(&list)?
     };
     for name in names {
         let path = list.stored_child(&name);
@@ -176,7 +163,7 @@ fn holders(tree: &EditTree<'_>, group: &ContentPath) -> EditResult<(Vec<Holder>,
             path,
         });
     }
-    Ok((holders, transient))
+    Ok(holders)
 }
 
 /// The `rep:members` values of the node at `path`, read as strings.
@@ -194,10 +181,9 @@ fn write_added(
     group: &ContentPath,
     update: &mut JavaHashMap<String>,
 ) -> EditResult<Vec<String>> {
-    let (holders, transient) = holders(tree, group)?;
+    let holders = holders(tree, group)?;
     let mut failed = Vec::new();
     let mut best: Option<(usize, usize)> = None;
-    let mut counts = Vec::new();
     for (position, holder) in holders.iter().enumerate() {
         if update.len() == 0 {
             break;
@@ -215,29 +201,12 @@ fn write_added(
             }
             walked += 1;
         }
-        counts.push((position, walked));
         if walked < best.map_or(THRESHOLD, |(_, count)| count) {
             best = Some((position, walked));
         }
     }
     if update.len() == 0 {
         return Ok(failed);
-    }
-    if transient
-        && let Some((best_position, best_count)) = best
-        && best_position > 0
-        && counts
-            .iter()
-            .filter(|(position, count)| *position > 0 && *count == best_count)
-            .count()
-            > 1
-    {
-        return Err(EditError::rule(
-            "R-um-member-tiebreak",
-            group.as_str(),
-            "overflow nodes of rep:membersList tie for the fewest members, and the session \
-             changed rep:membersList, whose transient child order froe does not reproduce",
-        ));
     }
     let keys: Vec<String> = update.keys().map(str::to_owned).collect();
     let (mut target, mut values) = match best {
@@ -262,9 +231,6 @@ fn write_added(
             };
             chunk.insert(key);
         }
-        if chunk.was_treeified() {
-            return Err(hash_order(group));
-        }
         values.extend(chunk.iter().map(str::to_owned));
         tree.write_property(&target, MEMBERS, Some(weak_references(values)))?;
         if remaining.peek().is_none() {
@@ -283,7 +249,7 @@ fn write_removed(
     group: &ContentPath,
     update: &mut JavaHashMap<String>,
 ) -> EditResult<Vec<String>> {
-    let (holders, _) = holders(tree, group)?;
+    let holders = holders(tree, group)?;
     for holder in holders {
         if update.len() == 0 {
             break;

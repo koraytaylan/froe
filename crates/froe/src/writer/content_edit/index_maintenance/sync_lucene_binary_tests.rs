@@ -647,3 +647,106 @@ fn analyzer_resources_and_binaries_in_the_data_store_are_read_from_it() {
         let _ = std::fs::remove_dir_all(scratch);
     }
 }
+
+/// A binary of 300 KB fills a bulk segment the batch writes; the index
+/// pass extracts its text from it, as Oak's commit does.
+#[test]
+fn a_binary_past_one_bulk_segment_is_read_back_and_extracted() {
+    // A charset the image's detection finds, as in the vectors above.
+    let mut content = b"<meta charset=\"UTF-8\"> okapi ".to_vec();
+    while content.len() < 300 * 1024 {
+        content.extend_from_slice(b"lorem ipsum ");
+    }
+    assert_eq!(
+        fulltext_paths(&[("large", "text/plain", &content)], "okapi"),
+        ["/content/large"]
+    );
+}
+
+/// A Lucene `:data` file the batch's first commit writes past one bulk
+/// segment is read back by the incremental session of the commit after the
+/// save boundary.
+#[test]
+fn an_index_file_past_one_bulk_segment_is_read_by_the_next_commit() {
+    use crate::writer::content_edit::pipeline::{NewBinaries, StagedSegments, stage};
+    use crate::writer::content_edit::session::values::SessionValues;
+    use crate::writer::record_writer::RecordWriter;
+
+    let (mut store, head) = repository(
+        vec![("lucene", binary_lucene(None).boolean("reindex", true))],
+        Node::typed("nt:unstructured"),
+    );
+    // The definition built, so the batch's commits update it incrementally.
+    let built =
+        r#"{"op":"set","path":"/content","property":"x","value":{"type":"String","value":"y"}}"#;
+    let (head, _) = commit(&mut store, head, &[built]).unwrap();
+    // Distinct terms over several nodes, each title well under a bulk
+    // segment, so only the index file the commit writes outgrows one.
+    let mut lines = Vec::new();
+    let mut first = String::new();
+    for node in 0..4_u32 {
+        let mut title = String::new();
+        for word in node * 25_000..(node + 1) * 25_000 {
+            let mut value = word.wrapping_mul(2_654_435_761);
+            for _ in 0..7 {
+                title.push(char::from(b'a' + u8::try_from(value % 26).unwrap()));
+                value /= 26;
+            }
+            title.push(' ');
+        }
+        if node == 0 {
+            first = title.split(' ').next().unwrap().to_owned();
+        }
+        lines.push(format!(
+            r#"{{"op":"add-node","path":"/content/large{node}","primaryType":"nt:unstructured","properties":{{"jcr:title":{{"type":"String","value":"{title}"}}}}}}"#
+        ));
+    }
+    lines.extend([
+        r#"{"op":"copy","from":"/content/large0","to":"/content/copy"}"#.to_owned(),
+        r#"{"op":"add-node","path":"/content/later","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"okapi"}}}"#.to_owned(),
+    ]);
+    let borrowed: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let operations = crate::writer::content_edit::fixture::operations(&borrowed);
+    let session = SessionValues::new("admin", super::lifecycle_tests::NOW.to_owned());
+    let (staged, spilled, written) = {
+        let segments = StagedSegments::new(&store);
+        let staged = stage(
+            &segments,
+            head,
+            &operations,
+            NewBinaries::Segments,
+            &session,
+            true,
+            &mut || {
+                Ok(RecordWriter::new(
+                    segments.sink(),
+                    crate::writer::content_edit::fixture::GENERATION,
+                ))
+            },
+        );
+        let (_, spilled) = segments.counts();
+        (staged, spilled, segments.into_written())
+    };
+    super::tests::absorb(&mut store, written);
+    let staged = staged.expect("the batch commits");
+    let head = staged.head_after.unwrap();
+    let definition = node(&store, head, "/oak:index/lucene");
+    let read =
+        crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene").unwrap();
+    let paths = |term: &str| {
+        let mut paths = crate::index::lucene::term_lookup::stored_paths_for_term(
+            &store,
+            &definition,
+            &read,
+            "full:jcr:title",
+            term,
+            10,
+        )
+        .unwrap();
+        paths.sort();
+        paths
+    };
+    assert!(spilled > 0, "an index file filled a bulk segment");
+    assert_eq!(paths("okapi"), ["/content/later"]);
+    assert_eq!(paths(&first), ["/content/copy", "/content/large0"]);
+}

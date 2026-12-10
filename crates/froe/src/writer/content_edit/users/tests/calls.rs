@@ -257,3 +257,74 @@ fn an_authorizable_is_removed_with_its_subtree_but_never_admin() {
     assert_eq!(rule, "R-user-validator");
     assert!(details.starts_with("OakConstraint0027"), "{details}");
 }
+
+/// Thirty principals, ten sharing a bucket of the 64 a `HashSet` of thirty
+/// names has: every grant rebuilds `getImpersonatorNames`' `HashSet` from
+/// the stored values, which then holds a tree bin, and stores it in that
+/// bin's link order. The expected order is what the pinned image's JDK
+/// 21.0.10 printed replaying `ImpersonationImpl.grantImpersonation` and
+/// `revokeImpersonation` over the same names (positions in `ids`).
+#[test]
+fn impersonators_that_treeify_a_bucket_follow_the_tree_bin_order() {
+    use std::collections::BTreeSet;
+
+    use crate::java_hash::spread_hash;
+
+    let bucket = |id: &str| spread_hash(id) & 63;
+    let pool: Vec<String> = (0..4000).map(|number| format!("p{number}")).collect();
+    let target = (0..64)
+        .find(|candidate| pool.iter().filter(|id| bucket(id) == *candidate).count() >= 10)
+        .expect("some bucket holds ten of the pool");
+    let mut ids: Vec<&str> = pool
+        .iter()
+        .filter(|id| bucket(id) == target)
+        .take(10)
+        .map(String::as_str)
+        .collect();
+    let mut used = BTreeSet::from([target]);
+    for id in &pool {
+        if ids.len() == 30 {
+            break;
+        }
+        if used.insert(bucket(id)) {
+            ids.push(id);
+        }
+    }
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let creations: Vec<String> = ids
+        .iter()
+        .map(|id| format!(r#"{{"op":"create-user","id":"{id}"}}"#))
+        .collect();
+    let creations: Vec<&str> = creations.iter().map(String::as_str).collect();
+    let (_, head) = apply(&staged, head, &creations);
+    let mut lines: Vec<String> = ids
+        .iter()
+        .map(|id| format!(r#"{{"op":"grant-impersonation","id":"slingshot1","principal":"{id}"}}"#))
+        .collect();
+    for position in [0, 5, 12] {
+        lines.push(format!(
+            r#"{{"op":"revoke-impersonation","id":"slingshot1","principal":"{}"}}"#,
+            ids[position]
+        ));
+    }
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (batch, after) = apply(&staged, head, &lines);
+    assert!(events(&batch).is_empty());
+    let stored = texts(&staged, after, SLINGSHOT_PATH, "rep:impersonators");
+    let positions: Vec<usize> = stored
+        .iter()
+        .map(|name| {
+            ids.iter()
+                .position(|id| id == name)
+                .expect("a granted name")
+        })
+        .collect();
+    assert_eq!(positions, TREE_BIN_IMPERSONATORS);
+}
+
+const TREE_BIN_IMPERSONATORS: [usize; 27] = [
+    10, 11, 13, 14, 15, 16, 17, 3, 1, 2, 4, 6, 7, 8, 9, 18, 19, 21, 20, 23, 22, 25, 24, 27, 26, 28,
+    29,
+];

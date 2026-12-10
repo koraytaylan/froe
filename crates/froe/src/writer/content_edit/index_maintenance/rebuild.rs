@@ -10,23 +10,23 @@
 //! maintained incrementally in the same commit, so nothing reads the
 //! grafted records before the writer finishes.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-
-use crate::java_hash::JavaHashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
 use crate::index::path_filter::PathVerdict;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::session::values::{SessionCounters, SessionValues};
 use crate::writer::index::IndexEntry;
+use crate::writer::index::approximate_counter::CounterRandom;
 use crate::writer::index::counter_builder::CounterBuilder;
 use crate::writer::index::property_builder::{MirrorBuilder, UniqueBuilder};
 use crate::writer::index::property_collector::walk_visible;
 use crate::writer::record_writer::{RecordWriter, SegmentSink};
 
 use super::lifecycle::Judgement;
-use super::property::{property_keys, uniqueness_violation};
+use super::property::{UniqueUpdate, added_keys, first_duplicate_in_order, uniqueness_violation};
 use super::providers::{Editor, PropertyEditor};
 use super::{Cycle, NewWriter, Owner, RebuiltIndex, fulltext};
 
@@ -45,7 +45,7 @@ pub(super) fn rebuild<Sink: SegmentSink>(
         return fulltext::rebuild(cycle, new_writer, owner, judgement, editor);
     }
     let mut writer = new_writer()?;
-    let built = build(&mut writer, owner, judgement)?;
+    let built = build(&mut writer, owner, judgement, cycle.values)?;
     writer.finish()?;
     let Some((children, nodes_visited, entries)) = built else {
         return Ok(());
@@ -71,10 +71,21 @@ fn build<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
     owner: &Owner<'_>,
     judgement: &Judgement<'_>,
+    values: &mut SessionValues,
 ) -> EditResult<Option<Built>> {
+    // The approximate counters the storage strategies adjust per insert
+    // draw from the batch's generator.
+    let definition = crate::writer::content_edit::model::ContentPath::parse(&judgement.index_path)
+        .unwrap_or_else(|_| crate::writer::content_edit::model::ContentPath::root());
     Ok(Some(match &judgement.editor {
-        Editor::Property(editor) => property(editor, owner, writer, &judgement.index_path)?,
-        Editor::Reference => references(owner, writer)?,
+        Editor::Property(editor) => property(
+            editor,
+            owner,
+            writer,
+            &judgement.index_path,
+            Box::new(values.counter_random(&definition)?),
+        )?,
+        Editor::Reference => references(owner, writer, values.counter_random(&definition)?)?,
         Editor::Counter { seed, resolution } => {
             let built =
                 CounterBuilder::with_seed(*seed, *resolution).build(&owner.after, writer)?;
@@ -95,18 +106,20 @@ fn build<Sink: SegmentSink>(
 /// A property definition's `:index`: the keys of every node the path
 /// filter includes and the predicate accepts, built in entry order; a key
 /// reached by two paths fails a unique definition the way Oak's traversal
-/// does ([`oak_duplicate`]).
+/// does (`property::first_duplicate_in_order`).
 fn property<Sink: SegmentSink>(
     editor: &PropertyEditor,
     owner: &Owner<'_>,
     writer: &mut RecordWriter<Sink>,
     index_path: &str,
+    random: Box<dyn CounterRandom + '_>,
 ) -> EditResult<Built> {
     let definition = &editor.definition;
     // Each entry with its insertion sequence in Oak's traversal.
     let mut entries: Vec<(IndexEntry, usize)> = Vec::new();
     let mut nodes_visited = 0u64;
     let mut failure = None;
+    let mut updates = Vec::new();
     walk_in_diff_order(&owner.after, |node, path| {
         nodes_visited += 1;
         if failure.is_some() || definition.path_filter.filter(path) != PathVerdict::Include {
@@ -120,29 +133,22 @@ fn property<Sink: SegmentSink>(
         if !passes {
             return Ok(());
         }
-        // `afterKeys`, a `HashSet`, inserted in its iteration order.
-        let mut keys = JavaHashSet::new();
-        for name in &definition.property.property_names {
-            if name.starts_with(':') {
-                continue;
+        // `afterKeys`, the `HashSet` Oak builds, inserted in its iteration
+        // order.
+        let keys = match added_keys(node, definition, !editor.predicate.is_empty()) {
+            Ok(keys) => keys.unwrap_or_default(),
+            Err(error) => {
+                failure = Some(error);
+                return Ok(());
             }
-            if let Some(property) = node.property(name)? {
-                match property_keys(&property, definition) {
-                    Ok(found) => {
-                        for key in found {
-                            keys.insert(key);
-                        }
-                    }
-                    Err(error) => {
-                        failure = Some(error);
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        for key in keys.iter() {
+        };
+        let added: Vec<String> = keys.iter().map(str::to_owned).collect();
+        for key in &added {
             let sequence = entries.len();
             entries.push((IndexEntry::new(key, path), sequence));
+        }
+        if definition.property.unique && !added.is_empty() {
+            updates.push(UniqueUpdate::new(path, Vec::new(), added));
         }
         Ok(())
     })?;
@@ -151,7 +157,8 @@ fn property<Sink: SegmentSink>(
     }
     let count = entries.len() as u64;
     let record = if definition.property.unique {
-        if let Some((key, paths)) = oak_duplicate(&entries) {
+        // The rebuild starts from an empty `:index` (`removeIndexState`).
+        if let Some((key, paths)) = first_duplicate_in_order(updates, HashMap::new()) {
             return Err(uniqueness_violation(
                 index_path,
                 &definition.property.property_names,
@@ -160,62 +167,20 @@ fn property<Sink: SegmentSink>(
             ));
         }
         entries.sort();
-        let mut builder = UniqueBuilder::new(writer);
+        let mut builder = UniqueBuilder::with_counter_random(writer, random);
         for (entry, _) in &entries {
             builder.push(&entry.key, &entry.path)?;
         }
         builder.finish()?.0
     } else {
         entries.sort();
-        let mut builder = MirrorBuilder::new(writer);
+        let mut builder = MirrorBuilder::with_counter_random(writer, random);
         for (entry, _) in &entries {
             builder.push(&entry.key, &entry.path)?;
         }
         builder.finish()?.0
     };
     Ok((vec![(":index".to_owned(), record)], nodes_visited, count))
-}
-
-/// `PropertyIndexEditor.checkUniquenessConstraints` after a reindex: the
-/// keys a second insert found present (`keysToCheckForUniqueness`, a
-/// `HashSet` filled in insertion order) are tried in that set's iteration
-/// order, and the first holding more than one entry fails the commit with
-/// its stored `entry` values — every path, the latest inserted first, as
-/// `UniqueEntryStoreStrategy.insert` prepends. Should more than eight keys
-/// collide in one bucket, Java's tree bin orders them otherwise: only the
-/// key the message names could differ, never the refusal.
-fn oak_duplicate(entries: &[(IndexEntry, usize)]) -> Option<(String, Vec<String>)> {
-    let mut by_key: BTreeMap<&str, Vec<(usize, &str)>> = BTreeMap::new();
-    for (entry, sequence) in entries {
-        by_key
-            .entry(entry.key.as_str())
-            .or_default()
-            .push((*sequence, entry.path.as_str()));
-    }
-    let mut duplicates: Vec<(usize, &str, Vec<String>)> = Vec::new();
-    for (key, mut inserted) in by_key {
-        if inserted.len() < 2 {
-            continue;
-        }
-        inserted.sort_unstable();
-        let second = inserted[1].0;
-        let paths = inserted
-            .iter()
-            .rev()
-            .map(|(_, path)| (*path).to_owned())
-            .collect();
-        duplicates.push((second, key, paths));
-    }
-    duplicates.sort_unstable_by_key(|(second, _, _)| *second);
-    let mut checked = JavaHashSet::new();
-    for (_, key, _) in &duplicates {
-        checked.insert((*key).to_owned());
-    }
-    let first = checked.iter().next()?.to_owned();
-    duplicates
-        .into_iter()
-        .find(|(_, key, _)| *key == first)
-        .map(|(_, key, paths)| (key.to_owned(), paths))
 }
 
 /// The visible subtree of `root` in the order `EditorDiff.process(editor,
@@ -268,6 +233,7 @@ fn walk_in_diff_order(
 fn references<Sink: SegmentSink>(
     owner: &Owner<'_>,
     writer: &mut RecordWriter<Sink>,
+    mut random: SessionCounters<'_>,
 ) -> EditResult<Built> {
     let mut strong: BTreeSet<IndexEntry> = BTreeSet::new();
     let mut weak: BTreeSet<IndexEntry> = BTreeSet::new();
@@ -282,7 +248,7 @@ fn references<Sink: SegmentSink>(
         if set.is_empty() {
             continue;
         }
-        let mut builder = MirrorBuilder::new(writer);
+        let mut builder = MirrorBuilder::with_counter_random(writer, Box::new(&mut random));
         for entry in &set {
             builder.push(&entry.key, &entry.path)?;
         }

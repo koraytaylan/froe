@@ -86,6 +86,22 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
     /// **once**, after the whole file — not per chunk, which is what the
     /// buffered form does.
     pub fn add_file(&mut self, name: &str, reader: impl Read) -> Result<()> {
+        let mut key = [0u8; UNIQUE_KEY_SIZE as usize];
+        crate::writer::identifier_generator::random_bytes(&mut key)?;
+        self.add_file_drawn(name, reader, key, epoch_milliseconds())
+    }
+
+    /// [`Self::add_file`] with the values `OakDirectory` draws given: the
+    /// `uniqueKey` bytes from its `SecureRandom`, and `jcr:lastModified`
+    /// from `System.currentTimeMillis()` — so a content edit's plan, its
+    /// apply and a replay write one directory.
+    pub(crate) fn add_file_drawn(
+        &mut self,
+        name: &str,
+        reader: impl Read,
+        key: [u8; UNIQUE_KEY_SIZE as usize],
+        last_modified: i64,
+    ) -> Result<()> {
         if self.files.contains_key(name) {
             return Err(Error::InvalidFormat {
                 details: format!(
@@ -95,8 +111,6 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
             });
         }
 
-        let mut key = [0u8; UNIQUE_KEY_SIZE as usize];
-        crate::writer::identifier_generator::random_bytes(&mut key)?;
         let mut key_text = String::with_capacity(key.len() * 2);
         for byte in &key {
             use std::fmt::Write as _;
@@ -124,8 +138,7 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
                 name: "jcr:lastModified".to_owned(),
                 property_type: PropertyType::Long,
                 values: PropertyValuesToWrite::Single(
-                    self.writer
-                        .write_string(&epoch_milliseconds().to_string())?,
+                    self.writer.write_string(&last_modified.to_string())?,
                 ),
             },
             PropertyToWrite {

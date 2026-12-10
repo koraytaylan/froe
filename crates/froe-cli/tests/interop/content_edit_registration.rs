@@ -43,11 +43,19 @@ fn register_privilege(name: &str, aggregates: &[&str]) -> String {
 }
 
 /// A type Oak scans content against, and one with content that violates
-/// it, which only the node store can write.
+/// it, which only the node store can write; and a holder whose residual
+/// definitions give a typeless child two defaults, of which the scan
+/// takes the first in the in-memory registry's `HashMap` order:
+/// `froes:other` (bucket 9 of 16) before `nt:base` (bucket 11).
 const SETUP_CND: &str = "<froes='https://froe.invalid/ns/scanned'>
 [froes:scanned] > nt:base
   - froes:m (STRING) mandatory
-[froes:used] > nt:unstructured";
+[froes:used] > nt:unstructured
+[froes:kid] > nt:unstructured
+[froes:other] > nt:unstructured
+[froes:holder] > nt:base
+  + * (nt:base) = froes:kid
+  + * (froes:other) = froes:other";
 
 /// Oak builds the registration cases' starting state.
 pub(crate) fn setup(port: u16) {
@@ -58,13 +66,14 @@ pub(crate) fn setup(port: u16) {
             register_cnd(SETUP_CND),
             add_with(
                 &r,
-                r#""primaryType":"nt:unstructured","children":{"used":{"primaryType":"froes:used"}}"#,
+                r#""primaryType":"nt:unstructured","children":{"used":{"primaryType":"froes:used"},"holder":{"primaryType":"froes:holder"}}"#,
             ),
         ]
         .join("\n"),
     );
     let broken = format!("{r}/broken");
     for line in [
+        probe_line("raw-add", &[&format!("{r}/holder/typeless")]),
         probe_line("raw-add", &[&broken]),
         probe_line("raw-set", &[&broken, "jcr:primaryType", "froes:scanned"]),
     ] {
@@ -149,12 +158,18 @@ pub(crate) fn run(r: &mut Runner) {
         "R-4-cleanup",
         &[remove(&format!("{x}/broken"))],
     ));
+    // The removal scans the repository: the typeless child's default,
+    // `froes:other`, is written onto its parent, the holder.
     r.run(&Case::saved(
         "R-5",
         &[
             unregister_types(&["froer:t000"]),
             unregister_namespace("froeu"),
         ],
+    ));
+    r.run(&Case::saved(
+        "R-5-cleanup",
+        &[remove(&format!("{x}/holder"))],
     ));
     r.run(&Case::saved(
         "R-6",

@@ -510,16 +510,30 @@ reproduce it): `HashMap`/`HashSet` of `String` keys, Java 8+ semantics.
   insertion order of the surviving entries (appends at the tail; resizing
   splits a bucket preserving relative order; removal unlinks; re-putting an
   existing key keeps its position).
-* **R-um-hash-order (policy):** if a bucket would be treeified (table ≥ 64
-  and ≥ 9 entries in one bucket — probability below 10⁻⁹ per operation for
-  non-adversarial IDs), froe refuses rather than emulate tree-bin link order.
+* **Tree bins** (*correction, plan 0012*: formerly refused as
+  R-um-hash-order): a bucket that would hold a ninth entry in a table of
+  at least 64 becomes a red-black tree bin. Its iteration still follows
+  the entries' `next` links, with the balanced root moved to the front
+  (`moveRootToFront`) and each later insertion linked directly after its
+  tree parent (`putTreeVal`); the tree orders by spread hash, then by
+  `String.compareTo`. Two distinct strings never compare equal, so
+  `tieBreakOrder` (and with it `System.identityHashCode`) never decides an
+  order: the result is deterministic, and `crate::java_hash` replays it.
+  `MembershipWriter`'s first loop removes with `HashMap.remove` (which may
+  untreeify a shrunken bin or move its root); the chunk loop removes
+  through the iterator (`movable = false`, so the remaining keys keep
+  their link order). Pinned by the image's JDK 21.0.10 for a 60-ID map, a
+  150-ID map with an overflow chunk, and a 30-name impersonator set
+  (`users::tests::membership`, `users::tests::calls`).
 
 For an unchanged `rep:membersList`, `Tree.getChildren()` yields the stored
 child map's order (the segment `MapRecord` iteration order froe's reader
-already produces). When two or more candidates tie at the minimum count and
-`rep:membersList` was changed earlier in the same batch, the transient child
-order is not pinned by this document: **R-um-member-tiebreak (policy)**
-refuses that narrow case.
+already produces). Once the batch changed it, `getChildren()` is the
+session builder's `getChildNodeNames()` (`write-session-semantics.md`
+§4.3–§4.4): the untouched children in stored order, then the touched ones
+in Java `HashMap` order. A tie at the minimum count goes to the first of
+them in that order (*correction, plan 0012*: formerly refused as
+R-um-member-tiebreak).
 
 ### 3.3 `Group.addMember(Authorizable)` (by object)
 
@@ -975,8 +989,7 @@ is checked by verification (`isSame`) or by pinning (§10).
 **What each op refuses** (beyond §5–§6): the API exceptions of §2.2, §2.3,
 §2.6 (`password` null is impossible by construction; `set-password` on a
 system user → `UnsupportedRepositoryOperationException`), §4.1–4.4 —
-each refused at plan time, naming the API rule; and the planning
-refusals R-um-hash-order, R-um-member-tiebreak (§3.2).
+each refused at plan time, naming the API rule.
 
 ---
 
@@ -1032,6 +1045,9 @@ Cases (each its own batch unless joined; IDs prefixed `froe-um-`):
 | U13 | `remove-authorizable` X then `create-user` X in one batch | §6.3 |
 | U14 | `add-members` making a cycle (group A in B, B in A) | besteffort accepts cycles |
 | U15 | `create-user` with id `Ünïcødé-ΣΑΣ` and one with `İd` | `toLowerCase` and content ID under the image's locale |
+| U16 | group with 100 values on its node and overflow nodes `0` (99), `1` (98) built in setup; then one batch removes a member from `0` and adds one | the session's child order: the untouched `1` comes first and takes the member (§3.2) |
+| U17 | `add-members` of 60 IDs, nine of whose content IDs share a bucket of 128; of 150 IDs, twelve sharing a bucket of 256 | `HashMap` and overflow-chunk `HashSet` tree bins (§3.2) |
+| U18 | 30 `grant-impersonation`s, ten of whose principal names share a bucket of 64, then three revocations | the impersonators' `HashSet` tree bin and its rewrite order (§4.3) |
 
 Refusals (both sides refuse; froe's head unchanged — the existing
 `assert_refusals_leave_the_head` pattern): duplicate ID by case
@@ -1075,10 +1091,10 @@ before 21); `add-node` of type `rep:User`;
    need a hard precondition. `add-members` mirrors `addMembers(String…)`, so
    besteffort's missing existence and cycle checks apply; no separate
    `addMember(Authorizable)` form.
-5. **Hash-order corner cases** (R-um-hash-order, R-um-member-tiebreak).
-   *Recommended:* refuse them; both are below one-in-a-billion for real IDs
-   and emulating tree-bin link order or transient child order costs far more
-   than it buys.
+5. **Hash-order corner cases.** *Decided (plan 0012):* reproduced — the
+   tree-bin link order and the session's child order are deterministic
+   (§3.2); the former refusals R-um-hash-order and R-um-member-tiebreak
+   are withdrawn.
 6. **Session protection outside user content.** froe's generic `set` and
    `remove-property` do not apply the session layer's protected-item rule
    anywhere (§6.2); this document requires it below authorizables.

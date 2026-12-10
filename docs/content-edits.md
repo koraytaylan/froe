@@ -74,7 +74,7 @@ Every writing command takes:
 
 | Flag | Effect |
 |---|---|
-| `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. |
+| `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. Binary content the plan writes (Oak's 256 KiB bulk segments) waits in an owner-only file under the system temporary directory (`TMPDIR`), unlinked as soon as it is open, so later commits of the batch read it back without holding it in memory. |
 | `--yes`, `-y` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
 | `--output text\|json` | Print the outcome as lines (default) or as one JSON object — see [What the outcome reports](#what-the-outcome-reports). |
@@ -133,10 +133,11 @@ successive JCR calls in one session do.
 Oak commits more than once for some calls, and froe stands for each of
 those commits inside the batch:
 
-- **Save boundaries.** A `copy`, `lock`, `unlock` or registration is a
-  save boundary: Oak's `Workspace.copy`, `LockManager` and the registries
-  commit on their own, so froe stands for `save()` before it and continues
-  from its commit. Every
+- **Save boundaries.** A `copy`, `lock`, `unlock`, registration or
+  version operation is a save boundary: Oak's `Workspace.copy`,
+  `LockManager`, the registries and the version manager commit on their
+  own, so froe stands for `save()` before it and continues from its
+  commit. Every
   commit check runs at each boundary — a batch whose earlier part Oak
   would refuse to save is refused, even if a later operation would have
   repaired it. After the boundary, a node the batch added or copied is
@@ -146,11 +147,15 @@ those commits inside the batch:
   batch: the content before one is saved first, and what follows sees what
   it registered. Content that uses a prefix before the prefix's
   registration fails as Oak's `NameValidator` fails it.
-- **Version operations** are commits of the version manager, made before
-  every content operation; automatic
-  versioning judges the content operations against their result.
+- **Version operations** are commits of the version manager, at their
+  place in the batch: the content before one is saved first, so Oak's
+  `checkin` and `restore` never meet pending changes (their
+  `InvalidItemStateException`), and what follows sees what the operation
+  committed.
 - **Automatic versioning** adds the check-outs before the content commits
-  and the check-ins after them (see [Versioning](#versioning)).
+  and the check-ins after them (see [Versioning](#versioning)); the content
+  between two version operations is versioned on its own, judged against
+  the state the operation before it left.
 
 Where an operation rebuilds a `:childOrder` from children it does not list
 (`order-before … null`, a move into or a rename under an orderable parent),
@@ -208,7 +213,7 @@ have their own fields and operations.
 | `checkin` | `path` | `VersionManager.checkin`: a new version of a checked-out versionable node, which ends checked in; nothing for a checked-in one |
 | `checkout` | `path` | `VersionManager.checkout` |
 | `checkpoint` | `path` | `VersionManager.checkpoint`: `checkin` then `checkout` |
-| `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in |
+| `restore` | `path`, `version` | `VersionManager.restore(path, version, false)`: the node's state replaced by the version's, checked in; a versioned child whose node is gone is restored from its own history (the version created last by the restored version's time) |
 | `add-version-label` | `path`, `version`, `label`, optional `move` (default `false`) | `VersionHistory.addVersionLabel`; the label is a JCR name (an expanded `{uri}local` is stored under its prefix) |
 | `remove-version-label` | `path`, `label` | `VersionHistory.removeVersionLabel` |
 | `remove-version` | `path`, `version` | `VersionHistory.removeVersion`, relinking predecessors and successors and dropping its labels |
@@ -293,7 +298,8 @@ unique case-insensitively), the principal, the password hash, and
 `anonymous`, `jcr:read` for a group, none for a system user. Members are
 stored as `rep:members` weak references, at most 100 per property, the rest
 on `rep:membersList` overflow nodes, in the Java hash order Oak writes
-them in. An operation finds an authorizable by ID as Oak's user manager
+them in (tree bins included), on the overflow node Oak picks in the
+session's child order. An operation finds an authorizable by ID as Oak's user manager
 does: one created earlier in the batch, or the committed one the `uuid`
 index names. What Oak reports without failing is listed as a `user` line
 and does not refuse the batch. The commit runs `UserValidator`,
@@ -397,6 +403,8 @@ property and kind:
 | `seed` | The random `seed` a synchronous `counter` index draws when it has none. |
 | `node-name` | A new authorizable's random node name (`RandomAuthorizableNodeName`). |
 | `salt` | The random salt of a password hashed from plaintext. |
+| `counter-seed` | The seed of the `java.util.Random` every approximate `:count_*` counter of the batch draws from — whether a counter is written, its value and its `:count_<uuid>` name — listed once, at the definition whose counter drew first. Oak's own generator is a static `Random` whose state no store records. |
+| `unique-key` | A Lucene index file's random `uniqueKey` (32 hex digits), listed at the definition under `:data/<file>/uniqueKey` or `:suggest-data/<file>/uniqueKey`. |
 
 A synchronous `lucene` definition's hidden `:status` node is listed at the
 definition, under the property `:status/<name>`: its `uid` (a `time`, in
@@ -406,6 +414,11 @@ a commit writes records the clock in its `timestamp` diagnostic, listed as
 `:data/timestamp` (the flush's, then each merge's) or
 `:suggest-data/timestamp` (a suggester build's), a `time` in epoch
 milliseconds; pinned, the descriptors are written with those readings.
+Each file a commit adds to `:data` or `:suggest-data` records its
+`jcr:lastModified` — Oak's `System.currentTimeMillis()` when the file is
+flushed, that is, the batch's clock (`--now`) — listed as a `time` in
+epoch milliseconds under `<directory>/<file>/jcr:lastModified`, beside its
+`unique-key`.
 
 Autocreated items are written when a node is added, copied, given a mixin
 or a new primary type: random identifiers, the clock, the session user, a
@@ -487,18 +500,27 @@ With `--data-store`, as Oak's segment writer and data store blob store do:
 a binary under 16 512 bytes stays in a segment; one up to the minimum
 record length gets an in-memory `0x…` id and no file; a larger one is
 stored at `DIR/ab/cd/ef/<sha-256>` and named `<sha-256>#<length>`. The
-record is written to a temporary file in `DIR`, fsynced and linked into
-place — an existing record is never rewritten, only its modification time
+record is written when the operation creates the value, as Oak's
+`ValueFactory.createBinary` writes it — so a value the same save replaces
+or removes keeps its record, and a batch that changes nothing still writes
+the records of the binaries it created — to a temporary file in `DIR`,
+fsynced and linked into place — an existing record is never rewritten, only its modification time
 advanced — and every record is durable before the head moves. A failed
 batch can leave records nothing references, which Oak's data store garbage
-collection removes and a retry reuses. `--dry-run` prints each id without
-writing. froe follows no symbolic link below `DIR`, and does not accept a
-directory holding none of the records the store references.
+collection removes and a retry reuses. In Oak's layout (`<home>/segmentstore`
+beside a `<home>/blobids` tracker), every created record's id is added to
+the blob-id tracker, in creation order, as `DataStoreBlobStore.writeBlob`
+adds it. `--dry-run` prints each id without writing. froe follows no
+symbolic link below `DIR`, and does not accept a directory holding none of
+the records the store references.
 
 ## Generated values and replay
 
-Every value froe draws — identifiers, times, seeds, node names, salts —
-can be fixed, so a batch can be replayed exactly:
+Every value froe draws — identifiers, times, seeds, node names, salts,
+the approximate counters' seed, Lucene files' `uniqueKey` and
+`jcr:lastModified` — is in the `generated` log and can be fixed, so a
+batch can be replayed exactly: a replay over an equal store writes an
+equal repository, byte for byte, indexes included.
 
 - **The apply shows what it publishes.** A confirmed run plans under the
   lock, prints the plan, and then writes the batch reusing every value that
@@ -524,7 +546,9 @@ can be fixed, so a batch can be replayed exactly:
   total — must equal the entry. Each value must be one froe could have
   generated: a lower-case UUID, a JCR date as Oak writes it (or epoch
   milliseconds for a `LONG` clock reading), a 64-bit integer, a
-  21-character node name, a 16-digit hex salt. An entry that does not fit
+  21-character node name, a 16-digit hex salt, a 32-digit hex
+  `uniqueKey`. The counter seed is taken by kind alone, by the batch's
+  first counter draw. An entry that does not fit
   where it is used, or that the batch never uses, rejects the batch —
   a replay is exact or does not happen.
 - **Operation fields** fix single values too: `create-user`,
@@ -557,8 +581,12 @@ exception or commit-failure code:
   (`ConstraintViolationException`, `PathNotFoundException`,
   `ItemExistsException`); a conversion that fails (`ValueFormatException`);
   a lock on a node that is not lockable or already locked, an unlock of a
-  node that is not locked, a version operation on a node locked by another
-  session (`LockException`; `R-lock`); a stored binary whose content Oak
+  node that is not locked, a `checkout` or `restore` — explicit, a
+  `checkpoint`'s second call, or automatic versioning's own — of a node
+  locked, itself or by a deep lock on a lockable ancestor, without a token
+  this batch's session holds (`LockException`, *Node at … is locked*;
+  `checkin`, labels and `remove-version` ignore locks, as Oak's do); a
+  stored binary whose content Oak
   cannot read when it converts or measures it (`IllegalArgumentException`),
   or extracts it for a synchronous `lucene` definition (the segment
   store's own read failure; `R-store`).
@@ -591,7 +619,9 @@ exception or commit-failure code:
 - **Versioning**: with `--no-auto-version`, an edit a checked-in node
   forbids (`VersionException`, `OakVersion0001`, `OakVersion0000`); a
   changed version property (`OakConstraint0100`); an ABORT item in a
-  check-in's frozen scope (`OakVersion0003`); a version operation on a
+  check-in's frozen scope (`OakVersion0003`); a chained restore of a
+  versioned child whose history holds no version created by the restored
+  version's time (`OakVersion0004`); a version operation on a
   node that is not versionable (`UnsupportedRepositoryOperationException`);
   a label that exists or a version that does not (`VersionException`,
   `LabelExistsVersionException`, `ItemExistsException`); a label on the
@@ -629,21 +659,14 @@ exception or commit-failure code:
 ### What froe refuses by decision
 
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
-refuse these, because Oak's own result would depend on stack depth, an
-order froe does not rebuild, or a Java hash collision under one in a billion, because Oak
-itself cannot write the target, or because reproducing it would mean
+refuse these, because Oak's own result would depend on stack
+depth, because Oak itself cannot write the target, or because reproducing it would mean
 reproducing a JVM limit of the consumer's:
 
 | Rule | Refused | Why |
 |---|---|---|
-| `R-version-restore` | A restore that needs a chained restore of a versioned child | Oak's chained restore depends on state froe does not reproduce |
-| `R-um-hash-order` | A member or impersonator set whose Java hash collection would build a tree bin | Below one in a billion |
-| `R-um-member-tiebreak` | Overflow nodes that tie for the fewest members after the batch changed `rep:membersList` | Oak's choice follows a hash order |
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
-| `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
-| `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |
 | `R-external-blob-store` | New binary content in a store that uses an external blob store, without `--data-store`, or into S3 or Azure; reading an external binary's content or length (a conversion, a `BINARY` range constraint on an id without `#length`, an analyzer resource or a binary a synchronous `lucene` definition extracts) without `--data-store` | Oak cannot write S3 or Azure without the service; a `FileDataStore` must be named |
-| `R-no-primary` | A repository-wide type check (after a node-type registration) reaching a node without a primary type whose parent's definitions give it more than one default type | Oak picks among them in the hash order of the registry it rebuilds in memory |
 | `R-um-path` | An absolute intermediate path whose first character past the authorizable root lies outside the Basic Multilingual Plane | Oak keeps half the character and stores the name under a hash its own lookups miss |
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |

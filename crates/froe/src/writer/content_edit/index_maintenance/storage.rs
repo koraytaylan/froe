@@ -5,7 +5,7 @@
 
 use crate::content::property::PropertyType;
 use crate::error::Result;
-use crate::writer::content_edit::model::{TypedProperty, TypedValue};
+use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::tree::internal::{has_children, property_names_of, remove_child};
 use crate::writer::content_edit::tree::{EditTree, EditedNode, edited_property, set_property};
@@ -31,12 +31,11 @@ impl IndexEntry {
     }
 }
 
-/// `ApproximateCounter.adjustCountSync(node, ±1)`.
-fn adjust_count(
+/// The `:count_*` values of `node`.
+fn existing_counters(
     provider: &dyn crate::content::provider::SegmentProvider,
-    node: &mut EditedNode,
-    added: bool,
-) -> Result<()> {
+    node: &EditedNode,
+) -> Result<Vec<i64>> {
     let mut existing = Vec::new();
     for name in property_names_of(provider, node)? {
         if !name.starts_with(COUNT_PROPERTY_PREFIX) {
@@ -48,15 +47,18 @@ fn adjust_count(
             existing.push(*value);
         }
     }
-    if let Some(value) = adjust_once(&existing, added) {
-        set_property(
-            provider,
-            node,
-            &counter_property_name(),
-            Some(TypedProperty::single(TypedValue::Long(value))),
-        )?;
-    }
-    Ok(())
+    Ok(existing)
+}
+
+/// The definition a storage node at `segments` belongs to: the path up to
+/// its first hidden element.
+fn definition_path(segments: &[&str]) -> ContentPath {
+    let visible: Vec<&str> = segments
+        .iter()
+        .copied()
+        .take_while(|segment| !segment.starts_with(':'))
+        .collect();
+    ContentPath::parse(&format!("/{}", visible.join("/"))).unwrap_or_else(|_| ContentPath::root())
 }
 
 fn with_storage<'a>(segments: &[&'a str], storage: &'a str) -> Vec<&'a str> {
@@ -146,12 +148,34 @@ fn set_entries(
     Ok(())
 }
 
+/// `ApproximateCounter.adjustCountSync(node, ±1)` on the node at
+/// `segments`, drawn from the batch's counter generator through the tree's
+/// session ([`SessionValues::with_counter_random`]).
+///
+/// [`SessionValues::with_counter_random`]: crate::writer::content_edit::session::values::SessionValues::with_counter_random
 fn adjust_at(tree: &mut EditTree<'_>, segments: &[&str], added: bool) -> Result<()> {
     let provider = tree.provider();
-    match tree.node_at_segments(segments, true)? {
-        Some(node) => adjust_count(provider, node, added),
-        None => Ok(()),
+    let Some(node) = tree.node_at_segments(segments, true)? else {
+        return Ok(());
+    };
+    let existing = existing_counters(provider, node)?;
+    let drawn =
+        tree.session_values()
+            .with_counter_random(&definition_path(segments), |random| {
+                adjust_once(&existing, added, random)
+                    .map(|value| (value, counter_property_name(random)))
+            })?;
+    if let Some((value, name)) = drawn
+        && let Some(node) = tree.node_at_segments(segments, true)?
+    {
+        set_property(
+            provider,
+            node,
+            &name,
+            Some(TypedProperty::single(TypedValue::Long(value))),
+        )?;
     }
+    Ok(())
 }
 
 /// `remove` of the mirror or unique strategy, with the mirror's pruning.
@@ -244,22 +268,35 @@ pub(super) fn unique_entries(
     storage: &str,
     key: &str,
 ) -> Result<Vec<String>> {
+    Ok(unique_key_entries(tree, definition, storage, key)?.unwrap_or_default())
+}
+
+/// The `entry` values of one unique key, in stored order; `None` when the
+/// key node is absent, empty when it has no `entry`.
+pub(super) fn unique_key_entries(
+    tree: &mut EditTree<'_>,
+    definition: &[&str],
+    storage: &str,
+    key: &str,
+) -> Result<Option<Vec<String>>> {
     let mut key_path = with_storage(definition, storage);
     key_path.push(key);
     let provider = tree.provider();
     let Some(key_node) = node(tree, &key_path, false)? else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    Ok(edited_property(provider, key_node, "entry")?
-        .map(|entries| {
-            entries
-                .values()
-                .iter()
-                .map(|value| match value {
-                    TypedValue::String(text) => text.clone(),
-                    other => format!("{other:?}"),
-                })
-                .collect()
-        })
-        .unwrap_or_default())
+    Ok(Some(
+        edited_property(provider, key_node, "entry")?
+            .map(|entries| {
+                entries
+                    .values()
+                    .iter()
+                    .map(|value| match value {
+                        TypedValue::String(text) => text.clone(),
+                        other => format!("{other:?}"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    ))
 }

@@ -5,8 +5,9 @@
 //! property, child and copied-node rules — then leaves the node checked in
 //! with that version as its base.
 //!
-//! A restore that would need a chained restore of an `nt:versionedChild`
-//! whose node is gone is refused (**R-version-restore**).
+//! A versioned child whose node is gone is restored by a chained restore
+//! of its own history, the version chosen by Oak's `DateVersionSelector`
+//! with the outer version's `jcr:created`.
 
 use crate::content::node::{PropertyState, PropertyValues};
 use crate::writer::content_edit::model::TypedValue;
@@ -16,12 +17,13 @@ use crate::writer::content_edit::snapshot::typed_property;
 use crate::writer::content_edit::tree::{EditedNode, set_mixin_property, set_primary_type_of};
 
 use super::opv::{EffectiveTypes, lookup_failure};
-use super::storage::VersionWrites;
+use super::storage::{VersionWrites, storage_root};
 use super::view::{properties_of, types_of};
 use super::{
-    BASE_VERSION, FROZEN_NODE, IS_CHECKED_OUT, PREDECESSORS, VERSION_HISTORY, VersionEventKind,
-    boolean, child_path, internal_failure, not_referenceable, null_pointer, reference, references,
-    string, texts,
+    BASE_VERSION, FROZEN_NODE, ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, IS_CHECKED_OUT,
+    PREDECESSORS, ROOT_VERSION, VERSION_HISTORY, VERSION_LABELS, VersionEventKind, boolean,
+    child_path, internal_failure, not_referenceable, null_pointer, oak_runtime_failure, reference,
+    references, string, texts,
 };
 
 /// The properties a restore never copies from a frozen node.
@@ -52,6 +54,19 @@ impl VersionWrites<'_, '_> {
         &mut self,
         versionable: &ContentPath,
         identifier: &str,
+    ) -> EditResult<()> {
+        self.restore_selected(versionable, identifier, None)
+    }
+
+    /// `ReadWriteVersionManager.restore(versionable, id, selector)`, the
+    /// selector being the `DateVersionSelector`'s time in epoch
+    /// milliseconds; `None` for the restore `VersionEditor` starts, which
+    /// takes the version's own `jcr:created`.
+    fn restore_selected(
+        &mut self,
+        versionable: &ContentPath,
+        identifier: &str,
+        selector: Option<i64>,
     ) -> EditResult<()> {
         // `getOrCreateVersionHistory` (which creates a missing history, in
         // which the version then is not), and the child of that history
@@ -84,14 +99,12 @@ impl VersionWrites<'_, '_> {
         let version = child_path(&history.path, &name);
         // `VersionableState.restore` with no selector reads the version's
         // `jcr:created` for a `DateVersionSelector`.
-        if self.property(&version, "jcr:created")?.is_none() {
-            return Err(null_pointer(
-                &version,
-                "the version has no jcr:created: getProperty(JCR_CREATED).getValue(DATE)",
-            ));
-        }
+        let selector = match selector {
+            Some(selector) => selector,
+            None => self.created_of(&version)?,
+        };
         let frozen = child_path(&version, FROZEN_NODE);
-        self.restore_frozen(&frozen, versionable)?;
+        self.restore_frozen(&frozen, versionable, selector)?;
         // `restoreVersionable`: `uuidFromNode(history)`, then
         // `uuidFromNode(version)`.
         self.set(versionable, IS_CHECKED_OUT, Some(boolean(false)))?;
@@ -132,9 +145,167 @@ impl VersionWrites<'_, '_> {
         })
     }
 
-    /// `restoreFrozen(frozen, dest)` (§3.9 steps 1–5).
-    fn restore_frozen(&mut self, frozen: &ContentPath, dest: &ContentPath) -> EditResult<()> {
+    /// A version's `jcr:created` in epoch milliseconds:
+    /// `ISO8601.parse(getProperty(JCR_CREATED).getValue(DATE))
+    /// .getTimeInMillis()`, a missing or unparsable date dereferencing
+    /// `null`.
+    fn created_of(&self, version: &ContentPath) -> EditResult<i64> {
+        let created = self.text(version, "jcr:created")?.ok_or_else(|| {
+            null_pointer(
+                version,
+                "the version has no jcr:created: getProperty(JCR_CREATED).getValue(DATE)",
+            )
+        })?;
+        crate::java::parse_epoch_milliseconds(&created).ok_or_else(|| {
+            null_pointer(
+                version,
+                format!("ISO8601.parse({created}) is null: getTimeInMillis() of null"),
+            )
+        })
+    }
+
+    /// `DateVersionSelector.select(history)`: in the history's child
+    /// order, hidden children, the root version and the labels node
+    /// skipped, the latest version created at or before `selector`; a
+    /// version created at the same time as the one chosen so far fails
+    /// with a `RepositoryException`, which `VersionableState.restore`
+    /// turns into `OakVersion0000`.
+    fn select_version(&self, history: &ContentPath, selector: i64) -> EditResult<Option<String>> {
+        let mut latest_date = i64::MIN;
+        let mut latest = None;
+        for name in self.child_names(history)? {
+            if name.starts_with(':') || name == ROOT_VERSION || name == VERSION_LABELS {
+                continue;
+            }
+            let created = self.created_of(&child_path(history, &name))?;
+            if created > latest_date && created <= selector {
+                latest_date = created;
+                latest = Some(name);
+            } else if created == latest_date {
+                return Err(lookup_failure(
+                    history.as_str(),
+                    format!(
+                        "two versions share the same jcr:created timestamp in history {history}"
+                    ),
+                ));
+            }
+        }
+        Ok(latest)
+    }
+
+    /// `restoreVersionedChild(versionedChild, dest.child(name), selector)`
+    /// (§3.9 step 5, chained): the version the selector picks from the
+    /// child's history restored into a new `dest/name` carrying the
+    /// history's `jcr:versionableUuid`.
+    fn restore_versioned_child(
+        &mut self,
+        versioned_child: &ContentPath,
+        dest: &ContentPath,
+        name: &str,
+        selector: i64,
+    ) -> EditResult<()> {
+        let history_identifier = self
+            .property(versioned_child, "jcr:childVersionHistory")?
+            .ok_or_else(|| {
+                lookup_failure(
+                    versioned_child.as_str(),
+                    "Mandatory property jcr:childVersionHistory is missing.",
+                )
+            })?;
+        // `id.getValue(Type.REFERENCE)`: `SegmentPropertyState.getValue`
+        // on a multi-valued property runs `Validate.checkState(type.isArray())`
+        // first, whatever its values — an `IllegalStateException` without a
+        // message.
+        let history_identifier = super::single_text(&history_identifier).ok_or_else(|| {
+            oak_runtime_failure(
+                versioned_child,
+                ILLEGAL_STATE_EXCEPTION,
+                "a multi-valued jcr:childVersionHistory read as getValue(REFERENCE): \
+                 Validate.checkState(type.isArray())",
+            )
+        })?;
+        self.place(
+            dest,
+            name,
+            EditedNode {
+                placed: true,
+                ..EditedNode::default()
+            },
+        )?;
+        let target = child_path(dest, name);
+        // `restore(historyIdentifier, selector, versionable)`:
+        // `getIdentifierManager().getPath`, relativized against version
+        // storage (`null` dereferenced, a path elsewhere refused), resolved
+        // there, and checked to exist.
+        let storage = storage_root();
+        let history = self
+            .path_of(&storage, &history_identifier)?
+            .ok_or_else(|| {
+                null_pointer(
+                    versioned_child,
+                    format!(
+                        "the history {history_identifier} resolves to no node: \
+                         PathUtils.relativize of null"
+                    ),
+                )
+            })?;
+        if history != storage && !history.as_str().starts_with(&format!("{storage}/")) {
+            return Err(oak_runtime_failure(
+                versioned_child,
+                ILLEGAL_ARGUMENT_EXCEPTION,
+                format!("Cannot relativize {history} wrt. {storage}"),
+            ));
+        }
+        if self.view(&history)?.is_none() {
+            return Err(oak_runtime_failure(
+                versioned_child,
+                ILLEGAL_STATE_EXCEPTION,
+                format!("Version history does not exist: {history}"),
+            ));
+        }
+        let Some(version_name) = self.select_version(&history, selector)? else {
+            return Err(EditError::rule(
+                "OakVersion0004",
+                history.as_str(),
+                format!("VersionSelector did not select any version from history: {history}"),
+            ));
+        };
+        let versionable_identifier =
+            self.text(&history, "jcr:versionableUuid")?.ok_or_else(|| {
+                null_pointer(
+                    &history,
+                    "the history has no jcr:versionableUuid: \
+                     getProperty(JCR_VERSIONABLEUUID).getValue(STRING)",
+                )
+            })?;
+        self.set(&target, "jcr:uuid", Some(string(&versionable_identifier)))?;
+        let version = child_path(&history, &version_name);
+        let version_identifier = self
+            .text(&version, "jcr:uuid")?
+            .ok_or_else(|| not_referenceable(&version))?;
+        self.restore_selected(&target, &version_identifier, Some(selector))
+    }
+
+    /// `restoreFrozen(frozen, dest, selector)` (§3.9 steps 1–5).
+    fn restore_frozen(
+        &mut self,
+        frozen: &ContentPath,
+        dest: &ContentPath,
+        selector: i64,
+    ) -> EditResult<()> {
         let frozen_properties = self.properties_at(frozen)?;
+        // OAK-9459: a node without a type yet — a chained restore's new
+        // child — gets the frozen type first, and its properties' actions
+        // come from that type.
+        let typeless = {
+            let view = self
+                .view(dest)?
+                .ok_or_else(|| internal_failure(dest, "a restored node is missing"))?;
+            types_of(self.provider(), &view)?.0.is_none()
+        };
+        if typeless {
+            self.restore_identity(frozen, dest, &frozen_properties)?;
+        }
         let absent = {
             let current = self.effective_at(dest)?;
             let mut absent = Vec::new();
@@ -161,7 +332,9 @@ impl VersionWrites<'_, '_> {
             }
             absent
         };
-        self.restore_identity(frozen, dest, &frozen_properties)?;
+        if !typeless {
+            self.restore_identity(frozen, dest, &frozen_properties)?;
+        }
         let restored = {
             let restored = self.effective_at(dest)?;
             let mut copied = Vec::new();
@@ -198,7 +371,7 @@ impl VersionWrites<'_, '_> {
                 OnParentVersion::Ignore | OnParentVersion::Compute => {}
             }
         }
-        self.restore_children(frozen, dest)
+        self.restore_children(frozen, dest, selector)
     }
 
     /// Step 2 (`restoreFrozenTypeAndUUID`): the restored node's primary
@@ -253,8 +426,13 @@ impl VersionWrites<'_, '_> {
         Ok(())
     }
 
-    /// `restoreChildren(frozen, dest)` (§3.9 step 5).
-    fn restore_children(&mut self, frozen: &ContentPath, dest: &ContentPath) -> EditResult<()> {
+    /// `restoreChildren(frozen, dest, selector)` (§3.9 step 5).
+    fn restore_children(
+        &mut self,
+        frozen: &ContentPath,
+        dest: &ContentPath,
+        selector: i64,
+    ) -> EditResult<()> {
         let frozen_children: Vec<String> = self
             .child_names(frozen)?
             .into_iter()
@@ -287,20 +465,17 @@ impl VersionWrites<'_, '_> {
                             ..EditedNode::default()
                         },
                     )?;
-                    self.restore_frozen(&frozen_child, &dest_child)?;
+                    self.restore_frozen(&frozen_child, &dest_child, selector)?;
                 }
                 (OnParentVersion::Version, Some("nt:versionedChild")) => {
+                    // Only a child that does not exist is restored, by a
+                    // chained restore (JCR 15.7.5).
                     if self.view(&dest_child)?.is_none() {
-                        return Err(EditError::rule(
-                            "R-version-restore",
-                            dest_child.as_str(),
-                            "the restore needs a chained restore of a versioned child whose \
-                             node is gone",
-                        ));
+                        self.restore_versioned_child(&frozen_child, dest, name, selector)?;
                     }
                 }
                 (OnParentVersion::Version | OnParentVersion::Copy, _) => {
-                    self.restore_copied(&frozen_child, dest, name)?;
+                    self.restore_copied(&frozen_child, dest, name, selector)?;
                 }
                 _ => {}
             }
@@ -339,6 +514,7 @@ impl VersionWrites<'_, '_> {
         frozen: &ContentPath,
         dest: &ContentPath,
         name: &str,
+        selector: i64,
     ) -> EditResult<()> {
         let target = child_path(dest, name);
         self.place(
@@ -358,7 +534,7 @@ impl VersionWrites<'_, '_> {
             }
             self.set(&target, &property, Some(value))?;
         }
-        self.restore_children(frozen, &target)
+        self.restore_children(frozen, &target, selector)
     }
 }
 

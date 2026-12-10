@@ -27,9 +27,6 @@ pub(crate) enum Expect {
     },
     /// Whatever Oak does, froe does: a save compared, or a refusal.
     Either,
-    /// froe refuses by decision (a rule Oak has no counterpart for); Oak is
-    /// not asked.
-    FroeRefuses(&'static str),
 }
 
 /// The context every case runs in: Oak's port, froe's copy, a directory
@@ -94,14 +91,6 @@ impl Case {
         }
     }
 
-    /// A batch froe refuses by decision, naming `rule`.
-    pub(crate) fn decided(id: &str, lines: &[String], rule: &'static str) -> Self {
-        Self {
-            expect: Expect::FroeRefuses(rule),
-            ..Self::saved(id, lines)
-        }
-    }
-
     /// The hand-derived automatic-versioning sequence: Oak's version calls
     /// before the content operations and after their save.
     pub(crate) fn versioning(
@@ -147,24 +136,6 @@ impl Runner {
         std::fs::create_dir_all(&directory).expect("create the case directory");
         let batch = directory.join(format!("{}.jsonl", case.id));
         std::fs::write(&batch, &case.batch).expect("write the case batch");
-        if let Expect::FroeRefuses(rule) = case.expect {
-            let head = froe_head(&self.store);
-            let stderr = froe_refusal(&self.store, &batch, &case.flags);
-            if !stderr.contains(rule) {
-                self.finding(format!(
-                    "{}: froe refused with {stderr:?}, not {rule}",
-                    case.id
-                ));
-            }
-            assert_eq!(
-                froe_head(&self.store),
-                head,
-                "{}: a refusal moved the head",
-                case.id
-            );
-            self.note(format!("{} refused by froe's decision {rule}", case.id));
-            return;
-        }
         let probe = probe_batch(&case.batch, &case.before, &case.after);
         let oak = oak_run(self.port, &probe);
         let expect = match (&case.expect, &oak.refusal) {
@@ -173,7 +144,7 @@ impl Runner {
             (expect, _) => expect.clone(),
         };
         match &expect {
-            Expect::Either | Expect::FroeRefuses(_) => unreachable!("decided above"),
+            Expect::Either => unreachable!("decided above"),
             Expect::Saved => {
                 if let Some(refusal) = &oak.refusal {
                     // Neither side moves: the run goes on, and fails at the end.

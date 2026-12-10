@@ -106,6 +106,11 @@ fn graft_data<Sink: SegmentSink>(
         .child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?;
     let data = suggest_maintenance::write_directory(
         new_writer,
+        (
+            &mut *cycle.values,
+            &judgement.index_path,
+            crate::index::lucene::INDEX_DATA_CHILD_NAME,
+        ),
         existing.as_ref(),
         definition,
         &outcome.written,

@@ -426,9 +426,10 @@ fn type_editor_judges_what_a_restore_writes() {
 /// A copy out of version storage: one Oak fails — `TreeUtil.addChild`
 /// cannot autocreate the version properties the copy drops from a frozen
 /// node, a version or a history — is refused with Oak's failure; one Oak
-/// accepts (the labels node) is refused by the plan's decided policy.
+/// accepts (the labels node) is copied as any node is
+/// (`WorkspaceDelegate.WorkspaceCopy`), its labels with it.
 #[test]
-fn copies_out_of_version_storage_name_oaks_failure_or_the_policy() {
+fn copies_out_of_version_storage_fail_as_oak_fails_or_copy() {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
     let head = with_versionable(&staged, head);
@@ -453,7 +454,72 @@ fn copies_out_of_version_storage_name_oaks_failure_or_the_policy() {
             "{from}: {details}"
         );
     }
+    let head = apply(
+        &staged,
+        head,
+        &[&version_op(
+            "add-version-label",
+            "/content/v",
+            r#","version":"1.0","label":"live""#,
+        )],
+    );
     let labels = format!("{history}/jcr:versionLabels");
-    let (rule, details) = refusal(stage_lines(&staged, head, &[&copy(&labels)], true));
-    assert_eq!(rule, "R-copy-version-storage", "{details}");
+    let batch = run(&staged, head, &[&copy(&labels)]);
+    assert!(batch.versioning.is_empty());
+    let after = batch.head_after.unwrap();
+    let copied = node(&staged, after, "/content/copied").unwrap();
+    assert_eq!(
+        copied.template().unwrap().primary_type.as_deref(),
+        Some("nt:versionLabels")
+    );
+    assert_eq!(
+        value(&staged, after, "/content/copied", "live"),
+        value(&staged, after, &format!("{history}/1.0"), "jcr:uuid")
+    );
+}
+
+/// `VersionEditor` on a node a move put back at a checked-in path, whose
+/// path-derived identifier is unchanged: `propertyDeleted` fails with a
+/// message naming no property; `propertyAdded` asks `getOPV` — which
+/// fails for a property the node's type does not define — before it lets
+/// a lock property through.
+#[test]
+fn the_read_only_rule_reads_as_oak_on_a_moved_in_node() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let head = apply(
+        &staged,
+        head,
+        &[
+            &set("/content/v/c", "p", "x"),
+            r#"{"op":"add-node","path":"/content/v/s","primaryType":"froe:opv"}"#,
+            r#"{"op":"add-node","path":"/content/x","primaryType":"nt:unstructured"}"#,
+            r#"{"op":"add-node","path":"/content/y","primaryType":"nt:unstructured"}"#,
+            r#"{"op":"set","path":"/content/y","property":"jcr:lockIsDeep","value":{"type":"Boolean","value":true}}"#,
+        ],
+    );
+    let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
+    let (code, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[
+            r#"{"op":"remove-node","path":"/content/v/c"}"#,
+            r#"{"op":"move","from":"/content/x","to":"/content/v/c"}"#,
+        ],
+        false,
+    ));
+    assert_eq!(code, "OakVersion0001", "{details}");
+    assert_eq!(details, "Cannot delete property on checked in node");
+    let (code, details) = refusal(stage_lines(
+        &staged,
+        head,
+        &[
+            r#"{"op":"set-primary-type","path":"/content/y","primaryType":"froe:opv"}"#,
+            r#"{"op":"remove-node","path":"/content/v/s"}"#,
+            r#"{"op":"move","from":"/content/y","to":"/content/v/s"}"#,
+        ],
+        false,
+    ));
+    assert_eq!(code, "OakVersion0000", "{details}");
 }

@@ -302,9 +302,14 @@ pub(crate) fn maintain<'provider, Sink: SegmentSink>(
         after_root: NodeState::new(provider, after_root),
         changes: visible,
     };
+    let mut tree = EditTree::over_root(provider, head, after_root)?;
+    // The storage strategies draw their approximate counters through the
+    // overlay's session, which shares the batch's generator and pins; what
+    // it records is folded back below.
+    tree.set_session_values(values.sharing());
     let mut cycle = Cycle {
         commit: &commit,
-        tree: EditTree::over_root(provider, head, after_root)?,
+        tree,
         values,
         overrides: BTreeMap::new(),
         report: IndexReport::default(),
@@ -320,6 +325,8 @@ pub(crate) fn maintain<'provider, Sink: SegmentSink>(
             .collect();
         maintain_incrementally(&mut cycle, new_writer, &owner, &incremental)?;
     }
+    let drawn = cycle.tree.session_values().take_log();
+    cycle.values.extend_log(drawn);
     let mut report = cycle.report;
     report.on_lane.sort();
     report.on_lane.dedup();
