@@ -4,9 +4,11 @@
 //!
 //! The header's code page byte is not read. The column names and character
 //! cells are ISO-8859-1 unless the first ten rows hold more than 20 bytes
-//! of character data: then `getCharset` constructs an
-//! `Icu4jEncodingDetector`, which needs ICU4J — absent from the image — so
-//! every such parse throws `NoClassDefFoundError` before the body starts.
+//! of character data: then `getCharset` reads them with POI's `IOUtils`
+//! (`DBFParser.getCharset`, line 139), absent from the image, so every
+//! such parse throws `NoClassDefFoundError: org/apache/poi/util/IOUtils`
+//! before the body starts (before the `Icu4jEncodingDetector` it would
+//! construct, which needs the absent ICU4J too).
 //! Other cells are US-ASCII, dates (`D`) `MM/DD/YYYY` when all three
 //! parts parse as `int`s, date-times (`T`) the Julian day as
 //! `yyyy-MM-dd'T'00:00:00'Z'` in the hybrid calendar.
@@ -147,7 +149,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     document.bytes_read = stream.position as u64;
     if character_bytes > 20 {
         return Err(Halt::failed(
-            "NoClassDefFoundError: com/ibm/icu/text/CharsetDetector (Icu4jEncodingDetector)",
+            "java.lang.NoClassDefFoundError: org/apache/poi/util/IOUtils",
         ));
     }
     let metadata = &mut *document.metadata;

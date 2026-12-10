@@ -49,8 +49,11 @@ pub fn parse_midi(
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Options<'_>) -> Step {
     document.metadata.set_name("Content-Type", "audio/midi");
     let sequence = match smf::read(content, Skip::Tika) {
-        Ok((sequence, consumed)) => {
+        Ok((sequence, consumed, asked_past)) => {
             document.bytes_read = consumed as u64;
+            if asked_past {
+                document.input.past_end.set(true);
+            }
             sequence
         }
         Err(SmfError::Invalid) => return document.end_document(),

@@ -399,13 +399,7 @@ fn embedded_body(
             write_limit: None,
             ..options
         };
-        // The embedded stream is a `TikaInputStream` over the container's
-        // bytes or entry, whose `available()` stays positive to the end.
-        let outcome = if parser == LeafParser::TextAndCsv {
-            text_and_csv::parse(content, &mut embedded, BlobStream::Remaining)
-        } else {
-            run(parser, content, &mut embedded, embedded_options)
-        };
+        let outcome = entry::run_over_bytes(parser, content, &mut embedded, embedded_options);
         let events = embedded.take_body_events();
         if raw {
             document.replay_raw(&events)?;

@@ -48,6 +48,9 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     let mut input = Input::new(content);
     let parsed = fontbox::parse(&mut input);
     document.bytes_read = input.position() as u64;
+    if input.asked_past() {
+        document.input.past_end.set(true);
+    }
     let metrics = parsed.map_err(|failure| Halt::failed(format!("AFMParser: {}", failure.0)))?;
     let mut comments = metrics.comments.clone();
     // `extractCreationDate`.

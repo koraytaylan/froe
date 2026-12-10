@@ -25,6 +25,8 @@ mod charsets;
 use super::metadata::Metadata;
 use super::sink::{Document, Halt, Step};
 use super::{ExtractionError, Options};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// `WordPerfectParser`'s class name.
 const CLASS: &str = "org.apache.tika.parser.wordperfect.WordPerfectParser";
@@ -72,6 +74,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     let mut input = Input {
         content,
         position: 0,
+        past_end: Rc::clone(&document.input.past_end),
     };
     for _ in 0..prefix.doc_area_pointer.max(0) {
         input.read_wp()?;
@@ -151,12 +154,17 @@ impl Prefix {
 struct Input<'a> {
     content: &'a [u8],
     position: usize,
+    /// Raised by the read that asks past the end (`Document::input`).
+    past_end: Rc<Cell<bool>>,
 }
 
 impl Input<'_> {
     /// `read()`: the next byte, `None` at the end.
     fn read(&mut self) -> Option<u8> {
-        let byte = *self.content.get(self.position)?;
+        let Some(&byte) = self.content.get(self.position) else {
+            self.past_end.set(true);
+            return None;
+        };
         self.position += 1;
         Some(byte)
     }

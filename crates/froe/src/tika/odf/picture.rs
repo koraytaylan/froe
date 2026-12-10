@@ -82,6 +82,7 @@ pub(super) fn parse_picture(
     let entry_stream = EntryStream {
         end,
         position: &position,
+        fills: &stream.fills,
     };
     registry::parse_embedded_entry(document, bytes, &mut metadata, options, &entry_stream)
 }
@@ -135,6 +136,7 @@ fn failing_entry(
             let entry_stream = EntryStream {
                 end: InputEnd::Throws,
                 position: &position,
+                fills: &stream.fills,
             };
             registry::parse_embedded_entry(document, bytes, metadata, options, &entry_stream)?;
             end

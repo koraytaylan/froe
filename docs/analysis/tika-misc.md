@@ -84,9 +84,10 @@ length), rows (`' '`/`*`, `0x1A` or the end stop, anything else fails),
 cells: `C` ISO-8859-1 trimmed, `D` `MM/DD/YYYY` when `Integer.parseInt`
 takes each part, `T` the Julian day in the hybrid Julian/Gregorian
 calendar, others US-ASCII trimmed. When the first ten rows hold more than
-20 bytes of character data `getCharset` constructs `Icu4jEncodingDetector`,
-whose ICU4J classes the image lacks: `NoClassDefFoundError`, reproduced as
-`Failed`. `Last-Modified` uses the year the parse runs in (metadata only).
+20 bytes of character data `getCharset` reaches POI's `IOUtils` (and then
+would construct `Icu4jEncodingDetector`), which the image lacks:
+`NoClassDefFoundError: org/apache/poi/util/IOUtils`, reproduced as `Failed`
+with that message. `Last-Modified` uses the year the parse runs in (metadata only).
 
 ## MboxParser
 
