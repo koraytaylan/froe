@@ -304,9 +304,6 @@ Closed since the first port:
 
 What PDF still refuses:
 
-- **DCT data with an embedded ICC profile that passes the JDK's checks.**
-  LittleCMS then decides whether the profile loads, serialises and
-  converts the pixels, and the port does not reproduce LittleCMS.
 - **Limits the JVM decides** (`Undecidable::Heap` or `StackDepth`, through
   `PdfError::Undecidable`):
   - outputs over 256 MiB;
@@ -416,7 +413,6 @@ outcome depends on something froe cannot know.
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data with an embedded ICC profile that reaches LittleCMS.
 - **ODF pictures, at one read:** froe weighs and limits a picture's text
   as if the parser had read the whole entry, not read by read. Two narrow
   bands stay refused. The first is text that meets the container's

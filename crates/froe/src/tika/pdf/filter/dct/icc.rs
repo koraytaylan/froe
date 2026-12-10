@@ -1,11 +1,11 @@
 //! `ICC_Profile.getInstance(byte[])` up to the point where `LittleCMS` takes
 //! over: `ProfileDataVerifier.verify` and `verifyHeader`.
 //!
-//! A profile that passes both goes to `LittleCMS` (`loadProfile`, and in the
-//! JPEG reader's `setImageData` then `getData` and `fromRGB`), whose verdict
-//! the port does not reproduce: it refuses ([`PdfError::Unsupported`]).
-//! A profile that fails them never reaches `LittleCMS`.
+//! A profile that passes both goes to `LittleCMS` (`loadProfile`), the
+//! port of which lives in [`super::lcms`]. A profile that fails them never
+//! reaches `LittleCMS`.
 
+use super::lcms::Profile;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 
 /// `HEADER_SIZE`.
@@ -139,11 +139,26 @@ fn verify_header(data: &[u8]) -> PdfResult<()> {
 }
 
 /// `ICC_Profile.getInstance(data)`: the Java checks' exception, or the
-/// refusal of what `LittleCMS` would decide.
-pub(super) fn get_instance(data: &[u8]) -> PdfResult<()> {
+/// profile `LittleCMS` opened (`IllegalArgumentException("Invalid profile
+/// data")` when it cannot).
+pub(super) fn get_instance(data: &[u8]) -> PdfResult<Profile> {
     verify(data)?;
     verify_header(data)?;
-    Err(PdfError::Unsupported(
-        "an embedded ICC profile that reaches LittleCMS".to_owned(),
-    ))
+    Profile::load(data).ok_or_else(|| illegal("Invalid profile data"))
+}
+
+/// `ICC_Profile.getNumComponents()` of a profile [`get_instance`] took.
+pub(super) fn components(data: &[u8]) -> usize {
+    match integer(data, 16) {
+        0x4752_4159 => 1,
+        0x3243_4C52 => 2,
+        0x434D_594B | 0x3443_4C52 => 4,
+        // `5CLR` to `9CLR`, `ACLR` to `FCLR`.
+        space if space & 0x00FF_FFFF == 0x0043_4C52 => match space >> 24 {
+            digit @ 0x35..=0x39 => digit as usize - 0x30,
+            letter @ 0x41..=0x46 => letter as usize - 0x41 + 10,
+            _ => 3,
+        },
+        _ => 3,
+    }
 }

@@ -485,8 +485,6 @@ pub(crate) enum PdfError {
     /// Anything else `PDFBox` would throw that is not an `IOException`
     /// (`RuntimeException`s, `Error`s): Tika wraps it, Oak fails.
     Runtime(String),
-    /// A path froe does not reproduce: the caller refuses.
-    Unsupported(String),
     /// A path whose outcome in the image depends on the cause (the JVM's
     /// stack or heap, a loop that never ends): a decided refusal.
     Undecidable(crate::tika::Undecidable, String),

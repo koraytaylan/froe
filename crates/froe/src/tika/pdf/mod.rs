@@ -6,7 +6,7 @@
 //! [`crypt`] the standard security handler, [`font_data`] the data
 //! `PDFBox` and `FontBox` ship (AFM metrics, encodings, glyph lists,
 //! `CMap`s), [`font`] the `PDFont` hierarchy, [`page`] the page tree,
-//! [`text`] the text stripper and [`extract`] Tika's `PDF2XHTML` layer. Paths the port lacks answer [`cos::PdfError::Unsupported`].
+//! [`text`] the text stripper and [`extract`] Tika's `PDF2XHTML` layer.
 
 pub(crate) mod cos;
 pub(crate) mod crypt;

@@ -1,6 +1,6 @@
 # PDFBox `DCTDecode` vectors
 
-`vectors.txt` holds 3320 vectors over 581 base JPEG streams. Each one is
+`vectors.txt` holds 4274 vectors over 1026 base JPEG streams. Each one is
 the result the image's PDFBox 2.0.35 `DCTFilter` gives for a stream:
 `apache/sling@sha256:8722cd66…`, Temurin 21.0.10+7 with its bundled
 libjpeg 6b and LittleCMS on x86_64.
@@ -38,21 +38,35 @@ libjpeg 6b and LittleCMS on x86_64.
   (sRGB, grey, linear RGB, PYCC, XYZ).
 - **Tables-only streams and stream concatenations.** An abbreviated
   stream on its own, then one followed by an image.
+- **Crafted ICC profiles that reach LittleCMS** (section 10 of the
+  generator). Each is embedded in a grey, a YCbCr, an RGB and a CMYK
+  stream:
+  - matrix-shaper RGB profiles, v2 and v4: `curv` gammas and tables
+    (linked, identity, non-monotonic, descending), `para` types 0 to 4,
+    and singular, zero, negative and large colorant matrices;
+  - grey profiles with gamma, `para`, table and `lut16` curves;
+  - `lut8`, `lut16`, `mAB`/`mBA` and `mpet` profiles with `Lab` or
+    `XYZ` PCS;
+  - the `prtr`, `scnr`, `spac`, `link`, `abst` and `nmcl` classes, and
+    the CMYK, CMY, YCbr, HSV, Lab, XYZ, 2CLR and 6CLR colour spaces;
+  - header variants: every rendering intent and an invalid one, a bad
+    class, and versions 0, 2.0, 4.4, 5.0, 5.1 and 127;
+  - corruptions: duplicate, unknown, non-ASCII, truncated and
+    mis-typed tags, bad counts and offsets, bad `clrt` tables and
+    unwritable pipelines.
+
+  One profile is also split over three APP2 segments. Some are fuzzed
+  at random bytes, and some are put in progressive streams that are cut,
+  or corrupted, at each marker after the first scan.
 
 Each base is kept intact. Each is also truncated at random points and at
 segment boundaries, and corrupted at random bytes and in marker
 segments. Some are prefixed with an LF, with 4094 to 8192 filler bytes,
 or with a second image.
 
-The port refuses two kinds of vector, and the test counts them:
-
-- 31 vectors whose embedded ICC profile passes the JDK's own checks
-  (`ICC_Profile.getInstance`). LittleCMS then decides whether the profile
-  loads, serialises and converts, and it converts the pixels too. The port
-  does not reproduce LittleCMS, so these are `PdfError::Unsupported`.
-- 1 vector whose raster is 900,000,000 bytes, which is beyond
-  `MAXIMUM_DECODED`. The JVM heap decides this one
-  (`Undecidable::Heap`).
+The port refuses one vector, and the test requires that no other is
+refused: its raster is 900,000,000 bytes, which is beyond
+`MAXIMUM_DECODED`. The JVM heap decides this one (`Undecidable::Heap`).
 
 ## How they were generated
 
@@ -65,7 +79,8 @@ podman run --rm --pull=never --network none -v <artifacts>:/a:ro -v $S:/w \
 ```
 
 The generator source is `../generator/GenPdfDct.java`. It is
-deterministic, seeding `java.util.Random` with `20261210`. It runs offline
+deterministic, seeding `java.util.Random` with `20261210` (and section
+10, which comes last, with `20261211`). It runs offline
 in the image, and each decode has a timeout; none of these vectors timed
 out.
 

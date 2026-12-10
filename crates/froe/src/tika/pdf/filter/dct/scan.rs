@@ -50,7 +50,17 @@ pub(super) struct ImageDecoder {
 /// `jpeg_start_decompress` with the JDK's `readImage` checks, then every
 /// scan to the end of the image; the samples `jpeg_read_scanlines` would
 /// produce, `output_components` per pixel.
-pub(super) fn read_image(decompress: &mut Decompress<'_>, band_count: usize) -> PdfResult<Vec<u8>> {
+///
+/// `first_line` runs where Java's first `acceptPixels` would: once the
+/// first output pass has consumed the input its first row needs. That is
+/// the first iMCU row of the first scan, or two with block smoothing over
+/// a DC scan; a first scan of one iMCU row then makes the input controller
+/// read on to the next scan's header (or the end of the image) first.
+pub(super) fn read_image(
+    decompress: &mut Decompress<'_>,
+    band_count: usize,
+    first_line: &mut dyn FnMut() -> PdfResult<()>,
+) -> PdfResult<Vec<u8>> {
     // `jpeg_has_multiple_scans`, then `jpeg_start_decompress`: only a
     // finished header gets here.
     if decompress.state != STATE_READY {
@@ -75,7 +85,15 @@ pub(super) fn read_image(decompress: &mut Decompress<'_>, band_count: usize) -> 
             "Invalid argument to native readImage".to_owned(),
         ));
     }
-    image.consume_to_end(decompress)?;
+    let late = decompress.scan.spectral_start == 0
+        && decompress.input.total_imcu_rows == 1
+        && super::output::smoothing_latch(decompress).is_some();
+    if late {
+        image.consume_to_end(decompress, Some(first_line))?;
+    } else {
+        first_line()?;
+        image.consume_to_end(decompress, None)?;
+    }
     decompress.term_source()?;
     decompress.abort();
     Ok(super::output::render(
@@ -145,16 +163,27 @@ impl ImageDecoder {
     }
 
     /// The input controller until `EOI`: each scan's MCU rows, then the
-    /// markers up to the next scan.
-    fn consume_to_end(&mut self, decompress: &mut Decompress<'_>) -> PdfResult<()> {
+    /// markers up to the next scan. `first_line` runs once, after the
+    /// markers that follow the first scan.
+    fn consume_to_end(
+        &mut self,
+        decompress: &mut Decompress<'_>,
+        mut first_line: Option<&mut dyn FnMut() -> PdfResult<()>>,
+    ) -> PdfResult<()> {
         loop {
             while self.input_imcu_row < decompress.input.total_imcu_rows {
                 self.consume_imcu_row(decompress);
                 self.input_imcu_row += 1;
             }
-            match decompress.consume_markers()? {
-                Reached::EndOfImage => return Ok(()),
-                Reached::StartOfScan => self.start_input_pass(decompress)?,
+            let reached = decompress.consume_markers()?;
+            if reached == Reached::StartOfScan {
+                self.start_input_pass(decompress)?;
+            }
+            if let Some(first_line) = first_line.take() {
+                first_line()?;
+            }
+            if reached == Reached::EndOfImage {
+                return Ok(());
             }
         }
     }

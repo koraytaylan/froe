@@ -18,15 +18,19 @@
 //! the stream was left (`checkTablesOnly` records that position as the
 //! image's). The port keeps the same state.
 //!
-//! Not reproduced: an embedded ICC profile that passes the JDK's own checks
-//! reaches `LittleCMS` (`setImageData` loads, serialises and probes it with
-//! every header, the 4-band path's native tree loads the Java parser's
-//! copy); such a stream is refused ([`PdfError::Unsupported`]). A raster
-//! beyond [`MAXIMUM_DECODED`] is the JVM heap's decision
-//! ([`Undecidable::Heap`]).
+//! An embedded ICC profile that passes the JDK's own checks reaches
+//! `LittleCMS` ([`lcms`]): `setImageData` loads it with every header,
+//! serialises the previous one (`getData`) and checks a new one with
+//! `fromRGB`; `read` converts 8-bit RGB through it to sRGB
+//! (`ColorConvertOp`, built at the first scan line); the 4-band path's
+//! native tree loads the Java parser's copy.
+//!
+//! Not reproduced: a raster beyond [`MAXIMUM_DECODED`] is the JVM heap's
+//! decision ([`Undecidable::Heap`]).
 
 mod entropy;
 mod icc;
+mod lcms;
 mod markers;
 mod metadata;
 mod native;
@@ -49,8 +53,20 @@ use stream::Stream;
 /// `Integer.MAX_VALUE`.
 const MAXIMUM_INTEGER: i64 = i32::MAX as i64;
 
-/// `DCTFilter.decode`: the decoded samples, or what `PDFBox` throws.
+/// `DCTFilter.decode`: the decoded samples, or what `PDFBox` throws (a
+/// `CMMException` wrapped in an `IOException`, PDFBOX-5732).
 pub(super) fn decode(encoded: &[u8]) -> PdfResult<Vec<u8>> {
+    decode_raster(encoded).map_err(|error| match error {
+        PdfError::Runtime(message) if message.starts_with(CMM_EXCEPTION) => PdfError::Io(message),
+        error => error,
+    })
+}
+
+/// The class name a `CMMException`'s `toString()` starts with.
+const CMM_EXCEPTION: &str = "java.awt.color.CMMException";
+
+/// `DCTFilter.decode` inside its `catch (CMMException)`.
+fn decode_raster(encoded: &[u8]) -> PdfResult<Vec<u8>> {
     let mut stream = Stream::new(encoded);
     if stream.read() != 0x0a {
         stream.seek(0)?;
@@ -191,6 +207,20 @@ struct Reader<'a> {
     metadata: Option<Metadata>,
     /// `setImageData`'s fields.
     fields: Fields,
+    /// `iccCS`.
+    icc: IccSpace,
+}
+
+/// `iccCS`: none, the embedded profile's `ICC_ColorSpace`, or the
+/// `SimpleCMYKColorSpace` a CMYK `getImageTypes` falls back to.
+enum IccSpace {
+    /// `null`.
+    None,
+    /// An `ICC_ColorSpace` over the profile `LittleCMS` holds, and its
+    /// `getNumComponents()`.
+    Profile(Box<lcms::Profile>, usize),
+    /// `SimpleCMYKColorSpace.getInstance()`.
+    SimpleCmyk,
 }
 
 impl<'a> Reader<'a> {
@@ -203,6 +233,7 @@ impl<'a> Reader<'a> {
             have_seeked: false,
             metadata: None,
             fields: Fields::default(),
+            icc: IccSpace::None,
         }
     }
 
@@ -219,8 +250,16 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// `setImageData`: an ICC profile that passes the Java checks goes to
-    /// `LittleCMS` (refused); one that fails them is ignored.
+    /// `setImageData`: a profile `getInstance` refuses is ignored; the
+    /// previous `ICC_ColorSpace`'s `getData` may throw its `CMMException`;
+    /// a profile replacing none is kept only when `fromRGB` succeeds.
+    ///
+    /// The header is reread from the same bytes, so a profile is only ever
+    /// replaced by one from the same data. Java keeps the previous one when
+    /// the serialisations match and otherwise checks a fresh copy with
+    /// `fromRGB`, which succeeded on the same data before: either way the
+    /// profile reads its tags with the same outcomes, so the port keeps the
+    /// previous one.
     fn set_image_data(&mut self, data: &ImageData) -> PdfResult<()> {
         self.fields = Fields {
             width: i64::from(data.width),
@@ -229,12 +268,30 @@ impl<'a> Reader<'a> {
             out_color_space: data.out_color_space,
             components: data.component_count,
         };
-        if let Some(profile) = &data.icc_profile {
-            match icc::get_instance(profile) {
-                Err(PdfError::Runtime(_)) => {}
-                other => other?,
+        let Some(bytes) = &data.icc_profile else {
+            self.icc = IccSpace::None;
+            return Ok(());
+        };
+        let mut profile = match icc::get_instance(bytes) {
+            Ok(profile) => profile,
+            Err(PdfError::Runtime(_)) => {
+                self.icc = IccSpace::None;
+                return Ok(());
             }
+            Err(error) => return Err(error),
+        };
+        if let IccSpace::Profile(old, _) = &self.icc {
+            if let Some(message) = old.data_error() {
+                return Err(cmm_exception(&message));
+            }
+            return Ok(());
         }
+        let components = icc::components(bytes);
+        self.icc = if profile.builds_from_rgb(components) {
+            IccSpace::Profile(Box::new(profile), components)
+        } else {
+            IccSpace::None
+        };
         Ok(())
     }
 
@@ -341,7 +398,7 @@ impl<'a> Reader<'a> {
         self.read_native_header(false)?;
         let fields = self.fields;
         let bands = match mode {
-            Mode::Image => destination_bands(fields)?,
+            Mode::Image => self.destination_bands()?,
             Mode::Raster => {
                 self.decompress.frame.out_color_space = fields.color_space;
                 0
@@ -362,7 +419,32 @@ impl<'a> Reader<'a> {
         if mode == Mode::Raster {
             raster_buffer(fields, bands)?;
         }
-        let mut samples = scan::read_image(&mut self.decompress, bands)?;
+        // `checkColorConversion`: RGB output with a profile in the file
+        // converts through `ColorConvertOp(iccCS, sRGB)` at every scan line.
+        let convert = mode == Mode::Image
+            && bands == 3
+            && fields.out_color_space == COLOR_RGB
+            && fields.components == 3;
+        let mut transform = None;
+        let icc = &mut self.icc;
+        let mut first_line = || -> PdfResult<()> {
+            if let (true, IccSpace::Profile(profile, components)) = (convert, &mut *icc) {
+                if *components != 3 {
+                    return Err(PdfError::Runtime(
+                        "java.lang.IllegalArgumentException: Numbers of source Raster bands and source color space components do not match"
+                            .to_owned(),
+                    ));
+                }
+                let built =
+                    lcms::Transform::to_srgb(profile).map_err(|message| cmm_exception(&message))?;
+                transform = Some(built);
+            }
+            Ok(())
+        };
+        let mut samples = scan::read_image(&mut self.decompress, bands, &mut first_line)?;
+        if let Some(transform) = &transform {
+            transform.apply(&mut samples);
+        }
         if mode == Mode::Image && bands == 3 {
             // The `TYPE_3BYTE_BGR`-like destination stores band 0 (red) at
             // offset 2 (`JPEG.bOffsRGB`).
@@ -383,8 +465,34 @@ enum Mode {
     Raster,
 }
 
-/// `read`'s destination: the first of `getImageTypes`, its size checks and
-/// allocation, `checkColorConversion`; the image's band count.
+/// A `CMMException` with `LittleCMS`'s message.
+fn cmm_exception(message: &str) -> PdfError {
+    PdfError::Runtime(format!("{CMM_EXCEPTION}: {message}"))
+}
+
+impl Reader<'_> {
+    /// `read`'s destination: the first of `getImageTypes`, its size checks
+    /// and allocation, `checkColorConversion`; the image's band count.
+    ///
+    /// A CMYK image's only type is interleaved over `iccCS` (set to
+    /// `SimpleCMYKColorSpace` when there is none), which a profile of other
+    /// than four components cannot make.
+    fn destination_bands(&mut self) -> PdfResult<usize> {
+        let fields = self.fields;
+        if matches!(fields.color_space, COLOR_CMYK | COLOR_YCCK) {
+            match self.icc {
+                IccSpace::None => self.icc = IccSpace::SimpleCmyk,
+                IccSpace::Profile(_, components) if components != 4 => {
+                    return Err(PdfError::Io("Unsupported Image Type".to_owned()));
+                }
+                _ => {}
+            }
+        }
+        destination_bands(fields)
+    }
+}
+
+/// The rest of [`Reader::destination_bands`].
 fn destination_bands(fields: Fields) -> PdfResult<usize> {
     let bands = match fields.color_space {
         COLOR_GRAYSCALE => 1,

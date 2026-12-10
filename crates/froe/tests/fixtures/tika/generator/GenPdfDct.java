@@ -1222,6 +1222,10 @@ public class GenPdfDct {
                 dvec(id, d, "huge dims");
             }
         }
+
+        // 10. crafted ICC profiles that reach LittleCMS (own seed, so the
+        // sections above are unchanged)
+        crafted();
         out.flush();
         System.out.println("TOTAL " + vectors + " " + counts);
         List<Map.Entry<String, Integer>> l = new ArrayList<>(msgs.entrySet());
@@ -1235,6 +1239,668 @@ public class GenPdfDct {
         info.close();
         probe.close();
         System.exit(0);
+    }
+
+    // ------------------------------------------------------------ crafted ICC profiles
+
+    /** Section 10's own seed. */
+    static final Random RI = new Random(20261211L);
+
+    static final int V2 = 0x02100000, V4 = 0x04300000;
+    static final double[] ID = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    static final double[][] SRGB_D50 = {{0.4361, 0.2225, 0.0139}, {0.3851, 0.7169, 0.0971}, {0.1431, 0.0606, 0.7141}};
+
+    static int sig(String s) {
+        return ((s.charAt(0) & 255) << 24) | ((s.charAt(1) & 255) << 16) | ((s.charAt(2) & 255) << 8) | (s.charAt(3) & 255);
+    }
+
+    static byte[] be32(int v) {
+        return new byte[] {(byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v};
+    }
+
+    /** A big-endian writer for profile data. */
+    static final class W {
+        final ByteArrayOutputStream o = new ByteArrayOutputStream();
+
+        W sig(String s) {
+            return u32(GenPdfDct.sig(s));
+        }
+
+        W u32(int v) {
+            o.writeBytes(be32(v));
+            return this;
+        }
+
+        W u16(int v) {
+            o.write(v >>> 8);
+            o.write(v);
+            return this;
+        }
+
+        W u8(int v) {
+            o.write(v);
+            return this;
+        }
+
+        W s15(double v) {
+            return u32((int) Math.round(v * 65536.0));
+        }
+
+        W f32(double v) {
+            return u32(Float.floatToIntBits((float) v));
+        }
+
+        W bytes(byte[] b) {
+            o.writeBytes(b);
+            return this;
+        }
+
+        W align() {
+            while (o.size() % 4 != 0) {
+                o.write(0);
+            }
+            return this;
+        }
+
+        int size() {
+            return o.size();
+        }
+
+        byte[] get() {
+            return o.toByteArray();
+        }
+    }
+
+    /** A profile from its header fields and (signature, payload) pairs; a payload given twice is one linked tag. */
+    static byte[] prof(String cls, String cs, String pcs, int version, Object... tags) {
+        int n = tags.length / 2, start = 132 + 12 * n;
+        W body = new W();
+        int[] off = new int[n], size = new int[n];
+        IdentityHashMap<byte[], Integer> seen = new IdentityHashMap<>();
+        for (int i = 0; i < n; i++) {
+            byte[] d = (byte[]) tags[2 * i + 1];
+            Integer at = seen.get(d);
+            if (at == null) {
+                body.align();
+                at = start + body.size();
+                seen.put(d, at);
+                body.bytes(d);
+            }
+            off[i] = at;
+            size[i] = d.length;
+        }
+        body.align();
+        W w = new W().u32(start + body.size()).sig("lcms").u32(version).sig(cls).sig(cs).sig(pcs);
+        w.u16(2026).u16(12).u16(11).u16(10).u16(9).u16(8).sig("acsp").sig("APPL").u32(0).u32(0).u32(0).u32(0).u32(0);
+        w.u32(0).s15(0.9642).s15(1.0).s15(0.8249).sig("lcms");
+        while (w.size() < 128) {
+            w.u8(0);
+        }
+        w.u32(n);
+        for (int i = 0; i < n; i++) {
+            w.sig((String) tags[2 * i]).u32(off[i]).u32(size[i]);
+        }
+        return w.bytes(body.get()).get();
+    }
+
+    /** p with the 32-bit value at pos replaced. */
+    static byte[] patch(byte[] p, int pos, int v) {
+        byte[] q = p.clone();
+        System.arraycopy(be32(v), 0, q, pos, 4);
+        return q;
+    }
+
+    static Object[] plus(Object[] a, Object... b) {
+        Object[] r = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, r, a.length, b.length);
+        return r;
+    }
+
+    /** The pairs with tag's payload replaced (null drops it). */
+    static Object[] with(Object[] a, String tag, byte[] d) {
+        List<Object> r = new ArrayList<>();
+        for (int i = 0; i < a.length; i += 2) {
+            if (!a[i].equals(tag)) {
+                r.add(a[i]);
+                r.add(a[i + 1]);
+            } else if (d != null) {
+                r.add(a[i]);
+                r.add(d);
+            }
+        }
+        return r.toArray();
+    }
+
+    static byte[] xyz(double x, double y, double z) {
+        return new W().sig("XYZ ").u32(0).s15(x).s15(y).s15(z).get();
+    }
+
+    static byte[] gamma(double g) {
+        return new W().sig("curv").u32(0).u32(1).u16((int) Math.round(g * 256)).get();
+    }
+
+    static byte[] curv(int[] t) {
+        W w = new W().sig("curv").u32(0).u32(t.length);
+        for (int v : t) {
+            w.u16(v);
+        }
+        return w.get();
+    }
+
+    static byte[] para(int type, double... p) {
+        W w = new W().sig("para").u32(0).u16(type).u16(0);
+        for (double v : p) {
+            w.s15(v);
+        }
+        return w.get();
+    }
+
+    static double[] paraParams(int t) {
+        switch (t) {
+            case 0:
+                return new double[] {2.2};
+            case 1:
+                return new double[] {2.4, 1.05, -0.05};
+            case 2:
+                return new double[] {1.8, 0.95, 0.05, 0.02};
+            case 3:
+                return new double[] {2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045};
+            default:
+                return new double[] {2.6, 0.9, 0.1, 0.08, 0.05, 0.01, 0.02};
+        }
+    }
+
+    static byte[] sf32(double... v) {
+        W w = new W().sig("sf32").u32(0);
+        for (double x : v) {
+            w.s15(x);
+        }
+        return w.get();
+    }
+
+    static byte[] clrt(int count, int entries) {
+        W w = new W().sig("clrt").u32(0).u32(count);
+        for (int i = 0; i < entries; i++) {
+            w.bytes(Arrays.copyOf(ascii("colorant " + i), 32)).u16(20000 + 1000 * i).u16(32768).u16(30000);
+        }
+        return w.get();
+    }
+
+    static int[] ramp(int n, double g) {
+        int[] t = new int[n];
+        for (int i = 0; i < n; i++) {
+            t[i] = n < 2 ? 0 : (int) Math.round(65535 * Math.pow(i / (double) (n - 1), g));
+        }
+        return t;
+    }
+
+    static int[] same(int in, int n) {
+        int[] p = new int[in];
+        Arrays.fill(p, n);
+        return p;
+    }
+
+    /** Smooth grid values in [0, max], the first input slowest. */
+    static int[] grid(int in, int out, int[] pts, int max) {
+        double[][] w = new double[out][in + 1];
+        for (double[] r : w) {
+            for (int k = 0; k <= in; k++) {
+                r[k] = RI.nextDouble() * 1.2 - 0.3;
+            }
+        }
+        int total = 1;
+        for (int k = 0; k < in; k++) {
+            total *= pts[k];
+        }
+        int[] v = new int[total * out];
+        double[] x = new double[in];
+        for (int i = 0; i < total; i++) {
+            int rem = i;
+            for (int k = in - 1; k >= 0; k--) {
+                x[k] = pts[k] < 2 ? 0 : (rem % pts[k]) / (double) (pts[k] - 1);
+                rem /= pts[k];
+            }
+            for (int o = 0; o < out; o++) {
+                double s = w[o][in] * 0.5;
+                for (int k = 0; k < in; k++) {
+                    s += w[o][k] * x[k] / in + 0.2 * w[o][k] * x[k] * x[(k + 1) % in];
+                }
+                v[i * out + o] = (int) Math.round(Math.max(0, Math.min(1, s)) * max);
+            }
+        }
+        return v;
+    }
+
+    static byte[] lut16(int in, int out, int g, double[] m, int nIn, int nOut) {
+        W w = new W().sig("mft2").u32(0).u8(in).u8(out).u8(g).u8(0);
+        for (double v : m) {
+            w.s15(v);
+        }
+        w.u16(nIn).u16(nOut);
+        for (int c = 0; c < in; c++) {
+            for (int v : ramp(nIn, 1 / (1.1 + 0.1 * c))) {
+                w.u16(v);
+            }
+        }
+        for (int v : grid(in, out, same(in, g), 65535)) {
+            w.u16(v);
+        }
+        for (int c = 0; c < out; c++) {
+            for (int v : ramp(nOut, 1.1 + 0.05 * c)) {
+                w.u16(v);
+            }
+        }
+        return w.get();
+    }
+
+    static byte[] lut8(int in, int out, int g, double[] m) {
+        W w = new W().sig("mft1").u32(0).u8(in).u8(out).u8(g).u8(0);
+        for (double v : m) {
+            w.s15(v);
+        }
+        for (int c = 0; c < in; c++) {
+            for (int v : ramp(256, 1 / 1.2)) {
+                w.u8(v >> 8);
+            }
+        }
+        for (int v : grid(in, out, same(in, g), 255)) {
+            w.u8(v);
+        }
+        for (int c = 0; c < out; c++) {
+            for (int v : ramp(256, 1.2)) {
+                w.u8(v >> 8);
+            }
+        }
+        return w.get();
+    }
+
+    /** An mAB/mBA curve set: curv gammas (0), para (1) or curv tables (2). */
+    static byte[] curveSet(int n, int kind) {
+        W w = new W();
+        for (int c = 0; c < n; c++) {
+            if (kind == 0) {
+                w.bytes(gamma(1.0 + 0.3 * c));
+            } else if (kind == 1) {
+                w.bytes(para(c % 5, paraParams(c % 5)));
+            } else {
+                w.bytes(curv(ramp(17 + 2 * c, 0.8 + 0.2 * c)));
+            }
+            w.align();
+        }
+        return w.get();
+    }
+
+    static byte[] clutElem(int in, int out, int[] pts, int prec) {
+        W w = new W();
+        for (int k = 0; k < 16; k++) {
+            w.u8(k < in ? pts[k] : 0);
+        }
+        w.u8(prec).u8(0).u8(0).u8(0);
+        for (int v : grid(in, out, pts, prec == 1 ? 255 : 65535)) {
+            if (prec == 1) {
+                w.u8(v);
+            } else {
+                w.u16(v);
+            }
+        }
+        return w.align().get();
+    }
+
+    static byte[] matElem(double[] m, double... off) {
+        W w = new W();
+        for (double v : m) {
+            w.s15(v);
+        }
+        for (double v : off) {
+            w.s15(v);
+        }
+        return w.get();
+    }
+
+    /** mAB (a2b) or mBA from its elements (null when absent), laid out in processing order. */
+    static byte[] mab(boolean a2b, int in, int out, byte[] a, byte[] clut, byte[] m, byte[] mat, byte[] b) {
+        byte[][] order = a2b ? new byte[][] {a, clut, m, mat, b} : new byte[][] {b, mat, m, clut, a};
+        int[] at = new int[5];
+        W body = new W();
+        for (int i = 0; i < 5; i++) {
+            if (order[i] != null) {
+                at[i] = 32 + body.size();
+                body.bytes(order[i]).align();
+            }
+        }
+        int offA = a2b ? at[0] : at[4], offClut = a2b ? at[1] : at[3], offM = at[2];
+        int offMat = a2b ? at[3] : at[1], offB = a2b ? at[4] : at[0];
+        return new W().sig(a2b ? "mAB " : "mBA ").u32(0).u8(in).u8(out).u16(0)
+            .u32(offB).u32(offMat).u32(offM).u32(offClut).u32(offA).bytes(body.get()).get();
+    }
+
+    /** Elements behind a position table whose offsets count from the start. */
+    static W positioned(W head, int fixed, byte[]... elems) {
+        int start = fixed + 8 * elems.length;
+        W table = new W(), body = new W();
+        for (byte[] e : elems) {
+            table.u32(start + body.size()).u32(e.length);
+            body.bytes(e).align();
+        }
+        return head.bytes(table.get()).bytes(body.get());
+    }
+
+    static byte[] mpet(int in, int out, byte[]... elems) {
+        return positioned(new W().sig("mpet").u32(0).u16(in).u16(out).u32(elems.length), 16, elems).get();
+    }
+
+    static byte[] matf(int in, int out) {
+        W w = new W().sig("matf").u32(0).u16(in).u16(out);
+        for (int i = 0; i < in * out; i++) {
+            w.f32((i % (in + 1) == 0 ? 0.8 : 0.1) + RI.nextDouble() * 0.05);
+        }
+        for (int o = 0; o < out; o++) {
+            w.f32(RI.nextDouble() * 0.02);
+        }
+        return w.get();
+    }
+
+    static byte[] clutf(int in, int out, int g) {
+        W w = new W().sig("clut").u32(0).u16(in).u16(out);
+        for (int k = 0; k < 16; k++) {
+            w.u8(k < in ? g : 0);
+        }
+        for (int v : grid(in, out, same(in, g), 65535)) {
+            w.f32(v / 65535.0);
+        }
+        return w.get();
+    }
+
+    static byte[] curf(int kind, int c) {
+        W w = new W().sig("curf").u32(0);
+        if (kind == 0) {
+            w.u16(1).u16(0).sig("parf").u32(0).u16(0).u16(0).f32(1.0 + 0.2 * c).f32(1).f32(0).f32(0);
+        } else if (kind == 1) {
+            w.u16(3).u16(0).f32(0).f32(1);
+            w.sig("parf").u32(0).u16(0).u16(0).f32(1).f32(1).f32(0).f32(0);
+            w.sig("samf").u32(0).u32(8);
+            for (int i = 1; i <= 8; i++) {
+                w.f32(Math.pow(i / 8.0, 1.5 + 0.1 * c));
+            }
+            w.sig("parf").u32(0).u16(1).u16(0).f32(1).f32(1).f32(1).f32(0).f32(0);
+        } else {
+            w.u16(1).u16(0).sig("parf").u32(0).u16(2).u16(0).f32(2.0).f32(0.9).f32(0.1).f32(0.05).f32(0.01);
+        }
+        return w.get();
+    }
+
+    static byte[] cvst(int n, int kind) {
+        byte[][] curves = new byte[n][];
+        for (int c = 0; c < n; c++) {
+            curves[c] = curf(kind, c);
+        }
+        return positioned(new W().sig("cvst").u32(0).u16(n).u16(n), 12, curves).get();
+    }
+
+    static byte[] element(String sig, int in, int out) {
+        return new W().sig(sig).u32(0).u16(in).u16(out).get();
+    }
+
+    static Object[] mtxTags(byte[] r, byte[] g, byte[] b, double[][] c) {
+        return new Object[] {"wtpt", xyz(0.9642, 1.0, 0.8249), "rXYZ", xyz(c[0][0], c[0][1], c[0][2]),
+            "gXYZ", xyz(c[1][0], c[1][1], c[1][2]), "bXYZ", xyz(c[2][0], c[2][1], c[2][2]), "rTRC", r, "gTRC", g, "bTRC", b};
+    }
+
+    static byte[] wtpt() {
+        return xyz(0.9642, 1.0, 0.8249);
+    }
+
+    /** RGB profiles with A2B0/B2A0 of a kind, Lab PCS unless XYZ. */
+    static Object[] lutTags(int in, int out, int g, boolean eight, double[] m) {
+        return new Object[] {"wtpt", wtpt(), "A2B0", eight ? lut8(in, out, g, m) : lut16(in, out, g, m, 256, 256),
+            "B2A0", eight ? lut8(out, in, g, m) : lut16(out, in, g, m, 256, 256)};
+    }
+
+    static void craftedProfiles(Map<String, byte[]> ps) {
+        double[] mat = {0.9, 0.05, 0.05, 0.1, 0.8, 0.1, 0.02, 0.08, 0.9};
+        Object[] base = mtxTags(gamma(2.2), gamma(1.8), gamma(2.4), SRGB_D50);
+        byte[] mtx = prof("mntr", "RGB ", "XYZ ", V2, base);
+        ps.put("mtx_gamma_v2", mtx);
+        ps.put("mtx_para_v4", prof("mntr", "RGB ", "XYZ ", V4, plus(mtxTags(para(0, paraParams(0)), para(3, paraParams(3)),
+            para(4, paraParams(4)), SRGB_D50), "chad", sf32(1.0479, 0.0229, -0.0502, 0.0296, 0.9904, -0.0171, -0.0092, 0.0151, 0.7519))));
+        ps.put("mtx_para12", prof("mntr", "RGB ", "XYZ ", V4, mtxTags(para(1, paraParams(1)), para(2, paraParams(2)),
+            para(1, 1.0, 1.0, 0.0), SRGB_D50)));
+        byte[] shared = curv(ramp(256, 2.0));
+        ps.put("mtx_table_linked", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(shared, shared, shared, SRGB_D50)));
+        ps.put("mtx_table_1024", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(curv(ramp(1024, 1.7)), curv(ramp(2, 1)),
+            curv(ramp(4096, 2.6)), SRGB_D50)));
+        ps.put("mtx_identity_curves", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(curv(new int[0]), curv(new int[0]),
+            curv(new int[0]), SRGB_D50)));
+        ps.put("mtx_gamma_1", prof("mntr", "RGB ", "XYZ ", V4, mtxTags(gamma(1), gamma(1), gamma(1), SRGB_D50)));
+        ps.put("mtx_gamma_0", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(gamma(0), gamma(0.5), gamma(8), SRGB_D50)));
+        int[] wild = new int[64];
+        for (int i = 0; i < wild.length; i++) {
+            wild[i] = RI.nextInt(65536);
+        }
+        int[] down = ramp(256, 2.2);
+        for (int i = 0; i < down.length / 2; i++) {
+            int t = down[i];
+            down[i] = down[down.length - 1 - i];
+            down[down.length - 1 - i] = t;
+        }
+        ps.put("mtx_nonmono", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(curv(wild), gamma(2.2), curv(wild), SRGB_D50)));
+        ps.put("mtx_descending", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(curv(down), curv(down), curv(down), SRGB_D50)));
+        double[][] sing = {SRGB_D50[0], SRGB_D50[0], SRGB_D50[2]};
+        ps.put("mtx_singular", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(gamma(2.2), gamma(2.2), gamma(2.2), sing)));
+        ps.put("mtx_zero", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(gamma(2.2), gamma(2.2), gamma(2.2), new double[3][3])));
+        ps.put("mtx_negative", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(gamma(2.2), gamma(2.2), gamma(2.2),
+            new double[][] {{0.6, 0.3, -0.05}, {0.3, 0.75, 0.1}, {-0.1, -0.05, 0.8}})));
+        ps.put("mtx_big", prof("mntr", "RGB ", "XYZ ", V2, mtxTags(gamma(2.2), gamma(2.2), gamma(2.2),
+            new double[][] {{3.5, 2.0, 0.1}, {1.5, 4.0, 0.3}, {0.2, 0.1, 6.0}})));
+        ps.put("mtx_lab_pcs", prof("mntr", "RGB ", "Lab ", V2, base));
+        ps.put("mtx_clrt", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "clrt", clrt(3, 3))));
+        ps.put("mtx_prtr", prof("prtr", "RGB ", "XYZ ", V2, base));
+        ps.put("mtx_scnr", prof("scnr", "RGB ", "XYZ ", V4, base));
+        ps.put("mtx_spac", prof("spac", "RGB ", "XYZ ", V2, base));
+        ps.put("mtx_no_btrc", prof("mntr", "RGB ", "XYZ ", V2, with(base, "bTRC", null)));
+        ps.put("mtx_no_wtpt", prof("mntr", "RGB ", "XYZ ", V2, with(base, "wtpt", null)));
+        ps.put("mtx_text", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "cprt", new W().sig("text").u32(0).bytes(ascii("No rights\0")).get())));
+        for (int intent = 1; intent <= 4; intent++) {
+            ps.put("mtx_intent" + intent, patch(mtx, 64, intent));
+        }
+        for (int v : new int[] {0, 0x02000000, 0x04400000, 0x05000000, 0x05100000, 0x7f000000}) {
+            ps.put("mtx_version_" + Integer.toHexString(v), patch(mtx, 8, v));
+        }
+        ps.put("mtx_class_bad", patch(mtx, 12, sig("xxxx")));
+        // corruptions
+        ps.put("dup_tag", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "rXYZ", xyz(0.5, 0.25, 0.01))));
+        ps.put("rxyz_as_curv", prof("mntr", "RGB ", "XYZ ", V2, with(base, "rXYZ", gamma(2.2))));
+        ps.put("rtrc_unknown", prof("mntr", "RGB ", "XYZ ", V2, with(base, "rTRC", new W().sig("abcd").u32(0).u32(1).u32(2).get())));
+        ps.put("rtrc_nonascii", prof("mntr", "RGB ", "XYZ ", V2, with(base, "rTRC",
+            new W().u8(0xC3).u8(0xA9).u8(0).u8(0x41).u32(0).u32(1).u32(2).get())));
+        ps.put("rxyz_short", prof("mntr", "RGB ", "XYZ ", V2, with(base, "rXYZ", new W().sig("XYZ ").u32(0).get())));
+        ps.put("wtpt_short", prof("mntr", "RGB ", "XYZ ", V2, with(base, "wtpt", new W().sig("XYZ ").get())));
+        ps.put("wtpt_curv", prof("mntr", "RGB ", "XYZ ", V2, with(base, "wtpt", gamma(1.0))));
+        ps.put("curv_bigcount", prof("mntr", "RGB ", "XYZ ", V2, with(base, "gTRC",
+            new W().sig("curv").u32(0).u32(0x10000).u16(1).u16(2).get())));
+        ps.put("para_type5", prof("mntr", "RGB ", "XYZ ", V4, with(base, "rTRC", para(5, paraParams(4)))));
+        ps.put("para_type7", prof("mntr", "RGB ", "XYZ ", V4, with(base, "rTRC", para(7, paraParams(4)))));
+        ps.put("para_short", prof("mntr", "RGB ", "XYZ ", V4, with(base, "rTRC", para(4, 2.2, 1.0))));
+        ps.put("clrt_bigcount", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "clrt", clrt(0xFFFF, 2))));
+        ps.put("clrt_17", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "clrt", clrt(17, 17))));
+        ps.put("clrt_xyz", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "clrt", xyz(0.1, 0.2, 0.3))));
+        int entry = 132 + 12 * 4;
+        ps.put("rtrc_into_table", patch(mtx, entry + 4, 132));
+        ps.put("rtrc_size0", patch(mtx, entry + 8, 0));
+        ps.put("rtrc_size4", patch(mtx, entry + 8, 4));
+        ps.put("tags_101", patch(mtx, 128, 101));
+        // gray
+        Object[] gray = {"wtpt", wtpt(), "kTRC", gamma(2.2)};
+        ps.put("gray_gamma", prof("mntr", "GRAY", "XYZ ", V2, gray));
+        ps.put("gray_para_v4", prof("mntr", "GRAY", "XYZ ", V4, "wtpt", wtpt(), "kTRC", para(3, paraParams(3))));
+        ps.put("gray_table", prof("mntr", "GRAY", "XYZ ", V2, "wtpt", wtpt(), "kTRC", curv(ramp(300, 0.45))));
+        ps.put("gray_lab_pcs", prof("mntr", "GRAY", "Lab ", V2, gray));
+        ps.put("gray_no_ktrc", prof("mntr", "GRAY", "XYZ ", V2, "wtpt", wtpt()));
+        ps.put("gray_lut16", prof("mntr", "GRAY", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(1, 3, 17, ID, 2, 256),
+            "B2A0", lut16(3, 1, 9, ID, 256, 2)));
+        // LUT-based
+        ps.put("lut16_lab", prof("mntr", "RGB ", "Lab ", V2, lutTags(3, 3, 9, false, ID)));
+        ps.put("lut16_xyz_matrix", prof("mntr", "RGB ", "XYZ ", V2, lutTags(3, 3, 5, false, mat)));
+        ps.put("lut16_grid2", prof("mntr", "RGB ", "Lab ", V2, lutTags(3, 3, 2, false, ID)));
+        ps.put("lut16_grid13", prof("mntr", "RGB ", "Lab ", V2, lutTags(3, 3, 13, false, ID)));
+        ps.put("lut16_entries2", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(3, 3, 5, ID, 2, 4096),
+            "B2A0", lut16(3, 3, 5, ID, 4096, 2)));
+        ps.put("lut16_v4", prof("mntr", "RGB ", "Lab ", V4, lutTags(3, 3, 7, false, ID)));
+        ps.put("lut16_v4_matrix", prof("mntr", "RGB ", "XYZ ", V4, lutTags(3, 3, 5, false, mat)));
+        ps.put("lut8_lab", prof("mntr", "RGB ", "Lab ", V2, lutTags(3, 3, 9, true, ID)));
+        ps.put("lut8_xyz", prof("mntr", "RGB ", "XYZ ", V2, lutTags(3, 3, 6, true, mat)));
+        ps.put("lut16_a2b_only", prof("scnr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(3, 3, 9, ID, 256, 256)));
+        ps.put("lut16_b2a_only", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "B2A0", lut16(3, 3, 9, ID, 256, 256)));
+        ps.put("lut16_intent1_only", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B1", lut16(3, 3, 5, ID, 256, 256),
+            "B2A1", lut16(3, 3, 5, ID, 256, 256)));
+        ps.put("lut16_with_mtx", prof("mntr", "RGB ", "XYZ ", V2, plus(base, "A2B0", lut16(3, 3, 5, ID, 256, 256),
+            "B2A0", lut16(3, 3, 5, ID, 256, 256))));
+        ps.put("lut16_grid1", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(3, 3, 1, ID, 256, 256),
+            "B2A0", lut16(3, 3, 5, ID, 256, 256)));
+        ps.put("lut16_entries1", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(3, 3, 5, ID, 1, 256),
+            "B2A0", lut16(3, 3, 5, ID, 256, 256)));
+        ps.put("lut16_in4", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(4, 3, 3, ID, 16, 16),
+            "B2A0", lut16(3, 3, 5, ID, 256, 256)));
+        byte[] l16 = lut16(3, 3, 9, ID, 256, 256);
+        ps.put("lut16_truncated", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", Arrays.copyOf(l16, l16.length / 2),
+            "B2A0", lut16(3, 3, 5, ID, 256, 256)));
+        byte[] l8 = lut8(3, 3, 9, ID);
+        ps.put("lut8_truncated", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut8(3, 3, 5, ID),
+            "B2A0", Arrays.copyOf(l8, 1000)));
+        // mAB / mBA
+        ps.put("mab_full", prof("mntr", "RGB ", "Lab ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, curveSet(3, 1), clutElem(3, 3, new int[] {5, 7, 6}, 2), curveSet(3, 2), matElem(mat, 0.01, 0, -0.01),
+                curveSet(3, 0)),
+            "B2A0", mab(false, 3, 3, curveSet(3, 1), clutElem(3, 3, same(3, 7), 2), curveSet(3, 0), matElem(ID, 0, 0, 0), curveSet(3, 2))));
+        ps.put("mab_b_only", prof("mntr", "RGB ", "XYZ ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, null, null, null, null, curveSet(3, 1)), "B2A0", mab(false, 3, 3, null, null, null, null, curveSet(3, 0))));
+        ps.put("mab_clut8", prof("mntr", "RGB ", "Lab ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, curveSet(3, 0), clutElem(3, 3, same(3, 9), 1), null, null, curveSet(3, 2)),
+            "B2A0", mab(false, 3, 3, curveSet(3, 2), clutElem(3, 3, same(3, 9), 1), null, null, curveSet(3, 0))));
+        ps.put("mab_matrix", prof("mntr", "RGB ", "XYZ ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, null, null, curveSet(3, 0), matElem(mat, 0, 0, 0), curveSet(3, 1)),
+            "B2A0", mab(false, 3, 3, null, null, curveSet(3, 2), matElem(ID, 0.02, 0, 0), curveSet(3, 0))));
+        ps.put("mab_in_v2", prof("mntr", "RGB ", "Lab ", V2, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, curveSet(3, 0), clutElem(3, 3, same(3, 5), 2), null, null, curveSet(3, 0)),
+            "B2A0", mab(false, 3, 3, curveSet(3, 0), clutElem(3, 3, same(3, 5), 2), null, null, curveSet(3, 0))));
+        ps.put("lut16_matrix_in_v4", prof("mntr", "RGB ", "XYZ ", V4, "wtpt", wtpt(), "A2B0", lut16(3, 3, 5, mat, 256, 256),
+            "B2A0", lut16(3, 3, 5, mat, 256, 256)));
+        ps.put("mab_clut_grid1", prof("mntr", "RGB ", "Lab ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, curveSet(3, 0), clutElem(3, 3, new int[] {1, 5, 5}, 2), null, null, curveSet(3, 0)),
+            "B2A0", mab(false, 3, 3, curveSet(3, 0), null, null, null, null)));
+        ps.put("mab_clut_prec3", prof("mntr", "RGB ", "Lab ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 3, 3, curveSet(3, 0), clutElem(3, 3, same(3, 3), 3), null, null, curveSet(3, 0)),
+            "B2A0", mab(false, 3, 3, curveSet(3, 0), null, null, null, null)));
+        byte[] badOff = mab(true, 3, 3, null, null, null, null, curveSet(3, 0));
+        ps.put("mab_bad_offset", prof("mntr", "RGB ", "Lab ", V4, "wtpt", wtpt(), "A2B0", patch(badOff, 12, 5000),
+            "B2A0", mab(false, 3, 3, curveSet(3, 0), null, null, null, null)));
+        ps.put("mab_channels", prof("mntr", "RGB ", "Lab ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 4, 3, curveSet(4, 0), clutElem(4, 3, same(4, 3), 2), null, null, curveSet(3, 0)),
+            "B2A0", mab(false, 3, 3, curveSet(3, 0), null, null, null, null)));
+        // multiProcessElements
+        Object[] lab = lutTags(3, 3, 5, false, ID);
+        ps.put("mpet_lab", prof("mntr", "RGB ", "Lab ", V4, plus(lab, "D2B0", mpet(3, 3, cvst(3, 0), matf(3, 3), clutf(3, 3, 5)),
+            "B2D0", mpet(3, 3, clutf(3, 3, 5), cvst(3, 2)))));
+        ps.put("mpet_xyz", prof("mntr", "RGB ", "XYZ ", V4, plus(base, "D2B0", mpet(3, 3, cvst(3, 1), matf(3, 3)),
+            "B2D0", mpet(3, 3, matf(3, 3), cvst(3, 0)))));
+        ps.put("mpet_acs", prof("mntr", "RGB ", "XYZ ", V4, plus(base, "D2B0", mpet(3, 3, element("bACS", 3, 3), matf(3, 3),
+            element("eACS", 3, 3)), "B2D0", mpet(3, 3, matf(3, 3)))));
+        ps.put("mpet_unknown", prof("mntr", "RGB ", "XYZ ", V4, plus(base, "D2B0", mpet(3, 3, element("xxxx", 3, 3)),
+            "B2D0", mpet(3, 3, matf(3, 3)))));
+        ps.put("mpet_mismatch", prof("mntr", "RGB ", "XYZ ", V4, plus(base, "D2B0", mpet(3, 3, matf(3, 4)),
+            "B2D0", mpet(3, 3, matf(3, 3)))));
+        ps.put("mpet_empty", prof("mntr", "RGB ", "XYZ ", V4, plus(base, "D2B0", mpet(3, 3), "B2D0", mpet(3, 3))));
+        // device classes and colour spaces
+        ps.put("prtr_lut", prof("prtr", "RGB ", "Lab ", V2, plus(lutTags(3, 3, 7, false, ID), "A2B1", lut16(3, 3, 5, ID, 256, 256),
+            "B2A1", lut16(3, 3, 5, ID, 256, 256))));
+        ps.put("link_rgb", prof("link", "RGB ", "RGB ", V4, "A2B0", lut16(3, 3, 5, ID, 256, 256)));
+        ps.put("link_rgb_clot", prof("link", "RGB ", "RGB ", V4, "A2B0", lut16(3, 3, 5, ID, 256, 256), "clot", clrt(3, 3)));
+        ps.put("link_cmyk", prof("link", "RGB ", "CMYK", V4, "A2B0", lut16(3, 4, 5, ID, 256, 256)));
+        ps.put("abst_lab", prof("abst", "Lab ", "Lab ", V4, "A2B0", lut16(3, 3, 5, ID, 256, 256)));
+        ps.put("lab_spac", prof("spac", "Lab ", "Lab ", V2, lutTags(3, 3, 3, false, ID)));
+        ps.put("xyz_spac", prof("spac", "XYZ ", "XYZ ", V2, lutTags(3, 3, 3, false, ID)));
+        ps.put("nmcl", prof("nmcl", "RGB ", "Lab ", V2, lutTags(3, 3, 3, false, ID)));
+        ps.put("cmyk_prtr", prof("prtr", "CMYK", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(4, 3, 5, ID, 256, 256),
+            "B2A0", lut16(3, 4, 7, ID, 256, 256)));
+        ps.put("cmyk_v4", prof("prtr", "CMYK", "Lab ", V4, "wtpt", wtpt(),
+            "A2B0", mab(true, 4, 3, curveSet(4, 0), clutElem(4, 3, same(4, 4), 2), null, null, curveSet(3, 0)),
+            "B2A0", mab(false, 3, 4, curveSet(3, 0), clutElem(3, 4, same(3, 5), 2), null, null, curveSet(4, 2))));
+        ps.put("cmy", prof("prtr", "CMY ", "Lab ", V2, lutTags(3, 3, 5, false, ID)));
+        ps.put("ycbr", prof("spac", "YCbr", "XYZ ", V2, lutTags(3, 3, 5, false, ID)));
+        ps.put("hsv", prof("mntr", "HSV ", "Lab ", V2, lutTags(3, 3, 5, false, ID)));
+        ps.put("clr2", prof("prtr", "2CLR", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(2, 3, 9, ID, 256, 256),
+            "B2A0", lut16(3, 2, 5, ID, 256, 256)));
+        ps.put("clr6", prof("prtr", "6CLR", "Lab ", V2, "wtpt", wtpt(), "A2B0", lut16(6, 3, 3, ID, 64, 256),
+            "B2A0", lut16(3, 6, 3, ID, 256, 64)));
+    }
+
+    static void crafted() {
+        Map<String, byte[]> ps = new LinkedHashMap<>();
+        tryGen("crafted profiles", () -> craftedProfiles(ps));
+        String[] targets = {"eicc0_ycc", "eicc0_rgb", "eicc0_gray", "eicc0_cmyk"};
+        for (Map.Entry<String, byte[]> e : ps.entrySet()) {
+            for (String t : targets) {
+                tryGen("crafted " + e.getKey() + " " + t, () -> {
+                    byte[] b = bases.get(t);
+                    byte[] p = e.getValue();
+                    dvec(t, ins(b, afterApp0(b), app2(1, 1, p, 0, p.length)), "crafted ICC " + e.getKey());
+                });
+            }
+        }
+        tryGen("crafted split", () -> {
+            byte[] b = bases.get("eicc0_ycc");
+            byte[] p = ps.get("lut16_lab");
+            int third = p.length / 3;
+            dvec("eicc0_ycc", ins(b, afterApp0(b), cat(app2(1, 3, p, 0, third), app2(2, 3, p, third, third),
+                app2(3, 3, p, 2 * third, p.length - 2 * third))), "crafted ICC split 3");
+        });
+        String[][] fuzz = {{"mtx_gamma_v2", "eicc0_ycc"}, {"mtx_para_v4", "eicc0_ycc"}, {"mtx_table_1024", "eicc0_rgb"},
+            {"gray_gamma", "eicc0_gray"}, {"lut16_lab", "eicc0_ycc"}, {"lut8_xyz", "eicc0_ycc"}, {"mab_full", "eicc0_ycc"},
+            {"mpet_lab", "eicc0_ycc"}, {"mpet_xyz", "eicc0_rgb"}, {"cmyk_prtr", "eicc0_cmyk"}, {"prtr_lut", "eicc0_ycc"}};
+        for (String[] f : fuzz) {
+            tryGen("crafted fuzz " + f[0], () -> {
+                byte[] b = bases.get(f[1]);
+                byte[] p = ps.get(f[0]);
+                int at = afterApp0(b);
+                String id = base("ecraft_" + f[0], ins(b, at, app2(1, 1, p, 0, p.length)), "crafted ICC " + f[0] + " on " + f[1]);
+                byte[] d0 = bases.get(id);
+                for (int i = 0; i < 25; i++) {
+                    byte[] d = d0.clone();
+                    int n = 1 + RI.nextInt(3);
+                    for (int k = 0; k < n; k++) {
+                        d[at + 18 + RI.nextInt(i < 8 ? Math.min(200, p.length) : p.length)] ^= (byte) (1 + RI.nextInt(255));
+                    }
+                    dvec(id, d, "crafted fuzz");
+                }
+            });
+        }
+        tryGen("crafted progressive", () -> {
+            for (int h : new int[] {15, 40}) {
+                byte[] b = iio(image(21, h, false), null, 75, true, false, null);
+                String pid = baseVec("eiccprog" + h, b, "iio progressive colour 21x" + h + ", no ICC");
+                int at = afterApp0(b);
+                String[] names = h == 15 ? new String[] {"mtx_gamma_v2", "gray_gamma", "lut16_b2a_only", "cmyk_prtr", "mpet_lab"}
+                    : new String[] {"mtx_gamma_v2", "gray_gamma"};
+                for (String name : names) {
+                    byte[] p = ps.get(name);
+                    byte[] d = ins(b, at, app2(1, 1, p, 0, p.length));
+                    String id = baseVec(pid + "_" + name, d, "progressive + crafted ICC " + name);
+                    int first = find(d, 0xDA);
+                    for (int i = first + 2; i + 1 < d.length; i++) {
+                        int m = d[i + 1] & 255;
+                        if ((d[i] & 255) == 0xFF && m != 0 && m != 0xFF && (m < 0xD0 || m > 0xD7)) {
+                            dvec(id, Arrays.copyOf(d, i), "progressive truncated before marker " + Integer.toHexString(m));
+                            if (i + 4 < d.length) {
+                                // a marker segment libjpeg refuses, read before or after the first row
+                                byte[] bad = d.clone();
+                                bad[i + 4] ^= 0x7f;
+                                dvec(id, bad, "progressive with marker " + Integer.toHexString(m) + " corrupted");
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     static void probes(Map<String, String> named) {
