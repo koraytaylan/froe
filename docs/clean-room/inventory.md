@@ -58,6 +58,7 @@ crate reproduces the exact Java behaviour.
 | R21 | Collation rule pre-normalisation | `collation/quotation.rs` | 456 | `NormalizerImpl` (single-quotation decomposition) | GPLv2+CE + IBM/ICU | same | same | no | spec-java-collator |
 | R22 | Collation tables | `collation/tables.rs` | 434 | `RBTableBuilder`, `RBCollationTables`, `UCompactIntArray`, `ComposedCharIter` | GPLv2+CE + Taligent/IBM | same | same | no | spec-java-collator |
 | R23 | Collation elements and keys | `collation/elements.rs` | 246 | `CollationElementIterator`, `RuleBasedCollator` | GPLv2+CE + Taligent/IBM | same | same | no | spec-java-collator |
+| R23b | Collation key building (found in the WP9 review, 2026-12-11; the file was taken as Lucene-side and kept) | `collation/collator.rs` `Collator::key` (the level runs, ignorable offsets, French reversal and level assembly) | ~55 | `RuleBasedCollator` (collation keys) | GPLv2+CE + Taligent/IBM | `collationKey` filter | `collation.*` vectors, `wp9-collator/collator-hand.tsv.gz` | no | spec-java-collator §6.2 |
 | R24 | Collation NFD/NFKD | `collation/normalizer.rs` | 240 | `NormalizerBase` | GPLv2+CE + IBM/ICU | same | same | yes: `unicode-normalization` / `icu_normalizer` pinned to Unicode 15.0 | spec-java-normalizer |
 | R25 | Thai dictionary break iterator | `LA/custom/filters/thai/breaker.rs`, `thai/tables.rs` | 445 + 343 | `RuleBasedBreakIterator`, `DictionaryBasedBreakIterator`, `BreakDictionary`, `CompactByteArray`, `SupplementaryCharacterData` | GPLv2+CE + Taligent/IBM | `thaiword`, `ThaiAnalyzer`, final sigma | `thai.*`, `lucene-language/thai/data.z`, `lower-case-sigma.vectors.txt` | no (UAX #29 differs) | spec-java-breakiterator |
 | R26 | Base word break iterator (2nd port) | `LA/language/stemmers/word_breaks.rs` | 286 | `RuleBasedBreakIterator`, `StringCharacterIterator` | GPLv2+CE + Taligent/IBM | stemmers, Hunspell lower-casing | stemmers `data.z` | no | spec-java-breakiterator |
@@ -156,7 +157,7 @@ through the public API when the consuming module is rewritten.
   * *(Deleted by WP8: `LA/language/stemmers/data/jvm-characters.tsv`; the stemmers read `src/java/unicode/` through `crate::java`.)*
 * Break iteration and collation:
   * *(Deleted by WP8: `LA/language/stemmers/data/jvm-word-breaks.tsv`, `LA/custom/data/jdk/WordBreakIteratorData`, `LA/custom/data/jdk/thai/{WordBreakIteratorData_th,thai_dict}`; replaced by the black-box model data `src/java/break_iterator/word-break.txt` and the word list `thai-words.txt`.)*
-  * `LA/custom/data/jdk/collation-rules.txt` (can be re-dumped via public `RuleBasedCollator.getRules()`).
+  * *(Replaced by WP9: `LA/custom/data/jdk/collation-rules.txt` is now `collation-rules.tsv`, re-dumped through the public `RuleBasedCollator.getRules()` by `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`.)*
 * Bidi and PDF Unicode: `tika/pdf/text/bidi/tables.rs`; `tika/pdf/font_data/unicode/*.rs` (+ `tika/pdf/text/unicode.rs` accessor).
 * Time zones:
   * `tika/javatime/zones.txt` (IANA tzdb; R: dumped by reflection, the layout mirrors `ZoneInfo`).

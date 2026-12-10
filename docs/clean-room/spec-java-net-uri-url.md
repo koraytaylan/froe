@@ -139,13 +139,40 @@ An authority is accepted when either:
 Any authority that is neither (e.g. it contains a space, `[` without a
 valid literal, an unclosed `[`) fails the parse.
 
-- **Rewrite scope (inventory R35b).** The IPv6 literal parser of
-  `java/net/uri.rs` (`ipv6`, `after_gap`, `hex_sequence` and their
-  helpers) is to be rewritten by a session that has not read it, from the
-  text forms above and the reasons and indexes in `questions/wp12.md`
-  ("Points settled by probe": the bracket address, its errors in
-  precedence, the empty address and scope). The `uri*.tsv.gz` and
-  `resolve*.tsv.gz` vectors must keep passing.
+**IPv6 literal errors (probed, `uri-ipv6.tsv.gz`, `uri-ipv6-fuzz-*`).**
+Inside brackets the address runs to the first `%`. Faults are reported
+in reading order; the byte count is judged only once every piece is good.
+
+- A group of more than four hex digits is `IPv6 hexadecimal digit
+  sequence too long` at the group, whatever its value (`0000f::`; unlike
+  `URL`, §3).
+- The first piece (when the address does not start with `::`): no hex
+  digit, or hex digits followed by `.`, is `Malformed IPv6 address` at
+  the address start (`[1.2.3.4]`). A dotted quad is never read there.
+- A dotted quad is read wherever a piece's hex digits are followed by
+  `.`, except first; right after `::` also when the piece starts with `.`
+  (`[::.1.2.3.4]` → `Malformed IPv4 address` at the first part). It runs
+  to the end of the address, and this check comes before the group-length
+  check. When the rest of the address is not only digits and dots, the
+  error is `Expected IPv4 address` (after groups without `::`) or
+  `Expected hex digits or IPv4 address` (after `::`) at the quad's start;
+  otherwise a missing part or separator, or a part over 255, is
+  `Malformed IPv4 address` there.
+- No hex digit after a `:`: right after `::`, or where a second `::`
+  starts, `Expected hex digits or IPv4 address` at that unit (`[1::2::3]`
+  → the second `::`'s second `:`); anywhere else (the end, a `.`, a
+  letter) `Expected digits for an IPv6 address`.
+- Units left after a group other than `:` (`[1:1g:3aa]`) are `Malformed
+  IPv6 address` at the address start.
+- Byte count (2 per group, 4 per quad): over 16 is `IPv6 address too
+  long` (with or without `::`); exactly 16 with `::` is `Malformed IPv6
+  address`; under 16 without `::` is `IPv6 address too short`; all at the
+  address start.
+- An empty address (`[%x]`) is `Malformed IPv6 address`; an empty scope
+  (`[::1%]`) is `scope id expected` with no index.
+
+(Inventory R35b, the clean-room rewrite of this reader, is done; see
+provenance.md, "WP12 follow-up — IPv6 literal parser rewrite".)
 
 **No NumberFormatException (probed, WP12).** A dotted-quad *inside an IPv6
 literal* whose part has more digits than fit a signed 32-bit integer
