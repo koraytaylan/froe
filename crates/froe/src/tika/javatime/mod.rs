@@ -2,6 +2,10 @@
 //! default (hybrid) calendar — Julian before 15 October 1582, Gregorian
 //! from then on — and the formats Tika writes dates in.
 
+pub(crate) mod calendar;
+pub(crate) mod simple_date;
+pub(crate) mod zone;
+
 /// Days from 1970-01-01 to the Gregorian cutover, 1582-10-15.
 const CUTOVER_DAY: i64 = -141_427;
 

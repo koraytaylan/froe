@@ -2,7 +2,11 @@
 //! `COSString.getString` (`PDFDocEncoding` or a UTF-16 byte order mark),
 //! `COSBase.toString`, `String.trim` and `Float.toString`.
 
-use crate::tika::pdf::cos::{Object, PdfError, PdfResult};
+use std::fmt::Write as _;
+use std::rc::Rc;
+
+use crate::tika::Undecidable;
+use crate::tika::pdf::cos::{Object, ObjectKey, Objects, PdfError, PdfResult};
 
 /// `PDFDocEncoding.CODE_TO_UNI` for the codes that differ from
 /// ISO-8859-1: 0x18–0x1F and 0x7F–0xA0.
@@ -96,61 +100,114 @@ pub(super) fn java_trim(text: &str) -> &str {
 /// rounds to the float), plain between 10⁻³ and 10⁷, else computerized
 /// scientific notation.
 pub(super) fn java_float(value: f32) -> String {
-    if value.is_nan() {
-        return "NaN".to_owned();
-    }
-    if value.is_infinite() {
-        return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
-        } else {
-            "0.0"
-        }
-        .to_owned();
-    }
-    let magnitude = value.abs();
-    if (1.0e-3..1.0e7).contains(&magnitude) {
-        let plain = format!("{value}");
-        return if plain.contains('.') {
-            plain
-        } else {
-            format!("{plain}.0")
-        };
-    }
-    let scientific = format!("{value:e}");
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .unwrap_or((scientific.as_str(), "0"));
-    let mantissa = if mantissa.contains('.') {
-        mantissa.to_owned()
-    } else {
-        format!("{mantissa}.0")
-    };
-    format!("{mantissa}E{exponent}")
+    crate::tika::pdf::cos::java_float_string(value)
 }
 
-/// `COSBase.toString` for the objects whose text the port can rebuild;
-/// `COSFloat` keeps the text it was parsed from, and arrays and
-/// dictionaries print their contents, so those answer Unsupported.
-pub(super) fn cos_to_string(object: &Object) -> PdfResult<String> {
+/// `COSBase.toString` of `object` as it is held (a reference unresolved).
+/// `COSArray` prints its list's elements' own `toString`; `COSDictionary`
+/// (and `COSStream`, which inherits it) prints through
+/// `getDictionaryString`.
+pub(super) fn cos_to_string(objects: &Objects, object: &Object) -> PdfResult<String> {
     Ok(match object {
         Object::Null => "COSNull{}".to_owned(),
         Object::Boolean(value) => value.to_string(),
         Object::Integer(value) => format!("COSInt{{{value}}}"),
+        Object::Real(real) => format!("COSFloat{{{}}}", real.text),
         Object::Name(name) => format!("COSName{{{name}}}"),
         Object::String(bytes) => format!("COSString{{{}}}", text_string(bytes)),
-        Object::Reference(key) => format!("COSObject{{{}, {}}}", key.number, key.generation),
-        Object::Real(_) => {
-            return Err(PdfError::Unsupported(
-                "COSFloat.toString (the parsed text of a real)".to_owned(),
-            ));
+        Object::Reference(key) => {
+            let key = key.java_key();
+            format!("COSObject{{{}, {}}}", key.number, key.generation)
         }
-        Object::Array(_) | Object::Dictionary(_) | Object::Stream(_) => {
-            return Err(PdfError::Unsupported(
-                "COSArray or COSDictionary toString".to_owned(),
-            ));
+        Object::Array(elements) => {
+            let mut parts = Vec::with_capacity(elements.len());
+            for element in elements.iter() {
+                parts.push(cos_to_string(objects, element)?);
+            }
+            format!("COSArray{{[{}]}}", parts.join(", "))
+        }
+        Object::Dictionary(_) | Object::Stream(_) => {
+            dictionary_string(objects, Some(object), &mut Vec::new())?
+        }
+    })
+}
+
+/// A container `getDictionaryString` has entered, by Java identity.
+#[derive(PartialEq, Eq)]
+enum Seen {
+    /// A `COSObject`: one per key in the document's pool.
+    Reference(ObjectKey),
+    /// A dictionary, stream or array.
+    Container(usize),
+}
+
+/// `COSDictionary.getDictionaryString(base, objs)`. A container met again
+/// prints its identity hash code, which depends on what the JVM did
+/// before.
+fn dictionary_string(
+    objects: &Objects,
+    base: Option<&Object>,
+    seen: &mut Vec<Seen>,
+) -> PdfResult<String> {
+    let Some(base) = base else {
+        return Ok("null".to_owned());
+    };
+    let identity = match base {
+        Object::Reference(key) => Some(Seen::Reference(*key)),
+        Object::Dictionary(dictionary) => Some(Seen::Container(Rc::as_ptr(dictionary) as usize)),
+        Object::Stream(stream) => Some(Seen::Container(Rc::as_ptr(stream) as usize)),
+        Object::Array(array) => Some(Seen::Container(Rc::as_ptr(array).cast::<u8>() as usize)),
+        _ => None,
+    };
+    let Some(identity) = identity else {
+        return cos_to_string(objects, base);
+    };
+    if seen.contains(&identity) {
+        return Err(PdfError::Undecidable(
+            Undecidable::JvmHistory,
+            "COSDictionary.toString of an object met twice (its identity hash code)".to_owned(),
+        ));
+    }
+    seen.push(identity);
+    Ok(match base {
+        Object::Reference(key) => {
+            // A bare `R` the parser never set holds `null`.
+            let target = if key.is_bare() && !objects.table.contains_key(key) {
+                None
+            } else {
+                Some(objects.resolve(base)?)
+            };
+            format!(
+                "COSObject{{{}}}",
+                dictionary_string(objects, target.as_ref(), seen)?
+            )
+        }
+        Object::Array(elements) => {
+            let mut text = "COSArray{".to_owned();
+            for element in elements.iter() {
+                text.push_str(&dictionary_string(objects, Some(element), seen)?);
+                text.push(';');
+            }
+            text.push('}');
+            text
+        }
+        _ => {
+            let dictionary = base.as_dictionary().expect("a dictionary or stream");
+            let mut text = "COSDictionary{".to_owned();
+            for (key, value) in dictionary.entries() {
+                let _ = write!(text, "COSName{{{key}}}:");
+                text.push_str(&dictionary_string(objects, Some(value), seen)?);
+                text.push(';');
+            }
+            text.push('}');
+            if let Object::Stream(stream) = base {
+                // `Arrays.hashCode` of the raw (still filtered) bytes.
+                let hash = stream.data.iter().fold(1_i32, |hash, &byte| {
+                    hash.wrapping_mul(31).wrapping_add(i32::from(byte as i8))
+                });
+                let _ = write!(text, "COSStream{{{hash}}}");
+            }
+            text
         }
     })
 }

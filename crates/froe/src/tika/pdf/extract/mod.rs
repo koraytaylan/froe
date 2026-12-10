@@ -18,6 +18,8 @@ mod actions;
 mod annotations;
 mod dates;
 mod driver;
+mod embedded;
+mod fixup;
 mod form;
 mod information;
 mod lookup;
@@ -28,6 +30,7 @@ mod strings;
 mod tests;
 mod utf8;
 mod values;
+mod xfa;
 mod xmp;
 
 use crate::tika::pdf::cos::{Dictionary, Objects, PdfError, PdfResult};
@@ -41,7 +44,10 @@ use lookup::Node;
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
     // `PDDocument.load` reads the whole stream before anything is written.
     document.bytes_read = content.len() as u64;
-    let loaded = parser::load(content).map_err(halt)?;
+    let mut loaded = parser::load(content).map_err(halt)?;
+    // `extractMetadata`'s `getAcroForm(new TikaAcroFormFixup(document))`,
+    // before anything it changes is read.
+    fixup::apply(&mut loaded).map_err(halt)?;
     let permissions = loaded.security.as_ref().map(SecurityHandler::permissions);
     let pdf = Pdf::new(
         &loaded.objects,
@@ -58,7 +64,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         options.charsets,
     )
     .map_err(halt)?;
-    let mut extraction = Extraction::new(&pdf, document, acro_form);
+    let mut extraction = Extraction::new(&pdf, document, acro_form, options);
     let outcome = extraction.write_text(&loaded);
     let recorded = !extraction.exceptions.is_empty();
     match outcome {
@@ -129,6 +135,8 @@ pub(super) struct Extraction<'p, 'd, 'm> {
     document: &'d mut Document<'m>,
     /// `getAcroForm(null)` after the fixup.
     acro_form: Option<Node>,
+    /// The parse's options, which embedded documents are parsed with.
+    options: Options<'p>,
     /// `exceptions`: the messages of the recorded `IOException`s.
     exceptions: Vec<String>,
     /// `PDFTextStripper.inParagraph`.
@@ -144,11 +152,17 @@ pub(super) struct Extraction<'p, 'd, 'm> {
 
 impl<'p, 'd, 'm> Extraction<'p, 'd, 'm> {
     /// A fresh `PDF2XHTML`.
-    fn new(pdf: &'p Pdf<'p>, document: &'d mut Document<'m>, acro_form: Option<Node>) -> Self {
+    fn new(
+        pdf: &'p Pdf<'p>,
+        document: &'d mut Document<'m>,
+        acro_form: Option<Node>,
+        options: Options<'p>,
+    ) -> Self {
         Self {
             pdf,
             document,
             acro_form,
+            options,
             exceptions: Vec::new(),
             in_paragraph: false,
             end_page_ran: false,
@@ -246,14 +260,13 @@ impl<'p, 'd, 'm> Extraction<'p, 'd, 'm> {
     /// fields, the document's actions and the end of the XHTML document.
     fn end_document(&mut self) -> PdfResult<()> {
         self.extract_bookmarks()?;
-        let names = lookup::dictionary(self.pdf.objects, self.pdf.catalog.dictionary(), "Names")?;
-        if let Some(names) = names
-            && lookup::item(self.pdf.objects, names.dictionary(), "EmbeddedFiles")?.is_some()
-        {
-            return Err(PdfError::Unsupported(
-                "embedded files (the EmbeddedFiles name tree)".to_owned(),
-            ));
+        match self.extract_embedded_documents() {
+            Ok(()) => {}
+            Err(error @ PdfError::Io(_)) => self.catchable(error)?,
+            Err(error) => return Err(error),
         }
+        // `extractXMPXFA` does nothing: Oak's parser supports neither
+        // `application/rdf+xml` nor `application/vnd.adobe.xdp+xml`.
         match self.extract_acro_form() {
             Ok(()) => {}
             Err(error @ PdfError::Io(_)) => self.catchable(error)?,

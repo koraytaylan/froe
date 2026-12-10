@@ -17,8 +17,9 @@ pub(super) struct MediaType {
 
 impl MediaType {
     /// `MediaType.parse`: the simple-name fast path, else `TYPE_PATTERN`
-    /// (`\s*TOKEN\s*/\s*TOKEN\s*($|;.*)`). `CHARSET_FIRST_PATTERN` is
-    /// never needed: no name froe parses starts with a parameter.
+    /// (`\s*TOKEN\s*/\s*TOKEN\s*($|;.*)`), else `CHARSET_FIRST_PATTERN`
+    /// (`(?is)\s*(charset\s*=\s*[^\c;\s]+)\s*;\s*TOKEN\s*/\s*TOKEN\s*`,
+    /// whose class reads `\c;` as U+007B).
     pub(super) fn parse(name: &str) -> Option<Self> {
         let slash = name.find('/')?;
         if is_simple(&name[..slash]) && is_simple(&name[slash + 1..]) {
@@ -27,36 +28,80 @@ impl MediaType {
                 parameters: BTreeMap::new(),
             });
         }
-        let rest = name.trim_start_matches(is_space);
-        let type_end = rest.find(|c| !is_token(c)).unwrap_or(rest.len());
-        let (kind, rest) = rest.split_at(type_end);
-        let rest = rest.trim_start_matches(is_space).strip_prefix('/')?;
-        let rest = rest.trim_start_matches(is_space);
-        let subtype_end = rest.find(|c| !is_token(c)).unwrap_or(rest.len());
-        let (subtype, rest) = rest.split_at(subtype_end);
-        if kind.is_empty() || subtype.is_empty() {
-            return None;
-        }
-        let rest = rest.trim_start_matches(is_space);
+        Self::parse_type_first(name).or_else(|| Self::parse_charset_first(name))
+    }
+
+    /// `TYPE_PATTERN`.
+    fn parse_type_first(name: &str) -> Option<Self> {
+        let (kind, subtype, rest) = type_and_subtype(name.trim_start_matches(is_space))?;
         let parameters = if rest.is_empty() {
-            BTreeMap::new()
+            Vec::new()
         } else {
             parse_parameters(rest.strip_prefix(';')?)
         };
         Some(Self::new(kind, subtype, parameters))
     }
 
-    /// `new MediaType(type, subtype, parameters)`.
-    fn new(kind: &str, subtype: &str, parameters: BTreeMap<String, String>) -> Self {
+    /// `CHARSET_FIRST_PATTERN`. The greedy value runs to the first `{` or
+    /// space; backtracking tries the whole run, then each `;` inside it
+    /// from the last.
+    fn parse_charset_first(name: &str) -> Option<Self> {
+        let whole = name.trim_start_matches(is_space);
+        if !whole
+            .get(..7)
+            .is_some_and(|head| head.eq_ignore_ascii_case("charset"))
+        {
+            return None;
+        }
+        let value = whole[7..]
+            .trim_start_matches(is_space)
+            .strip_prefix('=')?
+            .trim_start_matches(is_space);
+        let run = value
+            .find(|c: char| c == '{' || is_space(c))
+            .unwrap_or(value.len());
+        let mut ends = vec![run];
+        ends.extend(
+            value[..run]
+                .match_indices(';')
+                .map(|(at, _)| at)
+                .filter(|&at| at > 0)
+                .rev(),
+        );
+        ends.into_iter()
+            .filter(|&end| end > 0)
+            .find_map(|end| Self::charset_then_type(whole, value, end))
+    }
+
+    /// The charset-first match whose value (`value`, a suffix of `whole`)
+    /// ends at `end`.
+    fn charset_then_type(whole: &str, value: &str, end: usize) -> Option<Self> {
+        let parameter = &whole[..whole.len() - value.len() + end];
+        let rest = value[end..]
+            .trim_start_matches(is_space)
+            .strip_prefix(';')?
+            .trim_start_matches(is_space);
+        let (kind, subtype, rest) = type_and_subtype(rest)?;
+        if !rest.is_empty() {
+            return None;
+        }
+        Some(Self::new(kind, subtype, parse_parameters(parameter)))
+    }
+
+    /// `new MediaType(type, subtype, parameters)`: the names trimmed and
+    /// lower-cased, the parameters taken in the `HashMap`'s iteration
+    /// order by their trimmed lower-cased names, a later one replacing an
+    /// earlier.
+    fn new(kind: &str, subtype: &str, parameters: Vec<(String, String)>) -> Self {
         Self {
             base: format!(
                 "{}/{}",
-                kind.trim().to_ascii_lowercase(),
-                subtype.trim().to_ascii_lowercase()
+                java_trim(kind).to_lowercase(),
+                java_trim(subtype).to_lowercase()
             ),
             parameters: parameters
                 .into_iter()
-                .map(|(key, value)| (key.trim().to_ascii_lowercase(), value))
+                .map(|(key, value)| (java_trim(&key).to_lowercase(), value))
                 .collect(),
         }
     }
@@ -115,9 +160,26 @@ impl fmt::Display for MediaType {
     }
 }
 
-/// `MediaType.parseParameters`.
-fn parse_parameters(mut rest: &str) -> BTreeMap<String, String> {
-    let mut parameters = BTreeMap::new();
+/// `TOKEN\s*/\s*TOKEN\s*` at the start of `rest`: the type, the subtype
+/// and what follows the spaces after it.
+fn type_and_subtype(rest: &str) -> Option<(&str, &str, &str)> {
+    let type_end = rest.find(|c| !is_token(c)).unwrap_or(rest.len());
+    let (kind, rest) = rest.split_at(type_end);
+    let rest = rest.trim_start_matches(is_space).strip_prefix('/')?;
+    let rest = rest.trim_start_matches(is_space);
+    let subtype_end = rest.find(|c| !is_token(c)).unwrap_or(rest.len());
+    let (subtype, rest) = rest.split_at(subtype_end);
+    if kind.is_empty() || subtype.is_empty() {
+        return None;
+    }
+    Some((kind, subtype, rest.trim_start_matches(is_space)))
+}
+
+/// `MediaType.parseParameters`: its `HashMap`'s entries, in iteration
+/// order.
+fn parse_parameters(mut rest: &str) -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut order = crate::tika::jlang::HashMapOrder::default();
     while !rest.is_empty() {
         let (mut key, next) = rest.split_once(';').unwrap_or((rest, ""));
         rest = next;
@@ -126,12 +188,27 @@ fn parse_parameters(mut rest: &str) -> BTreeMap<String, String> {
             key = name;
             value = after;
         }
-        let key = key.trim();
+        let key = java_trim(key);
         if !key.is_empty() {
-            parameters.insert(key.to_owned(), unquote(value.trim()).to_owned());
+            let value = unquote(java_trim(value)).to_owned();
+            let units: Vec<u16> = key.encode_utf16().collect();
+            match order.put(&units, entries.len(), |other| entries[other].0 == key) {
+                Some(existing) => entries[existing].1 = value,
+                None => entries.push((key.to_owned(), value)),
+            }
         }
     }
-    parameters
+    order.order().map_or(entries.clone(), |indices| {
+        indices
+            .into_iter()
+            .map(|index| entries[index].clone())
+            .collect()
+    })
+}
+
+/// `String.trim`: every character at or below U+0020.
+fn java_trim(text: &str) -> &str {
+    text.trim_matches(|c: char| c <= ' ')
 }
 
 /// `MediaType.unquote`.

@@ -78,6 +78,16 @@ pub fn detect(
         .unwrap_or_else(|| "application/octet-stream".to_owned()))
 }
 
+/// `TypeDetector.detect` as `AutoDetectParser` writes it back to
+/// `Content-Type`: `MediaType.parse(hint).toString()`, or
+/// `application/octet-stream` for no hint or one that does not parse.
+pub(crate) fn type_detector(hint: Option<&str>) -> String {
+    hint.and_then(MediaType::parse).map_or_else(
+        || "application/octet-stream".to_owned(),
+        |parsed| parsed.to_string(),
+    )
+}
+
 /// `CompositeParser.getParser`'s lookup: the normalized type, then each
 /// supertype in turn, until `parser_for` knows one. `None` for the
 /// fallback parser.

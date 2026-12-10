@@ -255,7 +255,11 @@ limits, text and metadata counts):
   bookmarks, AcroForm, annotations, mutations, and an inflation bomb that
   trips `SecureContentHandler`'s ratio check. 3168 comparisons agree, 0
   refused, 0 differ.
-- `pdf-xmp/`: 82 crafted XMP packets. 81 agree, 0 differ; 1 refused only because the test charset table lacks ISO-8859-15.
+- `pdf-xmp/`: 82 crafted XMP packets, all agree.
+- `pdf-gaps/`: 68 documents for embedded files, the AcroForm fixup, XFA,
+  dates and XMP encodings, plus 510 PDFBox and 56 jempbox date vectors.
+  67 agree; 1 refused as `JvmHistory` (an identity hash code in
+  `COSDictionary.toString`).
 - Each layer has its own vectors from the image's PDFBox: `pdf-filter/`
   (4047), `pdf-crypt/` (9 documents, 1519 handlers), `pdf-font-data/`,
   `pdf-parser/` (529 cases, 6 refused), `pdf-font/` (24,720 lines,
@@ -264,9 +268,21 @@ limits, text and metadata counts):
 
 Closed since the first port:
 
-- XMP is parsed as Tika's `XMLReaderUtils.buildDOM` parses it, so
-  comments, CDATA, entity references and DOCTYPEs are handled. Dates
-  follow jempbox under the image's `en_US`/`GMT` defaults.
+- XMP is parsed as Tika's `XMLReaderUtils.buildDOM` parses it, over the
+  Xerces port's lexical events (`sax::parse_dom`): any encoding the image
+  decodes, comments, CDATA sections and empty entity reference nodes.
+- Dates: PDFBox's `DateConverter` and jempbox's, in full, over ports of
+  `GregorianCalendar` (hybrid, lenient and not), `SimpleDateFormat`
+  (English names, `DecimalFormat` numbers, zone names, the default
+  century) and `java.util.TimeZone` (the image's tzdb, `javatime/zones.txt`).
+- Embedded files and file-attachment annotations go through
+  `ParsingEmbeddedDocumentExtractor` (name trees in JDK 21 `HashMap`
+  order, tree bins included); `AcroFormDefaultsProcessor` changes shared
+  objects in place; field value streams, non-ASCII button digits,
+  octal-escaped metadata and `COSBase.toString` are exact.
+- XFA: `XFAExtractor` over the JDK's `StAX` reader (`sax::parse_stax`:
+  fresh buffers, 64000 entity expansions, external DTDs and entities
+  refused by `accessExternalDTD`), then Tika's AcroForm fallback.
 - `cos::Real` keeps the `BigDecimal`'s float, double and `long` values, so
   `COSFloat.intValue` is exact.
 - The brute-force repair paths are ported, including JDK 21's `HashMap`
@@ -369,15 +385,10 @@ outcome depends on something froe cannot know.
 **froe's gaps** (`ExtractionError::Unsupported`):
 
 - **PDF:** DCT data that starts a JPEG (libjpeg); `/Adobe.PubSec`; a
-  string `/Subtype (Image)`; an `/Encrypt /Filter` string outside
-  printable ASCII; embedded files and file-attachment annotations; XFA;
-  `AcroFormDefaultsProcessor` changing shared resources; a field value
-  stream's `toTextString`; `Integer.parseInt` of non-ASCII digits (button
-  values, XMP integers, `uniXXXX` glyph names); dates `DateConverter` or
-  jempbox parse outside the canonical forms, the years 1583–9999 or
-  ASCII; an octal-escaped metadata value; an XMP packet in an encoding
-  the port does not decode or whose markup scan disagrees with the parse;
-  `COSFloat`/`COSArray`/`COSDictionary` `toString`; a non-ASCII
+  string `/Subtype (Image)` (`page/resources.rs`: the `PDImageXObject`
+  constructor's JPX repair); an `/Encrypt /Filter` string outside
+  printable ASCII; `Integer.parseInt` of non-ASCII digits in `uniXXXX`
+  glyph names; a non-ASCII
   `PDFDocEncoding` font string; a `HashMap` bin that becomes a tree; the
   hash order of more than 1M CID widths; a multi-unit diacritic or one
   without an NFKC entry; text or a Unicode mapping with an unpaired

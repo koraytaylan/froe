@@ -6,10 +6,7 @@
 
 mod date;
 mod dom;
-mod encoding;
-mod markup;
 mod schema;
-mod simple_date;
 
 use super::Pdf;
 use super::information::{add_property, decode};
@@ -93,8 +90,7 @@ pub(super) fn extract(
     };
     let dom = match Dom::parse(&bytes, charsets) {
         Ok(dom) => dom,
-        Err(dom::Failure::Parse(error)) => return record(metadata, error),
-        Err(dom::Failure::Unsupported(reason)) => return Err(PdfError::Unsupported(reason)),
+        Err(error) => return record(metadata, error),
     };
     if let Some(dublin_core) = schema_by_class(&dom, Class::DublinCore) {
         multilingual(metadata, &DESCRIPTION, &dublin_core)?;
@@ -134,7 +130,7 @@ pub(super) fn extract(
 /// `loadDOM`'s catch: an `IOException` or `SAXException` is recorded
 /// (`EmbeddedDocumentUtil.recordException`) and there is no DOM; a
 /// `RuntimeException` escapes.
-fn record(metadata: &mut Metadata, error: SaxError) -> PdfResult<()> {
+pub(super) fn record(metadata: &mut Metadata, error: SaxError) -> PdfResult<()> {
     match error {
         SaxError::Parse(message) => add(metadata, &names::EXCEPTION_WARNING, &message),
         SaxError::Other(message)
@@ -145,9 +141,8 @@ fn record(metadata: &mut Metadata, error: SaxError) -> PdfResult<()> {
         }
         SaxError::Other(message) => Err(PdfError::Runtime(message)),
         SaxError::Undecidable(cause, reason) => Err(PdfError::Undecidable(cause, reason)),
-        SaxError::Handler(_) => Err(PdfError::Unsupported(
-            "a DOM build the handler stopped".to_owned(),
-        )),
+        // The DOM builder never stops the parse.
+        SaxError::Handler(halt) => Err(PdfError::Handler(halt)),
     }
 }
 
@@ -200,21 +195,18 @@ fn set_text(metadata: &mut Metadata, property: &Property, value: Option<String>)
         && !java_trim(&value).is_empty()
     {
         let decoded = decode(&value)?;
-        metadata.set(property, decoded);
+        metadata.set(property, &decoded);
     }
     Ok(())
 }
 
 /// `setNotNull(property, Calendar)` of a date property, whose
 /// `IOException` Tika swallows.
-fn set_date(metadata: &mut Metadata, property: &Property, text: Option<&str>) -> PdfResult<()> {
-    match date::to_calendar(text) {
-        Ok(Some(date)) if metadata.get(property.name).is_none() => {
-            metadata.set(property, &date);
-            Ok(())
-        }
-        Ok(_) | Err(Failure::Io) => Ok(()),
-        Err(Failure::Unsupported(error)) => Err(error),
+fn set_date(metadata: &mut Metadata, property: &Property, text: Option<&str>) {
+    if let Ok(Some(date)) = date::to_calendar(text)
+        && metadata.get(property.name).is_none()
+    {
+        metadata.set(property, &date);
     }
 }
 
@@ -229,9 +221,9 @@ fn extract_basic(metadata: &mut Metadata, basic: &Schema<'_>) -> PdfResult<()> {
         basic.text_property("rdf:about"),
     )?;
     set_text(metadata, &Property::text("xmp:Label"), text("Label"))?;
-    set_date(metadata, &CREATE_DATE, text("CreateDate").as_deref())?;
-    set_date(metadata, &MODIFY_DATE, text("ModifyDate").as_deref())?;
-    set_date(metadata, &METADATA_DATE, text("MetadataDate").as_deref())?;
+    set_date(metadata, &CREATE_DATE, text("CreateDate").as_deref());
+    set_date(metadata, &MODIFY_DATE, text("ModifyDate").as_deref());
+    set_date(metadata, &METADATA_DATE, text("MetadataDate").as_deref());
     for identifier in basic
         .bag_list(&basic.name("Identifier"))
         .unwrap_or_default()
@@ -316,7 +308,6 @@ fn history_event(metadata: &mut Metadata, media: &Schema<'_>, event: usize) -> P
         match date::to_calendar(Some(&when)) {
             Ok(date) => values[2] = date,
             Err(Failure::Io) => break 'getters,
-            Err(Failure::Unsupported(error)) => return Err(error),
         }
         values[3] = media.child_value(event, "stEvt:softwareAgent");
     }

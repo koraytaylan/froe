@@ -85,6 +85,23 @@ pub(crate) trait ContentHandler {
     fn end_document(&mut self) -> Step {
         Ok(())
     }
+    /// `XMLDocumentHandler.comment` in the document (not the DTD).
+    fn comment(&mut self, _units: &[u16]) -> Step {
+        Ok(())
+    }
+    /// `startCDATA`.
+    fn start_cdata(&mut self) -> Step {
+        Ok(())
+    }
+    /// `endCDATA`.
+    fn end_cdata(&mut self) -> Step {
+        Ok(())
+    }
+    /// `startGeneralEntity` of a reference in content that
+    /// [`parse_dom`] keeps as a node, its replacement text unread.
+    fn entity_reference(&mut self, _name: &str) -> Step {
+        Ok(())
+    }
     /// Total input bytes Xerces has read so far (`SecureContentHandler`'s
     /// ratio).
     fn bytes_read(&mut self, _total: u64) {}
@@ -123,7 +140,53 @@ pub(crate) fn parse_stream(
     handler: &mut dyn ContentHandler,
     _charsets: &dyn JavaCharsets,
 ) -> Result<(), SaxError> {
-    let mut parser = Parser::new(Rewindable::new(stream), handler);
+    run(&mut Parser::new(Rewindable::new(stream), handler))
+}
+
+/// The parse `DocumentBuilder.parse` makes for Tika's
+/// `DocumentBuilderFactory` (`setExpandEntityReferences(false)`, so
+/// `create-entity-ref-nodes`): JDK 21's scanner then reports a declared
+/// (or excusably undeclared) general entity reference in content through
+/// [`ContentHandler::entity_reference`] alone and never reads its
+/// replacement text. Comments and CDATA sections reach the lexical hooks.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub(crate) fn parse_dom(
+    bytes: &[u8],
+    handler: &mut dyn ContentHandler,
+    _charsets: &dyn JavaCharsets,
+) -> Result<(), SaxError> {
+    let mut stream = SliceStream::new(bytes);
+    let mut parser = Parser::new(Rewindable::new(&mut stream), handler);
+    parser.entity_reference_nodes = true;
+    run(&mut parser)
+}
+
+/// The events `XMLStreamReader.next()` returns for the reader
+/// `XMLReaderUtils.getXMLInputFactory()` creates (the JDK's SJSXP, which
+/// drives the same Xerces scanner): entity references replaced, a new
+/// reader's fresh buffers, the JDK's limit of 64000 entity expansions, and
+/// any external DTD or entity refused, as the image's `accessExternalDTD`
+/// refuses them. Character data, CDATA sections and element-content
+/// whitespace (`SPACE`) arrive as [`ContentHandler::characters`],
+/// [`ContentHandler::start_cdata`] and
+/// [`ContentHandler::ignorable_whitespace`].
+///
+/// # Errors
+///
+/// As [`parse`]: [`SaxError::Parse`] where `next()` throws an
+/// `XMLStreamException`.
+pub(crate) fn parse_stax(bytes: &[u8], handler: &mut dyn ContentHandler) -> Result<(), SaxError> {
+    let mut stream = SliceStream::new(bytes);
+    let mut parser = Parser::new(Rewindable::new(&mut stream), handler);
+    parser.stax = true;
+    run(&mut parser)
+}
+
+/// Scans the document with `parser`.
+fn run(parser: &mut Parser<'_, '_>) -> Result<(), SaxError> {
     let result = parser
         .setup_document_entity()
         .and_then(|()| parser.determine_doc_version())

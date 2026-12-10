@@ -8,7 +8,8 @@ use super::lookup::{self, Node};
 use super::strings::text_string;
 use super::{Extraction, Pdf, dates};
 use crate::tika::metadata::Property;
-use crate::tika::pdf::cos::{Object, PdfError, PdfResult};
+use crate::tika::pdf::cos::{Object, PdfError, PdfResult, Stream};
+use crate::tika::pdf::filter::decode_stream;
 
 /// `TikaCoreProperties.HAS_SIGNATURE`.
 const HAS_SIGNATURE: Property = Property::text("hasSignature");
@@ -39,10 +40,18 @@ fn inheritable(pdf: &Pdf<'_>, field: &Field, key: &str) -> PdfResult<Option<Obje
 pub(super) fn text_value(pdf: &Pdf<'_>, field: &Field) -> PdfResult<String> {
     match inheritable(pdf, field, "V")? {
         Some(Object::String(bytes)) => Ok(text_string(&bytes)),
-        Some(Object::Stream(_)) => Err(PdfError::Unsupported(
-            "COSStream.toTextString of a field value".to_owned(),
-        )),
+        Some(Object::Stream(stream)) => stream_text(pdf, &stream),
         _ => Ok(String::new()),
+    }
+}
+
+/// `COSStream.toTextString`: the decoded data as a `COSString`'s text, or
+/// "" when `createInputStream` throws an `IOException`.
+pub(super) fn stream_text(pdf: &Pdf<'_>, stream: &Stream) -> PdfResult<String> {
+    match decode_stream(stream, pdf.objects) {
+        Ok(bytes) => Ok(text_string(&bytes)),
+        Err(PdfError::Io(_)) => Ok(String::new()),
+        Err(other) => Err(other),
     }
 }
 
@@ -57,11 +66,6 @@ pub(super) fn button_value(pdf: &Pdf<'_>, field: &Field) -> PdfResult<String> {
         Some(Object::Array(array)) => string_array(pdf, &array)?,
         _ => Vec::new(),
     };
-    if !exports.is_empty() && !name.is_ascii() {
-        return Err(PdfError::Unsupported(
-            "Integer.parseInt of a non-ASCII button value".to_owned(),
-        ));
-    }
     if !exports.is_empty()
         && let Some(index) = java_parse_int(&name)
         && let Ok(index) = usize::try_from(index)
@@ -89,14 +93,11 @@ fn string_array(pdf: &Pdf<'_>, array: &[Object]) -> PdfResult<Vec<String>> {
         .collect()
 }
 
-/// `Integer.parseInt(text, 10)`: an optional sign and decimal digits
-/// within `int`.
-fn java_parse_int(text: &str) -> Option<i32> {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    text.strip_prefix('+').unwrap_or(text).parse().ok()
+/// `Integer.parseInt(text, 10)`: an optional sign and digits
+/// `Character.digit` reads (every BMP decimal digit) within `int`.
+pub(super) fn java_parse_int(text: &str) -> Option<i32> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    crate::java::parse_java_i32(&units)
 }
 
 /// `PDChoice.getValueAsString`: `Arrays.toString` of the field's own `/V`
@@ -132,7 +133,7 @@ impl Extraction<'_, '_, '_> {
         values.insert("location", lookup::string(objects, dictionary, "Location")?);
         values.insert("reason", lookup::string(objects, dictionary, "Reason")?);
         if let Some(Object::String(bytes)) = lookup::item(objects, dictionary, "M")?
-            && let Some(date) = dates::signature_date(&text_string(&bytes))?
+            && let Some(date) = dates::signature_date(&text_string(&bytes))
         {
             values.insert("date", Some(date));
         }
