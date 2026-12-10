@@ -164,6 +164,8 @@ fn compared_exactly(name: &str) -> bool {
             extension,
             Some(
                 "del"
+                    | "cfe"
+                    | "cfs"
                     | "si"
                     | "doc"
                     | "pos"

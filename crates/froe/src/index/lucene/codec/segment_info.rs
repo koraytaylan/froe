@@ -250,6 +250,42 @@ fn descriptor_files(created: &[String], segment: &str) -> Vec<String> {
     set.iter().map(str::to_owned).collect()
 }
 
+/// The order `IndexWriter.createCompoundFile` copies a segment's files in,
+/// which is also the order `CompoundFileWriter` lists them in `.cfe`:
+/// `SegmentInfo.files()`, a `new HashSet<>(created)` of the files the
+/// segment's writers created, iterated as a JDK `HashSet` iterates.
+///
+/// Within a bucket a `HashSet` keeps insertion order, so the files go in
+/// in the order their writers create them: a flush writes stored fields
+/// (`.fdt`, `.fdx`, from its first document), then doc values, postings
+/// (`.doc`, `.pos`, `.pay`, then `.tim`, `.tip`), norms and `.fnm`
+/// (`DocFieldProcessor.flush`); a merge (`SegmentMerger.merge`) stored
+/// fields, postings, doc values, norms and `.fnm`. Every `.cfe` the
+/// pinned image wrote in the probe scripts follows this.
+fn compound_order(mut created: Vec<String>, merged: bool) -> Vec<String> {
+    let rank = |name: &str| -> usize {
+        let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let flush = [
+            "fdt", "fdx", "dvd", "dvm", "doc", "pos", "pay", "tim", "tip", "nvd", "nvm",
+        ];
+        let merge = [
+            "fdt", "fdx", "doc", "pos", "pay", "tim", "tip", "dvd", "dvm", "nvd", "nvm",
+        ];
+        let table = if merged { merge } else { flush };
+        table
+            .iter()
+            .position(|candidate| *candidate == extension)
+            .unwrap_or(table.len())
+    };
+    created.sort_by_key(|name| rank(name));
+    let capacity = (created.len() * 4 / 3 + 1).max(16);
+    let mut set = crate::java_hash::JavaHashSet::with_initial_capacity(capacity);
+    for name in created {
+        set.insert(name);
+    }
+    set.iter().map(str::to_owned).collect()
+}
+
 /// [`assemble_segment`] with the compound decision and diagnostics of
 /// `options`: loose, every file — `.fnm` last, as `SegmentMerger` writes it
 /// — is written under its own name.
@@ -297,13 +333,32 @@ pub fn assemble_segment_with(
         return Ok(descriptor);
     }
     let mut sources = outputs.files;
+    let field_infos_name = format!("{segment}.fnm");
+    let order = if options.java_file_order {
+        let merged = options
+            .diagnostics
+            .iter()
+            .any(|(key, value)| key == "source" && value == "merge");
+        let mut created: Vec<String> = sources.iter().map(|(name, _)| name.clone()).collect();
+        created.push(field_infos_name.clone());
+        compound_order(created, merged)
+    } else {
+        std::iter::once(field_infos_name.clone())
+            .chain(sources.iter().map(|(name, _)| name.clone()))
+            .collect()
+    };
     let mut entries = Vec::new();
     let mut failure = None;
     directory.write_file(&format!("{segment}.cfs"), &mut |sink| {
         let mut writer = CompoundFileWriter::new(sink)?;
-        writer.add(&format!("{segment}.fnm"), &mut field_infos.as_slice())?;
-        for (name, source) in &mut sources {
-            writer.add(name, source)?;
+        for name in &order {
+            if *name == field_infos_name {
+                writer.add(name, &mut field_infos.as_slice())?;
+            } else if let Some((_, source)) =
+                sources.iter_mut().find(|(candidate, _)| candidate == name)
+            {
+                writer.add(name, source)?;
+            }
         }
         let (_, written) = writer.finish();
         entries = written;

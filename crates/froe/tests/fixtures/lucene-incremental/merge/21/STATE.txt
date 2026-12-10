@@ -11,4 +11,4 @@ file _m.tip 117
 file segments.gen 20
 file segments_l 81
 generation=21 version=52 counter=23
-seg _m docs=19 delGen=-1 delCount=0 cfs=false size=1758 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, mergeMaxNumSegments=-1, os.arch=amd64, source=merge, mergeFactor=10, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861382550}
+seg _m docs=19 delGen=-1 delCount=0 cfs=false size=1758 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, mergeMaxNumSegments=-1, os.arch=amd64, source=merge, mergeFactor=10, os.version=7.1.10-200.fc44.aarch64, timestamp=1796885028009}
