@@ -100,6 +100,21 @@ fn seeded_fuzz_matches_the_probe() {
     compare_rules(&load("wp9-collator/collator-fuzz-seed-20261213.tsv.gz"));
 }
 
+#[test]
+fn supplementary_planes_alias_as_the_probe() {
+    compare_rules(&load("wp9-collator/collator-planes.tsv.gz"));
+}
+
+#[test]
+fn lone_surrogates_match_the_probe() {
+    compare_rules(&load("wp9-collator/collator-surrogates.tsv.gz"));
+}
+
+#[test]
+fn expanding_reset_grid_matches_the_probe() {
+    compare_rules(&load("wp9-collator/collator-resets-stride-20.tsv.gz"));
+}
+
 /// The root collator's TERTIARY keys at NO and FULL decomposition.
 fn compare_points(file: &VectorFile) {
     let root = collator_of(None).expect("the root collator");

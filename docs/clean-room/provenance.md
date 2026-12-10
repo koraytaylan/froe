@@ -1918,3 +1918,39 @@ Copy this section for each work package.
   `data/jdk/osgi-classes.txt` (the R19–R23 files were already deleted). A
   second such search was refused by the session's permission guard.
 - **Similarity review:** pending.
+
+### WP9 follow-up — planes, lone surrogates, expanding-reset grid (2026-12-11)
+
+- **Session:** the same agent session as WP9, on the lead's request
+  after the WP9 merge. Same rules: public-API probes only, no OpenJDK
+  source, no old ports, no quarantined docs. `collator.rs` (inventory
+  R23b, pending its own rewrite) was not edited.
+- **Probe:** three new `CollatorProbe.java` modes. `planes [all]`: a
+  supplementary code point from every plane 1–16 (3 low halves, or 9
+  with `all`) in single entries, contractions (first and last place),
+  resets, expanding resets and extensions, keyed with the same low bits
+  in every other plane and in the BMP. `surrogates`: lone high and low
+  surrogates (U+D800, U+DBFF × U+DC00, U+DFFF) as entries, inside
+  contractions, in resets and extensions (31 rule shapes), keyed for 35
+  text shapes mixing lone units, a pair and letters. `resets [STRIDE]`:
+  7 base lists × all 120 reset texts of length 1–4 over `a`, `b`, `q` ×
+  4 relations × 14 following-entry kinds (including a second reset and a
+  reset replaced by another).
+- **Committed vectors:** `collator-planes.tsv.gz` (8,016 cases),
+  `collator-surrogates.tsv.gz` (4,284), `collator-resets-stride-20.tsv.gz`
+  (23,646; every 20th of the 47,040 rule sets), and 4 new hand rules
+  (`collator-hand.tsv.gz`, now 28,174 cases).
+- **Local runs (not committed):** `planes all` (23,696 cases) and
+  `resets 1` (490,728 cases) match. Hold-out fuzz seed 3007 (565,204
+  cases) found one rule: a reset replaced by the next reset still
+  becomes the entry before, so the second reset never "names the last
+  entry" (`questions/wp9.md`, §5 adjacency row); fixed in `rules.rs`.
+  A further fresh seed, 3008 (565,006 cases), then matched with no
+  change, and seeds 3001–3006 plus the full display and code-point
+  sweeps (3,572,945 cases) were re-run after the fix: all match.
+- **Findings:** plane aliasing is `code point & 0x3FFFF` in every plane,
+  as already implemented: planes 4, 8, 12 and 16 fall on the BMP slot of
+  their low 16 bits (with `< a < U+101234 < b`, U+1234 sorts as
+  U+101234). Lone surrogates needed no change. `key()` needed no
+  behaviour change.
+- **Contamination incidents:** none.
