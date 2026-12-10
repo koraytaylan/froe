@@ -17,8 +17,8 @@ sequence of 16-bit units, not Rust `String`s.
 |---|---|---|---|
 | Tika parsers via `crate::tika::JavaCharsets`, `tika::charsets::decode_fixed`, PDF (`tika/pdf/extract/utf8.rs`, `pdf/parser/objects.rs`, `pdf/parser/pages.rs`, `pdf/extract/strings.rs`, `pdf/text/strings.rs`, `pdf/font_data/cmap/java_text.rs`), RTF (`tika/rtf/codepages.rs` names) | "decode a whole byte array" (`new String(bytes, cs)` / `CharsetDecoder.decode(ByteBuffer)` with REPLACE) | REPLACE | whole input at once, then flush |
 | HTML/text extraction (`tika_text/mod.rs`, `tika_text/csv_sniffer.rs`), MIF (`tika/mif/mod.rs`), Tika text-and-CSV registry (`tika/registry/text_and_csv.rs`) | `InputStreamReader` + `BufferedReader` (`read()`, `read(cbuf,off,len)`, `mark(1)`, `reset()`, `ready()`), any charset an HTML `meta` or `Content-Type` names | REPLACE | streamed; the blob stream's `available()` is either "all remaining" or always 0; zip-entry streams that may throw at their end |
-| Xerces XML (`tika/xml/decoder.rs`, `tika/xml/input.rs` JDK part) | `InputStreamReader`, optionally wrapped in `BufferedReader` (no mark), single-character and chunked reads | REPLACE | streamed over Xerces' rewindable stream, whose `available()` changes during the parse |
-| Hyphenation grammar reader (`index/lucene/analysis/custom/charsets/mod.rs`, `filters/compound/hyphenation/xml/java_reads.rs`, `decode.rs`) | `InputStreamReader(stream, name)`, name lookup, "unsupported encoding" | REPLACE | streamed over Xerces' stream |
+| Xerces XML (`tika/xml/java_reader.rs`, `tika/xml/input.rs` JDK part) | `InputStreamReader`, optionally wrapped in `BufferedReader` (no mark), single-character and chunked reads | REPLACE | streamed over Xerces' rewindable stream, whose `available()` changes during the parse |
+| Hyphenation grammar reader (`index/lucene/analysis/custom/charsets/mod.rs`, `filters/compound/hyphenation/xml/jdk_reader.rs`, `decode.rs`) | `InputStreamReader(stream, name)`, name lookup, "unsupported encoding" | REPLACE | streamed over Xerces' stream |
 | Hunspell (`index/lucene/analysis/language/hunspell/charset.rs`) | `Charset.forName` (with exact exception class + message), `InputStreamReader(stream, charset.newDecoder())`, `BufferedReader.readLine` | REPORT (throws first error) | streamed, `available()` = remaining |
 | Lucene word lists / synonyms (`index/lucene/analysis/custom/resources.rs`) | UTF-8 only; both REPORT (`IOUtils.getDecodingReader`) and REPLACE readers; `readLine` | both | streamed, `available()` = remaining |
 
@@ -36,8 +36,13 @@ custom replacement strings.
    `Charset.aliases()`, public API).
 2. A name resolves when it equals a canonical name or an alias ignoring
    ASCII case only (no Unicode case folding, no trimming, no
-   punctuation normalisation: `UTF8` resolves because it is an alias,
-   `utf_8` because `UTF_8` is one; `utf 8` does not).
+   punctuation normalisation: `UTF8` resolves because it is an alias;
+   `utf 8` does not). `utf_8` does **not** resolve: `UTF_8` is not among
+   the image's aliases of `UTF-8`, so `Charset.forName("utf_8")` throws
+   `UnsupportedCharsetException: utf_8` and `new InputStreamReader(in,
+   "utf_8")` throws `UnsupportedEncodingException: utf_8` (probed by
+   WP4a: `for-name/1932`, `reader-name/6` in
+   `src/java_charset/data/names.tsv`; `questions/wp4a.md`).
 3. When no charset matches:
    - `null` -> `IllegalArgumentException("Null charset name")`
      (not reachable from froe consumers, listed for completeness).
@@ -88,6 +93,23 @@ a *malformed* error of length *n*; an *unmappable* error of length *n*.
 - **Output room:** a character that needs two units is never split; a
   decoder with room for only one unit stops before it. This is
   observable through `InputStreamReader` read sizes (2.4).
+- **Error versus full output (REPORT):** when the output fills just as
+  the next sequence is erroneous, whether the decoder reports the error
+  or overflow first differs by family, and a reporting reader shows it
+  (it throws in the read that meets the error, 2.4 item 6). WP4a probed
+  its families (`reader.tsv.gz`, the `*-report` readers;
+  `questions/wp4a.md`):
+  - single-byte charsets stop for room before looking at the next byte,
+    even an erroneous one;
+  - UTF-8 stops for room before a two-byte form whose bytes are all
+    present, even a malformed one; a three-byte form checks its bytes
+    first; a four-byte form checks its second and third bytes, then the
+    room for a surrogate pair, then its fourth byte;
+  - UTF-16 and UTF-32 report malformed input before checking room.
+
+  **WP4b:** the multi-byte families' order is not yet probed. Pin it per
+  family with reporting reads whose output fills exactly at an erroneous
+  sequence (single and double units), before relying on any order.
 
 ### 2.3 Decoder families
 
@@ -259,8 +281,8 @@ context rules; these are observable and must be pinned by vectors:
 - **End of stream differs by API**: a whole-array decode writes a held
   character at the end (`41 A1` -> `0041 0901`); `InputStreamReader`
   drops it (`41 A1` -> `0041`), because the reader resets rather than
-  flushes at end of stream (pinned by `java_charset/complete.rs`
-  test `flushes_the_character_iscii91_holds_back`).
+  flushes at end of stream (pinned by `java_charset/tests/mod.rs`
+  test `the_earlier_port_families_decode_through_the_driver`).
 
 #### 2.3.15 x-JISAutoDetect
 Decodes Japanese text in an encoding it guesses once per stream:
@@ -545,12 +567,15 @@ All probes run in the image with public API only
    inputs whose first fill ends at various points; record exception
    messages.
 8. **Differential random corpus**: the SplitMix64 generator already in
-   `java_charset/tests.rs` / `GenerateCharsetVectors.java` (hashes of
+   `java_charset/tests/mod.rs` / `GenerateCharsetVectors.java` (hashes of
    random 4 000–70 000-byte inputs, both availabilities).
 
 ## 5. Data that stays and data to regenerate
 
-- `crates/froe/src/java_charset/data/charsets.bin` is a reflection dump
+- `crates/froe/src/java_charset_legacy/data/charsets.bin` (moved there by
+  WP4a; WP4a's own families use the probe-generated
+  `java_charset/data/single-byte.tsv` and `names.tsv`, and only the
+  earlier port's multi-byte decoders still read it) is a reflection dump
   of JDK decoder **private fields** (field names, row-sharing identity,
   internal probe methods); its key layout mirrors JDK internals. The
   mapping *data* is permissible, but the clean implementation should
@@ -564,8 +589,9 @@ All probes run in the image with public API only
 
 ## 6. Existing tests that must keep passing
 
-- `crates/froe/src/java_charset/tests.rs` (all four vector tests),
-  `java_charset/complete.rs` tests.
+- `crates/froe/src/java_charset/tests/` (the `hashes`, `malformed` and
+  `roundtrip` vector tests in `fixtures.rs`, the WP4a probe corpora in
+  `probes.rs` and `reader.rs`, and the multi-byte checks in `mod.rs`).
 - `crates/froe/src/tika/charsets.rs` tests; `tika/rtf/tests.rs`;
   `tika/pdf/extract/utf8.rs` tests; `tika/xml/decoder_tests.rs`;
   `tika_text/tests.rs`; `tika/mif/extractor.rs` tests.

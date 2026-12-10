@@ -37,4 +37,4 @@ the spec, the probe won (process.md §2.3), recorded under Corrections.
 
 | Spec statement | Probe and case id | Observed behaviour | Spec amended |
 |---|---|---|---|
-| §2.1.2: "`utf_8` [resolves] because `UTF_8` is one [an alias]" | `CharsetTablesProbe names`, `for-name/1932` and `reader-name/6` in `src/java_charset/data/names.tsv` | `Charset.forName("utf_8")` throws `java.nio.charset.UnsupportedCharsetException: utf_8`; `new InputStreamReader(in, "utf_8")` throws `java.io.UnsupportedEncodingException: utf_8`. `UTF_8` is not among the image's aliases of `UTF-8`. | No. The implementation follows the probe; the analyst should amend §2.1.2. |
+| §2.1.2: "`utf_8` [resolves] because `UTF_8` is one [an alias]" | `CharsetTablesProbe names`, `for-name/1932` and `reader-name/6` in `src/java_charset/data/names.tsv` | `Charset.forName("utf_8")` throws `java.nio.charset.UnsupportedCharsetException: utf_8`; `new InputStreamReader(in, "utf_8")` throws `java.io.UnsupportedEncodingException: utf_8`. `UTF_8` is not among the image's aliases of `UTF-8`. | Yes: §2.1.2 amended by the dirty-room analyst, 2026-12-10. The implementation follows the probe. |

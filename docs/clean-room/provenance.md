@@ -11,7 +11,7 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Pending (analyst) |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 
@@ -174,74 +174,28 @@ Copy this section for each work package.
   `scripts/GenerateRegexTables.java` grep output.
 - **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
   dirty-room analyst session that wrote the inventory and did WP-L.
-  - **Reviewed:**
-    - `src/java/unicode/{mod,character,normalizer}.rs`;
-    - `filters/collation/decomposition.rs`;
-    - the new `regex/normalization.rs`, `custom/jdk_character.rs` and
-      `tika/pdf/font_data/unicode/mod.rs`.
-  - **Compared against the deleted or replaced ports (as of `7c92647`):**
-    - `filters/collation/normalizer.rs` (R24);
-    - the old `regex/normalization.rs`, `regex/unicode/mod.rs` and
-      `custom/jdk_character.rs`;
-    - the PDF table lookups.
-  - **Compared against the OpenJDK `jdk-21.0.10+7` sources:**
-    - `NormalizerImpl`, `NormalizerBase`, `Normalizer2` and
-      `Norm2AllModes`;
-    - `java.text.Normalizer`;
-    - `sun.text.ComposedCharIter`;
-    - `CharacterData`, `CharacterDataLatin1`, `CharacterData00` and
-      `CharacterData01` (templates);
-    - `GenerateCharacter`.
-  - **Identifiers.** Every name shared with the JDK is one of:
-    - a public API name: the `Character` type constants, method names
-      such as `isJavaIdentifierPart` and `toTitleCase`, and
-      `Normalizer`;
-    - a UCD property name (`Emoji_Modifier_Base`, …);
-    - a UAX #15 term (`starter`, `compose`, `decompose`);
-    - a Unicode §3.12 Hangul constant.
-
-    The names shared with the old ports fall into two groups:
-    - the callers' API, which process.md §2.2.6 requires keeping:
-      `combining_class`, `canonical_decomposition`,
-      `composed_characters`, `normalized_code_points`, `compose_pair`;
-    - names from the keep-classified regex module the session was
-      allowed to read: `order_canonically`, and the Hangul names
-      `LEADING_FIRST`, `VOWEL_FIRST` and `TRAILING_COUNT`.
-
-    `TRAILING_BASE` also appears in the deleted R24 port. It is the
-    Unicode Standard's `TBase` in English, so it is not evidence of
-    copying. No JDK-internal identifier appears: no `norm16`, trie,
-    `compositionsList`, `CharacterData` or `A[]`/`B[]` property words.
-  - **Constants and tables.** All data comes from one of three sources:
-    - `normalization.txt`, generated from the UCD files;
-    - `character.txt`, from the public-API probe;
-    - the Javadoc's literal ranges (the `isWhitespace` and
-      `isIdentifierIgnorable` ranges, the ASCII case fast paths).
-
-    No table of the old ports or the JDK is carried over.
-  - **Control structure.**
-    - **Normaliser:** a textbook UAX #15 pipeline. It expands
-      decompositions recursively into hash maps, stably sorts each run of
-      non-starters (§9), and composes by D117, using a "highest class
-      since the starter" test. The JDK's ICU instead decomposes and
-      composes in place through a trie, with norm16 values and
-      compositions lists. The R24 port and the new code both stably sort
-      the runs of non-starters; that is the algorithm UAX #15 defines, not
-      a mirrored structure. The new composition test is formulated
-      differently from both the old regex code and ICU.
-    - **Character:** a lookup in a run table over the probe dump, with
-      Javadoc-defined derived predicates. This is unrelated to the JDK's
-      `CharacterData*` property words.
-  - **Behavioural note (not a similarity finding).** The R24 port limited
-    `composed_characters` to the JDK's internal scan ranges. The new list
-    includes every canonically decomposable code point. The only one
-    outside those ranges is U+11938, whose decomposition is supplementary.
-    Probed in the image, a custom `RuleBasedCollator` mapping U+11935 and
-    U+11930 does not give U+11938 their order under `NO_DECOMPOSITION`.
-    froe agrees: its rule builder never adds an expansion for a
-    supplementary decomposition. There is no observable difference, so no
-    action is needed. WP9 should keep that behaviour covered.
-  - **Result:** no region needs an independent rewrite.
+  - **Reviewed:** `src/java/unicode/{mod,character,normalizer}.rs`,
+    `filters/collation/decomposition.rs`, and the new
+    `regex/normalization.rs`, `custom/jdk_character.rs` and
+    `tika/pdf/font_data/unicode/mod.rs`.
+  - **Compared against:** the deleted or replaced ports as of `7c92647`
+    (R24 and the old regex, custom-analysis and PDF lookups), and the
+    OpenJDK `jdk-21.0.10+7` sources of the normaliser and of `Character`.
+  - **Result:** no region needs an independent rewrite. The identifiers
+    shared with the old ports are the callers' API (§2.2.6) or names from
+    the keep-classified regex module the session was allowed to read. All
+    data comes from the UCD files, the public-API probe or the Javadoc.
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+  - **Behavioural note (not a similarity finding).** The new
+    `composed_characters` list includes every canonically decomposable
+    code point. The old port's list was narrower and differs only at
+    U+11938, whose decomposition is supplementary. Probed in the image, a
+    custom `RuleBasedCollator` gives U+11938 no order from its
+    decomposition under `NO_DECOMPOSITION`, and froe agrees, so there is
+    no observable difference. WP9 should keep that behaviour covered.
 
 ## WP4a — Charsets part A
 
@@ -301,7 +255,57 @@ Copy this section for each work package.
 - **Full fuzz run (not committed):** `CharsetTablesProbe fuzz 7340711 1000000` (1,000,000
   cases, seed 7340711, 16 MB gzipped) compared through
   `FROE_WP4A_FUZZ` on 2026-12-10: 0 divergences.
-- **Similarity review:** pending (analyst).
+- **Follow-up after merge (dirty-room analyst, 2026-12-10):**
+  - **`spec-java-charsets.md` amended:**
+    - §2.1.2 now says `utf_8` does not resolve (the WP4a correction);
+    - §2.2 records the probed order of "error versus full output" under
+      REPORT, and notes that WP4b must probe it for its families;
+    - the stale paths in §1, §2.3.14, §4, §5 and §6 now point at
+      `tika/xml/java_reader.rs`, `hyphenation/xml/jdk_reader.rs`,
+      `java_charset/tests/` and `java_charset_legacy/data/charsets.bin`.
+  - **`crate::java_charset_legacy` pruned.** Only the multi-byte decoder
+    classes are reachable through `java_charset/legacy.rs`, as a test that
+    lists the decoder class of every legacy-routed charset confirmed. The
+    pruning:
+    - deleted `complete.rs`, `stream.rs`, `unicode.rs` and `tests.rs`;
+    - cut `single_byte.rs` down to the `SingleByte` lookup that the EUC-JP
+      decoders use, plus `UNMAPPABLE`;
+    - dropped the single-byte and Unicode arms of `decoder_for`;
+    - replaced `Charset` with one constructor, `decoder(name, report)`;
+    - moved `push_supplementary` into `hkscs.rs`;
+    - removed the `#[allow(dead_code, unreachable_pub, unused_imports)]`
+      on the module (clippy is clean without it).
+
+    The deleted `tests.rs` ran the same three corpora that
+    `java_charset/tests/fixtures.rs` now runs through the new driver. The
+    checks in the deleted `complete.rs` (Shift_JIS truncation, a GB18030
+    supplementary character, and ISCII91's flush against its stream drop)
+    moved to `java_charset/tests/mod.rs`.
+- **Similarity review (process.md §6): one finding.** Done on 2026-12-10
+  by the dirty-room analyst session.
+  - **Reviewed:**
+    `java_charset/{mod,names,decoder,legacy,table,utf8,utf16,utf32,reader,buffered,stream}.rs`,
+    `tika/xml/java_reader.rs` and `hyphenation/xml/jdk_reader.rs`.
+  - **Compared against:** the deleted R16/R17 bodies as of `7b60d42^`,
+    and the OpenJDK `jdk-21.0.10+7` sources of the decoders,
+    `InputStreamReader`, `BufferedReader` and `Charset`.
+  - **Clean:** everything except `buffered.rs`. The single-byte data is
+    probe-generated. The UTF decoders follow the Unicode Standard and the
+    RFCs, with error order as probed. `reader.rs` follows spec §2.4. The
+    adapters keep only the callers' API.
+  - **Finding: rewrite `java_charset/buffered.rs` independently.** Its
+    identifiers and control structure follow the JDK's beyond what spec
+    §2.5 and the Javadoc give. No observable behaviour is known to be
+    wrong, and the production paths do not exercise the affected part
+    today.
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+  - **Action:** a fresh clean-room session that has not read
+    `buffered.rs` rewrites it from spec §2.5 and the Javadoc, pinning
+    `readLine` and `ready()` around line terminators by probe first. The
+    remaining WP4a code stands.
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
@@ -446,52 +450,23 @@ Copy this section for each work package.
     the re-export.
 - **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
   dirty-room analyst session.
-  - **Reviewed:**
-    - `java_number/{mod,digits,integer,error,to_string,parse,big_decimal}.rs`;
-    - the façades in `tika/jlang/mod.rs`, `java/numbers.rs`,
-      `tika/javanum/mod.rs`, `tika/pdf/cos.rs` and
-      `index/lucene/analysis/custom/java.rs`.
-  - **Compared against the removed bodies (as of `7df531d`):**
-    - the R28/R29 `parse_int` of `custom/java.rs`, `jlang/mod.rs` and
-      `java/numbers.rs`;
-    - the old `jlang` `toString`.
-  - **Compared against the OpenJDK `jdk-21.0.10+7` sources:**
-    `DoubleToDecimal`, `FloatToDecimal`, `MathUtils`, `FloatingDecimal`,
-    `Integer`, `Long`, `NumberFormatException` and `BigDecimal`.
-  - **Identifiers.** Every name shared with the JDK is either a public API
-    name (`parseInt`, `compareTo`, `longValue`, `signum`, `scale`, …) or a
-    generic term of the trade (`significand`, `sticky`, `exponent`). None
-    of the JDK's internals appear: no `C_TINY`, `g1`/`g0`, `flog10pow2`,
-    `multmin`, `intCompact`, `MAX_COMPACT_DIGITS`, `HexFloatPattern` or
-    `forInputString`.
-  - **Integer parsing.** The removed R-entry bodies used the JDK's own
-    idiom: they accumulated negatively, against a `limit` with a
-    `limit / 10` pre-check, and flipped the sign at the end. The new
-    `parse_bounded` accumulates positively in `i128` against a bound that
-    depends on the sign. The structures differ.
-  - **`toString`.** The JDK runs Schubfach over precomputed power tables
-    (`DoubleToDecimal.toDecimal`). The new code starts from Rust's shortest
-    and two-digit formatting, as spec §2.2 allows. It adds an
-    exact-expansion test for even ties, which the probe corrections in
-    `questions/wp2.md` motivated. The layout follows spec §2.3. Nothing is
-    mirrored.
-  - **Parsing doubles.**
-    - Decimal literals use Rust's correctly rounded parser.
-    - Hexadecimal literals use a hand-written rounder. The JDK's uses a
-      regex (`HexFloatPattern`) and its own significand assembly.
-    - The hex digit reader (30 kept digits, a sticky flag, the
-      `in_fraction` bookkeeping) closely follows `parse_hex` in
-      `tika/javanum`. That module is keep-classified and independent, and
-      the implementer read it as a caller (§2.2.6). This is permitted
-      input, not JDK-derived.
-  - **`BigDecimal`.** The messages and the 18-unit threshold between the
-    two stray-character messages match the JDK. Both are observable: the
-    vectors cover input lengths 1–8 and 18 for one message and 19–21 for
-    the other. The threshold equals the JDK's internal
-    `MAX_COMPACT_DIGITS`, but the probe established it, so it is
-    black-box. The JDK parser's control structure (its compact and
-    inflated paths) is not reproduced.
-  - **Data.** The 37 BMP `Nd` zeros in `digits.rs` are Unicode 15.0 data,
-    taken from the probe's digit table. They are the same values as the
-    kept `java/numbers.rs` table.
+  - **Reviewed:** `java_number/{mod,digits,integer,error,to_string,parse,big_decimal}.rs`,
+    and the façades in `tika/jlang/mod.rs`, `java/numbers.rs`,
+    `tika/javanum/mod.rs`, `tika/pdf/cos.rs` and
+    `index/lucene/analysis/custom/java.rs`.
+  - **Compared against:** the removed R28/R29 bodies and the old `jlang`
+    `toString` as of `7df531d`, and the OpenJDK `jdk-21.0.10+7` sources
+    of `Double`/`Float` text conversion, `Integer`, `Long` and
+    `BigDecimal`.
   - **Result:** no region needs an independent rewrite.
+    - Every constant and message is justified by the spec or the probe
+      vectors. For example, the input length at which `BigDecimal`'s two
+      stray-character messages switch is covered at lengths 1–8 and 18
+      for one message and 19–21 for the other.
+    - The hexadecimal digit reader closely follows `parse_hex` in the
+      keep-classified `tika/javanum`, which the implementer read as a
+      caller (§2.2.6). That is permitted input.
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
