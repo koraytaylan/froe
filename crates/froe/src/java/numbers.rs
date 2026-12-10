@@ -64,33 +64,11 @@ pub(crate) fn parse_i32_field(fields: &JavaSplitFields<'_>, index: usize) -> i32
         .unwrap_or(-1)
 }
 
+/// `Integer.parseInt(value)` (radix 10) over UTF-16 units: `None` for its
+/// `NumberFormatException`. The crate's one implementation is
+/// [`crate::java_number::parse_int`].
 pub(crate) fn parse_java_i32(value: &[u16]) -> Option<i32> {
-    let (&first, _) = value.split_first()?;
-    let (negative, mut cursor, limit) = match first {
-        character if character == u16::from(b'-') => (true, 1, i32::MIN),
-        character if character == u16::from(b'+') => (false, 1, -i32::MAX),
-        _ => (false, 0, -i32::MAX),
-    };
-    if cursor == value.len() {
-        return None;
-    }
-
-    // Accumulate negatively, like Integer.parseInt, so MIN remains representable.
-    let multiplication_limit = limit / 10;
-    let mut result = 0i32;
-    while cursor < value.len() {
-        let digit = i32::from(java_decimal_digit(value[cursor])?);
-        if result < multiplication_limit {
-            return None;
-        }
-        result *= 10;
-        if result < limit + digit {
-            return None;
-        }
-        result -= digit;
-        cursor += 1;
-    }
-    Some(if negative { result } else { -result })
+    crate::java_number::parse_int(value, 10).ok()
 }
 
 /// `BigDecimal.longValue()` of a canonical decimal: the integral part,
