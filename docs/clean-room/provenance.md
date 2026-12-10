@@ -21,7 +21,7 @@ wait for the package to land.
 | WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); a kept pool-tracking region is to be rewritten independently (see WP13) |
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Pending |
+| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -1362,4 +1362,25 @@ Copy this section for each work package.
   expectation (spec §5). `tika_midi_tests` (563 vectors) and
   `tika_audio_tests` (581 vectors) pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/midi/smf.rs` and `tika/audio/{riff,wave,au,aiff}.rs`.
+  - **Compared against:** the deleted R54–R56 ports as of `19888ed^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R54–R56
+    rows.
+  - **Result:** no region needs an independent rewrite.
+    - The readers follow spec §2's steps, constants and conversions,
+      the probe findings and the kept callers' API; the RIFF walk and
+      the per-format readers are decomposed independently.
+    - The likeness of the SMF reader's outline to the earlier port is
+      that of the format, spec §2.1's step order and the crate API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
+  corrections and the probe findings of `questions/wp17.md` folded into
+  spec-java-sound §2.1, §2.2.2, §2.2.4 and §2.2.7. Recorded there, per the
+  coordinator: the `ArithmeticException` message ("/ by zero", or none
+  once HotSpot compiles the path) is JVM history, and unobservable because
+  Tika records only the exception class.
