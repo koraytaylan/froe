@@ -1,0 +1,17 @@
+open
+upd /a s:f=x t:body=hello_world
+upd /b s:f=y t:body=hello_there
+upd /b/c s:f=z
+close
+open
+upd /b s:f=q t:body=changed
+close
+open
+del /b
+close
+open
+close
+open
+upd /d s:f=w
+upd /a s:f=x2
+close

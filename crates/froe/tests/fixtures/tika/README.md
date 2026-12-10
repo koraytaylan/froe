@@ -7,7 +7,7 @@ must reproduce it. `docs/analysis/tika-parsers.md` explains the chain.
 ## Packed directories
 
 The directories below (`rtf/`, `probe/`, `rtf-multibyte/`, `rtf-pict/`,
-`detect/`, `reuse/`, `pdf/`) and `pdf-parser/`, `pdf-filter/`,
+`detect/`, `reuse/`, `pdf/`) and `pdf-parser/`, `pdf-filter/`, `pdf-dct/`,
 `pdf-font/`, `pdf-font-data/`, `pdf-crypt/`, `pdf-xmp/` and `pdf-text/`
 are checked in packed, to keep the repository small: every file of
 `<dir>/` but its `README.md` lives in `<dir>.pack.zip`, a deflated zip

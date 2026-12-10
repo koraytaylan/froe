@@ -38,8 +38,8 @@ m:new	0
 ```
 
 The failed update's delete term is never applied: the earlier document
-stays live, which is why froe refuses such an update
-(`R-analysis-stale-document`).
+stays live, as froe's incremental writer leaves it
+(`sync_lucene_binary_tests.rs`).
 
 Regenerate inside the pinned image
 (`apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9`,

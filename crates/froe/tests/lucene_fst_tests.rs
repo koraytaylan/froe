@@ -511,3 +511,143 @@ fn the_committed_corpus_is_the_one_these_cases_produce() {
          FROE_REGENERATE_FIXTURES=1 once the change is intended"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Fixed-array nodes, against bytes Lucene built
+// ---------------------------------------------------------------------------
+
+/// Hex to bytes.
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// The shallow rule at the root: five arcs, depth 0.
+///
+/// Lucene 4.7.2 built these bytes in the pinned image with the terms
+/// writer's `indexBuilder` settings. The node ends (it is read backwards
+/// from its address) with `07 05 20`: seven bytes per arc, five arcs,
+/// `ARCS_AS_FIXED_ARRAY`. The slack after each short arc is not zero: it
+/// holds what the linear pass wrote there before the arcs were moved up
+/// into their slots.
+#[test]
+fn a_root_with_five_arcs_is_a_fixed_array() {
+    let produced = built(&[
+        (b"a", b""),
+        (b"b", b"1"),
+        (b"c", b"22"),
+        (b"d", b""),
+        (b"e", b"4444"),
+    ]);
+    assert_bytes(
+        "five arcs at the root",
+        &produced,
+        &unhex(concat!(
+            "3fd76c1703465354000000040000002601050327003434343404651b0000000000640900003232",
+            "0263193404653101621932026319316109070520",
+        )),
+    );
+    // Four arcs stay linear.
+    let linear = built(&[(b"a", b""), (b"b", b""), (b"c", b""), (b"d", b"")]);
+    assert_bytes(
+        "four arcs at the root",
+        &linear,
+        &unhex("3fd76c170346535400000004000000080104000900640b630962096109"),
+    );
+}
+
+/// The shallow rule at its deepest: five arcs at depth 3, whose targets
+/// include a shared single-arc tail. A fixed-array arc never takes
+/// `BIT_TARGET_NEXT`, so every target address is written.
+#[test]
+fn a_depth_three_node_with_five_arcs_is_a_fixed_array() {
+    let produced = built(&[
+        (b"xyzaq", b""),
+        (b"xyzbq", b""),
+        (b"xyzcr", b"7"),
+        (b"xyzdq", b""),
+        (b"xyze", b""),
+    ]);
+    assert_bytes(
+        "five arcs at depth 3",
+        &produced,
+        &unhex(concat!(
+            "3fd76c17034653540000000400000026060a012700710b720b000000650b0000026400043701",
+            "6310640002620063100261000505207a0679067806",
+        )),
+    );
+}
+
+/// The deep rule: below depth 3, five arcs stay linear and ten make a
+/// fixed array.
+#[test]
+fn a_deep_node_needs_ten_arcs_to_be_a_fixed_array() {
+    let ten: Vec<(Vec<u8>, Vec<u8>)> = (0..10u8)
+        .map(|at| {
+            (
+                vec![b'w', b'x', b'y', b'z', b'a' + at],
+                vec![b'o'; usize::from(at % 3)],
+            )
+        })
+        .collect();
+    let mut builder = FstBuilder::new();
+    for (key, output) in &ten {
+        builder.add(key, output).expect("add");
+    }
+    assert_bytes(
+        "ten arcs at depth 4",
+        &builder.finish().expect("finish"),
+        &unhex(concat!(
+            "3fd76c1703465354000000040000003d050e063e000000006a0b6f6f026919006f0168190000",
+            "0067096f6f0266196f6f016519096f6f64096f6f026319646f01621963196f6109050a207a067906",
+            "78067706",
+        )),
+    );
+    let five = built(&[
+        (b"wxyza", b""),
+        (b"wxyzb", b""),
+        (b"wxyzc", b""),
+        (b"wxyzd", b""),
+        (b"wxyze", b""),
+    ]);
+    assert_bytes(
+        "five arcs at depth 4",
+        &five,
+        &unhex("3fd76c170346535400000004000000120509001300650b64096309620961097a06790678067706"),
+    );
+}
+
+/// Every row of `fixtures/lucene-fst-fixed-array.tsv`: transducers Lucene
+/// 4.7.2 built in the pinned image, which froe must reproduce byte for
+/// byte — boundaries of both rules, outputs, final outputs, shared tails,
+/// the `.tip` shape with a wide root, full-range labels and a 600-key
+/// transducer whose addresses outgrow one `VLong` byte.
+#[test]
+fn transducers_lucene_built_are_reproduced_byte_for_byte() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/lucene-fst-fixed-array.tsv");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    let mut rows = 0;
+    for line in text.lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields.len(), 3, "a row is name, bytes and pairs: {line}");
+        let mut builder = FstBuilder::new();
+        for pair in fields[2].split(',') {
+            let (key, output) = pair.split_once('=').expect("key=output");
+            builder.add(&unhex(key), &unhex(output)).expect("add");
+        }
+        assert_bytes(
+            fields[0],
+            &builder.finish().expect("finish"),
+            &unhex(fields[1]),
+        );
+        rows += 1;
+    }
+    assert_eq!(rows, 12, "every case in the fixture ran");
+}

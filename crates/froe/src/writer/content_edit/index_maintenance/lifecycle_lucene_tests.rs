@@ -180,7 +180,7 @@ pub(super) fn synchronous_lucene_with(codec: &str) -> Node {
 }
 
 #[test]
-fn a_synchronous_lucene_definition_is_rebuilt_whole_and_its_terms_read_back() {
+fn a_synchronous_lucene_definition_is_built_then_updated_and_its_terms_read_back() {
     let (mut store, head) = repository(
         vec![("lucene", synchronous_lucene().boolean("reindex", true))],
         Node::typed("nt:unstructured")
@@ -215,14 +215,15 @@ fn a_synchronous_lucene_definition_is_rebuilt_whole_and_its_terms_read_back() {
         .unwrap()
     };
     assert_eq!(paths(&store, head), ["/content/a"]);
-    // A later commit touching content rebuilds it again.
+    // A later commit touching content updates it incrementally, as Oak's
+    // writer does: a new segment over the old, nothing rebuilt.
     let (head, staged) = commit(
         &mut store,
         head,
         &[&set_line("/content/b", "jcr:title", "String", r#""alpha""#)],
     )
     .unwrap();
-    assert_eq!(staged.index.rebuilt.len(), 1);
+    assert!(staged.index.rebuilt.is_empty());
     let mut found = paths(&store, head);
     found.sort();
     assert_eq!(found, ["/content/a", "/content/b"]);

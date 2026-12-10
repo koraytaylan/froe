@@ -299,11 +299,14 @@ Closed since the first port:
   behaves as follows:
   - JPX and JBIG2 fail (there is no ImageIO reader);
   - CCITTFax is ported;
-  - DCT fails with libjpeg's "Not a JPEG file".
+  - DCT is ported: PDFBox's `DCTFilter` over the JDK's `JPEGImageReader`
+    (its Java metadata parser and state machine) and libjpeg 6b.
 
 What PDF still refuses:
 
-- **DCT data that does start a JPEG.** Decoding it needs libjpeg.
+- **DCT data with an embedded ICC profile that passes the JDK's checks.**
+  LittleCMS then decides whether the profile loads, serialises and
+  converts the pixels, and the port does not reproduce LittleCMS.
 - **Limits the JVM decides** (`Undecidable::Heap` or `StackDepth`, through
   `PdfError::Undecidable`):
   - outputs over 256 MiB;
@@ -407,13 +410,13 @@ outcome depends on something froe cannot know.
 | Cause | Where |
 |---|---|
 | `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values or dynamic constants nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
-| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB; a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
+| `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB (a lower bound of its `cmap` maps and glyph arrays, `GSUB` and `name` objects under JDK 21 sizes); a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; a zip `mimetype` entry past 256 MiB (`IOUtils.toString`, ODF and IDML); ASM unknown attribute copies one loop holds past 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
 | `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors); SAX only, as the `StAX` reader XFA uses starts fresh (zeroed buffers; a name it fails to scan fails the tag the same way whatever the `QName` held) |
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data that starts a JPEG (libjpeg).
+- **PDF:** DCT data with an embedded ICC profile that reaches LittleCMS.
 
 Closed since: ODF pictures read read by read
 (`odf/picture.rs`, `registry/entry.rs`). The picture's `TikaInputStream`

@@ -55,8 +55,10 @@
 mod codec;
 mod dropped;
 mod flush;
+mod global_fields;
 mod inversion;
 mod inverted;
+mod merge_feed;
 
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::field_infos::DocValuesType;
@@ -66,8 +68,11 @@ use crate::index::lucene::codec::segment_info::SegmentDirectory;
 pub use codec::{
     COMPRESSING_CODEC, READ_ONLY_CODEC_MESSAGE, REGISTERED_CODEC_NAMES, ReadOnlyCodec, SegmentCodec,
 };
+pub use flush::FlushedSegment;
+pub use global_fields::GlobalFieldNumbers;
 pub use inversion::first_inversion_failure;
 pub use inverted::{IndexWriterStatistics, LuceneIndexWriter};
+pub use merge_feed::{MergedFieldInfo, MergedPosting};
 
 use crate::index::lucene::analysis::custom::{AnalysisError, JavaException};
 
@@ -204,6 +209,9 @@ pub enum DocValue {
     Sorted(Vec<u8>),
     /// Any number of byte strings per document, through a dictionary.
     SortedSet(Vec<Vec<u8>>),
+    /// One byte string per document, stored as it is (`BINARY`). Oak's
+    /// documents carry none; the suggester's `text` field does.
+    Binary(Vec<u8>),
 }
 
 impl DocValue {
@@ -213,6 +221,7 @@ impl DocValue {
             Self::Numeric(_) => DocValuesType::Numeric,
             Self::Sorted(_) => DocValuesType::Sorted,
             Self::SortedSet(_) => DocValuesType::SortedSet,
+            Self::Binary(_) => DocValuesType::Binary,
         }
     }
 }

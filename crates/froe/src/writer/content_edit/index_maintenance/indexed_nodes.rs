@@ -13,17 +13,13 @@
 //! which a descendant where an include ended raises for its root when a
 //! changed property's name is one the include `aggregatesProperty`.
 //! `addOrUpdate` returns `true` when `makeDocument` returns a document
-//! ([`DocumentMaker::document_outcome`]) whose inversion does not throw an
-//! `IllegalArgumentException`.
+//! whose inversion does not throw an `IllegalArgumentException`.
 //!
-//! Such a document is Lucene's to keep deleted, and `updateDocument` never
-//! applies its delete term, so the document an earlier commit wrote for
-//! the path stays live (checked in the image: `m:old` still matches after
-//! the failed update). froe rebuilds the index from the commit's result and
-//! cannot carry that earlier document, so a failing document for a node
-//! that existed before the commit is refused
-//! ([`STALE_DOCUMENT`]); one for a new node leaves nothing behind and is
-//! built.
+//! Such a document still reaches the writer, which keeps it deleted, and
+//! `updateDocument` never applies its delete term, so the document an
+//! earlier commit wrote for the path stays live (checked in the image:
+//! `m:old` still matches after the failed update). The incremental session
+//! replays exactly that; any other exception fails the commit.
 //!
 //! The walk is Oak's: hidden nodes and properties are invisible
 //! (`VisibleEditor`), an editor exists where [`Walk`] says one does — a
@@ -33,22 +29,29 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::node::{NodeState, PropertyState};
-use crate::index::lucene::documents::binaries::BinaryTextPolicy;
-use crate::index::lucene::documents::document_maker::{DocumentMaker, DocumentOutcome};
+use crate::index::lucene::documents::document_maker::{DocumentMaker, inversion_failure};
+use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
+use crate::index::lucene::incremental::WriterCall;
+use crate::index::lucene::writer::first_inversion_failure;
 use crate::index::path_filter::PathFilter;
+use crate::index::path_filter::PathVerdict;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::problem::{EditError, EditResult};
 
-/// The rule refusing an incremental commit in which a node that existed
-/// before gets a document whose inversion throws an
-/// `IllegalArgumentException`: Oak leaves the path's earlier document live.
-pub(super) const STALE_DOCUMENT: &str = "R-analysis-stale-document";
 use crate::writer::record_writer::{ChildNodesToWrite, SegmentSink};
 
 use super::hybrid::aggregates::Walk;
 use super::providers::index_failure;
 use super::{Cycle, NewWriter, Owner};
+
+/// The maker's or the writer's failure, as the commit meets it.
+fn store_failure(index_path: &str, error: crate::index::IndexError) -> EditError {
+    super::fulltext::sync_lucene_failure(
+        index_path,
+        crate::writer::index::property_collector::index_error_to_store_error(error),
+    )
+}
 
 /// One node the commit reported below the owner, outside its `oak:index`.
 struct Reported<'provider> {
@@ -77,19 +80,20 @@ impl<'provider> IndexedNodes<'provider> {
         );
     }
 
-    /// The count Oak's `closeWriter` writes for this commit.
-    pub(super) fn count<Sink: SegmentSink>(
+    /// The calls Oak's editor makes on its writer for this commit, in the
+    /// editor's order, and the count `closeWriter` writes.
+    pub(super) fn plan<Sink: SegmentSink>(
         &self,
         cycle: &Cycle<'_, 'provider>,
         new_writer: &mut NewWriter<'_, Sink>,
         owner: &Owner<'provider>,
         subject: Subject<'_>,
-    ) -> EditResult<u64> {
+        maker: &DocumentMaker<'_>,
+    ) -> EditResult<WritePlan> {
         let Subject {
             rules,
             path_filter,
             index_path,
-            policy,
         } = subject;
         let commit = cycle.commit;
         let mut walk = Walk::new(rules, path_filter, index_path, &owner.path);
@@ -133,9 +137,9 @@ impl<'provider> IndexedNodes<'provider> {
                 slot.insert(modified);
             }
         }
-        let maker = DocumentMaker::new(index_path, rules, policy.clone());
         let mut missing = None;
-        let mut indexed = 0u64;
+        let mut plan = WritePlan::default();
+        let mut events: Vec<(EventKey, WriterCall)> = Vec::new();
         for (relative, modified) in changed {
             let Some(level) = walk.level(commit.before_root, commit.after_root, &relative)? else {
                 continue;
@@ -150,27 +154,165 @@ impl<'provider> IndexedNodes<'provider> {
                 Some(node) => node,
                 None => *missing.get_or_insert(missing_node(commit.provider, new_writer)?),
             };
-            match maker
-                .document_outcome(&node, &path, &rule, before.is_some(), &modified)
-                .map_err(|error| index_failure(index_path, &error))?
-            {
-                DocumentOutcome::Indexed => indexed += 1,
-                DocumentOutcome::Deleted(failure) if before.is_some() => {
-                    return Err(EditError::rule(
-                        STALE_DOCUMENT,
-                        index_path,
-                        format!(
-                            "the document for {path} throws {} inverting {}, so Lucene's \
-                             updateDocument leaves the document an earlier commit wrote for it \
-                             live, which froe's rebuild does not carry",
-                            failure.error, failure.field
-                        ),
-                    ));
+            // The maker's failure is the writer's, as the rebuild meets it.
+            let made = maker
+                .make_for_editor(&node, &path, &rule, before.is_some(), &modified)
+                .map_err(|error| store_failure(index_path, error))?;
+            if let Some(made) = made {
+                // A document whose inversion throws an
+                // `IllegalArgumentException` reaches the writer, which keeps
+                // it deleted and never applies its delete term — the path's
+                // earlier document stays live — and the editor logs it and
+                // does not count it. Any other exception fails the commit.
+                if let Some(failure) = first_inversion_failure(&made.document)
+                    && let Some(error) = inversion_failure(&path, &failure)
+                {
+                    return Err(store_failure(index_path, error));
                 }
-                DocumentOutcome::Deleted(_) | DocumentOutcome::None => {}
+                plan.indexed += 1;
+                for dimension in made.facet_dimensions {
+                    match plan
+                        .facet_dimensions
+                        .iter_mut()
+                        .find(|seen| seen.name == dimension.name)
+                    {
+                        Some(seen) => seen.multi_valued |= dimension.multi_valued,
+                        None => plan.facet_dimensions.push(dimension),
+                    }
+                }
+                events.push((
+                    EventKey::of(&relative, Moment::Leave),
+                    WriterCall::Update {
+                        path,
+                        document: made.document,
+                    },
+                ));
             }
         }
-        Ok(indexed)
+        self.deletes(cycle, owner, path_filter, &mut walk, &mut events)?;
+        events.sort_by(|left, right| left.0.cmp(&right.0));
+        plan.calls = events.into_iter().map(|(_, call)| call).collect();
+        Ok(plan)
+    }
+
+    /// `childNodeDeleted`: the root of each removed subtree whose parent
+    /// still has an editor and whose own path the filter does not exclude
+    /// deletes its documents, the moment the diff reaches it.
+    fn deletes(
+        &self,
+        cycle: &Cycle<'_, 'provider>,
+        owner: &Owner<'provider>,
+        path_filter: &PathFilter,
+        walk: &mut Walk<'_>,
+        events: &mut Vec<(EventKey, WriterCall)>,
+    ) -> EditResult<()> {
+        let commit = cycle.commit;
+        for (relative, reported) in &self.reported {
+            if reported.after.is_some() || reported.before.is_none() {
+                continue;
+            }
+            let Some(at) = relative.rfind('/') else {
+                continue;
+            };
+            let parent = if at == 0 { "/" } else { &relative[..at] };
+            if parent != "/" && node_at(commit.after_root, owner, parent)?.is_none() {
+                continue;
+            }
+            if path_filter.filter(relative) == PathVerdict::Exclude {
+                continue;
+            }
+            if walk
+                .level(commit.before_root, commit.after_root, parent)?
+                .is_none()
+            {
+                continue;
+            }
+            events.push((
+                EventKey::of(relative, Moment::Deleted),
+                WriterCall::DeleteSubtree {
+                    path: owner.absolute(relative),
+                },
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// What a commit's editor does to one synchronous Lucene index.
+#[derive(Default)]
+pub(super) struct WritePlan {
+    /// The writer calls, in the editor's order.
+    pub(super) calls: Vec<WriterCall>,
+    /// The documents made, before the writer judges their inversion:
+    /// `indexedNodes` less the updates that throw.
+    pub(super) indexed: u64,
+    /// The facet dimensions the documents indexed.
+    pub(super) facet_dimensions: Vec<FacetDimension>,
+}
+
+/// When, at one node, the editor calls the writer.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Moment {
+    /// `childNodeDeleted`, as the parent's diff reaches the child.
+    Deleted,
+    /// Below the node: its children's own moments.
+    Within,
+    /// `leave`, once the node's subtree is done.
+    Leave,
+}
+
+/// A writer call's place in the diff: the path's names in the order
+/// `MapRecord.compare` reports siblings (by their map hash as an unsigned
+/// int, then by name), then the moment.
+#[derive(PartialEq, Eq)]
+struct EventKey {
+    names: Vec<(u32, String)>,
+    moment: Moment,
+}
+
+impl EventKey {
+    fn of(relative: &str, moment: Moment) -> Self {
+        Self {
+            names: relative
+                .split('/')
+                .filter(|name| !name.is_empty())
+                .map(|name| (crate::hashing::map_entry_hash(name), name.to_owned()))
+                .collect(),
+            moment,
+        }
+    }
+}
+
+impl Ord for EventKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        for (left, right) in self.names.iter().zip(&other.names) {
+            let order = left
+                .0
+                .cmp(&right.0)
+                .then_with(|| crate::hashing::compare_utf16_strings(&left.1, &right.1));
+            if order != std::cmp::Ordering::Equal {
+                return order;
+            }
+        }
+        // One path is the other's ancestor: the ancestor's moment against
+        // the descendant's place within it.
+        let moment = |key: &Self, depth: usize| {
+            if key.names.len() > depth {
+                Moment::Within
+            } else {
+                key.moment
+            }
+        };
+        let depth = self.names.len().min(other.names.len());
+        moment(self, depth)
+            .cmp(&moment(other, depth))
+            .then_with(|| self.names.len().cmp(&other.names.len()))
+    }
+}
+
+impl PartialOrd for EventKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -183,10 +325,6 @@ pub(super) struct Subject<'definition> {
     pub(super) path_filter: &'definition PathFilter,
     /// Its path.
     pub(super) index_path: &'definition str,
-    /// The commit's own binary text: a document whose inversion throws an
-    /// `IllegalArgumentException` is not counted, and a binary's text is
-    /// inverted with the rest.
-    pub(super) policy: &'definition BinaryTextPolicy,
 }
 
 /// The visible properties whose state differs across the commit.

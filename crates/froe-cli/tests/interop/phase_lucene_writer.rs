@@ -238,20 +238,20 @@ fn build_field(field: &Json, number: usize) -> LuceneField {
     let indexed = field.get("indexed").is_none_or(Json::boolean);
 
     let mut tokens = Vec::new();
-    let mut at = 0u32;
+    let mut at = 0i32;
     if let Some(list) = field.get("tokens") {
         for token in list.array() {
             let repeat: usize = token
                 .get("repeat")
                 .map_or(1, |value| value.text().parse().expect("a repeat"));
             let text = substitute(token.get("t").expect("a token").text(), number).repeat(repeat);
-            let increment: u32 = token
+            let increment: i32 = token
                 .get("i")
                 .map_or(1, |value| value.text().parse().expect("an increment"));
-            let start: u32 = token
+            let start: i32 = token
                 .get("s")
                 .map_or(at, |value| value.text().parse().expect("a start offset"));
-            let end: u32 = token.get("e").map_or(start + text.len() as u32, |value| {
+            let end: i32 = token.get("e").map_or(start + text.len() as i32, |value| {
                 value.text().parse().expect("an end offset")
             });
             at = end + 1;
@@ -260,6 +260,7 @@ fn build_field(field: &Json, number: usize) -> LuceneField {
                 position_increment: increment,
                 start_offset: start,
                 end_offset: end,
+                payload: None,
             });
         }
     }

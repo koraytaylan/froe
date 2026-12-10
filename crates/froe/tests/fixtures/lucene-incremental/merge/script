@@ -1,0 +1,75 @@
+open
+upd /n0 s:f=v0 t:body=word_0 st:keep=s0
+close
+open
+upd /n1 s:f=v1 t:body=word_1 st:keep=s1
+close
+open
+upd /n2 s:f=v2 t:body=word_2 st:keep=s2
+close
+open
+upd /n3 s:f=v3 t:body=word_3 st:keep=s3
+upd /n1 s:f=again t:body=rewritten
+close
+open
+upd /n4 s:f=v4 t:body=word_4 st:keep=s4
+close
+open
+upd /n5 s:f=v5 t:body=word_5 st:keep=s5
+del /n2
+close
+open
+upd /n6 s:f=v6 t:body=word_6 st:keep=s6
+close
+open
+upd /n7 s:f=v7 t:body=word_7 st:keep=s7
+close
+open
+upd /n8 s:f=v8 t:body=word_8 st:keep=s8
+close
+open
+upd /n9 s:f=v9 t:body=word_9 st:keep=s9
+close
+open
+upd /n10 s:f=v10 t:body=word_10 st:keep=s10
+close
+open
+upd /n11 s:f=v11 t:body=word_11 st:keep=s11
+close
+open
+upd /m12 s:f=v12 t:body=more_12
+close
+open
+upd /m13 s:f=v13 t:body=more_13
+close
+open
+upd /m14 s:f=v14 t:body=more_14
+close
+open
+upd /m15 s:f=v15 t:body=more_15
+del /n0
+close
+open
+upd /m16 s:f=v16 t:body=more_16
+close
+open
+upd /m17 s:f=v17 t:body=more_17
+close
+open
+upd /m18 s:f=v18 t:body=more_18
+close
+open
+upd /m19 s:f=v19 t:body=more_19
+close
+open
+upd /m20 s:f=v20 t:body=more_20
+close
+open
+upd /m21 s:f=v21 t:body=more_21
+close
+open
+upd /m22 s:f=v22 t:body=more_22
+close
+open
+upd /m23 s:f=v23 t:body=more_23
+close

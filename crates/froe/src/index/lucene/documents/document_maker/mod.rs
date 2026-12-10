@@ -134,6 +134,12 @@ pub struct DocumentMaker<'definition> {
 }
 
 impl<'definition> DocumentMaker<'definition> {
+    /// The writer's analyzer for this definition.
+    #[must_use]
+    pub const fn analyzer(&self) -> &Analyzer {
+        &self.analyzer
+    }
+
     /// A maker over one definition's rules, with the binary-text policy it
     /// will ask for every binary property — which Oak's own maker likewise
     /// receives at construction.

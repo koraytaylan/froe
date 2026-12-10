@@ -1,0 +1,548 @@
+//! The block-tree terms dictionary walked whole, and `Lucene41` postings
+//! decoded term by term (`lucene-4-7-codec.md` §6, §7).
+//!
+//! The walk needs no `.tip`: a field's root block is in its directory
+//! entry, a sub-block's first floor block is its parent entry's pointer,
+//! and a floor block's followers are written right after it, which is how
+//! `SegmentTermsEnum.loadNextFloorBlock` finds them too.
+
+use super::bytes::{ByteInput, packed_length, unpack};
+use super::{ReadFieldInfo, SegmentFiles};
+use crate::error::Result;
+use crate::index::lucene::codec::postings::IndexOptions;
+
+/// `Lucene41PostingsFormat.BLOCK_SIZE`.
+const BLOCK_SIZE: usize = 128;
+
+/// One occurrence of a term in a document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedPosition {
+    /// The position.
+    pub position: i32,
+    /// The start offset, `-1` without offsets.
+    pub start_offset: i32,
+    /// The end offset, `-1` without offsets.
+    pub end_offset: i32,
+    /// The payload, when the field stores them and this one is not empty.
+    pub payload: Option<Vec<u8>>,
+}
+
+/// One document's postings for one term.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedPosting {
+    /// The document.
+    pub document: i32,
+    /// Its term frequency, `1` without frequencies.
+    pub frequency: i32,
+    /// Its positions, empty without them.
+    pub positions: Vec<DecodedPosition>,
+}
+
+/// One term and every posting of it, deleted documents included.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedTerm {
+    /// The term's bytes.
+    pub term: Vec<u8>,
+    /// Its postings, in document order.
+    pub postings: Vec<DecodedPosting>,
+}
+
+/// What one term's dictionary entry says of its postings.
+struct TermEntry {
+    term: Vec<u8>,
+    document_frequency: i32,
+    total_term_frequency: i64,
+    document_start: u64,
+    position_start: u64,
+    payload_start: u64,
+    singleton: Option<i32>,
+}
+
+/// One field's directory entry.
+struct FieldEntry {
+    number: i32,
+    root: u64,
+    long_count: usize,
+}
+
+/// The shape a field's metadata and postings take.
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the field's flags, as Lucene41PostingsReader reads them"
+)]
+struct Shape {
+    frequencies: bool,
+    positions: bool,
+    offsets: bool,
+    payloads: bool,
+    long_count: usize,
+}
+
+impl SegmentFiles {
+    /// Every term of field `field` with its postings, in term order; empty
+    /// for a field the segment indexed no term of.
+    ///
+    /// # Errors
+    ///
+    /// A malformed dictionary or postings file.
+    pub fn terms(&self, fields: &[ReadFieldInfo], field: &str) -> Result<Vec<DecodedTerm>> {
+        let Some(info) = fields.iter().find(|info| info.info.name == field) else {
+            return Ok(Vec::new());
+        };
+        if !info.info.indexed {
+            return Ok(Vec::new());
+        }
+        let entries = self.term_entries(fields, info)?;
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let shape = shape_of(info, 0);
+        let documents = self.required("doc")?;
+        let mut document_input = ByteInput::new(documents.0, documents.1);
+        let positions = self.file("pos");
+        let payloads = self.file("pay");
+        let mut position_input = positions.map(|(name, bytes)| ByteInput::new(name, bytes));
+        let mut payload_input = payloads.map(|(name, bytes)| ByteInput::new(name, bytes));
+        let mut terms = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let postings = read_postings(
+                &entry,
+                shape,
+                &mut document_input,
+                position_input.as_mut(),
+                payload_input.as_mut(),
+            )?;
+            terms.push(DecodedTerm {
+                term: entry.term,
+                postings,
+            });
+        }
+        Ok(terms)
+    }
+
+    /// The names of the fields `.tim` holds terms for.
+    ///
+    /// # Errors
+    ///
+    /// A malformed dictionary.
+    pub fn fields_with_terms(&self, fields: &[ReadFieldInfo]) -> Result<Vec<String>> {
+        let Some((name, bytes)) = self.file("tim") else {
+            return Ok(Vec::new());
+        };
+        let directory = read_directory(name, bytes, fields)?;
+        Ok(directory
+            .iter()
+            .filter_map(|entry| {
+                fields
+                    .iter()
+                    .find(|info| info.info.number == entry.number)
+                    .map(|info| info.info.name.clone())
+            })
+            .collect())
+    }
+
+    /// The dictionary entries of one field, in term order.
+    fn term_entries(
+        &self,
+        fields: &[ReadFieldInfo],
+        info: &ReadFieldInfo,
+    ) -> Result<Vec<TermEntry>> {
+        let Some((name, bytes)) = self.file("tim") else {
+            return Ok(Vec::new());
+        };
+        let directory = read_directory(name, bytes, fields)?;
+        let Some(entry) = directory
+            .iter()
+            .find(|entry| entry.number == info.info.number)
+        else {
+            return Ok(Vec::new());
+        };
+        let shape = shape_of(info, entry.long_count);
+        let mut input = ByteInput::new(name, bytes);
+        let mut terms = Vec::new();
+        walk_block(&mut input, entry.root, &[], shape, &mut terms, 0)?;
+        Ok(terms)
+    }
+}
+
+fn shape_of(info: &ReadFieldInfo, long_count: usize) -> Shape {
+    let options = info.info.options;
+    Shape {
+        frequencies: options != IndexOptions::Documents,
+        positions: options.has_positions(),
+        offsets: options.has_offsets(),
+        payloads: info.payloads,
+        long_count,
+    }
+}
+
+/// `.tim`'s headers and its field directory.
+fn read_directory(name: &str, bytes: &[u8], fields: &[ReadFieldInfo]) -> Result<Vec<FieldEntry>> {
+    let mut input = ByteInput::new(name, bytes);
+    input.header("BLOCK_TREE_TERMS_DICT", 2, 2)?;
+    input.header("Lucene41PostingsWriterTerms", 0, 1)?;
+    let _block_size = input.vint()?;
+    let length = input.length();
+    input.seek(length.saturating_sub(8))?;
+    let directory =
+        usize::try_from(input.long()?).map_err(|_| input.malformed("a negative directory"))?;
+    input.seek(directory)?;
+    let count = input.length_vint()?;
+    let mut entries = Vec::with_capacity(count.min(4096));
+    for _ in 0..count {
+        let number = input.vint()?;
+        let _term_count = input.vlong()?;
+        let root_length = input.length_vint()?;
+        let root_code = input.take(root_length)?;
+        let info = fields
+            .iter()
+            .find(|info| info.info.number == number)
+            .ok_or_else(|| {
+                input.malformed(format!("the dictionary lists unknown field {number}"))
+            })?;
+        if info.info.options != IndexOptions::Documents {
+            input.vlong()?;
+        }
+        input.vlong()?;
+        input.vint()?;
+        let long_count = input.length_vint()?;
+        let root = ByteInput::new(name, root_code).vlong()?;
+        entries.push(FieldEntry {
+            number,
+            root: (root as u64) >> 2,
+            long_count,
+        });
+    }
+    Ok(entries)
+}
+
+/// One block and its floor followers, depth first: a sub-block's terms
+/// come where its entry stands.
+fn walk_block(
+    input: &mut ByteInput<'_>,
+    block: u64,
+    prefix: &[u8],
+    shape: Shape,
+    terms: &mut Vec<TermEntry>,
+    depth: usize,
+) -> Result<()> {
+    if depth > 64 * 1024 {
+        return Err(input.malformed("the dictionary's blocks do not end"));
+    }
+    let mut at = usize::try_from(block).map_err(|_| input.malformed("a block past the file"))?;
+    loop {
+        input.seek(at)?;
+        let code = input.vint()?;
+        let entry_count = usize::try_from(code >> 1).unwrap_or(0);
+        let last_in_floor = code & 1 == 1;
+        let suffix_code = input.vint()?;
+        let is_leaf = suffix_code & 1 == 1;
+        let suffixes = input
+            .take(usize::try_from(suffix_code >> 1).unwrap_or(0))?
+            .to_vec();
+        let statistics_length = input.length_vint()?;
+        let statistics = input.take(statistics_length)?.to_vec();
+        let metadata_length = input.length_vint()?;
+        let metadata = input.take(metadata_length)?.to_vec();
+        let block_end = input.position();
+        let mut suffix_input = ByteInput::new("suffixes", &suffixes);
+        let mut statistics_input = ByteInput::new("statistics", &statistics);
+        let mut metadata_input = ByteInput::new("metadata", &metadata);
+        let mut previous = TermState::default();
+        let mut absolute = true;
+        for _ in 0..entry_count {
+            let code = suffix_input.vint()?;
+            let (length, sub_block) = if is_leaf {
+                (usize::try_from(code).unwrap_or(0), false)
+            } else {
+                (usize::try_from(code >> 1).unwrap_or(0), code & 1 == 1)
+            };
+            let suffix = suffix_input.take(length)?;
+            let mut term = prefix.to_vec();
+            term.extend_from_slice(suffix);
+            if sub_block {
+                let delta = u64::try_from(suffix_input.vlong()?).unwrap_or(u64::MAX);
+                let child = (at as u64)
+                    .checked_sub(delta)
+                    .ok_or_else(|| input.malformed("a sub-block before the file"))?;
+                walk_block(input, child, &term, shape, terms, depth + 1)?;
+            } else {
+                let state = decode_term(
+                    &mut statistics_input,
+                    &mut metadata_input,
+                    shape,
+                    &previous,
+                    absolute,
+                )?;
+                absolute = false;
+                terms.push(TermEntry {
+                    term,
+                    document_frequency: state.document_frequency,
+                    total_term_frequency: state.total_term_frequency,
+                    document_start: state.document_start,
+                    position_start: state.position_start,
+                    payload_start: state.payload_start,
+                    singleton: state.singleton,
+                });
+                previous = state;
+            }
+        }
+        if last_in_floor {
+            return Ok(());
+        }
+        at = block_end;
+    }
+}
+
+#[derive(Default, Clone)]
+struct TermState {
+    document_frequency: i32,
+    total_term_frequency: i64,
+    document_start: u64,
+    position_start: u64,
+    payload_start: u64,
+    singleton: Option<i32>,
+}
+
+/// `Lucene41PostingsReader.decodeTerm` over the block's statistics and
+/// metadata.
+fn decode_term(
+    statistics: &mut ByteInput<'_>,
+    metadata: &mut ByteInput<'_>,
+    shape: Shape,
+    previous: &TermState,
+    absolute: bool,
+) -> Result<TermState> {
+    let document_frequency = statistics.vint()?;
+    let total_term_frequency = if shape.frequencies {
+        statistics.vlong()? + i64::from(document_frequency)
+    } else {
+        -1
+    };
+    let mut longs = [0i64; 3];
+    for slot in longs.iter_mut().take(shape.long_count) {
+        *slot = metadata.vlong()?;
+    }
+    let base = if absolute {
+        TermState::default()
+    } else {
+        previous.clone()
+    };
+    let document_start = base.document_start.wrapping_add(longs[0] as u64);
+    let mut position_start = base.position_start;
+    let mut payload_start = base.payload_start;
+    if shape.positions {
+        position_start = position_start.wrapping_add(longs[1] as u64);
+        if shape.payloads || shape.offsets {
+            payload_start = payload_start.wrapping_add(longs[2] as u64);
+        }
+    }
+    let singleton = if document_frequency == 1 {
+        Some(metadata.vint()?)
+    } else {
+        None
+    };
+    if shape.positions && total_term_frequency > BLOCK_SIZE as i64 {
+        metadata.vlong()?;
+    }
+    if document_frequency > BLOCK_SIZE as i32 {
+        metadata.vlong()?;
+    }
+    Ok(TermState {
+        document_frequency,
+        total_term_frequency,
+        document_start,
+        position_start,
+        payload_start,
+        singleton,
+    })
+}
+
+/// `ForUtil.readBlock`.
+fn read_block(input: &mut ByteInput<'_>) -> Result<Vec<i64>> {
+    let bits = u32::from(input.byte()?);
+    if bits == 0 {
+        let value = input.vint()?;
+        return Ok(vec![i64::from(value); BLOCK_SIZE]);
+    }
+    if bits > 32 {
+        return Err(input.malformed("a packed block wider than 32 bits"));
+    }
+    let bytes = input.take(packed_length(BLOCK_SIZE, bits))?;
+    Ok(unpack(bytes, BLOCK_SIZE, bits)
+        .into_iter()
+        .map(|value| i64::from(value as u32 as i32))
+        .collect())
+}
+
+/// One term's documents, frequencies and positions.
+fn read_postings(
+    entry: &TermEntry,
+    shape: Shape,
+    documents: &mut ByteInput<'_>,
+    positions: Option<&mut ByteInput<'_>>,
+    payloads: Option<&mut ByteInput<'_>>,
+) -> Result<Vec<DecodedPosting>> {
+    let total = usize::try_from(entry.document_frequency).unwrap_or(0);
+    let mut postings: Vec<DecodedPosting> = Vec::with_capacity(total.min(1 << 20));
+    if let Some(document) = entry.singleton {
+        let frequency = if shape.frequencies {
+            i32::try_from(entry.total_term_frequency).unwrap_or(i32::MAX)
+        } else {
+            1
+        };
+        postings.push(DecodedPosting {
+            document,
+            frequency,
+            positions: Vec::new(),
+        });
+    } else {
+        documents.seek(usize::try_from(entry.document_start).unwrap_or(usize::MAX))?;
+        let mut last = 0i64;
+        while total - postings.len() >= BLOCK_SIZE {
+            let deltas = read_block(documents)?;
+            let frequencies = if shape.frequencies {
+                read_block(documents)?
+            } else {
+                vec![1; BLOCK_SIZE]
+            };
+            for (delta, frequency) in deltas.into_iter().zip(frequencies) {
+                last += delta;
+                postings.push(DecodedPosting {
+                    document: last as i32,
+                    frequency: frequency as i32,
+                    positions: Vec::new(),
+                });
+            }
+        }
+        while postings.len() < total {
+            let code = documents.vint()?;
+            let (delta, frequency) = if shape.frequencies {
+                let frequency = if code & 1 == 1 { 1 } else { documents.vint()? };
+                ((code as u32 >> 1) as i32, frequency)
+            } else {
+                (code, 1)
+            };
+            last += i64::from(delta);
+            postings.push(DecodedPosting {
+                document: last as i32,
+                frequency,
+                positions: Vec::new(),
+            });
+        }
+    }
+    if shape.positions {
+        let positions = positions.ok_or_else(|| documents.malformed("positions without .pos"))?;
+        read_positions(entry, shape, &mut postings, positions, payloads)?;
+    }
+    Ok(postings)
+}
+
+/// The term's positions across its documents: whole blocks of 128 with
+/// their payloads and offsets in `.pay`, then the `VInt` tail in `.pos`.
+fn read_positions(
+    entry: &TermEntry,
+    shape: Shape,
+    postings: &mut [DecodedPosting],
+    positions: &mut ByteInput<'_>,
+    mut payloads: Option<&mut ByteInput<'_>>,
+) -> Result<()> {
+    let total = usize::try_from(entry.total_term_frequency).unwrap_or(0);
+    positions.seek(usize::try_from(entry.position_start).unwrap_or(usize::MAX))?;
+    if shape.payloads || shape.offsets {
+        let payloads = payloads
+            .as_deref_mut()
+            .ok_or_else(|| positions.malformed("payloads or offsets without .pay"))?;
+        payloads.seek(usize::try_from(entry.payload_start).unwrap_or(usize::MAX))?;
+    }
+    // (position delta, payload, offset start delta, offset length)
+    let mut raw: Vec<(i64, Option<Vec<u8>>, i64, i64)> = Vec::with_capacity(total.min(1 << 20));
+    while total - raw.len() >= BLOCK_SIZE {
+        let deltas = read_block(positions)?;
+        let mut block_payloads = vec![None; BLOCK_SIZE];
+        let mut starts = vec![0i64; BLOCK_SIZE];
+        let mut lengths = vec![0i64; BLOCK_SIZE];
+        if let Some(payloads) = payloads.as_deref_mut() {
+            if shape.payloads {
+                let payload_lengths = read_block(payloads)?;
+                let byte_count = payloads.length_vint()?;
+                let bytes = payloads.take(byte_count)?;
+                let mut upto = 0usize;
+                for (slot, length) in block_payloads.iter_mut().zip(payload_lengths) {
+                    let length = usize::try_from(length).unwrap_or(0);
+                    if length > 0 {
+                        let payload = bytes
+                            .get(upto..upto + length)
+                            .ok_or_else(|| payloads.malformed("a payload past its block"))?;
+                        *slot = Some(payload.to_vec());
+                    }
+                    upto += length;
+                }
+            }
+            if shape.offsets {
+                starts = read_block(payloads)?;
+                lengths = read_block(payloads)?;
+            }
+        }
+        for at in 0..BLOCK_SIZE {
+            raw.push((
+                deltas[at],
+                block_payloads[at].take(),
+                starts[at],
+                lengths[at],
+            ));
+        }
+    }
+    let mut payload_length = 0usize;
+    let mut offset_length = 0i64;
+    while raw.len() < total {
+        let code = positions.vint()?;
+        let mut payload = None;
+        let delta = if shape.payloads {
+            if code & 1 == 1 {
+                payload_length = positions.length_vint()?;
+            }
+            if payload_length > 0 {
+                payload = Some(positions.take(payload_length)?.to_vec());
+            }
+            i64::from((code as u32) >> 1)
+        } else {
+            i64::from(code)
+        };
+        let (start, length) = if shape.offsets {
+            let code = positions.vint()?;
+            if code & 1 == 1 {
+                offset_length = i64::from(positions.vint()?);
+            }
+            (i64::from((code as u32) >> 1), offset_length)
+        } else {
+            (0, 0)
+        };
+        raw.push((delta, payload, start, length));
+    }
+    let mut raw = raw.into_iter();
+    for posting in postings.iter_mut() {
+        let mut position = 0i64;
+        let mut start = 0i64;
+        for _ in 0..posting.frequency {
+            let (delta, payload, start_delta, length) = raw
+                .next()
+                .ok_or_else(|| positions.malformed("fewer positions than frequencies"))?;
+            position += delta;
+            let (start_offset, end_offset) = if shape.offsets {
+                start += start_delta;
+                (start as i32, (start + length) as i32)
+            } else {
+                (-1, -1)
+            };
+            posting.positions.push(DecodedPosition {
+                position: position as i32,
+                start_offset,
+                end_offset,
+                payload,
+            });
+        }
+    }
+    Ok(())
+}

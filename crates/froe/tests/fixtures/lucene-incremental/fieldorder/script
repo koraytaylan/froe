@@ -1,0 +1,41 @@
+open
+upd /a t:zz=hello_world st:keep=a
+upd /b t:aa=apple_pie t:zz=x_y
+close
+open
+upd /n0 t:mm=word_0 t:aa=a_0 s:f=v0
+close
+open
+upd /n1 t:mm=word_1 t:aa=a_1 s:f=v1
+close
+open
+upd /n2 t:mm=word_2 t:aa=a_2 s:f=v2
+close
+open
+upd /n3 t:mm=word_3 t:aa=a_3 s:f=v3
+close
+open
+upd /n4 t:mm=word_4 t:aa=a_4 s:f=v4
+close
+open
+upd /n5 t:mm=word_5 t:aa=a_5 s:f=v5
+close
+open
+upd /n6 t:mm=word_6 t:aa=a_6 s:f=v6
+close
+open
+upd /n7 t:mm=word_7 t:aa=a_7 s:f=v7
+close
+open
+upd /n8 t:mm=word_8 t:aa=a_8 s:f=v8
+close
+open
+upd /n9 t:mm=word_9 t:aa=a_9 s:f=v9
+close
+open
+upd /n10 t:mm=word_10 t:aa=a_10 s:f=v10
+close
+open
+del /n3
+upd /a t:zz=again t:bb=late
+close

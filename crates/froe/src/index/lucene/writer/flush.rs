@@ -25,7 +25,8 @@ use crate::index::lucene::codec::live_documents::{live_documents_file_name, writ
 use crate::index::lucene::codec::norms::NormsConsumer;
 use crate::index::lucene::codec::postings::{PostingsWriter, SegmentShape};
 use crate::index::lucene::codec::segment_info::{
-    CommittedSegment, SegmentDirectory, SegmentOutputs, assemble_segment, write_commit_files,
+    CommittedSegment, SegmentDirectory, SegmentOptions, SegmentOutputs, assemble_segment_with,
+    write_commit_files,
 };
 use crate::index::lucene::codec::terms::{
     FieldStatistics, TermStatistics, TermsFieldInfo, TermsWriter,
@@ -73,22 +74,67 @@ impl DictionaryStream for DictionaryFromValues<'_> {
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Merges every run, writes the segment, commits over it, and hands
     /// back the directory it wrote into.
-    pub fn finish(mut self) -> Result<(Directory, WrittenIndex)> {
+    pub fn finish(self) -> Result<(Directory, WrittenIndex)> {
         if self.document_count == 0 {
+            let mut directory = self.directory;
             // Closing an index writer forces a commit, and one that
             // received no document flushes no segment.
-            write_commit_files(&mut self.directory, &[])?;
+            write_commit_files(&mut directory, &[])?;
             let written = WrittenIndex {
                 files: vec!["segments.gen".to_owned(), "segments_1".to_owned()],
                 document_count: 0,
                 deleted_count: 0,
                 statistics: self.statistics,
             };
-            return Ok((self.directory, written));
+            return Ok((directory, written));
         }
+        let codec_name = self.codec.name().to_owned();
+        let segment = self.segment.clone();
+        let (mut directory, flushed) = self.finish_segment(&SegmentOptions::froe())?;
+        let deleted_count = write_deletions(&mut directory, &segment, &flushed)?;
+        write_commit_files(
+            &mut directory,
+            &[CommittedSegment {
+                name: segment.clone(),
+                codec_name,
+                deletion_count: deleted_count,
+            }],
+        )?;
+        let mut files = flushed.files.clone();
+        files.push("segments.gen".to_owned());
+        files.push("segments_1".to_owned());
+        if deleted_count > 0 {
+            files.push(live_documents_file_name(&segment));
+        }
+        files.sort();
+        let written = WrittenIndex {
+            files,
+            document_count: flushed.document_count,
+            deleted_count,
+            statistics: flushed.statistics,
+        };
+        Ok((directory, written))
+    }
 
-        // A read-only codec's flush throws once a document reached it; one
-        // that received none flushes nothing, and commits as above.
+    /// Merges every run and writes the segment's own files — compound or
+    /// loose, with the descriptor `options` describe — and no commit: what
+    /// `DocumentsWriterPerThread.flush` and `sealFlushedSegment` leave
+    /// behind for the `IndexWriter` that publishes the segment. The
+    /// documents dropped on the way are returned, not written.
+    ///
+    /// # Errors
+    ///
+    /// A segment with no document, a read-only codec, or a failed write.
+    pub fn finish_segment(
+        mut self,
+        options: &SegmentOptions,
+    ) -> Result<(Directory, FlushedSegment)> {
+        if self.document_count == 0 {
+            return Err(Error::InvalidFormat {
+                details: "a segment with no document is never flushed".to_owned(),
+            });
+        }
+        // A read-only codec's flush throws once a document reached it.
         self.codec.fail_if(ReadOnlyFailure::AtFlush)?;
         let document_count = self.document_count;
         // A field has norms when some document inverted it: one met only
@@ -105,7 +151,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         self.write_doc_values(&mut pending)?;
         self.write_norms(&mut pending)?;
 
-        let field_infos: Vec<CodecFieldInfo> = self
+        let mut field_infos: Vec<CodecFieldInfo> = self
             .fields
             .iter()
             .zip(&with_norms)
@@ -137,6 +183,9 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     .attributes(field.doc_values.is_some(), with_postings.contains(&index)),
             })
             .collect();
+        // `FieldInfos` iterates by number, which an index-wide numbering
+        // need not make arrival order.
+        field_infos.sort_by_key(|field| field.number);
 
         let mut sources: Vec<(String, Box<dyn Read>)> = Vec::new();
         for file in &pending {
@@ -144,69 +193,30 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             source.seek(SeekFrom::Start(0))?;
             sources.push((file.name.clone(), Box::new(source)));
         }
-        assemble_segment(
+        let descriptor = assemble_segment_with(
             &mut self.directory,
-            "_0",
+            &self.segment,
             &field_infos,
             SegmentOutputs {
                 document_count,
                 files: sources,
             },
-        )?;
-        let deleted_count = self.write_deletions(document_count)?;
-        write_commit_files(
-            &mut self.directory,
-            &[CommittedSegment {
-                name: "_0".to_owned(),
-                codec_name: self.codec.name().to_owned(),
-                deletion_count: deleted_count,
-            }],
+            options,
         )?;
 
         for path in &self.temporaries {
             let _ = std::fs::remove_file(path);
         }
-        let mut files: Vec<String> = vec![
-            "_0.cfe".to_owned(),
-            "_0.cfs".to_owned(),
-            "_0.si".to_owned(),
-            "segments.gen".to_owned(),
-            "segments_1".to_owned(),
-        ];
-        if deleted_count > 0 {
-            files.push(live_documents_file_name("_0"));
-        }
-        files.sort();
-        let written = WrittenIndex {
-            files,
+        let flushed = FlushedSegment {
+            name: self.segment.clone(),
+            codec_name: self.codec.name().to_owned(),
             document_count,
-            deleted_count,
+            deleted: std::mem::take(&mut self.deleted),
+            files: descriptor.files,
+            field_infos,
             statistics: self.statistics,
         };
-        Ok((self.directory, written))
-    }
-
-    /// Writes `_0_1.del` when a document was dropped, outside the compound
-    /// file as Lucene keeps it, and returns how many were.
-    fn write_deletions(&mut self, document_count: i32) -> Result<i32> {
-        if self.deleted.is_empty() {
-            return Ok(0);
-        }
-        let deleted = std::mem::take(&mut self.deleted);
-        let mut failure = None;
-        self.directory
-            .write_file(&live_documents_file_name("_0"), &mut |sink| {
-                if let Err(error) = write_live_documents(sink, document_count, &deleted) {
-                    failure = Some(error);
-                }
-                Ok(())
-            })?;
-        if let Some(error) = failure {
-            return Err(error);
-        }
-        i32::try_from(deleted.len()).map_err(|_| Error::InvalidFormat {
-            details: "more deleted documents than an int counts".to_owned(),
-        })
+        Ok((self.directory, flushed))
     }
 
     /// Closes `.fdt` and `.fdx`, which streamed out as documents arrived.
@@ -225,9 +235,11 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// name, which for postings and doc values is the codec's.
     fn take_temporary(&self, extension: &str, pending: &mut Vec<Pending>) {
         let name = match extension {
-            "doc" | "pos" | "pay" | "tim" | "tip" => self.codec.postings_file(extension),
-            "dvd" | "dvm" => self.codec.doc_values_file(extension),
-            _ => format!("_0.{extension}"),
+            "doc" | "pos" | "pay" | "tim" | "tip" => {
+                self.codec.postings_file(&self.segment, extension)
+            }
+            "dvd" | "dvm" => self.codec.doc_values_file(&self.segment, extension),
+            _ => format!("{}.{extension}", self.segment),
         };
         let suffix = format!(".{extension}");
         if let Some(path) = self
@@ -409,6 +421,25 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
+    /// A `BINARY` field's value of each document, `None` where it has none.
+    fn binary_values(&mut self, index: usize) -> Result<Vec<Option<Vec<u8>>>> {
+        let mut by_document: Vec<Option<Vec<u8>>> =
+            vec![None; usize::try_from(self.document_count).unwrap_or(0)];
+        if let Some(runs) = self.fields[index].values.take() {
+            let mut passes = runs.into_sorted_passes()?;
+            for record in passes.pass()? {
+                let record = record?;
+                if let Some(slot) = usize::try_from(record.document)
+                    .ok()
+                    .and_then(|at| by_document.get_mut(at))
+                {
+                    *slot = record.value;
+                }
+            }
+        }
+        Ok(by_document)
+    }
+
     /// Drains every doc-value field into `.dvd` and `.dvm`, in the
     /// iteration order of `DocValuesProcessor.writers` — a JDK `HashMap`
     /// keyed by field name, replayed by [`crate::java_hash::JavaHashSet`] —
@@ -421,11 +452,18 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         let metadata = self.temporary("dvm")?;
         let mut consumer = DocValuesConsumer::new(data, metadata, i64::from(self.document_count))?;
 
-        let order = self
-            .doc_value_writers
-            .iter()
-            .map(|name| self.index_of(name))
-            .collect::<Result<Vec<usize>>>()?;
+        // A flush writes `DocValuesProcessor.writers`' order; a merge
+        // (and `addIndexes`) has no writers and goes through
+        // `SegmentMerger.mergeDocValues`, which walks the merged
+        // `FieldInfos` by number.
+        let order = if self.doc_value_writers.len() == 0 {
+            self.indexes_by_number()
+        } else {
+            self.doc_value_writers
+                .iter()
+                .map(|name| self.index_of(name))
+                .collect::<Result<Vec<usize>>>()?
+        };
         for index in order {
             let Some(kind) = self.fields[index].doc_values else {
                 continue;
@@ -503,11 +541,8 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     consumer.add_sorted_set(number, &mut dictionary, &mut ordinal_passes)?;
                 }
                 DocValuesType::Binary => {
-                    return Err(Error::InvalidFormat {
-                        details: "Oak writes no BINARY doc values, and froe has no branch \
-                                  for them"
-                            .to_owned(),
-                    });
+                    let by_document = self.binary_values(index)?;
+                    consumer.add_binary(number, &by_document)?;
                 }
             }
         }
@@ -527,7 +562,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         let data = self.temporary("nvd")?;
         let metadata = self.temporary("nvm")?;
         let mut consumer = NormsConsumer::new(data, metadata, i64::from(self.document_count))?;
-        for index in 0..self.fields.len() {
+        for index in self.indexes_by_number() {
             let Some(runs) = self.fields[index].norms.take() else {
                 continue;
             };
@@ -540,4 +575,66 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         self.take_temporary("nvm", pending);
         Ok(())
     }
+}
+
+impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
+    /// The fields' indexes in field-number order, which `FieldInfos`
+    /// iterates and the doc-value and norms consumers follow.
+    fn indexes_by_number(&self) -> Vec<usize> {
+        let mut indexes: Vec<usize> = (0..self.fields.len()).collect();
+        indexes.sort_by_key(|index| self.fields[*index].number);
+        indexes
+    }
+
+    /// How many documents the segment numbered so far, dropped ones
+    /// included.
+    #[must_use]
+    pub const fn numbered_documents(&self) -> i32 {
+        self.document_count
+    }
+}
+
+/// What [`LuceneIndexWriter::finish_segment`] wrote.
+#[derive(Clone, Debug)]
+pub struct FlushedSegment {
+    /// The segment's name.
+    pub name: String,
+    /// The codec that wrote it.
+    pub codec_name: String,
+    /// `maxDoc`.
+    pub document_count: i32,
+    /// The documents Lucene numbered and dropped, ascending.
+    pub deleted: Vec<i32>,
+    /// The segment's own files, `.si` included and no deletions file, in
+    /// the order the descriptor lists them.
+    pub files: Vec<String>,
+    /// Its field infos, by number.
+    pub field_infos: Vec<CodecFieldInfo>,
+    /// What the writer skipped or observed.
+    pub statistics: crate::index::lucene::writer::IndexWriterStatistics,
+}
+
+/// Writes `<segment>_1.del` when a document was dropped, outside the
+/// compound file as Lucene keeps it, and returns how many were.
+fn write_deletions(
+    directory: &mut impl SegmentDirectory,
+    segment: &str,
+    flushed: &FlushedSegment,
+) -> Result<i32> {
+    if flushed.deleted.is_empty() {
+        return Ok(0);
+    }
+    let mut failure = None;
+    directory.write_file(&live_documents_file_name(segment), &mut |sink| {
+        if let Err(error) = write_live_documents(sink, flushed.document_count, &flushed.deleted) {
+            failure = Some(error);
+        }
+        Ok(())
+    })?;
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    i32::try_from(flushed.deleted.len()).map_err(|_| Error::InvalidFormat {
+        details: "more deleted documents than an int counts".to_owned(),
+    })
 }

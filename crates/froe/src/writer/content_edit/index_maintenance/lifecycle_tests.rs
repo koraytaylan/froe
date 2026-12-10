@@ -22,8 +22,32 @@ pub(super) fn commit(
     head: RecordIdentifier,
     lines: &[&str],
 ) -> Result<(RecordIdentifier, StagedBatch), EditError> {
+    commit_at(store, head, lines, NOW)
+}
+
+/// [`commit`] with the session's clock at `now`.
+pub(super) fn commit_at(
+    store: &mut MemorySegments,
+    head: RecordIdentifier,
+    lines: &[&str],
+    now: &str,
+) -> Result<(RecordIdentifier, StagedBatch), EditError> {
+    commit_session(
+        store,
+        head,
+        lines,
+        &SessionValues::new("admin", now.to_owned()),
+    )
+}
+
+/// [`commit`] drawing generated values from `session`.
+pub(super) fn commit_session(
+    store: &mut MemorySegments,
+    head: RecordIdentifier,
+    lines: &[&str],
+    session: &SessionValues,
+) -> Result<(RecordIdentifier, StagedBatch), EditError> {
     let operations = fixture::operations(lines);
-    let session = SessionValues::new("admin", NOW.to_owned());
     let (staged, written) = {
         let segments = StagedSegments::new(store);
         let staged = stage(
@@ -31,7 +55,7 @@ pub(super) fn commit(
             head,
             &operations,
             crate::writer::content_edit::pipeline::NewBinaries::Segments,
-            &session,
+            session,
             true,
             &mut || Ok(RecordWriter::new(segments.sink(), fixture::GENERATION)),
         );

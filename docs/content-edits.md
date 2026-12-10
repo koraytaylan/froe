@@ -401,7 +401,11 @@ property and kind:
 A synchronous `lucene` definition's hidden `:status` node is listed at the
 definition, under the property `:status/<name>`: its `uid` (a `time`, in
 epoch milliseconds, drawn only when there is none), `lastUpdated`, and
-`reindexCompletionTimestamp` on a reindex.
+`reindexCompletionTimestamp` on a reindex. Each Lucene segment descriptor
+a commit writes records the clock in its `timestamp` diagnostic, listed as
+`:data/timestamp` (the flush's, then each merge's) or
+`:suggest-data/timestamp` (a suggester build's), a `time` in epoch
+milliseconds; pinned, the descriptors are written with those readings.
 
 Autocreated items are written when a node is added, copied, given a mixin
 or a new primary type: random identifiers, the clock, the session user, a
@@ -440,9 +444,26 @@ froe runs Oak's index stage (`IndexUpdate`) over every commit of the batch:
 - **A hybrid Lucene definition** (`async` plus `nrt` or `sync`) keeps its
   `:property-index` for its `sync` properties; a `unique` one is checked
   against that store and the persisted Lucene index, as Oak does.
-- **A Lucene definition without `async`** is rebuilt whole with
-  `froe index reindex`'s Lucene rebuild in each commit that touches
-  content.
+- **A Lucene definition without `async`** is built with
+  `froe index reindex`'s Lucene rebuild when it is new or reindexed, and
+  otherwise updated incrementally, as Oak's `IndexWriter` updates it: the
+  editor's `updateDocument` and subtree deletes are replayed over the
+  index in `:data`, writing one new segment per commit, `.del` files for
+  the documents deleted from older segments, the merges the definition's
+  `mergePolicy` (`tiered`, the default; `logbyte`; `logdoc`; `no`) finds,
+  and the next `segments_N`, and deleting the files Lucene's
+  `IndexFileDeleter` deletes. A document whose inversion throws an
+  `IllegalArgumentException` stays in the new segment, deleted, and its
+  delete term is never applied, so the path's earlier document stays live,
+  as in Oak. A commit whose writer changes nothing writes nothing, and
+  `:status` is written only when Oak's `indexUpdated` holds.
+  A definition with `useInSuggest` keeps `:suggest-data` as Oak's
+  `DefaultIndexWriter` does at commit: the suggester is rebuilt (an
+  `AnalyzingInfixSuggester` over the `:suggest` terms of the commit's
+  near-real-time reader) on a reindex, and otherwise once
+  `suggestUpdateFrequencyMinutes` (default 10) has passed since its
+  `lastUpdated` and the index changed since; the build replaces the
+  previous one, and `lastUpdated` is the commit's time, a generated value.
 - **Asynchronous indexes** are not written: Oak's lane compares its
   checkpoint with the new head on its next cycle and indexes the edit
   itself.
@@ -605,8 +626,7 @@ Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on diff order, stack
 depth or a Java hash collision under one in a billion, because Oak
 itself cannot write the target, or because reproducing it would mean
-reproducing a JVM limit of the consumer's. `R-tika-gap`,
-`R-analysis-stale-document` and part of `R-hyphenation-xml` are
+reproducing a JVM limit of the consumer's. `R-tika-gap` is
 different: Oak accepts those commits, and froe does not yet build what Oak
 writes for them:
 
@@ -629,8 +649,9 @@ writes for them:
 | `R-tika-gap` | A binary whose parse reaches a case froe's Tika port records as not reproduced; the refusal names it | Not yet built: Oak indexes these |
 | `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
 | `R-analysis-undecidable` | An analyzer whose answer in the image depends on the consumer JVM or deployment: an n-gram tokenizer buffer whose allocation depends on the heap, a mapping file looked up on the deployment's file system, a regular expression or Hunspell affix condition past the depth Java's thread stack reaches, a class whose failing static initialiser answers by the JVM's history; the refusal names which | Oak's tokens, or its exception, depend on that JVM or deployment, not on the definition and the content |
-| `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides) or an entry of a jar archive the image ships, which froe does not carry; the refusal names which | Decided for the first group; the archives' entries are not carried yet, and Oak indexes them |
-| `R-analysis-stale-document` | An incremental commit giving a node that existed before it a document whose inversion throws an `IllegalArgumentException` (a negative position increment, offsets going backwards, a payload encoder's `NumberFormatException`, …) | Not yet built: Lucene's `updateDocument` never applies the failed document's delete term, so the document an earlier commit wrote for the path stays live, which froe's rebuild from the commit's result does not carry. A new node's failing document, and every failing document of a rebuild, are built: Lucene keeps them deleted, with their partial postings, as froe does |
+| `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides, an entry of a jar archive the deployment ships — its JDK's `jmods` and `lib` archives and its OSGi bundles); the refusal names which | The deployment's file system, network, framework state and installed classes and files, not the definition or the content, decide Oak's answer |
+| `R-merge-scheduling` | A commit to a synchronous `lucene` definition with `useInSuggest` whose suggester update is due, whose near-real-time reader chooses a merge, and whose deletes reach a document of that merge's segments | Oak's `ConcurrentMergeScheduler` (one thread, as Sling's copy-on-write `IndexCopier` configures it) runs the merge beside the commit's own thread: whether the merge's `_mergeInit` or the writer's `close` applies those deletes first — which decides the segments merged and the commit's `version` — is the consumer JVM's thread scheduling. Every other commit, a merge without such deletes and several merges of one reader included, is written as Oak writes it |
+| `R-merge-mitigated` | A commit to a synchronous `lucene` definition whose `mergePolicy` is `mitigated` (`CommitMitigatingTieredMergePolicy`) that leaves fewer than 20 segments and for which the policy's selection finds a merge; with 20 segments or more, or no merge to find, froe writes what Oak writes | Below 20 segments the policy runs or skips that merge by the documents and megabytes per second it measures on the consumer JVM's wall clock (the pinned image merged or not for one script depending only on how long each commit took) |
 
 ## Malformed input
 

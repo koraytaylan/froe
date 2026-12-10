@@ -249,10 +249,12 @@ fn a_payload_is_indexed_and_an_unparsable_one_leaves_the_node_unindexed() {
 }
 
 /// An update whose document throws leaves the node's earlier document live
-/// in Oak's index — `updateDocument` never applies its delete term — which
-/// froe's whole rebuild cannot carry, so the commit is refused by name.
+/// in Oak's index — `updateDocument` numbers the failing document, keeps it
+/// deleted and never applies its delete term — and the commit stands with
+/// nothing counted (checked in the image: the earlier document's term still
+/// has one hit, `numDocs` 1).
 #[test]
-fn an_update_whose_document_throws_is_refused_by_name() {
+fn an_update_whose_document_throws_leaves_the_earlier_document_live() {
     let analyzer = Node::typed("nt:unstructured")
         .child(
             "tokenizer",
@@ -271,10 +273,47 @@ fn an_update_whose_document_throws_is_refused_by_name() {
     );
     let added = r#"{"op":"add-node","path":"/content/a","primaryType":"nt:unstructured","properties":{"jcr:title":{"type":"String","value":"zebra|1.5"}}}"#;
     let (head, _) = commit(&mut store, head, &[added]).unwrap();
-    let changed = r#"{"op":"set","path":"/content/a","property":"jcr:title","value":{"type":"String","value":"zebra|x"}}"#;
-    let outcome = failure(commit(&mut store, head, &[changed]));
-    assert!(outcome.contains("R-analysis-stale-document"), "{outcome}");
-    assert!(outcome.contains("NumberFormatException"), "{outcome}");
+    let changed = r#"{"op":"set","path":"/content/a","property":"jcr:title","value":{"type":"String","value":"okapi|x"}}"#;
+    let (head, _) = commit(&mut store, head, &[changed]).unwrap();
+    let definition = node(&store, head, "/oak:index/lucene");
+    let read =
+        crate::index::definition::IndexDefinition::read(&definition, "/oak:index/lucene").unwrap();
+    let paths = |term: &str| {
+        crate::index::lucene::term_lookup::stored_paths_for_term(
+            &store,
+            &definition,
+            &read,
+            "full:jcr:title",
+            term,
+            10,
+        )
+        .unwrap()
+    };
+    assert_eq!(paths("zebra"), ["/content/a"]);
+    assert!(paths("okapi").is_empty());
+    let data = definition.child_node(":data").unwrap().expect("written");
+    let files: Vec<String> = data
+        .child_node_entries()
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    // The failing document's segment, with its deletion, beside the first.
+    assert!(files.iter().any(|name| name == "_1_1.del"), "{files:?}");
+    assert!(files.iter().any(|name| name == "segments_2"), "{files:?}");
+    let indexed = definition
+        .child_node(":status")
+        .unwrap()
+        .expect("written")
+        .property("indexedNodes")
+        .unwrap()
+        .map(|property| property.values);
+    assert_eq!(
+        indexed,
+        Some(crate::content::node::PropertyValues::Single(
+            crate::content::PropertyValue::Long(0)
+        ))
+    );
 }
 
 /// Oak's editor opens no writer for a change its path filter only

@@ -19,8 +19,8 @@
 //! the network, protocols the framework's bundles serve, directory
 //! listings the file system orders, and the bundle's `hyphenation.dtd`
 //! where its bundle URL (holding Felix's random framework UUID) would
-//! show. The entries of the jar archives the image ships, which the data
-//! does not carry, are refused too.
+//! show — and the entries of the jar archives the deployment ships (its
+//! JDK's `jmods` and `lib`, its Felix bundles), its classes and files.
 
 mod chars;
 mod content;

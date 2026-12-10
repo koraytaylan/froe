@@ -19,7 +19,7 @@ use crate::zlib::{InflateOutcome, Wrapper, inflate};
 
 /// The stored-fields configuration of a segment's codec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum StoredChunks {
+pub(crate) enum StoredChunks {
     /// `Lucene41StoredFieldsFormat`: `FAST`, LZ4.
     Lz4,
     /// `compressingCodec`'s: `HIGH_COMPRESSION`, Deflate.
@@ -28,7 +28,7 @@ pub(super) enum StoredChunks {
 
 impl StoredChunks {
     /// The compressed stored fields of the codec `segments_N` names.
-    pub(super) fn of_codec(codec_name: &str) -> Option<Self> {
+    pub(crate) fn of_codec(codec_name: &str) -> Option<Self> {
         match codec_name {
             "Lucene46" => Some(Self::Lz4),
             "compressingCodec" => Some(Self::Deflate),
@@ -132,6 +132,72 @@ pub(super) fn stored_texts<Source: Read + Seek>(
         }
     }
     Ok(found)
+}
+
+/// One chunk of a compressed `.fdt`, read whole.
+pub(crate) struct ReadChunk {
+    /// The first document it holds.
+    pub(crate) base: i32,
+    /// Each document's stored-field count.
+    pub(crate) field_counts: Vec<u32>,
+    /// Each document's record length.
+    pub(crate) lengths: Vec<u32>,
+    /// The documents' records, decompressed and concatenated.
+    pub(crate) bytes: Vec<u8>,
+    /// Where the chunk's compressed bytes start in `.fdt`, after its header.
+    pub(crate) compressed_start: u64,
+    /// Where they end.
+    pub(crate) compressed_end: u64,
+}
+
+/// Every chunk of a compressed `.fdt` positioned at its start, with the
+/// file's chunk size.
+pub(crate) fn read_all_chunks<Source: Read + Seek>(
+    chunks: StoredChunks,
+    data: &mut Reader<Source>,
+) -> LuceneResult<(usize, Vec<ReadChunk>)> {
+    let header = read_codec_header(data, chunks.data_codec_name(), 0, 1)?;
+    let chunk_size = usize::try_from(data.read_variable_int()?).unwrap_or(0);
+    let _packed_version = data.read_variable_int()?;
+    let mut read = Vec::new();
+    while data.remaining()? > 0 {
+        let base = data.read_variable_int()?;
+        let count = usize::try_from(data.read_variable_int()?).unwrap_or(0);
+        if count == 0 || u64::try_from(count).unwrap_or(u64::MAX) > data.remaining()? {
+            return Err(malformed(
+                data,
+                "a chunk of no or implausibly many documents",
+            ));
+        }
+        let field_counts = read_ints(data, count)?;
+        let lengths = read_ints(data, count)?;
+        let total: u64 = lengths.iter().map(|length| u64::from(*length)).sum();
+        if total > data.remaining()?.saturating_mul(chunks.expansion_bound()) {
+            return Err(malformed(data, "a chunk longer than its file can hold"));
+        }
+        let total = usize::try_from(total).unwrap_or(usize::MAX);
+        let compressed_start = data.position()?;
+        let bytes = if header.version >= 1 && chunk_size > 0 && total >= 2 * chunk_size {
+            let mut bytes = Vec::with_capacity(total);
+            while bytes.len() < total {
+                let slice = chunk_size.min(total - bytes.len());
+                bytes.extend(chunks.decompress(data, slice)?);
+            }
+            bytes
+        } else {
+            chunks.decompress(data, total)?
+        };
+        let compressed_end = data.position()?;
+        read.push(ReadChunk {
+            base,
+            field_counts,
+            lengths,
+            bytes,
+            compressed_start,
+            compressed_end,
+        });
+    }
+    Ok((chunk_size, read))
 }
 
 /// `saveInts` read back: one vint, an all-equal `0` and the value, or a
