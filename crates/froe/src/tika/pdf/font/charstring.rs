@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use super::geom::Shape;
 use super::java::int_to_float;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font_data::encoding::standard_encoding;
@@ -133,93 +134,6 @@ pub(crate) enum Item {
     Number(Number),
     /// A `CharStringCommand`.
     Command(Command),
-}
-
-/// The kind of a `GeneralPath` segment, as far as appending tells them
-/// apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Segment {
-    /// `SEG_MOVETO`.
-    Move,
-    /// `SEG_LINETO` or `SEG_CUBICTO`.
-    Draw,
-    /// `SEG_CLOSE`.
-    Close,
-}
-
-/// The shape of a `GeneralPath`'s segment list: how many segments and the
-/// last one's kind. A path built here always starts with a `moveTo`
-/// (`rlineTo` and friends move first when there is no current point), and
-/// `Path2D` merges a `moveTo` into a preceding one and a `closePath` into a
-/// preceding one, so this is all `append` needs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Shape {
-    /// `numTypes`.
-    count: usize,
-    /// `pointTypes[numTypes - 1]`.
-    last: Option<Segment>,
-}
-
-impl Shape {
-    /// `getCurrentPoint() != null`.
-    fn has_current_point(self) -> bool {
-        self.count > 0
-    }
-
-    /// `moveTo`.
-    fn move_to(&mut self) {
-        if self.last != Some(Segment::Move) {
-            self.count += 1;
-            self.last = Some(Segment::Move);
-        }
-    }
-
-    /// `lineTo` or `curveTo` (after the caller's current point check).
-    fn draw(&mut self) {
-        self.count += 1;
-        self.last = Some(Segment::Draw);
-    }
-
-    /// `closePath` (after the caller's current point check).
-    fn close(&mut self) {
-        if self.last != Some(Segment::Close) {
-            self.count += 1;
-            self.last = Some(Segment::Close);
-        }
-    }
-
-    /// `rlineTo`/`rrcurveTo`: a `moveTo` without a current point, else a
-    /// segment.
-    fn draw_or_move(&mut self) {
-        if self.has_current_point() {
-            self.draw();
-        } else {
-            self.move_to();
-        }
-    }
-
-    /// `append(other.getPathIterator(…), false)` of another path.
-    fn append(&mut self, other: Self) {
-        if other.count == 0 {
-            return;
-        }
-        let merged = usize::from(self.last == Some(Segment::Move));
-        self.count += other.count - merged;
-        self.last = other.last;
-    }
-
-    /// `append(getPathIterator(null), false)` of the path itself: a lone
-    /// `moveTo` merges into itself; anything longer grows under its own
-    /// iterator until the iterator reads past the coordinate array it
-    /// copied.
-    fn append_itself(self) -> PdfResult<()> {
-        if self.count <= 1 {
-            return Ok(());
-        }
-        Err(PdfError::Runtime(
-            "ArrayIndexOutOfBoundsException: arraycopy: last source index out of bounds".to_owned(),
-        ))
-    }
 }
 
 /// A `Type1CharString` (or `Type2CharString`) in a font's cache: its Type 1
