@@ -18,8 +18,8 @@ wait for the package to land.
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Pending |
-| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); a kept pool-tracking region is to be rewritten independently (see WP13) |
+| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -991,7 +991,33 @@ Copy this section for each work package.
     attributes and names in C4 are reproduced exactly, message and
     location included.
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean for the WP13 code. Done on
+  2026-12-10 by the dirty-room analyst session.
+  - **Reviewed:** `tika/xml/limits.rs`, `tika/xml/stax.rs`, `HX/limits.rs`
+    and the rebuilt call sites in the kept Xerces files.
+  - **Compared against:** the R41–R42 regions as of `4b76207^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R41–R42 rows.
+  - **Result:** no region of the WP13 code needs an independent rewrite.
+    - The counting and comparison follow spec §2.2 and the probes; the
+      scanners' call sites and the function names and signatures they
+      use are the kept callers' API.
+    - Where the code resembles the earlier port, the likeness is that
+      API, the spec's counting rules, or a generic integer-grouping
+      helper for a public `MessageFormat` behaviour.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Kept `Entity` buffer fields (coordinator's question):** they are
+  R41-derived. Rewrite region independently: the tracking of what the
+  current parse wrote into pooled buffers, that is `tika/xml/state.rs`
+  `Entity::written` and `Entity::fresh` with the checks that read them,
+  their initialisers in `entity.rs`, and the UCS reader's `written`,
+  `fresh` argument and byte-store helper in `tika/xml/input.rs`, from
+  spec-jdk-xml §3.4 and §4 and the `pool.tsv` vectors.
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
+  corrections and the probe findings of `questions/wp13.md` folded into
+  spec-jdk-xml §2.1–§2.4, §3.1, §3.2, §3.4, §4 and §6.
 
 ## WP14 — Class-name validation and platform-loader resources (R43–R44)
 
@@ -1048,4 +1074,25 @@ Copy this section for each work package.
     table and is covered end to end by the `classpath-resolution`
     fixtures.
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session, strictly, given the GPLv2-only origin.
+  - **Reviewed:** `osgi/class_name.rs` and `osgi/platform.rs`, with their
+    tests.
+  - **Compared against:** the deleted R43 port and the R44 region as of
+    `30be8fc^`, and the OpenJDK `jdk-21.0.10+7` sources of the R43–R44
+    rows (the class-name checks in `java.base`'s native code and
+    HotSpot, and the built-in loader's resource lookup).
+  - **Result:** no region needs an independent rewrite.
+    - The checks follow spec §2.1, the JVMS and the probes; the
+      truncated-sequence rule is the probe's, and the checks are
+      expressed independently of either source.
+    - The resource lookup is a lookup over the recorded tables under
+      spec §2.2's encapsulation rules (JEP 261).
+    - The names shared with the deleted port are the callers' API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the three
+  corrections and the probe findings of `questions/wp14.md` folded into
+  spec-jdk-classloading §2.1 and §2.2.
