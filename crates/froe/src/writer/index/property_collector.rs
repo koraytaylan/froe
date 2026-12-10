@@ -536,6 +536,70 @@ pub(crate) fn walk_visible(
     Ok(())
 }
 
+/// The visible tree in the order Oak's `IndexUpdate` reindex visits it in
+/// a commit — `EditorDiff` over the after state against an empty one: each
+/// node's children in storage order (`getChildNodeEntries`, the map
+/// record's), and `visit` called when a node is **left**, after its whole
+/// subtree, as `FulltextIndexEditor.leave` adds a node's document. Hidden
+/// children are skipped and a node that is its own ancestor is refused, as
+/// [`walk_visible`] does.
+pub(crate) fn walk_visible_post_order(
+    root: &NodeState<'_>,
+    mut visit: impl FnMut(&NodeState<'_>, &str) -> Result<()>,
+) -> Result<()> {
+    enum Step<'provider> {
+        Enter {
+            node: NodeState<'provider>,
+            path: String,
+        },
+        Leave {
+            node: NodeState<'provider>,
+            path: String,
+        },
+    }
+
+    let mut stack = vec![Step::Enter {
+        node: *root,
+        path: String::new(),
+    }];
+    let mut ancestors: HashSet<RecordIdentifier> = HashSet::new();
+
+    while let Some(step) = stack.pop() {
+        match step {
+            Step::Leave { node, path } => {
+                ancestors.remove(&node.record_identifier());
+                visit(&node, if path.is_empty() { "/" } else { &path })?;
+            }
+            Step::Enter { node, path } => {
+                if !ancestors.insert(node.record_identifier()) {
+                    return Err(Error::InvalidFormat {
+                        details: format!(
+                            "the node at {} is its own ancestor, so the index cannot be \
+                             rebuilt from it; this is corruption, not deep content",
+                            if path.is_empty() { "/" } else { &path }
+                        ),
+                    });
+                }
+                let entries = node.child_node_entries()?;
+                stack.push(Step::Leave {
+                    node,
+                    path: path.clone(),
+                });
+                for (name, child) in entries.into_iter().rev() {
+                    if name.starts_with(':') {
+                        continue;
+                    }
+                    stack.push(Step::Enter {
+                        node: child,
+                        path: format!("{path}/{name}"),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn index_error_to_store_error(error: crate::index::IndexError) -> Error {
     match error {
         crate::index::IndexError::Record(source) => source,
@@ -596,6 +660,63 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.path);
         }
+    }
+
+    /// The commit's reindex order: each node after its whole subtree, the
+    /// children in storage order (hidden ones skipped), as Oak's
+    /// `FulltextIndexEditor` adds a document when it leaves a node — the
+    /// order a synchronous Lucene definition reindexed inside a commit
+    /// numbers its documents in. The pre-order walk is unchanged.
+    #[test]
+    fn the_post_order_walk_leaves_each_node_after_its_children_in_storage_order() {
+        use crate::writer::content_edit::fixture::{Node, node, standard_types, store};
+        let leaf = || Node::typed("nt:unstructured");
+        let names = ["b", "oak:index", "a", "zeta", "m"];
+        let mut owner = leaf().child(":hidden", leaf().child("x", leaf()));
+        for name in names {
+            owner = owner.child(name, leaf().child("c", leaf()));
+        }
+        let (segments, head) = store(&standard_types(), vec![("owner", owner)]);
+        let owner = node(&segments, head, "/owner").expect("the owner");
+
+        let storage: Vec<String> = owner
+            .child_node_entries()
+            .expect("entries")
+            .into_iter()
+            .map(|(name, _)| name)
+            .filter(|name| !name.starts_with(':'))
+            .collect();
+        let mut expected = Vec::new();
+        for name in &storage {
+            expected.push(format!("/{name}/c"));
+            expected.push(format!("/{name}"));
+        }
+        expected.push("/".to_owned());
+
+        let mut left = Vec::new();
+        super::walk_visible_post_order(&owner, |_, path| {
+            left.push(path.to_owned());
+            Ok(())
+        })
+        .expect("walk");
+        assert_eq!(left, expected);
+
+        let mut by_name = storage.clone();
+        by_name.sort();
+        // The names are chosen so the map's hash order is not name order.
+        assert_ne!(storage, by_name);
+        let mut entered = Vec::new();
+        super::walk_visible(&owner, |_, path| {
+            entered.push(path.to_owned());
+            Ok(())
+        })
+        .expect("walk");
+        let mut pre_order = vec!["/".to_owned()];
+        for name in &by_name {
+            pre_order.push(format!("/{name}"));
+            pre_order.push(format!("/{name}/c"));
+        }
+        assert_eq!(entered, pre_order);
     }
 
     /// The two reference sets are merged one at a time, so the open-file
