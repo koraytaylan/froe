@@ -3,7 +3,9 @@
 //! coefficients of every component through block smoothing
 //! (`jdcoefct.c`, progressive only), the integer IDCT (`jidctint.c`),
 //! upsampling (`jdsample.c`, with `jdmainct.c`'s context rows) and colour
-//! conversion (`jdcolor.c`).
+//! conversion (`jdcolor.c`) — a port of the Independent JPEG Group's
+//! release 6b (IJG licence, see `THIRD-PARTY.md`), whose code the image's
+//! JDK bundles unchanged in these files.
 //!
 //! `INT32` is `int` on the JDK's LP64 build and `MULTIPLY` is a plain
 //! product, so the IDCT wraps at 32 bits. Its range limit masks to 10 bits:

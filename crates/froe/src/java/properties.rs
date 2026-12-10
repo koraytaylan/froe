@@ -75,9 +75,8 @@ pub(crate) fn java_property_logical_lines(content: &str) -> Vec<Vec<char>> {
         if !logical.is_empty() {
             lines.push(std::mem::take(&mut logical));
         } else if continues && !line_terminated {
-            // LineReader tests for an empty buffer before removing the final
-            // continuation marker, so a lone backslash at EOF produces one
-            // empty-key/empty-value property.
+            // Observed behaviour: a lone backslash at end of input still
+            // yields one property, with an empty key and an empty value.
             lines.push(Vec::new());
         }
         continuation = false;

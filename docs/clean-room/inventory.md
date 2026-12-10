@@ -109,32 +109,32 @@ crate reproduces the exact Java behaviour.
 
 | Entry | froe path(s) | ~lines | Origin | Licence | Note |
 |---|---|---|---|---|---|
-| zlib deflate engine | `zlib/deflate/*`, `zlib/trees.rs`, `zlib/trees/tree_construction.rs` | 2120 | zlib 1.3.1 `deflate.c`, `trees.c` (the JDK copy is byte-identical to upstream apart from an Oracle header) | zlib | Re-attribute to madler/zlib v1.3.1 and **add the zlib notice, which the repository is missing**. No crate is bit-identical (`zlib-rs` follows zlib-ng; `libz-sys` main bundles zlib 1.4). |
+| zlib deflate engine | `zlib/deflate/*`, `zlib/trees.rs`, `zlib/trees/tree_construction.rs` | 2120 | zlib 1.3.1 `deflate.c`, `trees.c` (the JDK copy is byte-identical to upstream apart from an Oracle header) | zlib | **Done (WP-L):** re-attributed to madler/zlib v1.3.1, all 16 files verified identical to upstream apart from the header, marked as altered; notice in `THIRD-PARTY.md`/`LICENSES/zlib-1.3.1.txt`. No crate is bit-identical (`zlib-rs` follows zlib-ng; `libz-sys` main bundles zlib 1.4). |
 | zlib inflate engine | `zlib/inflate/*`, `zlib/adler32.rs` | 1424 | zlib 1.3.1 | zlib | Same as the deflate engine. |
-| libjpeg 6b decoder core | `tika/pdf/filter/dct/{markers,entropy,output}.rs` (+ IJG parts of `scan.rs`, `native.rs`) | ~1550 | jpeg-6b `jdmarker.c`, `jdhuff.c`, `jdphuff.c`, `jidctint.c`, `jdsample.c`, `jdcolor.c`, … | IJG (the JDK copy carries the IJG notice only) | Add the IJG notice. Re-check against upstream 6b. The JDK's behavioural deltas (APP0 rule, saved markers) are specified in spec-java-imageio-jpeg. |
-| LittleCMS 2.17 engine | `dct/lcms/{curve,interpolate,link,lut,mpe,number,optimize,pcs,pipeline,profile,tags,types}.rs` | ~4450 | lcms2 2.17 | MIT (the JDK copy adds an Oracle GPL preamble) | Re-attribute to upstream lcms2 2.17, verify against it, and add the MIT notice. |
-| libm for LCMS | `dct/lcms/libm/*` | 964 | Arm optimized-routines `exp`/`log`/`pow`; fdlibm `log10` | MIT OR Apache-2.0 WITH LLVM-exception; Sun permissive | **Confirm the code matches upstream Arm, not glibc's LGPL-headed copies**, then re-cite (see §6). |
-| Xerces ports | `HX/{mod,content,declarations,document,dtd,entities,input,namespaces,setup,subset,version,xerces_uri,system_id,chars,loads}.rs` and the rest of `HX/reads.rs`; `tika/xml/*` (except R41/R42); `tika/pdf/extract/xmp/dom.rs` | ~14,000 | JDK-internal Xerces (`com.sun.org.apache.xerces.internal.*`) | Apache-2.0 (header: Oracle copyright + Apache text) | Keep. Add an Apache NOTICE attribution for Xerces, including the ~90 `XMLMessages.properties` texts used verbatim. |
+| libjpeg 6b decoder core | `tika/pdf/filter/dct/{markers,entropy,output}.rs` (+ IJG parts of `scan.rs`, `native.rs`) | ~1550 | jpeg-6b `jdmarker.c`, `jdhuff.c`, `jdphuff.c`, `jidctint.c`, `jdsample.c`, `jdcolor.c`, … | IJG (the JDK copy carries the IJG notice only) | **Done (WP-L):** re-attributed to IJG 6b and checked against `jpegsrc.v6b`; the JDK's deltas (unknown marker as warning, duplicate scan component, APP0 rule, saved APP1) are listed in the file headers and `THIRD-PARTY.md`; the IJG README is `LICENSES/IJG-jpeg-6b-README.txt`, and `NOTICE` carries the "based in part on the work of the Independent JPEG Group" line. |
+| LittleCMS 2.17 engine | `dct/lcms/{curve,interpolate,link,lut,mpe,number,optimize,pcs,pipeline,profile,tags,types}.rs` | ~4450 | lcms2 2.17 | MIT (the JDK copy adds an Oracle GPL preamble) | **Done (WP-L):** re-attributed to upstream lcms2 2.17 (all 29 JDK files identical to it apart from the preamble); notice in `LICENSES/lcms2-2.17.txt`. |
+| libm for LCMS | `dct/lcms/libm/*` | 964 | Arm optimized-routines `exp`/`log`/`pow`; fdlibm `log10` | MIT OR Apache-2.0 WITH LLVM-exception; Sun permissive | **Done (WP-L):** algorithms and table constants match Arm optimized-routines `v24.01` in its default configuration (glibc's copies differ only by macros and removed `#if` branches); `log10` matches netlib fdlibm. Re-cited; `LICENSES/arm-optimized-routines.txt`. |
+| Xerces ports | `HX/{mod,content,declarations,document,dtd,entities,input,namespaces,setup,subset,version,xerces_uri,system_id,chars,loads}.rs` and the rest of `HX/reads.rs`; `tika/xml/*` (except R41/R42); `tika/pdf/extract/xmp/dom.rs` | ~14,000 | JDK-internal Xerces (`com.sun.org.apache.xerces.internal.*`) | Apache-2.0 (header: Oracle copyright + Apache text) | Keep. **Done (WP-L):** Xerces NOTICE in `NOTICE`, the message texts listed in `THIRD-PARTY.md`. |
 | Xerces-reader half of decoding | `HX/decode.rs` (Xerces readers) | ~450 | Xerces `impl/io` | Apache-2.0 | Keep. The JDK seam goes through R16/R17. |
 | `NFC` for `(?c)` | `regex/normalization.rs` | 100 | UAX #15 over dumped tables | public | independent |
 | Unicode table glue | `regex/unicode/mod.rs`, `names.rs` | 306 | — | — | independent; review after the rewrite |
 | Hand-matched fixed patterns | `LA/custom/char_filters/mapping_rules.rs`, `tika/htmlcharset/mod.rs`, `tika/detect/regex.rs` | ~750 | Lucene/Tika patterns, public regex semantics | Apache-2.0 | independent |
 | `String.hashCode`, MapRecord hash | `hashing.rs` | 154 | Javadoc formula; Oak | — | independent |
-| `java.util.Random` | `java/random.rs`; `JavaRandom` in `tika/pdf/text/bidi/tests.rs` | 125 | LCG published in the `Random` Javadoc | — | independent. Note: `writer/index/approximate_counter.rs` returns 0 for bound ≤ 1 without drawing, whereas Java's `nextInt(1)` consumes a draw (see spec-java-random). |
+| `java.util.Random` | `java/random.rs`; `JavaRandom` in `tika/pdf/text/bidi/tests.rs` | 125 | LCG published in the `Random` Javadoc | — | independent. `approximate_counter.rs` used to return 0 for bound ≤ 1 without drawing; **fixed (WP-L)**, `nextInt(1)` now consumes a draw as Java's does. |
 | HashMap `toString` / closed-form order | `tika/flv/amf.rs`, `LA/custom/arguments.rs`, test spread helpers | small | Javadoc formats, probe facts | — | independent; could reuse the new collections module |
 | `Double.toString` (segment store) | `content/property.rs` `double_to_text` | 100 | Javadoc (JDK 19+) rule over Rust shortest digits | — | independent; agrees with Java |
-| `Float`/`Double.toString` in Tika | `tika/javanum/mod.rs`, `tika/pdf/cos.rs` `java_float_string`, `tika/jlang/mod.rs` | ~600 | Javadoc | — | independent, but **two latent bugs** (see §6) |
+| `Float`/`Double.toString` in Tika | `tika/javanum/mod.rs`, `tika/pdf/cos.rs` `java_float_string`, `tika/jlang/mod.rs` | ~600 | Javadoc | — | independent. The two latent subnormal bugs are **fixed (WP-L)**: `javanum` and `cos.rs` now delegate to `jlang`, tested against the image for float bits 1–80 and double bits 1–30. |
 | `Double.parseDouble`, integer/BigDecimal helpers | `java/floating.rs`, the rest of `java/numbers.rs`, `writer/content_edit/model.rs`, `session/conversion.rs`, `session/constraints.rs` | ~600 | Javadoc grammar and `toString` rules | — | independent |
 | Calendar helpers | `tika/javatime/mod.rs` | 155 | Hinnant `civil_from_days` (public domain) | — | independent |
 | Jackrabbit ISO 8601 | `java/iso8601.rs` | 314 | jcr-commons | Apache-2.0 | permissive port |
 | PDFBox / jempbox dates | `tika/pdf/extract/dates.rs`, `xmp/date.rs` | 578 | PDFBox, jempbox | Apache-2.0 | Rewire to the new calendar API. |
-| `Properties.load` | `java/properties.rs` | 199 | Javadoc grammar (restructured) | — | Keep. Scrub the comment citing `LineReader` internals. |
-| `URLEncoder` | `java/url_encoder.rs` | 232 | Javadoc rules + vectors | — | Keep. Scrub the comment on `Character.forDigit` internals. |
+| `Properties.load` | `java/properties.rs` | 199 | Javadoc grammar (restructured) | — | Keep. Comment scrubbed (WP-L). |
+| `URLEncoder` | `java/url_encoder.rs` | 232 | Javadoc rules + vectors | — | Keep. Comment scrubbed (WP-L). |
 | Charset seams | `tika/charsets.rs`, `LA/custom/charsets/mod.rs`, `tika/pdf/extract/utf8.rs`, `LA/language/hunspell/charset.rs` | ~450 | API use | — | independent |
 | Charset table loader | `java_charset/tables.rs` | 270 | froe format, but keyed by JDK private field paths | — | Replace together with the table regeneration (spec-java-charsets §4.2). |
 | CRC-32, MD5, SHA-256, SHA-384/512 | `checksum.rs`, `md5.rs`, `sha256.rs`, `tika/pdf/crypt/sha512.rs` | ~900 | RFC 1952, RFC 1321, FIPS 180-4 | — | independent |
-| AES / JCE behaviour | `tika/pdf/crypt/aes.rs` | 520 | FIPS-197 cipher; padding hold-back and exception texts are JDK facts | — | Keep. Re-establish the facts by the probes in spec-java-crypto. |
-| JCA algorithm-name lists | `DIGEST_ALGORITHMS`, `PBKDF2_ALGORITHMS` in `writer/content_edit/users/validators.rs` | ~60 | hand-transcribed from `SunEntries`/`KnownOIDs`/`SunJCE` | facts | Keep as data, but **regenerate from the black-box provider dump** (spec-java-crypto §4.3). |
+| AES / JCE behaviour | `tika/pdf/crypt/aes.rs` | 520 | FIPS-197 cipher; padding hold-back and exception texts are JDK facts | — | Keep. `CipherCore` comments rewritten as observable behaviour (WP-L); re-establish the facts by the probes in spec-java-crypto. |
+| JCA algorithm-name lists | `DIGEST_ALGORITHMS`, `PBKDF2_ALGORITHMS` in `writer/content_edit/users/validators.rs` | ~60 | hand-transcribed from `SunEntries`/`KnownOIDs`/`SunJCE` | facts | Keep as data. **Checked (WP-L):** both lists equal what the image's public JCA API reports (`Security.getProviders()` services plus `Alg.Alias.*` keys); comments re-cited to that probe. |
 | Image file-system model | `LA/custom/image.rs` | 474 | Linux semantics + probe data | — | independent |
 | OSGi / Felix delegation | `LA/custom/osgi/mod.rs` (except R44), `tables.rs` | ~550 | Felix 7.0.5 | Apache-2.0 | permissive port |
 | Lucene/Tika/PDFBox/ASM ports | e.g. `zlib/lucene.rs`, `tika/pdf/filter/{flate,predictor,mod}.rs`, `tika/class/*` (ASM, BSD-3), `tika/midi/mod.rs`, `tika/audio/{mod,stream}.rs`, `tika/jbig2/mod.rs`, `tika/ttf/cmap.rs`, `LA/language/thai/mod.rs`, `LA/custom/filters/thai/mod.rs`, `collation/{mod,collator}.rs`, `LA/custom/analyzers/legacy/dutch.rs`, `char_array_set.rs` | — | Apache-2.0 / BSD-3 | — | Keep. Where these call a rewritten entry, they need re-pointing only. |
@@ -168,7 +168,7 @@ through the public API when the consuming module is rewritten.
   * `tika/pdf/filter/dct/lcms/sRGB.pf` (re-dumpable via `ICC_Profile.getInstance(CS_sRGB).getData()`).
   * `dct/lcms/libm/tables.rs` (Arm optimized-routines data).
   * Static zlib tables inside `zlib/trees.rs` and `zlib/inflate/tables.rs` (zlib licence).
-* Other: the Unicode `Nd` zero tables in `java/numbers.rs`, `tika/jlang/mod.rs` and `tika/odf/support.rs`; the tiny-subnormal tables in `tika/javanum`.
+* Other: the Unicode `Nd` zero tables in `java/numbers.rs`, `tika/jlang/mod.rs` and `tika/odf/support.rs`; the tiny-subnormal test vectors in `tika/jlang`.
 * Black-box vectors and their generators: all of them, including
   * `regex/corpus.tsv`, `tests/fixtures/java-regex-matcher/*`, `crates/froe-cli/tests/interop/judge/RegularExpressionVectors.java`;
   * `tests/fixtures/{java-uri-verdicts.tsv,java-url-encoder-vectors.tsv,image-file-exists.txt}`;
@@ -177,6 +177,8 @@ through the public API when the consuming module is rewritten.
   * the `lucene-custom-analysis` and `lucene-language` vectors (`collation*`, `thai.*`, `lower-case-sigma.vectors.txt`, `data.z` packs, `jdk-decoders.txt`, `classpath-resolution.*`, `hyphenation-xml*.txt`).
 
 ### Owner decisions on data
+
+**Resolved:** the owner decided that JDK-derived data may be committed freely. All three items below are kept as data; their provenance is recorded in `THIRD-PARTY.md`. A rewrite that needs one of them in another shape regenerates it through the public API.
 
 1. **Thai break resources.** `LA/custom/data/jdk/WordBreakIteratorData`, `LA/custom/data/jdk/thai/WordBreakIteratorData_th` and `thai/thai_dict` are verbatim JDK runtime resources.
    * The two `WordBreakIteratorData*` files are build outputs compiled from GPLv2+CE rule sources, in a JDK-private format.
@@ -268,19 +270,19 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
    * three `Double.toString`, three `Float.toString` and at least five `parseInt` implementations.
 
    The rewrite should produce one module per JDK behaviour (see process.md).
-3. **zlib is clean once re-attributed.** The JDK's bundled zlib 1.3.1 is byte-identical to upstream apart from an Oracle GPL header. Re-attributing it to madler/zlib makes the 3.5k-line engine permissive. **froe currently ships no zlib, IJG, LittleCMS, Xerces or Arm notices at all**, and the zlib and IJG licences require them.
-4. **The libm port must be checked.** It may have been read from glibc's LGPL-2.1+-headed copies of Arm optimized-routines. It must be confirmed identical to upstream Arm and re-cited.
+3. **(Resolved in WP-L: re-attributed; `NOTICE`, `THIRD-PARTY.md` and `LICENSES/` added.)** **zlib is clean once re-attributed.** The JDK's bundled zlib 1.3.1 is byte-identical to upstream apart from an Oracle GPL header. Re-attributing it to madler/zlib makes the 3.5k-line engine permissive. **froe currently ships no zlib, IJG, LittleCMS, Xerces or Arm notices at all**, and the zlib and IJG licences require them.
+4. **(Resolved in WP-L: it matches upstream Arm `v24.01` and fdlibm; re-cited.)** **The libm port must be checked.** It may have been read from glibc's LGPL-2.1+-headed copies of Arm optimized-routines. It must be confirmed identical to upstream Arm and re-cited.
 5. **HotSpot code is GPLv2 without the Classpath Exception.** `osgi/class_name.rs` transliterates part of `systemDictionary.cpp`.
 6. **Latent bugs found during the analysis (confirmed against the image):**
-   * `tika/javanum` `float_to_string` mis-renders the float subnormals with bits 21, 29 and 71 (`3.0E-44`; Java prints `2.9E-44`).
-   * `tika/pdf/cos.rs` `java_float_string` mis-renders all nine tiny subnormals (`Float.MIN_VALUE` comes out as `1.0E-45`, Java prints `1.4E-45`).
-   * A malformed UTF-8 zip entry name raises `IllegalArgumentException: malformed input off : 0, length : 1` in Java. froe reports `MalformedInputException`; the tests compare the class only.
-   * `Properties.store` rendering in `index/lucene/layout.rs` writes U+007F–U+00FF raw, where the JDK escapes them as `\uXXXX`. A layout test asserts the non-JDK form.
+   * *(Fixed in WP-L.)* `tika/javanum` `float_to_string` mis-renders the float subnormals with bits 21, 29 and 71 (`3.0E-44`; Java prints `2.9E-44`).
+   * *(Fixed in WP-L.)* `tika/pdf/cos.rs` `java_float_string` mis-renders all nine tiny subnormals (`Float.MIN_VALUE` comes out as `1.0E-45`, Java prints `1.4E-45`).
+   * A malformed UTF-8 zip entry name raises `IllegalArgumentException: malformed input off : 0, length : 1` in Java. froe reports `MalformedInputException`; the tests compare the class only. *(Lives in R14; left to the rewrite. spec-java-zip §3.1 now carries a probed table of offsets and lengths, and §10 requires it.)*
+   * *(Fixed in WP-L, test replaced by probed vectors.)* `Properties.store` rendering in `index/lucene/layout.rs` writes U+007F–U+00FF raw, where the JDK escapes them as `\uXXXX`. A layout test asserts the non-JDK form.
    * froe reads `.properties`/manifest files as UTF-8 (`load(InputStream)` is ISO-8859-1).
    * The hyphenation XML reader enforces only the name limit, not the `jdk.xml` entity-expansion/size limits (which apply even without secure processing). An expansion bomb behaves differently.
-   * `approximate_counter` skips a `Random` draw for bound ≤ 1.
+   * *(Fixed in WP-L.)* `approximate_counter` skips a `Random` draw for bound ≤ 1.
 
-   These are out of scope for this analysis. The specs record the Java behaviour, so the rewrite will fix them unless the owner decides otherwise.
+   The unmarked ones are out of scope for this analysis. The specs record the Java behaviour, so the rewrite will fix them unless the owner decides otherwise.
 7. **Nondeterministic Java behaviour.** `Set.copyOf` order depends on a per-JVM random salt. froe pins salt 0, which probes confirm is one of the outcomes Java produces. The persisted `indexRules` order of old-format index definitions depends on it.
 8. **The highest-risk rewrites are:**
    * HashMap/ConcurrentHashMap tree bins (order depends on red-black tree shape);

@@ -1,8 +1,29 @@
-//! The parts of `LittleCMS` 2.17 (as the JDK 21 bundles it, behind
-//! `sun.java2d.cmm.lcms.LCMS`) that a JPEG's embedded ICC profile reaches:
-//! loading the profile, serialising it (`getData`), the `sRGB` → profile
-//! transform `ICC_ColorSpace.fromRGB` builds, and the profile → `sRGB`
-//! transform `ColorConvertOp` applies to 8-bit pixels.
+//! The parts of `LittleCMS` 2.17 (the colour engine behind the JDK 21's
+//! `java.awt.color`) that a JPEG's embedded ICC profile reaches: loading the
+//! profile, serialising it (`getData`), the `sRGB` → profile transform
+//! `ICC_ColorSpace.fromRGB` builds, and the profile → `sRGB` transform
+//! `ColorConvertOp` applies to 8-bit pixels.
+//!
+//! # Provenance and notice
+//!
+//! The engine modules (`curve`, `interpolate`, `link`, `lut`, `mpe`,
+//! `number`, `optimize`, `pcs`, `pipeline`, `profile`, `tags`, `types` and
+//! the `cmsxform.c` parts of `transform`) are a Rust translation of upstream
+//! Little CMS 2.17 (`lcms2-2.17.tar.gz`, mm2/Little-CMS `lcms2.17`), under
+//! the MIT licence:
+//!
+//! ```text
+//! Little Color Management System
+//! Copyright (c) 1998-2024 Marti Maria Saguer
+//! ```
+//!
+//! The image's JDK bundles that release unchanged apart from a prepended
+//! licence header. The full notice is in the repository's
+//! `THIRD-PARTY.md`. The JDK's own glue around it — its error handler and
+//! the transforms `ICC_ColorSpace` and `ColorConvertOp` ask for — is
+//! described by the documents in `docs/clean-room/`, not by `LittleCMS`.
+//!
+//! # Errors
 //!
 //! `LittleCMS` reports errors through the JDK's handler, which raises a
 //! `CMMException` ("LCMS error N: message") for the first error of a
