@@ -1,7 +1,7 @@
 //! Bidi classes that can make a string other than plain left-to-right: R, AL, AN and the
 //! explicit embeddings, overrides and isolates, numbered as `Character.DIRECTIONALITY_*`.
-//! `ICU` is the class `java.text.Bidi` itself uses (`jdk.internal.icu.impl.UBiDiProps`,
-//! which also classes unassigned code points). The generator checked every code point
+//! `ICU` is the Unicode bidi class data `java.text.Bidi` answers by (it also classes
+//! unassigned code points). The generator checked every code point
 //! outside `ICU` leaves `new Bidi(s, DIRECTION_DEFAULT_LEFT_TO_RIGHT)` unmixed at level 0,
 //! alone, as `a?1` and as `1?`.
 //!

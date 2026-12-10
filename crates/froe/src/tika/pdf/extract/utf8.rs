@@ -1,5 +1,5 @@
 //! `new String(bytes, StandardCharsets.UTF_8)` as JDK 21 decodes it: one
-//! U+FFFD per malformed unit as `sun.nio.cs.UTF_8` measures it, which
+//! U+FFFD per malformed unit as JDK 21's UTF-8 decoder measures it, which
 //! differs from Unicode's maximal subparts for encoded surrogates and
 //! truncated sequences at the end (`crate::java_charset`).
 

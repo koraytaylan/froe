@@ -222,7 +222,8 @@ pub(crate) fn java_string_hash(text: &str) -> i32 {
     })
 }
 
-/// `HashMap.hash`: the high half folded into the low.
+/// A key's hash with the high half folded into the low, which decides
+/// its `HashMap` bucket.
 fn spread(hash: i32) -> u32 {
     let hash = hash as u32;
     hash ^ (hash >> 16)

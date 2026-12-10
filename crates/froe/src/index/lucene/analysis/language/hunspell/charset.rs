@@ -12,7 +12,7 @@
 //! stream Oak opens for a definition's resource reads in full — an inline
 //! or block segment value (`SegmentStream.read` copies `min(len, left)`),
 //! a data store record (`ByteArrayInputStream`, or a `BufferedInputStream`
-//! over a file) — so `StreamDecoder`'s reads fall at multiples of 8,192
+//! over a file) — so the `InputStreamReader`'s reads fall at multiples of 8,192
 //! bytes from there ([`Availability::Remaining`]). Only `x-JISAutoDetect`
 //! answers differently for other cuts: it chooses its decoder from the
 //! bytes of the read that brings the first non-ASCII byte.
@@ -39,7 +39,8 @@ pub(super) fn for_name(name: &str) -> Result<Charset, CharsetError> {
 }
 
 /// What `Charset.forName` throws for a name no charset answers to:
-/// `checkName` runs only then, and refuses an empty name or one with a
+/// the name is checked only then (the `Charset` Javadoc's legal names),
+/// refusing an empty name or one with a
 /// character outside `[A-Za-z0-9]` (`-+:_.` allowed past the first) as
 /// `IllegalCharsetNameException`; a legal name is
 /// `UnsupportedCharsetException`. Both carry the name as their message.

@@ -7,8 +7,8 @@
 //! whether the parse throws. `AudioSystem` asks each `AudioFileReader`
 //! provider of the image in turn (spec-java-sound.md §2.2) until one
 //! answers:
-//! `WaveExtensibleFileReader`, `WaveFloatFileReader`, `WaveFileReader`,
-//! `SoftMidiAudioFileReader`, `AuFileReader`, `AiffFileReader`. Each starts
+//! extensible WAVE, floating-point WAVE, WAVE, MIDI (the software
+//! synthesizer's reader), AU, AIFF. Each starts
 //! from the beginning of the stream; an `UnsupportedAudioFileException` (and
 //! an `EOFException`, which the chain reports as one) passes to the
 //! next, anything else fails the parse (`CompositeParser` wraps it in a
@@ -166,7 +166,7 @@ fn audio_file_format(content: &[u8]) -> Step<Option<Format>> {
     Ok(None)
 }
 
-/// `SoftMidiAudioFileReader.getAudioFileFormatImpl`: a sequence
+/// The MIDI provider of the chain (spec-java-sound §2.2): a sequence
 /// `MidiSystem` reads is 44.1 kHz 16-bit stereo signed PCM.
 fn soft_midi(stream: &mut Stream<'_>) -> Read<Format> {
     match smf::read(stream.data(), Skip::Fully) {
