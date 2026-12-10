@@ -33,7 +33,7 @@ use crate::index::lucene::read::{LuceneReadError, LuceneResult, Reader};
 use crate::index::lucene::segments::{SegmentEntry, generation_from_commit_file_name};
 use crate::index::{IndexError, IndexResult};
 
-mod compressed;
+pub(crate) mod compressed;
 
 /// `FieldNames.PATH`: the stored field every Oak document carries.
 const PATH_FIELD: &str = ":path";

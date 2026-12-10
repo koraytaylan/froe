@@ -30,6 +30,7 @@
 mod counter;
 mod disabler;
 mod fulltext;
+mod fulltext_incremental;
 mod hybrid;
 mod indexed_nodes;
 mod lifecycle;
@@ -44,6 +45,8 @@ mod storage;
 mod definition_settings_tests;
 #[cfg(test)]
 mod hybrid_aggregate_tests;
+#[cfg(test)]
+mod incremental_lucene_tests;
 #[cfg(test)]
 mod lifecycle_failure_tests;
 #[cfg(test)]

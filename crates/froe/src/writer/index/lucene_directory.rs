@@ -141,6 +141,12 @@ impl<'writer, Sink: SegmentSink> OakDirectoryWriter<'writer, Sink> {
         Ok(())
     }
 
+    /// Keeps a file an earlier commit wrote, its node as it was: what
+    /// `OakDirectory` leaves of a file no writer touched.
+    pub fn keep_file(&mut self, name: &str, node: RecordIdentifier) {
+        self.files.insert(name.to_owned(), node);
+    }
+
     /// Finishes the directory node.
     pub fn finish(self) -> Result<RecordIdentifier> {
         let children: Vec<(String, RecordIdentifier)> = self

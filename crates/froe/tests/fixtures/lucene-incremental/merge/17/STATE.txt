@@ -1,0 +1,28 @@
+file _c.cfe 224
+file _c.cfs 1115
+file _c.si 270
+file _c_1.del 32
+file _d.cfe 224
+file _d.cfs 640
+file _d.si 232
+file _e.cfe 224
+file _e.cfs 640
+file _e.si 232
+file _f.cfe 224
+file _f.cfs 640
+file _f.si 232
+file _g.cfe 224
+file _g.cfs 640
+file _g.si 232
+file _h.cfe 224
+file _h.cfs 640
+file _h.si 232
+file segments.gen 20
+file segments_h 261
+generation=17 version=42 counter=18
+seg _c docs=11 delGen=1 delCount=1 cfs=true size=1641 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, mergeMaxNumSegments=-1, os.arch=amd64, source=merge, mergeFactor=10, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861380560}
+seg _d docs=1 delGen=-1 delCount=0 cfs=true size=1096 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861380832}
+seg _e docs=1 delGen=-1 delCount=0 cfs=true size=1096 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861380895}
+seg _f docs=1 delGen=-1 delCount=0 cfs=true size=1096 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861381004}
+seg _g docs=1 delGen=-1 delCount=0 cfs=true size=1096 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861381117}
+seg _h docs=1 delGen=-1 delCount=0 cfs=true size=1096 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796861381230}

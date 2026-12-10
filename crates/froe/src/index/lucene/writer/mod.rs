@@ -55,7 +55,9 @@
 mod codec;
 mod dropped;
 mod flush;
+mod global_fields;
 mod inverted;
+mod merge_feed;
 
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::field_infos::DocValuesType;
@@ -65,7 +67,10 @@ use crate::index::lucene::codec::segment_info::SegmentDirectory;
 pub use codec::{
     COMPRESSING_CODEC, READ_ONLY_CODEC_MESSAGE, REGISTERED_CODEC_NAMES, ReadOnlyCodec, SegmentCodec,
 };
+pub use flush::FlushedSegment;
+pub use global_fields::GlobalFieldNumbers;
 pub use inverted::{IndexWriterStatistics, LuceneIndexWriter};
+pub use merge_feed::{MergedFieldInfo, MergedPosting};
 
 /// Lucene's `IndexWriter.MAX_TERM_LENGTH`.
 ///

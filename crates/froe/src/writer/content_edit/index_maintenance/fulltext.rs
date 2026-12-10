@@ -35,13 +35,13 @@ use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::binaries::{
     BinaryTextFallback, BinaryTextPolicy, OakExtraction, StoreBlobs,
 };
+use crate::index::lucene::documents::document_maker::DocumentMaker;
 use crate::index::lucene::documents::image_tika::ImageTika;
 use crate::index::lucene::documents::old_format::{
     PROPERTIES_CHILD, REMOVED_PROPERTIES, create_index_rules,
 };
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
 use crate::index::lucene::documents::rules::{IndexingRules, format_version, fresh_format_version};
-use crate::index::path_filter::PathVerdict;
 use crate::index::{converting_long, strict_boolean};
 use crate::progress::DiscardedProgress;
 use crate::writer::content_edit::changes::NodeChange;
@@ -56,6 +56,7 @@ use crate::writer::index::lucene_reindex::{
 };
 use crate::writer::record_writer::SegmentSink;
 
+use super::fulltext_incremental::{IncrementalSubject, write_incrementally};
 use super::indexed_nodes::{IndexedNodes, Subject};
 use super::lifecycle::Judgement;
 use super::old_format::{self, INDEX_RULES};
@@ -65,7 +66,7 @@ use super::{
 };
 
 /// What the in-memory sort may hold before it spills.
-const SORT_BUDGET_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const SORT_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 /// A persisted synchronous Lucene definition, as S6 read it.
 pub(super) struct FulltextEditor {
@@ -424,12 +425,10 @@ fn update_definition<Sink: SegmentSink>(
     Ok(rewritten)
 }
 
-/// The incremental side: what the editor saw change, and whether Oak's
-/// writer deletes anything.
+/// The incremental side: what the editor saw change.
 pub(super) struct FulltextMaintenance<'judged, 'provider> {
     judgement: &'judged Judgement<'provider>,
     editor: &'judged FulltextEditor,
-    deletes: bool,
     indexed: IndexedNodes<'provider>,
 }
 
@@ -441,71 +440,50 @@ impl<'judged, 'provider> FulltextMaintenance<'judged, 'provider> {
         Self {
             judgement,
             editor,
-            deletes: false,
             indexed: IndexedNodes::default(),
         }
     }
 
-    /// A change below the owner, outside its `oak:index`. A removed node
-    /// the path filter does not exclude opens Oak's writer
-    /// (`childNodeDeleted` deletes the subtree's documents, for a traversed
-    /// path too); anything else opens it only through a document
-    /// `addOrUpdate` writes, which [`IndexedNodes`] counts.
+    /// A change below the owner, outside its `oak:index`.
     pub(super) fn node_changed(&mut self, change: &NodeChange<'provider>, relative: &str) {
         if relative == "/oak:index" || relative.starts_with("/oak:index/") {
             return;
         }
         self.indexed.node_changed(change, relative);
-        if change.after.is_none()
-            && !change.is_hidden()
-            && self.editor.definition.path_filter.filter(relative) != PathVerdict::Exclude
-        {
-            self.deletes = true;
-        }
     }
 
-    /// The whole rebuild, when Oak's writer was opened, and the commit's
-    /// own `indexedNodes`.
-    ///
-    /// `closeWriter` writes `:data` and `:status` only when the writer
-    /// changed the index — a document written or a subtree deleted. A
-    /// commit that changes only what no rule indexes opens no writer, and
-    /// both stay as they were.
+    /// The editor's calls on its writer, replayed over the index
+    /// ([`write_incrementally`]): documents for what `leave` indexes,
+    /// subtree deletes for what `childNodeDeleted` removes.
     pub(super) fn leave<Sink: SegmentSink>(
         self,
         cycle: &mut Cycle<'_, 'provider>,
         new_writer: &mut NewWriter<'_, Sink>,
         owner: &Owner<'provider>,
     ) -> EditResult<()> {
-        let counted = self.indexed.count(
+        let index_path = &self.judgement.index_path;
+        let policy = binary_texts(cycle, self.judgement, false)?;
+        let maker = DocumentMaker::new(index_path, &self.editor.rules, policy);
+        let plan = self.indexed.plan(
             cycle,
             new_writer,
             owner,
             Subject {
                 rules: &self.editor.rules,
                 path_filter: &self.editor.definition.path_filter,
-                index_path: &self.judgement.index_path,
+                index_path,
             },
-        );
-        // The rebuild's own failure, where there is one, is the commit's.
-        let indexed = match counted {
-            Ok(0) if !self.deletes => return Ok(()),
-            Ok(indexed) => indexed,
-            Err(error) => {
-                rebuild_whole(cycle, new_writer, owner, self.judgement, self.editor, false)?;
-                return Err(error);
-            }
-        };
-        rebuild_whole(cycle, new_writer, owner, self.judgement, self.editor, false)?;
-        let mut status = self.judgement.segments.clone();
-        status.push(":status".to_owned());
-        write_property(
-            &mut cycle.tree,
-            &status,
-            "indexedNodes",
-            Some(TypedProperty::single(TypedValue::Long(
-                i64::try_from(indexed).unwrap_or(i64::MAX),
-            ))),
+            &maker,
+        )?;
+        write_incrementally(
+            cycle,
+            new_writer,
+            self.judgement,
+            &IncrementalSubject {
+                definition: &self.editor.definition,
+                rules: &self.editor.rules,
+            },
+            &plan,
         )
     }
 }
@@ -723,7 +701,7 @@ fn clone_current_state<Sink: SegmentSink>(
 /// `FulltextIndexEditor.addOrUpdate` catches the `IllegalArgumentException`,
 /// and froe's writer keeps the same deleted document
 /// (`index::lucene::writer::dropped`) without failing.
-fn sync_lucene_failure(index_path: &str, error: crate::Error) -> EditError {
+pub(super) fn sync_lucene_failure(index_path: &str, error: crate::Error) -> EditError {
     match error {
         crate::Error::IndexingStopped {
             rule: Some(rule),
@@ -753,7 +731,7 @@ fn sync_lucene_failure(index_path: &str, error: crate::Error) -> EditError {
 }
 
 /// A fresh private directory for the segment and the spill runs.
-fn scratch_directory() -> EditResult<std::path::PathBuf> {
+pub(super) fn scratch_directory() -> EditResult<std::path::PathBuf> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

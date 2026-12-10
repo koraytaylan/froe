@@ -8,6 +8,52 @@ use crate::index::IndexResult;
 use crate::index::lucene::documents::rules::AppliedRule;
 
 impl DocumentMaker<'_> {
+    /// `makeDocument(state, isUpdate, propertiesModified)` as
+    /// `FulltextIndexEditor.addOrUpdate` calls it: [`Self::make`] with the
+    /// update check of [`Self::yields_document`] between the fields and
+    /// the node name.
+    ///
+    /// # Errors
+    ///
+    /// What [`Self::make`] raises.
+    pub fn make_for_editor(
+        &self,
+        node: &NodeState<'_>,
+        path: &str,
+        rule: &AppliedRule<'_>,
+        is_update: bool,
+        properties_modified: &[PropertyState],
+    ) -> IndexResult<Option<super::MadeDocument>> {
+        let mut state = match self.fields_before_the_update_check(node, path, rule) {
+            Ok(state) => state,
+            Err(error) => {
+                let _ = self.analyzer.take_failure();
+                return Err(error);
+            }
+        };
+        if !state.dirty {
+            state.dirty = single_property_removed(rule, properties_modified)?;
+        }
+        if is_update && !state.dirty {
+            let _ = self.analyzer.take_failure();
+            return Ok(None);
+        }
+        Self::add_node_name_field(path, rule, &mut state);
+        if !rule.indexes_all_nodes_of_matching_type && !state.dirty {
+            let _ = self.analyzer.take_failure();
+            return Ok(None);
+        }
+        self.index_node_name(path, rule, &mut state);
+        if self.rules.evaluate_path_restrictions {
+            self.index_ancestors(path, &mut state);
+        }
+        let made = self.finalize(state);
+        if let Some(failed) = self.analyzer.take_failure() {
+            return Err(super::analysis_failure(path, failed));
+        }
+        Ok(Some(made))
+    }
+
     /// Whether `makeDocument(state, isUpdate, propertiesModified)` returns
     /// a document at all — what `FulltextIndexEditor.leave` counts into
     /// `:status/indexedNodes` — without building one.

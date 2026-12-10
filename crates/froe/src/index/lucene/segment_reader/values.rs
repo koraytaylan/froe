@@ -1,0 +1,489 @@
+//! `Lucene42` norms and `Lucene45` doc values read back
+//! (`lucene-4-7-codec.md` §8), as one value per document.
+
+use std::collections::BTreeMap;
+
+use super::SegmentFiles;
+use super::bytes::{ByteInput, packed_length, unpack, zig_zag_decode};
+use crate::error::Result;
+
+/// One field's doc values, one entry per document of the segment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DecodedDocValues {
+    /// A number per document, `None` where the document has none.
+    Numeric(Vec<Option<i64>>),
+    /// A byte string per document, `None` where the document has none.
+    Sorted(Vec<Option<Vec<u8>>>),
+    /// The set of byte strings each document carries.
+    SortedSet(Vec<Vec<Vec<u8>>>),
+}
+
+const NUMERIC: u8 = 0;
+const BINARY: u8 = 1;
+const SORTED: u8 = 2;
+const SORTED_SET: u8 = 3;
+
+const DELTA_COMPRESSED: i32 = 0;
+const GCD_COMPRESSED: i32 = 1;
+const TABLE_COMPRESSED: i32 = 2;
+
+const BINARY_FIXED_UNCOMPRESSED: i32 = 0;
+const BINARY_VARIABLE_UNCOMPRESSED: i32 = 1;
+const BINARY_PREFIX_COMPRESSED: i32 = 2;
+
+const SORTED_SET_WITH_ADDRESSES: i32 = 0;
+const SORTED_SET_SINGLE_VALUED_SORTED: i32 = 1;
+
+/// `Lucene42NormsConsumer` entry types.
+const NORMS_DELTA: u8 = 0;
+const NORMS_TABLE: u8 = 1;
+const NORMS_UNCOMPRESSED: u8 = 2;
+const NORMS_GCD: u8 = 3;
+
+/// A numeric entry of `.dvm`.
+struct NumericEntry {
+    format: i32,
+    missing_offset: i64,
+    packed_version: i32,
+    offset: usize,
+    count: usize,
+    block_size: usize,
+    minimum: i64,
+    divisor: i64,
+    table: Vec<i64>,
+}
+
+/// A binary entry of `.dvm`.
+struct BinaryEntry {
+    format: i32,
+    missing_offset: i64,
+    minimum_length: i32,
+    maximum_length: i32,
+    count: usize,
+    offset: usize,
+    address_interval: usize,
+    addresses_offset: usize,
+    block_size: usize,
+}
+
+impl SegmentFiles {
+    /// Every field's norm byte per document, by field number.
+    ///
+    /// # Errors
+    ///
+    /// A malformed `.nvm` or `.nvd`.
+    pub fn norms(&self) -> Result<BTreeMap<i32, Vec<u8>>> {
+        let mut norms = BTreeMap::new();
+        let (Some(meta), Some(data)) = (self.file("nvm"), self.file("nvd")) else {
+            return Ok(norms);
+        };
+        let mut metadata = ByteInput::new(meta.0, meta.1);
+        metadata.header("Lucene41NormsMetadata", 0, 1)?;
+        let mut input = ByteInput::new(data.0, data.1);
+        input.header("Lucene41NormsData", 0, 1)?;
+        let count = usize::try_from(self.document_count).unwrap_or(0);
+        loop {
+            let number = metadata.vint()?;
+            if number == -1 {
+                break;
+            }
+            let kind = metadata.byte()?;
+            if kind != NUMERIC {
+                return Err(metadata.malformed(format!("norms entry type {kind}")));
+            }
+            let offset =
+                usize::try_from(metadata.long()?).map_err(|_| metadata.malformed("offset"))?;
+            let format = metadata.byte()?;
+            input.seek(offset)?;
+            let values: Vec<i64> = match format {
+                NORMS_UNCOMPRESSED => input
+                    .take(count)?
+                    .iter()
+                    .map(|byte| i64::from(*byte as i8))
+                    .collect(),
+                NORMS_TABLE => {
+                    let size = input.length_vint()?;
+                    let mut table = Vec::with_capacity(size);
+                    for _ in 0..size {
+                        table.push(input.long()?);
+                    }
+                    let _packed_version = input.vint()?;
+                    let packed_format = input.vint()?;
+                    let bits = u32::try_from(input.vint()?).unwrap_or(0);
+                    if packed_format != 0 {
+                        return Err(input.malformed("a norms table packed other than PACKED"));
+                    }
+                    let bytes = input.take(packed_length(count, bits))?;
+                    unpack(bytes, count, bits)
+                        .into_iter()
+                        .map(|ordinal| table.get(ordinal as usize).copied().unwrap_or(0))
+                        .collect()
+                }
+                NORMS_DELTA | NORMS_GCD => {
+                    let (minimum, divisor) = if format == NORMS_GCD {
+                        (input.long()?, input.long()?)
+                    } else {
+                        (0, 1)
+                    };
+                    let _packed_version = input.vint()?;
+                    let block_size = input.length_vint()?;
+                    block_packed(&mut input, count, block_size)?
+                        .into_iter()
+                        .map(|value| minimum + value * divisor)
+                        .collect()
+                }
+                other => return Err(metadata.malformed(format!("norms format {other}"))),
+            };
+            norms.insert(
+                number,
+                values.into_iter().map(|value| value as u8).collect(),
+            );
+        }
+        Ok(norms)
+    }
+
+    /// Every doc-values field, by field number.
+    ///
+    /// # Errors
+    ///
+    /// A malformed `.dvm` or `.dvd`.
+    pub fn doc_values(&self) -> Result<BTreeMap<i32, DecodedDocValues>> {
+        let mut values = BTreeMap::new();
+        let (Some(meta), Some(data)) = (self.file("dvm"), self.file("dvd")) else {
+            return Ok(values);
+        };
+        let mut metadata = ByteInput::new(meta.0, meta.1);
+        metadata.header("Lucene45ValuesMetadata", 0, 1)?;
+        let mut input = ByteInput::new(data.0, data.1);
+        input.header("Lucene45DocValuesData", 0, 1)?;
+        let documents = usize::try_from(self.document_count).unwrap_or(0);
+        loop {
+            let number = metadata.vint()?;
+            if number == -1 {
+                break;
+            }
+            let kind = metadata.byte()?;
+            let decoded = match kind {
+                NUMERIC => {
+                    let entry = read_numeric_entry(&mut metadata)?;
+                    DecodedDocValues::Numeric(numeric_values(&mut input, &entry)?)
+                }
+                SORTED => {
+                    let dictionary = read_dictionary(&mut metadata, &mut input, number)?;
+                    let ordinals = read_ordinals(&mut metadata, &mut input, number)?;
+                    DecodedDocValues::Sorted(
+                        ordinals
+                            .into_iter()
+                            .map(|ordinal| {
+                                usize::try_from(ordinal)
+                                    .ok()
+                                    .and_then(|at| dictionary.get(at).cloned())
+                            })
+                            .collect(),
+                    )
+                }
+                SORTED_SET => {
+                    let layout = metadata.vint()?;
+                    if layout == SORTED_SET_SINGLE_VALUED_SORTED {
+                        let dictionary = read_dictionary(&mut metadata, &mut input, number)?;
+                        let ordinals = read_ordinals(&mut metadata, &mut input, number)?;
+                        DecodedDocValues::SortedSet(
+                            ordinals
+                                .into_iter()
+                                .map(|ordinal| {
+                                    usize::try_from(ordinal)
+                                        .ok()
+                                        .and_then(|at| dictionary.get(at).cloned())
+                                        .into_iter()
+                                        .collect()
+                                })
+                                .collect(),
+                        )
+                    } else if layout == SORTED_SET_WITH_ADDRESSES {
+                        let dictionary = read_dictionary(&mut metadata, &mut input, number)?;
+                        let ordinals = read_ordinals(&mut metadata, &mut input, number)?;
+                        expect_entry(&mut metadata, number, NUMERIC)?;
+                        let entry = read_numeric_entry(&mut metadata)?;
+                        input.seek(entry.offset)?;
+                        let addresses = monotonic(&mut input, documents, entry.block_size)?;
+                        let mut sets = Vec::with_capacity(documents);
+                        let mut start = 0usize;
+                        for end in addresses {
+                            let end = usize::try_from(end).unwrap_or(0);
+                            let set = ordinals
+                                .get(start..end)
+                                .ok_or_else(|| {
+                                    input.malformed("a sorted-set address past its ordinals")
+                                })?
+                                .iter()
+                                .filter_map(|ordinal| {
+                                    usize::try_from(*ordinal)
+                                        .ok()
+                                        .and_then(|at| dictionary.get(at).cloned())
+                                })
+                                .collect();
+                            sets.push(set);
+                            start = end;
+                        }
+                        DecodedDocValues::SortedSet(sets)
+                    } else {
+                        return Err(metadata.malformed(format!("sorted-set layout {layout}")));
+                    }
+                }
+                BINARY => {
+                    return Err(metadata
+                        .malformed("a BINARY doc-values field, which no Oak document carries"));
+                }
+                other => return Err(metadata.malformed(format!("doc-values type {other}"))),
+            };
+            values.insert(number, decoded);
+        }
+        Ok(values)
+    }
+}
+
+/// The next entry must be `number`'s of type `kind`.
+fn expect_entry(metadata: &mut ByteInput<'_>, number: i32, kind: u8) -> Result<()> {
+    let found = metadata.vint()?;
+    let found_kind = metadata.byte()?;
+    if found != number || found_kind != kind {
+        return Err(metadata.malformed(format!(
+            "entry {found}/{found_kind} where {number}/{kind} was expected"
+        )));
+    }
+    Ok(())
+}
+
+fn read_numeric_entry(metadata: &mut ByteInput<'_>) -> Result<NumericEntry> {
+    let format = metadata.vint()?;
+    let missing_offset = metadata.long()?;
+    let packed_version = metadata.vint()?;
+    let offset = usize::try_from(metadata.long()?).map_err(|_| metadata.malformed("offset"))?;
+    let count = usize::try_from(metadata.vlong()?).map_err(|_| metadata.malformed("count"))?;
+    let block_size = metadata.length_vint()?;
+    let mut entry = NumericEntry {
+        format,
+        missing_offset,
+        packed_version,
+        offset,
+        count,
+        block_size,
+        minimum: 0,
+        divisor: 1,
+        table: Vec::new(),
+    };
+    match format {
+        GCD_COMPRESSED => {
+            entry.minimum = metadata.long()?;
+            entry.divisor = metadata.long()?;
+        }
+        TABLE_COMPRESSED => {
+            let size = metadata.length_vint()?;
+            for _ in 0..size {
+                entry.table.push(metadata.long()?);
+            }
+        }
+        DELTA_COMPRESSED => {}
+        other => return Err(metadata.malformed(format!("numeric format {other}"))),
+    }
+    Ok(entry)
+}
+
+fn numeric_values(input: &mut ByteInput<'_>, entry: &NumericEntry) -> Result<Vec<Option<i64>>> {
+    let _ = entry.packed_version;
+    input.seek(entry.offset)?;
+    let raw: Vec<i64> = match entry.format {
+        TABLE_COMPRESSED => {
+            let bits = crate::index::lucene::codec::packed::bits_required(
+                (entry.table.len() as u64).wrapping_sub(1),
+            );
+            let bytes = input.take(packed_length(entry.count, bits))?;
+            unpack(bytes, entry.count, bits)
+                .into_iter()
+                .map(|ordinal| entry.table.get(ordinal as usize).copied().unwrap_or(0))
+                .collect()
+        }
+        GCD_COMPRESSED => block_packed(input, entry.count, entry.block_size)?
+            .into_iter()
+            .map(|value| {
+                entry
+                    .minimum
+                    .wrapping_add(value.wrapping_mul(entry.divisor))
+            })
+            .collect(),
+        _ => block_packed(input, entry.count, entry.block_size)?,
+    };
+    if entry.missing_offset == -1 {
+        return Ok(raw.into_iter().map(Some).collect());
+    }
+    input.seek(
+        usize::try_from(entry.missing_offset).map_err(|_| input.malformed("missing offset"))?,
+    )?;
+    let bits = input.take(entry.count.div_ceil(8))?;
+    Ok(raw
+        .into_iter()
+        .enumerate()
+        .map(|(at, value)| (bits[at / 8] & (1 << (at % 8)) != 0).then_some(value))
+        .collect())
+}
+
+/// A sorted field's dictionary: its `BINARY` entry.
+fn read_dictionary(
+    metadata: &mut ByteInput<'_>,
+    input: &mut ByteInput<'_>,
+    number: i32,
+) -> Result<Vec<Vec<u8>>> {
+    expect_entry(metadata, number, BINARY)?;
+    let format = metadata.vint()?;
+    let missing_offset = metadata.long()?;
+    let minimum_length = metadata.vint()?;
+    let maximum_length = metadata.vint()?;
+    let count = usize::try_from(metadata.vlong()?).map_err(|_| metadata.malformed("count"))?;
+    let offset = usize::try_from(metadata.long()?).map_err(|_| metadata.malformed("offset"))?;
+    let mut entry = BinaryEntry {
+        format,
+        missing_offset,
+        minimum_length,
+        maximum_length,
+        count,
+        offset,
+        address_interval: 0,
+        addresses_offset: 0,
+        block_size: 0,
+    };
+    match format {
+        BINARY_FIXED_UNCOMPRESSED => {}
+        BINARY_VARIABLE_UNCOMPRESSED => {
+            entry.addresses_offset =
+                usize::try_from(metadata.long()?).map_err(|_| metadata.malformed("addresses"))?;
+            let _packed_version = metadata.vint()?;
+            entry.block_size = metadata.length_vint()?;
+        }
+        BINARY_PREFIX_COMPRESSED => {
+            entry.address_interval = metadata.length_vint()?;
+            entry.addresses_offset =
+                usize::try_from(metadata.long()?).map_err(|_| metadata.malformed("addresses"))?;
+            let _packed_version = metadata.vint()?;
+            entry.block_size = metadata.length_vint()?;
+        }
+        other => return Err(metadata.malformed(format!("binary format {other}"))),
+    }
+    let _ = (entry.missing_offset, entry.address_interval);
+    input.seek(entry.offset)?;
+    let mut values = Vec::with_capacity(entry.count.min(1 << 20));
+    match entry.format {
+        BINARY_FIXED_UNCOMPRESSED => {
+            let length = usize::try_from(entry.minimum_length).unwrap_or(0);
+            for _ in 0..entry.count {
+                values.push(input.take(length)?.to_vec());
+            }
+        }
+        BINARY_VARIABLE_UNCOMPRESSED => {
+            let start = input.position();
+            input.seek(entry.addresses_offset)?;
+            let ends = monotonic(input, entry.count, entry.block_size)?;
+            let mut previous = 0usize;
+            for end in ends {
+                let end = usize::try_from(end).unwrap_or(0);
+                input.seek(start + previous)?;
+                values.push(input.take(end.saturating_sub(previous))?.to_vec());
+                previous = end;
+            }
+        }
+        _ => {
+            let mut last: Vec<u8> = Vec::new();
+            for _ in 0..entry.count {
+                let shared = input.length_vint()?;
+                let length = input.length_vint()?;
+                let mut value = last
+                    .get(..shared)
+                    .ok_or_else(|| {
+                        input.malformed("a shared prefix longer than the previous term")
+                    })?
+                    .to_vec();
+                value.extend_from_slice(input.take(length)?);
+                last.clone_from(&value);
+                values.push(value);
+            }
+        }
+    }
+    let _ = entry.maximum_length;
+    Ok(values)
+}
+
+/// A sorted field's ordinals: its `NUMERIC` entry.
+fn read_ordinals(
+    metadata: &mut ByteInput<'_>,
+    input: &mut ByteInput<'_>,
+    number: i32,
+) -> Result<Vec<i64>> {
+    expect_entry(metadata, number, NUMERIC)?;
+    let entry = read_numeric_entry(metadata)?;
+    Ok(numeric_values(input, &entry)?
+        .into_iter()
+        .map(|value| value.unwrap_or(-1))
+        .collect())
+}
+
+/// `BlockPackedReader` over `count` values.
+fn block_packed(input: &mut ByteInput<'_>, count: usize, block_size: usize) -> Result<Vec<i64>> {
+    if block_size == 0 {
+        return Err(input.malformed("a block size of zero"));
+    }
+    let mut values = Vec::with_capacity(count.min(1 << 20));
+    while values.len() < count {
+        let in_block = block_size.min(count - values.len());
+        let token = input.byte()?;
+        let bits = u32::from(token >> 1);
+        let minimum = if token & 1 == 0 {
+            zig_zag_decode((input.vlong()? as u64).wrapping_add(1))
+        } else {
+            0
+        };
+        if bits == 0 {
+            values.extend(std::iter::repeat_n(minimum, in_block));
+        } else {
+            let bytes = input.take(packed_length(in_block, bits))?;
+            values.extend(
+                unpack(bytes, in_block, bits)
+                    .into_iter()
+                    .map(|value| minimum.wrapping_add(value as i64)),
+            );
+        }
+    }
+    Ok(values)
+}
+
+/// `MonotonicBlockPackedReader` over `count` values.
+fn monotonic(input: &mut ByteInput<'_>, count: usize, block_size: usize) -> Result<Vec<i64>> {
+    if block_size == 0 {
+        return Err(input.malformed("a block size of zero"));
+    }
+    let mut values = Vec::with_capacity(count.min(1 << 20));
+    while values.len() < count {
+        let in_block = block_size.min(count - values.len());
+        let minimum = input.vlong()?;
+        let average = f32::from_bits(input.int()? as u32);
+        let bits = u32::try_from(input.vint()?).unwrap_or(0);
+        let deltas = if bits == 0 {
+            vec![0u64; in_block]
+        } else {
+            let bytes = input.take(packed_length(in_block, bits))?;
+            unpack(bytes, in_block, bits)
+        };
+        for (index, delta) in deltas.into_iter().enumerate() {
+            #[expect(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                reason = "MonotonicBlockPackedReader replays a float multiply and a truncation"
+            )]
+            let expected = (average * index as f32) as i64;
+            values.push(
+                minimum
+                    .wrapping_add(expected)
+                    .wrapping_add(zig_zag_decode(delta)),
+            );
+        }
+    }
+    Ok(values)
+}

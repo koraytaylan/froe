@@ -205,7 +205,97 @@ pub fn assemble_segment(
     fields: &[FieldInfo],
     outputs: SegmentOutputs<'_>,
 ) -> Result<SegmentDescriptor> {
+    assemble_segment_with(directory, segment, fields, outputs, &SegmentOptions::froe())
+}
+
+/// How a segment is assembled: into a compound file or loose, and the
+/// diagnostics its descriptor carries.
+#[derive(Clone, Debug)]
+pub struct SegmentOptions {
+    /// Whether the files go into `.cfs`/`.cfe`.
+    pub compound: bool,
+    /// The descriptor's diagnostics map, in the order it is written.
+    pub diagnostics: Vec<(String, String)>,
+    /// Whether the descriptor lists its files in a `java.util.HashSet`'s
+    /// order, as Lucene writes them, rather than froe's own.
+    pub java_file_order: bool,
+}
+
+impl SegmentOptions {
+    /// A compound segment with froe's own two diagnostics.
+    #[must_use]
+    pub fn froe() -> Self {
+        Self {
+            compound: true,
+            diagnostics: vec![
+                ("source".to_owned(), "froe".to_owned()),
+                ("lucene.version".to_owned(), LUCENE_VERSION.to_owned()),
+            ],
+            java_file_order: false,
+        }
+    }
+}
+
+/// The descriptor's file set: `SegmentInfo.setFiles(new HashSet<>(created))`
+/// and then `addFile(<segment>.si)`, in a `java.util.HashSet`'s iteration
+/// order, which is what `writeStringSet` writes.
+fn descriptor_files(created: &[String], segment: &str) -> Vec<String> {
+    // `(int) (c.size() / .75f) + 1`, exact in integers for any real size.
+    let capacity = (created.len() * 4 / 3 + 1).max(16);
+    let mut set = crate::java_hash::JavaHashSet::with_initial_capacity(capacity);
+    for name in created {
+        set.insert(name.clone());
+    }
+    set.insert(format!("{segment}.si"));
+    set.iter().map(str::to_owned).collect()
+}
+
+/// [`assemble_segment`] with the compound decision and diagnostics of
+/// `options`: loose, every file — `.fnm` last, as `SegmentMerger` writes it
+/// — is written under its own name.
+///
+/// # Errors
+///
+/// A failed write.
+pub fn assemble_segment_with(
+    directory: &mut impl SegmentDirectory,
+    segment: &str,
+    fields: &[FieldInfo],
+    outputs: SegmentOutputs<'_>,
+    options: &SegmentOptions,
+) -> Result<SegmentDescriptor> {
     let field_infos = write_field_infos(Vec::new(), fields)?;
+    if !options.compound {
+        let mut created = Vec::new();
+        let mut sources = outputs.files;
+        for (name, source) in &mut sources {
+            let mut failure = None;
+            directory.write_file(name, &mut |sink| {
+                if let Err(error) = std::io::copy(source, sink) {
+                    failure = Some(error);
+                }
+                Ok(())
+            })?;
+            if let Some(error) = failure {
+                return Err(error.into());
+            }
+            created.push(name.clone());
+        }
+        let field_infos_name = format!("{segment}.fnm");
+        directory.write_file(&field_infos_name, &mut |sink| {
+            sink.write_all(&field_infos)?;
+            Ok(())
+        })?;
+        created.push(field_infos_name);
+        let descriptor = SegmentDescriptor {
+            document_count: outputs.document_count,
+            compound: false,
+            diagnostics: options.diagnostics.clone(),
+            files: descriptor_files(&created, segment),
+        };
+        write_descriptor(directory, segment, &descriptor)?;
+        return Ok(descriptor);
+    }
     let mut sources = outputs.files;
     let mut entries = Vec::new();
     let mut failure = None;
@@ -232,29 +322,43 @@ pub fn assemble_segment(
     let descriptor = SegmentDescriptor {
         document_count: outputs.document_count,
         compound: true,
-        diagnostics: vec![
-            ("source".to_owned(), "froe".to_owned()),
-            ("lucene.version".to_owned(), LUCENE_VERSION.to_owned()),
-        ],
+        diagnostics: options.diagnostics.clone(),
         // The compound names, and then the descriptor's own — which the
         // Java adds before it writes itself.
-        files: vec![
-            format!("{segment}.cfs"),
-            format!("{segment}.cfe"),
-            format!("{segment}.si"),
-        ],
+        files: if options.java_file_order {
+            descriptor_files(
+                &[format!("{segment}.cfs"), format!("{segment}.cfe")],
+                segment,
+            )
+        } else {
+            vec![
+                format!("{segment}.cfs"),
+                format!("{segment}.cfe"),
+                format!("{segment}.si"),
+            ]
+        },
     };
+    write_descriptor(directory, segment, &descriptor)?;
+    Ok(descriptor)
+}
+
+/// Writes `<segment>.si`.
+fn write_descriptor(
+    directory: &mut impl SegmentDirectory,
+    segment: &str,
+    descriptor: &SegmentDescriptor,
+) -> Result<()> {
     let mut failure = None;
     directory.write_file(&format!("{segment}.si"), &mut |sink| {
-        if let Err(error) = write_segment_info(sink, &descriptor) {
+        if let Err(error) = write_segment_info(sink, descriptor) {
             failure = Some(error);
         }
         Ok(())
     })?;
-    if let Some(error) = failure {
-        return Err(error);
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(()),
     }
-    Ok(descriptor)
 }
 
 /// Writes `segments_1` and `segments.gen` for a fresh index.

@@ -160,18 +160,18 @@ impl SegmentCodec {
 
     /// The segment file name of one postings file (`doc`, `pos`, `pay`,
     /// `tim`, `tip`).
-    pub(super) fn postings_file(self, extension: &str) -> String {
+    pub(super) fn postings_file(self, segment: &str, extension: &str) -> String {
         match self {
-            Self::Lucene46 => format!("_0_{}_0.{extension}", POSTINGS.2),
-            _ => format!("_0.{extension}"),
+            Self::Lucene46 => format!("{segment}_{}_0.{extension}", POSTINGS.2),
+            _ => format!("{segment}.{extension}"),
         }
     }
 
     /// The segment file name of one doc-values file (`dvd`, `dvm`).
-    pub(super) fn doc_values_file(self, extension: &str) -> String {
+    pub(super) fn doc_values_file(self, segment: &str, extension: &str) -> String {
         match self {
-            Self::Lucene46 => format!("_0_{}_0.{extension}", DOC_VALUES.2),
-            _ => format!("_0.{extension}"),
+            Self::Lucene46 => format!("{segment}_{}_0.{extension}", DOC_VALUES.2),
+            _ => format!("{segment}.{extension}"),
         }
     }
 

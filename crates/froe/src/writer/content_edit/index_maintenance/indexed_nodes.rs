@@ -23,10 +23,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::node::{NodeState, PropertyState};
-use crate::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
 use crate::index::lucene::documents::document_maker::DocumentMaker;
+use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::IndexingRules;
+use crate::index::lucene::incremental::WriterCall;
 use crate::index::path_filter::PathFilter;
+use crate::index::path_filter::PathVerdict;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::problem::EditResult;
 use crate::writer::record_writer::{ChildNodesToWrite, SegmentSink};
@@ -62,14 +64,16 @@ impl<'provider> IndexedNodes<'provider> {
         );
     }
 
-    /// The count Oak's `closeWriter` writes for this commit.
-    pub(super) fn count<Sink: SegmentSink>(
+    /// The calls Oak's editor makes on its writer for this commit, in the
+    /// editor's order, and the count `closeWriter` writes.
+    pub(super) fn plan<Sink: SegmentSink>(
         &self,
         cycle: &Cycle<'_, 'provider>,
         new_writer: &mut NewWriter<'_, Sink>,
         owner: &Owner<'provider>,
         subject: Subject<'_>,
-    ) -> EditResult<u64> {
+        maker: &DocumentMaker<'_>,
+    ) -> EditResult<WritePlan> {
         let Subject {
             rules,
             path_filter,
@@ -117,13 +121,9 @@ impl<'provider> IndexedNodes<'provider> {
                 slot.insert(modified);
             }
         }
-        let maker = DocumentMaker::new(
-            index_path,
-            rules,
-            BinaryTextPolicy::new(BinaryTextFallback::Skip),
-        );
         let mut missing = None;
-        let mut indexed = 0u64;
+        let mut plan = WritePlan::default();
+        let mut events: Vec<(EventKey, WriterCall)> = Vec::new();
         for (relative, modified) in changed {
             let Some(level) = walk.level(commit.before_root, commit.after_root, &relative)? else {
                 continue;
@@ -138,14 +138,159 @@ impl<'provider> IndexedNodes<'provider> {
                 Some(node) => node,
                 None => *missing.get_or_insert(missing_node(commit.provider, new_writer)?),
             };
-            if maker
-                .yields_document(&node, &path, &rule, before.is_some(), &modified)
-                .map_err(|error| index_failure(index_path, &error))?
-            {
-                indexed += 1;
+            // The maker's failure is the writer's, as the rebuild meets it.
+            let made = maker
+                .make_for_editor(&node, &path, &rule, before.is_some(), &modified)
+                .map_err(|error| {
+                    super::fulltext::sync_lucene_failure(
+                        index_path,
+                        crate::writer::index::property_collector::index_error_to_store_error(error),
+                    )
+                })?;
+            if let Some(made) = made {
+                plan.indexed += 1;
+                for dimension in made.facet_dimensions {
+                    match plan
+                        .facet_dimensions
+                        .iter_mut()
+                        .find(|seen| seen.name == dimension.name)
+                    {
+                        Some(seen) => seen.multi_valued |= dimension.multi_valued,
+                        None => plan.facet_dimensions.push(dimension),
+                    }
+                }
+                events.push((
+                    EventKey::of(&relative, Moment::Leave),
+                    WriterCall::Update {
+                        path,
+                        document: made.document,
+                    },
+                ));
             }
         }
-        Ok(indexed)
+        self.deletes(cycle, owner, path_filter, &mut walk, &mut events)?;
+        events.sort_by(|left, right| left.0.cmp(&right.0));
+        plan.calls = events.into_iter().map(|(_, call)| call).collect();
+        Ok(plan)
+    }
+
+    /// `childNodeDeleted`: the root of each removed subtree whose parent
+    /// still has an editor and whose own path the filter does not exclude
+    /// deletes its documents, the moment the diff reaches it.
+    fn deletes(
+        &self,
+        cycle: &Cycle<'_, 'provider>,
+        owner: &Owner<'provider>,
+        path_filter: &PathFilter,
+        walk: &mut Walk<'_>,
+        events: &mut Vec<(EventKey, WriterCall)>,
+    ) -> EditResult<()> {
+        let commit = cycle.commit;
+        for (relative, reported) in &self.reported {
+            if reported.after.is_some() || reported.before.is_none() {
+                continue;
+            }
+            let Some(at) = relative.rfind('/') else {
+                continue;
+            };
+            let parent = if at == 0 { "/" } else { &relative[..at] };
+            if parent != "/" && node_at(commit.after_root, owner, parent)?.is_none() {
+                continue;
+            }
+            if path_filter.filter(relative) == PathVerdict::Exclude {
+                continue;
+            }
+            if walk
+                .level(commit.before_root, commit.after_root, parent)?
+                .is_none()
+            {
+                continue;
+            }
+            events.push((
+                EventKey::of(relative, Moment::Deleted),
+                WriterCall::DeleteSubtree {
+                    path: owner.absolute(relative),
+                },
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// What a commit's editor does to one synchronous Lucene index.
+#[derive(Default)]
+pub(super) struct WritePlan {
+    /// The writer calls, in the editor's order.
+    pub(super) calls: Vec<WriterCall>,
+    /// `indexedNodes`: the documents written.
+    pub(super) indexed: u64,
+    /// The facet dimensions the documents indexed.
+    pub(super) facet_dimensions: Vec<FacetDimension>,
+}
+
+/// When, at one node, the editor calls the writer.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Moment {
+    /// `childNodeDeleted`, as the parent's diff reaches the child.
+    Deleted,
+    /// Below the node: its children's own moments.
+    Within,
+    /// `leave`, once the node's subtree is done.
+    Leave,
+}
+
+/// A writer call's place in the diff: the path's names in the order
+/// `MapRecord.compare` reports siblings (by their map hash as an unsigned
+/// int, then by name), then the moment.
+#[derive(PartialEq, Eq)]
+struct EventKey {
+    names: Vec<(u32, String)>,
+    moment: Moment,
+}
+
+impl EventKey {
+    fn of(relative: &str, moment: Moment) -> Self {
+        Self {
+            names: relative
+                .split('/')
+                .filter(|name| !name.is_empty())
+                .map(|name| (crate::hashing::map_entry_hash(name), name.to_owned()))
+                .collect(),
+            moment,
+        }
+    }
+}
+
+impl Ord for EventKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        for (left, right) in self.names.iter().zip(&other.names) {
+            let order = left
+                .0
+                .cmp(&right.0)
+                .then_with(|| crate::hashing::compare_utf16_strings(&left.1, &right.1));
+            if order != std::cmp::Ordering::Equal {
+                return order;
+            }
+        }
+        // One path is the other's ancestor: the ancestor's moment against
+        // the descendant's place within it.
+        let moment = |key: &Self, depth: usize| {
+            if key.names.len() > depth {
+                Moment::Within
+            } else {
+                key.moment
+            }
+        };
+        let depth = self.names.len().min(other.names.len());
+        moment(self, depth)
+            .cmp(&moment(other, depth))
+            .then_with(|| self.names.len().cmp(&other.names.len()))
+    }
+}
+
+impl PartialOrd for EventKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
