@@ -142,6 +142,32 @@ fn read_state(path: &Path) -> State {
     state
 }
 
+/// Whether a file is compared byte for byte: all but a compound segment's
+/// `.cfs` and `.cfe`, whose entry order is a hash set's. A loose
+/// segment's files are, since the postings' field order, among others,
+/// shows only in their bytes.
+fn compared_exactly(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
+    name.starts_with("segments")
+        || matches!(
+            extension,
+            Some(
+                "del"
+                    | "si"
+                    | "doc"
+                    | "pos"
+                    | "pay"
+                    | "tim"
+                    | "tip"
+                    | "fnm"
+                    | "nvd"
+                    | "nvm"
+                    | "fdt"
+                    | "fdx"
+            )
+        )
+}
+
 fn replay(script: &str, policy: MergePolicyChoice) {
     let root = fixtures().join(script);
     let text = std::fs::read_to_string(root.join("script")).expect("script");
@@ -225,9 +251,7 @@ fn replay(script: &str, policy: MergePolicyChoice) {
                     "{script} close {closes}: files and lengths"
                 );
                 for (name, bytes) in &memory.files {
-                    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
-                    let exact =
-                        name.starts_with("segments") || matches!(extension, Some("del" | "si"));
+                    let exact = compared_exactly(name);
                     if exact {
                         let oak = std::fs::read(root.join(closes.to_string()).join(name))
                             .expect("fixture file");
@@ -246,6 +270,14 @@ fn replay(script: &str, policy: MergePolicyChoice) {
 #[test]
 fn sessions_over_an_index_leave_lucene_s_files() {
     replay("basic", MergePolicyChoice::Tiered);
+}
+
+/// Fields the global numbering meets out of name order (`zz` before `aa`,
+/// then `mm`, then `bb`), flushed and merged loose: Lucene writes every
+/// segment's postings in field-name order, not field-number order.
+#[test]
+fn postings_go_in_field_name_order_whatever_the_numbers() {
+    replay("fieldorder", MergePolicyChoice::Tiered);
 }
 
 /// Twenty-four commits: the tenth segment merges all ten — compound, the

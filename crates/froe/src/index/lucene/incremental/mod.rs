@@ -21,7 +21,7 @@
 //! * **Apply deletes.** `BufferedUpdatesStream` resolves the buffered
 //!   deletes against every older segment's live documents; a segment left
 //!   with none is dropped.
-//! * **Merge** ([`merge`]): when a segment was flushed, the merge policy
+//! * **Merge** (`merge`): when a segment was flushed, the merge policy
 //!   picks merges, which `SegmentMerger` writes as new segments.
 //! * **Commit.** Each segment with new deletions writes its next `.del`
 //!   generation; `segments_<N+1>` and `segments.gen` follow, and every file
@@ -31,7 +31,7 @@
 //! The version `segments_N` records counts `SegmentInfos.changed()` calls:
 //! one for a created index, one per segment name, one per published
 //! segment, one when buffered deletes deleted something, one when a
-//! segment was dropped, and the merges' own (see [`merge`]).
+//! segment was dropped, and the merges' own (see `merge`).
 
 mod commit;
 mod merge;
