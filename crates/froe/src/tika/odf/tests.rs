@@ -179,56 +179,121 @@ fn parse_fixture(
     write_limit: Option<usize>,
 ) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
     let path = format!("{}/tests/fixtures/tika/{name}", env!("CARGO_MANIFEST_DIR"));
-    let content = std::fs::read(path).expect("the fixture");
-    let mut metadata = Metadata::new();
-    metadata.set_name("Content-Type", "application/vnd.oasis.opendocument.text");
+    oak_parse(&std::fs::read(path).expect("the fixture"), write_limit)
+}
+
+/// Oak's parse of the package `content` (`tika::parse`, as `OakParse`
+/// runs it in the image) under `write_limit`.
+fn oak_parse(
+    content: &[u8],
+    write_limit: Option<usize>,
+) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
     let options = Options {
         write_limit,
         charsets: &JdkCharsets,
     };
-    let mut document = Document::new(&mut metadata, write_limit);
-    let outcome = super::parse(&content, &mut document, options);
-    document.finish(outcome)
+    crate::tika::parse(
+        content,
+        "application/vnd.oasis.opendocument.text",
+        &mut Metadata::new(),
+        options,
+    )
+}
+
+// The image's runs below are `OakParse` (Oak's `AutoDetectParser` over
+// the package, its default detector, a `WriteOutContentHandler`), whose
+// head holds one newline fewer than `tika::parse` writes (8, not 9): the
+// limits here are the image's plus one, so that both cut the same text
+// after the head.
+
+/// The `Failed` reason, or `None` for another outcome.
+fn failure(
+    outcome: &Result<crate::tika::JavaString, crate::tika::ExtractionError>,
+) -> Option<&str> {
+    match outcome {
+        Err(crate::tika::ExtractionError::Failed { reason }) => Some(reason),
+        _ => None,
+    }
 }
 
 /// A picture whose text (3 000 022 chars from a 3 KiB package) meets
-/// `SecureContentHandler`: the image's Oak parse (`OakParse`) fails with
-/// `Zip bomb detected!`.
+/// `SecureContentHandler`: the image fails with `Zip bomb detected!`.
 #[test]
 fn a_picture_meeting_secure_content_handler_fails_the_parse() {
     assert_eq!(
-        parse_fixture("odf-picture-bomb.odt", None),
-        Err(crate::tika::ExtractionError::Failed {
-            reason: "Zip bomb detected!".to_owned()
-        })
+        failure(&parse_fixture("odf-picture-bomb.odt", None)),
+        Some("Zip bomb detected!")
+    );
+}
+
+/// Text pictures either side of the point where the container's
+/// `SecureContentHandler` fires: weighed against the position beneath the
+/// zip stream after the reads the picture's `TikaInputStream` made to
+/// serve each 4096-char `characters` call. The image parses
+/// 1 540 972 `a`s after the noise and fails on 1 540 974.
+#[test]
+fn secure_content_handler_weighs_each_read_of_the_picture() {
+    assert!(parse_fixture("odf-picture-band-ok.odt", None).is_ok());
+    assert_eq!(
+        failure(&parse_fixture("odf-picture-band-bomb.odt", None)),
+        Some("Zip bomb detected!")
     );
 }
 
 /// A text picture whose entry fails its CRC at the read after its last
-/// byte (`odf-picture-probes.py`). In the image (`OakParse`, 8 head
-/// newlines where `OpenDocumentParser` alone writes 5) the picture's
-/// parser swallows the failure, the next `getNextEntry` rethrows it, and
-/// the parse fails for limits from 139 275 up, 139 264 of the picture's
-/// chars having been written (`ReadLog`); below that, the write limit is
-/// reached first and the text up to it is kept.
+/// byte. `TextAndCSVParser` meets the throw at its reader's read past the
+/// data, having written 139 264 of the picture's chars (the image's read
+/// log, `ReadLog`); the next `getNextEntry` throws again and fails the
+/// parse, unless the write limit came first. The image keeps the text for
+/// limits up to 139 274 and fails from 139 275.
 #[test]
-fn a_failing_text_picture_fails_unless_the_write_limit_comes_first() {
-    for limit in [None, Some(10_000_000), Some(150_035)] {
+fn a_failing_text_picture_writes_up_to_its_failing_read() {
+    for limit in [None, Some(139_276), Some(10_000_000)] {
+        let outcome = parse_fixture("odf-picture-crc.odt", limit);
         assert!(
-            matches!(
-                parse_fixture("odf-picture-crc.odt", limit),
-                Err(crate::tika::ExtractionError::Failed { .. })
-            ),
-            "{limit:?}"
+            failure(&outcome).is_some_and(|reason| reason.contains("invalid entry CRC")),
+            "{limit:?}: {outcome:?}"
         );
     }
-    let words: String = (0..15_000).fold(String::new(), |mut words, index| {
+    let words = (0..15_000).fold(String::new(), |mut words, index| {
         let _ = write!(words, "word{index:05} ");
         words
     });
-    let whole = format!("\n\n\n\n\nHi\n<meta charset=\"UTF-8\">{words}");
-    for limit in [1000, 47_000] {
+    let whole = format!("\n\n\n\n\n\n\n\n\nHi\n<meta charset=\"UTF-8\">{words}");
+    for limit in [1000, 47_000, 139_275] {
         let text = parse_fixture("odf-picture-crc.odt", Some(limit)).expect("the limit");
         assert_eq!(text, whole[..limit], "{limit}");
+    }
+}
+
+/// An SVG picture whose entry fails its CRC: `DcXMLParser`'s Xerces meets
+/// the throw at its read past the data, and its `finally` closes the
+/// paragraph. The image writes 89 364 chars (`OakParse`, ending
+/// `word08934\n\n`), keeping the text for limits up to 89 363 and failing
+/// from 89 364.
+#[test]
+fn a_failing_svg_picture_writes_up_to_its_failing_read() {
+    let outcome = parse_fixture("odf-picture-svgcrc.odt", Some(89_365));
+    assert!(failure(&outcome).is_some(), "{outcome:?}");
+    let text = parse_fixture("odf-picture-svgcrc.odt", Some(89_364)).expect("the limit");
+    assert_eq!(text.len(), 89_364);
+    assert!(text.to_string_lossy().ends_with("word08934\n"), "{text:?}");
+}
+
+/// Failing mbox and RTF pictures: `MboxParser`'s `BufferedReader` meets
+/// the throw at the 8192-byte fill past the data, before the messages it
+/// would end; `RTFParser` reads the document to its closing brace and
+/// never asks past it, so all of its text reaches the container before
+/// the next entry throws. The image writes 501 and 144 013 chars.
+#[test]
+fn failing_mbox_and_rtf_pictures_write_up_to_their_failing_reads() {
+    for (name, written) in [
+        ("odf-picture-mbox.odt", 502),
+        ("odf-picture-rtf.odt", 144_014),
+    ] {
+        let outcome = parse_fixture(name, Some(written));
+        assert!(failure(&outcome).is_some(), "{name}: {outcome:?}");
+        let text = parse_fixture(name, Some(written - 1)).expect("the limit");
+        assert_eq!(text.len(), written - 1, "{name}");
     }
 }

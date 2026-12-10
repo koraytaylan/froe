@@ -35,6 +35,7 @@ use super::metadata::{Property, PropertyTypeError};
 use super::sink::{Document, Halt, Step};
 use embedded::Embedded;
 use reader::Reader;
+use std::rc::Rc;
 
 /// Parses `content` as RTF into `document`.
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
@@ -172,9 +173,10 @@ const MAXIMUM_PARAGRAPH_STACK: usize = 1000;
 
 impl<'d, 'm, 'c> Extractor<'d, 'm, 'c> {
     fn new(content: &'c [u8], document: &'d mut Document<'m>, options: Options<'c>) -> Self {
+        let past_end = Rc::clone(&document.input.past_end);
         Self {
             document,
-            reader: Reader::new(content),
+            reader: Reader::new(content, past_end),
             options,
             group: GroupState::root(),
             groups: Vec::new(),

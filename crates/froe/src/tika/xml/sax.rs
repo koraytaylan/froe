@@ -114,6 +114,24 @@ pub(crate) fn parse(
     parse_stream(&mut SliceStream::new(bytes), handler, charsets)
 }
 
+/// [`parse`] over `bytes` as the stream `input` describes hands them out.
+///
+/// # Errors
+///
+/// As [`parse`]; a read the stream throws is [`SaxError::Other`].
+pub(crate) fn parse_input(
+    bytes: &[u8],
+    input: &crate::tika::sink::Input,
+    handler: &mut dyn ContentHandler,
+    charsets: &dyn JavaCharsets,
+) -> Result<(), SaxError> {
+    parse_stream(
+        &mut SliceStream::with_input(bytes, input.clone()),
+        handler,
+        charsets,
+    )
+}
+
 /// [`parse`] over a stream whose reads may come back short.
 ///
 /// `_charsets` is not consulted: the readers Xerces leaves to the JDK

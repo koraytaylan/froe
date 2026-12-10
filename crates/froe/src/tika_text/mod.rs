@@ -280,32 +280,40 @@ pub(crate) enum TextAndCsv {
         encoding: &'static str,
         /// What each `read` returned.
         reads: Vec<Vec<u16>>,
+        /// Where the stream stood after each `read`: the bytes read, and
+        /// whether a read had asked past the data.
+        read_at: Vec<(usize, bool)>,
+        /// Whether the read after the last threw (a zip entry's stream).
+        threw: bool,
     },
+    /// The stream threw before the text: in the BOM check or the sniffer.
+    Threw,
 }
 
 /// `TextAndCSVParser.parse` of `bytes`, whose `Content-Type` is
-/// `declared_type`, over a stream that answers `available()` as
-/// `availability` says.
+/// `declared_type`, read through `stream` (over the same bytes): a blob's,
+/// answering `available()` as it does, or a zip entry's.
 ///
 /// `detect` sniffs for a table only when the type's base is `text/plain`,
 /// `text/csv` or `text/tsv` (`SUPPORTED_TYPES`); any other type (one that
 /// reaches the parser as a subtype of `text/plain`, `message/rfc822`) is
 /// read as text in its own type with the charset added.
-pub(crate) fn text_and_csv(
+pub(crate) fn text_and_csv_over(
+    stream: ByteStream<'_>,
     bytes: &[u8],
     declared_type: Option<&str>,
-    availability: Availability,
 ) -> TextAndCsv {
     let parsed = declared_type.and_then(MediaType::parse);
     let Some(charset) = detect_charset(bytes, parsed.as_ref()) else {
         return TextAndCsv::NoCharset;
     };
-    let mut reader = BufferedReader::new(StreamDecoder::new(
-        ByteStream::new(bytes, availability),
-        charset.new_decoder(),
-    ));
+    let mut reader = BufferedReader::new(StreamDecoder::new(stream, charset.new_decoder()));
     reader.mark(1);
-    if reader.read() != Some(0xfeff) {
+    let first = reader.read();
+    if reader.input().threw() {
+        return TextAndCsv::Threw;
+    }
+    if first != Some(0xfeff) {
         reader.reset().expect("marked one character back");
     }
     let sniffs = parsed.as_ref().is_none_or(|media_type| {
@@ -317,6 +325,7 @@ pub(crate) fn text_and_csv(
     let content_type = match (sniffs, parsed) {
         (false, Some(media_type)) => media_type.with_parameter("charset", encoding).to_string(),
         _ => match csv_sniffer::best(&mut reader) {
+            _ if reader.input().threw() => return TextAndCsv::Threw,
             Sniffed::Text => content_type("plain", charset, None),
             Sniffed::Delimited(delimiter) => {
                 let (subtype, name) = if delimiter == u16::from(b'\t') {
@@ -331,15 +340,21 @@ pub(crate) fn text_and_csv(
             }
         },
     };
-    let mut reads = Vec::new();
+    let (mut reads, mut read_at) = (Vec::new(), Vec::new());
     let mut chunk = [0_u16; CHUNK];
     while let Some(count) = reader.read_into(&mut chunk, 0, CHUNK) {
+        if reader.input().threw() {
+            break;
+        }
         reads.push(chunk[..count].to_vec());
+        read_at.push((reader.input().position(), reader.input().past_end()));
     }
     TextAndCsv::Text {
         content_type,
         encoding,
         reads,
+        read_at,
+        threw: reader.input().threw(),
     }
 }
 

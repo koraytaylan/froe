@@ -414,26 +414,28 @@ outcome depends on something froe cannot know.
 **froe's gaps** (`ExtractionError::Unsupported`):
 
 - **PDF:** DCT data that starts a JPEG (libjpeg).
-- **ODF pictures, at one read:** froe weighs and limits a picture's text
-  as if the parser had read the whole entry, not read by read. Two narrow
-  bands stay refused. The first is text that meets the container's
-  `SecureContentHandler` when weighed against the entry's start but not
-  against its end; the position moves between the two as the parser
-  reads. The second is a failing entry that the reading parser hands
-  text from under a write limit, where the limit falls within the text
-  the parser may still hold back at the failing read. For
-  `TextAndCSVParser` that is less than 102 464 chars of its total. Other
-  parsers, and pictures inside an embedded document, have no such bound.
-  Outside these bands the outcome is decided:
-  - the zip bomb fires early, or the text passes the limit early: the
-    image's outcome;
-  - no limit, or a limit the whole text does not pass: the container
-    fails at the next `getNextEntry`.
 
-  Pinned in the image (`odf-picture-*.odt`, `ReadLog`): the switch falls
-  at the exact char the read log gives.
+Closed since: ODF pictures read read by read
+(`odf/picture.rs`, `registry/entry.rs`). The picture's `TikaInputStream`
+pulls the zip stream as Java does: 8192, then the room its `mark(65536)`
+grows the buffer by, then 65536 a read. Each event is weighed against
+the position beneath once the reads serving it were made. A failing
+entry throws at the parser's first read asking past the data, which
+takes what it has written along to the next entry's throw. The 20480-char
+bursts the image's read log shows are `CSVSniffer`'s `mark(20000)`, which
+grows `BufferedReader`'s buffer to 20000 chars. The readers follow the
+stream:
+- read by read: `TextAndCSVParser` through `java_charset::stream`, and
+  Xerces through `SliceStream`;
+- flagging their reads past the data: RTF, mbox (8192-byte fills), DBF
+  and AppleSingle;
+- by the bytes they report read: the rest, which read their input whole
+  before writing.
 
-Closed since: the `String` API (`tika::parse` and `Document::finish`
+Pinned in the image (`odf-picture-*.odt`): `SecureContentHandler`
+between 1 540 972 and 1 540 974 chars; the text written before the
+failure of text (139 264 picture chars), SVG, mbox and RTF pictures,
+each at the limit either side. Also closed: the `String` API (`tika::parse` and `Document::finish`
 return a `JavaString` of UTF-16 units, lone surrogates kept; Oak's path,
 `parse_blob`, already answered units); the detectors' regular
 expressions (the magic and glob patterns run to completion on
@@ -560,7 +562,7 @@ every registered type (`mime` tests); the two stay separate.
   calls `parse_embedded_body`, with the container's `Options`.
 - `odf/picture.rs` calls it too. An entry whose data fails past the
   detector's prefix fails the container at the next entry, unless the
-  write limit comes first (§7 gives the band froe refuses).
+  write limit or `SecureContentHandler` stops it first (§7).
 - `mbox` hands each message, as `message/rfc822`, to `parse_embedded`.
   The type resolves through `text/x-tika-text-based-message` to
   `text/plain`, so to `TextAndCSVParser`.

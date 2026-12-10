@@ -56,6 +56,7 @@ pub fn parse_wordml(
 /// The leaf parser's `parse`, for `registry::run`.
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
     xml2003::parse(document, "application/vnd.ms-wordml", |document| {
+        let input = document.input.clone();
         let mut handler = Handler {
             document,
             options,
@@ -71,7 +72,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             buffer: Vec::new(),
             raw_bytes: None,
         };
-        sax::parse(content, &mut handler, options.charsets)
+        sax::parse_input(content, &input, &mut handler, options.charsets)
     })
 }
 

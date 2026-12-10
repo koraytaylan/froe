@@ -7,23 +7,24 @@
 //! entry's `embeddedResourceType`. A `Pictures/` entry's `Content-Type` is
 //! what the image's default detector (`tika::mime`) gives it with that
 //! name; a thumbnail has none. Oak's `AutoDetectParser` then parses it
-//! ([`registry::parse_embedded_body`]).
+//! ([`registry::parse_embedded_entry`]).
 //!
-//! An entry whose data fails past the detector's prefix fails the
-//! container at the next entry, unless a parser reading it writes past
-//! the write limit before its read meets the failure. froe weighs and
-//! limits the picture's text as if the whole entry had been read, and
-//! refuses where that is not decided per read (see
-//! `reading_parser_meets_the_failure` and the zip-bomb bracket in
-//! `parse_picture`).
+//! The entry's `TikaInputStream` pulls the zip stream's data in the reads
+//! Java makes ([`Entry::read_as_tika_stream`]); the picture's parser reads
+//! it as it delivered its data. Where the entry throws, the parser meets
+//! the throw at its first read past the data, and the container fails at
+//! the next entry unless the write limit or `SecureContentHandler` stopped
+//! it first, on the text written before; each event is weighed against
+//! the position beneath the zip stream once the reads serving it were
+//! made.
 
-use super::support::Entry;
+use super::support::{Entry, TikaEntry};
+use crate::tika::Options;
 use crate::tika::embedded::RESOURCE_NAME;
 use crate::tika::metadata::Metadata;
 use crate::tika::mime;
-use crate::tika::registry::{self, LeafParser};
-use crate::tika::sink::{Document, Halt, Step};
-use crate::tika::{ExtractionError, Options};
+use crate::tika::registry::{self, EntryStream, LeafParser};
+use crate::tika::sink::{Document, Halt, InputEnd, Step};
 
 /// `MimeTypes.getMinLength()`: the prefix the detector reads.
 const DETECTOR_PREFIX: usize = 64 * 1024;
@@ -42,7 +43,7 @@ pub(super) fn parse_picture(
     // Past the detector's prefix only a parser that reads on needs the
     // data; for the others the rest is inflated but not held, however
     // large it grows.
-    let (bytes, end) = entry.read_rest(DETECTOR_PREFIX, &mut |prefix| {
+    let stream = entry.read_as_tika_stream(&mut |prefix| {
         let prefix = &prefix[..DETECTOR_PREFIX];
         if !is_picture {
             return reads_past_prefix(prefix, None);
@@ -51,13 +52,12 @@ pub(super) fn parse_picture(
             reads_past_prefix(prefix, Some(&media_type))
         })
     });
-    if end.as_ref().is_err_and(Halt::is_refusal) {
-        return end;
-    }
-    if end.is_err() && bytes.len() < DETECTOR_PREFIX && is_picture {
+    let delivered = stream.reads.last().map_or(0, |&(delivered, _)| delivered);
+    if stream.end.is_err() && delivered < DETECTOR_PREFIX as u64 && is_picture {
         // The detector's read of its prefix throws.
-        return end;
+        return stream.end;
     }
+    let bytes = &stream.bytes;
     let mut metadata = Metadata::new();
     metadata.set_name(RESOURCE_NAME, name);
     if name.starts_with("Thumbnails/") {
@@ -69,39 +69,21 @@ pub(super) fn parse_picture(
         let media_type = mime::detect(prefix, Some(name), options.charsets).map_err(Halt::Error)?;
         metadata.set_name("Content-Type", &media_type);
     }
-    if end.is_err() {
-        return failing_entry(document, &bytes, &mut metadata, options, end);
+    if stream.end.is_err() {
+        return failing_entry(document, &stream, &mut metadata, options);
     }
-    // The picture's text reaches the container's `SecureContentHandler`
-    // as the picture's parser reads the entry, while the position it is
-    // weighed against moves between the entry's start (where
-    // `document.bytes_read` stands) and the end of the entry, which the
-    // zip stream has now read. Weighed against the start it can only fire
-    // too early; weighed against the end, only too late.
-    let end_position = entry.position().get();
-    let mark = document.mark();
-    let early = registry::parse_embedded_body(document, &bytes, &mut metadata.clone(), options);
-    if !is_zip_bomb(&early) {
-        return early;
-    }
-    document.rewind(mark);
-    document.bytes_read = end_position;
-    let late = registry::parse_embedded_body(document, &bytes, &mut metadata, options);
-    if is_zip_bomb(&late) {
-        return late;
-    }
-    Err(Halt::unsupported(
-        "a picture's text meeting SecureContentHandler at a position between the entry's start \
-         and end, which froe does not follow per read",
-    ))
-}
-
-/// Whether `outcome` is `SecureContentHandler`'s.
-fn is_zip_bomb(outcome: &Step) -> bool {
-    matches!(
-        outcome,
-        Err(Halt::Error(ExtractionError::Failed { reason })) if reason == "Zip bomb detected!"
-    )
+    // An entry ending within the detector's prefix met its `-1` there.
+    let end = if stream.prefix_reads == stream.reads.len() {
+        InputEnd::Ends
+    } else {
+        InputEnd::EntryEnds
+    };
+    let position = |consumed, past_end| stream.position(consumed, past_end);
+    let entry_stream = EntryStream {
+        end,
+        position: &position,
+    };
+    registry::parse_embedded_entry(document, bytes, &mut metadata, options, &entry_stream)
 }
 
 /// Whether the parser Oak's `AutoDetectParser` picks for an entry of
@@ -120,15 +102,17 @@ fn reads_past_prefix(prefix: &[u8], media_type: Option<&str>) -> bool {
     }
 }
 
-/// An entry whose data fails (`end`) after the detector's prefix:
-/// `bytes` is what the zip stream delivered before it failed.
+/// An entry whose data throws after the detector's prefix (a thumbnail's,
+/// anywhere): what the parser makes of it before its read meets the throw,
+/// then the throw again at the next `getNextEntry`.
 fn failing_entry(
     document: &mut Document<'_>,
-    bytes: &[u8],
+    stream: &TikaEntry,
     metadata: &mut Metadata,
     options: Options<'_>,
-    end: Step,
 ) -> Step {
+    let end = stream.end.clone();
+    let bytes = &stream.bytes;
     let media_type = metadata
         .get("Content-Type")
         .unwrap_or("application/octet-stream")
@@ -146,79 +130,14 @@ fn failing_entry(
             missing.replace('.', "/")
         ))),
         LeafParser::TextAndCsv if registry::text_and_csv_finds_no_charset(bytes, metadata) => end,
-        other => reading_parser_meets_the_failure(document, bytes, metadata, options, other, end),
-    }
-}
-
-/// A bound on the text `TextAndCSVParser` has not written when the read
-/// that fails comes, from the delivered bytes not yet decoded or the
-/// chars decoded but not yet handed on (at most one char per byte): the
-/// entry's `TikaInputStream` buffer (64 KiB, as the detector's mark grew
-/// it), the decoder's 8192 bytes, the reader's 8192 chars, the 20480
-/// chars it hands on at once (the image's read log of a 150 022-byte
-/// entry shows the text trailing the delivered bytes by up to 25 643),
-/// and the closing events.
-const TEXT_HELD_BACK: usize = 65536 + 8192 + 8192 + 20480 + 64;
-
-/// A parser that reads the entry meets its failure: the zip stream hands
-/// over every byte of the entry (`bytes`) and throws at the read after
-/// the last, so the `IOException` reaches the parser there and fails the
-/// container's parse — unless the container's write limit was reached by
-/// the text written before that read, which Oak keeps.
-///
-/// With `T` the container's text when the parser writes everything it
-/// makes of `bytes`, the text before the failure is a prefix of `T`:
-/// - no write limit, or a limit `T` does not pass: the container fails;
-/// - `TextAndCSVParser`, which writes as it reads and holds back less
-///   than [`TEXT_HELD_BACK`] chars: a limit `T` passes by more than that
-///   is reached first;
-/// - another parser passing the limit, or a recording container (which
-///   hands the picture's text on) the picture writes into, is refused.
-fn reading_parser_meets_the_failure(
-    document: &mut Document<'_>,
-    bytes: &[u8],
-    metadata: &mut Metadata,
-    options: Options<'_>,
-    parser: LeafParser,
-    end: Step,
-) -> Step {
-    if !document.has_write_limit() && !document.is_recording() {
-        return end;
-    }
-    let mark = document.mark();
-    let limit = document.set_write_limit(None);
-    let written = registry::parse_embedded_body(document, bytes, &mut metadata.clone(), options);
-    let total = document.text_len();
-    let wrote = document.wrote_since(&mark);
-    document.rewind(mark);
-    document.set_write_limit(limit);
-    if let Err(halt) = written
-        && halt.is_refusal()
-    {
-        return Err(halt);
-    }
-    if document.is_recording() {
-        return if wrote {
-            Err(Halt::unsupported(
-                "a failing picture entry inside an embedded document, whose text before the \
-                 failure froe does not follow per read",
-            ))
-        } else {
+        _ => {
+            let position = |consumed, past_end| stream.position(consumed, past_end);
+            let entry_stream = EntryStream {
+                end: InputEnd::Throws,
+                position: &position,
+            };
+            registry::parse_embedded_entry(document, bytes, metadata, options, &entry_stream)?;
             end
-        };
-    }
-    match limit {
-        Some(limit) if total > limit => {
-            if parser == LeafParser::TextAndCsv && total - TEXT_HELD_BACK > limit {
-                registry::parse_embedded_body(document, bytes, metadata, options)
-            } else {
-                Err(Halt::unsupported(format!(
-                    "a failing picture entry whose text before the failure may reach the write \
-                     limit, which froe does not follow per read of {}",
-                    parser.class_name()
-                )))
-            }
         }
-        _ => end,
     }
 }

@@ -16,7 +16,7 @@
 
 use super::embedded::parse_embedded;
 use super::metadata::Metadata;
-use super::sink::{Document, Step};
+use super::sink::{Document, InputEnd, Step};
 use super::{ExtractionError, Options};
 
 /// The text the image's Tika writes for a mailbox: `content` parsed as
@@ -66,6 +66,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
     let mut lines = Lines {
         content,
         position: 0,
+        terminator: None,
     };
     // `curLine.startsWith` on the first `readLine`, never null: the input
     // is not empty.
@@ -98,6 +99,16 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             }
         }
         document.bytes_read = lines.position as u64;
+        if document.input.end != InputEnd::Ends {
+            // Over a zip entry's stream, what `readLine` made the reader
+            // take: 8192 bytes a fill (`windows-1252` decodes byte for
+            // char), each fill asking for 8192.
+            let needed = lines.needed();
+            document.bytes_read = needed.min(content.len()) as u64;
+            if needed > content.len() {
+                document.input.past_end.set(true);
+            }
+        }
         message_entry(document, &message, options)?;
     }
     document.end_document()
@@ -119,18 +130,37 @@ fn message_entry(document: &mut Document<'_>, message: &[u8], options: Options<'
 struct Lines<'a> {
     content: &'a [u8],
     position: usize,
+    /// Where the last line's terminator started, `None` for a last line the
+    /// end terminated.
+    terminator: Option<usize>,
 }
 
+/// `BufferedReader`'s fill, and so `StreamDecoder`'s read: 8192 chars,
+/// one byte each.
+const FILL: usize = 8192;
+
 impl<'a> Lines<'a> {
+    /// The bytes the reader's fills took to return the last line: through
+    /// its terminator's first char, or past the end for a line the end
+    /// terminated.
+    fn needed(&self) -> usize {
+        let Some(terminator) = self.terminator else {
+            return self.content.len() + 1;
+        };
+        (terminator / FILL + 1) * FILL
+    }
+
     /// The next line, without its terminator.
     fn next(&mut self) -> Option<&'a [u8]> {
         let rest = &self.content[self.position..];
         if rest.is_empty() {
+            self.terminator = None;
             return None;
         }
         let length = rest.iter().position(|&byte| matches!(byte, b'\n' | b'\r'));
         let Some(length) = length else {
             self.position = self.content.len();
+            self.terminator = None;
             return Some(rest);
         };
         let terminator = if rest[length..].starts_with(b"\r\n") {
@@ -138,6 +168,7 @@ impl<'a> Lines<'a> {
         } else {
             1
         };
+        self.terminator = Some(self.position + length);
         self.position += length + terminator;
         Some(&rest[..length])
     }

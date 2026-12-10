@@ -1,0 +1,131 @@
+//! An embedded document read from a zip entry's `TikaInputStream`, as
+//! `OpenDocumentParser` hands on a picture: the parser's reads, as the
+//! entry delivered its data, decide which of its events come before the
+//! entry ends or throws, and the reads the stream made of the zip stream
+//! by then decide the position the container's `SecureContentHandler`
+//! weighs each event against.
+
+use super::text_and_csv;
+use super::{LeafParser, choose_parser, is_java_error, run};
+use crate::tika::metadata::Metadata;
+use crate::tika::oakstream::BlobStream;
+use crate::tika::sink::{Document, Halt, Input, InputEnd, Step};
+use crate::tika::{ExtractionError, Options, detect};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// How the entry's `TikaInputStream` delivers the parser its data.
+pub(crate) struct EntryStream<'p> {
+    /// How its reads meet the end of the data: [`InputEnd::Ends`] where
+    /// the detector already met the `-1`.
+    pub(crate) end: InputEnd,
+    /// The position beneath the zip stream once the parser has taken that
+    /// many bytes, and whether one of its reads asked past the data.
+    pub(crate) position: &'p dyn Fn(u64, bool) -> u64,
+}
+
+/// How froe's port of a parser follows the entry's stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Follows {
+    /// It reads through a stream that throws as the entry's does
+    /// ([`Document::input`]): `TextAndCSVParser`'s readers and Xerces.
+    Throws,
+    /// Its reader raises [`Document::input`]'s `past_end` at the read
+    /// that asks past the data, after which Java writes nothing more
+    /// (`RTFParser`'s byte reads, `MboxParser`'s line reader, the
+    /// `readFully` and `skipFully` reads of `DBFParser` and
+    /// `AppleSingleFileParser`).
+    Flags,
+    /// It takes its input whole: its events are placed by the bytes it
+    /// reports read, and one reported at the end of the data is taken to
+    /// follow a read that asked past it.
+    Whole,
+}
+
+/// How froe's port of `parser` follows the entry's stream.
+fn follows(parser: LeafParser) -> Follows {
+    match parser {
+        LeafParser::TextAndCsv
+        | LeafParser::DcXml
+        | LeafParser::WordMl
+        | LeafParser::Xliff
+        | LeafParser::Dif
+        | LeafParser::SpreadsheetMl
+        | LeafParser::FictionBook
+        | LeafParser::FlatOpenDocument => Follows::Throws,
+        LeafParser::Rtf | LeafParser::Mbox | LeafParser::Dbf | LeafParser::AppleSingle => {
+            Follows::Flags
+        }
+        _ => Follows::Whole,
+    }
+}
+
+/// [`super::parse_embedded_body`] over a zip entry's data (`content`, all
+/// the entry delivered) as `stream` hands it out.
+///
+/// Where the entry throws, the parser meets the throw at its first read
+/// asking past `content`: what it wrote before reaches the container, its
+/// `IOException` is swallowed as any embedded failure, and the caller
+/// fails the container at the next entry.
+pub(crate) fn parse_embedded_entry(
+    document: &mut Document<'_>,
+    content: &[u8],
+    metadata: &mut Metadata,
+    options: Options<'_>,
+    stream: &EntryStream<'_>,
+) -> Step {
+    let media_type = metadata
+        .get("Content-Type")
+        .unwrap_or(detect::OCTET_STREAM)
+        .to_owned();
+    metadata.set_name("Content-Type", &media_type);
+    if content.is_empty() {
+        return Ok(());
+    }
+    let parser = choose_parser(metadata, &media_type);
+    let follows = follows(parser);
+    let length = content.len() as u64;
+    let (outcome, mut events, mut read_at) = {
+        let mut embedded = Document::recording(metadata);
+        embedded.input = Input {
+            end: stream.end,
+            past_end: Rc::new(Cell::new(stream.end == InputEnd::Ends)),
+        };
+        if follows == Follows::Whole {
+            // A parser that never reports its reads read the whole input.
+            embedded.bytes_read = length;
+        }
+        let embedded_options = Options {
+            write_limit: None,
+            ..options
+        };
+        let outcome = if parser == LeafParser::TextAndCsv {
+            text_and_csv::parse(content, &mut embedded, BlobStream::Remaining)
+        } else {
+            run(parser, content, &mut embedded, embedded_options)
+        };
+        let (events, read_at) = embedded.take_body_events_read_at();
+        (outcome, events, read_at)
+    };
+    if follows == Follows::Whole {
+        for read in &mut read_at {
+            read.1 |= read.0 >= length;
+        }
+    }
+    let throws_natively = follows == Follows::Throws;
+    if stream.end == InputEnd::Throws && !throws_natively {
+        let kept = read_at.iter().take_while(|read| !read.1).count();
+        events.truncate(kept);
+        read_at.truncate(kept);
+    }
+    document.replay_read_at(&events, &read_at, stream.position)?;
+    match outcome {
+        Err(Halt::Error(ExtractionError::Failed { reason }))
+            if is_java_error(&reason) && (throws_natively || stream.end != InputEnd::Throws) =>
+        {
+            Err(Halt::failed(reason))
+        }
+        Err(halt) if halt.is_refusal() => Err(halt),
+        _ => Ok(()),
+    }
+}

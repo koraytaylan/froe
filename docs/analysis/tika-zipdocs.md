@@ -24,7 +24,7 @@ EndDocumentShieldingContentHandler}`, `sax/xpath/*`, `metadata/*`,
 
 | Parser | API | froe |
 |---|---|---|
-| `odf.OpenDocumentParser` (18 types) | `odf::parse_odf` | exact, but for two narrow picture bands (`tika-parsers.md` §7) |
+| `odf.OpenDocumentParser` (18 types) | `odf::parse_odf` | exact |
 | default detector (`MimeTypes`) | `mime::detect` | exact |
 | `odf.FlatOpenDocumentParser` (4 types) | `flatodf::parse_flat_odf` | exact |
 | `indesign.IDMLParser` | `idml::parse_idml` | exact |
@@ -110,12 +110,11 @@ over it; entries in archive order (`handleZipStream`):
   the detector's 64 KiB prefix (`EmptyParser`, an absent or unlinked
   parser, `TextAndCSVParser` finding no charset): the rest is then
   inflated and checked without being held, however large. A read failure
-  fails the parse at the next entry, unless the write limit comes first.
-  The picture's text is weighed against the entry's start and its end.
-  froe refuses only where the two disagree about
-  `SecureContentHandler`'s ratio, or where the limit falls within the
-  text the parser may hold back at the failing read (`tika-parsers.md`
-  §7);
+  fails the parse at the next entry, unless the write limit or
+  `SecureContentHandler` stops it first on the text the parser wrote
+  before its read met the failure. Each event is weighed against the
+  position beneath the zip stream after the reads Java's
+  `TikaInputStream` made to serve it (`tika-parsers.md` §7);
 - `Basic/` macros: not extracted (`extractMacros` is false in Oak's
   configuration).
 

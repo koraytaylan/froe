@@ -18,6 +18,45 @@ use crate::tika::zip::{EntryEnd, ZipEntry, ZipInputStream};
 /// which whether the JVM's heap holds them decides the outcome.
 const STRING_LIMIT: usize = 1 << 28;
 
+/// The `TikaInputStream`'s buffer once the detector's mark grew it.
+const TIKA_BUFFER: usize = 1 << 16;
+
+/// A picture entry as its `TikaInputStream` pulled it from the zip stream
+/// ([`Entry::read_as_tika_stream`]).
+pub(crate) struct TikaEntry {
+    /// The bytes delivered (only the detector's prefix where the caller
+    /// let the rest go).
+    pub(crate) bytes: Vec<u8>,
+    /// After each read of the zip stream: the bytes delivered so far and
+    /// the position beneath. The last read is the one that returned `-1`
+    /// or threw.
+    pub(crate) reads: Vec<(u64, u64)>,
+    /// How the last read ended: `-1`, or what it threw.
+    pub(crate) end: Step,
+    /// How many reads the detector's prefix took (all of them for an entry
+    /// that ended within it).
+    pub(crate) prefix_reads: usize,
+}
+
+impl TikaEntry {
+    /// The position beneath the zip stream when the picture's parser has
+    /// taken `consumed` bytes, `past_end` if one of its reads asked for
+    /// more than the entry delivered: the reads the `BufferedInputStream`
+    /// made to serve it, and never fewer than the detector's.
+    pub(crate) fn position(&self, consumed: u64, past_end: bool) -> u64 {
+        let first = self.prefix_reads.saturating_sub(1);
+        let index = if past_end {
+            self.reads.len() - 1
+        } else {
+            self.reads
+                .iter()
+                .position(|&(delivered, _)| delivered >= consumed)
+                .unwrap_or(self.reads.len() - 1)
+        };
+        self.reads[index.max(first)].1
+    }
+}
+
 /// `String.trim()`: strips every char up to U+0020 from both ends.
 pub(crate) fn java_trim(text: &str) -> &str {
     text.trim_matches(|c: char| c <= ' ')
@@ -176,25 +215,63 @@ impl Entry<'_, '_> {
         }
     }
 
-    /// The rest of the entry's data as far as it inflates, and how the
-    /// reads end: an embedded document's detector reads the first
-    /// `decide_at` bytes of it, and `keep`, shown them, says whether its
-    /// parser reads on (else the rest is inflated and checked but not
-    /// held).
-    pub(crate) fn read_rest(
-        &mut self,
-        decide_at: usize,
-        keep: &mut dyn FnMut(&[u8]) -> bool,
-    ) -> (Vec<u8>, Step) {
-        let data = self.zip.read_entry_keeping(decide_at, keep);
-        self.position.set(self.zip.position());
-        let end = match data.end {
-            EntryEnd::Complete => Ok(()),
-            EntryEnd::ThrowsAfter(error) | EntryEnd::ThrowsWithin(error) => {
-                Err(Halt::failed(error.to_string()))
-            }
+    /// The rest of the entry's data as `TikaInputStream.get(zip)` pulls it
+    /// for a picture: the zip stream's reads exactly as Java makes them,
+    /// with the position beneath after each.
+    ///
+    /// The detector's `mark(65536)` makes the `BufferedInputStream` fill
+    /// its 8192-byte buffer, then grow it twofold up to 64 KiB, each fill
+    /// asking for the room left; past it, whatever the picture's parser
+    /// reads, the buffer refills from its start (its marks are invalidated
+    /// or within 64 KiB), asking for 65536 bytes each time. Past the
+    /// detector's prefix `keep` decides whether the data is held.
+    pub(crate) fn read_as_tika_stream(&mut self, keep: &mut dyn FnMut(&[u8]) -> bool) -> TikaEntry {
+        let mut entry = TikaEntry {
+            bytes: Vec::new(),
+            reads: Vec::new(),
+            end: Ok(()),
+            prefix_reads: 0,
         };
-        (data.bytes, end)
+        let mut chunk = vec![0u8; TIKA_BUFFER];
+        let (mut delivered, mut buffer, mut keeping) = (0_usize, 8192_usize, true);
+        loop {
+            let request = if delivered < TIKA_BUFFER {
+                if delivered >= buffer {
+                    buffer = (delivered * 2).min(TIKA_BUFFER);
+                }
+                buffer - delivered
+            } else {
+                TIKA_BUFFER
+            };
+            let read = self.zip.read(&mut chunk[..request]);
+            self.position.set(self.zip.position());
+            match read {
+                Ok(Some(count)) => {
+                    delivered += count;
+                    if keeping {
+                        entry.bytes.extend_from_slice(&chunk[..count]);
+                    }
+                    entry.reads.push((delivered as u64, self.zip.position()));
+                    if delivered >= TIKA_BUFFER && entry.prefix_reads == 0 {
+                        entry.prefix_reads = entry.reads.len();
+                        keeping = keep(&entry.bytes);
+                    }
+                }
+                Ok(None) => {
+                    entry.reads.push((delivered as u64, self.zip.position()));
+                    break;
+                }
+                Err(error) => {
+                    entry.reads.push((delivered as u64, self.zip.position()));
+                    entry.end = Err(Halt::failed(error.to_string()));
+                    break;
+                }
+            }
+        }
+        if entry.prefix_reads == 0 {
+            entry.prefix_reads = entry.reads.len();
+        }
+        entry
     }
 
     /// `XMLReaderUtils.parseSAX` over the rest of the entry's data.

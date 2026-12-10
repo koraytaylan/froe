@@ -9,7 +9,10 @@
 //! `docs/analysis/tika-parsers.md` says, per parser, whether it produces
 //! text in the image and what froe reproduces.
 
+mod entry;
 mod text_and_csv;
+
+pub(crate) use entry::{EntryStream, parse_embedded_entry};
 
 use super::oakstream::BlobStream;
 use super::sink::{Document, Halt, Step};
