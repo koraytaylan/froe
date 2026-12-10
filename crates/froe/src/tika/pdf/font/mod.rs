@@ -33,7 +33,6 @@ mod cid_metrics;
 mod composite;
 mod descriptor;
 pub(crate) mod java;
-pub(crate) mod java_hash;
 mod mapper;
 mod simple;
 #[cfg(test)]

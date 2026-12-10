@@ -329,7 +329,13 @@ identifiers: froe writes those records into segments it draws after the
 stored values' and in write order — identifiers an Oak run could have
 drawn — so a stored value comes first, and `?…` finds what Oak's
 interpolation search finds in that order (the stored folder). A
-version history whose `jcr:uuid` splits a character is placed the same
+later batch over a map that stores two entries of one key, or an entry
+under another hash than its key's, updates it as Oak's writer does
+(`writer::oak_map_update`): one changed child writes a diff record and
+keeps both entries, a changed bucket of a branch leaves the others as
+they are, and a rebuilt leaf keeps one entry per key — the later stored
+one, or the changed one — so Oak's own commit drops the other there too.
+A version history whose `jcr:uuid` splits a character is placed the same
 way, and the commit fails on the identifier (`OakConstraint0012`).
 
 ### Examples

@@ -14,6 +14,7 @@ wait for the package to land.
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Pending |
 
 ## Detail template
 
@@ -470,3 +471,62 @@ Copy this section for each work package.
     the dirty-room analyst and the coordinator, not here, because
     clean-room sessions read this file (process.md §6: findings go back
     only as "rewrite region X independently").
+
+## WP3 — Hash collections
+
+- **Spec:** spec-java-hash-collections.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `fadc42c`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only for
+  the R6–R11 rows (paths, names, callers) and the §4 list of what to avoid.
+  No cut-over commit existed on the base, so the session made it: the
+  R6–R11 files and their quarantined tests were deleted with `git rm`
+  unopened (`java_hash.rs`, `java_hash/{tree_bin,concurrent_set,immutable_set,tests}.rs`,
+  `java_hash/concurrent_set/red_black.rs`, `tika/pdf/parser/java_map.rs` and
+  `java_map/tests.rs`, `tika/pdf/font/java_hash.rs`, `tika/jlang/hash_map.rs`
+  and `hash_map/tests.rs`). The API was rebuilt from the callers and the
+  compiler's errors against them.
+- **Incidental exposure:** `java_hash/long_tests.rs` (spec §10 names it as a
+  test that must keep passing; inventory §4 does not quarantine it) was kept
+  and never opened; two compiler errors showed three of its lines (a call
+  to `was_treeified` and to `i64::hash_code`), which name an API, not JDK
+  behaviour. The existing `java-concurrent-hash-set/*.ops`/`*.orders` and
+  `pdf-parser.pack.zip` `hashmap.txt` vectors were used as data; their
+  generators (`ChmProbe.java`, `gen_ops.py`, `GenPdfParser.java`) were not
+  opened.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp3.md`.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp3-hash-collections/`
+  `HashOrderProbe.java`, `ConcurrentSetProbe.java`, `ImmutableSetProbe.java`,
+  `ToStringProbe.java` (public API only; `ImmutableSetProbe` reads no
+  start-up value, so §9.3's reflection variant was replaced by a
+  consistency check).
+- **Vector files** (all in `wp3-hash-collections/vectors.manifest`):
+  - `hash-order.tsv.gz`: 1,033 hand-picked `HashMap`/`HashSet` scripts;
+  - `hash-order-fuzz-seed-20261210.tsv.gz`: 5,000 seeded scripts, seed
+    20261210 (`String`, `Long`, `Integer`, `COSObjectKey` keys; puts,
+    removes, putAll/addAll, clear, presized and copy construction;
+    5,824 treeifications, 11,664 tree removals, 91 tree-to-list reversions
+    and 119 tree splits);
+  - `concurrent-set.tsv.gz`: 78 hand-picked key-set scripts;
+  - `concurrent-set-fuzz-seed-20261210.tsv.gz`: 5,000 seeded scripts, seed
+    20261210 (932 crowded growths, 560 treeifications, 3,401 tree removals);
+  - `concurrent-set-regressions.tsv.gz`: 1 case, seed 2001 index 8613;
+  - `immutable-set-launch-{1,2}.tsv.gz`: 329 `Set.of`/`Set.copyOf` orders
+    per JVM launch;
+  - `to-string.tsv`: 9 `toString` cases.
+- **Full local parity corpus (not committed):** `HashOrderProbe fuzz SEED
+  50000` for seeds 1001–1020: 1,000,000 of 1,000,000 cases conform.
+  `ConcurrentSetProbe fuzz SEED 50000` for seeds 2001–2020: 1,000,000 of
+  1,000,000 conform after one model correction (the first model rebuilt a
+  tree slot whose keys all moved to one half; case 2001/8613 diverged, now
+  committed as a regression vector). 50 launches of `ImmutableSetProbe`:
+  each launch's 329 orders explained by one start-up value under the §6
+  model (23 even, 27 odd). Rerun with the ignored tests
+  `java_hash::probe_tests::full_*` and
+  `java_hash::immutable_set::tests::every_local_launch_*`.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.

@@ -36,7 +36,7 @@ use crate::writer::segment_builder::{
 mod collections;
 mod nodes;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod values;
 
 pub use nodes::*;

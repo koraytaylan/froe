@@ -143,7 +143,7 @@ fn a_cut_that_is_the_only_child_is_stored_by_its_stored_form() {
 }
 
 /// `createGroup`/`createUser` with an explicit node name below `path`.
-fn create(kind: &str, id: &str, path: Option<&str>) -> String {
+pub(super) fn create(kind: &str, id: &str, path: Option<&str>) -> String {
     let name: String = id.repeat(21).chars().take(21).collect();
     match path {
         Some(path) => format!(
@@ -428,7 +428,7 @@ fn a_root_flush_reads_a_single_cut_folder_back_by_its_stored_form() {
 /// A users root of 43 children (a branch map) holding a committed `?abc`
 /// folder (with `keep` below it when `keep`), and the batch lines that
 /// cut a folder, flush, and shrink the root to one leaf: 30 removals.
-fn merged_leaf(
+pub(super) fn merged_leaf(
     staged: &StagedSegments<'_>,
     head: crate::segment::record::RecordIdentifier,
     keep: bool,

@@ -148,9 +148,65 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         Ok(self.identifier_of(record))
     }
 
+    /// `writeMapBranch(level, size, buckets)`: a branch record over the
+    /// given buckets, absent ones `None`.
+    pub(crate) fn write_map_branch_of(
+        &mut self,
+        level: u32,
+        size: u32,
+        buckets: &[Option<RecordIdentifier>],
+    ) -> Result<RecordIdentifier> {
+        let mut bitmap = 0u32;
+        let mut identifiers = Vec::new();
+        for (index, bucket) in buckets.iter().enumerate() {
+            if let Some(bucket) = bucket {
+                bitmap |= 1 << index;
+                identifiers.push(*bucket);
+            }
+        }
+        let record = self.allocate(
+            RecordType::MapBranch,
+            4 + 4 + identifiers.len() * 6,
+            &identifiers,
+        )?;
+        let head = (level << 29) | size;
+        {
+            let bytes = self.current.record_bytes_mut(record);
+            bytes[0..4].copy_from_slice(&head.to_be_bytes());
+            bytes[4..8].copy_from_slice(&bitmap.to_be_bytes());
+        }
+        for (position, identifier) in identifiers.iter().enumerate() {
+            self.write_identifier_at(record, 8 + position * 6, *identifier);
+        }
+        Ok(self.identifier_of(record))
+    }
+
+    /// A map diff record (`RecordWriters.newMapBranchWriter(entryHash,
+    /// [key, value, base])`): head `-1`, the entry's hash, then its key,
+    /// its value and the base map.
+    pub(crate) fn write_map_diff(
+        &mut self,
+        hash: u32,
+        key: RecordIdentifier,
+        value: RecordIdentifier,
+        base: RecordIdentifier,
+    ) -> Result<RecordIdentifier> {
+        let identifiers = [key, value, base];
+        let record = self.allocate(RecordType::MapBranch, 8 + 3 * 6, &identifiers)?;
+        {
+            let bytes = self.current.record_bytes_mut(record);
+            bytes[0..4].copy_from_slice(&u32::MAX.to_be_bytes());
+            bytes[4..8].copy_from_slice(&hash.to_be_bytes());
+        }
+        for (position, identifier) in identifiers.iter().enumerate() {
+            self.write_identifier_at(record, 8 + position * 6, *identifier);
+        }
+        Ok(self.identifier_of(record))
+    }
+
     /// Writes a map leaf: sorted hashes, then interleaved key and value
     /// identifiers.
-    pub(super) fn write_map_leaf(
+    pub(crate) fn write_map_leaf(
         &mut self,
         entries: &mut [(u32, String, RecordIdentifier, RecordIdentifier)],
         level: u32,

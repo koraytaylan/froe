@@ -321,6 +321,11 @@ fn diff_nodes<'provider>(
 /// The child pairs of one matched node pair, in the order the diff reports
 /// them: every child of `after` (added or possibly changed), then the
 /// children only `before` has (removed).
+///
+/// A map can hold two entries of one name (a name only Java held, merged
+/// beside its namesake): each entry is its own child. Entries of one name
+/// pair first with the entry of the same record, then in storage order,
+/// and a `before` entry no `after` entry pairs with is removed.
 fn child_pairs_to_visit<'provider>(
     before: &NodeState<'provider>,
     after: &NodeState<'provider>,
@@ -328,25 +333,50 @@ fn child_pairs_to_visit<'provider>(
 ) -> Result<Vec<DiffWork<'provider>>> {
     let before_children = before.child_node_entries()?;
     let after_children = after.child_node_entries()?;
-    let before_by_name: std::collections::HashMap<&str, &NodeState<'provider>> = before_children
-        .iter()
-        .map(|(name, node)| (name.as_str(), node))
-        .collect();
+    let mut before_by_name: std::collections::HashMap<&str, Vec<usize>> =
+        std::collections::HashMap::new();
+    for (position, (name, _)) in before_children.iter().enumerate() {
+        before_by_name
+            .entry(name.as_str())
+            .or_default()
+            .push(position);
+    }
+    let mut paired = vec![None; after_children.len()];
+    for pass in [true, false] {
+        for (position, (name, after_child)) in after_children.iter().enumerate() {
+            if paired[position].is_some() {
+                continue;
+            }
+            let Some(candidates) = before_by_name.get_mut(name.as_str()) else {
+                continue;
+            };
+            let chosen = if pass {
+                candidates.iter().position(|candidate| {
+                    before_children[*candidate].1.record_identifier()
+                        == after_child.record_identifier()
+                })
+            } else if candidates.is_empty() {
+                None
+            } else {
+                Some(0)
+            };
+            if let Some(chosen) = chosen {
+                paired[position] = Some(candidates.remove(chosen));
+            }
+        }
+    }
 
     let mut pairs = Vec::with_capacity(after_children.len());
-    for (name, after_child) in &after_children {
+    for ((name, after_child), before_position) in after_children.iter().zip(&paired) {
         pairs.push(DiffWork::Visit {
-            before: before_by_name.get(name.as_str()).map(|node| **node),
+            before: before_position.map(|position| before_children[position].1),
             after: Some(*after_child),
             path: format!("{path}/{name}"),
         });
     }
-    let after_names: std::collections::HashSet<&str> = after_children
-        .iter()
-        .map(|(name, _)| name.as_str())
-        .collect();
-    for (name, before_child) in &before_children {
-        if !after_names.contains(name.as_str()) {
+    let kept: std::collections::HashSet<usize> = paired.into_iter().flatten().collect();
+    for (position, (name, before_child)) in before_children.iter().enumerate() {
+        if !kept.contains(&position) {
             pairs.push(DiffWork::Visit {
                 before: Some(*before_child),
                 after: None,
@@ -825,5 +855,84 @@ mod tests {
             !differences.is_empty(),
             "the title differs between the revisions"
         );
+    }
+
+    #[test]
+    fn entries_of_one_name_pair_by_record_then_in_order() {
+        use super::{DiffWork, child_pairs_to_visit};
+        use crate::content::node::NodeState;
+        use crate::hashing::map_entry_hash;
+        use crate::writer::record_writer::test_support::new_writer;
+
+        let mut writer = new_writer();
+        let leaf = |writer: &mut crate::writer::record_writer::RecordWriter<_>| {
+            writer
+                .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+                .unwrap()
+        };
+        let kept = leaf(&mut writer);
+        let mut dropped_node = leaf(&mut writer);
+        while dropped_node == kept {
+            dropped_node = leaf(&mut writer);
+        }
+        let key = writer.write_string("a").unwrap();
+        let other = writer.write_string("b").unwrap();
+        // Before: two entries "a" and one "b"; after: the second "a" and "b".
+        let mut before_entries = vec![
+            (map_entry_hash("a"), "a".to_owned(), key, dropped_node),
+            (map_entry_hash("a"), "a".to_owned(), key, kept),
+            (map_entry_hash("b"), "b".to_owned(), other, kept),
+        ];
+        let before_map = writer.write_map_leaf(&mut before_entries, 0).unwrap();
+        let mut after_entries = vec![
+            (map_entry_hash("a"), "a".to_owned(), key, kept),
+            (map_entry_hash("b"), "b".to_owned(), other, kept),
+        ];
+        let after_map = writer.write_map_leaf(&mut after_entries, 0).unwrap();
+        let before = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::ManyExistingMap(before_map),
+                &[],
+            )
+            .unwrap();
+        let after = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::ManyExistingMap(after_map),
+                &[],
+            )
+            .unwrap();
+        let store = writer.finish().unwrap();
+        let pairs = child_pairs_to_visit(
+            &NodeState::new(&store, before),
+            &NodeState::new(&store, after),
+            "",
+        )
+        .unwrap();
+        let shown: Vec<(Option<_>, Option<_>, String)> = pairs
+            .into_iter()
+            .map(|pair| match pair {
+                DiffWork::Visit {
+                    before,
+                    after,
+                    path,
+                } => (
+                    before.map(|node| node.record_identifier()),
+                    after.map(|node| node.record_identifier()),
+                    path,
+                ),
+                DiffWork::Leave(_) => unreachable!("only visits are scheduled"),
+            })
+            .collect();
+        let a_after = shown.iter().find(|pair| pair.2 == "/a").unwrap();
+        assert_eq!((a_after.0, a_after.1), (Some(kept), Some(kept)));
+        assert!(
+            shown.contains(&(Some(dropped_node), None, "/a".to_owned())),
+            "{shown:?}"
+        );
+        assert_eq!(shown.len(), 3);
     }
 }

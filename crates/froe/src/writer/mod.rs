@@ -29,6 +29,7 @@ pub(crate) mod maintenance;
 /// Segments written and read back in memory, for a caller that must turn a
 /// tree it holds into node states without touching a store.
 pub(crate) mod memory_segments;
+pub(crate) mod oak_map_update;
 pub mod record_writer;
 pub mod repository_lock;
 pub mod segment_builder;
