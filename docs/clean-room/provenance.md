@@ -15,6 +15,7 @@ wait for the package to land.
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
 
 ## Detail template
 
@@ -559,3 +560,54 @@ Copy this section for each work package.
     dirty-room analyst and the coordinator, not here, because clean-room
     sessions read this file (process.md §6: findings go back only as
     "rewrite region X independently").
+
+## WP5 — `StreamTokenizer` for the CND lexer (R18)
+
+- **Spec:** spec-java-io-text.md §2.3 (the `Properties` and `URLEncoder`
+  parts of that spec are not R-entries and were not touched).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`. The same session then did WP16.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R18 row (path, name, callers). No cut-over commit existed on the
+  base, so the session made it: `writer/content_edit/system/stream_tokenizer.rs`
+  (with its in-file tests) was deleted with `git rm` unopened. The API
+  (`StreamTokenizer::new(&str)`, `next_token()`, `Token::{End, Word,
+  Quoted, Number, Ordinary}`) was taken from the one caller, `cnd.rs`.
+  `Token::Quoted` now also carries the quote character (Java's `ttype`),
+  and `cnd.rs` was adapted to match.
+- **Incidental exposure:** none.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp5.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp5-stream-tokenizer/StreamTokenizerProbe.java`.
+  It is public API only: a `StreamTokenizer` over a `StringReader` with
+  the Jackrabbit `Lexer` configuration, its public `ttype`/`sval`/`nval`,
+  and `Double.doubleToRawLongBits`.
+- **Vector files** (all in `wp5-stream-tokenizer/vectors.manifest`):
+  - `stream-tokenizer.tsv.gz`: 111 hand-picked texts (the spec's
+    examples, number overflow, escapes, comment quirks, wide units);
+  - `stream-tokenizer-sweep.tsv.gz`: 23,143 systematic cases. These are
+    every unit U+0000–U+0120 in 11 contexts; numbers of 1–40 digits with
+    every dot position; and every string up to length 4 (comments: 5)
+    over five small alphabets for comments, numbers, quotes, octal
+    escapes and a mix;
+  - `stream-tokenizer-fuzz-seed-20261210.tsv.gz`: 20,000 seeded random
+    CND-like texts, seed 20261210.
+- **Full local parity corpus (not committed):** `fuzz SEED 250000` for
+  seeds 1001–1004, plus `sweep 6`, which takes the exhaustive strings to
+  length 6 (comments: 7), 691,829 cases. All 1,691,829 of 1,691,829
+  cases conform. Rerun with the ignored test
+  `stream_tokenizer::tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP5_FUZZ_DIRECTORY`.
+- **Divergence handled in the probe:** the raw bits of a NaN `nval` depend
+  on the host CPU (`0xfff8…` on the image's amd64, `0x7ff8…` on aarch64).
+  The probe prints `nan` for every NaN, and its `String.valueOf` is
+  still compared.
+- **Tests replaced:** the deleted file's in-file tests went with it
+  unopened (spec §5 lists them). They are replaced by the vector tests and
+  the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
+  tests and the node-type import tests pass unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.

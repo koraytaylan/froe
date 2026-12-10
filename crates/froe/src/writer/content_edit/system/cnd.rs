@@ -1,5 +1,5 @@
 //! CND import (`write-registration-and-blobs.md` §3.7): Jackrabbit's
-//! `CompactNodeTypeDefReader` grammar over the [`StreamTokenizer`] port,
+//! `CompactNodeTypeDefReader` grammar over the [`StreamTokenizer`] model,
 //! `TemplateBuilderFactory`'s templates, and `CndImporter`'s selection and
 //! `nt:base` completion.
 //!
@@ -84,7 +84,7 @@ impl Reader {
     fn next(&mut self) {
         self.current = match self.tokenizer.next_token() {
             Token::End => END.to_owned(),
-            Token::Word(text) | Token::Quoted(text) => text,
+            Token::Word(text) | Token::Quoted(_, text) => text,
             Token::Number(value) => double_to_text(value),
             Token::Ordinary(unit) => String::from_utf16_lossy(&[unit]),
         };
