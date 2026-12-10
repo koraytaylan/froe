@@ -29,7 +29,7 @@ use super::oakstream::BlobStream;
 use super::sink::{Document, Halt, InputEnd, Step};
 use super::{ExtractionError, Options, htmlcharset};
 use crate::java_charset::Charset;
-use crate::java_charset::stream::{Availability, BufferedReader, ByteStream, StreamDecoder};
+use crate::java_charset::stream::{Availability, ByteStream, TextReader};
 use crate::tika_text::html_encoding::charset_for_name;
 use crate::tika_text::media_type::MediaType;
 use std::rc::Rc;
@@ -123,8 +123,8 @@ pub(crate) fn parse_from(
     } else {
         ByteStream::new(content, availability)
     };
-    let mut reader = BufferedReader::new(StreamDecoder::new(bytes, charset.new_decoder()));
-    let threw = |reader: &BufferedReader<'_>| reader.input().threw();
+    let mut reader = TextReader::new(bytes, charset.new_decoder());
+    let threw = |reader: &TextReader<'_>| reader.input().threw();
     // `AutoDetectReader`: `mark(1)`, then a leading BOM is read past.
     reader.mark(1);
     if reader.read() != Some(0xFEFF) {

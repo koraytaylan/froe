@@ -9,7 +9,7 @@
 //! `characters` calls; the readers are ported to the byte.
 
 use super::Error;
-use super::decoder::{BufferedReader, ByteSource, StreamDecoder};
+use super::java_reader::{BufferedReader, ByteSource, InputStreamReader};
 use super::sax::SaxError;
 use crate::tika::sink::{Input, InputEnd};
 
@@ -279,7 +279,7 @@ pub(super) const BUFFER_SIZE: usize = 8192;
 /// `XMLEntityManager.createReader` wraps in a `BufferedReader`.
 pub(super) struct JavaReader {
     /// The `InputStreamReader`'s `StreamDecoder`.
-    pub(super) decoder: StreamDecoder,
+    pub(super) decoder: InputStreamReader,
     /// The `BufferedReader` around it, if any.
     pub(super) buffered: Option<BufferedReader>,
 }

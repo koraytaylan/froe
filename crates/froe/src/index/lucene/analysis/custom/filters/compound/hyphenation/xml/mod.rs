@@ -9,7 +9,7 @@
 //! system identifier it expands against the Sling process's `user.dir`.
 //! XML 1.0 and 1.1 are read, in every encoding the image's Xerces reads
 //! itself and every one it hands to the JDK (`crate::java_charset`), whose
-//! `InputStreamReader` reads are followed (`java_reads`), `x-JISAutoDetect`
+//! `InputStreamReader` reads are followed (`jdk_reader`), `x-JISAutoDetect`
 //! included. External DTDs, parameter entities and parsed entities are
 //! read from the image's file system as the Sling process reads it
 //! (`custom::image`) and from its JDK's module image (`jrt`), behind the
@@ -34,8 +34,8 @@ mod external;
 mod image_cases;
 mod input;
 mod jar;
-mod java_reads;
 mod java_uri;
+mod jdk_reader;
 mod jrt;
 mod loads;
 mod namespaces;

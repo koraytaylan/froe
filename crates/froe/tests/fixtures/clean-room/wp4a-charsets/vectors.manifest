@@ -1,0 +1,12 @@
+# How every vector and data file of WP4a (spec-java-charsets.md, part A) was
+# produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# The first two outputs are the data `crate::java_charset` loads: the
+# charset names and aliases, and the per-byte tables of every charset the
+# probe finds single-byte and stateless (104 of 173).
+# PROBE                   OUTPUT                                        ARGS
+CharsetTablesProbe.java   ../../../../src/java_charset/data/names.tsv        names
+CharsetTablesProbe.java   ../../../../src/java_charset/data/single-byte.tsv  single-byte
+CharsetTablesProbe.java   unicode.tsv.gz                                unicode
+CharsetTablesProbe.java   unicode-fuzz-seed-20261211.tsv.gz             fuzz 20261211 20000
+ReaderProbe.java          reader.tsv.gz

@@ -3,9 +3,9 @@
 //! `jdk.xml` limits.
 
 use super::chars;
-use super::decoder::{self, BufferedReader, StreamDecoder};
 use super::encodings;
 use super::input::{BUFFER_SIZE, JavaReader, ReadContext, Reader};
+use super::java_reader::{self, BufferedReader, InputStreamReader};
 use super::state::{
     ENTITY_EXPANSION_LIMIT, ENTITY_REPLACEMENT_LIMIT, Entity, EntityDecl, EntityHandler,
     MAX_NAME_LIMIT, NameType, PARAMETER_ENTITY_SIZE_LIMIT, Parser, STAX_ENTITY_EXPANSION_LIMIT,
@@ -419,9 +419,9 @@ impl Parser<'_, '_> {
     /// `new InputStreamReader(stream, javaEncoding)`, inside a
     /// `BufferedReader` when `buffered`.
     fn java_reader(java: &str, buffered: bool) -> Result<Reader> {
-        let decoder = decoder::jdk_decoder(java)?;
+        let decoder = java_reader::jdk_decoder(java)?;
         Ok(Reader::Java(Box::new(JavaReader {
-            decoder: StreamDecoder::new(decoder),
+            decoder: InputStreamReader::new(decoder),
             buffered: buffered.then(BufferedReader::new),
         })))
     }
