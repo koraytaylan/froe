@@ -330,3 +330,88 @@ fn descriptor_named(store: &MemorySegments, head: RecordIdentifier, name: &str) 
     std::io::Read::read_to_end(&mut directory.file(name).unwrap().reader(), &mut bytes).unwrap();
     bytes
 }
+
+/// `R-merge-scheduling`, through whole commits: with
+/// `suggestUpdateFrequencyMinutes` 0 every later commit rebuilds the
+/// suggester from a near-real-time reader, which flushes and picks the
+/// merges before the commit's deletes are applied. The commit that makes
+/// the tenth segment merges all ten, and its update deletes `/content/a`'s
+/// document in the reindexed segment among them: that merge's
+/// `_mergeInit` applies the delete on the merge thread while Oak's
+/// thread goes on to `close`, whose `applyAllDeletes` races it — refused.
+#[test]
+fn a_merge_whose_init_applies_the_commit_s_deletes_is_refused() {
+    use super::lifecycle_tests::{commit_at, failure};
+    use crate::content::property::PropertyType;
+    let definition = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .boolean("reindex", true)
+        .prop("suggestUpdateFrequencyMinutes", PropertyType::Long, "0")
+        .child(
+            "indexRules",
+            Node::typed("nt:unstructured").child(
+                "nt:unstructured",
+                Node::typed("nt:unstructured").child(
+                    "properties",
+                    Node::typed("nt:unstructured").child(
+                        "title",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:title")
+                            .boolean("propertyIndex", true)
+                            .boolean("analyzed", true)
+                            .boolean("useInSuggest", true),
+                    ),
+                ),
+            ),
+        );
+    let (mut store, mut head) = repository(
+        vec![("lucene", definition)],
+        Node::typed("nt:unstructured")
+            .child("a", titled("hello world"))
+            .child("b", titled("hello there")),
+    );
+    let add = |at: usize| {
+        format!(
+            r#"{{"op":"add-node","path":"/content/n{at}","primaryType":"nt:unstructured","properties":{{"jcr:title":{{"type":"String","value":"word{at}"}}}}}}"#
+        )
+    };
+    // The reindex, then eight commits of a segment each: nine segments.
+    for at in 0..9 {
+        let lines = if at == 0 {
+            vec![set_line("/content", "x", "String", r#""y""#)]
+        } else {
+            vec![add(at)]
+        };
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        head = commit_at(
+            &mut store,
+            head,
+            &lines,
+            &format!("2024-05-06T07:{at:02}:09.010Z"),
+        )
+        .unwrap()
+        .0;
+    }
+    assert_eq!(
+        data_files(&store, head)
+            .iter()
+            .filter(|name| {
+                std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|extension| extension == "si")
+            })
+            .count(),
+        9
+    );
+    // The tenth segment, with an update of the reindexed `/content/a`.
+    let update = set_line("/content/a", "jcr:title", "String", r#""brave new world""#);
+    let tenth = add(9);
+    let result = commit_at(
+        &mut store,
+        head,
+        &[&update, &tenth],
+        "2024-05-06T07:30:09.010Z",
+    );
+    let refusal = failure(result);
+    assert!(refusal.starts_with("R-merge-scheduling "), "{refusal}");
+}

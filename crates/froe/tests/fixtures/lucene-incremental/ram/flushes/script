@@ -1,0 +1,8 @@
+open
+trace
+gen 21 0 100 1400 250
+close
+open
+trace
+gen 22 100 100 1400 250
+close

@@ -19,9 +19,17 @@ import org.apache.lucene.util.*;
  *   add PATH f=v ...      addDocument(doc)
  *   del PATH              deleteDocuments(term) + deleteDocuments(prefix PATH/)
  *   close                 writer.close(), then dump to OUT/<n>
+ *   gen SEED FROM COUNT [BODY [WIDTH]]
+ *                         the lines of the seeded generator (see generate)
+ *   trace                 from here on, after every upd/add/del, append
+ *                         "<call> <activeBytes> <deleteBytes> <flushCount>"
+ *                         to OUT/TRACE-<n>.txt for the n-th session
  * Field specs: s:name=value (StringField, not stored), t:name=a_b_c (TextField,
  * underscores become spaces), n:name=123 (NumericDocValuesField),
- * d:name=value (SortedDocValuesField), st:name=value (StoredField).
+ * d:name=value (SortedDocValuesField), st:name=value (StoredField),
+ * o:name=a_b (TextField indexing offsets), f:name=a_b (TextField indexing
+ * frequencies only), ss:name=a,b (one SortedSetDocValuesField per value),
+ * p:name=a|x_b|y (TextField with DelimitedPayloadTokenFilter payloads).
  */
 public class IncProbe {
     public static void main(String[] a) throws Exception {
@@ -31,7 +39,20 @@ public class IncProbe {
         IndexWriter w = null;
         int closes = 0;
         String mergePolicy = a.length > 3 ? a[3] : "tiered";
+        List<String> lines = new ArrayList<>();
         for (String line : Files.readAllLines(Paths.get(a[0]))) {
+            String[] g = line.trim().split(" +");
+            if (g[0].equals("gen")) {
+                lines.addAll(generate(Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]),
+                        g.length > 4 ? Integer.parseInt(g[4]) : 60, g.length > 5 ? Integer.parseInt(g[5]) : 0));
+            } else {
+                lines.add(line);
+            }
+        }
+        boolean trace = false;
+        int calls = 0;
+        PrintWriter traceOut = null;
+        for (String line : lines) {
             line = line.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
             String[] p = line.split(" +");
@@ -54,6 +75,9 @@ public class IncProbe {
                     w = new IndexWriter(d, c);
                     break;
                 }
+                case "trace":
+                    trace = true;
+                    break;
                 case "sleep":
                     Thread.sleep(Long.parseLong(p[1]));
                     break;
@@ -74,6 +98,16 @@ public class IncProbe {
                             case "n": doc.add(new NumericDocValuesField(name, Long.parseLong(value))); break;
                             case "d": doc.add(new SortedDocValuesField(name, new BytesRef(value))); break;
                             case "st": doc.add(new StoredField(name, value)); break;
+                            case "o": doc.add(new Field(name, value.replace('_', ' '), typed(FieldInfo.IndexOptions.DOCS_AND_FREQS_AND_POSITIONS_AND_OFFSETS))); break;
+                            case "f": doc.add(new Field(name, value.replace('_', ' '), typed(FieldInfo.IndexOptions.DOCS_AND_FREQS))); break;
+                            case "ss":
+                                for (String v : value.split(",")) doc.add(new SortedSetDocValuesField(name, new BytesRef(v)));
+                                break;
+                            case "p":
+                                doc.add(new TextField(name, new org.apache.lucene.analysis.payloads.DelimitedPayloadTokenFilter(
+                                        new org.apache.lucene.analysis.core.WhitespaceTokenizer(Version.LUCENE_47, new StringReader(value.replace('_', ' '))),
+                                        '|', new org.apache.lucene.analysis.payloads.IdentityEncoder())));
+                                break;
                             default: throw new IllegalArgumentException(spec);
                         }
                     }
@@ -84,13 +118,19 @@ public class IncProbe {
                         // As Oak's editor goes on past a document Lucene refuses.
                         System.out.println("IAE " + p[1] + ": " + e.getMessage());
                     }
+                    calls++;
+                    if (trace) traceOut = trace(w, out, closes, calls, traceOut);
                     break;
                 }
                 case "del":
                     w.deleteDocuments(new Term(":path", p[1]));
                     w.deleteDocuments(new PrefixQuery(new Term(":path", p[1] + "/")));
+                    calls++;
+                    if (trace) traceOut = trace(w, out, closes, calls, traceOut);
                     break;
                 case "close": {
+                    if (traceOut != null) { traceOut.close(); traceOut = null; }
+                    calls = 0;
                     w.close();
                     w = null;
                     closes++;
@@ -121,5 +161,117 @@ public class IncProbe {
                     throw new IllegalArgumentException(line);
             }
         }
+    }
+
+    static FieldType typed(FieldInfo.IndexOptions options) {
+        FieldType type = new FieldType(TextField.TYPE_NOT_STORED);
+        type.setIndexOptions(options);
+        type.freeze();
+        return type;
+    }
+
+    static Object field(Object target, String name) throws Exception {
+        Class<?> c = target.getClass();
+        while (c != null) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException e) {
+                c = c.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    static Object call(Object target, String name) throws Exception {
+        java.lang.reflect.Method m = target.getClass().getDeclaredMethod(name);
+        m.setAccessible(true);
+        return m.invoke(target);
+    }
+
+    /** The flush control's active and delete bytes and the flush count after a call. */
+    static PrintWriter trace(IndexWriter w, File out, int closes, int calls, PrintWriter traceOut) throws Exception {
+        if (traceOut == null) {
+            out.mkdirs();
+            traceOut = new PrintWriter(new FileWriter(new File(out, "TRACE-" + (closes + 1) + ".txt")));
+        }
+        Object control = field(field(w, "docWriter"), "flushControl");
+        traceOut.println(calls + " " + call(control, "activeBytes") + " " + call(control, "getDeleteBytesUsed")
+                + " " + ((java.util.concurrent.atomic.AtomicInteger) field(w, "flushCount")).get());
+        return traceOut;
+    }
+
+    static long state;
+
+    static int next() {
+        state = state * 6364136223846793005L + 1442695040888963407L;
+        return (int) (state >>> 33);
+    }
+
+    static String word(int k) {
+        return "v" + Integer.toString(k, 36);
+    }
+
+    static String words(int count, int range, String separator) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            if (i > 0) b.append(separator);
+            b.append(word(next() % range));
+        }
+        return b.toString();
+    }
+
+    /**
+     * COUNT documents /d/FROM.. from a 64-bit LCG seeded with SEED: an update
+     * per document (one in twenty re-updating an earlier path of the run),
+     * one in fifty followed by a subtree delete of an earlier path. The body
+     * holds BODY words of a 30000-word vocabulary or, with a WIDTH, BODY
+     * words of the document's own, each padded with 'z' to WIDTH chars.
+     */
+    static List<String> generate(long seed, int from, int count, int body, int width) {
+        state = seed;
+        List<String> lines = new ArrayList<>();
+        for (int j = from; j < from + count; j++) {
+            int r = next();
+            String path = (j > from && r % 20 == 0) ? "/d/" + (from + next() % (j - from)) : "/d/" + j;
+            StringBuilder line = new StringBuilder("upd ").append(path);
+            if (width > 0) {
+                line.append(" t:body=");
+                for (int i = 0; i < body; i++) {
+                    if (i > 0) line.append('_');
+                    StringBuilder unique = new StringBuilder("u").append(Integer.toString(j, 36)).append('x').append(i);
+                    while (unique.length() < width) unique.append('z');
+                    line.append(unique);
+                }
+            } else {
+                line.append(" t:body=").append(words(body, 30000, "_"));
+            }
+            line.append(" o:full=").append(words(20, 2000, "_"));
+            line.append(" s:type=type").append(next() % 13);
+            line.append(" f:tags=").append(words(4, 500, "_"));
+            line.append(" n:num=").append((long) next() - (1L << 30));
+            line.append(" d:sort=k").append(next() % 5000);
+            if (next() % 3 == 0) {
+                int values = 1 + next() % 4;
+                line.append(" ss:multi=");
+                for (int v = 0; v < values; v++) {
+                    if (v > 0) line.append(',');
+                    line.append('m').append(next() % 50);
+                }
+            }
+            if (next() % 7 == 0) {
+                line.append(" p:pay=");
+                for (int v = 0; v < 3; v++) {
+                    if (v > 0) line.append('_');
+                    line.append(word(next() % 300)).append("|x").append(next() % 9);
+                }
+            }
+            lines.add(line.toString());
+            if (next() % 50 == 0) {
+                lines.add("del /d/" + (from + next() % (j - from + 1)));
+            }
+        }
+        return lines;
     }
 }

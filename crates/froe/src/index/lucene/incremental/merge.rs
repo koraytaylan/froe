@@ -105,6 +105,12 @@ pub(crate) fn deleted_documents(segment: &LiveSegment) -> Vec<i32> {
         .unwrap_or_default()
 }
 
+/// Whether the policy finds a merge over `segments`.
+pub(crate) fn any_merge(settings: &WriterSettings, segments: &[LiveSegment]) -> Result<bool> {
+    let view: Vec<PolicySegment> = segments.iter().map(policy_segment).collect::<Result<_>>()?;
+    Ok(!find_merges(settings.merge_policy, &view)?.is_empty())
+}
+
 /// Runs the merges the policy finds over `segments`, returning the
 /// version after them.
 pub(crate) fn maybe_merge(
@@ -123,7 +129,8 @@ pub(crate) fn maybe_merge(
                 .collect()
         })
         .collect();
-    let mut reading = 0;
+    // The flushes read the clock first, one reading each.
+    let mut reading = context.readings.iter().copied().max().unwrap_or(0);
     for mut names in merges {
         if let Some(prepare) = prepare.as_mut() {
             version += prepare(segments, &mut names)?;

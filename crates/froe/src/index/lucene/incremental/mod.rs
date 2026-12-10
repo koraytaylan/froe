@@ -17,7 +17,13 @@
 //!   change stops is numbered and dropped, and its update's delete is
 //!   never buffered.
 //! * **Flush.** The new segment is written compound (`.cfs`, `.cfe`,
-//!   `.si`), its flush-time deletions in `_<n>_1.del`.
+//!   `.si`), its flush-time deletions in `_<n>_1.del` — at `close`, and
+//!   before it each time the writer's RAM fills the 16 MiB buffer
+//!   (`ram_flush`), after which the next document starts the next segment
+//!   and a delete reaches every document of the earlier ones. A flush
+//!   the two JVM reference sizes place on different calls is refused
+//!   (`R-lucene-ram-flush`), as is one before `close` after which the
+//!   policy finds a merge (`R-merge-scheduling`).
 //! * **Apply deletes.** `BufferedUpdatesStream` resolves the buffered
 //!   deletes against every older segment's live documents; a segment left
 //!   with none is dropped.
@@ -36,6 +42,9 @@
 mod commit;
 mod merge;
 mod merge_policy;
+mod ram_flush;
+#[cfg(test)]
+mod ram_tests;
 mod session;
 pub mod suggester;
 #[cfg(test)]
@@ -134,8 +143,8 @@ pub struct SessionOutcome {
     /// session opened one and a document of it carries the field.
     pub suggest_terms: Option<Vec<Vec<u8>>>,
     /// Which of [`WriterSettings::timestamps`] the session read, in
-    /// order: `0` for its flush, then each merge that wrote a segment —
-    /// the clock readings a descriptor records.
+    /// order: `0`, `1`, … for its flushes, then each merge that wrote a
+    /// segment — the clock readings a descriptor records.
     pub readings: Vec<usize>,
     /// Whether a merge the near-real-time reader chose had its
     /// `_mergeInit` apply some of the session's deletes to its segments.
@@ -249,10 +258,25 @@ enum BufferedDelete {
     Prefix(String),
 }
 
-/// The deletes and the new segment's documents numbered before each.
+/// Where a delete was buffered: the session's flush generation then (how
+/// many segments it had flushed) and the documents that generation's
+/// per-thread writer held. It reaches every document of an older
+/// generation and of the index, and those of its own numbered before it.
+#[derive(Clone, Copy, Debug)]
+struct Tag {
+    generation: usize,
+    upto: i32,
+}
+
+/// The deletes and where each was buffered.
 struct Deletes {
-    /// `(delete, documents of the new segment it reaches)`.
-    buffered: Vec<(BufferedDelete, Option<i32>)>,
+    buffered: Vec<(BufferedDelete, Tag)>,
+}
+
+/// A segment this session flushed: its name and its documents' paths.
+struct Generation {
+    name: String,
+    paths: Vec<String>,
 }
 
 /// The directory's latest commit, as `SegmentInfos.FindSegmentsFile`
@@ -403,20 +427,35 @@ fn apply_to_existing(
     Ok(newly)
 }
 
-/// Applies the private packet's prefix queries to the new segment's
-/// documents numbered before each.
-fn apply_to_new(segment: &mut LiveSegment, deletes: &Deletes, paths: &[String]) -> usize {
+/// Applies the deletes to a segment the session flushed as `generation`:
+/// a later generation's to every document (the global packets), its own
+/// prefix queries to the documents numbered before each (its private
+/// packet; its own term deletes applied at the flush).
+fn apply_to_new(
+    segment: &mut LiveSegment,
+    deletes: &Deletes,
+    paths: &[String],
+    generation: usize,
+) -> usize {
     let flags = segment
         .deleted
         .get_or_insert_with(|| vec![false; paths.len()]);
     let mut newly = 0usize;
-    for (delete, upto) in &deletes.buffered {
-        let (BufferedDelete::Prefix(prefix), Some(upto)) = (delete, upto) else {
+    for (delete, tag) in &deletes.buffered {
+        let upto = if tag.generation > generation {
+            i32::MAX
+        } else if tag.generation == generation && matches!(delete, BufferedDelete::Prefix(_)) {
+            tag.upto
+        } else {
             continue;
         };
         for (document, path) in paths.iter().enumerate() {
-            if i32::try_from(document).is_ok_and(|document| document < *upto)
-                && path.starts_with(prefix.as_str())
+            let reached = match delete {
+                BufferedDelete::Term(term) => path == term,
+                BufferedDelete::Prefix(prefix) => path.starts_with(prefix.as_str()),
+            };
+            if i32::try_from(document).is_ok_and(|document| document < upto)
+                && reached
                 && !flags[document]
             {
                 flags[document] = true;

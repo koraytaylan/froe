@@ -327,6 +327,8 @@ pub struct LuceneIndexWriter<Directory: SegmentDirectory> {
     /// index; `None` numbers fields from zero in arrival order, as a fresh
     /// index does.
     pub(super) global: Option<GlobalFieldNumbers>,
+    /// `DocumentsWriterPerThread.bytesUsed`, once asked for.
+    pub(super) ram: Option<super::ram::RamAccounting>,
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
@@ -353,7 +355,24 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             deleted: Vec::new(),
             segment: SEGMENT.to_owned(),
             global: None,
+            ram: None,
         }
+    }
+
+    /// The same writer, counting the RAM Lucene's per-thread writer counts
+    /// toward its flush ([`Self::ram_bytes_used`]).
+    #[must_use]
+    pub fn with_ram_accounting(mut self) -> Self {
+        self.ram = Some(super::ram::RamAccounting::default());
+        self
+    }
+
+    /// `DocumentsWriterPerThread.bytesUsed` without its pending deletes,
+    /// under the object reference size `super::ram::REFERENCE_SIZES[at]`,
+    /// or `None` when the writer does not count.
+    #[must_use]
+    pub fn ram_bytes_used(&self, at: usize) -> Option<i64> {
+        self.ram.as_ref().map(|ram| ram.bytes_used(at))
     }
 
     /// The same writer, flushing the segment `segment` and numbering its

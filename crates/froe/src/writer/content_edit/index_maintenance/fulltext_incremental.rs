@@ -322,7 +322,9 @@ fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String
 /// One writer session over `files` replaying `plan`, its scratch space the
 /// `attempt`-th under `work`; refused (`R-merge-scheduling`) when Oak's
 /// concurrent merge thread and the committing thread race to apply its
-/// deletes.
+/// deletes, and (by the session) where the RAM buffer's flush depends on
+/// the JVM's reference size (`R-lucene-ram-flush`) or starts a merge
+/// before `close`.
 fn replay(
     index_path: &str,
     (files, listing): (&DataFiles<'_>, &[String]),
