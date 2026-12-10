@@ -244,22 +244,35 @@ pub(super) fn unique_entries(
     storage: &str,
     key: &str,
 ) -> Result<Vec<String>> {
+    Ok(unique_key_entries(tree, definition, storage, key)?.unwrap_or_default())
+}
+
+/// The `entry` values of one unique key, in stored order; `None` when the
+/// key node is absent, empty when it has no `entry`.
+pub(super) fn unique_key_entries(
+    tree: &mut EditTree<'_>,
+    definition: &[&str],
+    storage: &str,
+    key: &str,
+) -> Result<Option<Vec<String>>> {
     let mut key_path = with_storage(definition, storage);
     key_path.push(key);
     let provider = tree.provider();
     let Some(key_node) = node(tree, &key_path, false)? else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    Ok(edited_property(provider, key_node, "entry")?
-        .map(|entries| {
-            entries
-                .values()
-                .iter()
-                .map(|value| match value {
-                    TypedValue::String(text) => text.clone(),
-                    other => format!("{other:?}"),
-                })
-                .collect()
-        })
-        .unwrap_or_default())
+    Ok(Some(
+        edited_property(provider, key_node, "entry")?
+            .map(|entries| {
+                entries
+                    .values()
+                    .iter()
+                    .map(|value| match value {
+                        TypedValue::String(text) => text.clone(),
+                        other => format!("{other:?}"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    ))
 }

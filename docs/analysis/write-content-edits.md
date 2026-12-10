@@ -429,9 +429,10 @@ than reproduced:
   `jcr:primaryType` is absent or not a single `NAME`.
   **Correction (plan 0012):** the session edits reproduce the default
   write (`write-session-semantics.md` §8), and a typeless node `TypeEditor`
-  validates in full fails with code 1; R-no-primary remains only for the
-  repository scan after a node-type registration
-  (`write-registration-and-blobs.md` §3.4).
+  validates in full fails with code 1; the repository scan after a
+  node-type registration takes the first default in the in-memory registry's
+  hash order (`write-registration-and-blobs.md` §3.4), so R-no-primary is
+  withdrawn.
 
 #### 3.4.5 `ConflictValidator` — reproduce
 
@@ -643,7 +644,7 @@ Already covered: inert (§3.4.6, §3.5).
 | **R-system-protected** | an item edit at or below `/jcr:system/{jcr:versionStorage, jcr:activities, jcr:configurations, jcr:nodeTypes, rep:privileges}` — for `add-node` its parent, for `move` its source or its destination's parent, for `copy` its destination's parent (replaces **R-system**, [`write-registration-and-blobs.md`](write-registration-and-blobs.md) §1.4) | session protection; `VersionStorageEditor` |
 | **R-permission-store** | any change at or below `/jcr:system/rep:permissionStore` | `PermissionStoreValidator` (`Constraint 41`) |
 | **R-hidden** | any operation naming a hidden (`:`-prefixed) property or node, at any path segment | `ConflictHook`; the session layer refuses them too (`AbstractMutableTree.addChild`/`setProperty`: `checkArgument(!isHidden(…))`) |
-| **R-no-primary** | §3.4.4 — after plan 0012, only the repository scan's disagreeing defaults | `TypeEditor` default-type write |
+| ~~R-no-primary~~ | §3.4.4 — removed: reproduced (plan 0012) | `TypeEditor` default-type write |
 | **R-merge-conflict** | §3.4.5 | `ConflictValidator` |
 | **R-atomic-counter** | §3.4.7 | `AtomicCounterEditor` |
 | **R-version** | §3.2 | `VersionHook`, `VersionablePathHook` |
@@ -747,14 +748,26 @@ adds to `keysToCheckForUniqueness` every after key that **already exists** in
 `CommitFailedException(CONSTRAINT, 30, "Uniqueness constraint violated property … having value …")`
 if any count exceeds 1.
 
-The check froe reproduces: **after all deltas of the batch are applied, refuse
-if any key in the union of the batch's after-key sets has more than one
-`entry` value.** This is equivalent to Oak's rule for every diff order: a key
-inserted twice in one commit is caught at the second insert (the first made it
-exist), a key moved from one path to another ends with one value whichever of
-removal and insertion the diff reports first, and a key not touched by the
-batch is never checked — so a pre-existing duplicate elsewhere does not fail the
-batch.
+Which keys fail does not depend on the diff order: a key inserted twice in one
+commit is caught at the second insert (the first made it exist), a key moved
+from one path to another ends with one value whichever of removal and insertion
+the diff reports first, and a key not touched by the batch is never checked —
+so a pre-existing duplicate elsewhere does not fail the batch. **Which key is
+reported** does: `getFirstDuplicate` returns the first key of
+`keysToCheckForUniqueness`, a `HashSet<String>`, in its iteration order, as
+`key + ": " + query(key)` — the key's `entry` values joined by `", "`, newest
+first. froe replays the check (plan 0012): the per-node key sets are the
+`HashSet`s Oak builds (`ValuePatternUtil.read`, then `PropertyIndexUtil.encode`,
+added in the diff's property order — the type properties, then the after
+state's template order, then the deleted ones; `getMatchingKeys` in
+`propertyNames` order on a type change), each node's update is taken in the
+order its editor `leave`s (`MapRecord.compare` order of the path's names,
+children before parents), starting from the key nodes' `entry` values before
+the batch; `getExistingKeys` collects the after keys that exist at that moment
+into a `HashSet`, whose iteration adds them to `keysToCheckForUniqueness`; the
+first key there with two or more values is reported. Two keys duplicated in one
+batch, "b0" and "c", report "c" (bucket 3 of 16, before "b0" in bucket 14) —
+interop case L4c.
 
 ### 4.4 Counters on the property family
 

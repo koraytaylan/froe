@@ -597,11 +597,23 @@ node anywhere whose primary type is missing, a mixin, or abstract (except as
 its parent's default), or whose mixin is missing, not a mixin, or abstract,
 fails the scan (codes 1, 2, 5, 6, 7). A node without `jcr:primaryType` gets
 `effective.getDefaultType(name)` **written** into the commit's builder (code 4
-if none) — the candidates are iterated in the compiled registry's builder
-order, so froe reproduces the write when all candidate default types agree and
-refuses (**R-no-primary**) otherwise. **Correction (plan 0012):** the
-candidates are those of the first non-empty definition list (named before
-residual, types in order); the root's missing primary type is code 1.
+if none) — the candidates are iterated in the order of the registry
+`TypeRegistration.apply` leaves in memory. **Correction (plan 0012):** that
+order is reproduced, and R-no-primary withdrawn. Every compiled definition list
+(`rep:namedChildNodeDefinitions/<name>`, `rep:residualChildNodeDefinitions`) is
+a `MemoryNodeBuilder` child whose `MutableNodeState.nodes` is a fresh
+`HashMap` (`validateAndCompileType` removes and recreates it); its snapshot's
+`getChildNodeEntries` iterates a `HashMap` copy with the same keys. So a list
+iterates as a `java.util.HashMap` into which its keys (the required types) were
+put in this order: the type's own definitions, in compile order, each
+`jcr:requiredPrimaryTypes` value not yet present; then, for each supertype
+`mergeSupertypes` merges (declared order, then `nt:base`), the supertype's keys
+the type lacks, in the supertype's own iteration order (`mergeSubtree` either
+copies the supertype's list into a fresh map or adds the missing keys one by
+one — the same sequence). `compile` records those sequences and the scan's
+registry reorders each list by them (`NodeTypeRegistry::in_memory`); the first
+definition with a default (named before residual, types in order) wins, as
+`getDefaultType` returns it. The root's missing primary type is code 1.
 
 ### 3.5 Re-registration and unregistration
 
@@ -1019,7 +1031,7 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | `NodeTypeExistsException`, `NoSuchNodeTypeException`, invalid name | §3.1, §3.2, §3.7 | session layer |
 | `NT-33`, `NT-34`, `NT-35` | unknown required type, name mismatch, missing supertype | `Constraint 33`, `CONSTRAINT 34`, `35` |
 | `TypeEditor` codes | registry nodes, scan (§3.4) | `CONSTRAINT 1`–`55` |
-| **R-no-primary** (narrowed) | scan meets a node without a primary type whose parent's first non-empty definition list gives more than one default (the scan's types come from `TypeRegistration`'s in-memory registry, in hash-map order); a typeless node with no default is `CONSTRAINT 1` (plan 0012) | — |
+| ~~R-no-primary~~ (removed: reproduced, §3.4) | the scan takes the first default in the in-memory registry's `HashMap` order; a typeless node with no default is `CONSTRAINT 1` (plan 0012) | — |
 | **R-type-constraint** (narrowed) | as WCE §5.1.5, minus literal-word constraints (§3.3) | — |
 | `PRIV-1`, `PRIV-41`…`53` | §4.1, §4.3 | `Privilege 1`, `CONSTRAINT 41`–`53` |
 | stored privilege bits Oak cannot read (plan 0012) | `PrivilegeBits.getInstance` over `getValue(LONG, i)` | `NumberFormatException`, `IllegalArgumentException` (one negative value) |
