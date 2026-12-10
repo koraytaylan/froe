@@ -231,26 +231,61 @@ fn a_reindex_writes_every_lucene_file_through_the_data_store() {
 }
 
 /// A flushed segment's per-format files, written and deleted before the
-/// commit, are what `CopyOnWriteDirectory` may or may not upload: past the
-/// minimum record length the reindex refuses before any record is written.
+/// commit, past the minimum record length: the async indexer's
+/// `CopyOnWriteDirectory` uploads them only if its copier thread reaches
+/// them before Lucene deletes them. froe writes the schedule in which it
+/// does not — the pinned image's own copier, held until the writer's
+/// `close`, uploads the kept files alone, in close order (`copier`
+/// fixture, `lazy`) — so the data store gains a record and the tracker a
+/// line for each `:data` file and for nothing else.
 #[test]
-fn a_compound_part_a_record_would_hold_refuses_the_reindex() {
+fn a_compound_part_a_record_would_hold_gets_none() {
     let directory = TestDirectory::new("offline-ds-transient");
     let store = oak_store(&directory, &["lucene"], "property");
-    let before = head(&store);
-    let text = refusal_text(reindex(
+    reindex(
         &store,
         options(&store).with_data_store(data_store(&directory, 4)),
-    ));
-    assert!(
-        text.starts_with("R-lucene-transient-upload: /oak:index/lucene: Lucene writes _0."),
-        "{text}"
-    );
-    assert_eq!(head(&store), before);
-    let records = std::fs::read_dir(directory.path.join("datastore"))
-        .unwrap()
-        .count();
-    assert_eq!(records, 0, "a record was written before the refusal");
+    )
+    .expect("reindex through the data store");
+    let written = files(&store, "/oak:index/lucene");
+    for (name, identifier, _) in &written {
+        assert!(!identifier.starts_with("0x"), "{name}: {identifier}");
+        record(&directory, identifier);
+    }
+    let mut records = Vec::new();
+    let mut pending = vec![directory.path.join("datastore")];
+    while let Some(at) = pending.pop() {
+        for entry in std::fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                records.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    records.sort();
+    let mut kept: Vec<String> = written
+        .iter()
+        .map(|(_, identifier, _)| identifier.split('#').next().unwrap().to_owned())
+        .collect();
+    kept.sort();
+    kept.dedup();
+    assert_eq!(records, kept, "a record of a file Lucene deleted");
+    let by_name = |name: &str| {
+        written
+            .iter()
+            .find(|(file, _, _)| file == name)
+            .map_or_else(
+                || panic!("no {name}"),
+                |(_, identifier, _)| identifier.clone(),
+            )
+    };
+    let lazy: Vec<String> = super::image_copier_uploads("lazy")
+        .iter()
+        .map(|name| by_name(name))
+        .collect();
+    assert_eq!(tracker_lines(&directory), lazy);
 }
 
 /// Where Oak's index path service throws, the deleted-blob collector's

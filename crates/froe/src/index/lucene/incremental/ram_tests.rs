@@ -230,7 +230,7 @@ fn trace(lines: &[String], at: usize, scratch: &Path) -> Vec<Vec<Reading>> {
                     active = 0;
                     flushes += 1;
                     // `applyDeletesAndPurge` counts as a flush too.
-                    if control.flushed()[at] {
+                    if control.flushed().0[at] {
                         control.applied_all();
                         flushes += 1;
                     }
@@ -271,7 +271,7 @@ fn trace(lines: &[String], at: usize, scratch: &Path) -> Vec<Vec<Reading>> {
 }
 
 /// The sampled readings `TRACE-<session>-<reference>.txt` holds.
-fn expected(root: &Path, session: usize, reference: i64) -> Vec<Reading> {
+fn expected_trace(root: &Path, session: usize, reference: i64) -> Vec<Reading> {
     let text = std::fs::read_to_string(root.join(format!("TRACE-{session}-{reference}.txt")))
         .expect("trace");
     text.lines()
@@ -303,7 +303,7 @@ fn compare(script: &str) {
         let sessions = trace(&lines, at, &scratch);
         let _ = std::fs::remove_dir_all(&scratch);
         for (session, readings) in sessions.iter().enumerate() {
-            for want in expected(&root, session + 1, reference) {
+            for want in expected_trace(&root, session + 1, reference) {
                 let got = readings[want.0 - 1];
                 assert_eq!(
                     got,
@@ -519,81 +519,119 @@ fn session_over_nothing(calls: &[WriterCall], name: &str) -> crate::error::Resul
     outcome
 }
 
-/// **R-merge-scheduling**, a flush before `close`: one-document sessions
+/// A merge found after a flush before `close`: nine one-document sessions
 /// leave small segments; a session whose RAM buffer fills mid-session
-/// flushes one more, after which the tiered policy finds a merge — which
-/// Oak's `ConcurrentMergeScheduler` runs beside the writer's own thread.
+/// flushes a tenth, after which the tiered policy merges the ten — on
+/// Oak's `ConcurrentMergeScheduler` thread, beside the writer's. froe
+/// writes the merge thread running ahead: the merge takes `_a` before the
+/// next segment's name, its `_mergeInit` applies the buffered deletes to
+/// the ten and prunes every delete packet (the delete bytes the next
+/// flush weighs drop to the global buffer's), and later deletes reach the
+/// merged segment whole (`_a_1.del`). The pinned image writes these bytes
+/// with Oak's thread waiting for the merge thread after each `merge` call
+/// (`ram/ahead`, `scheduler cmssync`) and with `SerialMergeScheduler`
+/// alike; the plain scheduler's run wrote the other order, the merged
+/// segment named `_b` after the flushed `_a`.
 #[test]
-fn a_merge_found_after_a_flush_before_close_is_refused() {
-    const SMALL_SESSIONS: usize = 9;
-    // `IncProbe.generate`'s documents: small ones, then the `flushes`
-    // fixture's first session, which fills the buffer before `close`.
-    let calls = |script: &str| -> Vec<WriterCall> {
-        expand(script)
-            .iter()
-            .filter_map(|line| {
-                let words: Vec<&str> = line.split_whitespace().collect();
-                super::tests::call_of(&words)
-            })
-            .collect()
-    };
+fn a_merge_found_after_a_flush_runs_ahead_of_the_writer() {
+    let root = fixtures().join("ram").join("ahead");
+    let lines = expand(&std::fs::read_to_string(root.join("script")).expect("script"));
     let scratch = std::env::temp_dir().join(format!(
-        "froe-ram-merge-after-flush-{}-{:?}",
+        "froe-ram-merge-ahead-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
     ));
     let _ = std::fs::remove_dir_all(&scratch);
-    let settings = WriterSettings {
-        codec: SegmentCodec::Oak,
-        merge_policy: MergePolicyChoice::Tiered,
-        timestamps: Vec::new(),
-        near_real_time: false,
-    };
     let mut memory = Memory::default();
-    let session = |memory: &mut Memory, calls: &[WriterCall], at: usize| {
-        let listing: Vec<String> = memory.files.keys().cloned().collect();
-        let session_scratch = scratch.join(at.to_string());
-        let runs = RunLocation::new(&session_scratch, "runs");
-        let budget = SortBudget::of_bytes(1 << 26);
-        let outcome = run_session(
-            SessionPlaces {
-                files: &*memory,
-                listing: &listing,
-                scratch: &session_scratch,
-                runs: &runs,
-                budget: &budget,
-            },
-            calls,
-            &settings,
-        )?;
-        for name in &outcome.removed {
-            memory.files.remove(name);
+    let mut calls: Vec<WriterCall> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut closes = 0;
+    for line in &lines {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words[0] {
+            "scheduler" | "trace" => {}
+            "open" => calls.clear(),
+            "close" => {
+                closes += 1;
+                let close = root.join(closes.to_string());
+                let expected = super::tests::read_state(&close.join("STATE.txt"));
+                let mut fresh: Vec<(i64, String)> = expected
+                    .flushed
+                    .iter()
+                    .chain(&expected.merged)
+                    .filter(|(name, _)| !seen.contains(name))
+                    .map(|(name, at)| (*at, name.clone()))
+                    .collect();
+                fresh.sort();
+                seen.extend(fresh.iter().map(|(_, name)| name.clone()));
+                let mut timestamps: Vec<i64> = fresh.iter().map(|(at, _)| *at).collect();
+                let listing: Vec<String> = memory.files.keys().cloned().collect();
+                let run = |timestamps: Vec<i64>, attempt: usize| {
+                    let session_scratch = scratch.join(format!("{closes}-{attempt}"));
+                    let runs = RunLocation::new(&session_scratch, "runs");
+                    let budget = SortBudget::of_bytes(1 << 26);
+                    let settings = WriterSettings {
+                        codec: SegmentCodec::Oak,
+                        merge_policy: MergePolicyChoice::Tiered,
+                        timestamps,
+                        near_real_time: false,
+                    };
+                    run_session(
+                        SessionPlaces {
+                            files: &memory,
+                            listing: &listing,
+                            scratch: &session_scratch,
+                            runs: &runs,
+                            budget: &budget,
+                        },
+                        &calls,
+                        &settings,
+                    )
+                    .unwrap_or_else(|error| panic!("close {closes}: {error}"))
+                };
+                let mut outcome = run(timestamps.clone(), 0);
+                // A flush merged away in its own session left no
+                // descriptor: the readings before the first that did take
+                // its clock (any reading of the same length sizes it alike).
+                if outcome.readings.len() > timestamps.len() {
+                    let missing = outcome.readings.len() - timestamps.len();
+                    let first = timestamps.first().copied().unwrap_or(0);
+                    timestamps.splice(0..0, std::iter::repeat_n(first, missing));
+                    outcome = run(timestamps, 1);
+                }
+                for name in &outcome.removed {
+                    memory.files.remove(name);
+                }
+                for (name, path) in &outcome.written {
+                    memory
+                        .files
+                        .insert(name.clone(), std::fs::read(path).expect("written file"));
+                }
+                let lengths: std::collections::BTreeMap<String, u64> = memory
+                    .files
+                    .iter()
+                    .map(|(name, bytes)| (name.clone(), bytes.len() as u64))
+                    .collect();
+                assert_eq!(lengths, expected.files, "close {closes}: files and lengths");
+                if closes == 10 {
+                    // `getDeleteBytesUsed` after each call: the merge's
+                    // `_mergeInit` pruned every packet at call 39.
+                    let traced: Vec<i64> = expected_trace(&root, 10, 4)
+                        .iter()
+                        .map(|reading| reading.2)
+                        .collect();
+                    assert_eq!(outcome.delete_bytes, traced, "delete bytes per call");
+                }
+                // The fixture leaves out its three files past 100 KiB.
+                for (name, bytes) in &memory.files {
+                    if let Ok(oak) = std::fs::read(close.join(name)) {
+                        assert!(*bytes == oak, "close {closes}: {name} differs");
+                    }
+                }
+            }
+            _ => calls.extend(super::tests::call_of(&words)),
         }
-        for (name, path) in &outcome.written {
-            memory
-                .files
-                .insert(name.clone(), std::fs::read(path).expect("written file"));
-        }
-        crate::error::Result::Ok(outcome)
-    };
-    for at in 0..SMALL_SESSIONS {
-        let small = calls(&format!("gen 21 {} 1 10 5", 1000 + at));
-        session(&mut memory, &small, at).expect("a one-document session");
     }
-    let outcome = session(&mut memory, &calls("gen 21 0 100 1400 250"), SMALL_SESSIONS);
     let _ = std::fs::remove_dir_all(&scratch);
-    match outcome {
-        Err(Error::IndexingStopped {
-            rule: Some(rule),
-            details,
-            ..
-        }) => {
-            assert_eq!(rule, "R-merge-scheduling");
-            assert!(
-                details.contains("found a merge after that flush"),
-                "{details}"
-            );
-        }
-        other => panic!("expected the refusal, got {other:?}"),
-    }
+    assert_eq!(closes, 10);
 }

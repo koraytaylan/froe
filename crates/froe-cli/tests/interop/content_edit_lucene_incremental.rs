@@ -16,6 +16,19 @@
 //! generations and `segments_N` the commits left — and the bytes of every
 //! file that carries no commit time (`.si` and `segments_N` hold Oak's
 //! clock and `.cfs`/`.cfe` order their entries by a hash set).
+//!
+//! Oak's writer merges on a concurrent merge thread, so a merge that runs
+//! before `close` — the suggester's near-real-time reader's, or one found
+//! after a mid-session flush — can write different bytes as that thread
+//! and Oak's interleave. froe writes the merge thread running ahead
+//! (`index::lucene::incremental::merge`, "the merge thread's schedule").
+//! The batches here are small, so no session flushes before `close`, and
+//! every near-real-time merge they reach is of a kind whose two orders
+//! write the same bytes (`Race.java`'s `pairmerge`/`mergeonly`) — they
+//! passed while froe still refused the other kinds — so the byte
+//! comparison holds for every schedule Oak runs. `dirListing`, whose
+//! order the copier's timing can change, enters only as the set of names
+//! the directory opens.
 
 use std::collections::BTreeMap;
 

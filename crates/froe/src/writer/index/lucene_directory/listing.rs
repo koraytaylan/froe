@@ -17,12 +17,17 @@
 //! * a set equal to the one it opened with is not stored: the listing
 //!   keeps its old order.
 //!
-//! What this does not see is the buffer's table growing for files Lucene
-//! deletes before the commit (a compound segment's per-format files): the
-//! copier uploads such a file into the buffer only if it reaches the file
-//! before Lucene deletes it — thread scheduling — and twelve live names
-//! double the buffer's table, which reorders it. [`buffered_order`]
-//! replays the buffer as the copier leaves it when it uploads none of them.
+//! The buffer's history depends on one thing Oak leaves to thread
+//! scheduling: the copier uploads a file Lucene deletes before the commit
+//! (a compound segment's per-format files) into the buffer only if it
+//! reaches the file before Lucene deletes it, and twelve live names
+//! double the buffer's table, which reorders it. froe writes the
+//! interleaving in which the copier reaches each such file after Lucene
+//! deleted it — the schedule its data store writes follow too (the
+//! [`lucene_data_store`](crate::writer::index::lucene_data_store) module's
+//! "copier's schedule"; the pinned image's own copier uploads exactly
+//! the kept files that way) — so [`buffered_order`] replays a buffer
+//! that only ever held the commit's files.
 
 use std::collections::BTreeSet;
 

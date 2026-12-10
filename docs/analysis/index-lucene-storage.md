@@ -133,15 +133,19 @@ Four consequences:
      order — then deletes the files Lucene deleted; an unchanged set is not
      stored and keeps its order (fact 3).
 
-   One input froe cannot know: a file Lucene writes and deletes before the
-   commit (a compound segment's per-format files) reaches the buffer only
-   if the copier gets to it first. Twelve live names double the buffer's
-   16-bin table and reorder it, so when a commit's kept and transient files
-   together reach twelve, Oak's own order is thread scheduling. froe
-   replays the copier uploading none of them. A comparison against a
-   Sling-written listing therefore compares the set; one against a history
-   froe replays exactly (a fresh import of the same directory) may compare
-   the sequence.
+   One input is thread scheduling: a file Lucene writes and deletes before
+   the commit (a compound segment's per-format files) reaches the buffer
+   only if the copier gets to it first. Twelve live names double the
+   buffer's 16-bin table and reorder it, so when a commit's kept and
+   transient files together reach twelve, Oak's own order depends on the
+   copier's timing. froe writes the interleaving its data-store writes
+   follow too (§4, "the copier's schedule"): the copier reaches each such
+   file after Lucene deleted it, so the buffer only ever holds the
+   commit's files — an order Oak's own `IndexCopier` produces. A
+   comparison against a Sling-written listing therefore compares the set
+   (any schedule's order is Oak's); one against a history froe replays
+   exactly (a fresh import of the same directory) may compare the
+   sequence.
 
 The fixture's `:data` shows the disorder plainly (§9).
 
@@ -412,21 +416,33 @@ the task ran (`deletedFilesLocal`): a compound segment's per-format files,
 a segment merged away, a superseded deletions file. Whether those reach the
 data store is thread scheduling.
 
+**The copier's schedule froe writes.** Nothing on the writer's thread
+waits for the copier before `CopyOnWriteDirectory.close`, so every
+schedule from "each task as it is queued" to "no task before the writer's
+`close`" is one a JVM runs. froe writes the latter: the copier reaches
+each file Lucene deletes before the commit after Lucene deleted it, so no
+such file is uploaded — no record, no tracker line, no name in the
+buffer's set — and the kept files go up in Lucene's close order. The
+pinned image's own `IndexCopier` does exactly that with its executor held
+until `IndexWriter.close` returns, and uploads the per-format files too
+when it runs each task as queued (`CowProbe`,
+`tests/fixtures/lucene-incremental/copier/EXPECTED.txt`, both runs). An
+interop run against a live Sling therefore compares froe's records as a
+subset of Oak's: the content, the `:data` ids and every record froe wrote
+must be Oak's, while Oak's data store may hold the transient files'
+records its copier happened to upload.
+
 **What froe does with `--data-store`.** `OakDirectoryWriter::with_data_store`
 writes every file through the named data store's `writeBlob` rule and stores
 the id; the commit lists each file as a binary after its content's, in
 Lucene's close order (the copier's FIFO order), which is the blob-id
-tracker's order. The directory reader opens `0x` ids from the id and
-records from the named data store (`R-external-blob-store` without one).
-froe refuses:
+tracker's order. A file Lucene deletes before the commit gets no record
+(the copier's schedule above). The directory reader opens `0x` ids from
+the id and records from the named data store (`R-external-blob-store`
+without one). froe refuses:
 
 * a Lucene write in a store that uses an external blob store the batch does
   not name (`R-external-blob-store`);
-* a write in which a file Lucene deletes before the commit would be a record
-  (content plus its 16 key bytes past `minRecordLength`), since whether the
-  copier uploaded it — a record and a tracker line, or nothing — is thread
-  scheduling (`R-lucene-transient-upload`); within `minRecordLength` an
-  upload leaves no trace, and froe goes on;
 * a write while a Lucene `:data` file — of the directory written or of any
   index path the MBean marks — carries `unsafeForActiveDeletion = true`, or
   while those index paths cannot be listed (`R-lucene-active-deletion`,
@@ -477,9 +493,9 @@ surrounds the write differs by path, read from oak-lucene 1.90.0:
   segment, writes its per-format files, folds them into `.cfs`/`.cfe` and
   deletes them, and the copier races those deletions exactly as on the
   content-edit path. froe's rebuild records each file as its writer closes
-  it, refuses a per-format file (`.cfe`'s table) or any other file written
-  and dropped that a record would hold (`R-lucene-transient-upload`) before
-  the first record is written, refuses at plan time on the marking above
+  it, writes the copier's schedule above (no record for a per-format file
+  or any other file written and dropped), refuses at plan time on the
+  marking above
   (`R-lucene-active-deletion`, against the head and the definition's own
   `:data`), and writes the kept files in close order.
   `CopyOnWriteDirectory.close` waits for its uploads, and each
@@ -1149,7 +1165,8 @@ suggestions, and §7.4 says its absence is legal in any case.
    property must be left alone, not "repaired".
 5. **Compare a Sling-written `dirListing` as a set** (§1.1 fact 4). Its
    order is a hash set's iteration order, which the copier thread's timing
-   can change, and carries no meaning to Oak.
+   can change, and carries no meaning to Oak; froe writes the order one
+   schedule leaves (§4, "the copier's schedule").
 6. **`:suggest-data` may be absent** (§7.4), and so may `creationTimestamp` on
    a freshly reindexed or imported definition (§7.2). Neither is a defect.
 7. **`indexedNodes` is not a document count** (§7.1). A check that compared it

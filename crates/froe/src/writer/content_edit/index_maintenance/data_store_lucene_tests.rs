@@ -1,9 +1,9 @@
 //! Lucene index files with a data store named (`index-lucene-storage.md`
 //! §4): `BlobStoreBlobFactory` hands every file to
 //! `DataStoreBlobStore.writeBlob`, which keeps it in an in-memory `0x` id up
-//! to the minimum record length and as a record past it; the files Oak's
-//! copy-on-write directory may or may not upload, and a flagged deleted-blob
-//! collector, are refused.
+//! to the minimum record length and as a record past it; the files Lucene
+//! deletes before the commit get none (the copy-on-write copier's schedule
+//! froe writes), and a flagged deleted-blob collector is refused.
 
 use crate::content::node::PropertyValues;
 use crate::content::property::PropertyValue;
@@ -297,23 +297,68 @@ fn a_file_past_the_minimum_record_length_is_a_record_read_back_from_the_store() 
     let _ = std::fs::remove_dir_all(scratch);
 }
 
-/// A file Lucene deletes before the commit that a record would hold: the
-/// copier may or may not have uploaded it.
+/// Files Lucene deletes before the commit that a record would hold — the
+/// segment's per-format files, past a 4-byte minimum record length — are
+/// uploaded by Oak's copy-on-write copier only if it reaches them before
+/// Lucene deletes them. froe writes the schedule in which it does not:
+/// the commit reports, and the data store holds, the kept files alone, in
+/// the order the pinned image's own copier uploads them when held until
+/// the writer's `close` (`copier` fixture, `lazy`, the same three titles).
 #[test]
-fn a_deleted_file_a_record_would_hold_is_refused() {
+fn a_deleted_file_a_record_would_hold_gets_no_record() {
     let (data_store, scratch) = data_store("transient", 4);
     let (mut store, head) = repository(
         vec![("lucene", binary_lucene(None)), nodetype()],
         Node::typed("nt:unstructured"),
     );
-    let (rule, details) = refusal(stage_lines(
+    let staged = stage_lines(
         &mut store,
         head,
-        &[&titled("a", "zebra crossing")],
+        &[
+            &titled("a", "zebra crossing"),
+            &titled("b", "okapi plains"),
+            &titled("c", "zebra okapi"),
+        ],
         NewBinaries::DataStore(&data_store),
-    ));
-    assert_eq!(rule, super::suggest_maintenance::TRANSIENT_UPLOAD_RULE);
-    assert!(details.contains("_0."), "{details}");
+    )
+    .unwrap();
+    let head = staged.head_after.unwrap();
+    let reported: Vec<&str> = staged
+        .binaries
+        .iter()
+        .map(|binary| {
+            binary
+                .property
+                .strip_prefix(":data/")
+                .and_then(|rest| rest.strip_suffix("/jcr:data"))
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        crate::writer::index::lucene_data_store::image_copier_uploads("lazy")
+    );
+    let identifiers = file_identifiers(&store, head);
+    let mut kept: Vec<String> = identifiers
+        .iter()
+        .map(|(_, identifier)| identifier.split('#').next().unwrap().to_owned())
+        .collect();
+    kept.sort();
+    kept.dedup();
+    let mut records = Vec::new();
+    let mut pending = vec![scratch.clone()];
+    while let Some(at) = pending.pop() {
+        for entry in std::fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                records.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    records.sort();
+    assert_eq!(records, kept, "a record of a file Lucene deleted");
     let _ = std::fs::remove_dir_all(scratch);
 }
 

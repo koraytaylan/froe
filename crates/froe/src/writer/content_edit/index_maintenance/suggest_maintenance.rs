@@ -390,7 +390,6 @@ pub(super) fn write_update<Sink: SegmentSink>(
                 written,
                 removed,
                 close_order,
-                transient: &[],
             };
             let record = write_directory(
                 cycle,
@@ -441,9 +440,6 @@ pub(super) struct DirectoryFiles<'files> {
     pub(super) removed: &'files BTreeSet<String>,
     /// The names of `written` in the order Lucene closed them.
     pub(super) close_order: &'files [String],
-    /// Files Lucene wrote and deleted before the commit, with their
-    /// lengths.
-    pub(super) transient: &'files [(String, u64)],
 }
 
 /// An `OakDirectory` node at `at`: the files of `existing` neither
@@ -452,7 +448,11 @@ pub(super) struct DirectoryFiles<'files> {
 /// provider's `BlobStoreBlobFactory` writes them
 /// (`index-lucene-storage.md` §4). The files the data store received go to
 /// the report's binaries in the order Oak's copy-on-write directory
-/// uploads them: Lucene's close order.
+/// uploads them: Lucene's close order. A file Lucene wrote and deleted
+/// before the commit is not among them: froe writes the copier schedule
+/// in which it reaches each such file after Lucene deleted it (the
+/// [`lucene_data_store`](crate::writer::index::lucene_data_store) module's
+/// "copier's schedule").
 pub(super) fn write_directory<Sink: SegmentSink>(
     cycle: &mut Cycle<'_, '_>,
     new_writer: &mut NewWriter<'_, Sink>,
@@ -463,7 +463,7 @@ pub(super) fn write_directory<Sink: SegmentSink>(
 ) -> EditResult<crate::segment::record::RecordIdentifier> {
     let data_store = cycle.values.data_store().cloned();
     if !files.written.is_empty() {
-        external_directory_guards(cycle, at, existing, data_store.as_ref(), files)?;
+        external_directory_guards(cycle, at, existing, data_store.as_ref())?;
     }
     let mut writer = new_writer()?;
     let listing = if definition.lucene.save_directory_listing {
@@ -565,21 +565,12 @@ fn listing_order(
     ))
 }
 
-pub(super) use crate::writer::index::lucene_data_store::{
-    ACTIVE_DELETION_RULE, TRANSIENT_UPLOAD_RULE,
-};
+pub(super) use crate::writer::index::lucene_data_store::ACTIVE_DELETION_RULE;
 
 /// What froe cannot write as Oak would when the files go to a blob store:
 ///
 /// * the store keeps binaries in a blob store the batch does not name
 ///   (`R-external-blob-store`): Oak writes the files there;
-/// * a file Lucene wrote and deleted before the commit — a flushed
-///   segment's per-format files, a segment merged away — that
-///   `DataStoreBlobStore` would keep as a record: `CopyOnWriteDirectory`
-///   uploads a closed file on its copier thread and skips it only if
-///   Lucene deleted it first, so whether the store gains the record and
-///   the tracker its line is thread scheduling (`R-lucene-transient-upload`);
-///   one within the minimum record length leaves no trace either way;
 /// * a Lucene `:data` file marked `unsafeForActiveDeletion`: the marking
 ///   says the running JVM's deleted-blob collector was flagged — an `MBean`
 ///   operation, held in memory — and while the flag is up `OakDirectory`
@@ -590,7 +581,6 @@ fn external_directory_guards(
     at: &str,
     existing: Option<&NodeState<'_>>,
     data_store: Option<&crate::writer::content_edit::DataStore>,
-    files: &DirectoryFiles<'_>,
 ) -> EditResult<()> {
     use crate::writer::content_edit::problem::EditError;
     if cycle.values.external_blob_store_unnamed() {
@@ -601,14 +591,8 @@ fn external_directory_guards(
              writes every index file; froe writes there only to a data store the batch names",
         ));
     }
-    let Some(data_store) = data_store else {
+    if data_store.is_none() {
         return Ok(());
-    };
-    if let Some(details) = crate::writer::index::lucene_data_store::transient_upload(
-        files.transient,
-        data_store.min_record_length(),
-    ) {
-        return Err(EditError::rule(TRANSIENT_UPLOAD_RULE, at, details));
     }
     if let Some(marked) = crate::writer::index::lucene_data_store::active_deletion_marking(
         &cycle.commit.before_root,

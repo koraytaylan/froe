@@ -23,7 +23,7 @@ use crate::index::lucene::incremental::{
 };
 use crate::index::lucene::segment_reader::IndexFiles;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
-use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::problem::EditResult;
 use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::index::definition_update::STORED_DEFINITION_CHILD;
 use crate::writer::record_writer::SegmentSink;
@@ -107,7 +107,6 @@ fn graft_data<Sink: SegmentSink>(
         written: &outcome.written,
         removed: &outcome.removed,
         close_order: &outcome.close_order,
-        transient: &outcome.transient,
     };
     let at = format!(
         "{}/{}",
@@ -330,11 +329,12 @@ pub(super) fn merge_policy_of(
 }
 
 /// One writer session over `files` replaying `plan`, its scratch space the
-/// `attempt`-th under `work`; refused (`R-merge-scheduling`) when Oak's
-/// concurrent merge thread and the committing thread race to apply its
-/// deletes, and (by the session) where the RAM buffer's flush depends on
-/// the JVM's reference size (`R-lucene-ram-flush`) or starts a merge
-/// before `close`.
+/// `attempt`-th under `work`; refused (by the session) where the RAM
+/// buffer's flush depends on the JVM's reference size
+/// (`R-lucene-ram-flush`). A merge before `close` — a near-real-time
+/// reader's, or one found after a mid-session flush — is written as Oak's
+/// writer commits it when its merge thread runs ahead of Oak's
+/// (`index::lucene::incremental::merge`'s "merge thread's schedule").
 fn replay(
     index_path: &str,
     (files, listing): (&DataFiles<'_>, &[String]),
@@ -361,18 +361,6 @@ fn replay(
             )
         })
         .map_err(|error| sync_lucene_failure(index_path, error))?;
-    if let Some(race) = &outcome.scheduling_race {
-        return Err(EditError::rule(
-            "R-merge-scheduling",
-            index_path,
-            format!(
-                "the suggester's near-real-time reader started a merge that Oak's \
-                 ConcurrentMergeScheduler runs on its own thread while the writer goes on to \
-                 close, and which reaches the index first is the consumer JVM's thread \
-                 scheduling: {race}"
-            ),
-        ));
-    }
     Ok(outcome)
 }
 

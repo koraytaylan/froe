@@ -1,0 +1,34 @@
+== lazy
+writer closed
+upload _0.cfs
+upload _0.cfe
+upload _0.si
+upload segments_1
+upload segments.gen
+remote [_0.cfe, _0.cfs, _0.si, segments.gen, segments_1]
+== eager
+upload _0.fdt
+upload _0.fdx
+upload _0.tim
+upload _0.tip
+upload _0.doc
+upload _0.pos
+upload _0.nvd
+upload _0.nvm
+upload _0.fnm
+upload _0.cfs
+upload _0.cfe
+upload _0.si
+delete _0.pos
+delete _0.nvd
+delete _0.tip
+delete _0.fdx
+delete _0.doc
+delete _0.tim
+delete _0.fdt
+delete _0.nvm
+delete _0.fnm
+upload segments_1
+upload segments.gen
+writer closed
+remote [_0.cfe, _0.cfs, _0.si, segments.gen, segments_1]

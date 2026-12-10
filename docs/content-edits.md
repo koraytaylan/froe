@@ -488,6 +488,11 @@ froe runs Oak's index stage (`IndexUpdate`) over every commit of the batch:
   `suggestUpdateFrequencyMinutes` (default 10) has passed since its
   `lastUpdated` and the index changed since; the build replaces the
   previous one, and `lastUpdated` is the commit's time, a generated value.
+  A merge that runs before `close` — one the near-real-time reader's
+  `maybeMerge` finds, or one the policy finds after a flush the 16 MiB RAM
+  buffer forces mid-session — runs on Oak's concurrent merge thread; froe
+  writes it as that thread commits it when it runs ahead of Oak's (see
+  "What froe refuses by decision" below).
 - **Asynchronous indexes** are not written: Oak's lane compares its
   checkpoint with the new head on its next cycle and indexes the edit
   itself.
@@ -530,9 +535,14 @@ the data store at **every** size, as Oak's Lucene provider writes them
 through the blob store: an in-memory `0x…` id up to the minimum record
 length, a record past it. The commit reports each as a binary, after its
 content's, in the order Lucene closed them, and the blob-id tracker lists
-their records in that order. Files Lucene deletes before the commit and
-a flagged deleted-blob collector are refused (`R-lucene-transient-upload`,
-`R-lucene-active-deletion`;
+their records in that order. A file Lucene writes and deletes before the
+commit (a compound segment's per-format files, a segment merged away) gets
+no record and no tracker line: Oak's copy-on-write directory uploads one
+only if its copier thread reaches it before Lucene deletes it, which is
+thread scheduling, and froe writes the schedule in which the copier
+reaches each such file after Lucene deleted it — one Oak's own
+`IndexCopier` produces (the `copier` probe). A flagged deleted-blob
+collector is refused (`R-lucene-active-deletion`;
 [`index-lucene-storage.md`](analysis/index-lucene-storage.md) §4).
 
 ## Generated values and replay
@@ -682,7 +692,29 @@ exception or commit-failure code:
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on stack
 depth, because Oak itself cannot write the target, or because reproducing it would mean
-reproducing a JVM limit of the consumer's:
+reproducing a JVM limit of the consumer's.
+
+Where Oak's result depends only on how its threads are scheduled, froe
+does not refuse: it writes one outcome a real Oak run produces, the same
+every time, and names the interleaving. Two places have such a race:
+
+* **The copy-on-write copier** (Lucene files with `--data-store`, and the
+  `dirListing` order): the copier thread reaches each file Lucene writes
+  and deletes before the commit only after Lucene deleted it, so none of
+  them is uploaded — no record, no tracker line, no name in the buffered
+  directory's set.
+* **The concurrent merge thread** (a near-real-time reader's merges for a
+  suggester update, and a merge the policy finds after a flush the RAM
+  buffer forces mid-session): the merge thread runs ahead — each merge it
+  is handed, and every merge its completion finds, commits before Oak's
+  thread takes its next step. This is what Lucene's `SerialMergeScheduler`
+  writes.
+
+Each is checked against the pinned image forced into that interleaving
+(`tests/fixtures/lucene-incremental/copier`, `ram/ahead`, `race`,
+`suggest/sugout`); an interop comparison against a Sling that ran
+another accepts froe's output wherever it equals one Oak can produce.
+The refused cases:
 
 | Rule | Refused | Why |
 |---|---|---|
@@ -695,8 +727,6 @@ reproducing a JVM limit of the consumer's:
 | `R-analysis-undecidable` | An analyzer whose answer in the image depends on the consumer JVM or deployment: an n-gram tokenizer buffer whose allocation depends on the heap, a mapping file looked up on the deployment's file system, a regular expression or Hunspell affix condition past the depth Java's thread stack reaches, a class whose failing static initialiser answers by the JVM's history; the refusal names which. Nothing the port lacks is refused under it: Oak's own exceptions are reproduced | Oak's tokens, or its exception, depend on that JVM or deployment, not on the definition and the content |
 | `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides, an entry of a jar archive the deployment ships — its JDK's `jmods` and `lib` archives and its OSGi bundles); the refusal names which. Nothing the port lacks is refused under it: `x-JISAutoDetect` reads are followed until they settle, and what only the image's own DTD text or partly carried files could hold is proven impossible | The deployment's file system, network, framework state and installed classes and files, not the definition or the content, decide Oak's answer |
 | `R-lucene-ram-flush` | A commit to a synchronous `lucene` definition whose writer session fills Lucene's 16 MiB RAM buffer (or the deletes' share of it) after one call with compressed object references and after another without | `RamUsageEstimator` sizes the deletes, norms and doc values Lucene counts by the consumer JVM's object reference size — 4 bytes with compressed oops, 8 with a heap past 32 GiB or `-XX:-UseCompressedOops` — which froe cannot see. Where both sizes flush (or apply the deletes) at the same calls, froe writes the segments Oak writes |
-| `R-merge-scheduling` | A commit to a synchronous `lucene` definition with `useInSuggest` whose suggester update is due and whose near-real-time reader's last merge meets the commit's deletes where the order matters: `_mergeInit` empties one of the merge's segments; the deletes reach both the merge's segments and others; the compound-file decision, made over the segments as either order leaves them, differs; or the policy finds a further merge after the merge commits. Also any commit whose writer fills the RAM buffer before `close` and then finds a merge | Oak's `ConcurrentMergeScheduler` (one thread, as Sling's copy-on-write `IndexCopier` configures it) runs the merge beside the commit's own thread: whether the merge's `_mergeInit` or the writer's `close` applies those deletes first — and whether the merge cascades before `close` sets `closing` — is the consumer JVM's thread scheduling, and in these cases it changes the segments merged or the commit's `version` (`tests/fixtures/lucene-incremental/race/Race.java` forces both orders in the image). Deletes reaching only the merge's segments, merges before the last (whose cascade runs on the merge thread before `close` can stop it) and every merge without deletes are written as Oak writes them |
-| `R-lucene-transient-upload` | With `--data-store`, a commit to a synchronous `lucene` definition in which a file Lucene writes and deletes before the commit (a flushed segment's per-format files, a segment merged away, a superseded deletions file) would be a data-store record: its content and 16 key bytes past `minRecordLength` | Oak's copy-on-write directory uploads each closed file on its copier thread and skips it only if Lucene deleted it first, so whether the data store gains the record and the blob-id tracker its line is the consumer JVM's thread scheduling. Within `minRecordLength` an upload leaves no trace, and froe writes what Oak writes |
 | `R-lucene-active-deletion` | With `--data-store`, a commit writing Lucene files while a Lucene `:data` file (of the directory written, or of any index path Oak's index path service lists) is marked `unsafeForActiveDeletion`, or while that service cannot list the index paths (the node-type index unusable) | The marking shows the deployment's deleted-blob collector was flagged through its MBean; whether the running JVM still holds that flag, which makes Oak mark every file it writes, is not in the store |
 | `R-merge-mitigated` | A commit to a synchronous `lucene` definition whose `mergePolicy` is `mitigated` (`CommitMitigatingTieredMergePolicy`) that leaves fewer than 20 segments and for which the policy's selection finds a merge; with 20 segments or more, or no merge to find, froe writes what Oak writes | Below 20 segments the policy runs or skips that merge by the documents and megabytes per second it measures on the consumer JVM's wall clock (the pinned image merged or not for one script depending only on how long each commit took) |
 

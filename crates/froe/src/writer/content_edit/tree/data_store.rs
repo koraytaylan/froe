@@ -316,11 +316,6 @@ impl DataStore {
         Ok((name, length))
     }
 
-    /// The longest content kept in an in-memory `0x` id.
-    pub(crate) fn min_record_length(&self) -> u64 {
-        self.min_record_length
-    }
-
     /// The prefix [`Self::identifier`] needs.
     pub(crate) fn prefix_length(&self) -> u64 {
         self.min_record_length + 1
