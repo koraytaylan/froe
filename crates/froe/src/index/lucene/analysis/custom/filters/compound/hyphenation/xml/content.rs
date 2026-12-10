@@ -219,6 +219,7 @@ impl Scanner<'_> {
         match replacement {
             Replacement::Internal(text) => {
                 self.push_entity(name.clone(), text);
+                self.entity_started()?;
                 self.check_standalone(&name)?;
             }
             Replacement::External {
@@ -419,9 +420,11 @@ impl Scanner<'_> {
             }
             let mut attribute = self.scan_attribute(&name.raw, &attributes)?;
             if !validator {
+                self.check_namespace_uri(&attribute.name.raw, &attribute.value)?;
                 self.declare_while_scanning(&name.raw, &mut attribute, &mut xmlns_declared)?;
             }
             attributes.push(attribute);
+            self.check_attribute_count(&name.raw, attributes.len())?;
         };
         if validator {
             for (raw, value) in self.grammar.defaults(&name.raw, &attributes) {
@@ -627,6 +630,7 @@ impl Scanner<'_> {
             } else if let Some(Replacement::Internal(text)) = self.entity_text(&entity, true)? {
                 self.check_recursion(&entity)?;
                 self.push_entity(entity.clone(), text);
+                self.entity_started()?;
                 self.check_standalone(&entity)?;
             }
             return Ok(());

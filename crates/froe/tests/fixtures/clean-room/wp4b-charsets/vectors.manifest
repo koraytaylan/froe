@@ -1,0 +1,15 @@
+# How every vector and data file of WP4b (spec-java-charsets.md, part B) was
+# produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --timeout 3000 --manifest <this file>
+# The first three outputs are the data `crate::java_charset` loads: the step
+# tables of the multi-byte charsets (every state the shifting families
+# reach, entered by a prefix), GB18030's (with its four-byte forms by
+# linear index), and x-ISCII91's state machine.
+# PROBE                OUTPUT                                       ARGS
+MultiByteProbe.java    ../../../../src/java_charset/data/multi-byte.tsv  trie 4 Big5 Big5-HKSCS EUC-JP EUC-KR GB2312 GBK JIS_X0212-1990 Shift_JIS windows-31j x-Big5-HKSCS-2001 x-Big5-Solaris x-euc-jp-linux x-EUC-TW x-eucJP-Open x-IBM1381 x-IBM1383 x-IBM29626C x-IBM300 x-IBM33722 x-IBM834 x-IBM942 x-IBM942C x-IBM943 x-IBM943C x-IBM948 x-IBM949 x-IBM949C x-IBM950 x-IBM964 x-IBM970 x-JIS0208 x-Johab x-MS932_0213 x-MS950-HKSCS x-MS950-HKSCS-XP x-mswin-936 x-PCK x-SJIS_0213 x-windows-949 x-windows-950 x-IBM930@initial=,so=0e x-IBM933@initial=,so=0e x-IBM935@initial=,so=0e x-IBM937@initial=,so=0e x-IBM939@initial=,so=0e x-IBM1364@initial=,so=0e ISO-2022-JP@initial=,roman=1b284a,kana=1b2849,j0208=1b2442,j0208at=1b2440,j0212=1b242844,so=0e,j0208so=1b24420e ISO-2022-JP-2@initial=,roman=1b284a,kana=1b2849,j0208=1b2442,j0208at=1b2440,j0212=1b242844,so=0e,j0208so=1b24420e x-windows-50220@initial=,roman=1b284a,kana=1b2849,j0208=1b2442,j0208at=1b2440,j0212=1b242844,so=0e,j0208so=1b24420e x-windows-50221@initial=,roman=1b284a,kana=1b2849,j0208=1b2442,j0208at=1b2440,j0212=1b242844,so=0e,j0208so=1b24420e x-windows-iso2022jp@initial=,roman=1b284a,kana=1b2849,j0208=1b2442,j0208at=1b2440,j0212=1b242844,so=0e,j0208so=1b24420e ISO-2022-CN@initial=,so=0e,gbso=1b2429410e,cnsso=1b2429470e,ss2=1b242a48,ss3=1b242b49,cnsss2=1b2429471b242a480e x-ISO-2022-CN-CNS@initial=,so=0e,gbso=1b2429410e,cnsso=1b2429470e,ss2=1b242a48,ss3=1b242b49,cnsss2=1b2429471b242a480e x-ISO-2022-CN-GB@initial=,so=0e,gbso=1b2429410e,cnsso=1b2429470e,ss2=1b242a48,ss3=1b242b49,cnsss2=1b2429471b242a480e ISO-2022-KR@initial=,so=0e,des=1b242943,desso=1b2429430e
+MultiByteProbe.java    ../../../../src/java_charset/data/gb18030.tsv     gb18030
+MultiByteProbe.java    ../../../../src/java_charset/data/iscii.tsv       machine x-ISCII91
+MultiByteProbe.java    cases.tsv.gz                                 cases
+MultiByteProbe.java    iscii-pairs.tsv.gz                           iscii
+MultiByteProbe.java    fuzz-seed-20261212.tsv.gz                    fuzz 20261212 20000
+MultiByteReaderProbe.java  reader.tsv.gz

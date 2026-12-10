@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use super::super::{Term, TermStream};
 use super::rslp::{Exceptions, Steps, galician_steps, portuguese_steps};
-use super::{Stemmer, dutch_default_dictionary, jvm};
+use super::{Stemmer, dutch_default_dictionary, jdk_text};
 
 fn fixture(name: &str) -> String {
     super::super::fixtures::fixture_text(&format!("stemmers/{name}"))
@@ -152,7 +152,7 @@ fn locale_lower_casing_matches_the_jvm() {
             match line.split_once('\t') {
                 Some(("in", escaped)) => input = unescape(escaped),
                 Some(("lower", expected)) => {
-                    let produced = hex(&jvm::lower_case_with_locale(&input));
+                    let produced = hex(&jdk_text::lower_case_with_locale(&input));
                     if produced != expected {
                         failures.push((
                             String::from_utf16_lossy(&input),

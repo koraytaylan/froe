@@ -11,12 +11,16 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean. Rewritten by a fresh session (see "WP4a follow-up"); its review pending |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Pending |
+| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
+| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Pending |
 
 ## Detail template
@@ -311,6 +315,52 @@ Copy this section for each work package.
     `readLine` and `ready()` around line terminators by probe first. The
     remaining WP4a code stands.
 
+### WP4a follow-up — `BufferedReader` rewrite (`java_charset/buffered.rs`)
+
+- **Spec:** spec-java-charsets.md §2.5. Base: `develop` at `16dd51c`.
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-10, that had never seen the replaced file.
+- **Sources consulted:** the spec (§1, §2.4, §2.5, §4–§7); process.md,
+  harness.md, the WP0 harness example probe (its `Vectors` class);
+  `questions/wp4a.md`; this log in its current form only; `inventory.md`
+  for paths of R16–R17; the Java SE 21 Javadoc of `BufferedReader` and
+  `Reader` (general knowledge, not fetched); black-box probes (below).
+  The API was learned from the compiler errors after deleting the file
+  and from its callers, opened by explicit path:
+  `java_charset/{mod,stream,reader}.rs`, `java_charset/tests/{mod,reader,probes}.rs`,
+  `tika/xml/java_reader.rs`, `tika_text/mod.rs`, `tika_text/csv_sniffer.rs`;
+  also `wp4a-charsets/ReaderProbe.java` (a clean WP4a probe).
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1: the old `buffered.rs` was deleted with `git rm` before
+  anything else (commit "remove BufferedReader model for clean-room
+  rewrite") without being opened, and neither its body nor its git
+  history was read; no OpenJDK source, no quarantined document, no
+  dirty-room tool, no recursive search over `crates/froe/src`; the probes
+  pass `lint-probes.sh`.
+- **Questions asked:** none; behaviour settled by probe and one
+  correction to §2.5.3 in `questions/wp4a.md`.
+- **Probe program:** `wp4a-charsets/BufferedReaderProbe.java` (a scripted
+  `Reader` that plays given `read`/`ready()` answers, including 0 counts,
+  short counts and throws, and logs every call; hand-picked mode and
+  `fuzz SEED COUNT`).
+- **Vector files** (`wp4a-charsets/vectors.manifest`):
+  - `buffered-reader.tsv.gz`: 25,554 hand-picked cases (33 texts × 13
+    read/ready scripts × 59 operation scripts, plus 243 cases whose
+    reader throws);
+  - `buffered-reader-fuzz-seed-20261212.tsv.gz`: 5,000 cases, seed
+    20261212.
+  - Both pass, as do the unchanged `reader.tsv.gz` `br`/`br-report` cases
+    and every caller's tests.
+- **Full fuzz run (not committed):** `BufferedReaderProbe fuzz 9182736
+  200000` (200,000 cases, seed 9182736) compared through
+  `FROE_WP4A_BUFFERED_FUZZ` on 2026-12-10: 0 divergences.
+- **Not modelled** (unrepresentable in froe's API, or unused): negative
+  `skip` (`IllegalArgumentException: skip value is negative`) and `mark`
+  (`IllegalArgumentException: Read-ahead limit < 0`), out-of-range
+  `read` offsets, `close()` (`IOException: Stream closed` after it); seen
+  once by a scratch probe, not committed.
+- **Similarity review:** pending.
+
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
 - **Spec:** spec-java-regex.md. Base: `develop` at `7df531d`.
@@ -563,6 +613,99 @@ Copy this section for each work package.
     sessions read this file (process.md §6: findings go back only as
     "rewrite region X independently").
 
+## WP4b — Charsets part B
+
+- **Spec:** spec-java-charsets.md, part B (§2.3.4–§2.3.17: the
+  double-byte, EUC, ISO-2022, GB18030, HKSCS, IBM-EUC, ISCII, JIS X 0213
+  and `x-JISAutoDetect` families; REPLACE/REPORT, flush, and the order of
+  "error versus full output" under REPORT).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Cut-over:** the first commit `git rm`'d `crates/froe/src/java_charset_legacy/`
+  (with `data/charsets.bin`), unread, and stubbed `java_charset/legacy.rs`.
+  The second commit deleted that stub and routed every multi-byte charset
+  to the new decoders.
+- **Sources consulted:**
+  - the spec, process.md, harness.md and the WP0 harness code;
+  - `questions/wp4a.md`, the WP4a section of this file (current form
+    only), and inventory §1 rows R16–R17 and §4 (for paths only);
+  - the WP4a module (`java_charset/`), which WP4b builds on, and the
+    WP4a probes (`CharsetTablesProbe.java`, `ReaderProbe.java`). The
+    scenario code of `ReaderProbe.java` is copied into
+    `MultiByteReaderProbe.java`;
+  - the Java SE 21 Javadoc of `Charset`, `CharsetDecoder`, `CoderResult`
+    and `InputStreamReader`, and the public descriptions of ISO-2022
+    (RFC 1468, RFC 1922, RFC 1557), EUC and GB18030 (from general
+    knowledge, none fetched);
+  - black-box probes of the pinned image (listed below).
+- **Attestation:** the implementer consulted no input forbidden by
+  process.md §2.1, apart from the incidental exposure listed next:
+  - no OpenJDK source;
+  - no body or history of an R-entry file (`java_charset_legacy/**` was
+    deleted unopened);
+  - neither `GenerateCharsetTables.java` nor any quarantined document;
+  - no dirty-room tool;
+  - no reflection in probes (both pass `lint-probes.sh`).
+- **Incidental exposure:**
+  - To update a stale path, the implementer read
+    `crates/froe/tests/fixtures/java_charset/README.md`. Its old
+    mapping-table section names JDK decoder fields and classes, as the
+    reflection generator dumped them.
+  - The read came after the decoders were written and passing, so it
+    shaped nothing. The section was replaced with a short "retired" note.
+- **Questions asked:** none. Two corrections (§2.3.12 katakana range,
+  §2.3.14 ISCII unmapped and `EF`/`F0` bytes) and two open points (ISCII
+  `reset()`; `Big5` after `x-Big5-Solaris`) are logged in `questions/wp4b.md`.
+- **Design (the implementer's own):**
+  - Every charset is a set of per-state step tables. A table maps each
+    byte path to "need more", "mapped to these units", "malformed or
+    unmappable n", or "shift", each with a flag for overflow-first.
+  - The tables are walked by one loop (`java_charset/steps.rs`). Small
+    state models give the shifting families their state: EBCDIC SO/SI,
+    ISO-2022-JP, -CN and -KR (`multi_byte.rs`).
+  - x-ISCII91 is the probed state machine (`iscii.rs`).
+  - x-JISAutoDetect follows spec §2.3.15 over the ISO-2022-JP, EUC-JP and
+    Shift_JIS step tables (`jis_auto.rs`).
+- **Probe programs:**
+  - `crates/froe/tests/fixtures/clean-room/wp4b-charsets/MultiByteProbe.java`
+    (modes `trie`, `gb18030`, `machine`, `cases`, `iscii`, `fuzz`, and
+    exploration modes);
+  - `MultiByteReaderProbe.java`.
+
+  Both use public API only.
+- **Vector and data files** (all from `wp4b-charsets/vectors.manifest`):
+  - `src/java_charset/data/multi-byte.tsv`: 6,978 rows. These are the
+    step tables of 58 charsets: every state of the shifting families, and
+    paths up to 4 bytes. About 2.4 MB, included in the binary.
+  - `src/java_charset/data/gb18030.tsv`: 354 rows (the GB18030 trie, and
+    its four-byte forms by linear index);
+  - `src/java_charset/data/iscii.tsv`: 217 states of x-ISCII91;
+  - `cases.tsv.gz`: 12,301 cases (hand-picked inputs for every charset,
+    each split at every point);
+  - `iscii-pairs.tsv.gz`: 65,792 cases (every x-ISCII91 byte and byte
+    pair, with the `InputStreamReader` result);
+  - `fuzz-seed-20261212.tsv.gz`: 20,000 cases, seed 20261212;
+  - `reader.tsv.gz`: 20,680 cases (15 charsets, `InputStreamReader` and
+    `BufferedReader`, REPLACE and REPORT, errors and sequences cut by the
+    8192-byte buffer, logged stream calls).
+- **Full fuzz run (not committed):** `MultiByteProbe fuzz 8812026 1000000`
+  (1,000,000 cases, seed 8812026, 32 MB gzipped), compared through
+  `FROE_WP4B_FUZZ` on 2026-12-10.
+  - **Result:** 24 divergences, all in `Big5`; the other 982,731 cases
+    match.
+  - **Cause:** in each of the 24 cases the image decoded one of
+    `F9 D6`–`F9 DC` to a character. That happens only after the same JVM
+    has decoded with `x-Big5-Solaris`; the fuzz run had done so by case
+    118.
+  - **froe's choice:** it implements a fresh JVM's `Big5`, which matches
+    the step tables, `hashes.tsv` and the other 17,245 `Big5` fuzz cases.
+    The cases are listed in `questions/wp4b.md` (O2).
+- **Existing fixtures:** unchanged and passing. These are `hashes.tsv`,
+  `malformed.tsv`, `roundtrip.tsv`, the WP4a corpora, `jdk-decoders.txt`,
+  and the Hunspell, Tika and hyphenation suites.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
+
 ## WP5 — `StreamTokenizer` for the CND lexer (R18)
 
 - **Spec:** spec-java-io-text.md §2.3 (the `Properties` and `URLEncoder`
@@ -690,6 +833,269 @@ Copy this section for each work package.
   unchanged.
 - **Contamination incidents:** none beyond the incidental exposure above.
 - **Similarity review:** pending.
+
+## WP13 — `jdk.xml` limits and the SJSXP reader (R41–R42)
+
+- **Spec:** spec-jdk-xml.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only for
+  the R41–R44 rows (paths, names, callers) and §4.
+- **Cut-over (`4b76207`):** the Xerces ports are kept (Apache-2.0); only
+  the R41–R42 regions were cut, unread, by a script that located items by
+  signature line and printed only line spans and counts:
+  - `tika/xml/state.rs`: the `Limits` struct, its seven constants, the
+    `stax` field and its initialiser;
+  - `tika/xml/entity.rs`: the limit enum and the four limit checks, and
+    the `stax` branches (eight spans);
+  - `tika/xml/sax.rs` `parse_stax`; `tika/xml/document.rs`
+    `refuse_external_dtd`; the two name let-else bodies each in
+    `element.rs` and `document11.rs`; the UCS-2 odd-byte span of
+    `tika/xml/input.rs`;
+  - `HX/reads.rs`: the two recycled-buffer spans; `HX/loads.rs`: the name
+    limit constant, `grouped`, `check_name_limit` and
+    `check_name_before_load`.
+
+  The API was rebuilt from compiler errors and from callers opened by
+  path (`tika/pdf/extract/xfa.rs`, `tika/xml/dtd.rs`, `document.rs`,
+  `HX/content.rs`, `HX/input.rs`, `HX/reader_cases.rs`,
+  `HX/vector_cases.rs`).
+- **Rebuild commit:** `28f141d`.
+- **New code:** `tika/xml/limits.rs`, `tika/xml/stax.rs` and
+  `HX/limits.rs`, plus the call sites in the kept Xerces files
+  (`entity.rs`, `element.rs`, `document11.rs`, `document.rs`, `input.rs`,
+  `sax.rs`, `HX/{content,declarations,entities,input,reads}.rs`).
+- **Incidental exposure:**
+  - The kept `HX/reads.rs` module doc (Apache side, readable) has a
+    paragraph describing the recycled-buffer refusal. It was seen while
+    reading the kept file around the cut spans.
+  - The R41–R42 rows' "JDK origin" column names JDK classes. These are
+    class names only.
+  - The UCS reader choice in `entity.rs` `set_encoding` (a UCS-4 or UCS-2
+    declaration in a UTF-16 document) was rebuilt from public Apache
+    Xerces 2 behaviour, which is an allowed base.
+- **Kept, not part of R41:** `tika/xml/state.rs`'s `Entity` buffer fields
+  (`written`, `fresh`), the pooled character buffer the UCS-2 refusal
+  reads. Inventory lists only `Limits` from `state.rs` under R41, so these
+  stayed in place unread beyond their names. The coordinator should
+  confirm.
+- **Questions asked:** none. Probe findings and four corrections are in
+  `questions/wp13.md`.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp13-jdk-xml/XmlLimitsProbe.java`
+  (Tika 1.28.5 through a `URLClassLoader`, public API only).
+- **Vector files** (all in `wp13-jdk-xml/vectors.manifest`):
+  - `values.tsv`, `values-reduced.tsv`: 30 limit and factory values each,
+    under the defaults and under the lowered system properties;
+  - `cases.tsv.gz`: 264 hand-picked documents (86 `c1`, 92 `c3`, 86 `c4`):
+    expansions, attributes, names, the `StAX` differences, UCS-2 and the
+    C4 size limits;
+  - `reduced.tsv.gz`: 778 documents under lowered limits (expansions 40,
+    total size 600, parameter entity 150, replacement 25);
+  - `pool.tsv`: 8 two-parse sequences on one thread;
+  - `fuzz-seed-20261210.tsv.gz`: 5,000 random entity documents, seed
+    20261210, lowered limits.
+- **Full local parity corpus (not committed):** `XmlLimitsProbe fuzz SEED
+  25000` for seeds 20261211–20261214. 100,000 of 100,000 cases conform
+  (`c1` and `c3`, event counts and limit code). Rerun with the ignored
+  test `tika::xml::limits_probe_tests::the_local_parity_corpus_matches_the_image`
+  (`FROE_WP13_PARITY_CORPUS`).
+- **Refusals (`Undecidable`), each pinned by a vector:**
+  - The `StAX` reader opening an external DTD or entity: `Deployment`.
+  - A UCS-2 document of odd length in the pooled parser: `JvmHistory`.
+  - Hyphenation grammars (C4) whose general entities start more than
+    3,000,000 units in all, or whose declared values pass the parameter
+    (1,000,000) or total (50,000,000) size: `Unsupported`. Expansions,
+    attributes and names in C4 are reproduced exactly, message and
+    location included.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** pending.
+
+## WP14 — Class-name validation and platform-loader resources (R43–R44)
+
+- **Spec:** spec-jdk-classloading.md.
+- **Implementer session and date:** the same clean-room agent session as
+  WP13, 2026-12-10, after the WP13 commit.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK or HotSpot source, no froe port
+  of it or its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. Only the spec, the JVMS and
+  Javadoc named in it, and black-box probes were used.
+- **Cut-over (`30be8fc`):** `osgi/class_name.rs` and its tests were deleted
+  with `git rm` unopened. `builtin_resource` was cut from `osgi/mod.rs` by
+  the blind script (19 lines, span and count only) before the file was
+  opened. The API (`check`, `Checked::{Rejected, Instance, Array}`,
+  `Element::{Primitive, Class}`, `builtin_resource(name, loaders)`) was
+  rebuilt from the compiler errors and the Felix-side callers in
+  `osgi/mod.rs`.
+- **Rebuild commit:** `5bc0282`.
+- **New code:**
+  - `osgi/class_name.rs` and its tests in `osgi/class_name/tests.rs`;
+  - `osgi/platform.rs` (`builtin_resource`, over the recorded tables) and
+    its tests in `osgi/platform/tests.rs`.
+- **Questions asked:** none. Probe findings and three corrections are in
+  `questions/wp14.md`.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp14-jdk-classloading/ClassNameProbe.java`
+  (public API only: a recording `ClassLoader`, `URLClassLoader` over the
+  platform loader, and the `jrt:/` file system).
+- **Vector files** (all in `wp14-jdk-classloading/vectors.manifest`):
+  - `names.tsv.gz`: 1,441 hand-picked names (every unit 0–255 and 15 others
+    in four positions, dot and separator shapes, every descriptor letter,
+    1–300 dimensions, NUL forms, lengths around 65,535 bytes at every cut
+    position);
+  - `fuzz-seed-20261210.tsv.gz`: 20,000 seeded random names, seed
+    20261210;
+  - `resources.tsv.gz`: 30,547 platform-loader lookups (every file of
+    every run-time module, 891 package directories with and without `/`,
+    294 leading-slash names, 25 odd names).
+- **Full local parity corpus (not committed):** `ClassNameProbe fuzz
+  20261211 1000000`, split into ten files of 100,000 cases. 1,000,000 of
+  1,000,000 conform. Rerun with the ignored test
+  `osgi::class_name::tests::the_local_parity_corpus_matches_the_image`
+  (`FROE_WP14_PARITY_CORPUS`).
+- **Divergences kept:**
+  - `java.base`'s `META-INF/services/java.nio.file.spi.FileSystemProvider`:
+    the platform loader finds it, but froe does not carry it. A test pins
+    that `oak-lucene`'s loader cannot reach it.
+  - Class files of JDK packages the table does not record (e.g.
+    `javax.crypto`) are outside the comparison. None of them is reachable
+    from `oak-lucene`'s loader, and the test checks this.
+  - The application loader's side (`Loader::App`, through the system
+    bundle) was not probed separately. It follows the same rules over the
+    table and is covered end to end by the `classpath-resolution`
+    fixtures.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** pending.
+
+## WP8 — Break iteration and casing (R25–R27)
+
+- **Specs:** `spec-java-breakiterator.md`, `spec-java-string-character.md`
+  §3. Built on WP1 (`unicode-foundation.md`, `crate::java::unicode`).
+- **Implementer sessions and dates:** two clean-room agent sessions,
+  2026-12-10. The first worked black-box only and stopped part-way; the
+  second (this entry's author) verified and reused its black-box products,
+  finished the Thai model and landed the code. Base: `develop` at
+  `7891544`.
+- **Sources consulted:** the two specs; process.md, harness.md,
+  unicode-foundation.md and the WP0/WP1 harness and `crate::java::unicode`
+  API; `inventory.md` for R25–R27 paths, names and caller lists only; the
+  Java SE 21 Javadoc of `java.text.BreakIterator` (`getWordInstance`,
+  `setText`, `next`, `current`, `following`, `isBoundary`, `DONE`),
+  `String.toLowerCase(Locale)` and `Character.toLowerCase(int)` (general
+  knowledge, none fetched); `LICENSES/thai-dictionary.txt`; black-box
+  probes of the pinned image (below). The callers were opened by explicit
+  path: `custom/filters/thai/mod.rs`, `custom/filters/mod.rs`,
+  `language/thai/{mod,tests}.rs`, the stemmers `brazilian.rs`,
+  `dutch_stemmer.rs`, `german_stemmer.rs`, `french_stemmer.rs`,
+  `french.rs`, `vectors.rs`, `mod.rs`, the legacy analyzers `mod.rs`,
+  `dutch.rs`, `french.rs`, `hunspell/dictionary.rs`, and `java/mod.rs`.
+- **Attestation:** The implementers did not consult any input forbidden by
+  process.md §2.1, apart from the exposures listed under incidents: no
+  OpenJDK source, no body of an R25–R27 file or its history, no
+  quarantined document, no dirty-room tool (`ThaiJudge.java`,
+  `ThaiBreakData.java`, `WordBreakData.java`, `StemmersJudge.java` were
+  never opened), and no reflection or internal API in probes (the probes
+  pass `lint-probes.sh`).
+- **How the R-entry code was removed without reading it:** the R25–R27
+  files and the old data (`custom/data/jdk/WordBreakIteratorData`,
+  `thai/{WordBreakIteratorData_th,thai_dict}`, stemmers
+  `data/jvm-{word-breaks,characters}.tsv`) were deleted with `git rm`
+  unread. `to_lower_case_root` in the mixed file `hunspell/text.rs` was
+  located by `grep -n` of its signature line and of the `^}` / blank line
+  numbers only, and its span replaced by a script that asserted the
+  bounding lines and printed nothing of the body; the unused import the
+  compiler then named was deleted the same way.
+- **How the iterators were recovered (all black-box, public API):**
+  - Code point classes: a signature probe (how each code point segments
+    alone, doubled, and before, after and between 50 representatives),
+    run for `ROOT` and `th`; code points with one signature form a class.
+    `WordBreakProbe.java classes LOCALE` reproduces it.
+  - Base rules: a DFA over the classes, learned by L*-style membership
+    queries (segmentations of class-representative strings) and
+    equivalence checks against random text; the next boundary is the end
+    of the longest accepted prefix, at least one code point on.
+  - `isBoundary`: probed `following(x)` on fresh instances and
+    `isBoundary` ascending and descending on one instance over 10,000
+    random texts (no order dependence seen); fitted the surrogate-pair
+    rule recorded in `questions/wp8.md`.
+  - Thai: the `th` rules as a second DFA (with a class for the dictionary
+    letters and the `th`-specific class map), plus the dictionary division,
+    fitted in a Python reference model (scratch) against the 9,140 vectors
+    of `thai/boundaries.tsv` and 683,684 further probed texts
+    (dictionary-word concatenations, syllable fuzz, every class pair in
+    `ฯ`/`ล` contexts, random code points); the final model matched all of
+    them before it was ported to Rust.
+  - The Thai word list (31,992 words over a 70-character alphabet) is
+    JDK-derived data, committed under the owner's decision with the
+    licence notice `LICENSES/thai-dictionary.txt`. The first session
+    decoded it from the bytes of the image's `thai_dict` resource (then
+    kept in the tree as data), by inspecting the file's own arrays. That
+    session's decoder describes the resource's binary layout, so it was
+    **not** committed; the coordinator may want the list re-derived in the
+    dirty room and compared. Black-box checks (second session): 31,966 of
+    the 31,992 words segment as one word in the image; the other 26 contain
+    `ๅ`, `ๆ` or `๑`, at which the `th` rules break (for example `ฤๅษี` →
+    1, 2, 4); and the model built on the list reproduces every probed Thai
+    boundary. `tests/fixtures/lucene-language/gen_thai.py`
+    now reads the list instead of the deleted resource (its alphabet is
+    taken in code point order).
+  - Casing: `CasingProbe.java` (`hand`, `context` over every code point,
+    `fuzz`). The JDK's "cased" set for the final-sigma test (General
+    Category Lu/Ll/Lt plus eight fixed ranges) was fitted from the
+    `context` run, which pins it for every code point that can share a
+    word with a sigma; the spec's pointer to the deleted R-entry dump was
+    not followed (`questions/wp8.md`).
+- **New modules:** `crates/froe/src/java/break_iterator/` (`mod.rs`,
+  `tables.rs`, `thai.rs`, `dictionary.rs`, data `word-break.txt` and
+  `thai-words.txt`), `crates/froe/src/java/casing.rs` (+ `casing/`),
+  `language/stemmers/jdk_text.rs` (thin wrappers). Callers re-pointed:
+  Thai filter and analyzer, the stemmers, the legacy French/Dutch
+  analyzers, Hunspell's root lower-casing.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp8-break-casing/WordBreakProbe.java`
+  (modes `hand`, `fuzz LOCALE SEED COUNT`, `classes LOCALE`) and
+  `CasingProbe.java` (`hand`, `context`, `fuzz SEED COUNT`); public API
+  only.
+- **Vector files** (all from `wp8-break-casing/vectors.manifest`):
+  - `word-break-hand.tsv`: 150 cases (50 hand-picked texts; `next` for
+    both locales, `isBoundary` for the base rules);
+  - `root-fuzz-seed-20261212.tsv.gz`: 20,000 cases (10,000 random texts,
+    `next` and `isBoundary`), seed 20261212;
+  - `th-fuzz-seed-20261212.tsv.gz`: 20,000 cases (20,000 random Thai-rich
+    texts, `next`), seed 20261212;
+  - `casing-hand.tsv`: 255 cases (51 strings × 5 locales);
+  - `casing-context.tsv.gz`: 1,070 cases (every code point beside a
+    sigma, as runs; every locale agrees with `ROOT`);
+  - `casing-fuzz-seed-20261212.tsv.gz`: 10,000 cases, seed 20261212.
+- **Full local fuzz (not committed):** compared through `FROE_WP8_FUZZ`
+  (`large_local_fuzz_runs_conform`, release) on 2026-12-10, 0
+  divergences: `WordBreakProbe fuzz root 7340801 200000` (400,000 cases),
+  `WordBreakProbe fuzz th 7340802 200000` (200,000 cases), `CasingProbe
+  fuzz 7340803 300000` (300,000 cases). Exploratory oracle runs (scratch)
+  add 10,000 texts of fresh-instance `following` and ordered `isBoundary`
+  answers and the 31,992-word check above.
+- **Existing fixtures:** pass unchanged, including `thai/boundaries.tsv`
+  (9,140 vectors), the `thai.*` families, `lucene-language/thai/data.z`,
+  stemmers `data.z` and `lower-{tag}.tsv`, and
+  `lower-case-sigma.vectors.txt`.
+- **Contamination incidents:**
+  - First session (reported by the coordinator): a minor exposure — `grep`
+    output that included lines from the old R-entry files. The second
+    session did not see that output and does not know its content; it
+    reused only that session's black-box products (probe outputs, class
+    dumps, the word list, a casing probe draft), after re-verifying them
+    against the image.
+  - Second session, near miss: a `grep` for a module name over
+    `language/stemmers/*.rs` (to find the callers' import lines) also
+    scanned the R files `jvm.rs` and `word_breaks.rs`; their matches were
+    removed by a `grep -v` filter before display, so no line of them was
+    shown. Later searches named caller files explicitly.
+  - An auto-mode guard refused one recursive `grep` over
+    `crates/froe/src`; it never ran.
+- **Similarity review:** pending (analyst).
 
 ## WP17 — Java Sound (R54–R56)
 

@@ -1,0 +1,37 @@
+# probe: XmlLimitsProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+# mode: values
+case_id	input	result	exception_class	exception_message
+values/c1/jdk.xml.entityExpansionLimit	jdk.xml.entityExpansionLimit	20	\N	\N
+values/c3/jdk.xml.entityExpansionLimit	jdk.xml.entityExpansionLimit	64000	\N	\N
+values/c4/jdk.xml.entityExpansionLimit	jdk.xml.entityExpansionLimit	64000	\N	\N
+values/c1/jdk.xml.elementAttributeLimit	jdk.xml.elementAttributeLimit	10000	\N	\N
+values/c3/jdk.xml.elementAttributeLimit	jdk.xml.elementAttributeLimit	10000	\N	\N
+values/c4/jdk.xml.elementAttributeLimit	jdk.xml.elementAttributeLimit	10000	\N	\N
+values/c1/jdk.xml.totalEntitySizeLimit	jdk.xml.totalEntitySizeLimit	50000000	\N	\N
+values/c3/jdk.xml.totalEntitySizeLimit	jdk.xml.totalEntitySizeLimit	50000000	\N	\N
+values/c4/jdk.xml.totalEntitySizeLimit	jdk.xml.totalEntitySizeLimit	50000000	\N	\N
+values/c1/jdk.xml.maxParameterEntitySizeLimit	jdk.xml.maxParameterEntitySizeLimit	1000000	\N	\N
+values/c3/jdk.xml.maxParameterEntitySizeLimit	jdk.xml.maxParameterEntitySizeLimit	1000000	\N	\N
+values/c4/jdk.xml.maxParameterEntitySizeLimit	jdk.xml.maxParameterEntitySizeLimit	1000000	\N	\N
+values/c1/jdk.xml.entityReplacementLimit	jdk.xml.entityReplacementLimit	3000000	\N	\N
+values/c3/jdk.xml.entityReplacementLimit	jdk.xml.entityReplacementLimit	3000000	\N	\N
+values/c4/jdk.xml.entityReplacementLimit	jdk.xml.entityReplacementLimit	3000000	\N	\N
+values/c1/jdk.xml.maxXMLNameLimit	jdk.xml.maxXMLNameLimit	1000	\N	\N
+values/c3/jdk.xml.maxXMLNameLimit	jdk.xml.maxXMLNameLimit	1000	\N	\N
+values/c4/jdk.xml.maxXMLNameLimit	jdk.xml.maxXMLNameLimit	1000	\N	\N
+values/c1/jdk.xml.maxGeneralEntitySizeLimit	jdk.xml.maxGeneralEntitySizeLimit	0	\N	\N
+values/c3/jdk.xml.maxGeneralEntitySizeLimit	jdk.xml.maxGeneralEntitySizeLimit	0	\N	\N
+values/c4/jdk.xml.maxGeneralEntitySizeLimit	jdk.xml.maxGeneralEntitySizeLimit	0	\N	\N
+values/c1/jdk.xml.maxElementDepth	jdk.xml.maxElementDepth	0	\N	\N
+values/c3/jdk.xml.maxElementDepth	jdk.xml.maxElementDepth	0	\N	\N
+values/c4/jdk.xml.maxElementDepth	jdk.xml.maxElementDepth	0	\N	\N
+values/c3/javax.xml.stream.isNamespaceAware	javax.xml.stream.isNamespaceAware	true	\N	\N
+values/c3/javax.xml.stream.isCoalescing	javax.xml.stream.isCoalescing	false	\N	\N
+values/c3/javax.xml.stream.isReplacingEntityReferences	javax.xml.stream.isReplacingEntityReferences	true	\N	\N
+values/c3/javax.xml.stream.supportDTD	javax.xml.stream.supportDTD	true	\N	\N
+values/c3/javax.xml.stream.isSupportingExternalEntities	javax.xml.stream.isSupportingExternalEntities	true	\N	\N
+values/c3/http://javax.xml.XMLConstants/property/accessExternalDTD	http://javax.xml.XMLConstants/property/accessExternalDTD	all	\N	\N
+# end: 30

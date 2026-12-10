@@ -12,7 +12,7 @@
 //! Written clean-room; no JDK or prior-port source consulted.
 
 use super::CoderResult;
-use super::legacy::LegacyDecoder;
+use super::multi_byte::Family;
 use super::names::Entry;
 use super::table::Table;
 use super::utf8::Utf8;
@@ -36,6 +36,12 @@ pub(crate) trait DecodeLoop {
 
     /// Back to the state a new decoder starts in.
     fn reset(&mut self) {}
+
+    /// Writes what the decoder still holds back (`flush`); underflow once
+    /// written, overflow if it does not fit.
+    fn flush(&mut self, _output: &mut [u16], _written: &mut usize) -> CoderResult {
+        CoderResult::Underflow
+    }
 }
 
 /// How an entry decodes: its family and parameters.
@@ -49,8 +55,8 @@ pub(crate) enum Kind {
     Utf16(Bom16),
     /// The UTF-32 variants.
     Utf32(Bom32),
-    /// A family still decoded by the earlier port.
-    Legacy,
+    /// A multi-byte family.
+    MultiByte(Family),
 }
 
 impl Kind {
@@ -69,19 +75,17 @@ impl Kind {
             "UTF-32" => Self::Utf32(Bom32::Detect),
             "UTF-32BE" | "X-UTF-32BE-BOM" => Self::Utf32(Bom32::Own { little: false }),
             "UTF-32LE" | "X-UTF-32LE-BOM" => Self::Utf32(Bom32::Own { little: true }),
-            _ => Self::Legacy,
+            _ => Self::MultiByte(
+                Family::of(name)
+                    .unwrap_or_else(|| panic!("the charset {name} has no decoder family")),
+            ),
         }
     }
 }
 
-enum Engine {
-    Native(Box<dyn DecodeLoop>),
-    Legacy(LegacyDecoder),
-}
-
 /// A charset's decoder with its error action.
 pub(crate) struct CharsetDecoder {
-    engine: Engine,
+    inner: Box<dyn DecodeLoop>,
     report: bool,
 }
 
@@ -92,14 +96,14 @@ impl CharsetDecoder {
     /// A fresh decoder for `entry`, reporting errors when `report`, else
     /// replacing them.
     pub(super) fn new(entry: &'static Entry, report: bool) -> Self {
-        let engine = match entry.kind {
-            Kind::Table(index) => Engine::Native(Box::new(Table::get(index))),
-            Kind::Utf8 { cesu } => Engine::Native(Box::new(Utf8::new(cesu))),
-            Kind::Utf16(bom) => Engine::Native(Box::new(Utf16::new(bom))),
-            Kind::Utf32(bom) => Engine::Native(Box::new(Utf32::new(bom))),
-            Kind::Legacy => Engine::Legacy(LegacyDecoder::new(entry.name, report)),
+        let inner: Box<dyn DecodeLoop> = match entry.kind {
+            Kind::Table(index) => Box::new(Table::get(index)),
+            Kind::Utf8 { cesu } => Box::new(Utf8::new(cesu)),
+            Kind::Utf16(bom) => Box::new(Utf16::new(bom)),
+            Kind::Utf32(bom) => Box::new(Utf32::new(bom)),
+            Kind::MultiByte(family) => family.decoder(entry.name),
         };
-        Self { engine, report }
+        Self { inner, report }
     }
 
     /// `decode(in, out, endOfInput)` over `input[*read..]` and
@@ -115,14 +119,8 @@ impl CharsetDecoder {
         written: &mut usize,
         end_of_input: bool,
     ) -> CoderResult {
-        let inner = match &mut self.engine {
-            Engine::Legacy(legacy) => {
-                return legacy.decode(input, read, output, written, end_of_input);
-            }
-            Engine::Native(inner) => inner,
-        };
         loop {
-            let mut result = inner.decode(input, read, output, written);
+            let mut result = self.inner.decode(input, read, output, written);
             if result == CoderResult::Underflow && end_of_input && *read < input.len() {
                 result = CoderResult::Malformed(input.len() - *read);
             }
@@ -142,21 +140,15 @@ impl CharsetDecoder {
         }
     }
 
-    /// `flush(out)`: only a decoder that holds a character back writes
-    /// anything.
+    /// `flush(out)`: only a decoder that holds a character back
+    /// (`x-ISCII91`) writes anything.
     pub(crate) fn flush(&mut self, output: &mut [u16], written: &mut usize) -> CoderResult {
-        match &mut self.engine {
-            Engine::Legacy(legacy) => legacy.flush(output, written),
-            Engine::Native(_) => CoderResult::Underflow,
-        }
+        self.inner.flush(output, written)
     }
 
     /// `reset()`: back to the initial state.
     pub(crate) fn reset(&mut self) {
-        match &mut self.engine {
-            Engine::Legacy(legacy) => legacy.reset(),
-            Engine::Native(inner) => inner.reset(),
-        }
+        self.inner.reset();
     }
 
     /// `CharsetDecoder.decode(ByteBuffer)` (and `new String`) over all of

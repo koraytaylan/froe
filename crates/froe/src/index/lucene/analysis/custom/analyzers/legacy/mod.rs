@@ -5,14 +5,13 @@
 //!
 //! Both filters stem every token not marked as a keyword and replace the
 //! term when the stem differs. Both stemmers lower-case the term with
-//! `String.toLowerCase` ([`lower_case`]); the French one keeps terms with
+//! `String.toLowerCase` ([`crate::java::to_lower_case`]); the French one keeps terms with
 //! anything but letters, or an upper-case letter after the first, as they
 //! are, the Dutch one returns those lower-cased, and returns the default
 //! stem dictionary's entry for a term it holds.
 
 mod dutch;
 mod french;
-mod lower_case;
 
 use super::super::error::AnalysisResult;
 use super::super::stream::{Attributes, TokenStream, delegate_to_input};

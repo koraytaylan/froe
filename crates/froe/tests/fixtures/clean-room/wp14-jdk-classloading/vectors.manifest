@@ -1,0 +1,6 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE                 OUTPUT                                   ARGS
+ClassNameProbe.java     names.tsv.gz                             names
+ClassNameProbe.java     fuzz-seed-20261210.tsv.gz                fuzz 20261210 20000
+ClassNameProbe.java     resources.tsv.gz                         resources

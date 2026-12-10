@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 
 use super::input::{Reader, Rewindable};
+use super::limits::Limits;
+pub(super) use super::limits::{ELEMENT_ATTRIBUTE_LIMIT, MAX_NAME_LIMIT};
 use super::sax::ContentHandler;
 use super::{Error, Result};
 
@@ -314,32 +316,6 @@ impl Namespaces {
     }
 }
 
-/// `XMLLimitAnalyzer` with the image's `XMLSecurityManager` limits under
-/// secure processing (`entityExpansionLimit` set to 20 by Tika).
-#[derive(Default)]
-pub(super) struct Limits {
-    pub(super) expansion: i64,
-    pub(super) total_entity_size: i64,
-    pub(super) entity_replacement: i64,
-    pub(super) parameter_sizes: HashMap<String, i64>,
-    pub(super) parameter_max: i64,
-}
-
-/// Tika's `MAX_ENTITY_EXPANSIONS`.
-pub(super) const ENTITY_EXPANSION_LIMIT: i64 = 20;
-/// `jdk.xml.entityExpansionLimit`'s default, which a `StAX` reader keeps.
-pub(super) const STAX_ENTITY_EXPANSION_LIMIT: i64 = 64_000;
-/// `jdk.xml.elementAttributeLimit`.
-pub(super) const ELEMENT_ATTRIBUTE_LIMIT: usize = 10_000;
-/// `jdk.xml.totalEntitySizeLimit`.
-pub(super) const TOTAL_ENTITY_SIZE_LIMIT: i64 = 50_000_000;
-/// `jdk.xml.maxParameterEntitySizeLimit`.
-pub(super) const PARAMETER_ENTITY_SIZE_LIMIT: i64 = 1_000_000;
-/// `jdk.xml.entityReplacementLimit`.
-pub(super) const ENTITY_REPLACEMENT_LIMIT: i64 = 3_000_000;
-/// `jdk.xml.maxXMLNameLimit`.
-pub(super) const MAX_NAME_LIMIT: usize = 1000;
-
 /// One parse.
 #[allow(
     clippy::struct_excessive_bools,
@@ -410,10 +386,8 @@ pub(super) struct Parser<'p, 's> {
     pub(super) in_cdata_section: bool,
     /// `fCreateEntityRefNodes`: references in content stay unexpanded.
     pub(super) entity_reference_nodes: bool,
-    /// The `StAX` reader `XMLInputFactory.newFactory()` makes for
-    /// `XMLReaderUtils.getXMLInputFactory()`: fresh buffers, the JDK's
-    /// own entity expansion limit, and external DTDs and entities refused
-    /// by `accessExternalDTD`.
+    /// Whether this is the `StAX` reader Tika's `ParseContext` makes
+    /// (spec-jdk-xml.md §3), not `parseSAX`'s pooled parser.
     pub(super) stax: bool,
 }
 

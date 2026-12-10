@@ -337,15 +337,6 @@ impl Parser<'_, '_> {
         Ok(true)
     }
 
-    /// A `StAX` reader loads the external subset after the internal one,
-    /// and the image's `accessExternalDTD` refuses every protocol.
-    fn refuse_external_dtd(&self) -> Result<()> {
-        if self.stax && self.has_external_dtd {
-            return fatal("AccessExternalDTD");
-        }
-        Ok(())
-    }
-
     /// `DTDDriver.next()` for the internal subset.
     fn dtd_driver(&mut self) -> Result<Event> {
         self.entity_handler = super::state::EntityHandler::None;
@@ -795,8 +786,7 @@ impl Parser<'_, '_> {
             let entity = self.cur()?.name.clone();
             self.check_declared_entity_limit(false, &entity, 1)?;
             self.content_buffer.push(u16::from(c));
-            self.emit_characters(&[u16::from(c)])?;
-            self.built_in_handled = true;
+            self.deliver_built_in(u16::from(c))?;
             self.state = State::BuiltInRefs;
             return Ok(());
         }

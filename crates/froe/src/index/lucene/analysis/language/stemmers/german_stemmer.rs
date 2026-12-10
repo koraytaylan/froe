@@ -11,7 +11,7 @@
 //! kept.
 
 use super::buffer::{unit, unit_char};
-use super::jvm::{is_letter, lower_case_with_locale};
+use super::jdk_text::{is_letter, lower_case_with_locale};
 
 /// `GermanStemmer.stem`.
 pub(super) fn stem(term: &[u16]) -> Vec<u16> {

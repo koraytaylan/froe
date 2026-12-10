@@ -4,7 +4,7 @@
 //! `java.io.BufferedReader` read models every streamed consumer shares.
 //!
 //! Specification: `docs/clean-room/spec-java-charsets.md` (part A, work
-//! package `WP4a`). Public references: the Java SE 21 Javadoc of
+//! package `WP4a`; part B, `WP4b`). Public references: the Java SE 21 Javadoc of
 //! `java.nio.charset.Charset`, `CharsetDecoder`, `CoderResult`,
 //! `java.io.InputStreamReader` and `java.io.BufferedReader`; the Unicode
 //! Standard ch. 3 (UTF-8, UTF-16, UTF-32), RFC 3629, RFC 2781 and Unicode
@@ -19,18 +19,23 @@
 //! `data/single-byte.tsv`) and the Unicode family (UTF-8, CESU-8, the
 //! UTF-16 and UTF-32 variants). The multi-byte families (double-byte,
 //! EUC, ISO-2022, GB18030, HKSCS, ISCII, JIS X 0213, `x-JISAutoDetect`)
-//! are still the earlier port's (`crate::java_charset_legacy`), driven
-//! here only through its `CharsetDecoder`; the decoder framework
-//! (`decoder::DecodeLoop`) is what their clean-room replacement plugs
-//! into.
+//! are in `multi_byte`: step tables probed by
+//! `tests/fixtures/clean-room/wp4b-charsets/MultiByteProbe.java`
+//! (`data/multi-byte.tsv`, `data/gb18030.tsv`, `data/iscii.tsv`), walked
+//! by `steps`, with the shifting state of each family modelled from the
+//! probes.
 
 mod buffered;
 mod decoder;
-mod legacy;
+mod iscii;
+mod jis_auto;
+mod multi_byte;
 mod names;
 pub(crate) mod reader;
+mod steps;
 pub(crate) mod stream;
 mod table;
+mod trie;
 mod utf16;
 mod utf32;
 mod utf8;
