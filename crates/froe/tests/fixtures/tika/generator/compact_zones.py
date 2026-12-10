@@ -64,7 +64,7 @@ def main():
             if len(parts) != 3 or parts[0] != parts[1]:
                 continue
             out.append('%s\t%s' % (parts[0], parts[2][1:]))
-    open(sys.argv[2], 'w').write('\n'.join(out) + '\n')
+    open(sys.argv[2], 'w').write('\n'.join(line.rstrip('\t') for line in out) + '\n')
 
 
 main()
