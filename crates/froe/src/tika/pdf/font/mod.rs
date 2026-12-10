@@ -25,13 +25,13 @@
 //! subroutines nested past 200 calls and an OpenType `CFF ` table
 //! reaching more than 64 MiB past the program's end.
 
-mod affine;
 mod cff;
 mod charstring;
 mod cid;
 mod cid_metrics;
 mod composite;
 mod descriptor;
+mod geom;
 pub(crate) mod java;
 mod mapper;
 mod simple;
