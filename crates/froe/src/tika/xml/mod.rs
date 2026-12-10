@@ -18,7 +18,6 @@
 
 mod chars;
 mod chars11;
-mod decoder;
 mod document;
 mod document11;
 mod dtd;
@@ -26,6 +25,7 @@ mod element;
 mod encodings;
 mod entity;
 mod input;
+mod java_reader;
 pub(crate) mod leaf;
 mod markup;
 mod pipeline;

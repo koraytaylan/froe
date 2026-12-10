@@ -42,7 +42,7 @@ mod tests;
 
 use crate::java_charset::Charset;
 pub use crate::java_charset::stream::Availability;
-use crate::java_charset::stream::{BufferedReader, ByteStream, StreamDecoder};
+use crate::java_charset::stream::{ByteStream, TextReader};
 use csv_sniffer::Sniffed;
 use media_type::MediaType;
 
@@ -202,10 +202,8 @@ impl TextExtractor {
         }) else {
             return ExtractedText::error();
         };
-        let mut reader = BufferedReader::new(StreamDecoder::new(
-            ByteStream::new(bytes, availability),
-            charset.new_decoder(),
-        ));
+        let mut reader =
+            TextReader::new(ByteStream::new(bytes, availability), charset.new_decoder());
         // `AutoDetectReader`: drop a leading U+FEFF.
         reader.mark(1);
         if reader.read() != Some(0xfeff) {
@@ -230,7 +228,7 @@ impl TextExtractor {
     }
 
     /// `handleText`'s XHTML document, bounded by the write limit.
-    fn document(&self, reader: &mut BufferedReader<'_>) -> ExtractedText {
+    fn document(&self, reader: &mut TextReader<'_>) -> ExtractedText {
         if self.write_limit < -1 {
             // `WriteOutContentHandler` writes a negative length:
             // `IndexOutOfBoundsException`, not the write limit.
@@ -307,7 +305,7 @@ pub(crate) fn text_and_csv_over(
     let Some(charset) = detect_charset(bytes, parsed.as_ref()) else {
         return TextAndCsv::NoCharset;
     };
-    let mut reader = BufferedReader::new(StreamDecoder::new(stream, charset.new_decoder()));
+    let mut reader = TextReader::new(stream, charset.new_decoder());
     reader.mark(1);
     let first = reader.read();
     if reader.input().threw() {

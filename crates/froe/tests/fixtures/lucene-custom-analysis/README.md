@@ -78,8 +78,8 @@ them in `FULL_VECTORS`:
   `docs/analysis/lucene-thai-word-filter.md`), `CollationData.java` (the
   JDK 21 collation rules of every locale bundle, plus `collation-locales.txt`, the
   image's bundle resolution for 8680 locale triples; see
-  `docs/analysis/lucene-collation.md`; its normalization output is no
-  longer kept, see `crates/froe/src/java/unicode/`),
+  `docs/analysis/lucene-collation.md`; it no longer writes the normalization
+  data, which `crates/froe/src/java/unicode/` replaced),
   `jflex_tables.py` (the JFlex scanner tables from the 4.7.2 generated
   sources), `gen_ascii_folding.py` (`ASCIIFoldingFilter`'s mapping) and
   `gen_analyzer_words.py` (the stop-word arrays of the German, French and

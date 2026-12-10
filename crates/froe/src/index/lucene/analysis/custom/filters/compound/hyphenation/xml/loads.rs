@@ -89,7 +89,7 @@ impl Scanner<'_> {
     /// `checkBeforeLoad`: a name that has `length` characters (from its
     /// colon, once it has one) when it reaches the buffer's end, checked
     /// before the load. Every reader of the image is followed
-    /// (`super::java_reads` for the JDK's); an entity without a model (an
+    /// (`super::jdk_reader` for the JDK's); an entity without a model (an
     /// internal one, or a stand-in charset's) has no buffer end.
     pub(super) fn check_name_before_load(
         &self,
