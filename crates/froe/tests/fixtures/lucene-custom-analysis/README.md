@@ -102,8 +102,8 @@ deprecated stemmers no factory exposes, over French and Dutch suffix
 combinations and capital-sigma words.
 `lower-case-sigma.vectors.txt` holds `String.toLowerCase` (nl_NL, fr_FR) and the
 nl_NL word instance's boundaries over capital-sigma contexts: inputs from
-`python3 gen_sigma_inputs.py lower-case-sigma.inputs.txt`, vectors and the
-base `WordBreakIteratorData` from `./run.sh WordBreakData <out dir>
+`python3 gen_sigma_inputs.py lower-case-sigma.inputs.txt`, vectors (and a
+copy of base word-break data froe no longer keeps) from `./run.sh WordBreakData <out dir>
 /fixture/lower-case-sigma.inputs.txt /fixture/lower-case-sigma.vectors.txt`.
 
 `gen-image-fs/` boots the pinned image (`start.sh`) and records the Sling process's

@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use super::jvm::{is_letter, lower_case_with_locale};
+use super::jdk_text::{is_letter, lower_case_with_locale};
 
 /// `DutchAnalyzer.DEFAULT_STEM_DICT`.
 pub(crate) fn default_dictionary() -> HashMap<Vec<u16>, Vec<u16>> {

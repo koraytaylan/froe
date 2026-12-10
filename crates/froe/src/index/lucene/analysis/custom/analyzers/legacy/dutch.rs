@@ -9,7 +9,7 @@
 
 use super::super::super::error::{AnalysisResult, JavaException};
 use super::super::super::jdk_character::is_letter;
-use super::lower_case::java_lower_case;
+use crate::java::to_lower_case;
 
 /// `DutchAnalyzer.DEFAULT_STEM_DICT`, which the `(Version)` constructor
 /// hands the stemmer before 3.1.
@@ -88,7 +88,7 @@ pub(crate) struct DutchStemmer {
 impl DutchStemmer {
     /// `DutchStemmer.stem(term)`.
     pub(crate) fn stem(&mut self, term: &[u16]) -> AnalysisResult<Vec<u16>> {
-        let term = java_lower_case(term);
+        let term = to_lower_case(term);
         if !term.iter().all(|&unit| is_letter(u32::from(unit))) {
             return Ok(term);
         }

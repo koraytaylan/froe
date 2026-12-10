@@ -11,7 +11,7 @@
 //! `-iu` are listed twice.
 
 use super::buffer::{unit, unit_char};
-use super::jvm::{is_letter, lower_case_with_locale};
+use super::jdk_text::{is_letter, lower_case_with_locale};
 
 /// Which region a step-1 suffix must also end.
 #[derive(Clone, Copy)]

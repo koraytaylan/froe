@@ -5,80 +5,26 @@
 Writes <work-dir>/in/thai/*.txt and two jobs files: <work-dir>/jobs-thai.tsv
 for LanguageJudge (thaiword factory jobs) and <work-dir>/jobs-thai-judge.tsv
 for thai/ThaiJudge.java (raw boundaries, explicit-offset streams). Outputs go
-to <work-dir>/out/thai/. Words come from the image JDK's own thai_dict, which
-froe embeds (crates/froe/src/.../custom/data/jdk/thai/thai_dict), decoded here.
+to <work-dir>/out/thai/. Words come from the image JDK's own Thai word list,
+which froe embeds (crates/froe/src/java/break_iterator/thai-words.txt).
 """
 
 import os
 import random
-import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DICT = os.path.join(
-    HERE, "..", "..", "..", "src", "index", "lucene", "analysis", "custom", "data", "jdk", "thai", "thai_dict"
+    HERE, "..", "..", "..", "src", "java", "break_iterator", "thai-words.txt"
 )
 
 
-class Reader:
-    def __init__(self, data):
-        self.data, self.at = data, 0
-
-    def take(self, fmt, count=1):
-        size = struct.calcsize(">" + fmt) * count
-        values = struct.unpack_from(">" + fmt * count, self.data, self.at)
-        self.at += size
-        return values
-
-    def int(self):
-        return self.take("i")[0]
-
-
 def decode_dictionary():
-    """BreakDictionary.setupDictionary, then every word of the trie."""
-    r = Reader(open(DICT, "rb").read())
-    assert r.int() == 1
-    r.int()
-    indices = r.take("h", r.int())
-    values = r.take("b", r.int())
-    cols = r.int()
-    r.int()
-    row_index = r.take("h", r.int())
-    flags_index = r.take("h", r.int())
-    flags = r.take("i", r.int())
-    shifts = r.take("b", r.int())
-    table = r.take("h", r.int())
-
-    def column(ch):
-        return values[(indices[ch >> 7] & 0xFFFF) + (ch & 0x7F)]
-
-    def populated(row, col):
-        f = flags_index[row]
-        if f < 0:
-            return col == -f
-        word = flags[f + (col >> 5)]
-        return (word >> (col & 0x1F)) & 1 == 1
-
-    def next_state(row, col):
-        if not populated(row, col):
-            return 0
-        return table[row_index[row] * cols + col + shifts[row]]
-
-    alphabet = [ch for ch in range(0x10000) if column(ch) > 0]
-    words = []
-
-    def walk(state, prefix):
-        if len(prefix) > 40:
-            return
-        if prefix and next_state(state, 0) == -1:
-            words.append(prefix)
-        for ch in alphabet:
-            nxt = next_state(state, column(ch))
-            if nxt > 0:
-                walk(nxt, prefix + chr(ch))
-
-    walk(0, "")
-    return sorted(words), [chr(ch) for ch in alphabet]
+    """The image's Thai word list (froe's `src/java/break_iterator/thai-words.txt`)
+    and its alphabet, in code point order."""
+    with open(DICT, encoding="utf-8") as listed:
+        words = sorted(line for line in listed.read().split("\n") if line and not line.startswith("#"))
+    return words, sorted({ch for word in words for ch in word})
 
 
 SAFE = set(range(0x20, 0x7F)) - {ord("\\"), ord("~"), ord("@"), ord("!")}
