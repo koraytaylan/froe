@@ -235,6 +235,26 @@ fn random_uris_parse_as_in_the_image() {
 }
 
 #[test]
+fn lone_surrogates_in_every_uri_part_parse_as_in_the_image() {
+    check("uri-lone.tsv.gz", uri_case);
+}
+
+#[test]
+fn sampled_supplementary_code_points_in_every_uri_part_parse_as_in_the_image() {
+    check("uri-supplementary-step-4099.tsv.gz", uri_case);
+}
+
+#[test]
+fn lone_surrogates_in_every_url_part_parse_as_in_the_image() {
+    check("url-lone.tsv.gz", url_case);
+}
+
+#[test]
+fn sampled_supplementary_code_points_in_every_url_part_parse_as_in_the_image() {
+    check("url-supplementary-step-4099.tsv.gz", url_case);
+}
+
+#[test]
 fn hand_picked_references_resolve_as_in_the_image() {
     check("resolve.tsv.gz", resolve_case);
 }
@@ -312,10 +332,13 @@ fn the_local_parity_corpus_matches_the_image() {
         .expect("readable corpus directory")
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "tsv"))
+        .filter(|path| {
+            let name = path.to_string_lossy();
+            name.ends_with(".tsv") || name.ends_with(".tsv.gz")
+        })
         .collect();
     entries.sort();
-    assert!(!entries.is_empty(), "no *.tsv in {directory}");
+    assert!(!entries.is_empty(), "no *.tsv or *.tsv.gz in {directory}");
     for path in entries {
         let name = path
             .file_name()
@@ -330,7 +353,16 @@ fn the_local_parity_corpus_matches_the_image() {
         } else {
             continue;
         };
-        let content = std::fs::read_to_string(&path).expect("readable corpus file");
+        let bytes = std::fs::read(&path).expect("readable corpus file");
+        let bytes = if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"))
+        {
+            clean_room::gzip::gunzip(&bytes).unwrap_or_else(|error| panic!("{name}: {}", error.0))
+        } else {
+            bytes
+        };
+        let content = String::from_utf8(bytes).expect("UTF-8 corpus");
         let file = VectorFile::parse(&name, &content).unwrap_or_else(|reason| panic!("{reason}"));
         let comparison = file.compare(implementation);
         eprintln!(

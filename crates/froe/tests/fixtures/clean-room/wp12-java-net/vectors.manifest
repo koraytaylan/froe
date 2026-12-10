@@ -5,11 +5,15 @@ NetProbe.java  uri.tsv.gz                              uri
 NetProbe.java  uri-sweep-0000-02ff.tsv.gz              uri-sweep 0 2ff 1
 NetProbe.java  uri-sweep-0300-ffff-step-251.tsv.gz     uri-sweep 300 ffff 251
 NetProbe.java  uri-fuzz-seed-20261210.tsv.gz           uri-fuzz 20261210 20000
+NetProbe.java  uri-lone.tsv.gz                         uri-lone
+NetProbe.java  uri-supplementary-step-4099.tsv.gz      uri-supplementary 10000 10ffff 4099
 NetProbe.java  resolve.tsv.gz                          resolve
 NetProbe.java  resolve-fuzz-seed-20261210.tsv.gz       resolve-fuzz 20261210 20000
 NetProbe.java  url.tsv.gz                              url
 NetProbe.java  url-sweep-0000-02ff.tsv.gz              url-sweep 0 2ff 1
 NetProbe.java  url-sweep-0300-ffff-step-251.tsv.gz     url-sweep 300 ffff 251
+NetProbe.java  url-lone.tsv.gz                         url-lone
+NetProbe.java  url-supplementary-step-4099.tsv.gz      url-supplementary 10000 10ffff 4099
 NetProbe.java  url-fuzz-seed-20261210.tsv.gz           url-fuzz 20261210 20000
 NetProbe.java  open.tsv.gz                             open
 NetProbe.java  open-fuzz-seed-20261210.tsv.gz          open-fuzz 20261210 10000
