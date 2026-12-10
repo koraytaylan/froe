@@ -14,6 +14,7 @@ wait for the package to land.
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Pending (analyst) |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Pending |
+| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
 
 ## Detail template
 
@@ -422,3 +423,129 @@ Copy this section for each work package.
   delegates to `java_number::double_to_string` (Oak writes Java's text).
 - **Contamination incidents:** none.
 - **Similarity review:** pending.
+
+## WP8 — Break iteration and casing (R25–R27)
+
+- **Specs:** `spec-java-breakiterator.md`, `spec-java-string-character.md`
+  §3. Built on WP1 (`unicode-foundation.md`, `crate::java::unicode`).
+- **Implementer sessions and dates:** two clean-room agent sessions,
+  2026-12-10. The first worked black-box only and stopped part-way; the
+  second (this entry's author) verified and reused its black-box products,
+  finished the Thai model and landed the code. Base: `develop` at
+  `7891544`.
+- **Sources consulted:** the two specs; process.md, harness.md,
+  unicode-foundation.md and the WP0/WP1 harness and `crate::java::unicode`
+  API; `inventory.md` for R25–R27 paths, names and caller lists only; the
+  Java SE 21 Javadoc of `java.text.BreakIterator` (`getWordInstance`,
+  `setText`, `next`, `current`, `following`, `isBoundary`, `DONE`),
+  `String.toLowerCase(Locale)` and `Character.toLowerCase(int)` (general
+  knowledge, none fetched); `LICENSES/thai-dictionary.txt`; black-box
+  probes of the pinned image (below). The callers were opened by explicit
+  path: `custom/filters/thai/mod.rs`, `custom/filters/mod.rs`,
+  `language/thai/{mod,tests}.rs`, the stemmers `brazilian.rs`,
+  `dutch_stemmer.rs`, `german_stemmer.rs`, `french_stemmer.rs`,
+  `french.rs`, `vectors.rs`, `mod.rs`, the legacy analyzers `mod.rs`,
+  `dutch.rs`, `french.rs`, `hunspell/dictionary.rs`, and `java/mod.rs`.
+- **Attestation:** The implementers did not consult any input forbidden by
+  process.md §2.1, apart from the exposures listed under incidents: no
+  OpenJDK source, no body of an R25–R27 file or its history, no
+  quarantined document, no dirty-room tool (`ThaiJudge.java`,
+  `ThaiBreakData.java`, `WordBreakData.java`, `StemmersJudge.java` were
+  never opened), and no reflection or internal API in probes (the probes
+  pass `lint-probes.sh`).
+- **How the R-entry code was removed without reading it:** the R25–R27
+  files and the old data (`custom/data/jdk/WordBreakIteratorData`,
+  `thai/{WordBreakIteratorData_th,thai_dict}`, stemmers
+  `data/jvm-{word-breaks,characters}.tsv`) were deleted with `git rm`
+  unread. `to_lower_case_root` in the mixed file `hunspell/text.rs` was
+  located by `grep -n` of its signature line and of the `^}` / blank line
+  numbers only, and its span replaced by a script that asserted the
+  bounding lines and printed nothing of the body; the unused import the
+  compiler then named was deleted the same way.
+- **How the iterators were recovered (all black-box, public API):**
+  - Code point classes: a signature probe (how each code point segments
+    alone, doubled, and before, after and between 50 representatives),
+    run for `ROOT` and `th`; code points with one signature form a class.
+    `WordBreakProbe.java classes LOCALE` reproduces it.
+  - Base rules: a DFA over the classes, learned by L*-style membership
+    queries (segmentations of class-representative strings) and
+    equivalence checks against random text; the next boundary is the end
+    of the longest accepted prefix, at least one code point on.
+  - `isBoundary`: probed `following(x)` on fresh instances and
+    `isBoundary` ascending and descending on one instance over 10,000
+    random texts (no order dependence seen); fitted the surrogate-pair
+    rule recorded in `questions/wp8.md`.
+  - Thai: the `th` rules as a second DFA (with a class for the dictionary
+    letters and the `th`-specific class map), plus the dictionary division,
+    fitted in a Python reference model (scratch) against the 9,140 vectors
+    of `thai/boundaries.tsv` and 683,684 further probed texts
+    (dictionary-word concatenations, syllable fuzz, every class pair in
+    `ฯ`/`ล` contexts, random code points); the final model matched all of
+    them before it was ported to Rust.
+  - The Thai word list (31,992 words over a 70-character alphabet) is
+    JDK-derived data, committed under the owner's decision with the
+    licence notice `LICENSES/thai-dictionary.txt`. The first session
+    decoded it from the bytes of the image's `thai_dict` resource (then
+    kept in the tree as data), by inspecting the file's own arrays. That
+    session's decoder describes the resource's binary layout, so it was
+    **not** committed; the coordinator may want the list re-derived in the
+    dirty room and compared. Black-box checks (second session): 31,966 of
+    the 31,992 words segment as one word in the image; the other 26 contain
+    `ๅ`, `ๆ` or `๑`, at which the `th` rules break (for example `ฤๅษี` →
+    1, 2, 4); and the model built on the list reproduces every probed Thai
+    boundary. `tests/fixtures/lucene-language/gen_thai.py`
+    now reads the list instead of the deleted resource (its alphabet is
+    taken in code point order).
+  - Casing: `CasingProbe.java` (`hand`, `context` over every code point,
+    `fuzz`). The JDK's "cased" set for the final-sigma test (General
+    Category Lu/Ll/Lt plus eight fixed ranges) was fitted from the
+    `context` run, which pins it for every code point that can share a
+    word with a sigma; the spec's pointer to the deleted R-entry dump was
+    not followed (`questions/wp8.md`).
+- **New modules:** `crates/froe/src/java/break_iterator/` (`mod.rs`,
+  `tables.rs`, `thai.rs`, `dictionary.rs`, data `word-break.txt` and
+  `thai-words.txt`), `crates/froe/src/java/casing.rs` (+ `casing/`),
+  `language/stemmers/jdk_text.rs` (thin wrappers). Callers re-pointed:
+  Thai filter and analyzer, the stemmers, the legacy French/Dutch
+  analyzers, Hunspell's root lower-casing.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp8-break-casing/WordBreakProbe.java`
+  (modes `hand`, `fuzz LOCALE SEED COUNT`, `classes LOCALE`) and
+  `CasingProbe.java` (`hand`, `context`, `fuzz SEED COUNT`); public API
+  only.
+- **Vector files** (all from `wp8-break-casing/vectors.manifest`):
+  - `word-break-hand.tsv`: 150 cases (50 hand-picked texts; `next` for
+    both locales, `isBoundary` for the base rules);
+  - `root-fuzz-seed-20261212.tsv.gz`: 20,000 cases (10,000 random texts,
+    `next` and `isBoundary`), seed 20261212;
+  - `th-fuzz-seed-20261212.tsv.gz`: 20,000 cases (20,000 random Thai-rich
+    texts, `next`), seed 20261212;
+  - `casing-hand.tsv`: 255 cases (51 strings × 5 locales);
+  - `casing-context.tsv.gz`: 1,070 cases (every code point beside a
+    sigma, as runs; every locale agrees with `ROOT`);
+  - `casing-fuzz-seed-20261212.tsv.gz`: 10,000 cases, seed 20261212.
+- **Full local fuzz (not committed):** compared through `FROE_WP8_FUZZ`
+  (`large_local_fuzz_runs_conform`, release) on 2026-12-10, 0
+  divergences: `WordBreakProbe fuzz root 7340801 200000` (400,000 cases),
+  `WordBreakProbe fuzz th 7340802 200000` (200,000 cases), `CasingProbe
+  fuzz 7340803 300000` (300,000 cases). Exploratory oracle runs (scratch)
+  add 10,000 texts of fresh-instance `following` and ordered `isBoundary`
+  answers and the 31,992-word check above.
+- **Existing fixtures:** pass unchanged, including `thai/boundaries.tsv`
+  (9,140 vectors), the `thai.*` families, `lucene-language/thai/data.z`,
+  stemmers `data.z` and `lower-{tag}.tsv`, and
+  `lower-case-sigma.vectors.txt`.
+- **Contamination incidents:**
+  - First session (reported by the coordinator): a minor exposure — `grep`
+    output that included lines from the old R-entry files. The second
+    session did not see that output and does not know its content; it
+    reused only that session's black-box products (probe outputs, class
+    dumps, the word list, a casing probe draft), after re-verifying them
+    against the image.
+  - Second session, near miss: a `grep` for a module name over
+    `language/stemmers/*.rs` (to find the callers' import lines) also
+    scanned the R files `jvm.rs` and `word_breaks.rs`; their matches were
+    removed by a `grep -v` filter before display, so no line of them was
+    shown. Later searches named caller files explicitly.
+  - An auto-mode guard refused one recursive `grep` over
+    `crates/froe/src`; it never ran.
+- **Similarity review:** pending (analyst).

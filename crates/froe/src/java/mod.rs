@@ -24,13 +24,26 @@
 //!   accepts an escaped key; that a helper in isolation does is not the
 //!   property anyone relies on.
 //! * The **Java-semantics primitives** the index plans add — [`url_encoder`],
-//!   [`iso8601`] and [`uri`] — are tested here, by replaying vectors a real JDK
+//!   [`iso8601`] and [`uri`] — and the analysis ones — [`break_iterator`] and
+//!   [`casing`] — are tested here, by replaying vectors a real JDK
 //!   produced. The
 //!   property being pinned *is* "this function equals Java's", so the test
 //!   belongs with the function, and the oracle is a file rather than a
 //!   hand-written expectation. A caller-side test could not distinguish a
 //!   wrong encoder from a wrong caller.
 
+mod break_iterator;
+mod casing;
+/// The shared clean-room vector harness (`tests/clean_room/`), compiled
+/// once into the unit tests.
+#[cfg(test)]
+#[allow(
+    unreachable_pub,
+    clippy::pedantic,
+    reason = "the shared test-binary harness, compiled into the unit tests"
+)]
+#[path = "../../tests/clean_room/mod.rs"]
+pub(crate) mod clean_room;
 mod floating;
 mod iso8601;
 mod numbers;
@@ -41,6 +54,8 @@ pub(crate) mod unicode;
 mod uri;
 mod url_encoder;
 
+pub(crate) use break_iterator::BreakIterator;
+pub(crate) use casing::to_lower_case;
 pub(crate) use floating::*;
 pub(crate) use iso8601::*;
 pub(crate) use numbers::*;

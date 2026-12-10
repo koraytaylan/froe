@@ -151,9 +151,9 @@ through the public API when the consuming module is rewritten.
   * `regex/unicode/{general_category,properties,case_mapping,script,block}.rs` (WP1 deleted `decomposition.rs` and `composition.rs`), `regex/unicode/names.bin` (R: `scripts/GenerateRegexTables.java` uses `--add-opens` for the `forName` key sets; since WP1 it no longer reads `jdk.internal.icu`).
   * `LA/unicode/lower_case.rs`, `tests/fixtures/java-lower-case-table.tsv`.
   * *(Deleted by WP1: `LA/custom/data/jdk/jdk21-character.bin` and `collation-normalization.bin`, replaced by `src/java/unicode/{character,normalization}.txt`; the PDF `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of `directionality.rs`. The generators no longer write them.)*
-  * `LA/language/stemmers/data/jvm-characters.tsv`.
+  * *(Deleted by WP8: `LA/language/stemmers/data/jvm-characters.tsv`; the stemmers read `src/java/unicode/` through `crate::java`.)*
 * Break iteration and collation:
-  * `LA/language/stemmers/data/jvm-word-breaks.tsv` (R: reflection dump of the compiled word-break tables).
+  * *(Deleted by WP8: `LA/language/stemmers/data/jvm-word-breaks.tsv`, `LA/custom/data/jdk/WordBreakIteratorData`, `LA/custom/data/jdk/thai/{WordBreakIteratorData_th,thai_dict}`; replaced by the black-box model data `src/java/break_iterator/word-break.txt` and the word list `thai-words.txt`.)*
   * `LA/custom/data/jdk/collation-rules.txt` (can be re-dumped via public `RuleBasedCollator.getRules()`).
 * Bidi and PDF Unicode: `tika/pdf/text/bidi/tables.rs`; `tika/pdf/font_data/unicode/*.rs` (+ `tika/pdf/text/unicode.rs` accessor).
 * Time zones:

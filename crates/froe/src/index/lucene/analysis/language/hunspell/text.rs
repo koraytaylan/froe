@@ -3,7 +3,6 @@
 //! `toLowerCase(Locale.ROOT)`, and `CharArrayMap`'s case folding.
 
 use crate::index::lucene::analysis::language::MatchVersion;
-use crate::index::lucene::analysis::language::stemmers::jvm::lower_case_with_locale;
 use crate::index::lucene::analysis::language::words::lower_case_code_points;
 use crate::index::lucene::analysis::unicode::to_lower_case;
 
@@ -128,13 +127,10 @@ pub(super) fn fold(text: &[u16], version: MatchVersion) -> Vec<u16> {
     }
 }
 
-/// `String.toLowerCase(Locale.ROOT)`: `Character.toLowerCase` per code
-/// point, except `İ` (`i` and a combining dot above) and a final-cased
-/// capital sigma (`ς`). The root locale has no language-specific casing
-/// and the same word-break rules as the stemmers' locales, so this is the
-/// stemmers' port of the JVM's lower-casing, word `BreakIterator` and all.
-pub(super) fn to_lower_case_root(text: &[u16]) -> Vec<u16> {
-    lower_case_with_locale(text)
+/// `text.toLowerCase(Locale.ROOT)`, which `Dictionary` applies to every
+/// entry when it ignores case.
+pub(crate) fn to_lower_case_root(text: &[u16]) -> Vec<u16> {
+    crate::java::to_lower_case(text)
 }
 
 #[cfg(test)]

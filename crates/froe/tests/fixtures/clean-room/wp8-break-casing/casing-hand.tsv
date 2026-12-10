@@ -1,0 +1,261 @@
+# probe: CasingProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+lower/root/0			\N	\N
+lower/de-DE/0			\N	\N
+lower/fr-FR/0			\N	\N
+lower/nl-NL/0			\N	\N
+lower/pt-BR/0			\N	\N
+lower/root/1	\u03A3	\u03C3	\N	\N
+lower/de-DE/1	\u03A3	\u03C3	\N	\N
+lower/fr-FR/1	\u03A3	\u03C3	\N	\N
+lower/nl-NL/1	\u03A3	\u03C3	\N	\N
+lower/pt-BR/1	\u03A3	\u03C3	\N	\N
+lower/root/2	\u03A3\u03A3	\u03C3\u03C2	\N	\N
+lower/de-DE/2	\u03A3\u03A3	\u03C3\u03C2	\N	\N
+lower/fr-FR/2	\u03A3\u03A3	\u03C3\u03C2	\N	\N
+lower/nl-NL/2	\u03A3\u03A3	\u03C3\u03C2	\N	\N
+lower/pt-BR/2	\u03A3\u03A3	\u03C3\u03C2	\N	\N
+lower/root/3	\u0391\u03A3	\u03B1\u03C2	\N	\N
+lower/de-DE/3	\u0391\u03A3	\u03B1\u03C2	\N	\N
+lower/fr-FR/3	\u0391\u03A3	\u03B1\u03C2	\N	\N
+lower/nl-NL/3	\u0391\u03A3	\u03B1\u03C2	\N	\N
+lower/pt-BR/3	\u0391\u03A3	\u03B1\u03C2	\N	\N
+lower/root/4	\u0391\u03A3.	\u03B1\u03C2.	\N	\N
+lower/de-DE/4	\u0391\u03A3.	\u03B1\u03C2.	\N	\N
+lower/fr-FR/4	\u0391\u03A3.	\u03B1\u03C2.	\N	\N
+lower/nl-NL/4	\u0391\u03A3.	\u03B1\u03C2.	\N	\N
+lower/pt-BR/4	\u0391\u03A3.	\u03B1\u03C2.	\N	\N
+lower/root/5	\u0391\u03A3\u0391	\u03B1\u03C3\u03B1	\N	\N
+lower/de-DE/5	\u0391\u03A3\u0391	\u03B1\u03C3\u03B1	\N	\N
+lower/fr-FR/5	\u0391\u03A3\u0391	\u03B1\u03C3\u03B1	\N	\N
+lower/nl-NL/5	\u0391\u03A3\u0391	\u03B1\u03C3\u03B1	\N	\N
+lower/pt-BR/5	\u0391\u03A3\u0391	\u03B1\u03C3\u03B1	\N	\N
+lower/root/6	\u0391\u03A3'\u0392	\u03B1\u03C3'\u03B2	\N	\N
+lower/de-DE/6	\u0391\u03A3'\u0392	\u03B1\u03C3'\u03B2	\N	\N
+lower/fr-FR/6	\u0391\u03A3'\u0392	\u03B1\u03C3'\u03B2	\N	\N
+lower/nl-NL/6	\u0391\u03A3'\u0392	\u03B1\u03C3'\u03B2	\N	\N
+lower/pt-BR/6	\u0391\u03A3'\u0392	\u03B1\u03C3'\u03B2	\N	\N
+lower/root/7	\u0391'\u03A3	\u03B1'\u03C2	\N	\N
+lower/de-DE/7	\u0391'\u03A3	\u03B1'\u03C2	\N	\N
+lower/fr-FR/7	\u0391'\u03A3	\u03B1'\u03C2	\N	\N
+lower/nl-NL/7	\u0391'\u03A3	\u03B1'\u03C2	\N	\N
+lower/pt-BR/7	\u0391'\u03A3	\u03B1'\u03C2	\N	\N
+lower/root/8	\u0391\u03A3\u0301	\u03B1\u03C2\u0301	\N	\N
+lower/de-DE/8	\u0391\u03A3\u0301	\u03B1\u03C2\u0301	\N	\N
+lower/fr-FR/8	\u0391\u03A3\u0301	\u03B1\u03C2\u0301	\N	\N
+lower/nl-NL/8	\u0391\u03A3\u0301	\u03B1\u03C2\u0301	\N	\N
+lower/pt-BR/8	\u0391\u03A3\u0301	\u03B1\u03C2\u0301	\N	\N
+lower/root/9	\u0391\u03A31	\u03B1\u03C21	\N	\N
+lower/de-DE/9	\u0391\u03A31	\u03B1\u03C21	\N	\N
+lower/fr-FR/9	\u0391\u03A31	\u03B1\u03C21	\N	\N
+lower/nl-NL/9	\u0391\u03A31	\u03B1\u03C21	\N	\N
+lower/pt-BR/9	\u0391\u03A31	\u03B1\u03C21	\N	\N
+lower/root/10	1\u03A3	1\u03C3	\N	\N
+lower/de-DE/10	1\u03A3	1\u03C3	\N	\N
+lower/fr-FR/10	1\u03A3	1\u03C3	\N	\N
+lower/nl-NL/10	1\u03A3	1\u03C3	\N	\N
+lower/pt-BR/10	1\u03A3	1\u03C3	\N	\N
+lower/root/11	\u0391\u03A3-\u0392	\u03B1\u03C3-\u03B2	\N	\N
+lower/de-DE/11	\u0391\u03A3-\u0392	\u03B1\u03C3-\u03B2	\N	\N
+lower/fr-FR/11	\u0391\u03A3-\u0392	\u03B1\u03C3-\u03B2	\N	\N
+lower/nl-NL/11	\u0391\u03A3-\u0392	\u03B1\u03C3-\u03B2	\N	\N
+lower/pt-BR/11	\u0391\u03A3-\u0392	\u03B1\u03C3-\u03B2	\N	\N
+lower/root/12	\u0391\u03A3_\u0392	\u03B1\u03C3_\u03B2	\N	\N
+lower/de-DE/12	\u0391\u03A3_\u0392	\u03B1\u03C3_\u03B2	\N	\N
+lower/fr-FR/12	\u0391\u03A3_\u0392	\u03B1\u03C3_\u03B2	\N	\N
+lower/nl-NL/12	\u0391\u03A3_\u0392	\u03B1\u03C3_\u03B2	\N	\N
+lower/pt-BR/12	\u0391\u03A3_\u0392	\u03B1\u03C3_\u03B2	\N	\N
+lower/root/13	\u0391\u03A3.\u0392	\u03B1\u03C3.\u03B2	\N	\N
+lower/de-DE/13	\u0391\u03A3.\u0392	\u03B1\u03C3.\u03B2	\N	\N
+lower/fr-FR/13	\u0391\u03A3.\u0392	\u03B1\u03C3.\u03B2	\N	\N
+lower/nl-NL/13	\u0391\u03A3.\u0392	\u03B1\u03C3.\u03B2	\N	\N
+lower/pt-BR/13	\u0391\u03A3.\u0392	\u03B1\u03C3.\u03B2	\N	\N
+lower/root/14	\u0391\u03A3:\u0392	\u03B1\u03C2:\u03B2	\N	\N
+lower/de-DE/14	\u0391\u03A3:\u0392	\u03B1\u03C2:\u03B2	\N	\N
+lower/fr-FR/14	\u0391\u03A3:\u0392	\u03B1\u03C2:\u03B2	\N	\N
+lower/nl-NL/14	\u0391\u03A3:\u0392	\u03B1\u03C2:\u03B2	\N	\N
+lower/pt-BR/14	\u0391\u03A3:\u0392	\u03B1\u03C2:\u03B2	\N	\N
+lower/root/15	\u0391\u03A3\uD835\uDC00	\u03B1\u03C3\uD835\uDC00	\N	\N
+lower/de-DE/15	\u0391\u03A3\uD835\uDC00	\u03B1\u03C3\uD835\uDC00	\N	\N
+lower/fr-FR/15	\u0391\u03A3\uD835\uDC00	\u03B1\u03C3\uD835\uDC00	\N	\N
+lower/nl-NL/15	\u0391\u03A3\uD835\uDC00	\u03B1\u03C3\uD835\uDC00	\N	\N
+lower/pt-BR/15	\u0391\u03A3\uD835\uDC00	\u03B1\u03C3\uD835\uDC00	\N	\N
+lower/root/16	I\u03A3	i\u03C2	\N	\N
+lower/de-DE/16	I\u03A3	i\u03C2	\N	\N
+lower/fr-FR/16	I\u03A3	i\u03C2	\N	\N
+lower/nl-NL/16	I\u03A3	i\u03C2	\N	\N
+lower/pt-BR/16	I\u03A3	i\u03C2	\N	\N
+lower/root/17	\u0130	i\u0307	\N	\N
+lower/de-DE/17	\u0130	i\u0307	\N	\N
+lower/fr-FR/17	\u0130	i\u0307	\N	\N
+lower/nl-NL/17	\u0130	i\u0307	\N	\N
+lower/pt-BR/17	\u0130	i\u0307	\N	\N
+lower/root/18	\u0130STANBUL	i\u0307stanbul	\N	\N
+lower/de-DE/18	\u0130STANBUL	i\u0307stanbul	\N	\N
+lower/fr-FR/18	\u0130STANBUL	i\u0307stanbul	\N	\N
+lower/nl-NL/18	\u0130STANBUL	i\u0307stanbul	\N	\N
+lower/pt-BR/18	\u0130STANBUL	i\u0307stanbul	\N	\N
+lower/root/19	\u039F\u0394\u039F\u03A3	\u03BF\u03B4\u03BF\u03C2	\N	\N
+lower/de-DE/19	\u039F\u0394\u039F\u03A3	\u03BF\u03B4\u03BF\u03C2	\N	\N
+lower/fr-FR/19	\u039F\u0394\u039F\u03A3	\u03BF\u03B4\u03BF\u03C2	\N	\N
+lower/nl-NL/19	\u039F\u0394\u039F\u03A3	\u03BF\u03B4\u03BF\u03C2	\N	\N
+lower/pt-BR/19	\u039F\u0394\u039F\u03A3	\u03BF\u03B4\u03BF\u03C2	\N	\N
+lower/root/20	\u0391\u0391\uD835\uDFCE\u03A3	\u03B1\u03B1\uD835\uDFCE\u03C3	\N	\N
+lower/de-DE/20	\u0391\u0391\uD835\uDFCE\u03A3	\u03B1\u03B1\uD835\uDFCE\u03C3	\N	\N
+lower/fr-FR/20	\u0391\u0391\uD835\uDFCE\u03A3	\u03B1\u03B1\uD835\uDFCE\u03C3	\N	\N
+lower/nl-NL/20	\u0391\u0391\uD835\uDFCE\u03A3	\u03B1\u03B1\uD835\uDFCE\u03C3	\N	\N
+lower/pt-BR/20	\u0391\u0391\uD835\uDFCE\u03A3	\u03B1\u03B1\uD835\uDFCE\u03C3	\N	\N
+lower/root/21	\u0391\u03A3\uD835\uDFCE\u0391\u0392	\u03B1\u03C2\uD835\uDFCE\u03B1\u03B2	\N	\N
+lower/de-DE/21	\u0391\u03A3\uD835\uDFCE\u0391\u0392	\u03B1\u03C2\uD835\uDFCE\u03B1\u03B2	\N	\N
+lower/fr-FR/21	\u0391\u03A3\uD835\uDFCE\u0391\u0392	\u03B1\u03C2\uD835\uDFCE\u03B1\u03B2	\N	\N
+lower/nl-NL/21	\u0391\u03A3\uD835\uDFCE\u0391\u0392	\u03B1\u03C2\uD835\uDFCE\u03B1\u03B2	\N	\N
+lower/pt-BR/21	\u0391\u03A3\uD835\uDFCE\u0391\u0392	\u03B1\u03C2\uD835\uDFCE\u03B1\u03B2	\N	\N
+lower/root/22	1\u0391\u03A3\uD835\uDFCE\u0392	1\u03B1\u03C2\uD835\uDFCE\u03B2	\N	\N
+lower/de-DE/22	1\u0391\u03A3\uD835\uDFCE\u0392	1\u03B1\u03C2\uD835\uDFCE\u03B2	\N	\N
+lower/fr-FR/22	1\u0391\u03A3\uD835\uDFCE\u0392	1\u03B1\u03C2\uD835\uDFCE\u03B2	\N	\N
+lower/nl-NL/22	1\u0391\u03A3\uD835\uDFCE\u0392	1\u03B1\u03C2\uD835\uDFCE\u03B2	\N	\N
+lower/pt-BR/22	1\u0391\u03A3\uD835\uDFCE\u0392	1\u03B1\u03C2\uD835\uDFCE\u03B2	\N	\N
+lower/root/23	\u0391\u0391\u2160\u03A3	\u03B1\u03B1\u2170\u03C2	\N	\N
+lower/de-DE/23	\u0391\u0391\u2160\u03A3	\u03B1\u03B1\u2170\u03C2	\N	\N
+lower/fr-FR/23	\u0391\u0391\u2160\u03A3	\u03B1\u03B1\u2170\u03C2	\N	\N
+lower/nl-NL/23	\u0391\u0391\u2160\u03A3	\u03B1\u03B1\u2170\u03C2	\N	\N
+lower/pt-BR/23	\u0391\u0391\u2160\u03A3	\u03B1\u03B1\u2170\u03C2	\N	\N
+lower/root/24	\u0391\u03A3\u2160\u0391\u0392	\u03B1\u03C3\u2170\u03B1\u03B2	\N	\N
+lower/de-DE/24	\u0391\u03A3\u2160\u0391\u0392	\u03B1\u03C3\u2170\u03B1\u03B2	\N	\N
+lower/fr-FR/24	\u0391\u03A3\u2160\u0391\u0392	\u03B1\u03C3\u2170\u03B1\u03B2	\N	\N
+lower/nl-NL/24	\u0391\u03A3\u2160\u0391\u0392	\u03B1\u03C3\u2170\u03B1\u03B2	\N	\N
+lower/pt-BR/24	\u0391\u03A3\u2160\u0391\u0392	\u03B1\u03C3\u2170\u03B1\u03B2	\N	\N
+lower/root/25	\u0391\u03A3 \u0391\u03A3	\u03B1\u03C2 \u03B1\u03C2	\N	\N
+lower/de-DE/25	\u0391\u03A3 \u0391\u03A3	\u03B1\u03C2 \u03B1\u03C2	\N	\N
+lower/fr-FR/25	\u0391\u03A3 \u0391\u03A3	\u03B1\u03C2 \u03B1\u03C2	\N	\N
+lower/nl-NL/25	\u0391\u03A3 \u0391\u03A3	\u03B1\u03C2 \u03B1\u03C2	\N	\N
+lower/pt-BR/25	\u0391\u03A3 \u0391\u03A3	\u03B1\u03C2 \u03B1\u03C2	\N	\N
+lower/root/26	\u0391\u03A3\u00AD\u0392	\u03B1\u03C3\u00AD\u03B2	\N	\N
+lower/de-DE/26	\u0391\u03A3\u00AD\u0392	\u03B1\u03C3\u00AD\u03B2	\N	\N
+lower/fr-FR/26	\u0391\u03A3\u00AD\u0392	\u03B1\u03C3\u00AD\u03B2	\N	\N
+lower/nl-NL/26	\u0391\u03A3\u00AD\u0392	\u03B1\u03C3\u00AD\u03B2	\N	\N
+lower/pt-BR/26	\u0391\u03A3\u00AD\u0392	\u03B1\u03C3\u00AD\u03B2	\N	\N
+lower/root/27	\u0391\u00AD\u03A3	\u03B1\u00AD\u03C2	\N	\N
+lower/de-DE/27	\u0391\u00AD\u03A3	\u03B1\u00AD\u03C2	\N	\N
+lower/fr-FR/27	\u0391\u00AD\u03A3	\u03B1\u00AD\u03C2	\N	\N
+lower/nl-NL/27	\u0391\u00AD\u03A3	\u03B1\u00AD\u03C2	\N	\N
+lower/pt-BR/27	\u0391\u00AD\u03A3	\u03B1\u00AD\u03C2	\N	\N
+lower/root/28	\u0391\u03A3\u200D\u0392	\u03B1\u03C3\u200D\u03B2	\N	\N
+lower/de-DE/28	\u0391\u03A3\u200D\u0392	\u03B1\u03C3\u200D\u03B2	\N	\N
+lower/fr-FR/28	\u0391\u03A3\u200D\u0392	\u03B1\u03C3\u200D\u03B2	\N	\N
+lower/nl-NL/28	\u0391\u03A3\u200D\u0392	\u03B1\u03C3\u200D\u03B2	\N	\N
+lower/pt-BR/28	\u0391\u03A3\u200D\u0392	\u03B1\u03C3\u200D\u03B2	\N	\N
+lower/root/29	\u0391\u03A3\uFFFF	\u03B1\u03C2\uFFFF	\N	\N
+lower/de-DE/29	\u0391\u03A3\uFFFF	\u03B1\u03C2\uFFFF	\N	\N
+lower/fr-FR/29	\u0391\u03A3\uFFFF	\u03B1\u03C2\uFFFF	\N	\N
+lower/nl-NL/29	\u0391\u03A3\uFFFF	\u03B1\u03C2\uFFFF	\N	\N
+lower/pt-BR/29	\u0391\u03A3\uFFFF	\u03B1\u03C2\uFFFF	\N	\N
+lower/root/30	\u0391\uFFFF\u03A3	\u03B1\uFFFF\u03C3	\N	\N
+lower/de-DE/30	\u0391\uFFFF\u03A3	\u03B1\uFFFF\u03C3	\N	\N
+lower/fr-FR/30	\u0391\uFFFF\u03A3	\u03B1\uFFFF\u03C3	\N	\N
+lower/nl-NL/30	\u0391\uFFFF\u03A3	\u03B1\uFFFF\u03C3	\N	\N
+lower/pt-BR/30	\u0391\uFFFF\u03A3	\u03B1\uFFFF\u03C3	\N	\N
+lower/root/31	\uD800\u03A3	\uD800\u03C3	\N	\N
+lower/de-DE/31	\uD800\u03A3	\uD800\u03C3	\N	\N
+lower/fr-FR/31	\uD800\u03A3	\uD800\u03C3	\N	\N
+lower/nl-NL/31	\uD800\u03A3	\uD800\u03C3	\N	\N
+lower/pt-BR/31	\uD800\u03A3	\uD800\u03C3	\N	\N
+lower/root/32	\u0391\uD800\u03A3	\u03B1\uD800\u03C3	\N	\N
+lower/de-DE/32	\u0391\uD800\u03A3	\u03B1\uD800\u03C3	\N	\N
+lower/fr-FR/32	\u0391\uD800\u03A3	\u03B1\uD800\u03C3	\N	\N
+lower/nl-NL/32	\u0391\uD800\u03A3	\u03B1\uD800\u03C3	\N	\N
+lower/pt-BR/32	\u0391\uD800\u03A3	\u03B1\uD800\u03C3	\N	\N
+lower/root/33	\u0391\u03A3\uDC00	\u03B1\u03C2\uDC00	\N	\N
+lower/de-DE/33	\u0391\u03A3\uDC00	\u03B1\u03C2\uDC00	\N	\N
+lower/fr-FR/33	\u0391\u03A3\uDC00	\u03B1\u03C2\uDC00	\N	\N
+lower/nl-NL/33	\u0391\u03A3\uDC00	\u03B1\u03C2\uDC00	\N	\N
+lower/pt-BR/33	\u0391\u03A3\uDC00	\u03B1\u03C2\uDC00	\N	\N
+lower/root/34	\u0391\uDC00\u03A3	\u03B1\uDC00\u03C3	\N	\N
+lower/de-DE/34	\u0391\uDC00\u03A3	\u03B1\uDC00\u03C3	\N	\N
+lower/fr-FR/34	\u0391\uDC00\u03A3	\u03B1\uDC00\u03C3	\N	\N
+lower/nl-NL/34	\u0391\uDC00\u03A3	\u03B1\uDC00\u03C3	\N	\N
+lower/pt-BR/34	\u0391\uDC00\u03A3	\u03B1\uDC00\u03C3	\N	\N
+lower/root/35	\u0391\u03A3\uD83D\uDE00	\u03B1\u03C2\uD83D\uDE00	\N	\N
+lower/de-DE/35	\u0391\u03A3\uD83D\uDE00	\u03B1\u03C2\uD83D\uDE00	\N	\N
+lower/fr-FR/35	\u0391\u03A3\uD83D\uDE00	\u03B1\u03C2\uD83D\uDE00	\N	\N
+lower/nl-NL/35	\u0391\u03A3\uD83D\uDE00	\u03B1\u03C2\uD83D\uDE00	\N	\N
+lower/pt-BR/35	\u0391\u03A3\uD83D\uDE00	\u03B1\u03C2\uD83D\uDE00	\N	\N
+lower/root/36	\u03A3\u0301\u0391	\u03C3\u0301\u03B1	\N	\N
+lower/de-DE/36	\u03A3\u0301\u0391	\u03C3\u0301\u03B1	\N	\N
+lower/fr-FR/36	\u03A3\u0301\u0391	\u03C3\u0301\u03B1	\N	\N
+lower/nl-NL/36	\u03A3\u0301\u0391	\u03C3\u0301\u03B1	\N	\N
+lower/pt-BR/36	\u03A3\u0301\u0391	\u03C3\u0301\u03B1	\N	\N
+lower/root/37	\u0391\u03A3\u0301\u0391	\u03B1\u03C3\u0301\u03B1	\N	\N
+lower/de-DE/37	\u0391\u03A3\u0301\u0391	\u03B1\u03C3\u0301\u03B1	\N	\N
+lower/fr-FR/37	\u0391\u03A3\u0301\u0391	\u03B1\u03C3\u0301\u03B1	\N	\N
+lower/nl-NL/37	\u0391\u03A3\u0301\u0391	\u03B1\u03C3\u0301\u03B1	\N	\N
+lower/pt-BR/37	\u0391\u03A3\u0301\u0391	\u03B1\u03C3\u0301\u03B1	\N	\N
+lower/root/38	HELLO WORLD	hello world	\N	\N
+lower/de-DE/38	HELLO WORLD	hello world	\N	\N
+lower/fr-FR/38	HELLO WORLD	hello world	\N	\N
+lower/nl-NL/38	HELLO WORLD	hello world	\N	\N
+lower/pt-BR/38	HELLO WORLD	hello world	\N	\N
+lower/root/39	\u1E9E\u1E9E	\u00DF\u00DF	\N	\N
+lower/de-DE/39	\u1E9E\u1E9E	\u00DF\u00DF	\N	\N
+lower/fr-FR/39	\u1E9E\u1E9E	\u00DF\u00DF	\N	\N
+lower/nl-NL/39	\u1E9E\u1E9E	\u00DF\u00DF	\N	\N
+lower/pt-BR/39	\u1E9E\u1E9E	\u00DF\u00DF	\N	\N
+lower/root/40	\u212A\u2126	k\u03C9	\N	\N
+lower/de-DE/40	\u212A\u2126	k\u03C9	\N	\N
+lower/fr-FR/40	\u212A\u2126	k\u03C9	\N	\N
+lower/nl-NL/40	\u212A\u2126	k\u03C9	\N	\N
+lower/pt-BR/40	\u212A\u2126	k\u03C9	\N	\N
+lower/root/41	\uD801\uDC00\uD801\uDC01	\uD801\uDC28\uD801\uDC29	\N	\N
+lower/de-DE/41	\uD801\uDC00\uD801\uDC01	\uD801\uDC28\uD801\uDC29	\N	\N
+lower/fr-FR/41	\uD801\uDC00\uD801\uDC01	\uD801\uDC28\uD801\uDC29	\N	\N
+lower/nl-NL/41	\uD801\uDC00\uD801\uDC01	\uD801\uDC28\uD801\uDC29	\N	\N
+lower/pt-BR/41	\uD801\uDC00\uD801\uDC01	\uD801\uDC28\uD801\uDC29	\N	\N
+lower/root/42	\u01C5	\u01C6	\N	\N
+lower/de-DE/42	\u01C5	\u01C6	\N	\N
+lower/fr-FR/42	\u01C5	\u01C6	\N	\N
+lower/nl-NL/42	\u01C5	\u01C6	\N	\N
+lower/pt-BR/42	\u01C5	\u01C6	\N	\N
+lower/root/43	\u03A3\u0391\u03A3 \u03A3\u03A3\u03A3 \u03A3	\u03C3\u03B1\u03C2 \u03C3\u03C3\u03C2 \u03C3	\N	\N
+lower/de-DE/43	\u03A3\u0391\u03A3 \u03A3\u03A3\u03A3 \u03A3	\u03C3\u03B1\u03C2 \u03C3\u03C3\u03C2 \u03C3	\N	\N
+lower/fr-FR/43	\u03A3\u0391\u03A3 \u03A3\u03A3\u03A3 \u03A3	\u03C3\u03B1\u03C2 \u03C3\u03C3\u03C2 \u03C3	\N	\N
+lower/nl-NL/43	\u03A3\u0391\u03A3 \u03A3\u03A3\u03A3 \u03A3	\u03C3\u03B1\u03C2 \u03C3\u03C3\u03C2 \u03C3	\N	\N
+lower/pt-BR/43	\u03A3\u0391\u03A3 \u03A3\u03A3\u03A3 \u03A3	\u03C3\u03B1\u03C2 \u03C3\u03C3\u03C2 \u03C3	\N	\N
+lower/root/44	\u03A3\u0391\u03A3.\u03A3\u03A3\u03A3,\u03A3	\u03C3\u03B1\u03C3.\u03C3\u03C3\u03C2,\u03C3	\N	\N
+lower/de-DE/44	\u03A3\u0391\u03A3.\u03A3\u03A3\u03A3,\u03A3	\u03C3\u03B1\u03C3.\u03C3\u03C3\u03C2,\u03C3	\N	\N
+lower/fr-FR/44	\u03A3\u0391\u03A3.\u03A3\u03A3\u03A3,\u03A3	\u03C3\u03B1\u03C3.\u03C3\u03C3\u03C2,\u03C3	\N	\N
+lower/nl-NL/44	\u03A3\u0391\u03A3.\u03A3\u03A3\u03A3,\u03A3	\u03C3\u03B1\u03C3.\u03C3\u03C3\u03C2,\u03C3	\N	\N
+lower/pt-BR/44	\u03A3\u0391\u03A3.\u03A3\u03A3\u03A3,\u03A3	\u03C3\u03B1\u03C3.\u03C3\u03C3\u03C2,\u03C3	\N	\N
+lower/root/45	\u0391\u0E01\u03A3	\u03B1\u0E01\u03C2	\N	\N
+lower/de-DE/45	\u0391\u0E01\u03A3	\u03B1\u0E01\u03C2	\N	\N
+lower/fr-FR/45	\u0391\u0E01\u03A3	\u03B1\u0E01\u03C2	\N	\N
+lower/nl-NL/45	\u0391\u0E01\u03A3	\u03B1\u0E01\u03C2	\N	\N
+lower/pt-BR/45	\u0391\u0E01\u03A3	\u03B1\u0E01\u03C2	\N	\N
+lower/root/46	\u0391\u03A3\u0E01	\u03B1\u03C2\u0E01	\N	\N
+lower/de-DE/46	\u0391\u03A3\u0E01	\u03B1\u03C2\u0E01	\N	\N
+lower/fr-FR/46	\u0391\u03A3\u0E01	\u03B1\u03C2\u0E01	\N	\N
+lower/nl-NL/46	\u0391\u03A3\u0E01	\u03B1\u03C2\u0E01	\N	\N
+lower/pt-BR/46	\u0391\u03A3\u0E01	\u03B1\u03C2\u0E01	\N	\N
+lower/root/47	\u0391\u65E5\u03A3	\u03B1\u65E5\u03C3	\N	\N
+lower/de-DE/47	\u0391\u65E5\u03A3	\u03B1\u65E5\u03C3	\N	\N
+lower/fr-FR/47	\u0391\u65E5\u03A3	\u03B1\u65E5\u03C3	\N	\N
+lower/nl-NL/47	\u0391\u65E5\u03A3	\u03B1\u65E5\u03C3	\N	\N
+lower/pt-BR/47	\u0391\u65E5\u03A3	\u03B1\u65E5\u03C3	\N	\N
+lower/root/48	\u0391\u30AB\u03A3	\u03B1\u30AB\u03C3	\N	\N
+lower/de-DE/48	\u0391\u30AB\u03A3	\u03B1\u30AB\u03C3	\N	\N
+lower/fr-FR/48	\u0391\u30AB\u03A3	\u03B1\u30AB\u03C3	\N	\N
+lower/nl-NL/48	\u0391\u30AB\u03A3	\u03B1\u30AB\u03C3	\N	\N
+lower/pt-BR/48	\u0391\u30AB\u03A3	\u03B1\u30AB\u03C3	\N	\N
+lower/root/49	\u0391\u03A3\r\n\u0391	\u03B1\u03C2\r\n\u03B1	\N	\N
+lower/de-DE/49	\u0391\u03A3\r\n\u0391	\u03B1\u03C2\r\n\u03B1	\N	\N
+lower/fr-FR/49	\u0391\u03A3\r\n\u0391	\u03B1\u03C2\r\n\u03B1	\N	\N
+lower/nl-NL/49	\u0391\u03A3\r\n\u0391	\u03B1\u03C2\r\n\u03B1	\N	\N
+lower/pt-BR/49	\u0391\u03A3\r\n\u0391	\u03B1\u03C2\r\n\u03B1	\N	\N
+lower/root/50	\u0391\u2028\u03A3	\u03B1\u2028\u03C3	\N	\N
+lower/de-DE/50	\u0391\u2028\u03A3	\u03B1\u2028\u03C3	\N	\N
+lower/fr-FR/50	\u0391\u2028\u03A3	\u03B1\u2028\u03C3	\N	\N
+lower/nl-NL/50	\u0391\u2028\u03A3	\u03B1\u2028\u03C3	\N	\N
+lower/pt-BR/50	\u0391\u2028\u03A3	\u03B1\u2028\u03C3	\N	\N
+# end: 255
