@@ -93,15 +93,26 @@ fn date_property(node: Option<NodeState<'_>>, name: &str) -> EditResult<Option<i
     })
 }
 
-/// `shouldUpdateSuggestions(now)`.
+/// `shouldUpdateSuggestions(now)`. `earlier_in_batch`: an earlier commit
+/// of this batch wrote the `lastUpdated` read here; Oak's clock reads
+/// strictly later at a later commit — each commit of a batch (a save
+/// boundary, a workspace copy) takes more than a millisecond — so `now`
+/// is then at least a millisecond after it. That decides a zero
+/// `suggestUpdateFrequencyMinutes`: every commit of the batch rebuilds.
 pub(super) fn should_update(
     (definition_node, effective, index_path): (&NodeState<'_>, &NodeState<'_>, &str),
     now: i64,
     writer_opened: bool,
+    earlier_in_batch: bool,
 ) -> EditResult<bool> {
     let suggest = definition_node.child_node(SUGGEST_DATA)?;
     let Some(last) = date_property(suggest, "lastUpdated")? else {
         return Ok(true);
+    };
+    let now = if earlier_in_batch {
+        now.max(last.saturating_add(1))
+    } else {
+        now
     };
     let next =
         last.saturating_add(frequency_minutes(effective, index_path)?.saturating_mul(60_000));
@@ -134,12 +145,28 @@ pub(super) fn due(
     }
     let path = crate::writer::content_edit::model::ContentPath::parse(&judgement.index_path)
         .unwrap_or_else(|_| crate::writer::content_edit::model::ContentPath::root());
+    let stored = match judgement.node.child_node(SUGGEST_DATA)? {
+        Some(suggest) => match suggest
+            .property("lastUpdated")?
+            .map(|property| property.values)
+        {
+            Some(PropertyValues::Single(
+                PropertyValue::Date(text) | PropertyValue::String(text),
+            )) => Some(text),
+            _ => None,
+        },
+        None => None,
+    };
+    let earlier_in_batch = stored
+        .as_deref()
+        .is_some_and(|text| cycle.values.drew(&path, ":suggest-data/lastUpdated", text));
     let now = cycle.values.time(&path, ":suggest-data/lastUpdated");
     let millis = crate::java::parse_epoch_milliseconds(&now).unwrap_or(0);
     Ok(should_update(
         (&judgement.node, effective, &judgement.index_path),
         millis,
         writer_opened,
+        earlier_in_batch,
     )?
     .then_some(now))
 }
