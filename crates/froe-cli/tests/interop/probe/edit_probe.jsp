@@ -210,6 +210,10 @@ static void run(Session s, org.apache.sling.api.scripting.SlingScriptHelper slin
     VersionManager vm = s.getWorkspace().getVersionManager();
     UserManager um = ((JackrabbitSession) s).getUserManager();
     Map<String, Authorizable> created = new LinkedHashMap<String, Authorizable>();
+    /* Each creation's path, read while the object is connected: a root flush
+       disconnects an object whose folder only its Java name found (an
+       intermediate path cut inside a character), and getPath() then throws. */
+    Map<String, String> createdPaths = new LinkedHashMap<String, String>();
     for (String line : batch.split("\n")) {
         if (line.isEmpty()) continue;
         String[] f = line.split("\t", -1);
@@ -330,13 +334,16 @@ static void run(Session s, org.apache.sling.api.scripting.SlingScriptHelper slin
         } else if (op.equals("create-user")) {
             final String name = a[3].isEmpty() ? a[1] : a[3];
             Principal p = new Principal() { public String getName() { return name; } };
-            created.put(a[1], um.createUser(a[1], a[2].isEmpty() ? null : a[2], p, a[4].isEmpty() ? null : a[4]));
+            Authorizable made = um.createUser(a[1], a[2].isEmpty() ? null : a[2], p, a[4].isEmpty() ? null : a[4]);
+            created.put(a[1], made); createdPaths.put(a[1], made.getPath());
         } else if (op.equals("create-system-user")) {
-            created.put(a[1], um.createSystemUser(a[1], a[2].isEmpty() ? null : a[2]));
+            Authorizable made = um.createSystemUser(a[1], a[2].isEmpty() ? null : a[2]);
+            created.put(a[1], made); createdPaths.put(a[1], made.getPath());
         } else if (op.equals("create-group")) {
             final String name = a[2].isEmpty() ? a[1] : a[2];
             Principal p = new Principal() { public String getName() { return name; } };
-            created.put(a[1], um.createGroup(a[1], p, a[3].isEmpty() ? null : a[3]));
+            Authorizable made = um.createGroup(a[1], p, a[3].isEmpty() ? null : a[3]);
+            created.put(a[1], made); createdPaths.put(a[1], made.getPath());
         } else if (op.equals("add-members")) {
             Group g = (Group) authorizable(um, created, a[1]);
             Set<String> failed = g.addMembers(split(a[2], "\u001f"));
@@ -367,14 +374,22 @@ static void run(Session s, org.apache.sling.api.scripting.SlingScriptHelper slin
             out.println("report\tremove-authorizable-property\t" + a[1] + "\t" + authorizable(um, created, a[1]).removeProperty(a[2]));
         } else if (op.equals("remove-authorizable")) {
             authorizable(um, created, a[1]).remove();
-            created.remove(a[1]);
+            created.remove(a[1]); createdPaths.remove(a[1]);
         } else {
             throw new RepositoryException("unknown probe operation " + op);
         }
     }
     s.save();
     for (Map.Entry<String, Authorizable> entry : created.entrySet()) {
-        out.println("created\t" + b64(entry.getKey()) + "\t" + b64(entry.getValue().getPath()));
+        String path;
+        try {
+            path = entry.getValue().getPath();
+        } catch (IllegalStateException disconnected) {
+            /* Oak's own outcome for such an object: its tree is gone from
+               the session, the content saved where its creation put it. */
+            path = createdPaths.get(entry.getKey());
+        }
+        out.println("created\t" + b64(entry.getKey()) + "\t" + b64(path));
     }
     out.println("saved");
 }

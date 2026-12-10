@@ -244,8 +244,9 @@ fn numeric(properties: &BTreeMap<String, String>, key: &str) -> Option<i64> {
 /// the specification: in a **key**, a space, `=`, `:`, `#`, `!` and `\` are
 /// escaped and so are the control characters; in a **value** the same
 /// characters are escaped except that a non-leading space is not; and because
-/// Oak writes through an `OutputStream`, the text is ISO-8859-1 and every
-/// character above U+00FF becomes `\uXXXX`.
+/// Oak writes through an `OutputStream`, every character outside printable
+/// ASCII (below U+0020 or above U+007E, Latin-1 included) becomes `\uXXXX`
+/// with upper-case digits, one escape per UTF-16 code unit.
 fn render_properties(properties: &BTreeMap<String, String>) -> String {
     let mut rendered = String::new();
     for (key, value) in properties {
@@ -272,7 +273,7 @@ fn escape(text: &str, is_key: bool) -> String {
                 escaped.push('\\');
                 escaped.push(character);
             }
-            character if !(' '..='\u{ff}').contains(&character) => {
+            character if !(' '..='~').contains(&character) => {
                 for unit in character.encode_utf16(&mut [0u16; 2]) {
                     use std::fmt::Write as _;
                     let _ = write!(escaped, "\\u{unit:04X}");
@@ -426,15 +427,27 @@ mod tests {
     }
 
     #[test]
-    fn a_character_above_latin1_is_written_as_an_escape() {
-        let mut properties = std::collections::BTreeMap::new();
-        properties.insert("cjk".to_owned(), "中".to_owned());
-        properties.insert("umlaut".to_owned(), "ä".to_owned());
-        let rendered = super::render_properties(&properties);
-        assert!(rendered.contains("cjk=\\u4E2D"), "{rendered}");
-        assert!(
-            rendered.contains("umlaut=ä"),
-            "a Latin-1 character is written raw — {rendered}"
-        );
+    fn a_character_outside_printable_ascii_is_written_as_an_escape() {
+        // `Properties.store(OutputStream, null)` in the pinned image's JDK
+        // 21.0.10, timestamp comment dropped.
+        let cases = [
+            ("umlaut", "\u{e4}", "umlaut=\\u00E4\n"),
+            ("del", "\u{7f}", "del=\\u007F\n"),
+            ("nbsp", "\u{a0}", "nbsp=\\u00A0\n"),
+            ("c1", "\u{80}", "c1=\\u0080\n"),
+            ("cjk", "中", "cjk=\\u4E2D\n"),
+            ("emoji", "\u{1F600}", "emoji=\\uD83D\\uDE00\n"),
+            ("ctl", "\u{1}", "ctl=\\u0001\n"),
+            ("tilde", "~", "tilde=~\n"),
+            ("k\u{e4}y", "v", "k\\u00E4y=v\n"),
+            (" lead", " lead space", "\\ lead=\\ lead space\n"),
+            ("tab", "\t\n\r\u{c}", "tab=\\t\\n\\r\\f\n"),
+            ("seps", "=:#!\\", "seps=\\=\\:\\#\\!\\\\\n"),
+        ];
+        for (key, value, java) in cases {
+            let mut properties = std::collections::BTreeMap::new();
+            properties.insert(key.to_owned(), value.to_owned());
+            assert_eq!(super::render_properties(&properties), java, "{key}");
+        }
     }
 }

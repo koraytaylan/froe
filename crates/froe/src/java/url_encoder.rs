@@ -12,8 +12,8 @@
 //! * alphanumerics and `.`, `-`, `*`, `_` pass through;
 //! * a space becomes `+`, not `%20`;
 //! * every other character is emitted as `%XX` per UTF-8 byte, with
-//!   **upper-case** hexadecimal digits — Java's `Character.forDigit` produces
-//!   lower-case and the encoder then subtracts the case difference;
+//!   **upper-case** hexadecimal digits, as the `URLEncoder` Javadoc
+//!   specifies;
 //! * `~` and `!` are *not* unreserved here, so they encode.
 //!
 //! The input is a sequence of UTF-16 code units rather than a `&str` because

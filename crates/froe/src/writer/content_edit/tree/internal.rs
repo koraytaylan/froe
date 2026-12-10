@@ -29,6 +29,7 @@ impl<'provider> EditTree<'provider> {
             boundary: super::SegmentState::Fresh,
             checked_in: crate::writer::content_edit::version::CheckedInPolicy::Refuse,
             users: crate::writer::content_edit::users::UserState::default(),
+            java_names: super::java_names::WrittenRoots::default(),
         })
     }
 

@@ -43,6 +43,17 @@ impl SegmentIdentifier {
         }
     }
 
+    /// `SegmentId.compareTo`: the halves compared as Java's signed longs.
+    #[must_use]
+    #[expect(clippy::cast_possible_wrap, reason = "Java's long")]
+    pub(crate) fn oak_order(&self, other: &Self) -> std::cmp::Ordering {
+        (self.most_significant_bits as i64)
+            .cmp(&(other.most_significant_bits as i64))
+            .then_with(|| {
+                (self.least_significant_bits as i64).cmp(&(other.least_significant_bits as i64))
+            })
+    }
+
     /// Returns `true` when this identifies a data segment
     /// (the four most significant bits of the lower half are `0xA`).
     #[must_use]
@@ -189,6 +200,18 @@ mod tests {
                 .is_err(),
             "sign characters must be rejected"
         );
+    }
+
+    #[test]
+    fn oak_order_compares_the_halves_as_signed_longs() {
+        use std::cmp::Ordering;
+        let negative = SegmentIdentifier::new(0x8000_0000_0000_4000, 0xA000_0000_0000_0000);
+        let positive = SegmentIdentifier::new(0x0000_0000_0000_4000, 0xA000_0000_0000_0000);
+        assert_eq!(negative.oak_order(&positive), Ordering::Less);
+        let variant_a = SegmentIdentifier::new(1, 0xA000_0000_0000_0000);
+        let low = SegmentIdentifier::new(1, 0x1000_0000_0000_0000);
+        assert_eq!(variant_a.oak_order(&low), Ordering::Less);
+        assert_eq!(low.oak_order(&low), Ordering::Equal);
     }
 
     #[test]

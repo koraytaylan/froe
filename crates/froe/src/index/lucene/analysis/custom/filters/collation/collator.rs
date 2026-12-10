@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use super::super::super::error::JavaException;
+use super::decomposition::{Decomposition, normalize};
 use super::elements::{ElementIterator, NULL_ORDER};
-use super::normalizer::{Decomposition, normalize};
 use super::pattern::{IDENTICAL, SECONDARY, TERTIARY};
 use super::tables::{Tables, build};
 

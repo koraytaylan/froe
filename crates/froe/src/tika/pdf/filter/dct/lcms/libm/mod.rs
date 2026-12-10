@@ -1,29 +1,34 @@
-//! The `exp`, `log`, `pow` and `log10` that `LittleCMS` calls, as the
-//! image's glibc 2.39 (Ubuntu 2.39-0ubuntu8.7, `x86_64`) computes them:
-//! `sysdeps/ieee754/dbl-64/e_exp.c`, `e_log.c`, `e_pow.c` (Arm's
-//! optimized-routines code) and `e_log10.c`. The JDK's `liblcms.so` binds the
-//! `GLIBC_2.2.5` wrappers, which only add `errno` handling and return the same
-//! values.
+//! The `exp`, `log`, `pow` and `log10` that `LittleCMS` calls, with the
+//! results the image's C library (glibc 2.39, Ubuntu 2.39-0ubuntu8.7,
+//! `x86_64`) gives. The JDK's `liblcms.so` binds the `GLIBC_2.2.5` wrappers,
+//! which only add `errno` handling and return the same values.
 //!
-//! glibc picks `exp`, `log` and `pow` per CPU through ifuncs. The SSE2 and
-//! AVX builds round every operation; the FMA (`-mfma -mavx2`) and FMA4 builds
+//! That library's `exp`, `log` and `pow` are Arm's optimized-routines
+//! functions built in the configuration upstream uses on `x86_64`: 128-entry
+//! tables, `EXP_POLY_ORDER` 5, `LOG_POLY1_ORDER` 12, `POW_LOG_POLY_ORDER` 8,
+//! no `TOINT_INTRINSICS`, and `HAVE_FAST_FMA` exactly when the build defines
+//! `__FP_FAST_FMA`. The library picks a build per CPU: the SSE2 and AVX
+//! builds round every operation; the FMA (`-mfma -mavx2`) and FMA4 builds
 //! define `__FP_FAST_FMA`, which changes the algorithm in `log` and `pow`,
-//! and GCC fuses some multiply-adds. The fused operations here are the ones
-//! the image's `libm.so.6` holds (`__ieee754_exp_fma` at 0x79b60,
-//! `__ieee754_log_fma` at 0x79d50, `__ieee754_pow_fma` at 0x7a1e0; the FMA4
-//! builds fuse the same operations). `log10` is built once, without FMA,
-//! and calls the selected `log`.
+//! and the compiler fuses some multiply-adds. The fused operations here are
+//! the ones observed in the image's `libm.so.6` binary (the FMA builds of
+//! `exp` at 0x79b60, `log` at 0x79d50 and `pow` at 0x7a1e0; the FMA4 builds
+//! fuse the same operations). `log10` is built once, without FMA, and calls
+//! the selected `log`.
 //!
 //! [`with_variant`] evaluates under one of the two; the caller compares.
 //!
 //! # Provenance and notices
 //!
-//! `exp`, `log` and `pow` (and the `EXP`, `LOG` and `POW_LOG` tables) follow
-//! Arm's `optimized-routines`, the code glibc imported for these functions:
-//! Copyright (c) 2018-2023, Arm Limited.
-//! `SPDX-License-Identifier: MIT OR Apache-2.0 WITH LLVM-exception`.
+//! `exp`, `log` and `pow` (and the `EXP`, `LOG` and `POW_LOG` tables) are a
+//! translation of Arm's optimized-routines (`math/exp.c`, `log.c`, `pow.c`
+//! and their `*_data.c` tables; the constants checked against tag `v24.01`):
+//! Copyright (c) 1999-2022, Arm Limited.
+//! `SPDX-License-Identifier: MIT OR Apache-2.0 WITH LLVM-exception`; the
+//! full text is in the repository's `LICENSES/arm-optimized-routines.txt`.
 //!
-//! `log10` follows `fdlibm`'s `e_log10.c`, whose notice reads:
+//! `log10` follows `fdlibm`'s `e_log10.c` (with the sign word read as one
+//! 64-bit integer, which changes no result), whose notice reads:
 //!
 //! ```text
 //! Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -37,7 +42,7 @@
 #![expect(
     clippy::many_single_char_names,
     clippy::similar_names,
-    reason = "glibc's own names (`x`, `y`, `r`, `k`, `topx`/`topy`), for reading the two side by side"
+    reason = "optimized-routines' own names (`x`, `y`, `r`, `k`, `topx`/`topy`), for reading the two side by side"
 )]
 
 mod tables;
@@ -145,7 +150,7 @@ mod exp_data {
     pub(super) const TAB: usize = 22;
 }
 
-/// The reduction and polynomial `__exp` and `exp_inline` share: `(tmp,
+/// The reduction and polynomial `exp` and `exp_inline` share: `(tmp,
 /// sbits, ki)`, with `xtail` added to `r` for `pow`.
 fn exp_reduce(fused: bool, x: f64, xtail: Option<f64>, sign_bias: u64) -> (f64, u64, u64) {
     use exp_data::{C2, C3, C4, C5, INV_LN2_N, NEG_LN2_HI_N, NEG_LN2_LO_N, SHIFT, TAB};
@@ -187,7 +192,7 @@ fn scaled(fused: bool, scale: f64, tmp: f64) -> f64 {
     mad(fused, scale, tmp, scale)
 }
 
-/// `specialcase` of `e_exp.c`.
+/// `specialcase` of `exp.c`.
 fn exp_special(fused: bool, tmp: f64, sbits: u64, ki: u64) -> f64 {
     if ki & 0x8000_0000 == 0 {
         let scale = double(sbits.wrapping_sub(1009 << 52));
@@ -208,7 +213,7 @@ fn exp_special(fused: bool, tmp: f64, sbits: u64, ki: u64) -> f64 {
     PM1022 * y
 }
 
-/// `__exp`.
+/// `exp` (`exp.c`).
 pub(super) fn exp(x: f64) -> f64 {
     let fused = fused();
     let mut abstop = top12(x) & 0x7ff;
@@ -249,7 +254,7 @@ mod log_data {
     pub(super) const TAB2: usize = 274;
 }
 
-/// `__log` for `x` near 1 (`1 - 0x1p-4 <= x < 1 + 0x1.09p-4`).
+/// `log` for `x` near 1 (`1 - 0x1p-4 <= x < 1 + 0x1.09p-4`).
 fn log_near_one(fused: bool, x: f64) -> f64 {
     let b = |index: usize| table(&LOG, log_data::B + index);
     let r = x - 1.0;
@@ -286,7 +291,7 @@ fn log_near_one(fused: bool, x: f64) -> f64 {
     y
 }
 
-/// `__log`.
+/// `log` (`log.c`).
 pub(super) fn log(x: f64) -> f64 {
     use log_data::{A, LN2_HI, LN2_LO, TAB, TAB2};
     let fused = fused();
@@ -377,7 +382,7 @@ mod pow_data {
     pub(super) const TAB: usize = 9;
 }
 
-/// `log_inline` of `e_pow.c`: `log(x)` as `(hi, tail)`.
+/// `log_inline` of `pow.c`: `log(x)` as `(hi, tail)`.
 fn pow_log(fused: bool, ix: u64) -> (f64, f64) {
     use pow_data::{A, LN2_HI, LN2_LO, TAB};
     let tmp = ix.wrapping_sub(0x3fe6_9555_0000_0000);
@@ -432,7 +437,7 @@ fn pow_log(fused: bool, ix: u64) -> (f64, f64) {
     (y, hi - y + lo)
 }
 
-/// `specialcase` of `e_pow.c`.
+/// `specialcase` of `pow.c`.
 fn pow_special(fused: bool, tmp: f64, sbits: u64, ki: u64) -> f64 {
     if ki & 0x8000_0000 == 0 {
         let scale = double(sbits.wrapping_sub(1009 << 52));
@@ -458,7 +463,7 @@ fn pow_special(fused: bool, tmp: f64, sbits: u64, ki: u64) -> f64 {
 /// `SIGN_BIAS`.
 const SIGN_BIAS: u64 = 0x800 << 7;
 
-/// `exp_inline` of `e_pow.c`.
+/// `exp_inline` of `pow.c`.
 fn pow_exp(fused: bool, x: f64, xtail: f64, sign_bias: u64) -> f64 {
     let mut abstop = top12(x) & 0x7ff;
     let tiny = top12(PM54);
@@ -513,7 +518,7 @@ fn signaling(x: f64) -> bool {
     (ix ^ 0x0008_0000_0000_0000).wrapping_mul(2) > 0x7ff8_0000_0000_0000_u64.wrapping_mul(2)
 }
 
-/// `__pow`.
+/// `pow` (`pow.c`).
 pub(super) fn pow(x: f64, y: f64) -> f64 {
     let fused = fused();
     let mut sign_bias = 0;

@@ -72,6 +72,83 @@ mod tests {
         assert_eq!(float_to_string(0.0), "0.0");
     }
 
+    /// `Float.toString(Float.intBitsToFloat(n))` for n = 1 to 80, as the
+    /// pinned image's JDK 21.0.10 prints them.
+    const IMAGE_TINY_FLOATS: [&str; 80] = [
+        "1.4E-45", "2.8E-45", "4.2E-45", "5.6E-45", "7.0E-45", "8.4E-45", "9.8E-45", "1.1E-44",
+        "1.3E-44", "1.4E-44", "1.5E-44", "1.7E-44", "1.8E-44", "2.0E-44", "2.1E-44", "2.2E-44",
+        "2.4E-44", "2.5E-44", "2.7E-44", "2.8E-44", "2.9E-44", "3.1E-44", "3.2E-44", "3.4E-44",
+        "3.5E-44", "3.6E-44", "3.8E-44", "3.9E-44", "4.1E-44", "4.2E-44", "4.3E-44", "4.5E-44",
+        "4.6E-44", "4.8E-44", "4.9E-44", "5.0E-44", "5.2E-44", "5.3E-44", "5.5E-44", "5.6E-44",
+        "5.7E-44", "5.9E-44", "6.0E-44", "6.2E-44", "6.3E-44", "6.4E-44", "6.6E-44", "6.7E-44",
+        "6.9E-44", "7.0E-44", "7.1E-44", "7.3E-44", "7.4E-44", "7.6E-44", "7.7E-44", "7.8E-44",
+        "8.0E-44", "8.1E-44", "8.3E-44", "8.4E-44", "8.5E-44", "8.7E-44", "8.8E-44", "9.0E-44",
+        "9.1E-44", "9.2E-44", "9.4E-44", "9.5E-44", "9.7E-44", "9.8E-44", "9.9E-44", "1.01E-43",
+        "1.02E-43", "1.04E-43", "1.05E-43", "1.06E-43", "1.08E-43", "1.1E-43", "1.11E-43",
+        "1.12E-43",
+    ];
+
+    /// `Double.toString(Double.longBitsToDouble(n))` for n = 1 to 30, as
+    /// the pinned image's JDK 21.0.10 prints them.
+    const IMAGE_TINY_DOUBLES: [&str; 30] = [
+        "4.9E-324",
+        "9.9E-324",
+        "1.5E-323",
+        "2.0E-323",
+        "2.5E-323",
+        "3.0E-323",
+        "3.5E-323",
+        "4.0E-323",
+        "4.4E-323",
+        "4.9E-323",
+        "5.4E-323",
+        "5.9E-323",
+        "6.4E-323",
+        "6.9E-323",
+        "7.4E-323",
+        "7.9E-323",
+        "8.4E-323",
+        "8.9E-323",
+        "9.4E-323",
+        "9.9E-323",
+        "1.04E-322",
+        "1.1E-322",
+        "1.14E-322",
+        "1.2E-322",
+        "1.24E-322",
+        "1.3E-322",
+        "1.33E-322",
+        "1.4E-322",
+        "1.43E-322",
+        "1.5E-322",
+    ];
+
+    #[test]
+    fn the_smallest_subnormals_print_as_the_image_prints_them() {
+        for (bits, java) in (1_u32..).zip(IMAGE_TINY_FLOATS) {
+            let value = f32::from_bits(bits);
+            assert_eq!(float_to_string(value), java, "float bits {bits}");
+            assert_eq!(
+                float_to_string(-value),
+                format!("-{java}"),
+                "float bits -{bits}"
+            );
+        }
+        for (bits, java) in (1_u64..).zip(IMAGE_TINY_DOUBLES) {
+            let value = f64::from_bits(bits);
+            assert_eq!(double_to_string(value), java, "double bits {bits}");
+            assert_eq!(
+                double_to_string(-value),
+                format!("-{java}"),
+                "double bits -{bits}"
+            );
+        }
+        assert_eq!(float_to_string(f32::MAX), "3.4028235E38");
+        assert_eq!(float_to_string(f32::MIN_POSITIVE), "1.1754944E-38");
+        assert_eq!(float_to_string(1.0e7), "1.0E7");
+        assert_eq!(float_to_string(1.0e-3), "0.001");
+    }
+
     #[test]
     fn parse_int_follows_java() {
         assert_eq!(parse_int(&units("00123")), Some(123));

@@ -55,6 +55,9 @@ impl EditTree<'_> {
         let provider = self.provider;
         let parent = existing_in(provider, &mut self.root, parent_path)?;
         append_to_child_order(provider, &mut self.session, parent, parent_path, name)?;
+        // `child.setProperty(jcr:primaryType)`: a counted write of its own.
+        self.session.update(&path);
+        let parent = existing_in(provider, &mut self.root, parent_path)?;
         let mut child = EditedNode {
             placed: true,
             ..EditedNode::default()

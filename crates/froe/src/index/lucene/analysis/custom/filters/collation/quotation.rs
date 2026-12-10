@@ -16,7 +16,7 @@ use super::super::super::error::JavaException;
 use super::super::super::jdk_character::{
     code_point_at, is_high_surrogate, is_low_surrogate, push_code_point,
 };
-use super::normalizer::{canonical_decomposition, combining_class};
+use super::decomposition::{canonical_decomposition, combining_class};
 
 /// `NormalizerImpl.MIN_CCC_LCCC_CP`.
 const MIN_COMBINING_CODE_POINT: u16 = 0x300;

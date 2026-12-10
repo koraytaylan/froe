@@ -160,6 +160,10 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
                 .0
                 .cmp(&second.0)
                 .then_with(|| compare_utf16_strings(&first.1, &second.1))
+                // `MapEntry.compareTo`'s last key: two entries of one hash
+                // and one Java string's units (a name only Java held and
+                // its namesake) by their values' record identifiers.
+                .then_with(|| first.3.oak_order(&second.3))
         });
         let all_identifiers: Vec<RecordIdentifier> = entries
             .iter()
