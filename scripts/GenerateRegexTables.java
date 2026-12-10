@@ -8,20 +8,21 @@
  * repository root, in source-file mode:
  *
  *     java --add-opens java.base/java.lang=ALL-UNNAMED \
- *          --add-exports java.base/jdk.internal.icu.lang=ALL-UNNAMED \
  *          scripts/GenerateRegexTables.java crates/froe/src/regex/unicode
  *
- * The two module options reach data the public API does not expose: the
- * key sets of `UnicodeBlock.forName` and `UnicodeScript.forName`, and the
- * canonical combining class NFC needs. The generator refuses any other
- * Java feature version, refuses if `Character.toLowerCase` disagrees with
- * the lower-case table froe already carries (which the engine reuses), and
- * re-checks the NFC tables it writes against `java.text.Normalizer`.
+ * The module option reaches data the public API does not expose: the key
+ * sets of `UnicodeBlock.forName` and `UnicodeScript.forName`. The
+ * generator refuses any other Java feature version, and refuses if
+ * `Character.toLowerCase` disagrees with the lower-case table froe already
+ * carries (which the engine reuses).
  *
  * Output: `general_category.rs`, `properties.rs`, `case_mapping.rs`,
- * `script.rs`, `block.rs`, `decomposition.rs`, `composition.rs` and the
- * binary `names.bin` (the `Character.getName` table, front-coded; its
- * layout is documented in `names.rs`).
+ * `script.rs`, `block.rs` and the binary `names.bin` (the
+ * `Character.getName` table, front-coded; its layout is documented in
+ * `names.rs`).
+ *
+ * It no longer writes `decomposition.rs` or `composition.rs`: `CANON_EQ` now
+ * uses the clean-room normaliser of `crates/froe/src/java/unicode/` (WP1).
  */
 
 import java.io.ByteArrayOutputStream;
@@ -30,7 +31,6 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -63,7 +63,6 @@ public final class GenerateRegexTables {
         writeCaseMapping(out);
         writeScripts(out);
         writeBlocks(out);
-        writeNormalization(out);
         writeNames(out);
     }
 
@@ -326,186 +325,6 @@ public final class GenerateRegexTables {
         appendLines(text, keyItems, 3);
         text.append("];\n");
         write(out.resolve("block.rs"), text.toString());
-    }
-
-    // ---------------------------------------------------------- normalization
-
-    private static boolean isHangulSyllable(int point) {
-        return point >= 0xAC00 && point <= 0xD7A3;
-    }
-
-    private static int[] decomposition(int point) {
-        String one = new String(Character.toChars(point));
-        return Normalizer.normalize(one, Normalizer.Form.NFD).codePoints().toArray();
-    }
-
-    private static String text(int... points) {
-        StringBuilder builder = new StringBuilder();
-        for (int point : points) builder.appendCodePoint(point);
-        return builder.toString();
-    }
-
-    private static void writeNormalization(Path out) throws IOException {
-        Map<Integer, int[]> decompositions = new TreeMap<>();
-        List<int[]> pairs = new ArrayList<>();
-        for (int point = 0; point <= MAX; point++) {
-            if ((point >= 0xD800 && point <= 0xDFFF) || isHangulSyllable(point)) continue;
-            int[] decomposed = decomposition(point);
-            if (decomposed.length == 1 && decomposed[0] == point) continue;
-            decompositions.put(point, decomposed);
-            boolean primary = decomposed.length > 1
-                && Normalizer.normalize(text(point), Normalizer.Form.NFC).equals(text(point));
-            if (primary) pairs.add(compositionPair(point, decomposed));
-        }
-        pairs.sort((left, right) -> left[0] != right[0] ? Integer.compare(left[0], right[0]) : Integer.compare(left[1], right[1]));
-        int[] combiningClass = new int[MAX + 1];
-        for (int point = 0; point <= MAX; point++) {
-            combiningClass[point] = jdk.internal.icu.lang.UCharacter.getCombiningClass(point);
-        }
-        checkNormalization(decompositions, pairs, combiningClass);
-
-        List<String> decompositionItems = new ArrayList<>();
-        for (Map.Entry<Integer, int[]> entry : decompositions.entrySet()) {
-            StringBuilder item = new StringBuilder("(" + hex(entry.getKey()) + ",&[");
-            int[] points = entry.getValue();
-            for (int k = 0; k < points.length; k++) item.append(k == 0 ? "" : ",").append(hex(points[k]));
-            decompositionItems.add(item.append("])").toString());
-        }
-        StringBuilder text = new StringBuilder(header(
-            "Full canonical decompositions (`Normalizer.Form.NFD` of each code point),\n"
-            + "//! Hangul syllables excepted: those are algorithmic."));
-        text.append("/// Code points whose NFD differs from themselves, ascending.\n");
-        text.append("#[rustfmt::skip]\npub(super) const DECOMPOSITIONS: &[(u32, &[u32])] = &[\n");
-        appendLines(text, decompositionItems, 4);
-        text.append("];\n");
-        write(out.resolve("decomposition.rs"), text.toString());
-
-        List<String> pairItems = new ArrayList<>();
-        for (int[] pair : pairs) pairItems.add("(" + hex(pair[0]) + "," + hex(pair[1]) + "," + hex(pair[2]) + ")");
-        List<String> classItems = new ArrayList<>();
-        int previous = -1;
-        for (int point = 0; point <= MAX; point++) {
-            if (combiningClass[point] != previous) {
-                classItems.add("(" + hex(point) + "," + combiningClass[point] + ")");
-                previous = combiningClass[point];
-            }
-        }
-        text = new StringBuilder(header(
-            "Canonical composition pairs and combining classes, as the JDK's NFC uses\n"
-            + "//! them (Hangul syllables excepted: those are algorithmic)."));
-        text.append("/// Primary composites: first, second, composite; ascending by the pair.\n");
-        text.append("#[rustfmt::skip]\npub(super) const PAIRS: &[(u32, u32, u32)] = &[\n");
-        appendLines(text, pairItems, 4);
-        text.append("];\n\n/// Canonical combining class runs: start, class; ascending.\n");
-        text.append("#[rustfmt::skip]\npub(super) const COMBINING_CLASSES: &[(u32, u8)] = &[\n");
-        appendLines(text, classItems, 8);
-        text.append("];\n");
-        write(out.resolve("composition.rs"), text.toString());
-    }
-
-    /**
-     * The canonical pair a primary composite composes from: the last code
-     * point of its decomposition if possible, else another, whichever makes
-     * NFC of the two-code-point text the composite again.
-     */
-    private static int[] compositionPair(int composite, int[] decomposed) {
-        for (int last = decomposed.length - 1; last >= 1; last--) {
-            int[] rest = new int[decomposed.length - 1];
-            for (int k = 0, r = 0; k < decomposed.length; k++) if (k != last) rest[r++] = decomposed[k];
-            String first = Normalizer.normalize(text(rest), Normalizer.Form.NFC);
-            if (first.codePointCount(0, first.length()) != 1) continue;
-            int firstPoint = first.codePointAt(0);
-            if (Normalizer.normalize(text(firstPoint, decomposed[last]), Normalizer.Form.NFC).equals(text(composite))) {
-                return new int[] {firstPoint, decomposed[last], composite};
-            }
-        }
-        throw new IllegalStateException("no composition pair for " + hex(composite));
-    }
-
-    /** Re-runs NFC as `normalization.rs` implements it and compares with the JDK. */
-    private static void checkNormalization(Map<Integer, int[]> decompositions, List<int[]> pairs, int[] combiningClass) {
-        Map<Long, Integer> compose = new TreeMap<>();
-        for (int[] pair : pairs) compose.put(((long) pair[0] << 21) | pair[1], pair[2]);
-        List<Integer> marks = new ArrayList<>();
-        for (int point = 0; point <= MAX; point++) if (combiningClass[point] != 0) marks.add(point);
-        List<Integer> bases = new ArrayList<>(decompositions.keySet());
-        for (int[] pair : pairs) bases.add(pair[0]);
-        bases.add(0x1100); bases.add(0xAC00); bases.add(0xAC01); bases.add(0x61);
-        int checked = 0;
-        for (int base : bases) {
-            for (int mark : marks) {
-                checkOne(new int[] {base, mark}, decompositions, compose, combiningClass);
-                checked++;
-            }
-            checkOne(new int[] {base}, decompositions, compose, combiningClass);
-        }
-        int[][] extra = {{0x1100, 0x1161}, {0x1100, 0x1161, 0x11A8}, {0xAC00, 0x11A8}, {0xAC01, 0x11A8},
-            {0x65, 0x301}, {0x73, 0x307, 0x323}, {0x61, 0x5B0, 0x301, 0x300}};
-        for (int[] points : extra) checkOne(points, decompositions, compose, combiningClass);
-        System.out.println("NFC re-checked on " + checked + " pairs");
-    }
-
-    private static void checkOne(int[] points, Map<Integer, int[]> decompositions, Map<Long, Integer> compose, int[] combiningClass) {
-        if (points[0] >= 0xD800 && points[0] <= 0xDFFF) return;
-        String expected = Normalizer.normalize(text(points), Normalizer.Form.NFC);
-        List<Integer> decomposed = new ArrayList<>();
-        for (int point : points) {
-            if (isHangulSyllable(point)) {
-                int index = point - 0xAC00;
-                decomposed.add(0x1100 + index / 588);
-                decomposed.add(0x1161 + (index % 588) / 28);
-                if (index % 28 != 0) decomposed.add(0x11A7 + index % 28);
-            } else if (decompositions.containsKey(point)) {
-                for (int part : decompositions.get(point)) decomposed.add(part);
-            } else {
-                decomposed.add(point);
-            }
-        }
-        for (int k = 1; k < decomposed.size(); k++) {
-            for (int j = k; j > 0; j--) {
-                int left = combiningClass[decomposed.get(j - 1)];
-                int right = combiningClass[decomposed.get(j)];
-                if (right == 0 || left <= right) break;
-                int swap = decomposed.get(j);
-                decomposed.set(j, decomposed.get(j - 1));
-                decomposed.set(j - 1, swap);
-            }
-        }
-        List<Integer> result = new ArrayList<>();
-        int starter = -1;
-        int lastClass = -1;
-        for (int point : decomposed) {
-            int pointClass = combiningClass[point];
-            if (starter >= 0 && (lastClass < pointClass || lastClass == 0 && result.size() - 1 == starter)) {
-                Integer composite = composeTwo(result.get(starter), point, compose);
-                if (composite != null) {
-                    result.set(starter, composite);
-                    continue;
-                }
-            }
-            if (pointClass == 0) {
-                starter = result.size();
-                lastClass = 0;
-            } else {
-                lastClass = pointClass;
-            }
-            result.add(point);
-        }
-        StringBuilder actual = new StringBuilder();
-        for (int point : result) actual.appendCodePoint(point);
-        if (!actual.toString().equals(expected)) {
-            throw new IllegalStateException("NFC disagrees for " + java.util.Arrays.toString(points));
-        }
-    }
-
-    private static Integer composeTwo(int first, int second, Map<Long, Integer> compose) {
-        if (first >= 0x1100 && first <= 0x1112 && second >= 0x1161 && second <= 0x1175) {
-            return 0xAC00 + ((first - 0x1100) * 21 + (second - 0x1161)) * 28;
-        }
-        if (isHangulSyllable(first) && (first - 0xAC00) % 28 == 0 && second > 0x11A7 && second <= 0x11C2) {
-            return first + (second - 0x11A7);
-        }
-        return compose.get(((long) first << 21) | second);
     }
 
     // ------------------------------------------------------------------ names

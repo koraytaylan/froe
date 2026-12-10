@@ -15,15 +15,7 @@ use std::collections::HashSet;
 use super::character::{self, Stored};
 use super::normalizer::{Form, normalize_code_points, normalize_utf16};
 
-#[allow(
-    unreachable_pub,
-    clippy::pedantic,
-    reason = "the shared test-binary harness, compiled into the unit tests"
-)]
-#[path = "../../../tests/clean_room/mod.rs"]
-pub(crate) mod clean_room;
-
-use clean_room::{Case, Outcome};
+use crate::clean_room::{self, Case, Outcome};
 
 const LAST: u32 = 0x10_FFFF;
 

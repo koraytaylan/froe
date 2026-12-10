@@ -4,7 +4,7 @@
 //! until the mark limit, a quoting error or the end, score the column-count
 //! consistency, and reset.
 
-use crate::java_charset::stream::BufferedReader;
+use crate::java_charset::stream::TextReader;
 
 /// `TextAndCSVParser.DEFAULT_MARK_LIMIT`.
 const MARK_LIMIT: usize = 20_000;
@@ -40,7 +40,7 @@ enum Stop {
 
 /// One `Snifflet`.
 struct Snifflet<'reader, 'data> {
-    reader: &'reader mut BufferedReader<'data>,
+    reader: &'reader mut TextReader<'data>,
     pushed: Vec<u16>,
     delimiter: u16,
     row_lengths: std::collections::HashMap<usize, usize>,
@@ -51,7 +51,7 @@ struct Snifflet<'reader, 'data> {
 }
 
 impl<'reader, 'data> Snifflet<'reader, 'data> {
-    fn new(reader: &'reader mut BufferedReader<'data>, delimiter: u16) -> Self {
+    fn new(reader: &'reader mut TextReader<'data>, delimiter: u16) -> Self {
         Self {
             reader,
             pushed: Vec::new(),
@@ -339,7 +339,7 @@ pub(crate) fn java_pow(n: usize, exponent: Exponent) -> f64 {
 ///
 /// If the reader's mark were invalidated, which the 20 000-character
 /// read-ahead limit rules out (a `Snifflet` stops one character short).
-pub(crate) fn best(reader: &mut BufferedReader<'_>) -> Sniffed {
+pub(crate) fn best(reader: &mut TextReader<'_>) -> Sniffed {
     let mut results: Vec<(f64, u16)> = Vec::new();
     for delimiter in DELIMITERS {
         reader.mark(MARK_LIMIT);

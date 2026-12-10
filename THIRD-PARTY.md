@@ -11,6 +11,11 @@ its data was taken from other works. This file lists each such component:
 The attribution notices that the Apache-licensed works require are
 collected in [`NOTICE`](NOTICE).
 
+Each crate directory (`crates/froe`, `crates/froe-cli` and
+`crates/froe-export`) links to `LICENSE`, `NOTICE`, this file and
+`LICENSES/` through symlinks, so the packages `cargo package` builds carry
+them too. The release archives copy them as well.
+
 Paths below are relative to `crates/froe/src/` unless stated otherwise.
 
 ## Translated code under non-Apache licences
@@ -139,7 +144,7 @@ there.
 | | |
 |---|---|
 | **Licence** | Unicode License. Copyright (c) 1991-2022 Unicode, Inc. Full text: [`LICENSES/Unicode.txt`](LICENSES/Unicode.txt). |
-| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/unicode/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/`, `tika/pdf/font_data/unicode/` and `tika/pdf/text/bidi/tables.rs` |
+| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/data/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/`, `tika/pdf/font_data/unicode/` and `tika/pdf/text/bidi/tables.rs` |
 
 The time-zone display names in `tika/javatime/zone_names.txt` come from
 CLDR, under the same licence.
@@ -168,8 +173,9 @@ JDK source code.
 
 | Data | Path |
 |---|---|
-| Charset mapping tables | `java_charset/data/charsets.bin` |
-| Regex Unicode tables | `regex/unicode/` |
+| Charset names, aliases and single-byte tables | `java_charset/data/names.tsv`, `java_charset/data/single-byte.tsv` |
+| Multi-byte charset mapping tables (kept for the WP4b families) | `java_charset_legacy/data/charsets.bin` |
+| Regex Unicode tables (names, blocks, scripts, casing, grapheme classes) | `regex/data/` |
 | Collation rules (as `RuleBasedCollator.getRules()` returns them) | `index/lucene/analysis/custom/data/jdk/collation-rules.txt` |
 | Word-break tables | `index/lucene/analysis/language/stemmers/data/jvm-word-breaks.tsv` |
 | Thai break-iterator resources | `index/lucene/analysis/custom/data/jdk/WordBreakIteratorData`, `.../thai/WordBreakIteratorData_th` |

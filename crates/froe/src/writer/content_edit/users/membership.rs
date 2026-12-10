@@ -99,7 +99,7 @@ fn update_members(
         .into_iter()
         .filter(|member| *member == group.id)
         .collect();
-    if update.len() > 0 {
+    if !update.is_empty() {
         let writer_failed = match direction {
             Direction::Add => write_added(tree, &group.path, &mut update)?,
             Direction::Remove => write_removed(tree, &group.path, &mut update)?,
@@ -185,7 +185,7 @@ fn write_added(
     let mut failed = Vec::new();
     let mut best: Option<(usize, usize)> = None;
     for (position, holder) in holders.iter().enumerate() {
-        if update.len() == 0 {
+        if update.is_empty() {
             break;
         }
         let Some(values) = &holder.values else {
@@ -195,7 +195,7 @@ fn write_added(
         for value in values {
             if let Some(member) = update.remove(value) {
                 failed.push(member);
-                if update.len() == 0 {
+                if update.is_empty() {
                     break;
                 }
             }
@@ -205,7 +205,7 @@ fn write_added(
             best = Some((position, walked));
         }
     }
-    if update.len() == 0 {
+    if update.is_empty() {
         return Ok(failed);
     }
     let keys: Vec<String> = update.keys().map(str::to_owned).collect();
@@ -251,7 +251,7 @@ fn write_removed(
 ) -> EditResult<Vec<String>> {
     let holders = holders(tree, group)?;
     for holder in holders {
-        if update.len() == 0 {
+        if update.is_empty() {
             break;
         }
         let Some(mut values) = holder.values else {

@@ -18,6 +18,7 @@
 //! hash's top bits. Both quirks are load-bearing and reproduced here.
 
 pub(crate) mod compare;
+pub(crate) mod raw;
 
 use crate::content::provider::SegmentProvider;
 use crate::content::value::{read_string, read_string_stored_length};
@@ -110,12 +111,17 @@ pub(crate) fn map_size_with_maximum_work(
 
 /// Looks up the entry named `name`, returning the record identifier it
 /// maps to, or `None` when the map has no such entry.
+///
+/// A Java-only tree name (`crate::java_name`) finds the entry froe wrote
+/// for it: its stored key under the hash of its Java string — an entry no
+/// Java lookup finds, which only froe's own bookkeeping names.
 pub fn map_entry(
     provider: &dyn SegmentProvider,
     map_identifier: RecordIdentifier,
     name: &str,
 ) -> Result<Option<RecordIdentifier>> {
     let hash = map_entry_hash(name);
+    let name = &*crate::java_name::stored_form(name);
     let mut current = map_identifier;
     for _ in 0..MAXIMUM_WALK_LENGTH {
         let view = provider.segment(current.segment)?;
@@ -162,51 +168,186 @@ pub fn map_entry(
 
         // Leaf: hashes sorted as unsigned values, then interleaved
         // (key, value) identifier pairs.
-        return leaf_entry(provider, &view, current, size, hash, name);
+        return leaf_entry(provider, &view, current, size, level, hash, name);
     }
     Err(walk_too_long(map_identifier))
 }
 
-/// Searches a leaf's sorted hash array for `hash`, then compares key
-/// strings among equal hashes.
+/// The shape of a stored map record, its entries as `(name, stored hash,
+/// value)` in storage order: what Oak's segment writer starts from when it
+/// updates the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MapLayout {
+    /// A leaf at `level`.
+    Leaf {
+        level: u32,
+        entries: Vec<(String, u32, RecordIdentifier)>,
+    },
+    /// A branch at `level`: its 32 buckets, absent ones `None`.
+    Branch {
+        level: u32,
+        buckets: Vec<Option<MapLayout>>,
+    },
+    /// A diff: one entry overlaid on its base.
+    Diff {
+        entry: (String, u32, RecordIdentifier),
+        base: Box<MapLayout>,
+    },
+}
+
+/// Reads the shape of the map record `map_identifier`.
+pub(crate) fn map_layout(
+    provider: &dyn SegmentProvider,
+    map_identifier: RecordIdentifier,
+) -> Result<MapLayout> {
+    layout_at(provider, map_identifier, 0)
+}
+
+fn layout_at(
+    provider: &dyn SegmentProvider,
+    identifier: RecordIdentifier,
+    depth: u32,
+) -> Result<MapLayout> {
+    if depth > MAXIMUM_LEVEL + 1 {
+        return Err(walk_too_long(identifier));
+    }
+    let view = provider.segment(identifier.segment)?;
+    let number = identifier.record_number;
+    let head = view.read_u32(number, 0)?;
+    if head == DIFF_HEAD {
+        let hash = view.read_u32(number, 4)?;
+        let key = view.read_record_identifier(number, 8, 0)?;
+        let value = view.read_record_identifier(number, 8, 1)?;
+        let base = view.read_record_identifier(number, 8, 2)?;
+        return Ok(MapLayout::Diff {
+            entry: (provider.string(key)?.as_ref().to_owned(), hash, value),
+            base: Box::new(layout_at(provider, base, depth + 1)?),
+        });
+    }
+    let size = head & SIZE_MASK;
+    let level = head >> LEVEL_SHIFT;
+    if size > BUCKETS_PER_LEVEL && level < MAXIMUM_LEVEL {
+        let bitmap = view.read_u32(number, 4)?;
+        let mut buckets = Vec::with_capacity(BUCKETS_PER_LEVEL as usize);
+        let mut position = 0;
+        for index in 0..BUCKETS_PER_LEVEL {
+            if bitmap & (1 << index) == 0 {
+                buckets.push(None);
+                continue;
+            }
+            let bucket = view.read_record_identifier(number, 8, position)?;
+            position += 1;
+            buckets.push(Some(layout_at(provider, bucket, depth + 1)?));
+        }
+        return Ok(MapLayout::Branch { level, buckets });
+    }
+    let size = size as usize;
+    let identifiers_base = 4 + size * 4;
+    let mut entries = Vec::with_capacity(size);
+    for position in 0..size {
+        let hash = view.read_u32(number, 4 + position * 4)?;
+        let key = view.read_record_identifier(number, identifiers_base, position * 2)?;
+        let value = view.read_record_identifier(number, identifiers_base, position * 2 + 1)?;
+        entries.push((provider.string(key)?.as_ref().to_owned(), hash, value));
+    }
+    Ok(MapLayout::Leaf { level, entries })
+}
+
+/// `MapRecord.getEntry` in a leaf: Oak's interpolation search over the
+/// sorted hash array, comparing key strings where a probe meets the
+/// hash. Where two entries share one hash and one key — a name only Java
+/// held, rehashed beside its namesake (`crate::java_name`) — the one the
+/// interpolation lands on is found, as in Oak.
 fn leaf_entry(
     provider: &dyn SegmentProvider,
     view: &crate::segment::view::SegmentView<'_>,
     leaf: RecordIdentifier,
     size: u32,
+    level: u32,
     hash: u32,
     name: &str,
 ) -> Result<Option<RecordIdentifier>> {
     let size = size as usize;
-    // Binary search for the first entry with the target hash.
-    let mut low = 0usize;
-    let mut high = size;
-    while low < high {
-        let middle = usize::midpoint(low, high);
-        let middle_hash = view.read_u32(leaf.record_number, 4 + middle * 4)?;
-        if middle_hash < hash {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    // Compare key strings for every entry sharing the hash.
     let identifiers_base = 4 + size * 4;
-    let mut position = low;
-    while position < size {
-        if view.read_u32(leaf.record_number, 4 + position * 4)? != hash {
-            break;
+    let found = interpolation_search(
+        size,
+        level,
+        hash,
+        |position| view.read_u32(leaf.record_number, 4 + position * 4),
+        |position| {
+            let key_identifier =
+                view.read_record_identifier(leaf.record_number, identifiers_base, position * 2)?;
+            Ok(crate::hashing::compare_utf16_strings(
+                &provider.string(key_identifier)?,
+                name,
+            ))
+        },
+    )?;
+    match found {
+        Some(position) => Ok(Some(view.read_record_identifier(
+            leaf.record_number,
+            identifiers_base,
+            position * 2 + 1,
+        )?)),
+        None => Ok(None),
+    }
+}
+
+/// The interpolation search of `MapRecord.getEntry` over a leaf of `size`
+/// entries at `level`: `hash_at` reads a stored hash, `compare_key`
+/// compares a stored key with the name sought (`String.compareTo`).
+///
+/// Oak's probe divides by `qH - pH` (`ldiv`), which would throw
+/// `ArithmeticException` at zero; that division is reproduced, and so is
+/// the exception. No leaf reaches it, whatever its hashes and keys: the
+/// bounds keep `pH <= h <= qH` (a probe below `h`, or at `h` with a smaller
+/// key, raises `pH`; one above, or at `h` with a larger key, lowers `qH`),
+/// so a zero divisor needs both at `h`. Once `pH` is `h` the next probe is
+/// at `p`, and moving `qH` there ends the loop (`q = p - 1`); once `qH` is
+/// `h` the next is at `q`, and moving `pH` there ends it (`p = q + 1`).
+/// The initial bounds differ at every level (`~mask` is never zero).
+pub(crate) fn interpolation_search(
+    size: usize,
+    level: u32,
+    hash: u32,
+    mut hash_at: impl FnMut(usize) -> Result<u32>,
+    mut compare_key: impl FnMut(usize) -> Result<std::cmp::Ordering>,
+) -> Result<Option<usize>> {
+    #[expect(clippy::cast_possible_wrap, reason = "Java's int arithmetic")]
+    let shift = (32i32 - level as i32 * 5) & 63;
+    #[expect(clippy::cast_sign_loss, reason = "masked to six bits")]
+    let mask = (-1i64).wrapping_shl(shift as u32);
+    let target = i64::from(hash);
+    #[expect(clippy::cast_possible_wrap, reason = "a leaf holds at most 32 entries")]
+    let (mut p, mut q) = (0i64, size as i64 - 1);
+    let mut low_hash = target & mask;
+    let mut high_hash = low_hash | !mask;
+    while p <= q {
+        let Some(i) = ((q - p) * (target - low_hash))
+            .checked_div(high_hash - low_hash)
+            .map(|step| p + step)
+        else {
+            return Err(Error::InvalidFormat {
+                details: "java.lang.ArithmeticException: / by zero (MapRecord.getEntry)".to_owned(),
+            });
+        };
+        #[expect(clippy::cast_sign_loss, reason = "p <= i <= q")]
+        let index = i as usize;
+        let probed = i64::from(hash_at(index)?);
+        let mut order = probed.cmp(&target);
+        if order == std::cmp::Ordering::Equal {
+            order = compare_key(index)?;
+            if order == std::cmp::Ordering::Equal {
+                return Ok(Some(index));
+            }
         }
-        let key_identifier =
-            view.read_record_identifier(leaf.record_number, identifiers_base, position * 2)?;
-        if &*provider.string(key_identifier)? == name {
-            return Ok(Some(view.read_record_identifier(
-                leaf.record_number,
-                identifiers_base,
-                position * 2 + 1,
-            )?));
+        if order == std::cmp::Ordering::Less {
+            p = i + 1;
+            low_hash = probed;
+        } else {
+            q = i - 1;
+            high_hash = probed;
         }
-        position += 1;
     }
     Ok(None)
 }

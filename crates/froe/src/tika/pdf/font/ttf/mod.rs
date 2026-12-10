@@ -23,7 +23,7 @@ pub(crate) use tables::Header;
 
 use super::cff::CffFont;
 use super::java::int_to_float;
-use super::java_hash::JavaHashOrder;
+use crate::java_hash::JavaHashSet;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 
 /// `CmapTable.PLATFORM_UNICODE`.
@@ -108,7 +108,7 @@ fn parse_tables(data: &[u8], open_type: bool, check: bool) -> PdfResult<TrueType
     for _ in 0..3 {
         stream.read_unsigned_short()?;
     }
-    let mut order = JavaHashOrder::new();
+    let mut order = JavaHashSet::new();
     let mut directory = HashMap::new();
     for _ in 0..count {
         let tag: String = stream
@@ -122,7 +122,7 @@ fn parse_tables(data: &[u8], open_type: bool, check: bool) -> PdfResult<TrueType
         if length == 0 && tag != "glyf" || offset + length > stream.size() {
             continue;
         }
-        order.put(tag.clone());
+        order.insert(tag.clone());
         directory.insert(
             tag,
             Record {
@@ -145,7 +145,7 @@ fn parse_tables(data: &[u8], open_type: bool, check: bool) -> PdfResult<TrueType
         horizontal_metrics_count: None,
         vertical_metrics_count: None,
     };
-    let tags: Vec<String> = order.keys().cloned().collect();
+    let tags: Vec<String> = order.iter().map(str::to_owned).collect();
     for tag in &tags {
         loader.read_table(tag)?;
     }

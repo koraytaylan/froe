@@ -2,9 +2,9 @@
 //! dictionary anywhere in the file, the catalog and info dictionaries
 //! among all objects, and the objects inside every object stream.
 
+use super::KeyedHashMap;
 use super::document::CosParser;
 use super::dynamic::object_key;
-use super::java_map::JavaHashMap;
 use super::lexer::Lexer;
 use super::resolver::dictionary_int;
 use super::source::{InputStreamSource, SequentialSource};
@@ -222,7 +222,7 @@ impl CosParser<'_> {
         let entries = self
             .bf_objects
             .as_ref()
-            .map(JavaHashMap::entries)
+            .map(KeyedHashMap::entries)
             .unwrap_or_default();
         let mut root = None;
         let mut info = None;
@@ -249,7 +249,7 @@ impl CosParser<'_> {
     /// as compressed where the stream comes after their other copies.
     pub(crate) fn bf_search_for_object_streams(&mut self) -> PdfResult<()> {
         let origin = self.lexer.source.position();
-        let mut streams: JavaHashMap<i64, ObjectKey> = JavaHashMap::new();
+        let mut streams: KeyedHashMap<i64, ObjectKey> = KeyedHashMap::new();
         self.lexer.source.seek(MINIMUM_SEARCH_OFFSET)?;
         while !self.lexer.source.is_eof()? {
             if self.is_string(b"/ObjStm")? {
@@ -257,7 +257,7 @@ impl CosParser<'_> {
                 if let Some(start) = self.search_object_start(position)? {
                     let number = self.lexer.read_object_number()?;
                     let generation = self.lexer.read_generation_number()?;
-                    streams.put(start, object_key(number, generation));
+                    streams.insert(start, object_key(number, generation));
                 }
                 self.lexer.source.seek(position + 7)?;
             }
@@ -300,12 +300,12 @@ impl CosParser<'_> {
             });
             if found.flatten().is_none_or(|existing| offset > existing) {
                 if let Some(found) = self.bf_objects.as_mut() {
-                    found.put(object, -(number));
+                    found.insert(object, -(number));
                 }
                 let Some(table) = self.resolver.table() else {
                     return Err(PdfError::Runtime("NullPointerException".into()));
                 };
-                table.put(object, -(number));
+                table.insert(object, -(number));
             }
         }
         Ok(())

@@ -3,54 +3,22 @@
 //! `String.trim`, with the exceptions and messages JDK 21 raises.
 
 use super::error::JavaException;
-use super::jdk_character;
 
 /// `NumberFormatException.forInputString(text, 10)`.
 fn for_input_string(text: &str) -> JavaException {
     JavaException::number_format(format!("For input string: \"{text}\""))
 }
 
-/// `Integer.parseInt(text)`, radix 10. Any `Nd` digit counts, as
-/// `Character.digit` decides it per UTF-16 unit.
+/// `Integer.parseInt(text)` (radix 10), with Java's
+/// `NumberFormatException` and its message. The crate's one implementation
+/// is [`crate::java_number::parse_int_str`].
 pub(crate) fn parse_int(text: &str) -> Result<i32, JavaException> {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    if units.is_empty() {
-        return Err(for_input_string(""));
-    }
-    let mut negative = false;
-    let mut at = 0;
-    let mut limit: i64 = -i64::from(i32::MAX);
-    if units[0] < u16::from(b'0') {
-        if units[0] == u16::from(b'-') {
-            negative = true;
-            limit = i64::from(i32::MIN);
-        } else if units[0] != u16::from(b'+') {
-            return Err(for_input_string(text));
-        }
-        if units.len() == 1 {
-            return Err(for_input_string(text));
-        }
-        at += 1;
-    }
-    let minimum_before_multiply = limit / 10;
-    let mut result: i64 = 0;
-    while at < units.len() {
-        let digit = jdk_character::decimal_digit_value(u32::from(units[at]));
-        at += 1;
-        let Some(digit) = digit else {
-            return Err(for_input_string(text));
-        };
-        if result < minimum_before_multiply {
-            return Err(for_input_string(text));
-        }
-        result *= 10;
-        if result < limit + i64::from(digit) {
-            return Err(for_input_string(text));
-        }
-        result -= i64::from(digit);
-    }
-    let value = if negative { result } else { -result };
-    Ok(value as i32)
+    crate::java_number::parse_int_str(text, 10).map_err(|error| {
+        JavaException::new(
+            crate::java_number::NumberFormatError::CLASS_NAME,
+            error.message().unwrap_or_default(),
+        )
+    })
 }
 
 /// `Boolean.parseBoolean`: `"true"` ignoring case, anything else `false`.

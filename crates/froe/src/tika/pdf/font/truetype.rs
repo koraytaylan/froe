@@ -7,11 +7,11 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::java::{float_equals, int_to_float};
-use super::java_hash::JavaHashOrder;
 use super::mapper::{self, Program};
 use super::simple::{SPACE_NAME, Simple, SimpleEncoding, Subclass, symbolic_flag};
 use super::ttf::{self, PLATFORM_MACINTOSH, PLATFORM_UNICODE, PLATFORM_WINDOWS, TrueTypeFont};
 use super::{Base, Font, Kind, SpaceCode, base_font_name, is_io};
+use crate::java_hash::JavaHashSet;
 use crate::tika::pdf::cos::{Dictionary, Objects, PdfResult};
 use crate::tika::pdf::filter::decode_stream;
 use crate::tika::pdf::font_data::afm::mapped_font_name;
@@ -88,7 +88,7 @@ fn encoding_from_font(
     {
         return Ok(SimpleEncoding::standard());
     }
-    let mut order = JavaHashOrder::new();
+    let mut order = JavaHashSet::new();
     let mut names = HashMap::new();
     for code in 0..=256 {
         let glyph = code_to_glyph(simple, base, program, subclass, code)?;
@@ -96,12 +96,12 @@ fn encoding_from_font(
             let name = program
                 .post_script_name(glyph)
                 .map_or_else(|| glyph.to_string(), str::to_owned);
-            order.put(code);
+            order.insert(code);
             names.insert(code, name);
         }
     }
     let mut encoding = Encoding::new("built-in (TTF)");
-    for code in order.keys() {
+    for code in order.iter() {
         if let Some(name) = names.get(code) {
             encoding.add(*code, name);
         }

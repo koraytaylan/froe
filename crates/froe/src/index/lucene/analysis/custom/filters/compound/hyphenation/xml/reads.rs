@@ -23,7 +23,7 @@
 
 use super::Unsupported;
 use super::decode::{self, ByteOrder, CUT_DEPENDENT, Decoded, ReadPlan, Reader};
-use super::java_reads::JavaReads;
+use super::jdk_reader::JdkReader;
 use crate::java_charset::Charset;
 
 /// `Entity.ScannedEntity.DEFAULT_BUFFER_SIZE`, the character buffer, and
@@ -176,7 +176,7 @@ struct Reads {
 
 /// A JDK reader, its bytes, the characters the run decoded it with and,
 /// for a cut-dependent one, its occurrence.
-type JavaState = (JavaReads, Vec<u8>, Vec<u16>, Option<usize>);
+type JavaState = (JdkReader, Vec<u8>, Vec<u16>, Option<usize>);
 
 /// The entity's buffer and its reader.
 pub(super) struct Model {
@@ -228,7 +228,7 @@ impl Reads {
             tail: None,
             java: match kind {
                 Kind::Java(charset) => Some((
-                    JavaReads::new(charset),
+                    JdkReader::new(charset),
                     bytes.to_vec(),
                     decoded.units.clone(),
                     (charset.name() == CUT_DEPENDENT).then(decode::open_occurrence),

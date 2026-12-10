@@ -10,7 +10,7 @@
 //! surrogate bits) fail the read that meets them, losing what it decoded —
 //! follows the reads Xerces' entity buffer asks for (`super::reads`).
 //! The JDK's readers raise nothing (malformed input becomes U+FFFD), but
-//! their reads are followed too (`super::java_reads`): where they cut the
+//! their reads are followed too (`super::jdk_reader`): where they cut the
 //! stream shows in the name limit's length, and `x-JISAutoDetect` decodes
 //! as the read meeting its first non-ASCII byte decides.
 

@@ -16,4 +16,4 @@ mod probe;
 mod unit;
 
 // The shared test-binary harness, compiled once into the unit tests.
-use crate::java::unicode::parity_tests::clean_room;
+use crate::clean_room;

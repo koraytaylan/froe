@@ -314,9 +314,29 @@ a lone surrogate, which the segment writer stores as `?` under the hash
 of the Java string. froe settles it as Oak's commit does: as the root's
 only child the folder is stored and found as `?…`; among several children
 Oak's own hooks miss it by that hash and refuse the commit
-(`OakConstraint0021` on an empty `?…` node typed `rep:User`). A version
-history whose `jcr:uuid` splits a character is placed the same way, and
-the commit fails on the identifier (`OakConstraint0012`).
+(`OakConstraint0021` on an empty `?…` node typed `rep:User`). Oak's
+session flushes its root to the segment writer on every query with
+pending changes — each `getAuthorizable` of an ID the batch did not
+create, each principal lookup — and past 10000 updates; froe replays
+those writes, so the folder is then found as Oak finds it: a later write
+that rebuilds the leaf stores it where `?…` finds it, a second creation
+under the cut makes a second folder that the commit's hooks mirror into
+the first (`OakConstraint0001`), and an object created below the cut is
+disconnected (`IllegalStateException`), also when the flush falls inside
+one operation. Two entries of one name and hash merged into one leaf
+are ordered as `MapEntry.compareTo` orders them, by their values' record
+identifiers: froe writes those records into segments it draws after the
+stored values' and in write order — identifiers an Oak run could have
+drawn — so a stored value comes first, and `?…` finds what Oak's
+interpolation search finds in that order (the stored folder). A
+later batch over a map that stores two entries of one key, or an entry
+under another hash than its key's, updates it as Oak's writer does
+(`writer::oak_map_update`): one changed child writes a diff record and
+keeps both entries, a changed bucket of a branch leaves the others as
+they are, and a rebuilt leaf keeps one entry per key — the later stored
+one, or the changed one — so Oak's own commit drops the other there too.
+A version history whose `jcr:uuid` splits a character is placed the same
+way, and the commit fails on the identifier (`OakConstraint0012`).
 
 ### Examples
 

@@ -18,7 +18,7 @@
 pub(crate) mod character;
 pub(crate) mod normalizer;
 #[cfg(test)]
-pub(crate) mod parity_tests;
+mod parity_tests;
 
 /// Decodes UTF-16 to code points as `String.codePoints()` does: a
 /// well-formed pair is one supplementary code point, an unpaired surrogate

@@ -1,8 +1,8 @@
 #!/bin/bash
 # usage: run.sh MainClass [args...]
 # Compiles MainClass.java (GenVectors*.java for GenVectorsAll) next to this script and runs it inside
-# the pinned Sling image, offline. The extractors read JDK internals (the Thai break data, the ICU
-# normalization data, the collation rules), hence the --add-exports/--add-opens flags.
+# the pinned Sling image, offline. The extractors read JDK internals (the Thai break data, the
+# collation rules), hence the --add-exports/--add-opens flags.
 # SLING_ARTIFACTS: the image's Maven artifacts directory (docs/interop.md), mounted read-only as /a.
 # The case files are mounted as /fixture: CASES_DIRECTORY (vectors.sh sets it), else this directory.
 # The JVM runs as the Sling process does: as the image's sling user (uid 999) in its working

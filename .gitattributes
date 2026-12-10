@@ -1,0 +1,3 @@
+# Probe output in the WP0 harness format: an empty exception message or a
+# name with a trailing space ends a row in whitespace, which is data.
+crates/froe/src/java_charset/data/names.tsv -whitespace

@@ -621,3 +621,86 @@ fn comparison_follows_hash_order_and_reports_a_diff_entry_last() {
         ]
     );
 }
+
+/// `MapRecord.getEntry`'s probes over in-memory `(hash, key)` entries.
+fn search(entries: &[(u32, &str)], level: u32, hash: u32, key: &str) -> Option<usize> {
+    super::interpolation_search(
+        entries.len(),
+        level,
+        hash,
+        |position| Ok(entries[position].0),
+        |position| Ok(entries[position].1.cmp(key)),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_interpolation_search_finds_the_entry_its_probe_lands_on_among_namesakes() {
+    // Two entries of one hash and key: the probe interpolates over the
+    // whole hash range, so a small hash lands on the first, the largest
+    // on the last — whichever `MapEntry.compareTo` put there.
+    assert_eq!(search(&[(5, "a"), (5, "a")], 0, 5, "a"), Some(0));
+    assert_eq!(
+        search(&[(u32::MAX, "a"), (u32::MAX, "a")], 0, u32::MAX, "a"),
+        Some(1)
+    );
+    // Narrowing past a smaller hash lands on the first namesake after it.
+    assert_eq!(
+        search(&[(1, "x"), (5, "a"), (5, "a"), (9, "y")], 0, 5, "a"),
+        Some(1)
+    );
+}
+
+#[test]
+fn the_interpolation_search_compares_keys_of_one_hash_in_order() {
+    let entries = [(1, "x"), (5, "a"), (5, "b"), (5, "c"), (9, "y")];
+    for (position, key) in [(1, "a"), (2, "b"), (3, "c")] {
+        assert_eq!(search(&entries, 0, 5, key), Some(position), "{key}");
+    }
+    assert_eq!(search(&entries, 0, 5, "d"), None);
+    assert_eq!(search(&entries, 0, 6, "a"), None);
+    // A deeper leaf's range is its bucket's: level 1 keeps the top five bits.
+    let bucket = 3u32 << 27;
+    let deep = [(bucket | 2, "a"), (bucket | 7, "b")];
+    assert_eq!(search(&deep, 1, bucket | 7, "b"), Some(1));
+}
+
+#[test]
+fn no_leaf_makes_the_interpolation_divide_by_zero() {
+    // `MapRecord.getEntry` divides by `qH - pH`; every leaf of up to four
+    // entries over boundary and colliding hashes, any keys in any order
+    // (sorted or not, as no writer produces), searched at the levels
+    // whose bounds differ most, finishes without Java's
+    // `ArithmeticException` — the invariant `interpolation_search`
+    // documents.
+    let hashes = [0u32, 5, 6, u32::MAX];
+    let keys = ["a", "b", "c"];
+    let choices = hashes.len() * keys.len();
+    for size in 1..=4u32 {
+        for combination in 0..choices.pow(size) {
+            let mut rest = combination;
+            let entries: Vec<(u32, &str)> = (0..size)
+                .map(|_| {
+                    let pick = rest % choices;
+                    rest /= choices;
+                    (hashes[pick % hashes.len()], keys[pick / hashes.len()])
+                })
+                .collect();
+            for level in [0, 1, 7] {
+                for hash in hashes {
+                    for key in ["a", "b", "c", "d"] {
+                        if let Err(error) = super::interpolation_search(
+                            entries.len(),
+                            level,
+                            hash,
+                            |position| Ok(entries[position].0),
+                            |position| Ok(entries[position].1.cmp(key)),
+                        ) {
+                            panic!("{entries:?} at level {level}, {hash} {key}: {error}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

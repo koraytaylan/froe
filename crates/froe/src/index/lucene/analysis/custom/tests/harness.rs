@@ -199,14 +199,9 @@ fn typed_value(type_name: &str, value: &str) -> PropertyValue {
     }
 }
 
-/// `Double.toString` for the plain values the cases use.
+/// `Double.toString`, the crate's one implementation.
 fn java_double_string(value: f64) -> String {
-    let text = format!("{value:?}");
-    if text.contains('.') || text.contains('e') {
-        text
-    } else {
-        format!("{text}.0")
-    }
+    crate::java_number::double_to_string(value)
 }
 
 /// Parses a cases file.

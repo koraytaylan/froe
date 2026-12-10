@@ -10,9 +10,14 @@ wait for the package to land.
 | WP | Implementer session(s) | Dates | §2.1 attestation | Questions | Probes and vectors | Similarity review (§6) |
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
-| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Pending |
+| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Pending |
+| WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
+| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
 
 ## Detail template
 
@@ -167,7 +172,144 @@ Copy this section for each work package.
   - **Added:**
     - `filters/collation/decomposition.rs`, which keeps the collator's API;
     - `jdk_character.rs` became a façade.
-- **Similarity review:** pending.
+- **Coordinator decision on the exposures:** this session is not
+  assigned WP7 (regex) or WP9 (collator). Both exposures were minor:
+  about 100 lines of `quotation.rs` caller code, and about 20 lines of
+  `scripts/GenerateRegexTables.java` grep output.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session that wrote the inventory and did WP-L.
+  - **Reviewed:** `src/java/unicode/{mod,character,normalizer}.rs`,
+    `filters/collation/decomposition.rs`, and the new
+    `regex/normalization.rs`, `custom/jdk_character.rs` and
+    `tika/pdf/font_data/unicode/mod.rs`.
+  - **Compared against:** the deleted or replaced ports as of `7c92647`
+    (R24 and the old regex, custom-analysis and PDF lookups), and the
+    OpenJDK `jdk-21.0.10+7` sources of the normaliser and of `Character`.
+  - **Result:** no region needs an independent rewrite. The identifiers
+    shared with the old ports are the callers' API (§2.2.6) or names from
+    the keep-classified regex module the session was allowed to read. All
+    data comes from the UCD files, the public-API probe or the Javadoc.
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+  - **Behavioural note (not a similarity finding).** The new
+    `composed_characters` list includes every canonically decomposable
+    code point. The old port's list was narrower and differs only at
+    U+11938, whose decomposition is supplementary. Probed in the image, a
+    custom `RuleBasedCollator` gives U+11938 no order from its
+    decomposition under `NO_DECOMPOSITION`, and froe agrees, so there is
+    no observable difference. WP9 should keep that behaviour covered.
+
+## WP4a — Charsets part A
+
+- **Spec:** spec-java-charsets.md, part A (single-byte charsets, the
+  Unicode family, REPLACE/REPORT, name resolution, the
+  `InputStreamReader`/`BufferedReader` model; inventory R16–R17).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Sources consulted:** the spec; process.md, harness.md and the WP0
+  harness code; the Java SE 21 Javadoc of `Charset`, `CharsetDecoder`,
+  `CoderResult`, `InputStreamReader` and `BufferedReader`, the Unicode
+  Standard ch. 3, RFC 3629, RFC 2781 and Unicode TR #26 (all from general
+  knowledge, none fetched); black-box probes of the pinned image (below).
+  `inventory.md` was read for paths, names and callers of R16–R17 and of
+  the charset entries, including the rows and caller lists past the spec's
+  table. The callers of the replaced modules were read in full (allowed
+  by the brief): the Hunspell, custom-analyzer, Tika charset, Tika text,
+  MIF, Tika XML (`input.rs`, `entity.rs`, `mod.rs`, `encodings.rs`,
+  `decoder_tests.rs`), hyphenation-XML and RTF callers.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1, apart from the incidental exposures listed next: no
+  OpenJDK source, no body of an R-entry port file or its history, no
+  quarantined document, no dirty-room tool, and no reflection into JDK
+  internals in probes (the probes pass `lint-probes.sh`).
+- **Incidental exposure:**
+  - The old charset module was kept, unread, as a black box for the WP4b
+    families (moved by `git mv` to `crate::java_charset_legacy`, with one
+    blind path rewrite of `crate::java_charset` inside it). Its API was
+    learned only from rustdoc JSON signatures (`cargo rustdoc
+    --output-format json`, filtered with `jq`). One `jq` run listed the
+    names (not bodies) of crate-visible fields, constants and functions
+    across the module, WP4b files included.
+  - One `grep` over the tree printed two single lines of R-entry files:
+    the old `java_charset/stream.rs` line 108 (`past_end.set(true);`) and
+    the old `tika/xml/decoder.rs` line 42 (`fn available(&mut self) ->
+    i64;`, a trait signature the caller code also shows). Neither shapes
+    the new code beyond what the probes and callers show.
+  - The coordinator should weigh these when assigning WP4b; the exposure
+    to WP4b bodies is names only.
+- **Questions asked:** none. One correction (spec §2.1.2, `utf_8`), logged
+  in `questions/wp4a.md`.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp4a-charsets/CharsetTablesProbe.java`
+  (modes `names`, `single-byte`, `unicode`, `fuzz SEED COUNT`) and
+  `ReaderProbe.java`; public API only.
+- **Vector and data files** (all from `wp4a-charsets/vectors.manifest`):
+  - `src/java_charset/data/names.tsv`: 2,559 cases (names and aliases,
+    1,983 `forName` and 57 `InputStreamReader` lookups, replacements,
+    `maxCharsPerByte`);
+  - `src/java_charset/data/single-byte.tsv`: 173 cases (104 tables, 69
+    multi-byte classifications);
+  - `unicode.tsv.gz`: 18,351 cases (11 UTF charsets, hand-picked inputs,
+    every single byte, a UTF-8/CESU-8 two-byte sweep);
+  - `unicode-fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211;
+  - `reader.tsv.gz`: 22,176 cases (14 charsets, `InputStreamReader` and
+    `BufferedReader`, REPLACE and REPORT, four stream behaviours, logged
+    stream calls).
+- **Full fuzz run (not committed):** `CharsetTablesProbe fuzz 7340711 1000000` (1,000,000
+  cases, seed 7340711, 16 MB gzipped) compared through
+  `FROE_WP4A_FUZZ` on 2026-12-10: 0 divergences.
+- **Follow-up after merge (dirty-room analyst, 2026-12-10):**
+  - **`spec-java-charsets.md` amended:**
+    - §2.1.2 now says `utf_8` does not resolve (the WP4a correction);
+    - §2.2 records the probed order of "error versus full output" under
+      REPORT, and notes that WP4b must probe it for its families;
+    - the stale paths in §1, §2.3.14, §4, §5 and §6 now point at
+      `tika/xml/java_reader.rs`, `hyphenation/xml/jdk_reader.rs`,
+      `java_charset/tests/` and `java_charset_legacy/data/charsets.bin`.
+  - **`crate::java_charset_legacy` pruned.** Only the multi-byte decoder
+    classes are reachable through `java_charset/legacy.rs`, as a test that
+    lists the decoder class of every legacy-routed charset confirmed. The
+    pruning:
+    - deleted `complete.rs`, `stream.rs`, `unicode.rs` and `tests.rs`;
+    - cut `single_byte.rs` down to the `SingleByte` lookup that the EUC-JP
+      decoders use, plus `UNMAPPABLE`;
+    - dropped the single-byte and Unicode arms of `decoder_for`;
+    - replaced `Charset` with one constructor, `decoder(name, report)`;
+    - moved `push_supplementary` into `hkscs.rs`;
+    - removed the `#[allow(dead_code, unreachable_pub, unused_imports)]`
+      on the module (clippy is clean without it).
+
+    The deleted `tests.rs` ran the same three corpora that
+    `java_charset/tests/fixtures.rs` now runs through the new driver. The
+    checks in the deleted `complete.rs` (Shift_JIS truncation, a GB18030
+    supplementary character, and ISCII91's flush against its stream drop)
+    moved to `java_charset/tests/mod.rs`.
+- **Similarity review (process.md §6): one finding.** Done on 2026-12-10
+  by the dirty-room analyst session.
+  - **Reviewed:**
+    `java_charset/{mod,names,decoder,legacy,table,utf8,utf16,utf32,reader,buffered,stream}.rs`,
+    `tika/xml/java_reader.rs` and `hyphenation/xml/jdk_reader.rs`.
+  - **Compared against:** the deleted R16/R17 bodies as of `7b60d42^`,
+    and the OpenJDK `jdk-21.0.10+7` sources of the decoders,
+    `InputStreamReader`, `BufferedReader` and `Charset`.
+  - **Clean:** everything except `buffered.rs`. The single-byte data is
+    probe-generated. The UTF decoders follow the Unicode Standard and the
+    RFCs, with error order as probed. `reader.rs` follows spec §2.4. The
+    adapters keep only the callers' API.
+  - **Finding: rewrite `java_charset/buffered.rs` independently.** Its
+    identifiers and control structure follow the JDK's beyond what spec
+    §2.5 and the Javadoc give. No observable behaviour is known to be
+    wrong, and the production paths do not exercise the affected part
+    today.
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+  - **Action:** a fresh clean-room session that has not read
+    `buffered.rs` rewrites it from spec §2.5 and the Javadoc, pinning
+    `readLine` and `ready()` around line terminators by probe first. The
+    remaining WP4a code stands.
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
@@ -291,4 +433,349 @@ Copy this section for each work package.
   - **Added:** `crates/froe/src/regex/` (parser, analysis, backtracking
     interpreter, `Matcher`, replacement strings and data tables), and the
     probes and vectors above.
+- **Similarity review:** pending.
+
+## WP2 — Number text
+
+- **Spec:** `spec-java-number-text.md`.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no R28/R29 port body or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in the probe. `inventory.md` was read only
+  for its tables of paths, names and callers (R28, R29, the keep rows for
+  the number helpers, §3's data line and the §4 quarantine list).
+- **How the R-entry code was removed without reading it:** the three R
+  functions (`custom/java.rs` `parse_int`, `jlang/mod.rs` `parse_int`,
+  `java/numbers.rs` `parse_java_i32`), and the keep-classified
+  `float_to_string`/`double_to_string` that share `jlang/mod.rs`, were cut
+  by a script that located each item by its signature line (found with
+  `grep` for the function name, which shows only that line) and its doc
+  comment, and replaced the span with a delegation to the new module,
+  printing only line counts. A now-unused import the compiler named was
+  deleted the same way. The bodies, and the module doc comments of those
+  three files, were not displayed. The coordinator should check those
+  module doc comments for prose that still describes the removed code.
+- **Incidental exposure:** the keep-classified `tika/javanum/mod.rs` (read
+  as a caller, permitted by §2.2.6) had a module doc comment naming two
+  JDK-internal identifiers of the `toString` algorithm. Nothing from it was
+  used; the new module was already written and its two-digit rule comes
+  from spec §2.2. That doc comment was replaced, since the `toString` code
+  it described now delegates to the new module.
+- **Public references:** the Java SE 21 Javadoc listed in spec §6; Rust
+  `core::fmt` documentation (`{:e}`, `{:.1e}`) and `str::parse::<f32|f64>`;
+  Unicode 15.0 `Nd` digit runs, taken from the probe's own digit table.
+- **Questions asked:** none; probe corrections are in `questions/wp2.md`.
+- **New module:** `crates/froe/src/java_number/` (public as
+  `froe::java_number`). It serves every `Double`/`Float.toString` consumer
+  except the segment store (see the residual divergence below), and
+  R28/R29. The other independent `parseInt`/`parseDouble`/`BigDecimal`
+  helpers (keep-classified) were not re-pointed.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp2-number-text/NumberTextProbe.java`.
+- **Vector files** (all produced by `wp2-number-text/vectors.manifest`;
+  seeded files use seed 20261210):
+  - `hand.tsv`: 3,525 hand-picked cases (toString specials and the spec's
+    subnormal lists, `valueOf(double)`, the parse grammar list, integer
+    boundaries and radices, the digit tables over all BMP units,
+    `BigDecimal` constructor, `compareTo` and layout sweeps);
+  - `double-sweep.tsv.gz`: 20,795 cases (significands 0–4096 of exponent
+    fields 0 and 1, ±; every power of ten 1e-325…1e308 ±3 ulp; 1e-3 and
+    1e7 ±5 ulp);
+  - `float-sweep.tsv.gz`: 16,959 cases (the same shape for `float`);
+  - `double-fuzz-seed-20261210.tsv.gz`, `float-fuzz-seed-20261210.tsv.gz`:
+    20,000 random bit patterns each;
+  - `parse-fuzz-seed-20261210.tsv.gz`: 10,000 inputs × (`parseDouble`,
+    `parseFloat`) = 20,000 cases (random decimals of 1–40 digits, exact
+    `double`/`float` halfway points ± one unit in the 40th digit, grammar
+    soup, hexadecimal literals);
+  - `int-fuzz-seed-20261210.tsv.gz`: 10,000 inputs × (`parseInt`,
+    `parseLong`) = 20,000 cases;
+  - `bigdecimal-fuzz-seed-20261210.tsv.gz`: 10,000 cases;
+  - `valueof-fuzz-seed-20261210.tsv.gz`: 10,000 cases;
+  - `float-digest-{000-064,064-128,128-192,192-256}.tsv`: 256 FNV-1a
+    digests, one per block of 2^24 `float` bit patterns, covering all 2^32.
+    CI checks block 0 (every subnormal); the ignored test
+    `every_float_bit_pattern_prints_as_java_prints_it` checks all 256 in
+    release (run 2026-12-10: all match, 83 s).
+- **Full local parity run** (uncommitted; `the_local_parity_corpora_match_java`
+  with `FROE_WP2_PARITY_CORPUS`), 2026-12-10, every case conforms:
+  10 × `double-fuzz SEED 1000000` (seeds 20261211–20261220, 10^7 random
+  doubles); `float-fuzz 20261211 1000000`; `parse-fuzz 20261211 1000000`
+  (2 × 10^6 cases); `int-fuzz 20261211 1000000` (2 × 10^6 cases);
+  `bigdecimal-fuzz 20261211 1000000`; `valueof-fuzz 20261211 100000`.
+- **Residual divergence, segment store (needs the owner's decision):**
+  `content/property.rs` `double_to_text`, the segment store's independent
+  `Double.toString`, was left untouched because the brief allows unifying
+  it only if its output stays byte-identical. It does not: it takes Rust's
+  tie-break (upwards) where Java takes the even candidate, and differs
+  from the image's `Double.toString` on 2,431 of the 10^7 random doubles
+  above (for example `43157a64a4d2830d`: froe `1.5113867978753953E15`,
+  Java `1.5113867978753952E15`; also `dtoa/430c6bf526340002` in
+  `double-sweep.tsv.gz`). Delegating it to
+  `froe::java_number::double_to_string` fixes this, but changes the bytes
+  froe writes for those values (towards what Oak writes).
+  **Resolved** by the coordinator in `1e4eaba`: `double_to_text` now
+  delegates to `java_number::double_to_string` (Oak writes Java's text).
+- **Contamination incidents:** none.
+- **Follow-up after merge:**
+  - The coordinator resolved the residual divergence: `content/property.rs`
+    `double_to_text` now delegates to `java_number::double_to_string`
+    (`1e4eaba`).
+  - The dirty-room analyst re-pointed two more independent `Double.toString`
+    copies:
+    - `tika/pdf/font_data/cmap/java_text.rs`, which `CMapParser`'s real
+      numbers and versions go through. It had neither the even-tie rule nor
+      the two-digit subnormal rule (`Double.MIN_VALUE` gave `5.0E-324`).
+      Two probed vectors are added to its test.
+    - the test helper `java_double_string` in
+      `index/lucene/analysis/custom/tests/harness.rs`.
+  - Every double that `content/` and `writer/` render now goes through
+    `double_to_text`, so `java_number` is the only place in the crate that
+    implements `Double.toString` or `Float.toString`.
+  - The module doc comments of `tika/jlang/mod.rs` and `java/numbers.rs`
+    are rewritten. They had described the removed bodies, and
+    `java/numbers.rs` had called a step "the JDK's own shortcut".
+  - `tika/jlang/mod.rs` holds no JDK-derived code. The 77 lines that
+    develop added there are WP-L's test vectors, `Float.toString` and
+    `Double.toString` of float bit patterns 1–80 and double bit patterns
+    1–30 as probed in the image, and they now test `java_number` through
+    the re-export.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java_number/{mod,digits,integer,error,to_string,parse,big_decimal}.rs`,
+    and the façades in `tika/jlang/mod.rs`, `java/numbers.rs`,
+    `tika/javanum/mod.rs`, `tika/pdf/cos.rs` and
+    `index/lucene/analysis/custom/java.rs`.
+  - **Compared against:** the removed R28/R29 bodies and the old `jlang`
+    `toString` as of `7df531d`, and the OpenJDK `jdk-21.0.10+7` sources
+    of `Double`/`Float` text conversion, `Integer`, `Long` and
+    `BigDecimal`.
+  - **Result:** no region needs an independent rewrite.
+    - Every constant and message is justified by the spec or the probe
+      vectors. For example, the input length at which `BigDecimal`'s two
+      stray-character messages switch is covered at lengths 1–8 and 18
+      for one message and 19–21 for the other.
+    - The hexadecimal digit reader closely follows `parse_hex` in the
+      keep-classified `tika/javanum`, which the implementer read as a
+      caller (§2.2.6). That is permitted input.
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+
+## WP3 — Hash collections
+
+- **Spec:** spec-java-hash-collections.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `fadc42c`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only for
+  the R6–R11 rows (paths, names, callers) and the §4 list of what to avoid.
+  No cut-over commit existed on the base, so the session made it: the
+  R6–R11 files and their quarantined tests were deleted with `git rm`
+  unopened (`java_hash.rs`, `java_hash/{tree_bin,concurrent_set,immutable_set,tests}.rs`,
+  `java_hash/concurrent_set/red_black.rs`, `tika/pdf/parser/java_map.rs` and
+  `java_map/tests.rs`, `tika/pdf/font/java_hash.rs`, `tika/jlang/hash_map.rs`
+  and `hash_map/tests.rs`). The API was rebuilt from the callers and the
+  compiler's errors against them.
+- **Incidental exposure:** `java_hash/long_tests.rs` (spec §10 names it as a
+  test that must keep passing; inventory §4 does not quarantine it) was kept
+  and never opened; two compiler errors showed three of its lines (a call
+  to `was_treeified` and to `i64::hash_code`), which name an API, not JDK
+  behaviour. The existing `java-concurrent-hash-set/*.ops`/`*.orders` and
+  `pdf-parser.pack.zip` `hashmap.txt` vectors were used as data; their
+  generators (`ChmProbe.java`, `gen_ops.py`, `GenPdfParser.java`) were not
+  opened.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp3.md`.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/wp3-hash-collections/`
+  `HashOrderProbe.java`, `ConcurrentSetProbe.java`, `ImmutableSetProbe.java`,
+  `ToStringProbe.java` (public API only; `ImmutableSetProbe` reads no
+  start-up value, so §9.3's reflection variant was replaced by a
+  consistency check).
+- **Vector files** (all in `wp3-hash-collections/vectors.manifest`):
+  - `hash-order.tsv.gz`: 1,033 hand-picked `HashMap`/`HashSet` scripts;
+  - `hash-order-fuzz-seed-20261210.tsv.gz`: 5,000 seeded scripts, seed
+    20261210 (`String`, `Long`, `Integer`, `COSObjectKey` keys; puts,
+    removes, putAll/addAll, clear, presized and copy construction;
+    5,824 treeifications, 11,664 tree removals, 91 tree-to-list reversions
+    and 119 tree splits);
+  - `concurrent-set.tsv.gz`: 78 hand-picked key-set scripts;
+  - `concurrent-set-fuzz-seed-20261210.tsv.gz`: 5,000 seeded scripts, seed
+    20261210 (932 crowded growths, 560 treeifications, 3,401 tree removals);
+  - `concurrent-set-regressions.tsv.gz`: 1 case, seed 2001 index 8613;
+  - `immutable-set-launch-{1,2}.tsv.gz`: 329 `Set.of`/`Set.copyOf` orders
+    per JVM launch;
+  - `to-string.tsv`: 9 `toString` cases.
+- **Full local parity corpus (not committed):** `HashOrderProbe fuzz SEED
+  50000` for seeds 1001–1020: 1,000,000 of 1,000,000 cases conform.
+  `ConcurrentSetProbe fuzz SEED 50000` for seeds 2001–2020: 1,000,000 of
+  1,000,000 conform after one model correction (the first model rebuilt a
+  tree slot whose keys all moved to one half; case 2001/8613 diverged, now
+  committed as a regression vector). 50 launches of `ImmutableSetProbe`:
+  each launch's 329 orders explained by one start-up value under the §6
+  model (23 even, 27 odd). Rerun with the ignored tests
+  `java_hash::probe_tests::full_*` and
+  `java_hash::immutable_set::tests::every_local_launch_*`.
+- **Contamination incidents:** none.
+- **Follow-up after merge:**
+  - The WP3 commits `8c9b54e` and `4810ab6` changed the test include lines
+    of WP1 and WP4a to share the one `crate::clean_room` harness module.
+    That is test wiring only; no WP1 or WP4a code changed.
+  - The dirty-room analyst folded `questions/wp3.md` into
+    `spec-java-hash-collections.md` (§3.1, §3.2, §4.3, §4.5, §5, §6) and
+    replaced §9.3's reflection probe with the per-launch consistency check.
+    §6 now states that froe's salt-0 `Set.of` order is one valid outcome of
+    the image's JVM, under the owner's race policy. §3.6, §4.1 and §10 no
+    longer cite the deleted R-entry tests.
+  - `docs/analysis/tika-media.md` and `tika-parsers.md` now name
+    `crate::java_hash` instead of the deleted hash modules.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java_hash.rs`,
+    `java_hash/{table,tree_slot,red_black,concurrent_set,immutable_set,keys,to_string}.rs`,
+    and the re-pointed callers.
+  - **Compared against:** the deleted R6–R11 ports as of `fadc42c`, and
+    the OpenJDK `jdk-21.0.10+7` sources of `HashMap`, `HashSet`,
+    `ConcurrentHashMap`, `ImmutableCollections`, `AbstractMap` and
+    `AbstractCollection`.
+  - **Result:** no region needs an independent rewrite.
+    - The shared names come from the public API, from CLRS, or from the
+      spec's own wording.
+    - Constants and growth rules follow spec §3–§6.
+    - The data structures are the implementer's own.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+
+## WP5 — `StreamTokenizer` for the CND lexer (R18)
+
+- **Spec:** spec-java-io-text.md §2.3 (the `Properties` and `URLEncoder`
+  parts of that spec are not R-entries and were not touched).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`. The same session then did WP16.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R18 row (path, name, callers). No cut-over commit existed on the
+  base, so the session made it: `writer/content_edit/system/stream_tokenizer.rs`
+  (with its in-file tests) was deleted with `git rm` unopened. The API
+  (`StreamTokenizer::new(&str)`, `next_token()`, `Token::{End, Word,
+  Quoted, Number, Ordinary}`) was taken from the one caller, `cnd.rs`.
+  `Token::Quoted` now also carries the quote character (Java's `ttype`),
+  and `cnd.rs` was adapted to match.
+- **Incidental exposure:** none.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp5.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp5-stream-tokenizer/StreamTokenizerProbe.java`.
+  It is public API only: a `StreamTokenizer` over a `StringReader` with
+  the Jackrabbit `Lexer` configuration, its public `ttype`/`sval`/`nval`,
+  and `Double.doubleToRawLongBits`.
+- **Vector files** (all in `wp5-stream-tokenizer/vectors.manifest`):
+  - `stream-tokenizer.tsv.gz`: 111 hand-picked texts (the spec's
+    examples, number overflow, escapes, comment quirks, wide units);
+  - `stream-tokenizer-sweep.tsv.gz`: 23,143 systematic cases. These are
+    every unit U+0000–U+0120 in 11 contexts; numbers of 1–40 digits with
+    every dot position; and every string up to length 4 (comments: 5)
+    over five small alphabets for comments, numbers, quotes, octal
+    escapes and a mix;
+  - `stream-tokenizer-fuzz-seed-20261210.tsv.gz`: 20,000 seeded random
+    CND-like texts, seed 20261210.
+- **Full local parity corpus (not committed):** `fuzz SEED 250000` for
+  seeds 1001–1004, plus `sweep 6`, which takes the exhaustive strings to
+  length 6 (comments: 7), 691,829 cases. All 1,691,829 of 1,691,829
+  cases conform. Rerun with the ignored test
+  `stream_tokenizer::tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP5_FUZZ_DIRECTORY`.
+- **Divergence handled in the probe:** the raw bits of a NaN `nval` depend
+  on the host CPU (`0xfff8…` on the image's amd64, `0x7ff8…` on aarch64).
+  The probe prints `nan` for every NaN, and its `String.valueOf` is
+  still compared.
+- **Tests replaced:** the deleted file's in-file tests went with it
+  unopened (spec §5 lists them). They are replaced by the vector tests and
+  the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
+  tests and the node-type import tests pass unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP16 — AWT geometry (R52–R53)
+
+- **Spec:** spec-java-awt-geom.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`, after it finished WP5. The two areas
+  share no source.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R52–R53 rows (paths, names, callers). No cut-over commit
+  existed on the base, so the session made it:
+  - `tika/pdf/font/affine.rs` (R52, with its test) was deleted with
+    `git rm` unopened.
+  - R53 is a region of a kept file, `Shape` in `tika/pdf/font/charstring.rs`.
+    The region was found from a map of line kinds (doc, item, body, close,
+    blank, by line number, no text shown) plus the line numbers of the
+    top-level items named `Shape`. Its doc comment, struct and `impl` (lines
+    150–224 as of `16dd51c`) were deleted with `sed` unread.
+  - The API (`transformed_width(f32, &[f32; 6]) -> f32`; `Shape` with
+    `Default`, `Copy`, `move_to`, `draw`, `draw_or_move`, `close`,
+    `has_current_point`, `append`, `append_itself`) was rebuilt from the
+    compiler's errors and the callers: `charstring.rs` (the FontBox port,
+    kept), `type1.rs`, `type1c.rs` and `mapper.rs`.
+- **Incidental exposure:** opening the rest of `charstring.rs` as the
+  caller showed two things just outside the deleted region:
+  - an 11-line enum of segment kinds (`Move`, `Draw`, `Close`, each with
+    a doc naming the `PathIterator` constant), which was probably part of
+    the R53 port. The session deleted it and wrote its own `Kind` enum in
+    `geom.rs`. That enum's three kinds are the ones spec §2.2 names
+    (MOVE, DRAW, CLOSE).
+  - the module doc comment, which states the self-append outcome in
+    behavioural terms, as the spec does.
+
+  No code from the port's struct or `impl` was seen. The coordinator
+  should weigh the exposure in the similarity review.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp16.md`.
+- **New module:** `crates/froe/src/tika/pdf/font/geom.rs` (with
+  `geom/tests.rs`), which holds both `transformed_width` and `Shape`.
+  `charstring.rs`, `mapper.rs` and `type1c.rs` were re-pointed to it.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp16-awt-geom/GeomProbe.java`.
+  It is public API only: `AffineTransform` (constructor, `scale`,
+  `transform`, `getType`), `Point2D.Float`, `GeneralPath` (`moveTo`,
+  `lineTo`, `curveTo`, `closePath`, `getCurrentPoint`, `append`,
+  `getPathIterator`) and `PathIterator`.
+- **Vector files** (all in `wp16-awt-geom/vectors.manifest`):
+  - `affine-width.tsv.gz`: 16,866 cases. These are 27 hand-picked
+    matrices (the spec's examples, signed zeros, NaN, infinities and
+    overflow) with their `getType()`; each entry over 22 special values
+    against 5 base matrices and 15 widths (9,900); and ±0, 1 and NaN in
+    every entry at once (6,912);
+  - `affine-width-fuzz-seed-20261210.tsv.gz`: 20,000 seeded random
+    matrices and widths, seed 20261210;
+  - `path2d.tsv.gz`: 8,919 cases. These are 20 hand-picked op pairs;
+    self-append over 9 segment patterns × 0–120 repeats; and every op
+    string up to length 5, both appended to and appending a line path;
+  - `path2d-fuzz-seed-20261210.tsv.gz`: 10,000 seeded random path pairs,
+    seed 20261210.
+- **Full local parity corpus (not committed):** `width-fuzz SEED 250000`
+  for seeds 1001–1004, and `path-fuzz SEED 100000` for seeds 2001–2002.
+  All 1,200,000 of 1,200,000 cases conform. Rerun with the ignored test
+  `geom::tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP16_FUZZ_DIRECTORY`.
+- **Divergence handled in the probe:** NaN bits are host-dependent, so
+  the probe prints `nan` for any NaN result (spec §6 asks for
+  payload-agnostic NaN).
+- **Tests replaced:** spec §5 asked to move the `affine.rs` test
+  `states_pick_the_terms` into the new module. It was deleted unopened
+  with its file and could not be moved. The spec's own §2.1 examples and
+  the vectors cover it, in `geom/tests.rs`. The `charstring.rs` tests
+  (`seac_of_itself`, `width_comes_from_hsbw_sbw_and_div`), the in-crate
+  font tests and `tika_pdf_tests` (the pdf-font and pdf-text packs) pass
+  unchanged.
+- **Contamination incidents:** none beyond the incidental exposure above.
 - **Similarity review:** pending.
