@@ -58,60 +58,7 @@ impl Collator {
 
     /// `getCollationKey(source)`'s key string.
     pub(super) fn key(&self, source: &[u16]) -> Vec<u16> {
-        let table = &*self.table;
-        let mut primary: Vec<u16> = Vec::new();
-        let mut secondary: Vec<u16> = Vec::new();
-        let mut tertiary: Vec<u16> = Vec::new();
-        let compare_secondary = self.strength >= SECONDARY;
-        let compare_tertiary = self.strength >= TERTIARY;
-        let mut before_ignorables = 0;
-        for order in table.elements(source, self.decomposition) {
-            if order == NULL_ORDER && compare_tertiary {
-                break;
-            }
-            let order = match self.strength {
-                PRIMARY => order & 0xffff_0000,
-                SECONDARY => order & 0xffff_ff00,
-                _ => order,
-            };
-            let secondary_order = (order >> 8) & 0xff;
-            let tertiary_order = order & 0xff;
-            if order >> 16 != 0 {
-                primary.push(((order >> 16) + 1) as u16);
-                if compare_secondary {
-                    if table.french && before_ignorables < secondary.len() {
-                        secondary[before_ignorables..].reverse();
-                    }
-                    secondary.push((secondary_order + 1) as u16);
-                    before_ignorables = secondary.len();
-                }
-                if compare_tertiary {
-                    tertiary.push((tertiary_order + 1) as u16);
-                }
-            } else {
-                if compare_secondary && secondary_order != 0 {
-                    secondary.push((secondary_order as i32 + table.max_secondary + 1) as u16);
-                }
-                if compare_tertiary && tertiary_order != 0 {
-                    tertiary.push((tertiary_order as i32 + table.max_tertiary + 1) as u16);
-                }
-            }
-        }
-        if table.french {
-            if before_ignorables < secondary.len() {
-                secondary[before_ignorables..].reverse();
-            }
-            secondary.reverse();
-        }
-        primary.push(0);
-        primary.extend_from_slice(&secondary);
-        primary.push(0);
-        primary.extend_from_slice(&tertiary);
-        if self.strength == IDENTICAL {
-            primary.push(0);
-            primary.extend_from_slice(&normalize(source, self.decomposition));
-        }
-        primary
+        todo!()
     }
 }
 
