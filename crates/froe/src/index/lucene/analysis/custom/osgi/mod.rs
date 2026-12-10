@@ -25,6 +25,7 @@
 //! reader of this port fails on the second byte, so the rest never shows.
 
 mod class_name;
+mod platform;
 mod tables;
 
 use std::collections::HashMap;
@@ -32,6 +33,7 @@ use std::collections::HashMap;
 use super::error::JavaException;
 use super::resources::classpath_resource;
 use class_name::{Checked, Element};
+use platform::builtin_resource;
 use tables::{ClassMark, Loader, Member, Provider, tables};
 
 /// `oak-lucene`'s bundle id in the image.
@@ -317,7 +319,6 @@ fn bundle_entry(id: u32, name: &str) -> Option<&'static [u8]> {
             .map(|(_, _, bytes)| *bytes)
     })
 }
-
 
 /// `ClassLoader.getResourceAsStream(name)` on `oak-lucene`'s loader: the
 /// bytes, or `None` for Java's `null`.
