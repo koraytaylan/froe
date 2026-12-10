@@ -22,10 +22,10 @@ adds four kinds of job:
   `portuguese.rslp` and `galician.rslp`, dumped by reflection;
 * `tables` and `breaks` — the JVM's `Character.isLetter(char)`,
   `isUpperCase(char)` and `ConditionalSpecialCasing.isCased(int)`, and its
-  word `BreakIterator`'s tables. These two are not kept here: they are
-  the source's `stemmers/data/jvm-characters.tsv` and
-  `jvm-word-breaks.tsv`, which the unit tests and the `lower` vectors
-  check.
+  word `BreakIterator`'s tables. These two are not kept: froe answers
+  both from `crate::java` (the WP1 Unicode foundation and the WP8 word
+  iterator and casing; see `docs/clean-room/provenance.md`), which the
+  unit tests and the `lower` vectors check.
 
 It needs `--add-opens java.base/java.lang=ALL-UNNAMED --add-opens
 java.base/sun.text=ALL-UNNAMED`.

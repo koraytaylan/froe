@@ -3,7 +3,7 @@
 //! `StringBuilder` holds them.
 
 use super::super::super::jdk_character::{is_letter, is_upper_case};
-use super::lower_case::java_lower_case;
+use crate::java::to_lower_case;
 
 /// The regions a step reads, as the stemmer's fields name them.
 #[derive(Clone, Copy)]
@@ -162,7 +162,7 @@ impl FrenchStemmer {
         if !is_stemmable(term) {
             return term.to_vec();
         }
-        self.buffer = java_lower_case(term);
+        self.buffer = to_lower_case(term);
         self.modified = false;
         self.suite = false;
         treat_vowels(&mut self.buffer);

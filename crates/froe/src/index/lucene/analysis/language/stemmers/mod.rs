@@ -21,7 +21,7 @@
 //! The string stemmers — `GermanStemmer`, `FrenchStemmer`, `DutchStemmer`
 //! and `BrazilianStemmer` — lower-case with `String.toLowerCase(Locale)`
 //! and test units with `Character.isLetter(char)` and `isUpperCase(char)`;
-//! [`jvm`] carries the image JVM's tables for both.
+//! [`jdk_text`] gives them both, over `crate::java`.
 //!
 //! # For the language analyzers
 //!
@@ -49,14 +49,13 @@ mod greek_tables;
 mod hindi;
 mod hungarian;
 mod indonesian;
-pub(crate) mod jvm;
+mod jdk_text;
 mod latvian;
 mod nordic;
 mod romance;
 mod rslp;
 mod russian;
 mod sorani;
-mod word_breaks;
 
 #[cfg(test)]
 mod vectors;

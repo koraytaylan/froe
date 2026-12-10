@@ -25,7 +25,7 @@ mod thai;
 mod word_delimiter;
 pub(crate) use core::stop_filter;
 pub(crate) use language_case::ElisionFilter;
-pub(crate) use thai::{ThaiWordBreaker, WordBreakIterator};
+pub(crate) use thai::ThaiWordBreaker;
 
 use super::factory::TokenFilterFactory;
 use super::registry::{Constructor, Entry};
