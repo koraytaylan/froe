@@ -282,13 +282,13 @@ impl ElementHandler {
         if self.is_matching(uri, local_name) {
             self.match_level -= 1;
             if self.match_level == 2 {
-                let value = string(&self.bagged)?;
+                let value = string(&self.bagged);
                 self.add(metadata, java_trim(&value))?;
                 self.bagged.clear();
                 self.is_bagless = false;
             }
             if self.match_level == 0 && self.is_bagless {
-                let value = string(&self.bagless)?;
+                let value = string(&self.bagless);
                 if !value.is_empty() && !value.contains("Bag") {
                     self.add(metadata, java_trim(&value))?;
                     self.bagless.clear();
@@ -374,7 +374,7 @@ impl Branch {
         match &mut self.delegate {
             Delegate::Meta(property) => {
                 for attribute in matches {
-                    let value = string(&attribute.value)?;
+                    let value = string(&attribute.value);
                     if !value.is_empty() {
                         let joined = add_joined(metadata, property.name, &value);
                         metadata.set(property, &joined);
@@ -386,13 +386,13 @@ impl Branch {
                     .iter()
                     .find(|attribute| attribute.qname == "meta:name")
                 {
-                    *name = Some(format!("custom:{}", string(&raw.value)?));
+                    *name = Some(format!("custom:{}", string(&raw.value)));
                 }
             }
             Delegate::Statistic(target, local) => {
                 for attribute in matches {
                     if attribute.uri == META_NS && attribute.local_name == *local {
-                        let value = string(&attribute.value)?;
+                        let value = string(&attribute.value);
                         add_abstract(metadata, *target, java_trim(&value))?;
                     }
                 }
@@ -401,11 +401,15 @@ impl Branch {
         Ok(())
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the branches' end handlers share one signature with the fallible ones"
+    )]
     fn end(&mut self, metadata: &mut Metadata) -> Step {
         if !matches!(self.matching.end(), Passed::End) {
             return Ok(());
         }
-        let value = string(&self.buffer)?;
+        let value = string(&self.buffer);
         self.buffer.clear();
         match &self.delegate {
             Delegate::Meta(property) if !value.is_empty() => {

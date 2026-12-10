@@ -44,15 +44,12 @@ const TAIL_SIZE: usize = 10_240 + 128;
 pub(super) enum Failure {
     /// The image's parse throws.
     Failed(String),
-    /// froe does not reproduce the parse.
-    Unsupported(String),
 }
 
 impl From<Failure> for Halt {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Failed(reason) => Halt::failed(reason),
-            Failure::Unsupported(reason) => Halt::unsupported(reason),
         }
     }
 }
@@ -84,15 +81,9 @@ pub(super) struct Tags {
     comments: Vec<Option<Comment>>,
 }
 
-/// `new String(bytes, charset)` through the caller's JDK charsets.
-pub(super) fn decode(
-    options: Options<'_>,
-    charset: &str,
-    bytes: &[u8],
-) -> Result<Vec<u16>, Failure> {
-    options.charsets.decode(charset, bytes).ok_or_else(|| {
-        Failure::Unsupported(format!("Mp3Parser decodes {charset}, which froe lacks"))
-    })
+/// `new String(bytes, charset)` with the JDK charset the parser names.
+pub(super) fn decode(charset: &'static str, bytes: &[u8]) -> Vec<u16> {
+    super::charsets::decode_fixed(charset, bytes)
 }
 
 /// The text the image's Tika writes for an MP3 file parsed as
@@ -104,20 +95,18 @@ pub(super) fn decode(
 /// frame anywhere after the ID3 v2 tags (`NoClassDefFoundError`), a tag or
 /// frame that runs past its data, an oversized record, an empty or
 /// language-less comment frame, an invalid comment encoding in the comments
-/// chosen, a genre with `)` and no `(`, a malformed Lyrics3 block;
-/// [`ExtractionError::Unsupported`] when a charset the caller's
-/// [`crate::tika::JavaCharsets`] lacks is needed.
+/// chosen, a genre with `)` and no `(`, a malformed Lyrics3 block.
 pub fn parse_mp3(
     content: &[u8],
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, parse)
 }
 
 /// The leaf parser's `parse`, for `registry::run`.
-pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
+pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Options<'_>) -> Step {
     document.metadata.set_name("Content-Type", "audio/mpeg");
     document.metadata.set_name("xmpDM:audioCompressor", "MP3");
     // `getAllTagHandlers`.
@@ -130,7 +119,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             2 => 2,
             _ => continue,
         };
-        handlers[slot] = id3v2::handler(&frame, options)?;
+        handlers[slot] = id3v2::handler(&frame)?;
     }
     if tail::has_audio_frame(&mut stream)? {
         return Err(Halt::failed(
@@ -138,7 +127,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         ));
     }
     document.bytes_read = stream.consumed() as u64;
-    let lyrics = tail::lyrics(stream.tail(TAIL_SIZE), options)?;
+    let lyrics = tail::lyrics(stream.tail(TAIL_SIZE))?;
     let tags: Vec<Tags> = handlers
         .into_iter()
         .chain(std::iter::once(lyrics.id3v1))

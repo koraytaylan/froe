@@ -46,4 +46,8 @@ The image's results:
 
 froe refuses one input, `e007`: under a write limit, whether the image hits the limit or overflows its stack first depends on its thread stack.
 
+## Shared subtrees
+
+`../onenote-dag.zip` holds sections whose outline elements each refer to the next one twice, so the walk revisits the innermost object 2^depth times. `gen_dag.py` writes them (`python3 -I gen_dag.py <this directory> <out> 10,14`, then `a14`, `t14`, `a10`, `m10`, `t10` kept): `aNN` ends in an author with `AuthorMostRecent` flags on every level, `mNN` also has text two levels up, `tNN` ends in rich text. The expected results come from `Probe.java` (the leaf parser over a `ByteArrayInputStream`, with the four `X-Parsed-By` values the dispatch adds); `t14`'s, whose text passes 1 000 000 characters at more than 100 per input byte, from `AutoDetectParser`, whose `SecureContentHandler` throws `Zip bomb detected!` there (its head shifted by the two `X-Parsed-By` values `AutoDetectParser` itself adds, as checked on `t10`). Tika takes 70 s for `a10` and 440 s for `a16`; froe walks a shared subtree once when that walk wrote nothing.
+
 See `docs/analysis/tika-onenote.md`.

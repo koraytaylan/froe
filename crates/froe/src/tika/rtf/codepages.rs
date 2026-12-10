@@ -20,7 +20,7 @@ pub(super) const IBM437: &str = "IBM437";
 pub(super) const MAC_ROMAN: &str = "x-MacRoman";
 
 /// The charset of `\fcharsetN` (`FCHARSET_MAP`).
-pub(super) fn font_charset(number: i32) -> Option<&'static str> {
+pub(crate) fn font_charset(number: i32) -> Option<&'static str> {
     Some(match number {
         0 => WINDOWS_1252,
         77 => MAC_ROMAN,
@@ -54,7 +54,7 @@ pub(super) fn font_charset(number: i32) -> Option<&'static str> {
 
 /// The charset of `\ansicpgN` (`ANSICPG_MAP`; for 710 the last `put`
 /// wins).
-pub(super) fn ansi_code_page(number: i32) -> Option<&'static str> {
+pub(crate) fn ansi_code_page(number: i32) -> Option<&'static str> {
     Some(match number {
         437 => IBM437,
         708 => "ISO-8859-6",

@@ -24,12 +24,14 @@ mod magic;
 mod media;
 mod patterns;
 mod reader;
+mod uri;
 
 use std::sync::OnceLock;
 
-use crate::tika::JavaCharsets;
+use crate::regex::{Limit, RegexError};
 use crate::tika::sink::Halt;
 use crate::tika::xml::sax::{self, Attribute, ContentHandler, SaxError};
+use crate::tika::{ExtractionError, JavaCharsets, Undecidable};
 use media::MediaType;
 use reader::MimeTypes;
 
@@ -48,19 +50,19 @@ fn types() -> &'static MimeTypes {
 ///
 /// # Errors
 ///
-/// A refusal: input whose detection froe does not reproduce (a regex
-/// froe's engine cannot decide, an XML root the XML port refuses, a
-/// resource name with a URI authority or undecodable escapes).
+/// What stops the detection: a decided refusal of the XML root's parse,
+/// or of a regular expression (`StackDepth` past its depth bound,
+/// `Heap` past its length bound).
 pub fn detect(
     content: &[u8],
     resource_name: Option<&str>,
     charsets: &dyn JavaCharsets,
-) -> Result<String, String> {
+) -> Result<String, ExtractionError> {
     let types = types();
     let prefix = &content[..content.len().min(MIN_LENGTH)];
     let mut possible = by_magic(types, prefix, charsets)?;
     if let Some(resource) = resource_name {
-        let (name, is_http) = patterns::resource_file_name(resource)?;
+        let (name, is_http) = uri::resource_file_name(resource);
         if let Some(name) = name {
             let hint = by_name(types, &name)?;
             if !(is_http
@@ -113,7 +115,7 @@ fn by_magic(
     types: &MimeTypes,
     data: &[u8],
     charsets: &dyn JavaCharsets,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, ExtractionError> {
     if data.is_empty() {
         return Ok(vec!["application/octet-stream".to_owned()]);
     }
@@ -165,6 +167,29 @@ fn by_magic(
     Ok(result)
 }
 
+/// A regular expression's verdict as the detector meets it. Its patterns
+/// are the registry's own and its inputs are bounded (8 KiB regions, entry
+/// names), so froe runs every match to completion
+/// ([`crate::regex::Pattern::matches_to_completion`]); what remains is the
+/// recursion bound, which is the JVM's stack (`StackOverflowError`), and
+/// an input longer than a Java `String` can be, which only a heap past
+/// the JVM's could hold. The JDK's own exceptions (none of the registry's
+/// patterns can throw one) propagate as the `RuntimeException` they are.
+fn regex_verdict(result: Result<bool, RegexError>) -> Result<bool, ExtractionError> {
+    match result {
+        Ok(verdict) => Ok(verdict),
+        Err(RegexError::TooComplex(Limit::Depth)) => Err(ExtractionError::undecidable(
+            Undecidable::StackDepth,
+            "a type detection regex recursing past froe's bound",
+        )),
+        Err(RegexError::TooComplex(Limit::Length)) => Err(ExtractionError::undecidable(
+            Undecidable::Heap,
+            "a type detection regex over a name longer than a Java string",
+        )),
+        Err(error) => Err(ExtractionError::failed(error.to_string())),
+    }
+}
+
 /// `RootXML.matches`: an empty part matches only an empty one.
 fn root_matches(root: &(Option<String>, Option<String>), uri: &str, local: &str) -> bool {
     let part =
@@ -177,7 +202,7 @@ fn root_matches(root: &(Option<String>, Option<String>), uri: &str, local: &str)
 
 /// `MimeTypes.getMimeType(String)`: the name, then its lower-case form,
 /// else `application/octet-stream`.
-fn by_name(types: &MimeTypes, name: &str) -> Result<String, String> {
+fn by_name(types: &MimeTypes, name: &str) -> Result<String, ExtractionError> {
     let kind = match types.patterns.matches(name)? {
         Some(kind) => Some(kind),
         None => types.patterns.matches(&name.to_lowercase())?,
@@ -235,13 +260,13 @@ fn text_detector(data: &[u8]) -> &'static str {
 fn root_element(
     data: &[u8],
     charsets: &dyn JavaCharsets,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Option<(String, String)>, ExtractionError> {
     let mut data = data;
     loop {
         let mut handler = RootHandler { root: None };
         let result = sax::parse(data, &mut handler, charsets);
-        if let Some(reason) = result.as_ref().err().and_then(SaxError::refusal_reason) {
-            return Err(reason);
+        if let Err(SaxError::Undecidable(cause, reason)) = result {
+            return Err(ExtractionError::undecidable(cause, reason));
         }
         match result {
             Err(SaxError::Parse(message)) if is_char_conversion(&message) => {

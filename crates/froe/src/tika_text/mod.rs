@@ -34,7 +34,7 @@
 //! limit keeps the text written so far.
 
 mod csv_sniffer;
-mod html_encoding;
+pub(crate) mod html_encoding;
 pub(crate) mod media_type;
 
 #[cfg(test)]

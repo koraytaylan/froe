@@ -22,6 +22,13 @@ mod control;
 mod embedded;
 mod paragraph;
 mod reader;
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+pub(crate) use codepages::{
+    ansi_code_page as ansi_code_page_name, font_charset as font_charset_name,
+};
 
 use super::Options;
 use super::metadata::{Property, PropertyTypeError};
@@ -391,11 +398,7 @@ impl<'d, 'm, 'c> Extractor<'d, 'm, 'c> {
             return Ok(());
         }
         let charset = self.charset();
-        let Some(units) = self.options.charsets.decode(charset, &bytes) else {
-            return Err(Halt::unsupported(format!(
-                "RTFParser decodes text with {charset}, which froe does not have"
-            )));
-        };
+        let units = super::charsets::decode_fixed(charset, &bytes);
         if units.is_empty() {
             return Ok(());
         }

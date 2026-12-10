@@ -35,8 +35,6 @@ pub(super) enum Kind {
     Bytes,
     /// A regular expression froe matches.
     Regex(Regex),
-    /// A regular expression froe does not recognise.
-    UnknownRegex,
 }
 
 /// A `Clause` of a magic.
@@ -169,9 +167,14 @@ fn read_clause(tokens: &[&str], index: usize) -> Option<(Clause, usize)> {
                 hex(pattern)?
             };
             let mask = if *mask == "-" { None } else { Some(hex(mask)?) };
+            // The bundled table holds no regular expression froe does not
+            // match and none ignoring case (the tests count every line),
+            // so a match that does fails to read.
             let kind = if flags.contains('r') {
-                Regex::recognise(&String::from_utf8_lossy(&pattern))
-                    .map_or(Kind::UnknownRegex, Kind::Regex)
+                if flags.contains('i') {
+                    return None;
+                }
+                Kind::Regex(Regex::recognise(&String::from_utf8_lossy(&pattern))?)
             } else {
                 Kind::Bytes
             };
@@ -238,7 +241,10 @@ mod tests {
         fn check(clause: &Clause) {
             match clause {
                 Clause::Match(found) => {
-                    assert_ne!(found.kind, Kind::UnknownRegex, "{found:?}");
+                    assert!(
+                        !(matches!(found.kind, Kind::Regex(_)) && found.ignore_case),
+                        "{found:?}"
+                    );
                 }
                 Clause::And(clauses) | Clause::Or(clauses) | Clause::MinShouldMatch(_, clauses) => {
                     clauses.iter().for_each(check);

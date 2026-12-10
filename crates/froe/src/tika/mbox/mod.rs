@@ -16,7 +16,7 @@
 
 use super::embedded::parse_embedded;
 use super::metadata::Metadata;
-use super::sink::{Document, Halt, Step};
+use super::sink::{Document, Step};
 use super::{ExtractionError, Options};
 
 /// The text the image's Tika writes for a mailbox: `content` parsed as
@@ -31,7 +31,7 @@ pub fn parse_mbox(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -54,11 +54,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
     // `getBytes("windows-1252")` writes back as `?`.
     let mut undefined = [false; 256];
     for (byte, slot) in (0..=255u8).zip(undefined.iter_mut()) {
-        let Some(units) = options.charsets.decode("windows-1252", &[byte]) else {
-            return Err(Halt::unsupported(
-                "the windows-1252 decoder is not available",
-            ));
-        };
+        let units = super::charsets::decode_fixed("windows-1252", &[byte]);
         *slot = units == [0xFFFD];
     }
     document

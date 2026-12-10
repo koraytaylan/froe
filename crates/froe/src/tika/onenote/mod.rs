@@ -61,7 +61,7 @@ pub fn parse_onenote(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, parse)
 }
 
@@ -98,7 +98,7 @@ fn parse_document(content: &[u8], document: &mut Document<'_>, options: Options<
             "NoClassDefFoundError: org/apache/poi/openxml4j/exceptions/InvalidOperationException",
         ));
     }
-    legacy::dump_strings(content, document, options)
+    legacy::dump_strings(content, document)
 }
 
 /// The [MS-ONESTORE] branch: the tree, the header metadata, the walk, the
@@ -120,7 +120,8 @@ fn one_store(content: &[u8], document: &mut Document<'_>, options: Options<'_>) 
     let mut walker = Walker::new(document, &mut file, &root, &objects, options);
     walker.walk()?;
     let collected = std::mem::take(&mut walker.collected);
-    set_walk_metadata(&collected, document.metadata, options)
+    set_walk_metadata(&collected, document.metadata);
+    Ok(())
 }
 
 /// A little-endian unsigned 32-bit header field.
@@ -190,12 +191,8 @@ const MODIFIED: &[&str] = &[
 /// The metadata `OneNoteParser` sets after the walk. The author sets are
 /// Java `HashSet`s of the decoded strings: their values are written in
 /// first-seen order rather than the set's, which changes no count.
-fn set_walk_metadata(
-    collected: &Collected,
-    metadata: &mut Metadata,
-    options: Options<'_>,
-) -> Outcome {
-    let authors = distinct_authors(&collected.authors, options)?;
+fn set_walk_metadata(collected: &Collected, metadata: &mut Metadata) {
+    let authors = distinct_authors(&collected.authors);
     if !authors.is_empty() {
         for name in CREATOR {
             set_values(metadata, name, &authors);
@@ -205,7 +202,7 @@ fn set_walk_metadata(
         ("onenote:mostRecentAuthors", &collected.most_recent_authors),
         ("onenote:originalAuthors", &collected.original_authors),
     ] {
-        let authors = distinct_authors(raw, options)?;
+        let authors = distinct_authors(raw);
         if !authors.is_empty() {
             set_values(metadata, name, &authors);
         }
@@ -226,35 +223,22 @@ fn set_walk_metadata(
             metadata.set_name(name, &collected.last_modified.to_string());
         }
     }
-    Ok(())
 }
 
-/// The distinct authors of one set, decoded as UTF-16LE. An author the
-/// caller's decoder cannot decode leaves the count open — two different
-/// malformed byte strings may decode alike — unless it is the only one.
-fn distinct_authors(raw: &[Vec<u8>], options: Options<'_>) -> Outcome<Vec<String>> {
+/// The distinct authors of one set, decoded as UTF-16LE (whose decoder
+/// replaces every unpaired surrogate, so the strings are exact).
+fn distinct_authors(raw: &[Vec<u8>]) -> Vec<String> {
     let mut authors: Vec<Vec<u16>> = Vec::new();
     for bytes in raw {
-        let author = match options.charsets.decode("UTF-16LE", bytes) {
-            Some(units) => units,
-            None if raw.len() == 1 => bytes
-                .chunks(2)
-                .map(|pair| u16::from_le_bytes([pair[0], *pair.get(1).unwrap_or(&0)]))
-                .collect(),
-            None => {
-                return Err(Fault::refused(
-                    "OneNoteParser: froe does not have the UTF-16LE decoder for an author",
-                ));
-            }
-        };
+        let author = crate::tika::charsets::decode_fixed("UTF-16LE", bytes);
         if !authors.contains(&author) {
             authors.push(author);
         }
     }
-    Ok(authors
+    authors
         .iter()
         .map(|author| String::from_utf16_lossy(author))
-        .collect())
+        .collect()
 }
 
 /// `Metadata.set(Property, String[])` for a simple property.

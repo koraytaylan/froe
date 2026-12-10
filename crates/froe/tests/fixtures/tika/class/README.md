@@ -23,3 +23,7 @@ binary property, parsed it from Oak's blob stream and wrote a status line
 (`OK`, or `ERROR` and the exception class) and the text as UTF-16 code
 units in hex; `NNNN.type` is the `jcr:mimeType` Oak passes. The vectors
 are packed with `python3 ../misc/pack.py <out-dir> ../class.zip mut=2 real=2`; the archive thins some kinds to every n-th vector (`mut=2 real=2`) to keep the fixtures small.
+
+## Dynamic constants and attribute cycles
+
+`../class-asm.zip` holds `gen_asm.py`'s classes (`python3 -I gen_asm.py <out>`): `dNN`, a static field whose `ConstantValue` is constant pool entry NN (dynamic constants nested, with a null-string or non-handle bootstrap method, an index past the `BootstrapMethods`, one among its own arguments, an `Integer`, a null string); `kN`, class attributes cycling through an unknown attribute and a `Deprecated` one whose length points back (65 535, 65 534 and 3 iterations); `fN`, a field whose attributes cycle so that an even count ends on a phantom second field and an odd one past the end. The expected results come from `Probe.java`: `ClassParser` over a `ByteArrayInputStream` in the pinned image, with the four `X-Parsed-By` values the dispatch adds.

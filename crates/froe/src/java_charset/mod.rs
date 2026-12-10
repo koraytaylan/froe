@@ -218,6 +218,14 @@ impl Charset {
             .map(|(_, canonical)| Self { name: canonical })
     }
 
+    /// The charset whose canonical name is `name`, for a name froe's code
+    /// fixes (a parser's constant or table entry, never one read from
+    /// input): `Charset.forName` of a name the image's JDK has, decided when
+    /// froe is built. `crate::tika::charsets` tests every such name.
+    pub(crate) const fn fixed(name: &'static str) -> Self {
+        Self { name }
+    }
+
     /// `name()`, the canonical name.
     #[must_use]
     pub fn name(self) -> &'static str {

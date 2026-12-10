@@ -137,9 +137,16 @@ below 16512 bytes, `available()` the remaining bytes) only classes under
 256 bytes are, to 4096; `parse_class_from(…, stream)` takes another
 stream (with `available()` 0, every class of at most 4096 bytes is padded
 to 4096).
-Refused: a `ConstantValue` that is a dynamic constant, annotation values
-nested over 1000 deep (the image's stack limit is unknown), and classes
-whose counts make ASM loop more than 20 million times.
+A dynamic constant as a static field's `ConstantValue` prints as
+`ConstantDynamic.toString` (`name : descriptor handle [arguments]`), built
+once each as ASM caches it; one among its own arguments recurses to
+`StackOverflowError`. Attribute lengths may point back, so ASM can loop
+through the same attributes billions of times and finish: froe skips the
+whole periods of such a cycle (each iteration's effect depends on its
+offset alone and repeats idempotently) and reads each member offset once.
+Refused: annotation values or dynamic constants nested over 1000 deep (the
+image's stack limit is unknown), and unknown attributes whose copies one
+loop holds past 64 MiB (`Undecidable::Heap`).
 
 ## TrueTypeParser
 
@@ -180,9 +187,10 @@ record `FontFamilyName` (1), `FontSubFamilyName` (2), `FontName` and the
 title (4), `PSName` (6), `Copyright` (0), `Trademark` (7); the text is the
 head only. Every name decodes through `options.charsets` (`UTF-16`,
 `US-ASCII`, `UTF-16BE`, `ISO-8859-1`, the JDK's REPLACE decoders).
-Refused: fonts whose tables make fontbox loop more than 50 million times,
-and a decoded name that holds a lone surrogate (the JDK's decoders never
-produce one). fontbox reads the whole stream first, so the stream model
+fontbox's loops are bounded by unsigned-short counts and froe runs them
+all (its table reads are O(1) where fontbox's are linear, so it never takes
+longer). Refused: a decoded name that holds a lone surrogate (the JDK's
+decoders never produce one). fontbox reads the whole stream first, so the stream model
 does not matter.
 
 ## The stream Oak hands Tika

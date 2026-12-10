@@ -166,7 +166,11 @@ fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
     let mut extraction = Extraction::new(&pdf, &mut document, acro_form, options);
     extraction.end_document().unwrap();
     assert!(extraction.exceptions.is_empty());
-    document.finish(Ok(())).unwrap()
+    document
+        .finish(Ok(()))
+        .unwrap()
+        .to_rust_string()
+        .expect("no unpaired surrogate")
 }
 
 #[test]

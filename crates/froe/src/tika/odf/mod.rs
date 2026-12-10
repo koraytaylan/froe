@@ -26,6 +26,8 @@ mod matcher;
 pub(crate) mod meta;
 mod picture;
 pub(crate) mod support;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use body::BodyHandler;
 
@@ -46,7 +48,7 @@ pub fn parse_odf(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,

@@ -33,7 +33,7 @@ pub fn parse_idml(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -135,7 +135,7 @@ impl ContentHandler for ContentHandlerState<'_, '_> {
             && self.page_count.is_none()
             && let Some(value) = value_by_qname(attributes, "PageCount")
         {
-            self.page_count = Some(support::string(value)?);
+            self.page_count = Some(support::string(value));
         }
         if local_name == "Content" {
             self.in_content = true;

@@ -192,18 +192,17 @@ fn parse_parameters(mut rest: &str) -> Vec<(String, String)> {
         if !key.is_empty() {
             let value = unquote(java_trim(value)).to_owned();
             let units: Vec<u16> = key.encode_utf16().collect();
-            match order.put(&units, entries.len(), |other| entries[other].0 == key) {
+            match order.put(&units, entries.len()) {
                 Some(existing) => entries[existing].1 = value,
                 None => entries.push((key.to_owned(), value)),
             }
         }
     }
-    order.order().map_or(entries.clone(), |indices| {
-        indices
-            .into_iter()
-            .map(|index| entries[index].clone())
-            .collect()
-    })
+    order
+        .order()
+        .into_iter()
+        .map(|index| entries[index].clone())
+        .collect()
 }
 
 /// `String.trim`: every character at or below U+0020.

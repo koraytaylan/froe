@@ -2,7 +2,6 @@
 //! `toString` of what it builds: `Double`, `Boolean`, `String`, `Date`,
 //! `HashMap` and `ArrayList`, as JDK 21 prints them.
 
-use crate::tika::Options;
 use crate::tika::jlang::{HashMapOrder, date_to_string, double_to_string};
 
 /// How deep objects and arrays may nest before the outcome would depend on
@@ -15,8 +14,6 @@ const MAX_DEPTH: usize = 1000;
 pub(super) enum AmfError {
     /// `EOFException`.
     Eof,
-    /// froe does not reproduce the parse.
-    Unsupported(String),
     /// Nesting deep enough that the JVM's stack decides.
     StackDepth(String),
 }
@@ -36,26 +33,20 @@ pub(super) enum Value {
     Date(i64),
     /// An `ArrayList`.
     List(Vec<Value>),
-    /// A `HashMap<String, Object>`, its entries in iteration order — `None`
-    /// once a bin turned into a tree, whose order froe does not model.
-    Map(Option<Vec<(Vec<u16>, Value)>>),
+    /// A `HashMap<String, Object>`, its entries in iteration order.
+    Map(Vec<(Vec<u16>, Value)>),
 }
 
 /// A `DataInputStream` over the metadata tag's bytes.
-pub(super) struct Reader<'a, 'o> {
+pub(super) struct Reader<'a> {
     data: &'a [u8],
     position: usize,
-    options: Options<'o>,
 }
 
-impl<'a, 'o> Reader<'a, 'o> {
+impl<'a> Reader<'a> {
     /// A reader of `data`.
-    pub(super) fn new(data: &'a [u8], options: Options<'o>) -> Self {
-        Self {
-            data,
-            position: 0,
-            options,
-        }
+    pub(super) fn new(data: &'a [u8]) -> Self {
+        Self { data, position: 0 }
     }
 
     /// `read()`: -1 at the end.
@@ -113,9 +104,7 @@ impl<'a, 'o> Reader<'a, 'o> {
     fn string(&mut self) -> Result<Vec<u16>, AmfError> {
         let size = self.unsigned_short()?;
         let bytes = self.bytes(size)?;
-        self.options.charsets.decode("UTF-8", bytes).ok_or_else(|| {
-            AmfError::Unsupported("FLVParser decodes UTF-8, which froe lacks".into())
-        })
+        Ok(crate::tika::charsets::decode_fixed("UTF-8", bytes))
     }
 
     /// `readAMFData(input, type)`; `kind` -1 reads the type first.
@@ -203,11 +192,7 @@ struct Map {
 impl Map {
     /// `put(key, value)`.
     fn put(&mut self, key: Vec<u16>, value: Value) {
-        let entries = &self.entries;
-        match self
-            .order
-            .put(&key, entries.len(), |other| entries[other].0 == key)
-        {
+        match self.order.put(&key, self.entries.len()) {
             Some(existing) => self.entries[existing].1 = value,
             None => self.entries.push((key, value)),
         }
@@ -215,56 +200,53 @@ impl Map {
 
     /// The map, its entries in iteration order.
     fn finish(self) -> Value {
-        let Some(order) = self.order.order() else {
-            return Value::Map(None);
-        };
         let mut slots: Vec<Option<(Vec<u16>, Value)>> =
             self.entries.into_iter().map(Some).collect();
-        Value::Map(Some(
-            order
+        Value::Map(
+            self.order
+                .order()
                 .into_iter()
                 .filter_map(|index| slots[index].take())
                 .collect(),
-        ))
+        )
     }
 }
 
-/// `value.toString()`; `None` where froe does not reproduce it.
-pub(super) fn to_java_string(value: &Value) -> Option<Vec<u16>> {
+/// `value.toString()`.
+pub(super) fn to_java_string(value: &Value) -> Vec<u16> {
     let mut text = Vec::new();
-    append(value, &mut text)?;
-    Some(text)
+    append(value, &mut text);
+    text
 }
 
-fn append(value: &Value, text: &mut Vec<u16>) -> Option<()> {
+fn append(value: &Value, text: &mut Vec<u16>) {
     match value {
         Value::Null => text.extend("null".encode_utf16()),
         Value::Number(number) => text.extend(double_to_string(*number).encode_utf16()),
         Value::Boolean(flag) => text.extend(flag.to_string().encode_utf16()),
         Value::Text(units) => text.extend_from_slice(units),
-        Value::Date(millis) => text.extend(date_to_string(*millis)?.encode_utf16()),
+        Value::Date(millis) => text.extend(date_to_string(*millis).encode_utf16()),
         Value::List(items) => {
             text.push(u16::from(b'['));
             for (index, item) in items.iter().enumerate() {
                 if index > 0 {
                     text.extend(", ".encode_utf16());
                 }
-                append(item, text)?;
+                append(item, text);
             }
             text.push(u16::from(b']'));
         }
         Value::Map(entries) => {
             text.push(u16::from(b'{'));
-            for (index, (key, item)) in entries.as_ref()?.iter().enumerate() {
+            for (index, (key, item)) in entries.iter().enumerate() {
                 if index > 0 {
                     text.extend(", ".encode_utf16());
                 }
                 text.extend_from_slice(key);
                 text.push(u16::from(b'='));
-                append(item, text)?;
+                append(item, text);
             }
             text.push(u16::from(b'}'));
         }
     }
-    Some(())
 }

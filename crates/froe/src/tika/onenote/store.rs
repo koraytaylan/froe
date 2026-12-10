@@ -20,7 +20,7 @@ pub(super) enum Fault {
     Io(&'static str),
     /// Any other `Throwable`: the image's parse throws.
     Thrown(String),
-    /// froe does not reproduce the parse.
+    /// An embedded parse froe does not reproduce.
     Refused(String),
     /// The image's outcome depends on what the cause names.
     Undecidable(crate::tika::Undecidable, String),
@@ -32,11 +32,6 @@ impl Fault {
     /// A Java exception other than an `IOException`.
     pub(super) fn thrown(reason: impl Into<String>) -> Self {
         Self::Thrown(reason.into())
-    }
-
-    /// A parse froe declines.
-    pub(super) fn refused(reason: impl Into<String>) -> Self {
-        Self::Refused(reason.into())
     }
 
     /// A parse whose outcome in the image depends on `cause`.

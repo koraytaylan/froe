@@ -14,7 +14,6 @@
 
 use super::stream::Pushback;
 use super::{Comment, Failure, Tags, decode};
-use crate::tika::Options;
 use crate::tika::jlang::{index_of, parse_int, trim};
 
 /// `ID3v2Frame.MAX_RECORD_SIZE`.
@@ -281,7 +280,7 @@ fn raw_tags<'a>(data: &'a [u8], layout: &Layout) -> Result<Vec<RawTag<'a>>, Fail
 }
 
 /// The fields one version's handler reads from its frames.
-pub(super) fn handler(frame: &Frame, options: Options<'_>) -> Result<Option<Tags>, Failure> {
+pub(super) fn handler(frame: &Frame) -> Result<Option<Tags>, Failure> {
     let (layout, names): (Layout, [&[u8]; 12]) = match frame.major {
         2 => (
             Layout {
@@ -326,13 +325,13 @@ pub(super) fn handler(frame: &Frame, options: Options<'_>) -> Result<Option<Tags
             continue;
         };
         if field == 7 {
-            tags.comments.push(comment(tag.data, options)?);
+            tags.comments.push(comment(tag.data)?);
             continue;
         }
         if field == 5 && tags.year.is_some() {
             continue;
         }
-        let value = tag_string(tag.data, options)?;
+        let value = tag_string(tag.data);
         let slot = match field {
             0 => &mut tags.title,
             1 => &mut tags.artist,
@@ -355,9 +354,9 @@ pub(super) fn handler(frame: &Frame, options: Options<'_>) -> Result<Option<Tags
 }
 
 /// `ID3v2Frame.getTagString(data, 0, data.length)`.
-fn tag_string(data: &[u8], options: Options<'_>) -> Result<Vec<u16>, Failure> {
+fn tag_string(data: &[u8]) -> Vec<u16> {
     if data.is_empty() || (data.len() == 1 && data[0] == 0) {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let (mut bytes, (charset, double)) = match data[0] {
         flag @ 0..=3 => (&data[1..], ENCODINGS[usize::from(flag)]),
@@ -373,18 +372,18 @@ fn tag_string(data: &[u8], options: Options<'_>) -> Result<Vec<u16>, Failure> {
         }
     }
     if bytes.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     // TIKA-1024: a naked byte-order mark is the empty string.
     if charset == "UTF-16" && (bytes == [0xFF, 0xFE] || bytes == [0xFE, 0xFF]) {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    decode(options, charset, bytes)
+    decode(charset, bytes)
 }
 
 /// `ID3v2Frame.getComment(data, 0, data.length)`: `None` for an invalid
 /// encoding byte (Java's `null`).
-fn comment(data: &[u8], options: Options<'_>) -> Result<Option<Comment>, Failure> {
+fn comment(data: &[u8]) -> Result<Option<Comment>, Failure> {
     let Some(&flag) = data.first() else {
         return Err(Failure::Failed(
             "ArrayIndexOutOfBoundsException: an empty comment frame".to_owned(),
@@ -399,7 +398,7 @@ fn comment(data: &[u8], options: Options<'_>) -> Result<Option<Comment>, Failure
             "StringIndexOutOfBoundsException: a comment frame without a language".to_owned(),
         ));
     }
-    let language = decode(options, "ISO-8859-1", &data[1..4])?;
+    let language = decode("ISO-8859-1", &data[1..4]);
     let start = 4;
     let mut description = None;
     let mut text_start = None;
@@ -417,18 +416,18 @@ fn comment(data: &[u8], options: Options<'_>) -> Result<Option<Comment>, Failure
                     end += 1;
                 }
                 text_start = Some(end + 2);
-                description = Some(decode(options, charset, &data[start..end])?);
+                description = Some(decode(charset, &data[start..end]));
                 break;
             }
         }
         if !double && data[index] == 0 {
             text_start = Some(index + 1);
-            description = Some(decode(options, charset, &data[start..index])?);
+            description = Some(decode(charset, &data[start..index]));
             break;
         }
         index += 1;
     }
-    let text = decode(options, charset, &data[text_start.unwrap_or(start)..])?;
+    let text = decode(charset, &data[text_start.unwrap_or(start)..]);
     Ok(Some(Comment {
         language: Some(language),
         description,

@@ -4,42 +4,25 @@
 use super::regex::{WINDOW, Window};
 use super::table::{Clause, Kind, Match};
 
-/// Why froe cannot evaluate a clause.
-pub(super) type Unknown = String;
-
 impl Clause {
     /// `eval(data)`: `AndClause` and `OrClause` stop at the first clause
     /// that settles them, `MinShouldMatchClause` once `min` matched.
-    pub(super) fn eval(&self, data: &[u8]) -> Result<bool, Unknown> {
+    pub(super) fn eval(&self, data: &[u8]) -> bool {
         match self {
             Self::Match(found) => found.eval(data),
-            Self::And(clauses) => {
-                for clause in clauses {
-                    if !clause.eval(data)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            }
-            Self::Or(clauses) => {
-                for clause in clauses {
-                    if clause.eval(data)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
+            Self::And(clauses) => clauses.iter().all(|clause| clause.eval(data)),
+            Self::Or(clauses) => clauses.iter().any(|clause| clause.eval(data)),
             Self::MinShouldMatch(minimum, clauses) => {
                 let mut matches = 0;
                 for clause in clauses {
-                    if clause.eval(data)? {
+                    if clause.eval(data) {
                         matches += 1;
                         if matches >= *minimum {
-                            return Ok(true);
+                            return true;
                         }
                     }
                 }
-                Ok(false)
+                false
             }
         }
     }
@@ -56,34 +39,28 @@ impl Match {
     /// compared at each offset of the range, masked, lower-cased for
     /// `stringignorecase` — `Character.toLowerCase` of the sign-extended
     /// byte, so only ASCII letters change.
-    fn eval(&self, data: &[u8]) -> Result<bool, Unknown> {
+    fn eval(&self, data: &[u8]) -> bool {
         if data.len() < self.begin {
-            return Ok(false);
+            return false;
         }
         let from = &data[self.begin..];
-        if self.kind == Kind::UnknownRegex {
-            return Err("a magic regular expression froe does not recognise".to_owned());
-        }
         if let Kind::Regex(regex) = self.kind {
-            if self.ignore_case {
-                return Err("a case-insensitive magic regular expression".to_owned());
-            }
             let range = self.end - self.begin;
             // The buffer holds `WINDOW + range` bytes; each region is
             // `[i, WINDOW + i)`, so the window from `i` sees all of it.
             let buffer = &from[..from.len().min(WINDOW + range)];
-            return Ok((0..=range).any(|start| {
+            return (0..=range).any(|start| {
                 regex.looking_at(Window {
                     data: buffer.get(start..).unwrap_or_default(),
                 })
-            }));
+            });
         }
         let length = self.pattern.len();
         if data.len() < self.begin + length {
-            return Ok(false);
+            return false;
         }
         let byte = |index: usize| from.get(index).copied().unwrap_or(0);
-        Ok((0..=self.end - self.begin).any(|start| {
+        (0..=self.end - self.begin).any(|start| {
             (0..length).all(|index| {
                 let mut masked = byte(start + index) & self.mask_at(index);
                 if self.ignore_case {
@@ -91,7 +68,7 @@ impl Match {
                 }
                 masked == self.pattern[index]
             })
-        }))
+        })
     }
 
     /// The mask byte at `index`.

@@ -5,7 +5,11 @@
 //! read outside the class file is the `ArrayIndexOutOfBoundsException`
 //! that fails the parse.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use super::super::sink::{Halt, Step};
+use crate::tika::Undecidable;
 
 /// Java's `String`: UTF-16 units.
 pub(super) type JString = Vec<u16>;
@@ -21,8 +25,13 @@ pub(super) struct Reader<'a> {
     pub(super) header: i32,
     /// Whether the pool holds a `CONSTANT_Dynamic`.
     pub(super) has_constant_dynamic: bool,
-    /// Work left before the parse is refused (see [`Reader::spend`]).
-    budget: u64,
+    /// `bootstrapMethodOffsets`.
+    bootstrap_offsets: Vec<i32>,
+    /// `constantDynamicValues`, `toString`-ed: each dynamic constant is
+    /// built once.
+    dynamics: RefCell<HashMap<i32, JString>>,
+    /// `getFirstAttributeOffset()`, once computed.
+    first_attribute: Option<i32>,
 }
 
 /// The `RuntimeException` (or `Error`) that fails the parse.
@@ -32,10 +41,73 @@ pub(super) fn fail<T>(reason: &str) -> Step<T> {
     )))
 }
 
-/// Loop iterations (attribute and member headers, annotation values)
-/// allowed: the counts are unsigned shorts, so a hostile class can make
-/// ASM loop billions of times without failing.
-const BUDGET: u64 = 20_000_000;
+/// The most bytes of unknown attributes one attribute loop is taken to
+/// hold (`Attribute.read` copies each one, and the copies stay chained
+/// until the loop's member or class is visited): what happens past it (an
+/// `OutOfMemoryError`) depends on the JVM's heap.
+const RETAINED_LIMIT: u64 = 64 << 20;
+
+/// What an attribute holds on to: the copy of an unknown attribute and
+/// its `Attribute` object.
+pub(super) fn retained(length: i32) -> u64 {
+    u64::try_from(length).unwrap_or(0) + 64
+}
+
+/// How deep `readConstantDynamic` is taken to recurse before the image's
+/// stack may overflow.
+const DYNAMIC_DEPTH: usize = 1000;
+
+/// Runs `count` iterations of an attribute loop from `start`: `step` reads
+/// the attribute at an offset and gives the next offset and what it
+/// retains (see [`retained`]). An iteration's effects depend on its offset
+/// alone and repeat idempotently (a flag set, an offset or value
+/// recorded), so once an offset comes back the whole periods left change
+/// nothing but the bytes retained, and they are not run. The counts are
+/// unsigned shorts and a negative length can point an attribute back at
+/// itself: ASM loops through such cycles billions of times, and finishes.
+///
+/// # Errors
+///
+/// The first iteration's failure; [`Undecidable::Heap`] once the bytes
+/// retained pass [`RETAINED_LIMIT`].
+pub(super) fn attribute_loop(
+    count: i32,
+    start: i32,
+    mut step: impl FnMut(i32) -> Step<(i32, u64)>,
+) -> Step<i32> {
+    let heap = |retained: u64| {
+        if retained > RETAINED_LIMIT {
+            Err(Halt::undecidable(
+                Undecidable::Heap,
+                "unknown class attributes whose copies ASM holds at once pass 64 MiB",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    let mut seen: Option<HashMap<i32, (i32, u64)>> = Some(HashMap::new());
+    let (mut offset, mut done, mut retained) = (start, 0, 0_u64);
+    while done < count {
+        if let Some(map) = seen.as_mut()
+            && let Some((then, retained_then)) = map.insert(offset, (done, retained))
+        {
+            let period = done - then;
+            let periods = (count - done) / period;
+            let per_period = retained - retained_then;
+            retained = retained.saturating_add(per_period.saturating_mul(periods as u64));
+            heap(retained)?;
+            done += periods * period;
+            seen = None;
+            continue;
+        }
+        let (next, kept) = step(offset)?;
+        retained = retained.saturating_add(kept);
+        heap(retained)?;
+        offset = next;
+        done += 1;
+    }
+    Ok(offset)
+}
 
 impl<'a> Reader<'a> {
     /// `new ClassReader(classFile)`.
@@ -46,7 +118,9 @@ impl<'a> Reader<'a> {
             max_string_length: 0,
             header: 0,
             has_constant_dynamic: false,
-            budget: BUDGET,
+            bootstrap_offsets: Vec::new(),
+            dynamics: RefCell::new(HashMap::new()),
+            first_attribute: None,
         };
         let version = reader.u16(6)? as u16 as i16;
         if version > 70 {
@@ -98,16 +172,6 @@ impl<'a> Reader<'a> {
     /// `classFileBuffer.length`.
     pub(super) fn len(&self) -> i64 {
         self.bytes.len() as i64
-    }
-
-    /// Counts a unit of work; refuses the parse past [`BUDGET`].
-    pub(super) fn spend(&mut self) -> Step {
-        self.budget = self.budget.checked_sub(1).ok_or_else(|| {
-            Halt::unsupported(
-                "a class whose attribute counts make ASM loop more than 20 million times",
-            )
-        })?;
-        Ok(())
     }
 
     /// `classFileBuffer[offset] & 0xFF`.
@@ -205,33 +269,49 @@ impl<'a> Reader<'a> {
         self.utf8(self.offset_of(index)?)
     }
 
-    /// `getFirstAttributeOffset`.
+    /// `getFirstAttributeOffset`: its result is the same every time (the
+    /// members it walks may repeat, see [`attribute_loop`]).
     pub(super) fn first_attribute_offset(&mut self) -> Step<i32> {
+        if let Some(offset) = self.first_attribute {
+            return Ok(offset);
+        }
         let header = self.header;
         let interfaces = self.u16(header.wrapping_add(6))?;
         let mut offset = header.wrapping_add(8).wrapping_add(interfaces * 2);
+        let mut ends: HashMap<i32, i32> = HashMap::new();
         for _ in 0..2 {
             let members = self.u16(offset)?;
             offset = offset.wrapping_add(2);
             for _ in 0..members {
-                let attributes = self.u16(offset.wrapping_add(6))?;
-                offset = offset.wrapping_add(8);
-                for _ in 0..attributes {
-                    self.spend()?;
-                    let length = self.int(offset.wrapping_add(2))?;
-                    offset = offset.wrapping_add(6).wrapping_add(length);
+                if let Some(&end) = ends.get(&offset) {
+                    offset = end;
+                    continue;
                 }
+                let attributes = self.u16(offset.wrapping_add(6))?;
+                let end = attribute_loop(attributes, offset.wrapping_add(8), |at| {
+                    let length = self.int(at.wrapping_add(2))?;
+                    Ok((at.wrapping_add(6).wrapping_add(length), 0))
+                })?;
+                ends.insert(offset, end);
+                offset = end;
             }
         }
-        Ok(offset.wrapping_add(2))
+        let offset = offset.wrapping_add(2);
+        self.first_attribute = Some(offset);
+        Ok(offset)
     }
 
-    /// `readBootstrapMethodsAttribute`: only its failures matter here.
+    /// `readBootstrapMethodsAttribute`: `bootstrapMethodOffsets`.
     fn bootstrap_methods(&mut self) -> Step {
         let mut offset = self.first_attribute_offset()?;
         let count = self.u16(offset.wrapping_sub(2))?;
+        let mut seen = std::collections::HashSet::new();
         for _ in 0..count {
-            self.spend()?;
+            // An offset met again: the cycle holds no `BootstrapMethods`,
+            // and repeats until the count runs out.
+            if !seen.insert(offset) {
+                break;
+            }
             let name = self.utf8(offset)?;
             let length = self.int(offset.wrapping_add(2))?;
             offset = offset.wrapping_add(6);
@@ -241,11 +321,13 @@ impl<'a> Reader<'a> {
             {
                 let methods = self.u16(offset)?;
                 let mut method = offset.wrapping_add(2);
+                let mut offsets = Vec::with_capacity(usize::try_from(methods).unwrap_or(0));
                 for _ in 0..methods {
-                    self.spend()?;
+                    offsets.push(method);
                     let arguments = self.u16(method.wrapping_add(2))?;
                     method = method.wrapping_add(4).wrapping_add(arguments * 2);
                 }
+                self.bootstrap_offsets = offsets;
                 return Ok(());
             }
             offset = offset.wrapping_add(length);
@@ -272,6 +354,11 @@ impl<'a> Reader<'a> {
     /// `readConst(index, charBuffer)` as the field's `ConstantValue`,
     /// already `toString`-ed; `None` for a null value.
     pub(super) fn constant(&self, index: i32) -> Step<Option<JString>> {
+        self.constant_in(index, &mut Vec::new())
+    }
+
+    /// [`Reader::constant`] inside the dynamic constants `building`.
+    fn constant_in(&self, index: i32, building: &mut Vec<i32>) -> Step<Option<JString>> {
         let offset = self.offset_of(index)?;
         let text = |text: String| Ok(Some(text.encode_utf16().collect()));
         match self.byte(offset.wrapping_sub(1))? {
@@ -306,11 +393,72 @@ impl<'a> Reader<'a> {
                 None => fail("NullPointerException"),
             },
             15 => self.handle(offset).map(Some),
-            17 => Err(Halt::unsupported(
-                "a field whose ConstantValue is a dynamic constant, which froe does not resolve",
-            )),
+            17 => self.dynamic(index, building).map(Some),
             _ => fail("IllegalArgumentException: constant tag"),
         }
+    }
+
+    /// `readConstantDynamic(index, charBuffer)` as `ConstantDynamic.toString`:
+    /// `name : descriptor handle [arguments]`. ASM caches a constant only
+    /// once built, so one among its own arguments recurses until the stack
+    /// overflows.
+    fn dynamic(&self, index: i32, building: &mut Vec<i32>) -> Step<JString> {
+        if let Some(built) = self.dynamics.borrow().get(&index) {
+            return Ok(built.clone());
+        }
+        if building.contains(&index) {
+            return Err(Halt::failed(
+                "StackOverflowError: a dynamic constant among its own arguments",
+            ));
+        }
+        if building.len() >= DYNAMIC_DEPTH {
+            return Err(Halt::undecidable(
+                Undecidable::StackDepth,
+                "dynamic constants nested more than 1000 deep, where the image's stack may \
+                 overflow",
+            ));
+        }
+        building.push(index);
+        let offset = self.offset_of(index)?;
+        let name_and_type = self.offset_of(self.u16(offset.wrapping_add(2))?)?;
+        let name = self.utf8(name_and_type)?;
+        let descriptor = self.utf8(name_and_type.wrapping_add(2))?;
+        let Some(&method) = usize::try_from(self.u16(offset)?)
+            .ok()
+            .and_then(|method| self.bootstrap_offsets.get(method))
+        else {
+            return fail("ArrayIndexOutOfBoundsException");
+        };
+        let handle_index = self.u16(method)?;
+        let handle = self.constant_in(handle_index, building)?;
+        // `(Handle)`: the cast of whatever `readConst` built.
+        let null = || "null".encode_utf16().collect::<JString>();
+        let tag = self.byte(self.offset_of(handle_index)?.wrapping_sub(1))?;
+        let handle = match (tag, handle) {
+            (15, Some(handle)) => handle,
+            // A null string casts.
+            (_, None) => null(),
+            _ => return fail("ClassCastException"),
+        };
+        let mut out = name.unwrap_or_else(null);
+        out.extend(" : ".encode_utf16());
+        out.extend(descriptor.unwrap_or_else(null));
+        out.push(u16::from(b' '));
+        out.extend(handle);
+        out.extend(" [".encode_utf16());
+        let arguments = self.u16(method.wrapping_add(2))?;
+        for argument in 0..arguments {
+            if argument > 0 {
+                out.extend(", ".encode_utf16());
+            }
+            let at = method.wrapping_add(4).wrapping_add(2 * argument);
+            let value = self.constant_in(self.u16(at)?, building)?;
+            out.extend(value.unwrap_or_else(null));
+        }
+        out.push(u16::from(b']'));
+        building.pop();
+        self.dynamics.borrow_mut().insert(index, out.clone());
+        Ok(out)
     }
 
     /// A `CONSTANT_MethodHandle` as `Handle.toString`.
@@ -348,7 +496,6 @@ impl<'a> Reader<'a> {
         let count = self.u16(offset)?;
         let mut current = offset.wrapping_add(2);
         for _ in 0..count {
-            self.spend()?;
             if named {
                 self.utf8(current)?;
                 current = current.wrapping_add(2);

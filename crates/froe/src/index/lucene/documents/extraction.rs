@@ -262,7 +262,7 @@ impl ExtractionRuntime {
         // metadata holds now — the property's type, or what an earlier
         // value's parse set there.
         let hint = metadata.get("Content-Type").unwrap_or_default().to_owned();
-        let detected = tika_text::media_type::MediaType::parse(&hint).map_or_else(
+        let detected = tika_text::media_type::MediaType::parse_any(&hint).map_or_else(
             || "application/octet-stream".to_owned(),
             |parsed| parsed.to_string(),
         );

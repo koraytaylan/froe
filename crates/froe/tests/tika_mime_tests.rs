@@ -46,7 +46,7 @@ fn mime_detection_matches_the_images_detector() {
         match froe::tika::mime::detect(content, resource, &charsets) {
             Ok(detected) if detected == expected => agreed += 1,
             Ok(detected) => differing.push(format!("{name}: {detected} != {expected}")),
-            Err(reason) => refused.push(format!("{name}: {reason}")),
+            Err(reason) => refused.push(format!("{name}: {reason:?}")),
         }
     }
     eprintln!("mime: {agreed} agreed, {} refused", refused.len());

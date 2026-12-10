@@ -66,7 +66,7 @@ struct Memo {
 /// then each record's subtable, which keeps its own maps. Of those the
 /// port counts the glyph arrays (`int[numGlyphs]` for most formats) and
 /// the format 0 and 6 entries, whose number the header gives.
-pub(super) fn read(font: &mut Font<'_, '_>, entry: Entry) -> Step {
+pub(super) fn read(font: &mut Font<'_>, entry: Entry) -> Step {
     font.data.u16()?;
     let count = font.data.u16()?;
     let mut offsets = Vec::new();
