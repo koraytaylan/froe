@@ -94,22 +94,13 @@ impl Schema<'_> {
         let Some(text) = self.text_property(name).filter(|text| !text.is_empty()) else {
             return Ok(None);
         };
-        if !text.is_ascii() {
-            return Err(PdfError::Unsupported(
-                "Integer.parseInt of a non-ASCII XMP integer".to_owned(),
-            ));
-        }
-        let digits = text.strip_prefix(['+', '-']).unwrap_or(&text);
-        let parsed = if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            None
-        } else {
-            text.strip_prefix('+').unwrap_or(&text).parse::<i32>().ok()
-        };
-        parsed.map(Some).ok_or_else(|| {
-            PdfError::Runtime(format!(
-                "NumberFormatException: For input string: \"{text}\""
-            ))
-        })
+        super::super::values::java_parse_int(&text)
+            .map(Some)
+            .ok_or_else(|| {
+                PdfError::Runtime(format!(
+                    "NumberFormatException: For input string: \"{text}\""
+                ))
+            })
     }
 
     /// The `rdf:li` children of the first `container` element under the

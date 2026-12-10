@@ -8,7 +8,8 @@ use super::encodings;
 use super::input::{BUFFER_SIZE, JavaReader, ReadContext, Reader};
 use super::state::{
     ENTITY_EXPANSION_LIMIT, ENTITY_REPLACEMENT_LIMIT, Entity, EntityDecl, EntityHandler,
-    MAX_NAME_LIMIT, NameType, PARAMETER_ENTITY_SIZE_LIMIT, Parser, TOTAL_ENTITY_SIZE_LIMIT,
+    MAX_NAME_LIMIT, NameType, PARAMETER_ENTITY_SIZE_LIMIT, Parser, STAX_ENTITY_EXPANSION_LIMIT,
+    TOTAL_ENTITY_SIZE_LIMIT,
 };
 use super::{Error, Result};
 
@@ -218,6 +219,9 @@ impl Parser<'_, '_> {
             return self.handler_end_entity(name, true, false);
         };
         let text = match decl {
+            EntityDecl::External { .. } if self.stax => {
+                return Err(Error::Fatal("AccessExternalEntity".into()));
+            }
             EntityDecl::External { .. } => {
                 // External entities are never read: Tika turns off
                 // external general and parameter entities.
@@ -247,9 +251,15 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: None,
+            fresh: self.stax,
         });
         self.limits.expansion += 1;
-        if self.limits.expansion > ENTITY_EXPANSION_LIMIT {
+        let limit = if self.stax {
+            STAX_ENTITY_EXPANSION_LIMIT
+        } else {
+            ENTITY_EXPANSION_LIMIT
+        };
+        if self.limits.expansion > limit {
             return Err(Error::Fatal("EntityExpansionLimit".into()));
         }
         self.handler_start_entity(name, false);
@@ -310,11 +320,11 @@ impl Parser<'_, '_> {
             }
             [0x00, 0x00, 0x00, 0x3C] => {
                 self.stream.reset();
-                ("ISO-10646-UCS-4", Reader::ucs(true, true))
+                ("ISO-10646-UCS-4", Reader::ucs(true, true, self.stax))
             }
             [0x3C, 0x00, 0x00, 0x00] => {
                 self.stream.reset();
-                ("ISO-10646-UCS-4", Reader::ucs(true, false))
+                ("ISO-10646-UCS-4", Reader::ucs(true, false, self.stax))
             }
             [0x00, 0x00, 0x3C, 0x00] | [0x00, 0x3C, 0x00, 0x00] => {
                 return Err(Error::Fatal("EncodingByteOrderUnsupported".into()));
@@ -352,6 +362,7 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: Some(encoding.into()),
+            fresh: self.stax,
         });
         Ok(())
     }
@@ -370,7 +381,7 @@ impl Parser<'_, '_> {
             }
             if upper == "ISO-10646-UCS-4" || upper == "ISO-10646-UCS-2" {
                 let four = upper == "ISO-10646-UCS-4";
-                self.cur_mut()?.reader = Reader::ucs(four, current == "UTF-16BE");
+                self.cur_mut()?.reader = Reader::ucs(four, current == "UTF-16BE", self.stax);
                 return Ok(());
             }
         }

@@ -137,9 +137,16 @@ below 16512 bytes, `available()` the remaining bytes) only classes under
 256 bytes are, to 4096; `parse_class_from(…, stream)` takes another
 stream (with `available()` 0, every class of at most 4096 bytes is padded
 to 4096).
-Refused: a `ConstantValue` that is a dynamic constant, annotation values
-nested over 1000 deep (the image's stack limit is unknown), and classes
-whose counts make ASM loop more than 20 million times.
+A dynamic constant as a static field's `ConstantValue` prints as
+`ConstantDynamic.toString` (`name : descriptor handle [arguments]`), built
+once each as ASM caches it; one among its own arguments recurses to
+`StackOverflowError`. Attribute lengths may point back, so ASM can loop
+through the same attributes billions of times and finish: froe skips the
+whole periods of such a cycle (each iteration's effect depends on its
+offset alone and repeats idempotently) and reads each member offset once.
+Refused: annotation values or dynamic constants nested over 1000 deep (the
+image's stack limit is unknown), and unknown attributes whose copies one
+loop holds past 64 MiB (`Undecidable::Heap`).
 
 ## TrueTypeParser
 

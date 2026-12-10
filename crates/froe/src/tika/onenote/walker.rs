@@ -25,6 +25,7 @@ use super::store::{
     ChunkReference, Cursor, ExtendedGuid, Fault, FileAccess, FileNode, FileNodeList, Outcome,
     PropertyValue,
 };
+use crate::tika::charsets::decode_fixed;
 use crate::tika::embedded::parse_embedded;
 use crate::tika::metadata::Metadata;
 use crate::tika::sink::{Document, Halt};
@@ -51,9 +52,6 @@ const DATETIME_EPOCH_DIFFERENCE: i64 = -11_644_473_600;
 /// Walk depth (`walkFileNode` frames) froe follows; past it the image's
 /// outcome depends on its thread's stack.
 const MAXIMUM_WALK_DEPTH: usize = 256;
-/// `walkFileNode` calls froe makes before it refuses a walk whose shared
-/// references multiply it.
-const MAXIMUM_VISITS: u64 = 2_000_000;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
@@ -74,6 +72,22 @@ pub(super) struct Collected {
     pub(super) last_modified: i64,
 }
 
+/// What a walk of one node from given author flags did, when it wrote
+/// nothing and completed: walking the node again from the same flags does
+/// the same, which changes nothing but these (`Collected` only takes
+/// minima, maxima and set members the first walk already took).
+#[derive(Clone, Copy, Debug)]
+struct Quiet {
+    /// The author flags it left.
+    flags: (bool, bool),
+    /// The frames it stacked, its own included.
+    depth: usize,
+    /// The `IOException`s it recorded in the metadata.
+    stream_exceptions: usize,
+    /// The file position it left.
+    position: i64,
+}
+
 /// The walk over a deserialized document.
 pub(super) struct Walker<'w, 'm, 'a> {
     document: &'w mut Document<'m>,
@@ -88,7 +102,14 @@ pub(super) struct Walker<'w, 'm, 'a> {
     /// The nodes being walked, with the events written when each began.
     stack: Vec<(usize, u64)>,
     events: u64,
-    visits: u64,
+    /// The deepest the stack has been since the current node's walk began.
+    deepest: usize,
+    /// `IOException`s recorded in the metadata so far.
+    stream_exceptions: usize,
+    /// Walks that wrote nothing, by node and author flags: the walk is
+    /// exponential in a chain of objects that refer to the next one twice,
+    /// and a walk that writes nothing is repeated without being redone.
+    quiet: HashMap<(usize, (bool, bool)), Quiet>,
 }
 
 impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
@@ -115,7 +136,9 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
             original_author_next: false,
             stack: Vec::new(),
             events: 0,
-            visits: 0,
+            deepest: 0,
+            stream_exceptions: 0,
+            quiet: HashMap::new(),
         }
     }
 
@@ -135,12 +158,6 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
     /// `walkFileNode`, with the recursion bounds froe needs: a node met
     /// again inside its own walk repeats forever.
     fn walk_node(&mut self, node: &'w FileNode) -> Outcome {
-        self.visits += 1;
-        if self.visits > MAXIMUM_VISITS {
-            return Err(Fault::refused(
-                "OneNoteParser: the walk revisits shared objects more often than froe follows",
-            ));
-        }
         let key = std::ptr::from_ref(node) as usize;
         let repeated = self.stack.iter().find(|(seen, _)| *seen == key).copied();
         if let Some((_, events_then)) = repeated
@@ -155,10 +172,46 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         if self.stack.len() >= MAXIMUM_WALK_DEPTH {
             return Err(self.too_deep());
         }
+        let flags = (self.most_recent_author_next, self.original_author_next);
+        if let Some(quiet) = self.quiet.get(&(key, flags)).copied()
+            && self.stack.len() + quiet.depth <= MAXIMUM_WALK_DEPTH
+        {
+            // The walk wrote nothing, so the objects it reached do not
+            // lead back to the stack (that walk would have overflowed).
+            (self.most_recent_author_next, self.original_author_next) = quiet.flags;
+            for _ in 0..quiet.stream_exceptions {
+                self.stream_exception();
+            }
+            self.file.seek(quiet.position)?;
+            self.deepest = self.deepest.max(self.stack.len() + quiet.depth);
+            return Ok(());
+        }
+        let (events, exceptions, deepest) = (self.events, self.stream_exceptions, self.deepest);
         self.stack.push((key, self.events));
+        self.deepest = self.stack.len();
         let outcome = self.walk_node_body(node);
         self.stack.pop();
+        let depth = self.deepest - self.stack.len();
+        self.deepest = deepest.max(self.deepest);
+        if outcome.is_ok() && self.events == events {
+            let quiet = Quiet {
+                flags: (self.most_recent_author_next, self.original_author_next),
+                depth,
+                stream_exceptions: self.stream_exceptions - exceptions,
+                position: self.file.position(),
+            };
+            self.quiet.insert((key, flags), quiet);
+        }
         outcome
+    }
+
+    /// Records the `IOException` of file data that runs past the file on
+    /// the parent's metadata.
+    fn stream_exception(&mut self) {
+        self.stream_exceptions += 1;
+        self.document
+            .metadata
+            .add_name(EMBEDDED_STREAM_EXCEPTION, "java.io.IOException");
     }
 
     /// Past the depth froe follows. A cycle that writes text never ends:
@@ -211,9 +264,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         }
         let Ok(bytes) = self.file.read_exact(length as usize) else {
             // The `IOException` is recorded on the parent's metadata.
-            self.document
-                .metadata
-                .add_name(EMBEDDED_STREAM_EXCEPTION, "java.io.IOException");
+            self.stream_exception();
             return Ok(());
         };
         let mut embedded_metadata = Metadata::new();
@@ -318,7 +369,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         );
         if id == property::TEXT_EXTENDED_ASCII {
             let bytes = self.raw_bytes(value.raw_data)?;
-            let text = self.decode("US-ASCII", &bytes)?;
+            let text = decode_fixed("US-ASCII", &bytes);
             return self.paragraph(&text);
         }
         if !is_binary {
@@ -359,7 +410,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         if first_null == 0 {
             return Ok(());
         }
-        let text = self.decode("UTF-16LE", &bytes[..first_null])?;
+        let text = decode_fixed("UTF-16LE", &bytes[..first_null]);
         if let Some(display) = hyperlink_display(&text) {
             self.event();
             self.document.start("a").map_err(from_halt)?;
@@ -377,15 +428,6 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
             self.document.characters(text).map_err(from_halt)?;
         }
         self.document.end("p").map_err(from_halt)
-    }
-
-    /// Decodes with the image's JDK charset `name`.
-    fn decode(&self, name: &str, bytes: &[u8]) -> Outcome<Vec<u16>> {
-        self.options.charsets.decode(name, bytes).ok_or_else(|| {
-            Fault::refused(format!(
-                "OneNoteParser: froe does not have the {name} decoder"
-            ))
-        })
     }
 
     /// Records that the walk wrote something.

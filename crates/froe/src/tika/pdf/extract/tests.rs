@@ -159,10 +159,18 @@ fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
     let acro_form = form::acro_form(&pdf).unwrap();
     let mut metadata = Metadata::new();
     let mut document = Document::new(&mut metadata, None);
-    let mut extraction = Extraction::new(&pdf, &mut document, acro_form);
+    let options = crate::tika::Options {
+        write_limit: None,
+        charsets: &NoCharsets,
+    };
+    let mut extraction = Extraction::new(&pdf, &mut document, acro_form, options);
     extraction.end_document().unwrap();
     assert!(extraction.exceptions.is_empty());
-    document.finish(Ok(())).unwrap()
+    document
+        .finish(Ok(()))
+        .unwrap()
+        .to_rust_string()
+        .expect("no unpaired surrogate")
 }
 
 #[test]

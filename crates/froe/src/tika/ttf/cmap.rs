@@ -123,7 +123,7 @@ struct Memo {
 
 /// `CmapTable.read`: a `CmapSubtable` (with its `HashMap`) per record,
 /// then each record's subtable.
-pub(super) fn read(font: &mut Font<'_, '_>, entry: Entry) -> Step {
+pub(super) fn read(font: &mut Font<'_>, entry: Entry) -> Step {
     font.data.u16()?;
     let count = font.data.u16()?;
     let mut offsets = Vec::new();

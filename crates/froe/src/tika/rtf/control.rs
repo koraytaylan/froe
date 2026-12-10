@@ -56,6 +56,8 @@ pub(super) const CREATED: Property = Property::composite(
 
 /// `EMB_OBJ_MAX_BYTES`: `RTFEmbObjHandler`'s memory limit.
 const EMBEDDED_MEMORY_LIMIT: i32 = 20 * 1024 * 1024;
+/// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
+const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
 impl Extractor<'_, '_, '_> {
     /// `processControlWord(int, PushbackInputStream)`.
@@ -83,21 +85,24 @@ impl Extractor<'_, '_, '_> {
     fn skip_binary(&mut self, length: i32) -> Step {
         let count = length as usize;
         if self.group.picture_depth == 1 {
-            if length > EMBEDDED_MEMORY_LIMIT {
-                return Err(Halt::unsupported(
-                    "RTFParser records a picture's \\bin beyond its memory limit as an \
-                     exception in the metadata",
-                ));
-            }
-            return match self.reader.read_fully(count) {
-                Some(bytes) => {
-                    self.embedded.write_bytes(&bytes);
-                    Ok(())
-                }
-                None => Err(Halt::unsupported(
-                    "RTFParser records a truncated picture \\bin as an exception in the metadata",
-                )),
+            // `embObjHandler.writeBytes`: a `TikaMemoryLimitException`
+            // before reading anything, or the `EOFException` of
+            // `IOUtils.readFully` once it read to the end, is recorded in
+            // the metadata (`recordEmbeddedStreamException`, a stack trace
+            // no later step reads) and the object reset; the parse goes on.
+            let exception = if length > EMBEDDED_MEMORY_LIMIT {
+                "org.apache.tika.exception.TikaMemoryLimitException"
+            } else if let Some(bytes) = self.reader.read_fully(count) {
+                self.embedded.write_bytes(&bytes);
+                return Ok(());
+            } else {
+                "java.io.EOFException"
             };
+            self.document
+                .metadata
+                .add_name(EMBEDDED_STREAM_EXCEPTION, exception);
+            self.embedded.reset();
+            return Ok(());
         }
         if self.reader.skip(count) {
             Ok(())

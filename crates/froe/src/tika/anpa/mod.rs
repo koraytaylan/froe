@@ -75,7 +75,7 @@ pub fn parse_anpa(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, parse)
 }
 
@@ -91,7 +91,7 @@ pub fn parse_anpa_after(
     metadata: &mut Metadata,
     options: Options<'_>,
     previous: WireFormat,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     let stream = BlobStream::segment(content.len() as u64);
     parse_anpa_from(
         content,
@@ -118,7 +118,7 @@ pub fn parse_anpa_from(
     options: Options<'_>,
     previous: Option<WireFormat>,
     stream: BlobStream,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(content, media_type, metadata, options, CLASS, |c, d, _| {
         parse_as(c, d, previous, stream)
     })

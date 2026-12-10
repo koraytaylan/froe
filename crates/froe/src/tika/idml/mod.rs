@@ -33,7 +33,7 @@ pub fn parse_idml(
     media_type: &str,
     metadata: &mut Metadata,
     options: Options<'_>,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     super::embedded::parse_leaf(
         content,
         media_type,
@@ -84,10 +84,11 @@ fn handle_entry(
     } else if name.contains("MasterSpreads") || name.contains("Spreads/Spread") {
         let master = name.contains("MasterSpreads");
         let page_count = extract(entry, document, options)?;
-        // `Integer.parseInt(embeddedMeta.get("PageCount"))`.
+        // `Integer.parseInt(embeddedMeta.get("PageCount"))`; JDK 21's
+        // message for a null argument carries no `: null` suffix.
         let Some(page_count) = page_count else {
             return Err(Halt::failed(
-                "java.lang.NumberFormatException: Cannot parse null string: null",
+                "java.lang.NumberFormatException: Cannot parse null string",
             ));
         };
         match support::parse_int(&page_count) {
@@ -134,7 +135,7 @@ impl ContentHandler for ContentHandlerState<'_, '_> {
             && self.page_count.is_none()
             && let Some(value) = value_by_qname(attributes, "PageCount")
         {
-            self.page_count = Some(support::string(value)?);
+            self.page_count = Some(support::string(value));
         }
         if local_name == "Content" {
             self.in_content = true;

@@ -4,7 +4,7 @@
 use crate::tika::pdf::cos::{Object, PdfError, PdfResult, Real};
 
 /// What `COSNumber.get` makes of a token.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Number {
     /// A `COSInteger`; `valid` is false for `OUT_OF_RANGE_MAX/MIN`.
     Integer {

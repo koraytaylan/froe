@@ -68,7 +68,7 @@ pub(crate) fn parse_leaf(
     options: Options<'_>,
     leaf_class: &str,
     body: impl FnOnce(&[u8], &mut Document<'_>, Options<'_>) -> Step,
-) -> Result<String, ExtractionError> {
+) -> Result<super::JavaString, ExtractionError> {
     metadata.set_name("Content-Type", media_type);
     if content.is_empty() {
         return Err(ExtractionError::failed(

@@ -67,6 +67,13 @@ pub(crate) struct LoadedDocument {
     pub(crate) security: Option<SecurityHandler>,
 }
 
+/// `parseCOSString()` of a `COSParser` over `bytes` with no document, as
+/// Tika's `PDFEncodedStringDecoder` runs it: the string object at the
+/// start of `bytes`.
+pub(crate) fn parse_string(bytes: &[u8]) -> PdfResult<crate::tika::pdf::cos::Object> {
+    lexer::Lexer::new(source::RandomAccessSource::new(bytes), false, false).parse_cos_string()
+}
+
 /// `PDDocument.load(bytes, "")` as Tika calls it.
 pub(crate) fn load(bytes: &[u8]) -> PdfResult<LoadedDocument> {
     let mut parser = document::CosParser::new(bytes);

@@ -301,12 +301,13 @@ pub(super) struct Ucs {
 
 impl Reader {
     /// A `UCSReader`.
-    pub(super) fn ucs(four: bool, big_endian: bool) -> Self {
+    /// `fresh` for a `StAX` reader's own new buffer, all zeros.
+    pub(super) fn ucs(four: bool, big_endian: bool, fresh: bool) -> Self {
         Self::Ucs(Box::new(Ucs {
             four,
             big_endian,
             buffer: vec![0; BUFFER_SIZE].into_boxed_slice(),
-            written: 0,
+            written: if fresh { BUFFER_SIZE } else { 0 },
         }))
     }
 

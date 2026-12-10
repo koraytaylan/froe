@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::lookup::{self, Node};
 use super::strings::cos_to_string;
 use super::{Extraction, Pdf, actions, values};
-use crate::tika::pdf::cos::{Object, PdfError, PdfResult};
+use crate::tika::pdf::cos::{PdfError, PdfResult};
 
 /// `AbstractPDF2XHTML.MAX_RECURSION_DEPTH`.
 const MAXIMUM_RECURSION_DEPTH: usize = 100;
@@ -47,58 +47,10 @@ pub(super) struct Field {
     pub(super) parent: Option<Rc<Field>>,
 }
 
-/// `getAcroForm(fixup)`: the form dictionary, after checking that
-/// `AcroFormDefaultsProcessor`'s changes to the default resources cannot
-/// be seen anywhere else.
+/// `getAcroForm(null)`: the catalog's form dictionary, which
+/// [`super::fixup`] has already changed.
 pub(super) fn acro_form(pdf: &Pdf<'_>) -> PdfResult<Option<Node>> {
-    let Some(form) = lookup::dictionary(pdf.objects, pdf.catalog.dictionary(), "AcroForm")? else {
-        return Ok(None);
-    };
-    check_fixup(pdf, &form)?;
-    Ok(Some(form))
-}
-
-/// `verifyOrCreateDefaults`: it adds `/Font`, `/Helv` and `/ZaDb` to the
-/// default resources where missing. froe's objects are not changed, so a
-/// change another dictionary would see is refused.
-fn check_fixup(pdf: &Pdf<'_>, form: &Node) -> PdfResult<()> {
-    let objects = pdf.objects;
-    let Some(resources_entry) = form.dictionary().get("DR").cloned() else {
-        return Ok(());
-    };
-    let Some(resources) = lookup::item(objects, form.dictionary(), "DR")?
-        .as_ref()
-        .and_then(Node::of)
-    else {
-        return Ok(());
-    };
-    let shared = |entry: &Object| match entry {
-        Object::Reference(key) => lookup::reference_count(objects, pdf.trailer, *key) > 1,
-        _ => false,
-    };
-    let fonts_entry = resources.dictionary().get("Font").cloned();
-    let fonts = lookup::dictionary(objects, resources.dictionary(), "Font")?;
-    let changed_holder = match &fonts {
-        None => Some(&resources_entry),
-        Some(fonts) => {
-            let complete =
-                fonts.dictionary().contains("Helv") && fonts.dictionary().contains("ZaDb");
-            if complete {
-                None
-            } else {
-                match &fonts_entry {
-                    Some(entry @ Object::Reference(_)) => Some(entry),
-                    _ => Some(&resources_entry),
-                }
-            }
-        }
-    };
-    if changed_holder.is_some_and(shared) {
-        return Err(PdfError::Unsupported(
-            "AcroFormDefaultsProcessor changes default resources other objects share".to_owned(),
-        ));
-    }
-    Ok(())
+    lookup::dictionary(pdf.objects, pdf.catalog.dictionary(), "AcroForm")
 }
 
 /// `PDAcroForm.getFields`: the top-level fields `PDFieldFactory` creates.
@@ -192,10 +144,10 @@ impl Extraction<'_, '_, '_> {
         let Some(form) = self.acro_form.clone() else {
             return Ok(());
         };
-        if lookup::item(self.pdf.objects, form.dictionary(), "XFA")?.is_some() {
-            return Err(PdfError::Unsupported(
-                "XFA form content (XFAExtractor)".to_owned(),
-            ));
+        if let Some(xfa) = lookup::item(self.pdf.objects, form.dictionary(), "XFA")?
+            && !self.extract_xfa(&xfa)?
+        {
+            return Ok(());
         }
         let fields = fields(self.pdf, &form)?;
         self.start_with_class("div", "acroform")?;
@@ -249,7 +201,7 @@ impl Extraction<'_, '_, '_> {
         let value = match field.kind {
             Kind::Text => values::text_value(self.pdf, field)?,
             Kind::NonTerminal => match lookup::item(objects, dictionary, "V")? {
-                Some(value) => cos_to_string(&value)?,
+                Some(value) => cos_to_string(objects, &value)?,
                 None => String::new(),
             },
             Kind::Button => values::button_value(self.pdf, field)?,

@@ -279,7 +279,7 @@ impl<S: SequentialSource> Lexer<S> {
         self.skip_spaces()?;
         self.read_expected_char(b'R')?;
         Ok(Some((
-            self.dictionary_reference(number, generation.as_ref())?,
+            self.dictionary_reference(&number, generation.as_ref())?,
             false,
         )))
     }
@@ -304,10 +304,10 @@ impl<S: SequentialSource> Lexer<S> {
     /// `COSNull` when either part is not a valid integer.
     fn dictionary_reference(
         &self,
-        number: Number,
+        number: &Number,
         generation: Option<&Parsed>,
     ) -> PdfResult<Object> {
-        let Number::Integer {
+        let &Number::Integer {
             value: object_number,
             ..
         } = number

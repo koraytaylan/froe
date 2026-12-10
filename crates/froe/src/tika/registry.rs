@@ -95,8 +95,8 @@ pub enum LeafParser {
     /// parse throws `NoClassDefFoundError` before it writes a character:
     /// its class name and the class it cannot load.
     Unlinked(&'static str, &'static str),
-    /// A parser froe does not reproduce, by its class name.
-    Other(&'static str),
+    /// `csv.TextAndCSVParser`.
+    TextAndCsv,
 }
 
 impl LeafParser {
@@ -135,7 +135,8 @@ impl LeafParser {
             Self::Mif => "org.apache.tika.parser.mif.MIFParser",
             Self::IsaTab => "org.apache.tika.parser.isatab.ISArchiveParser",
             Self::OneNote => "org.apache.tika.parser.microsoft.onenote.OneNoteParser",
-            Self::Absent(name) | Self::Unlinked(name, _) | Self::Other(name) => name,
+            Self::TextAndCsv => TEXT_AND_CSV,
+            Self::Absent(name) | Self::Unlinked(name, _) => name,
         }
     }
 }
@@ -152,10 +153,14 @@ pub fn leaf_parser(media_type: &str) -> Option<LeafParser> {
         "rtf.RTFParser" => LeafParser::Rtf,
         "pdf.PDFParser" => LeafParser::Pdf,
         "gdal.GDALParser" | "geo.topic.GeoParser" => LeafParser::Absent(CLASSES[index]),
+        "csv.TextAndCSVParser" => LeafParser::TextAndCsv,
         short => match (ported(short), unlinked_class(short)) {
             (Some(parser), _) => parser,
             (None, Some(missing)) => LeafParser::Unlinked(CLASSES[index], missing),
-            (None, None) => LeafParser::Other(CLASSES[index]),
+            // `TYPES` is a constant table and every row names one of the
+            // parsers above (`every_listed_type_is_dispatched`): no media
+            // type reaches this arm.
+            (None, None) => unreachable!("{short} is a parser TYPES does not list"),
         },
     })
 }
@@ -266,12 +271,9 @@ pub(crate) fn run(
             "NoClassDefFoundError: {}",
             missing.replace('.', "/")
         ))),
-        LeafParser::Other(TEXT_AND_CSV) => {
+        LeafParser::TextAndCsv => {
             text_and_csv::parse(content, document, BlobStream::segment(content.len() as u64))
         }
-        LeafParser::Other(class) => Err(Halt::unsupported(format!(
-            "froe does not reproduce {class}"
-        ))),
     }
 }
 
@@ -294,6 +296,29 @@ pub(crate) const TEXT_AND_CSV: &str = "org.apache.tika.parser.csv.TextAndCSVPars
 /// `EmptyParser`.
 pub(crate) fn composite_leaf_parser(media_type: &str) -> LeafParser {
     mime::composite_lookup(media_type, leaf_parser).unwrap_or(LeafParser::Empty)
+}
+
+/// Oak's `AutoDetectParser` choosing the parser of `media_type`, with the
+/// `X-Parsed-By` values each `CompositeParser.parse` level records: the
+/// configuration's composite, then — for every parser but the
+/// configuration's own `EmptyParser` — Oak's `DefaultParser`, which under
+/// `OSGi` holds the `DefaultParser` tika-parsers' bundle activator
+/// registers as a service, and finally the leaf. A type no configured
+/// parser supports (nor any supertype) reaches the `AutoDetectParser`'s
+/// own fallback `EmptyParser` directly, which records only itself (as
+/// the pinned image shows for `application/x-unknown`).
+pub(crate) fn choose_parser(metadata: &mut Metadata, media_type: &str) -> LeafParser {
+    let Some(parser) = mime::composite_lookup(media_type, leaf_parser) else {
+        metadata.add_name("X-Parsed-By", LeafParser::Empty.class_name());
+        return LeafParser::Empty;
+    };
+    metadata.add_name("X-Parsed-By", "org.apache.tika.parser.CompositeParser");
+    if parser != LeafParser::Empty {
+        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
+        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
+    }
+    metadata.add_name("X-Parsed-By", parser.class_name());
+    parser
 }
 
 /// Whether a failure's reason names a Java `Error` (`NoClassDefFoundError`
@@ -364,13 +389,7 @@ fn embedded_body(
     if content.is_empty() {
         return Ok(());
     }
-    let parser = composite_leaf_parser(&media_type);
-    metadata.add_name("X-Parsed-By", "org.apache.tika.parser.CompositeParser");
-    if parser != LeafParser::Empty {
-        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
-        metadata.add_name("X-Parsed-By", "org.apache.tika.parser.DefaultParser");
-    }
-    metadata.add_name("X-Parsed-By", parser.class_name());
+    let parser = choose_parser(metadata, &media_type);
     let outcome = {
         let mut embedded = Document::recording(metadata);
         let embedded_options = Options {
@@ -379,7 +398,7 @@ fn embedded_body(
         };
         // The embedded stream is a `TikaInputStream` over the container's
         // bytes or entry, whose `available()` stays positive to the end.
-        let outcome = if parser == LeafParser::Other(TEXT_AND_CSV) {
+        let outcome = if parser == LeafParser::TextAndCsv {
             text_and_csv::parse(content, &mut embedded, BlobStream::Remaining)
         } else {
             run(parser, content, &mut embedded, embedded_options)

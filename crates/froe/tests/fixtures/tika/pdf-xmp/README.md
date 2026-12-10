@@ -29,7 +29,7 @@ hexadecimal UTF-16 units, in `getValues` order.
   - a default namespace.
 - **Dates:** jempbox `DateConverter` input in 13 forms. These include a
   lenient overflow, offsets, and too short a date. One PDF date form
-  sends jempbox to its `SimpleDateFormat` fallback, which froe refuses.
+  sends jempbox to its `SimpleDateFormat` fallback.
 - **Integers that fail to parse:** `xmp:Rating` and `pdfaid:part`.
   Their `NumberFormatException` escapes, so the parse fails with
   `TikaException`.

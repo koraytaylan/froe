@@ -15,14 +15,18 @@
 //! is the same one `generate` uses and the hidden `:status` — invisible to
 //! JCR and to Sling — is asserted afterwards on the extracted store.
 //!
-//! **The extracted index must be canonical.** A lane cycle between Oak's
-//! rebuild and the stop updates a document through Oak's index writer as a
-//! delete and an add, and the judge's `enumerate` reads live documents
-//! only. An index carrying deletions therefore enumerates a subset of what
-//! it holds, which no from-scratch rebuild produces. The phase reads every
-//! `segments_N` with plan 0008's own segment reader, repeats the cycle
-//! while any segment carries a deletion, and fails naming the condition
-//! rather than comparing a weakened pair.
+//! **The rebuild must be the lane's last cycle, and the index canonical.**
+//! The commit that finishes the rebuild changes each definition node, so
+//! left alone Oak's lane re-indexes those nodes on its next cycle as a
+//! delete and an add, and rewrites `:status` with that cycle's own counts.
+//! The phase therefore flags every definition in one commit and pauses the
+//! lanes (`IndexStatsMBean.pause`) *while the rebuilding cycle runs*: a
+//! pause skips later cycles and lets the running one finish
+//! (`lucene_reindex_lanes`). The extracted `/:async` must name the
+//! checkpoints the paused lanes reported, and every `segments_N` — read
+//! with plan 0008's own segment reader — must carry no deletion; otherwise
+//! the cycle is repeated, bounded, and the phase fails naming the
+//! condition rather than comparing a weakened pair.
 //!
 //! **Nothing is declared different.** The phase runs `--binary-text oak`,
 //! so froe extracts every binary's text through its port of the image's
@@ -39,8 +43,8 @@ use super::*;
 /// The phase's name, as every assertion reports it.
 const PHASE: &str = "lucene_reindex";
 
-/// How many boot-flag-wait-stop-extract cycles the phase will run to get an
-/// index with no deletions before failing.
+/// How many boot-flag-pause-stop-extract cycles the phase will run to get
+/// a canonical index at the paused lanes' checkpoint before failing.
 const CANONICAL_ATTEMPTS: usize = 3;
 
 /// Where Oak rebuilds.
@@ -69,7 +73,7 @@ pub(crate) fn lucene_reindex() {
         definitions.join(", ")
     );
 
-    let rebuilt = oak_rebuild_with_a_canonical_index(&work, &names);
+    let rebuilt = oak_rebuild_with_a_canonical_index(&work, &definitions);
     record_canonical_verdict(rebuilt.attempt);
     assert_oak_finished_every_rebuild(&rebuilt.store, &names);
 
@@ -153,7 +157,7 @@ pub(crate) fn lucene_reindex() {
 }
 
 /// What one Oak rebuild produced: the store, its dump, and which attempt it
-/// took to get an index with no deletions.
+/// took to get a canonical index at the paused lanes' checkpoint.
 struct OakRebuild {
     store: PathBuf,
     dump: PathBuf,
@@ -173,6 +177,34 @@ pub(crate) struct Comparison<'a> {
     pub(crate) definitions: &'a [String],
 }
 
+/// Boots a throwaway Sling on `volume` until it has laid out the segment
+/// store the phase's store then replaces, and stops it.
+///
+/// A fixed sleep is not enough: on a loaded host Sling has not created
+/// `repository/segmentstore` after twenty seconds, and the copy that
+/// follows fails on a directory that does not exist yet.
+pub(crate) fn bootstrap_volume(name: &str, port: u16, volume: &str) {
+    let bootstrap = PodmanContainer::run_detached(name, port, volume);
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while !podman_attempt(&[
+        "exec",
+        name,
+        "sh",
+        "-c",
+        "ls /opt/sling/launcher/repository/segmentstore/data*.tar",
+    ])
+    .0
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the bootstrap Sling {name} never created its segment store"
+        );
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    drop(bootstrap);
+}
+
 /// Each definition's name under `/oak:index`, from its path.
 fn definition_names(definitions: &[String]) -> Vec<String> {
     definitions
@@ -190,16 +222,24 @@ fn definition_names(definitions: &[String]) -> Vec<String> {
 // Oak's own rebuild
 // ---------------------------------------------------------------------------
 
-/// Boots, flags, waits, stops, extracts and dumps — repeating while the
-/// extracted index carries a deletion.
-fn oak_rebuild_with_a_canonical_index(work: &Path, names: &[String]) -> OakRebuild {
+/// Boots, flags, rebuilds as the lanes' last cycle, stops, extracts and
+/// dumps — repeating while the extracted store is not at the paused lanes'
+/// checkpoints or its index carries a deletion.
+fn oak_rebuild_with_a_canonical_index(work: &Path, definitions: &[String]) -> OakRebuild {
     for attempt in 1..=CANONICAL_ATTEMPTS {
         eprintln!("  Oak rebuild attempt {attempt} of {CANONICAL_ATTEMPTS}");
         let store = work.join(format!("oak-{attempt}"));
         let dump = work.join(format!("oak-{attempt}-dump"));
         let _ = std::fs::remove_dir_all(&store);
         let _ = std::fs::remove_dir_all(&dump);
-        oak_rebuild_once(&store, names);
+        let moved = oak_rebuild_once(&store, definitions);
+        if !moved.is_empty() {
+            eprintln!(
+                "  the extracted store is not at the paused lanes' checkpoints ({}); repeating",
+                moved.join("; ")
+            );
+            continue;
+        }
         froe(&[
             "index",
             "dump",
@@ -224,62 +264,46 @@ fn oak_rebuild_with_a_canonical_index(work: &Path, names: &[String]) -> OakRebui
         }
     }
     panic!(
-        "Oak's Lucene index still carried deletions after {CANONICAL_ATTEMPTS} attempts: a \
-         lane cycle between the rebuild and the stop updated a document as a delete and an \
-         add, and the judge's enumerate reads live documents only, so the comparison would \
-         be against a subset of what the index holds. The comparison is skipped rather than \
-         weakened — investigate rather than raising the attempt count."
+        "Oak's Lucene index was not canonical at the paused lanes' checkpoints after \
+         {CANONICAL_ATTEMPTS} attempts: a lane cycle after the rebuild updated a document as \
+         a delete and an add, or moved the lane, so the comparison would be against a later \
+         cycle than the rebuild. The comparison is skipped rather than weakened — \
+         investigate rather than raising the attempt count."
     );
 }
 
-/// One boot-flag-wait-stop-extract cycle.
-fn oak_rebuild_once(extracted: &Path, names: &[String]) {
+/// One boot-flag-rebuild-pause-stop-extract cycle. Returns why the
+/// extracted store is not at the paused lanes' checkpoints, empty when it
+/// is — and only then collects the oracle's query answers.
+fn oak_rebuild_once(extracted: &Path, definitions: &[String]) -> Vec<String> {
     let source = oak_store();
     let volume = PodmanVolume::new("froe-interop-lucene-reindex");
-    let bootstrap =
-        PodmanContainer::run_detached("froe-lucene-reindex-bootstrap", ORACLE_PORT, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    bootstrap_volume("froe-lucene-reindex-bootstrap", ORACLE_PORT, &volume.name);
     store_into_volume(&source, &volume.name);
 
     let sling = PodmanContainer::run_detached("froe-lucene-reindex-oak", ORACLE_PORT, &volume.name);
     wait_for_sling(ORACLE_PORT, "froe-lucene-reindex-oak");
 
-    // Before anything is flagged, so the probe is part of the store both
-    // sides share: Oak's rebuild indexes it and froe's rebuild indexes it,
-    // symmetrically. Installing it afterwards would be a write to a store
-    // whose indexes are the thing under comparison.
-    eprintln!("  installing the query probe before flagging anything");
+    // Before anything is flagged, so the probes are part of the store both
+    // sides share: Oak's rebuild indexes them and froe's rebuild indexes
+    // them, symmetrically. Installing them afterwards would be a write to a
+    // store whose indexes are the thing under comparison.
+    eprintln!("  installing the query and lane probes before flagging anything");
     sling::sling_install_query_probe(ORACLE_PORT);
+    lucene_reindex_lanes::install_lane_probe(ORACLE_PORT);
 
-    let mut before: Vec<(String, i64)> = Vec::new();
-    for name in names {
-        let path = format!("/oak:index/{name}");
-        let rendered = sling_get_json(ORACLE_PORT, &path);
-        before.push((
-            name.clone(),
-            sling::json_number(&rendered, "reindexCount").unwrap_or(0),
-        ));
-        eprintln!("  flagging {path} for reindex");
-        sling::sling_set_property(
-            ORACLE_PORT,
-            &path,
-            &sling::SlingProperty {
-                name: "reindex",
-                value: "true",
-                type_hint: Some("Boolean"),
-            },
-        );
-    }
-    for (name, count) in &before {
-        let path = format!("/oak:index/{name}");
-        eprintln!("  waiting for Oak's lane to finish rebuilding {path}");
-        let after = sling::sling_wait_until_reindexed(ORACLE_PORT, &path, *count);
-        eprintln!("    reindexCount {count} -> {after}");
+    let (counts, paused) =
+        lucene_reindex_lanes::rebuild_as_the_last_cycle(ORACLE_PORT, definitions);
+    for (path, before, after) in &counts {
+        eprintln!("    {path}: reindexCount {before} -> {after}");
     }
 
     drop(sling);
     store_from_volume(&volume.name, extracted);
+    let moved = lucene_reindex_lanes::lanes_moved_after_the_pause(extracted, &paused);
+    if !moved.is_empty() {
+        return moved;
+    }
 
     // The oracle's answers come from a **fresh boot on the extracted
     // store**, symmetrically with froe's. The session that rebuilt is
@@ -295,6 +319,7 @@ fn oak_rebuild_once(extracted: &Path, names: &[String]) {
         ORACLE_PORT,
     );
     lucene_reindex_queries::write_oracle_answers(&answers);
+    Vec::new()
 }
 
 /// Every segment in every dumped definition that carries a deletion.
@@ -458,7 +483,10 @@ fn record_canonical_verdict(attempt: usize) {
     let path = work_root().join("canonical-index-lucene.txt");
     let _ = std::fs::write(
         &path,
-        format!("canonical on attempt {attempt} of {CANONICAL_ATTEMPTS}\n"),
+        format!(
+            "canonical at the paused lanes' checkpoint on attempt {attempt} of \
+             {CANONICAL_ATTEMPTS}\n"
+        ),
     );
 }
 

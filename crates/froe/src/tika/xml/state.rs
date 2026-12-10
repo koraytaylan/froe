@@ -40,6 +40,9 @@ pub(super) struct Entity {
     pub(super) xml_decl_chunk_read: bool,
     /// `encoding`.
     pub(super) encoding: Option<String>,
+    /// Whether `ch` is a new array (a `StAX` reader's own pool), so what
+    /// lies past `written` is zeros.
+    pub(super) fresh: bool,
 }
 
 impl Entity {
@@ -50,7 +53,7 @@ impl Entity {
                 "ArrayIndexOutOfBoundsException in the entity buffer".into(),
             ));
         }
-        if index >= self.written {
+        if index >= self.written && !self.fresh {
             return Err(Error::Undecidable(
                 crate::tika::Undecidable::JvmHistory,
                 "Xerces reads a pooled buffer past what this parse wrote".into(),
@@ -81,7 +84,7 @@ impl Entity {
                 "ArrayIndexOutOfBoundsException in the entity buffer".into(),
             ));
         }
-        if from + length > self.written {
+        if from + length > self.written && !self.fresh {
             return Err(Error::Undecidable(
                 crate::tika::Undecidable::JvmHistory,
                 "Xerces copies a pooled buffer past what this parse wrote".into(),
@@ -97,7 +100,7 @@ impl Entity {
         if length == 0 {
             return Ok(Vec::new());
         }
-        if from + length > self.written {
+        if from + length > self.written && !self.fresh {
             return Err(Error::Undecidable(
                 crate::tika::Undecidable::JvmHistory,
                 "Xerces reads a pooled buffer past what this parse wrote".into(),
@@ -324,6 +327,8 @@ pub(super) struct Limits {
 
 /// Tika's `MAX_ENTITY_EXPANSIONS`.
 pub(super) const ENTITY_EXPANSION_LIMIT: i64 = 20;
+/// `jdk.xml.entityExpansionLimit`'s default, which a `StAX` reader keeps.
+pub(super) const STAX_ENTITY_EXPANSION_LIMIT: i64 = 64_000;
 /// `jdk.xml.elementAttributeLimit`.
 pub(super) const ELEMENT_ATTRIBUTE_LIMIT: usize = 10_000;
 /// `jdk.xml.totalEntitySizeLimit`.
@@ -403,6 +408,13 @@ pub(super) struct Parser<'p, 's> {
     pub(super) validator: Vec<(QName, i32)>,
     pub(super) in_element_content: bool,
     pub(super) in_cdata_section: bool,
+    /// `fCreateEntityRefNodes`: references in content stay unexpanded.
+    pub(super) entity_reference_nodes: bool,
+    /// The `StAX` reader `XMLInputFactory.newFactory()` makes for
+    /// `XMLReaderUtils.getXMLInputFactory()`: fresh buffers, the JDK's
+    /// own entity expansion limit, and external DTDs and entities refused
+    /// by `accessExternalDTD`.
+    pub(super) stax: bool,
 }
 
 impl<'p, 's> Parser<'p, 's> {
@@ -416,6 +428,8 @@ impl<'p, 's> Parser<'p, 's> {
             entity_stack: Vec::new(),
             entities: HashMap::new(),
             entity_handler: EntityHandler::None,
+            entity_reference_nodes: false,
+            stax: false,
             limits: Limits::default(),
             offset: 0,
             newlines: 0,

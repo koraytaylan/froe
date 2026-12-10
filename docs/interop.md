@@ -822,16 +822,45 @@ each definition's `reindexCompletionTimestamp` is not the one the fixture
 carried. A definition whose flag cleared without its writer ever closing
 would pass the wait and fail there.
 
-**The extracted index must carry no deletion.** A lane cycle between Oak's
-rebuild and the stop updates a document through Oak's index writer as a
-delete and an add, and the judge's `enumerate` reads live documents only. An
-index carrying deletions therefore enumerates a subset of what it holds,
-which no from-scratch rebuild produces. The phase reads every `segments_N`
-with plan 0008's own segment reader, repeats the boot-flag-wait-stop-extract
-cycle while any segment carries one — bounded to three attempts — and fails
-naming the condition rather than comparing a weakened pair. The attempt it
-passed on goes into `canonical-index-lucene.txt` beside the property phase's
-own verdict, and into the run record.
+**The rebuild must be the lane's last cycle, and the index canonical.**
+Left alone, the rebuild is not the last thing Oak's lane does. The commit
+that finishes it clears `reindex` and advances `reindexCount` on each
+definition node — visible content — so the lane's next cycle, five seconds
+later, re-adds the definitions' own documents (and those of any node Sling
+changed meanwhile, its discovery properties among them) through Oak's index
+writer as a delete and an add, and rewrites `:status` with that cycle's own
+`indexedNodes`. An index extracted after it carries deletions and describes
+the follow-up cycle, not the rebuild; one extracted "as soon as the count
+advances" races it, and lost every attempt of the earlier runs below.
+
+So the phase uses Oak's own operation for stopping a lane,
+`IndexStatsMBean.pause`, which makes every *later* cycle return at once and
+leaves a running one alone (`lucene_reindex_lanes.rs`). A second probe,
+installed beside the query probe before anything is flagged, reads every
+`IndexStatsMBean` service. The phase flags every definition **in one
+commit**, polls until a lane is running, pauses every lane, and waits for
+the running cycle to end; if that cycle was not the rebuild (it began before
+the flags), the lanes are resumed and the pause is placed on the next one.
+The checkpoints the paused lanes report are recorded, and on the extracted
+store:
+
+* `/:async` must name exactly those checkpoints, and the store must hold
+  them — each index describes its lane checkpoint, which is also the state
+  froe's rebuild reads (a definition whose lane resolves is rebuilt from
+  the lane's checkpoint). Sling keeps writing after the pause — its job
+  consumers unregister on shutdown and rewrite the discovery properties —
+  but after the checkpoint, so outside both rebuilds by construction;
+* every `segments_N`, read with plan 0008's own segment reader, must carry
+  no deletion, because the judge's `enumerate` reads live documents only
+  and a from-scratch rebuild has none.
+
+Otherwise the boot-flag-pause-stop-extract cycle repeats — bounded to three
+attempts — and the phase fails naming the condition rather than comparing
+a weakened pair. The attempt it passed on goes into
+`canonical-index-lucene.txt` beside the property phase's own verdict, and
+into the run record. The reset scenario's rebuild runs at boot (froe raised
+the flag offline), so there the lanes are paused once it has landed and the
+extracted `/:async` is checked against the paused checkpoints the same way.
 
 **Nothing is declared different.** The phase runs `--binary-text oak`:
 froe extracts each binary's text with its port of the image's Tika, as
@@ -842,18 +871,38 @@ fixture carries a binary at all, so that the extraction is compared rather
 than vacuously absent.
 
 **Runs of 2026-12-10 (Sling 14 / Oak 1.90.0 image, Podman on macOS
-arm64), with `--binary-text oak`: no comparison reached.** Two runs, the
-phase in 1310 s and 1546 s, each failed on this condition on all three
-attempts: Oak's extracted `/oak:index/lucene` held two segments, `_0`
-carrying two or three deletions and `_1` the replacements, for
-`/oak:index/lucene`, `/oak:index/interopLucene` and
-`/content/interop/variant` every time. The lane's cycle after the rebuild
-re-indexes the two definitions (the rebuild's own commit changed them) before
-the container stops. froe's side was not reached, so nothing is yet known
-about `--binary-text oak` on this phase; the condition is the oracle's, and
-closing it (stopping the lane after the rebuild, or accepting an index whose
-deletions are exactly those replacements) is a decision for the phase, not a
-retry count.
+arm64), with `--binary-text oak`.** The phase's earlier form — wait for the
+counts, stop, require no deletion — failed six times without reaching
+froe: Oak's extracted `/oak:index/lucene` held `_0` carrying two or three
+deletions and `_1` the replacements every time, the documents of
+`/oak:index/lucene`, `/oak:index/interopLucene` and a Sling discovery node
+re-added by the lane's cycle after the rebuild (read back from the
+extracted segments with the image's own Lucene). Waiting instead for the
+lanes to settle reaches froe but compares the follow-up cycle: both
+enumerations were identical, and Oak's `/oak:index/lucene/:status` then
+carried `indexedNodes=2` — that cycle's own count — against froe's 8365.
+Pausing the lanes while the rebuild runs, as described above, makes the
+rebuild the comparison:
+
+* **Passed, 1455 s**, canonical at the paused lanes' checkpoint on attempt
+  1 of 3. `/oak:index/lucene`: 8365 documents, 2844 carrying a binary's
+  text, 149 671 enumerated lines, identical; `/oak:index/interopLucene`: 24
+  documents, 1986 lines, identical; both negative controls refused. Both
+  definition nodes equal, `:status` included; the whole-store delta
+  confined to `/oak:index` (28 digest lines); `froe check` and `froe index
+  check` clean; Oak on froe's store answered all ten statement pairs with
+  the same rows and plans and rebuilt the suggester on its first cycle; the
+  reset scenario ended in Oak's from-scratch rebuild and froe matched it
+  (24 documents, identical).
+* An identical run before it passed every one of those comparisons and
+  then failed on the reset scenario's boot alone (`Sling did not come up
+  at :8096 within 300s`) on a host other jobs held at a load average near
+  90; earlier attempts in the same session failed at the boot volume's
+  fixed twenty-second bootstrap for the same reason, which the phase now
+  replaces with a wait for the segment store (as `content_edit` does).
+
+No froe change was needed: froe's rebuild matched Oak's once the oracle
+was Oak's rebuild rather than its next cycle.
 
 Then:
 
