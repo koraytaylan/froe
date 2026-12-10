@@ -11,6 +11,7 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Pending |
+| WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 
 ## Detail template
 
@@ -166,3 +167,39 @@ Copy this section for each work package.
     - `filters/collation/decomposition.rs`, which keeps the collator's API;
     - `jdk_character.rs` became a façade.
 - **Similarity review:** pending.
+
+## WP7 — Regex (R1–R5): contamination incident, session stopped
+
+- **Spec:** spec-java-regex.md. Base: `develop` at `7df531d`.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10. The session wrote no regex code, probes or vectors.
+- **What it read legitimately:** process.md, harness.md,
+  unicode-foundation.md, spec-java-regex.md, provenance.md, inventory.md
+  §1 rows R1–R5 and §3–§5 (paths, data and quarantine lists), and the
+  callers of `crate::regex` (constraints, value and name patterns, Lucene
+  rules and document maker, the Lucene pattern filters and
+  `java_pattern.rs`, Hunspell dictionary and stemmer, Tika MIME).
+- **Contamination incident (§2.3):** while listing the callers' uses of
+  `RegexError`, the session ran a recursive `grep` over `crates/froe/src`
+  whose exclusion filter for `regex/` did not match the printed paths. The
+  output therefore included matching lines from the R-entry files
+  themselves:
+  - about 150 single lines, each a function signature, a `use` line or a
+    one-line doc comment, from `regex/mod.rs` (API and its module doc
+    bullets on the `RegexError` variants), `java_matcher.rs`,
+    `replacement.rs`, `study.rs`, `parser/{mod,escape,class,group,property}.rs`,
+    `matcher/{mod,assertion,repetition}.rs`, `tests.rs` and
+    `matcher_tests.rs`. They expose internal function and type names and
+    therefore part of the old port's decomposition; no function body was
+    shown.
+  - Earlier, a narrower `grep` printed one comment line each of the
+    quarantined `regex/tests.rs` and `regex/matcher_tests.rs` (which file
+    the corpus comes from); that alone carried no technical content.
+- **Action:** per process.md §2.3 the session stopped as soon as it
+  noticed, made no implementation, and records the incident here. The
+  coordinator should reassign WP7 to a fresh session that has not seen
+  that output. That session should search callers with a pattern that
+  cannot reach `crates/froe/src/regex/` (for example by listing caller
+  files explicitly, or by deleting the R-entry files first as process.md
+  §5 step 2 prescribes).
+- **Coordinator decision:** pending.
