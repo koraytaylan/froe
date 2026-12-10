@@ -1,6 +1,6 @@
-//! Huffman block emission: a port of zlib 1.3.1 `trees.c` as bundled in the
-//! image's JDK (`src/java.base/share/native/libzip/zlib/trees.c`, jdk21u tag
-//! `jdk-21.0.10+7`).
+//! Huffman block emission: a port of upstream zlib 1.3.1 `trees.c`
+//! (madler/zlib `v1.3.1`; zlib licence, see the module notice), the same
+//! code the image's JDK bundles.
 //!
 //! The symbol buffer records the literals and matches of the current block;
 //! [`BlockBuilder::flush_block`] then chooses between a stored, a static-tree

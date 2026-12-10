@@ -5,7 +5,7 @@ Everything here comes from the JVM of the pinned image
 (Eclipse Temurin 21.0.10+7, 173 charsets). See
 `docs/analysis/java-charsets.md` for what the port covers.
 
-## Mapping tables — `crates/froe/src/java_charset/data/charsets.bin`
+## Mapping tables — `crates/froe/src/java_charset_legacy/data/charsets.bin`
 
 `GenerateCharsetTables.java` dumps, by reflection, the decoding state of
 every charset of the running JVM — names and aliases, decoder class, and

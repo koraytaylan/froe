@@ -10,7 +10,9 @@ wait for the package to land.
 | WP | Implementer session(s) | Dates | §2.1 attestation | Questions | Probes and vectors | Similarity review (§6) |
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
+| WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Pending |
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Pending (analyst) |
+| WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 
 ## Detail template
 
@@ -58,6 +60,114 @@ Copy this section for each work package.
   - `harness-example-fuzz-seed-20261210.tsv.gz`: 5,000 `String.hashCode`
     cases, seed 20261210.
 - **Similarity review:** not applicable. WP0 replaces no R-entry.
+
+## WP1 — Unicode foundation (`Character`, `Normalizer`; R24)
+
+- **Specs:** spec-java-string-character.md (§2, §8 S1) and
+  spec-java-normalizer.md. The API is described in
+  [`unicode-foundation.md`](unicode-foundation.md).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10.
+- **Public references:**
+  - the Java SE 21 Javadoc of `Character`, `Character.UnicodeScript`,
+    `Character.UnicodeBlock`, `java.text.Normalizer` and
+    `Normalizer.Form`;
+  - UAX #15 (Unicode 15.0) and UAX #44;
+  - the Unicode 15.0 UCD, fetched from
+    `https://www.unicode.org/Public/15.0.0/ucd/`:
+    - `UnicodeData.txt` (sha256 `806e9aed…6f376a73`);
+    - `CompositionExclusions.txt` (`3b019c0a…7c70b6a3`);
+    - `NormalizationTest.txt` (`fb9ac8cc…1d57f326`);
+    - `DerivedNormalizationProps.txt` and `PropList.txt`, downloaded but
+      not used.
+- **Attestation:** The implementer did not open any of the following:
+  - OpenJDK source;
+  - the R24 port (`filters/collation/normalizer.rs`), its tests or its
+    history (it was deleted unread with `git rm`);
+  - a quarantined document;
+  - `collation/tests.rs`;
+  - the dirty-room generators `CollationData.java`, `StemmersJudge.java`
+    or `PdfFontDataTables.java`.
+
+  Probes use public API only, and the lint passes. `inventory.md` was
+  read only for paths, names and callers.
+- **What the session did read:**
+  - **Callers**, to keep their API (process.md §2.2.6):
+    - in R21–R23 and the collation `mod.rs`, `locales.rs` and
+      `collator.rs`: the import lines and the lines that call the
+      normaliser;
+    - in `quotation.rs` (R21), lines 355–456 (`describe` and the
+      rule-decomposition loop).
+  - **Keep-classified modules:**
+    - `custom/jdk_character.rs`;
+    - `regex/normalization.rs` and `regex/unicode/mod.rs`;
+    - the header lines of the data files `regex/unicode/decomposition.rs`
+      and `composition.rs`;
+    - the PDF `font_data/unicode/` module and the headers of its
+      generated tables.
+- **Incidental exposures:**
+  1. **R21 caller code.** The session read R21 caller code
+     (`quotation.rs`, about 100 lines) to see how
+     `canonical_decomposition` and `combining_class` are used. That file
+     belongs to WP9's area.
+     - **Recommendation:** do not assign WP9 (collator) to this session.
+  2. **Dirty-room tool, by grep.** After the normaliser was written and
+     had passed every probe, the session ran a `grep` that included
+     `scripts/GenerateRegexTables.java`, a dirty-room tool (inventory
+     §4). The output was about 20 matching lines from that tool. They
+     showed:
+     - its output file names (`decomposition.rs`, `composition.rs`);
+     - two helper method names;
+     - one comment fragment about choosing a composition pair.
+
+     They showed no JDK internals, and none of it was used. The
+     normaliser was unchanged afterwards.
+     - **Recommendation:** the coordinator may prefer not to assign WP7
+       (regex) to this session.
+- **Questions asked:** none. `questions/wp1.md` records the
+  probe-confirmed spec items and the spec amendments requested for
+  superseded data.
+- **Probe programs** (`crates/froe/tests/fixtures/clean-room/wp1-unicode/`):
+  - `CharacterProbe.java` (`table`, `checks`);
+  - `NormalizerProbe.java` (`points`, `order`, `checks`, `fuzz SEED COUNT`).
+- **Data generators:**
+  - `make-character-table.sh` (probe output → `src/java/unicode/character.txt`);
+  - `make-normalization-table.sh` (UCD 15.0 →
+    `src/java/unicode/normalization.txt`).
+- **Vector files** (`vectors.manifest`):
+
+  | File | Rows | Content |
+  |---|---|---|
+  | `character-table.tsv.gz` | 28,669 | Run and mapping rows covering all 1,114,112 code points: 32 properties, mappings and digit |
+  | `character-checks.tsv` | 134 | Digit radixes, overload agreement, out-of-range `int`s |
+  | `normalizer-points.tsv.gz` | 36,310 | N1: every code point, all four forms. Only changed rows are kept: NFC 1,120, NFD 13,233, NFKC 4,928, NFKD 17,029 |
+  | `normalizer-order.tsv.gz` | 1,867 | Combining-class order sweep against 55 reference marks |
+  | `normalizer-checks.tsv` | 440 | 110 hand-picked strings × 4 forms |
+  | `normalizer-fuzz-seed-20261211.tsv.gz` | 40,000 | 10,000 seeded strings × 4 forms, seed 20261211; the committed subset |
+- **Local parity runs (not committed):**
+  - **Full fuzz corpus:** `NormalizerProbe.java fuzz 1 250000` gave
+    1,000,000 rows (250,000 strings × 4 forms), seed 1. All conform
+    (`full_fuzz_corpus_normalizes_as_java_does`, `FROE_WP1_FUZZ`, ignored
+    by default).
+  - **N2:** `NormalizationTest.txt` 15.0 passes all 19,074 test lines
+    under the UAX #15 invariants (`unicode_conformance_file_passes`,
+    `FROE_UCD_NORMALIZATION_TEST`, ignored by default). The Java side of
+    N2 was not run: the probe runner cannot mount the file. N1 and the
+    fuzz corpus pin the JDK directly.
+- **Divergences:** none, in any committed or local corpus.
+- **Replaced and deleted:**
+  - **Deleted:**
+    - R24 `filters/collation/normalizer.rs`;
+    - `custom/data/jdk/collation-normalization.bin` and
+      `jdk21-character.bin`;
+    - `tests/fixtures/lucene-custom-analysis/CharacterTable.java`;
+    - `regex/unicode/{composition,decomposition}.rs`;
+    - `tika/pdf/font_data/unicode/{hex_digits,presentation_forms,diacritics}.rs`;
+    - the `CHARACTER` table of `directionality.rs`.
+  - **Added:**
+    - `filters/collation/decomposition.rs`, which keeps the collator's API;
+    - `jdk_character.rs` became a façade.
+- **Similarity review:** pending.
 
 ## WP4a — Charsets part A
 
@@ -118,3 +228,39 @@ Copy this section for each work package.
   cases, seed 7340711, 16 MB gzipped) compared through
   `FROE_WP4A_FUZZ` on 2026-12-10: 0 divergences.
 - **Similarity review:** pending (analyst).
+
+## WP7 — Regex (R1–R5): contamination incident, session stopped
+
+- **Spec:** spec-java-regex.md. Base: `develop` at `7df531d`.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10. The session wrote no regex code, probes or vectors.
+- **What it read legitimately:** process.md, harness.md,
+  unicode-foundation.md, spec-java-regex.md, provenance.md, inventory.md
+  §1 rows R1–R5 and §3–§5 (paths, data and quarantine lists), and the
+  callers of `crate::regex` (constraints, value and name patterns, Lucene
+  rules and document maker, the Lucene pattern filters and
+  `java_pattern.rs`, Hunspell dictionary and stemmer, Tika MIME).
+- **Contamination incident (§2.3):** while listing the callers' uses of
+  `RegexError`, the session ran a recursive `grep` over `crates/froe/src`
+  whose exclusion filter for `regex/` did not match the printed paths. The
+  output therefore included matching lines from the R-entry files
+  themselves:
+  - about 150 single lines, each a function signature, a `use` line or a
+    one-line doc comment, from `regex/mod.rs` (API and its module doc
+    bullets on the `RegexError` variants), `java_matcher.rs`,
+    `replacement.rs`, `study.rs`, `parser/{mod,escape,class,group,property}.rs`,
+    `matcher/{mod,assertion,repetition}.rs`, `tests.rs` and
+    `matcher_tests.rs`. They expose internal function and type names and
+    therefore part of the old port's decomposition; no function body was
+    shown.
+  - Earlier, a narrower `grep` printed one comment line each of the
+    quarantined `regex/tests.rs` and `regex/matcher_tests.rs` (which file
+    the corpus comes from); that alone carried no technical content.
+- **Action:** per process.md §2.3 the session stopped as soon as it
+  noticed, made no implementation, and records the incident here. The
+  coordinator should reassign WP7 to a fresh session that has not seen
+  that output. That session should search callers with a pattern that
+  cannot reach `crates/froe/src/regex/` (for example by listing caller
+  files explicitly, or by deleting the R-entry files first as process.md
+  §5 step 2 prescribes).
+- **Coordinator decision:** pending.

@@ -117,11 +117,13 @@ pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResu
 /// `checkValidId` (§2.2): not empty, and no committed authorizable with
 /// the same content ID. One created earlier in this session is invisible
 /// to Oak's lookup; the commit would then fail the unique `uuid` index.
-fn check_valid_id(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
+fn check_valid_id(tree: &mut EditTree<'_>, id: &str) -> EditResult<()> {
     if id.is_empty() {
         return Err(api_refusal(id, "IllegalArgumentException: Invalid ID "));
     }
     let identifier = content_identifier(id);
+    // `getAuthorizable(id)`: a query, which flushes pending changes.
+    tree.query()?;
     if let Some(existing) = find_committed(tree, &identifier)? {
         return Err(api_refusal(
             existing.path.as_str(),
@@ -136,7 +138,7 @@ fn check_valid_id(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
 }
 
 /// `checkValidPrincipal` (§2.2).
-fn check_valid_principal(tree: &EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
+fn check_valid_principal(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
     let principal = request.principal;
     if principal.is_empty() {
         return Err(api_refusal(
@@ -150,6 +152,7 @@ fn check_valid_principal(tree: &EditTree<'_>, request: &Request<'_>) -> EditResu
             "IllegalArgumentException: 'everyone' is a reserved group principal name.",
         ));
     }
+    tree.query()?;
     if let Some(existing) = find_committed_principal(tree, principal)? {
         return Err(api_refusal(
             existing.path.as_str(),

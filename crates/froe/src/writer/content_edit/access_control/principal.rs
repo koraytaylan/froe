@@ -40,6 +40,9 @@ pub(crate) fn edit_principal_policy(
     principal: &str,
     action: &PrincipalPolicyAction,
 ) -> EditResult<()> {
+    // The client resolves the principal (`PrincipalManager.getPrincipal`):
+    // a query, which flushes pending changes.
+    tree.query()?;
     let user = system_user(tree, principal)?;
     let privileges = session_privileges(tree)?;
     let policy_path = user.stored_child(PRINCIPAL_POLICY);

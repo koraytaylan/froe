@@ -251,6 +251,31 @@ mod tests {
     }
 
     #[test]
+    fn the_smallest_subnormals_keep_two_digits() {
+        // `Float.toString(Float.intBitsToFloat(bits))` in the pinned image's
+        // JDK 21.0.10: where the shortest decimal has one digit, Java prints
+        // the closest two-digit one instead.
+        let cases = [
+            (1, "1.4E-45"),
+            (5, "7.0E-45"),
+            (21, "2.9E-44"),
+            (29, "4.1E-44"),
+            (71, "9.9E-44"),
+            (72, "1.01E-43"),
+        ];
+        for (bits, expected) in cases {
+            assert_eq!(java_float(f32::from_bits(bits)), expected, "bits {bits}");
+            assert_eq!(
+                java_float(-f32::from_bits(bits)),
+                format!("-{expected}"),
+                "bits -{bits}"
+            );
+        }
+        assert_eq!(java_float(f32::MAX), "3.4028235E38");
+        assert_eq!(java_float(f32::MIN_POSITIVE), "1.1754944E-38");
+    }
+
+    #[test]
     fn text_strings_decode_pdf_doc_encoding() {
         assert_eq!(
             text_string(b"a\x80\xA0\xAD\x18"),

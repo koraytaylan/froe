@@ -74,6 +74,30 @@ struct Policy {
     entries: Vec<Entry>,
 }
 
+/// A client's access-control operation: the manager resolves each stored
+/// entry's principal as it reads the policy, and the client each
+/// principal it adds — `PrincipalManager.getPrincipal`, a query, which
+/// flushes pending changes (`write-user-management.md` §2.3) — before
+/// [`edit_policy`] writes.
+pub(crate) fn edit_policy_as_client(
+    tree: &mut EditTree<'_>,
+    path: Option<&ContentPath>,
+    action: &PolicyAction,
+) -> EditResult<()> {
+    let target = Target::of(path);
+    let privileges = session_privileges(tree)?;
+    let policy = read_policy(tree, &target, &privileges)?;
+    let adds = match action {
+        PolicyAction::AddEntry(_) => true,
+        PolicyAction::SetEntries(entries) => !entries.is_empty(),
+        _ => false,
+    };
+    if (policy.exists && !policy.entries.is_empty()) || adds {
+        tree.query()?;
+    }
+    edit_policy(tree, path, action)
+}
+
 /// One access-control operation on the node-based policy at `path`.
 pub(crate) fn edit_policy(
     tree: &mut EditTree<'_>,

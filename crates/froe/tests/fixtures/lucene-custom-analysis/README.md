@@ -74,14 +74,12 @@ them in `FULL_VECTORS`:
   produces `custom/data/osgi/` and `custom/data/jdk/`. See its README.
 * Data extractors, whose outputs are checked into `custom/data/` (the JDK-derived ones into
   `custom/data/jdk/`, see its README):
-  `CharacterTable.java` (`jdk21-character.bin`: `Character.getType`,
-  `isWhitespace`, `isSpaceChar`, case and digit mappings of JDK 21),
   `ThaiBreakData.java` (the Thai break-iterator data, see
   `docs/analysis/lucene-thai-word-filter.md`), `CollationData.java` (the
-  JDK 21 collation rules of every locale bundle and the normalization data
-  `RuleBasedCollator` decomposes with, plus `collation-locales.txt`, the
+  JDK 21 collation rules of every locale bundle, plus `collation-locales.txt`, the
   image's bundle resolution for 8680 locale triples; see
-  `docs/analysis/lucene-collation.md`),
+  `docs/analysis/lucene-collation.md`; its normalization output is no
+  longer kept, see `crates/froe/src/java/unicode/`),
   `jflex_tables.py` (the JFlex scanner tables from the 4.7.2 generated
   sources), `gen_ascii_folding.py` (`ASCIIFoldingFilter`'s mapping) and
   `gen_analyzer_words.py` (the stop-word arrays of the German, French and

@@ -1,7 +1,7 @@
 //! The sliding window, its hash chains, and the match finder: `fill_window`,
 //! `slide_hash`, `CLEAR_HASH`, `INSERT_STRING` and `longest_match` of zlib
-//! 1.3.1 `deflate.c` (the portable, non-`UNALIGNED_OK` variant the JDK
-//! builds).
+//! 1.3.1 `deflate.c` (upstream madler/zlib `v1.3.1`; the portable,
+//! non-`UNALIGNED_OK` variant the image's JDK builds).
 
 use super::super::trees::{MAX_MATCH, MIN_MATCH};
 use super::{Buffers, DeflateState, HASH_MASK, HASH_SHIFT, WINDOW_MASK, WINDOW_SIZE};

@@ -1,8 +1,10 @@
-//! glibc 2.39's `__exp_data`, `__log_data` and `__pow_log_data`
-//! (`sysdeps/ieee754/dbl-64/e_exp_data.c`, `e_log_data.c`,
-//! `e_pow_log_data.c`, from Arm's optimized-routines), as the bits
-//! the image's `libm.so.6` holds (`.rodata` at 0xb4980, 0xb5240 and
-//! 0xb6b80).
+//! The `__exp_data`, `__log_data` and `__pow_log_data` tables of Arm's
+//! optimized-routines (`math/exp_data.c`, `log_data.c`, `pow_log_data.c`,
+//! the 128-entry variants; MIT OR Apache-2.0 WITH LLVM-exception, see the
+//! parent module), as the bits the image's `libm.so.6` holds (`.rodata` at
+//! 0xb4980, 0xb5240 and 0xb6b80). Every constant also appears in
+//! optimized-routines `v24.01`, or is derived from its constants as the
+//! table definitions there derive it.
 
 #![expect(
     clippy::unreadable_literal,

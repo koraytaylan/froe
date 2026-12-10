@@ -19,10 +19,11 @@ Not needed: `nextDouble`, `nextFloat`, `nextGaussian`, `nextBytes`,
 `nextBoolean`, streams, `setSeed` after construction, thread safety, the
 unseeded constructor, `nextInt(origin, bound)`, `nextLong(bound)`.
 
-Note on a consumer wrapper: `approximate_counter.rs` returns 0 **without
-drawing** when asked for a bound ≤ 1. That is consumer behaviour layered on
-top; the generator itself must behave as below (`nextInt(1)` consumes one
-draw and returns 0).
+Note on a consumer wrapper: `approximate_counter.rs` used to return 0
+**without drawing** when asked for a bound ≤ 1. That was fixed in WP-L; it
+now consumes the draw, and its test pins the image's stream (seed 42:
+`nextInt(1)` = 0, then `nextInt(100)` = 63, 48). The generator itself must
+behave as below (`nextInt(1)` consumes one draw and returns 0).
 
 ## 2. Required behaviour (all from the Javadoc of JDK 21 `java.util.Random`)
 

@@ -190,6 +190,67 @@ pub fn new_bulk_segment_identifier() -> SegmentIdentifier {
     new_segment_identifier(0xB)
 }
 
+/// A fresh *data* segment identifier that `SegmentId.compareTo` orders
+/// after `floor`: a draw among those Oak could make, for a write whose
+/// records must sort after `floor`'s (`MapEntry.compareTo` between map
+/// entries of one hash and key). Up to 64 fresh draws, then the next
+/// identifier above `floor` — itself a possible draw.
+///
+/// # Panics
+///
+/// As [`new_data_segment_identifier`]; and when no data segment
+/// identifier orders after `floor` (it is the largest there is).
+#[must_use]
+pub fn new_data_segment_identifier_after(floor: SegmentIdentifier) -> SegmentIdentifier {
+    for _ in 0..64 {
+        let drawn = new_data_segment_identifier();
+        if drawn.oak_order(&floor) == std::cmp::Ordering::Greater {
+            return drawn;
+        }
+    }
+    next_data_segment_identifier(floor)
+        .expect("a data segment identifier orders after every other but the largest")
+}
+
+/// The smallest data segment identifier `SegmentId.compareTo` orders
+/// after `floor`, keeping the version nibble 4 and the variant nibble `A`.
+#[expect(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "Java's signed longs over the identifier's bits"
+)]
+fn next_data_segment_identifier(floor: SegmentIdentifier) -> Option<SegmentIdentifier> {
+    const VARIANT: u64 = 0xA << 60;
+    const LOW_RANDOM: u64 = 0x0FFF_FFFF_FFFF_FFFF;
+    let msb = (floor.most_significant_bits & 0xFFFF_FFFF_FFFF_0FFF) | 0x4000;
+    let floor_high = floor.most_significant_bits as i64;
+    // The next upper half above `msb`'s twelve low bits and version
+    // nibble: the 48 bits above them, incremented.
+    let above_high = |msb: u64| -> Option<u64> {
+        let high = (msb as i64) >> 16;
+        (high < i64::MAX >> 16).then(|| (((high + 1) << 16) as u64) | 0x4000)
+    };
+    match (msb as i64).cmp(&floor_high) {
+        std::cmp::Ordering::Greater => Some(SegmentIdentifier::new(msb, VARIANT)),
+        std::cmp::Ordering::Less => above_high(msb).map(|msb| SegmentIdentifier::new(msb, VARIANT)),
+        std::cmp::Ordering::Equal => {
+            let floor_low = floor.least_significant_bits;
+            if (VARIANT as i64) > floor_low as i64 {
+                return Some(SegmentIdentifier::new(msb, VARIANT));
+            }
+            if floor_low >> 60 == 0xA && floor_low & LOW_RANDOM < LOW_RANDOM {
+                return Some(SegmentIdentifier::new(msb, floor_low + 1));
+            }
+            let next = if msb & 0xFFF < 0xFFF {
+                Some(msb + 1)
+            } else {
+                above_high(msb)
+            };
+            next.map(|msb| SegmentIdentifier::new(msb, VARIANT))
+        }
+    }
+}
+
 fn new_segment_identifier(kind_nibble: u64) -> SegmentIdentifier {
     let (random_high, random_low) = draw_uuid_halves();
     // Force the version nibble of the upper half to 4 and the variant
@@ -202,7 +263,64 @@ fn new_segment_identifier(kind_nibble: u64) -> SegmentIdentifier {
 
 #[cfg(test)]
 mod tests {
-    use super::{new_bulk_segment_identifier, new_data_segment_identifier};
+    use super::{
+        new_bulk_segment_identifier, new_data_segment_identifier,
+        new_data_segment_identifier_after, next_data_segment_identifier,
+    };
+    use crate::segment::identifier::SegmentIdentifier;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn the_next_data_identifier_is_the_smallest_ordering_after_the_floor() {
+        let cases = [
+            // Same upper half, a smaller variant-A lower half: one more.
+            (
+                SegmentIdentifier::new(0x1234_5678_9ABC_4DEF, 0xA000_0000_0000_0005),
+                SegmentIdentifier::new(0x1234_5678_9ABC_4DEF, 0xA000_0000_0000_0006),
+            ),
+            // A positive lower half (above every variant A): the next upper half.
+            (
+                SegmentIdentifier::new(0x1234_5678_9ABC_4DEF, 0x1000_0000_0000_0000),
+                SegmentIdentifier::new(0x1234_5678_9ABC_4DF0, 0xA000_0000_0000_0000),
+            ),
+            // A version nibble above 4: the 48 bits above it, incremented.
+            (
+                SegmentIdentifier::new(0x1234_5678_9ABC_5000, 0xA000_0000_0000_0000),
+                SegmentIdentifier::new(0x1234_5678_9ABD_4000, 0xA000_0000_0000_0000),
+            ),
+            // A version nibble below 4: version 4 orders after it already.
+            (
+                SegmentIdentifier::new(0x1234_5678_9ABC_3FFF, 0xB000_0000_0000_0000),
+                SegmentIdentifier::new(0x1234_5678_9ABC_4FFF, 0xA000_0000_0000_0000),
+            ),
+            // Signed: a negative upper half orders before a positive one.
+            (
+                SegmentIdentifier::new(0xFFFF_FFFF_FFFF_4FFF, 0xAFFF_FFFF_FFFF_FFFF),
+                SegmentIdentifier::new(0x0000_0000_0000_4000, 0xA000_0000_0000_0000),
+            ),
+        ];
+        for (floor, next) in cases {
+            assert_eq!(next_data_segment_identifier(floor), Some(next), "{floor}");
+            assert!(next.is_data_segment());
+            assert_eq!(next.oak_order(&floor), Ordering::Greater, "{floor}");
+        }
+        let largest = SegmentIdentifier::new(0x7FFF_FFFF_FFFF_4FFF, 0xAFFF_FFFF_FFFF_FFFF);
+        assert_eq!(next_data_segment_identifier(largest), None);
+    }
+
+    #[test]
+    fn identifiers_drawn_after_a_floor_order_after_it() {
+        let near_top = SegmentIdentifier::new(0x7FFF_FFFF_FFFF_4FFF, 0xA000_0000_0000_0000);
+        let after = new_data_segment_identifier_after(near_top);
+        assert_eq!(after.oak_order(&near_top), Ordering::Greater);
+        let mut floor = new_data_segment_identifier();
+        for _ in 0..64 {
+            let next = new_data_segment_identifier_after(floor);
+            assert!(next.is_data_segment());
+            assert_eq!(next.oak_order(&floor), Ordering::Greater);
+            floor = next;
+        }
+    }
 
     #[test]
     fn generated_identifiers_carry_the_correct_markers() {

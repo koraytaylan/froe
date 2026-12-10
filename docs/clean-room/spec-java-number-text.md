@@ -232,6 +232,6 @@ All are black-box vectors (expected strings from the image's JVM), fine to keep.
 2. §8.2/§8.3/§8.4 corpora: identical value (bit-exact) or identical exception class and, where
    froe surfaces it, identical message.
 3. One implementation of each conversion serves all consumers in §1 (the current tree has three
-   `Double.toString`s and three `Float.toString`s; two of the latter are wrong for some of
-   the §2.2 `float` subnormals — see the analysis report).
+   `Double.toString`s and three `Float.toString`s; two of the latter were wrong for some of
+   the §2.2 `float` subnormals; WP-L made them delegate to `tika/jlang`, which is right).
 4. All tests in §9 pass unchanged.
