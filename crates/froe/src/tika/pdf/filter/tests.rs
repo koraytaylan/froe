@@ -268,22 +268,31 @@ fn a_tiff_predictor_over_empty_rows_is_refused() {
 }
 
 #[test]
-fn dct_refuses_what_libjpeg_would_parse() {
+fn dct_reads_where_libjpeg_looks() {
+    // Results from the image's PDFBox (`DCTFilter` over `JPEGImageReader`).
     let objects = Objects::default();
+    let io = |message: &str| Err(PdfError::Io(message.to_owned()));
     let mut planted = vec![b'x'; 4096];
     planted.extend_from_slice(&[0xff, 0xd8, 0xff]);
-    for data in [&[0xff, 0xd8][..], &[0x0a, 0xff, 0xd8], &planted] {
-        assert!(matches!(
-            decode("DCTDecode", data, None, &objects),
-            Err(PdfError::Unsupported(_))
-        ));
-    }
+    let truncated = io("Not a JPEG file: starts with 0xff 0xd9");
+    assert_eq!(
+        decode("DCTDecode", &[0xff, 0xd8], None, &objects),
+        truncated
+    );
+    assert_eq!(
+        decode("DCTDecode", &[0x0a, 0xff, 0xd8], None, &objects),
+        truncated
+    );
+    // The second attempt starts 4096 bytes on, at the planted SOI followed
+    // only by the end of the data: a tables-only stream, no image position.
+    assert_eq!(
+        decode("DCTDecode", &planted, None, &objects),
+        io("No image data present to read")
+    );
     // One byte on: neither place libjpeg looks starts an image.
     planted.insert(0, b'x');
     assert_eq!(
         decode("DCTDecode", &planted, None, &objects),
-        Err(PdfError::Io(
-            "Not a JPEG file: starts with 0x78 0xff".to_owned()
-        ))
+        io("Not a JPEG file: starts with 0x78 0xff")
     );
 }

@@ -187,9 +187,16 @@ record `FontFamilyName` (1), `FontSubFamilyName` (2), `FontName` and the
 title (4), `PSName` (6), `Copyright` (0), `Trademark` (7); the text is the
 head only. Every name decodes through `options.charsets` (`UTF-16`,
 `US-ASCII`, `UTF-16BE`, `ISO-8859-1`, the JDK's REPLACE decoders).
-fontbox's loops are bounded by unsigned-short counts and froe runs them
-all (its table reads are O(1) where fontbox's are linear, so it never takes
-longer). Refused: a decoded name that holds a lone surrogate (the JDK's
+fontbox reads, and keeps, a table again for each record that names it,
+so a small font can make it hold gigabytes; froe reads each table once
+per offset and counts, as a lower bound under JDK 21's object sizes with
+compressed references, what fontbox keeps: the `cmap` subtables with
+their glyph arrays and `characterCodeToGlyphId` tables and entries (a
+node per distinct code and the boxed key outside `Integer`'s cache, for
+formats 0, 2, 4, 6, 8, 12 and 13), the `GSUB` records and tables, and
+the `name` records and strings. Refused (`Heap`): a font past 256 MiB of
+those, whether the image's heap holds them being its own to decide.
+Refused too: a decoded name that holds a lone surrogate (the JDK's
 decoders never produce one). fontbox reads the whole stream first, so the stream model
 does not matter.
 
