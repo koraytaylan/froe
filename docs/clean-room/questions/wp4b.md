@@ -68,6 +68,12 @@ probe won (process.md §2.3); those cases are listed under Corrections.
 
 ## Open points (owner's acceptance needed)
 
+Both points were settled on 2026-12-10. O2 is a coordinator decision:
+"Big5's F9D6–F9DC change after the JVM has used x-Big5-Solaris is JVM
+history (a decided cause per the owner's rules); froe reproduces a fresh
+JVM". The analyst recorded it in spec §2.3.4 and in plan 0012's SCOPE.md.
+O1 is recorded in spec §2.3.14.
+
 - **O2 — `Big5` depends on the JVM's history.** In a fresh JVM, `Big5`
   rejects these sequences:
   - `F9 D6`–`F9 DC`: `F9` is malformed 1, and the next byte starts a new
@@ -105,5 +111,5 @@ probe won (process.md §2.3); those cases are listed under Corrections.
 
 | Spec statement | Probe and case id | Observed behaviour | Spec amended |
 |---|---|---|---|
-| §2.3.12: "Katakana modes: byte `21`–`5F` -> U+FF40 + byte value" | `MultiByteProbe trie`, `trie/ISO-2022-JP/kana/` in `src/java_charset/data/multi-byte.tsv` | Every byte `00`–`5F` other than `0E`, `0F` and `1B` decodes to U+FF40 + byte value, control bytes included (`0A` -> U+FF4A). `60`–`7F` are malformed 1, and `80`–`FF` malformed 1. The SO state's table equals the `ESC ( I` state's. | No; left to the dirty-room analyst. The implementation follows the probe. |
-| §2.3.14: "the held character is written before the next character"; "An unmapped byte is unmappable 1, except that when a character is held back the held character is written first" | `MultiByteProbe iscii`, `iscii/...` in `iscii-pairs.tsv.gz` (inputs `a181`, `a1ef`, `ef41`, `f041`) | A held character followed by an unmapped byte writes the held character then U+FFFF, with **no** error under REPORT (`A1 81` -> `0901 FFFF`). Bytes `EF` and `F0` (no held character) write U+FFFD as ordinary output and swallow the next byte (`EF 41` -> `FFFD FFFD`, no error). After a held character, `EF` writes held + one U+FFFD (`A1 EF` -> `0901 FFFD`). | No; left to the dirty-room analyst. The implementation follows the probe (state machine data). |
+| §2.3.12: "Katakana modes: byte `21`–`5F` -> U+FF40 + byte value" | `MultiByteProbe trie`, `trie/ISO-2022-JP/kana/` in `src/java_charset/data/multi-byte.tsv` | Every byte `00`–`5F` other than `0E`, `0F` and `1B` decodes to U+FF40 + byte value, control bytes included (`0A` -> U+FF4A). `60`–`7F` are malformed 1, and `80`–`FF` malformed 1. The SO state's table equals the `ESC ( I` state's. | Yes: amended by the dirty-room analyst, 2026-12-10. The implementation follows the probe. |
+| §2.3.14: "the held character is written before the next character"; "An unmapped byte is unmappable 1, except that when a character is held back the held character is written first" | `MultiByteProbe iscii`, `iscii/...` in `iscii-pairs.tsv.gz` (inputs `a181`, `a1ef`, `ef41`, `f041`) | A held character followed by an unmapped byte writes the held character then U+FFFF, with **no** error under REPORT (`A1 81` -> `0901 FFFF`). Bytes `EF` and `F0` (no held character) write U+FFFD as ordinary output and swallow the next byte (`EF 41` -> `FFFD FFFD`, no error). After a held character, `EF` writes held + one U+FFFD (`A1 EF` -> `0901 FFFD`). | Yes: amended by the dirty-room analyst, 2026-12-10. The implementation follows the probe (state machine data). |

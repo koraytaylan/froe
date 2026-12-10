@@ -15,7 +15,7 @@ wait for the package to land.
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
+| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
 
@@ -713,7 +713,32 @@ Copy this section for each work package.
   `malformed.tsv`, `roundtrip.tsv`, the WP4a corpora, `jdk-decoders.txt`,
   and the Hunspell, Tika and hyphenation suites.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java_charset/trie.rs`, `steps.rs`, `multi_byte.rs`,
+    `iscii.rs` and `jis_auto.rs`.
+  - **Compared against:** the deleted earlier port
+    (`java_charset_legacy/`, as of `23ca5f0^`), and the OpenJDK
+    `jdk-21.0.10+7` sources of the multi-byte decoder classes the spec's
+    part B covers.
+  - **Result:** no region needs an independent rewrite.
+    - The decoders replay probe-recorded tables and a probe-explored
+      state machine; the guessing order of `x-JISAutoDetect` is the
+      one spec §2.3.15 states.
+    - Its decomposition and names are its own; the names it shares
+      with either source are charset names and the decoding API.
+    - The incidental exposure above shaped nothing.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** both corrections of
+  `questions/wp4b.md` folded into spec §2.3.12 and §2.3.14; O1 recorded
+  in §2.3.14; coordinator decision O2 (froe reproduces a fresh JVM's
+  `Big5`) recorded in §2.3.4 and plan 0012's SCOPE.md. The retired
+  reflection generator `tests/fixtures/java_charset/GenerateCharsetTables.java`
+  and the Hunspell `CharsetTries.java` and `pack_charsets.py`, which fed
+  only the retired tables, were deleted.
 
 ## WP5 — `StreamTokenizer` for the CND lexer (R18)
 

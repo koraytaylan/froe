@@ -159,7 +159,7 @@ through the public API when the consuming module is rewritten.
 * Time zones:
   * `tika/javatime/zones.txt` (IANA tzdb; R: dumped by reflection, the layout mirrors `ZoneInfo`).
   * `tika/javatime/zone_names.txt` (CLDR; R).
-* Charsets: `java_charset/data/charsets.bin` (1.0 MB; R: `GenerateCharsetTables.java` reflects on private decoder fields).
+* Charsets: `java_charset/data/charsets.bin` (1.0 MB; R: `GenerateCharsetTables.java` reflects on private decoder fields). Retired: deleted with the earlier multi-byte port in WP4b; the generator was deleted after the WP4b review.
 * XML and class loading:
   * `LA/custom/data/jdk/xml-chars.txt`, `xerces-encoding-map.txt` (Apache origin anyway).
   * `LA/custom/data/jdk/osgi-classes.txt`, `LA/custom/data/osgi/bundles.txt`, `files.rs`.
@@ -221,7 +221,7 @@ Extracted from JDK source:
 Dirty-room tools (generators that reflect on JDK internals). These must not be handed to implementers; their outputs are data:
 
 * `scripts/GenerateRegexTables.java`
-* `tests/fixtures/java_charset/GenerateCharsetTables.java`
+* `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
 * `CollationData.java`, `ThaiBreakData.java`, `WordBreakData.java`, `StemmersJudge.java`, `ThaiJudge.java`
 * `TzDump.java`, `ZoneNames.java`
 
