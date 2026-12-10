@@ -77,8 +77,13 @@ public class IncProbe {
                             default: throw new IllegalArgumentException(spec);
                         }
                     }
-                    if (p[0].equals("upd")) w.updateDocument(new Term(":path", p[1]), doc);
-                    else w.addDocument(doc);
+                    try {
+                        if (p[0].equals("upd")) w.updateDocument(new Term(":path", p[1]), doc);
+                        else w.addDocument(doc);
+                    } catch (IllegalArgumentException e) {
+                        // As Oak's editor goes on past a document Lucene refuses.
+                        System.out.println("IAE " + p[1] + ": " + e.getMessage());
+                    }
                     break;
                 }
                 case "del":

@@ -1,0 +1,16 @@
+file _0.cfe 203
+file _0.cfs 610
+file _0.si 232
+file _1.cfe 161
+file _1.cfs 466
+file _1.si 232
+file _1_1.del 31
+file _2.cfe 203
+file _2.cfs 523
+file _2.si 232
+file segments.gen 20
+file segments_3 153
+generation=3 version=7 counter=3
+seg _0 docs=2 delGen=-1 delCount=0 cfs=true size=1045 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796884827588}
+seg _1 docs=3 delGen=1 delCount=2 cfs=true size=890 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796884827792}
+seg _2 docs=1 delGen=-1 delCount=0 cfs=true size=958 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796884827949}

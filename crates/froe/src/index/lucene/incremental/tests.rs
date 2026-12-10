@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::segment_reader::IndexFiles;
-use crate::index::lucene::writer::{Document, Field, SegmentCodec, StoredValue, Token};
+use crate::index::lucene::writer::{DocValue, Document, Field, SegmentCodec, StoredValue, Token};
 
 /// An in-memory directory.
 #[derive(Default)]
@@ -82,6 +82,15 @@ fn string_field(name: &str, value: &str, stored: bool) -> Field {
     field
 }
 
+/// A field carrying a doc value alone, as `NumericDocValuesField` and
+/// `SortedDocValuesField` are.
+fn doc_value_field(name: &str, value: DocValue) -> Field {
+    let mut field = Field::stored(name, StoredValue::Text(String::new()));
+    field.stored = None;
+    field.doc_value = Some(value);
+    field
+}
+
 /// One probe line's document.
 fn document(words: &[&str]) -> Document {
     let mut document = Document::new().with(string_field(":path", words[1], true));
@@ -96,6 +105,8 @@ fn document(words: &[&str]) -> Document {
                 whitespace_tokens(&value.replace('_', " ")),
             ),
             "st" => Field::stored(name, StoredValue::Text(value.to_owned())),
+            "n" => doc_value_field(name, DocValue::Numeric(value.parse().expect("a long"))),
+            "d" => doc_value_field(name, DocValue::Sorted(value.as_bytes().to_vec())),
             other => panic!("probe field kind {other}"),
         };
         document = document.with(field);
@@ -278,6 +289,16 @@ fn sessions_over_an_index_leave_lucene_s_files() {
 #[test]
 fn postings_go_in_field_name_order_whatever_the_numbers() {
     replay("fieldorder", MergePolicyChoice::Tiered);
+}
+
+/// A doc-value type the persisted index already gave a field: Oak's
+/// `IndexWriter` reads it from every segment's `.fnm` at open, so a
+/// later commit's document giving the field another type throws (and
+/// stays deleted in the new segment) — an update's earlier document
+/// (`/m`) stays live.
+#[test]
+fn a_doc_value_type_the_index_already_holds_wins_over_a_later_commit() {
+    replay("dvtype", MergePolicyChoice::Tiered);
 }
 
 /// Twenty-four commits: the tenth segment merges all ten — compound, the
