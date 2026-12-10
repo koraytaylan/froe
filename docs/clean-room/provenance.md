@@ -12,7 +12,7 @@ wait for the package to land.
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
-| WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Pending |
+| WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 
 ## Detail template
 
@@ -358,4 +358,77 @@ Copy this section for each work package.
   `froe::java_number::double_to_string` fixes this, but changes the bytes
   froe writes for those values (towards what Oak writes).
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Follow-up after merge:**
+  - The coordinator resolved the residual divergence: `content/property.rs`
+    `double_to_text` now delegates to `java_number::double_to_string`
+    (`1e4eaba`).
+  - The dirty-room analyst re-pointed two more independent `Double.toString`
+    copies:
+    - `tika/pdf/font_data/cmap/java_text.rs`, which `CMapParser`'s real
+      numbers and versions go through. It had neither the even-tie rule nor
+      the two-digit subnormal rule (`Double.MIN_VALUE` gave `5.0E-324`).
+      Two probed vectors are added to its test.
+    - the test helper `java_double_string` in
+      `index/lucene/analysis/custom/tests/harness.rs`.
+  - Every double that `content/` and `writer/` render now goes through
+    `double_to_text`, so `java_number` is the only place in the crate that
+    implements `Double.toString` or `Float.toString`.
+  - The module doc comments of `tika/jlang/mod.rs` and `java/numbers.rs`
+    are rewritten. They had described the removed bodies, and
+    `java/numbers.rs` had called a step "the JDK's own shortcut".
+  - `tika/jlang/mod.rs` holds no JDK-derived code. The 77 lines that
+    develop added there are WP-L's test vectors, `Float.toString` and
+    `Double.toString` of float bit patterns 1–80 and double bit patterns
+    1–30 as probed in the image, and they now test `java_number` through
+    the re-export.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:**
+    - `java_number/{mod,digits,integer,error,to_string,parse,big_decimal}.rs`;
+    - the façades in `tika/jlang/mod.rs`, `java/numbers.rs`,
+      `tika/javanum/mod.rs`, `tika/pdf/cos.rs` and
+      `index/lucene/analysis/custom/java.rs`.
+  - **Compared against the removed bodies (as of `7df531d`):**
+    - the R28/R29 `parse_int` of `custom/java.rs`, `jlang/mod.rs` and
+      `java/numbers.rs`;
+    - the old `jlang` `toString`.
+  - **Compared against the OpenJDK `jdk-21.0.10+7` sources:**
+    `DoubleToDecimal`, `FloatToDecimal`, `MathUtils`, `FloatingDecimal`,
+    `Integer`, `Long`, `NumberFormatException` and `BigDecimal`.
+  - **Identifiers.** Every name shared with the JDK is either a public API
+    name (`parseInt`, `compareTo`, `longValue`, `signum`, `scale`, …) or a
+    generic term of the trade (`significand`, `sticky`, `exponent`). None
+    of the JDK's internals appear: no `C_TINY`, `g1`/`g0`, `flog10pow2`,
+    `multmin`, `intCompact`, `MAX_COMPACT_DIGITS`, `HexFloatPattern` or
+    `forInputString`.
+  - **Integer parsing.** The removed R-entry bodies used the JDK's own
+    idiom: they accumulated negatively, against a `limit` with a
+    `limit / 10` pre-check, and flipped the sign at the end. The new
+    `parse_bounded` accumulates positively in `i128` against a bound that
+    depends on the sign. The structures differ.
+  - **`toString`.** The JDK runs Schubfach over precomputed power tables
+    (`DoubleToDecimal.toDecimal`). The new code starts from Rust's shortest
+    and two-digit formatting, as spec §2.2 allows. It adds an
+    exact-expansion test for even ties, which the probe corrections in
+    `questions/wp2.md` motivated. The layout follows spec §2.3. Nothing is
+    mirrored.
+  - **Parsing doubles.**
+    - Decimal literals use Rust's correctly rounded parser.
+    - Hexadecimal literals use a hand-written rounder. The JDK's uses a
+      regex (`HexFloatPattern`) and its own significand assembly.
+    - The hex digit reader (30 kept digits, a sticky flag, the
+      `in_fraction` bookkeeping) closely follows `parse_hex` in
+      `tika/javanum`. That module is keep-classified and independent, and
+      the implementer read it as a caller (§2.2.6). This is permitted
+      input, not JDK-derived.
+  - **`BigDecimal`.** The messages and the 18-unit threshold between the
+    two stray-character messages match the JDK. Both are observable: the
+    vectors cover input lengths 1–8 and 18 for one message and 19–21 for
+    the other. The threshold equals the JDK's internal
+    `MAX_COMPACT_DIGITS`, but the probe established it, so it is
+    black-box. The JDK parser's control structure (its compact and
+    inflated paths) is not reproduced.
+  - **Data.** The 37 BMP `Nd` zeros in `digits.rs` are Unicode 15.0 data,
+    taken from the probe's digit table. They are the same values as the
+    kept `java/numbers.rs` table.
+  - **Result:** no region needs an independent rewrite.

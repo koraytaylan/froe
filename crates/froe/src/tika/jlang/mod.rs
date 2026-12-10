@@ -1,9 +1,13 @@
 //! The few `java.lang` and `java.util` behaviours the media parsers' output
-//! depends on, as the image's JDK 21.0.10 has them: `Float.toString` and
-//! `Double.toString` (the shortest-decimal algorithm of JDK 19 and later),
-//! `Integer.parseInt`, `String.trim`, `String.hashCode` and the iteration
-//! order of a `HashMap` with `String` keys, and `Date.toString` in the
-//! image's default time zone (`Etc/UTC`).
+//! depends on, as the image's JDK 21.0.10 has them: `String.trim`,
+//! `String.indexOf`, `String.hashCode` and the iteration order of a
+//! `HashMap` with `String` keys, and `Date.toString` in the image's default
+//! time zone (`Etc/UTC`).
+//!
+//! `Float.toString`, `Double.toString` and `Integer.parseInt` are not
+//! implemented here: they come from the crate's one implementation,
+//! [`crate::java_number`], for the parsers that reach them through this
+//! module. The tests below pin them to vectors probed in the image.
 
 mod date;
 mod hash_map;
