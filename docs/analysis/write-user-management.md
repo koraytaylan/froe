@@ -531,9 +531,13 @@ child map's order (the segment `MapRecord` iteration order froe's reader
 already produces). Once the batch changed it, `getChildren()` is the
 session builder's `getChildNodeNames()` (`write-session-semantics.md`
 §4.3–§4.4): the untouched children in stored order, then the touched ones
-in Java `HashMap` order. A tie at the minimum count goes to the first of
-them in that order (*correction, plan 0012*: formerly refused as
-R-um-member-tiebreak).
+in Java `HashMap` order — until a query flushes the session builder: every
+`getAuthorizable` lookup the operation makes runs one, and with pending
+changes it flushes the root (`write-session-semantics.md` §4.3 item 3), so
+an operation naming a group the batch did not create reads the list in
+stored order again. A tie at the minimum count goes to the first of them in
+that order (*correction, plan 0012*: formerly refused as
+R-um-member-tiebreak; the flush corrected after interop U16).
 
 ### 3.3 `Group.addMember(Authorizable)` (by object)
 
@@ -1045,7 +1049,7 @@ Cases (each its own batch unless joined; IDs prefixed `froe-um-`):
 | U13 | `remove-authorizable` X then `create-user` X in one batch | §6.3 |
 | U14 | `add-members` making a cycle (group A in B, B in A) | besteffort accepts cycles |
 | U15 | `create-user` with id `Ünïcødé-ΣΑΣ` and one with `İd` | `toLowerCase` and content ID under the image's locale |
-| U16 | group with 100 values on its node and overflow nodes `0` (99), `1` (98) built in setup; then one batch removes a member from `0` and adds one | the session's child order: the untouched `1` comes first and takes the member (§3.2) |
+| U16 | group with 100 values on its node and overflow nodes `0` (99), `1` (98) built in setup; then one batch removes a member from `0` and adds one | the add's group lookup flushes the session, so stored order: `0` comes first and takes the member (§3.2) |
 | U17 | `add-members` of 60 IDs, nine of whose content IDs share a bucket of 128; of 150 IDs, twelve sharing a bucket of 256 | `HashMap` and overflow-chunk `HashSet` tree bins (§3.2) |
 | U18 | 30 `grant-impersonation`s, ten of whose principal names share a bucket of 64, then three revocations | the impersonators' `HashSet` tree bin and its rewrite order (§4.3) |
 

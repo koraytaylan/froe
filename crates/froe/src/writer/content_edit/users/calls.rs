@@ -127,7 +127,7 @@ fn revoke_impersonation(tree: &mut EditTree<'_>, id: &str, principal: &str) -> E
 
 /// `ImpersonationImpl.isValidPrincipal`: the principal exists, is not a
 /// group principal, and is not the administrator's.
-fn is_valid_impersonator(tree: &EditTree<'_>, principal: &str) -> EditResult<bool> {
+fn is_valid_impersonator(tree: &mut EditTree<'_>, principal: &str) -> EditResult<bool> {
     if principal == EVERYONE {
         return Ok(false);
     }

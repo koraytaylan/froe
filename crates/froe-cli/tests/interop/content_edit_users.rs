@@ -277,8 +277,9 @@ fn hash_order_cases(r: &mut Runner) {
             members("remove-members", "froe-um-tie", &tie[200..202]),
         ],
     ));
-    // The removal touches `0`, so `getChildren()` yields the untouched
-    // `1` first: of the two tied at 98, `1` takes the new member.
+    // The removal touches `0`, but the add's `getAuthorizable` query
+    // flushes the session builder: `getChildren()` yields the stored order,
+    // so of the two tied at 98, `0` takes the new member.
     r.run(&Case::saved(
         "U16",
         &[

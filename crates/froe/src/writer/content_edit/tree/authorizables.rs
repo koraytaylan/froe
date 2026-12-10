@@ -26,6 +26,12 @@ impl EditTree<'_> {
         &mut self.users
     }
 
+    /// A query the user manager runs on the session's root (§6.3): with
+    /// pending changes, Oak flushes the session builder first.
+    pub(crate) fn run_query(&mut self) {
+        self.session.query();
+    }
+
     /// The user manager's state, read.
     pub(crate) fn user_state_view(&self) -> &UserState {
         &self.users

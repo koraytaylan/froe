@@ -193,4 +193,36 @@ The content_edit rerun, on a fresh `generate`, passed in 1 592 s:
 | Synchronous Lucene enumerated lines identical | 1 037 |
 | Data-store lines identical | 8 489 |
 
+**Combined pass on develop `137b06b`.** This pass included every review
+fix so far. It took four runs, each from a fresh `generate`. Each of the
+first three found one difference, and each was fixed with a regression
+(details in `docs/interop.md`):
+
+- **`U16`.** A user-manager lookup is a query, and a query flushes a
+  session that has pending changes (`MutableRoot.getQueryEngine`). The
+  flush gives the tied overflow node the stored child order.
+- **`LI-large-segment`.** With `suggestUpdateFrequencyMinutes` 0, every
+  commit of the batch rebuilds the suggester, even though froe's clock
+  reads one instant for the whole batch.
+- **`FDS-2`.** The reindex commit's `:index-definition` has no `seed`; Oak
+  gets it from its own later heartbeat commit. The new harness case
+  `FDS-3` makes one more commit on the froe side too.
+
+The fourth run passed in 1 586 s:
+
+| Measure | Result |
+| --- | --- |
+| Cases | 284: 195 saved by both, 89 refused by both; plus FDS-1 to FDS-3 |
+| Findings | none |
+| Digest lines identical | 16 217 |
+| Synchronous Lucene enumerated lines identical | 414 403 |
+| Incremental directory files equal to Oak's | 73 |
+| Data-store lines identical | 9 013 |
+| `R-lucene-transient-upload` refusals | 0 |
+
+FDS-2's exemption for files that vary now covers only the digits of each
+`.si`'s `timestamp` diagnostic. That value is Oak's flush-time
+`System.currentTimeMillis()`, which Oak stores only inside the file.
+`segments_N`, `.cfs`, `.cfe` and every other `.si` byte equal Oak's.
+
 ### Review

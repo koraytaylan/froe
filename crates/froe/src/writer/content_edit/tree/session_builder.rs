@@ -22,12 +22,15 @@
 //! [`JavaHashMap`]s replaying Java's insertions, and reads existence and
 //! the remaining names from the overlay.
 //!
-//! Two things discard the keys. `getNodeState()` on the root builder (a
+//! Three things discard the keys. `getNodeState()` on the root builder (a
 //! *root flush*) writes the session's state and starts a new root
-//! `MutableNodeState`, and `SegmentNodeBuilder.updated()` performs one
+//! `MutableNodeState`; `SegmentNodeBuilder.updated()` performs one
 //! whenever the session's update count exceeds `update.limit` (10 000,
-//! unset in the pinned image). A save boundary does the same; each segment
-//! of a batch starts with a fresh model.
+//! unset in the pinned image); and a query run while the session has
+//! pending changes performs one, because `MutableRoot.getQueryEngine`
+//! reads `getRootState()` for its `UUIDDiffIndexProviderWrapper`. A save
+//! boundary does the same; each segment of a batch starts with a fresh
+//! model.
 
 use crate::java_hash::JavaHashMap;
 use crate::writer::content_edit::model::ContentPath;
@@ -47,6 +50,8 @@ struct TouchedChildren {
 pub(crate) struct SessionBuilder {
     root: TouchedChildren,
     update_count: u32,
+    /// `MutableRoot.hasPendingChanges()`: a write since the session began.
+    pending: bool,
 }
 
 impl SessionBuilder {
@@ -74,6 +79,7 @@ impl SessionBuilder {
     /// `path`. Each connects `path` and then calls `updated()`.
     pub(crate) fn update(&mut self, path: &ContentPath) {
         self.connect(path);
+        self.pending = true;
         self.update_count += 1;
         if self.update_count > UPDATE_LIMIT {
             self.flush_root();
@@ -85,6 +91,14 @@ impl SessionBuilder {
     pub(crate) fn flush_root(&mut self) {
         self.root = TouchedChildren::default();
         self.update_count = 0;
+    }
+
+    /// A query on the session's root: with pending changes,
+    /// `getExecutionContext` reads `getRootState()`, a root flush.
+    pub(crate) fn query(&mut self) {
+        if self.pending {
+            self.flush_root();
+        }
     }
 
     /// The keys of the `nodes` map at `path`, in the iteration order of
@@ -121,6 +135,22 @@ mod tests {
 
     fn path(text: &str) -> ContentPath {
         ContentPath::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_query_flushes_the_root_only_with_pending_changes() {
+        let mut session = SessionBuilder::default();
+        session.connect(&path("/a/b"));
+        session.query();
+        assert_eq!(session.touched_names(&ContentPath::root()), ["a"]);
+        session.update(&path("/a/b"));
+        session.query();
+        assert!(session.touched_names(&ContentPath::root()).is_empty());
+        assert_eq!(session.update_count(), 0);
+        // The changes stay pending after the flush.
+        session.connect(&path("/c"));
+        session.query();
+        assert!(session.touched_names(&ContentPath::root()).is_empty());
     }
 
     #[test]

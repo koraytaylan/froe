@@ -321,7 +321,7 @@ pub(crate) fn apply(tree: &mut EditTree<'_>, id: &str, action: &UserAction) -> E
 
 /// `getAuthorizable(id)` for an operation: an authorizable, or the call
 /// has no object to be made on.
-fn resolve(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
+fn resolve(tree: &mut EditTree<'_>, id: &str) -> EditResult<Authorizable> {
     find(tree, id)?.ok_or_else(|| {
         api_refusal(
             id,
@@ -331,7 +331,7 @@ fn resolve(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
 }
 
 /// `getAuthorizable(id, Group.class)`.
-fn resolve_group(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
+fn resolve_group(tree: &mut EditTree<'_>, id: &str) -> EditResult<Authorizable> {
     let authorizable = resolve(tree, id)?;
     if authorizable.kind != AuthorizableKind::Group {
         return Err(api_refusal(
@@ -343,7 +343,7 @@ fn resolve_group(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
 }
 
 /// `getAuthorizable(id, User.class)`.
-fn resolve_user(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
+fn resolve_user(tree: &mut EditTree<'_>, id: &str) -> EditResult<Authorizable> {
     let authorizable = resolve(tree, id)?;
     if !authorizable.kind.is_user() {
         return Err(api_refusal(
@@ -356,7 +356,7 @@ fn resolve_user(tree: &EditTree<'_>, id: &str) -> EditResult<Authorizable> {
 
 /// The authorizable `id` resolves to (§6.3): one created in this tree, or
 /// the committed one, if the session still holds it.
-fn find(tree: &EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
+fn find(tree: &mut EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
     let content_identifier = content_identifier(id);
     if let Some(created) = tree
         .user_state_view()
@@ -373,7 +373,7 @@ fn find(tree: &EditTree<'_>, id: &str) -> EditResult<Option<Authorizable>> {
 /// `UserProvider.getAuthorizable(id)` over the committed state: the `uuid`
 /// index's path for the content ID, read in the session.
 fn find_committed(
-    tree: &EditTree<'_>,
+    tree: &mut EditTree<'_>,
     content_identifier: &str,
 ) -> EditResult<Option<Authorizable>> {
     for path in committed_paths(tree, "uuid", UUID, content_identifier)? {
@@ -388,7 +388,8 @@ fn find_committed(
 /// principal name, else the committed `principalName` index's path, read in
 /// the session — whose `rep:principalName` must still be the name, as the
 /// query's condition is evaluated on the session's tree.
-fn find_by_principal(tree: &EditTree<'_>, principal: &str) -> EditResult<Option<Authorizable>> {
+fn find_by_principal(tree: &mut EditTree<'_>, principal: &str) -> EditResult<Option<Authorizable>> {
+    tree.run_query();
     if let Some(created) = tree
         .user_state_view()
         .created
@@ -404,7 +405,7 @@ fn find_by_principal(tree: &EditTree<'_>, principal: &str) -> EditResult<Option<
 
 /// The committed half of [`find_by_principal`].
 fn find_committed_principal(
-    tree: &EditTree<'_>,
+    tree: &mut EditTree<'_>,
     principal: &str,
 ) -> EditResult<Option<Authorizable>> {
     for path in committed_paths(tree, "principalName", PRINCIPAL_NAME, principal)? {
@@ -441,11 +442,12 @@ fn authorizable_at(tree: &EditTree<'_>, path: &ContentPath) -> EditResult<Option
 /// index `/oak:index/<definition>` when the store has it, else by a walk of
 /// the authorizable roots.
 fn committed_paths(
-    tree: &EditTree<'_>,
+    tree: &mut EditTree<'_>,
     definition: &str,
     property: &str,
     value: &str,
 ) -> EditResult<Vec<ContentPath>> {
+    tree.run_query();
     let definition_path = ContentPath::root()
         .stored_child("oak:index")
         .stored_child(definition);

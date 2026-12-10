@@ -115,7 +115,7 @@ pub(super) fn create(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResu
 /// `checkValidId` (§2.2): not empty, and no committed authorizable with
 /// the same content ID. One created earlier in this session is invisible
 /// to Oak's lookup; the commit would then fail the unique `uuid` index.
-fn check_valid_id(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
+fn check_valid_id(tree: &mut EditTree<'_>, id: &str) -> EditResult<()> {
     if id.is_empty() {
         return Err(api_refusal(id, "IllegalArgumentException: Invalid ID "));
     }
@@ -134,7 +134,7 @@ fn check_valid_id(tree: &EditTree<'_>, id: &str) -> EditResult<()> {
 }
 
 /// `checkValidPrincipal` (§2.2).
-fn check_valid_principal(tree: &EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
+fn check_valid_principal(tree: &mut EditTree<'_>, request: &Request<'_>) -> EditResult<()> {
     let principal = request.principal;
     if principal.is_empty() {
         return Err(api_refusal(
@@ -192,7 +192,7 @@ fn duplicate(created: &Created, property: &str, value: &str) -> EditError {
 /// default structure — where it is `null`, an identifier path resolved by
 /// `IdentifierManager.getPath`.
 fn mapped_intermediate_path(
-    tree: &EditTree<'_>,
+    tree: &mut EditTree<'_>,
     request: &Request<'_>,
 ) -> EditResult<Option<String>> {
     let Some(path) = request.intermediate_path else {
@@ -220,7 +220,7 @@ fn mapped_intermediate_path(
 /// `getChildNode`, whose `checkValidName` rejects an empty element.
 /// `None` where nothing exists.
 fn identifier_path(
-    tree: &EditTree<'_>,
+    tree: &mut EditTree<'_>,
     identifier: &str,
     id: &str,
 ) -> EditResult<Option<ContentPath>> {

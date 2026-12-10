@@ -13,9 +13,8 @@
 //!
 //! [`assert_directories_agree`] compares what the enumeration cannot see:
 //! the directory's file names and lengths — which segments, `.del`
-//! generations and `segments_N` the commits left — and the bytes of every
-//! file that carries no commit time (`.si` and `segments_N` hold Oak's
-//! clock and `.cfs`/`.cfe` order their entries by a hash set).
+//! generations and `segments_N` the commits left — and every file's bytes,
+//! a `.si`'s `timestamp` diagnostic aside ([`comparable`]).
 
 use std::collections::BTreeMap;
 
@@ -223,12 +222,31 @@ fn read_directory(store: &Path, definition_path: &str, child: &str) -> BTreeMap<
         .collect()
 }
 
-/// A file that holds the committing clock or a hash set's order.
-pub(crate) fn varies(name: &str) -> bool {
-    std::path::Path::new(name)
+/// `bytes` of the file `name` as froe's and Oak's must agree: a segment
+/// descriptor (`.si`) with its `timestamp` diagnostic's digits zeroed. That
+/// diagnostic is `System.currentTimeMillis()` when Oak's `IndexWriter`
+/// flushed the segment (`IndexWriter.setDiagnostics`); Oak stores it
+/// nowhere but in the descriptor's bytes, so the replay cannot pin froe's
+/// reading of the clock to it. Every other byte — of the `.si`, `.cfs`,
+/// `.cfe` and `segments_N` included — is Oak's.
+pub(crate) fn comparable(name: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    if std::path::Path::new(name)
         .extension()
-        .is_some_and(|extension| extension == "si" || extension == "cfs" || extension == "cfe")
-        || (name.starts_with("segments_"))
+        .is_some_and(|extension| extension == "si")
+    {
+        // `writeStringStringMap`: the key, then the value, each a `VInt`
+        // length (below 128 here) and its UTF-8.
+        let key = b"\x09timestamp";
+        if let Some(at) = bytes.windows(key.len()).position(|window| window == key) {
+            let start = at + key.len() + 1;
+            let length = usize::from(bytes[start - 1]);
+            for byte in &mut bytes[start..start + length] {
+                *byte = b'0';
+            }
+        }
+    }
+    bytes
 }
 
 /// `:suggest-data/lastUpdated` of `definition_path`, as its value reads.
@@ -263,12 +281,10 @@ pub(crate) fn assert_directories_agree(froe_store: &Path, oak_store: &Path) -> u
                 "{path}/{child}: froe's files (left) are not Oak's (right)"
             );
             for (file, bytes) in &ours {
-                if !varies(file) {
-                    assert!(
-                        *bytes == theirs[file],
-                        "{path}/{child}/{file}: froe's bytes differ from Oak's"
-                    );
-                }
+                assert!(
+                    comparable(file, bytes) == comparable(file, &theirs[file]),
+                    "{path}/{child}/{file}: froe's bytes differ from Oak's"
+                );
             }
             compared += ours.len();
         }

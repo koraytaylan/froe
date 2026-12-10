@@ -255,6 +255,74 @@ fn the_suggester_is_built_at_reindex_and_rebuilt_once_its_interval_passed() {
     assert_eq!(directory_files(&store, head, ":data"), data);
 }
 
+/// `suggestUpdateFrequencyMinutes` 0 over a batch of several commits (a
+/// workspace copy saves the session first): Oak's clock reads later at
+/// each commit, so each commit that opens the writer rebuilds the
+/// suggester — even when every draw of the batch's clock reads the same
+/// instant, as a replay pinning Oak's last `lastUpdated` makes them.
+#[test]
+fn a_zero_interval_rebuilds_the_suggester_at_every_commit_of_a_batch() {
+    use super::lifecycle_tests::commit_at;
+    use crate::content::property::PropertyType;
+    let definition = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .boolean("reindex", true)
+        .prop("suggestUpdateFrequencyMinutes", PropertyType::Long, "0")
+        .child(
+            "indexRules",
+            Node::typed("nt:unstructured").child(
+                "nt:unstructured",
+                Node::typed("nt:unstructured").child(
+                    "properties",
+                    Node::typed("nt:unstructured").child(
+                        "title",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:title")
+                            .boolean("propertyIndex", true)
+                            .boolean("analyzed", true)
+                            .boolean("useInSuggest", true),
+                    ),
+                ),
+            ),
+        );
+    let (mut store, head) = repository(
+        vec![("lucene", definition)],
+        Node::typed("nt:unstructured")
+            .child("a", titled("hello world"))
+            .child("b", titled("hello there")),
+    );
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+        "2024-05-06T07:08:09.010Z",
+    )
+    .unwrap();
+    let generation = |store: &MemorySegments, head| {
+        directory_files(store, head, ":suggest-data")
+            .into_iter()
+            .find(|name| name.starts_with("segments_"))
+    };
+    assert_eq!(generation(&store, head).as_deref(), Some("segments_1"));
+    // Three commits — the edit before the copy, the copy (indexing
+    // `/content/c`) and the edit after it — each with the writer open:
+    // three rebuilds, as Oak made at each commit of `LI-large-segment`.
+    let now = "2024-05-06T07:20:09.010Z";
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[
+            &set_line("/content/a", "jcr:title", "String", r#""brave new world""#),
+            r#"{"op":"copy","from":"/content/b","to":"/content/c"}"#,
+            &set_line("/content/b", "jcr:title", "String", r#""zebra""#),
+        ],
+        now,
+    )
+    .unwrap();
+    assert_eq!(generation(&store, head).as_deref(), Some("segments_4"));
+    assert_eq!(suggest_updated(&store, head).as_deref(), Some(now));
+}
+
 /// The `timestamp` diagnostic `IndexWriter.setDiagnostics` records is a
 /// generated `time` the batch's clock gives, and a replay pinning another
 /// reading writes that one: the descriptor is reproducible byte for byte.

@@ -614,8 +614,19 @@ Flushes that occur during froe's operations:
    `update.limit` = **10 000** (unset in the image), a root flush follows at
    once. A root flush also resets the count; a `save()` (`Commit` calls
    `changes.getNodeState()`) resets it and the whole session state (§0).
-3. Not reached by froe's operations: queries with pending changes
-   (`MutableRoot.getRootState`), session refresh or rebase.
+3. **A query with pending changes**: `MutableRoot.getQueryEngine`'s
+   `getExecutionContext` wraps the index provider in a
+   `UUIDDiffIndexProviderWrapper` over `getRootState()` — the root builder's
+   `getNodeState()`, a root flush — whenever `hasPendingChanges()`
+   (`modCount > 0`, any write since the last save). froe's operations reach
+   it through the user manager's lookups: `getAuthorizable(id)` and
+   `getAuthorizable(principal)` (`checkValidId`, `checkValidPrincipal`, the
+   group or user an operation names when the batch did not create it,
+   `isValidPrincipal` for an impersonator) and `IdentifierManager.getPath`.
+   Image-verified (interop U16): a removal touches overflow node `0`, the
+   add's group lookup flushes, and the add reads `rep:membersList` in stored
+   order again.
+4. Not reached by froe's operations: session refresh or rebase.
 
 ### 4.4 Can froe reproduce it exactly?
 

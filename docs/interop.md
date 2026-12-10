@@ -1096,9 +1096,12 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    writer rebuilds `:suggest-data` from the near-real-time reader. Besides
    the enumeration, both directories of both definitions are read through
    `OakDirectory` on each side and must hold the same file names and
-   lengths, and the same bytes for every file without a clock in it
-   (all but `.si`, `segments_N`, `.cfs` and `.cfe`); `:suggest-data`'s
-   `lastUpdated` must match.
+   lengths, and the same bytes for every file, `segments_N`, `.cfs` and
+   `.cfe` included; a segment descriptor (`.si`) is compared with its
+   `timestamp` diagnostic's digits zeroed, the one value Oak stores only
+   inside the file (its `IndexWriter`'s `System.currentTimeMillis()` at
+   the flush), so the replay cannot pin froe's reading to it.
+   `:suggest-data`'s `lastUpdated` must match.
    (Its first run, area `lucene` alone, found the merged segment's `.pos`
    written in field-number order; Lucene writes postings in field-name
    order. Fixed; the rerun: 28 cases, 8 814 digest lines, 11 indexes'
@@ -1112,7 +1115,16 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    froe's data store must be in Oak's at the same path with the same length
    and content. Oak's holds more: each Sling boot stores records of its own
    (installer and content loader files) that no compared content
-   references.
+   references. `FDS-2` then adds a synchronous Lucene definition over three
+   titled nodes, whose reindex writes its files through the data store:
+   each file has Oak's id (in-memory or record), the `.si` agreeing with
+   Oak's but for its `timestamp` digits as above. `FDS-3` is one more
+   ordinary commit: `ReindexOperations.apply` clones the definition's base
+   state into `:index-definition`, without the `seed` the same commit drew,
+   and the next commit's `createIndexDefinition` copies the seed there.
+   Oak's booted repository commits on its own (Sling's discovery
+   heartbeat) before its store is read, so froe's side commits once more
+   too.
 
 `FROE_INTEROP_CONTENT_EDIT_AREAS` (comma-separated: `plan-0011`, `session`,
 `indexes`, `lucene`, `registration`, `versions`, `access`, `users`, `datastore`) and
@@ -1198,6 +1210,54 @@ reaches `R-permission-store`. The second rerun, on a fresh `generate`
 | In-scope digest lines identical | 12 815 |
 | Synchronous Lucene enumerated lines identical | 1 037 |
 | Data-store lines identical | 8 489 |
+
+**Combined pass (2026-12-10, develop `137b06b` with every review fix so far,
+task 1212).** Four runs, each a fresh `generate` and the phase. Each of the
+first three found one difference, fixed at the root:
+
+- **`U16`.** Oak put the tied member in overflow node `0`; froe put it in
+  node `1`. `MutableRoot.getQueryEngine` reads `getRootState()` whenever
+  the session has pending changes, and that read flushes the root builder.
+  The add's group lookup is a query, so the session's child order becomes
+  the stored one first (shown in the image with a probe). froe's lookups now
+  flush the same way (`SessionBuilder::query`). Regressions:
+  `a_query_flushes_the_root_only_with_pending_changes` and the updated
+  `a_tie_between_overflow_nodes_follows_the_session_child_order`.
+- **`LI-large-segment`.** `froe-edits-sync-suggest/:suggest-data` ended at
+  froe's `segments_h`, Oak's `segments_j`. With
+  `suggestUpdateFrequencyMinutes` 0, Oak rebuilt the suggester at each of
+  the batch's three commits, because its clock moves between them. Every
+  froe draw of `:suggest-data/lastUpdated` in one batch reads the same
+  instant, the batch clock or the replay's pin of Oak's last reading. A
+  `lastUpdated` an earlier commit of the batch wrote now counts as at
+  least a millisecond before `now`. Regression:
+  `a_zero_interval_rebuilds_the_suggester_at_every_commit_of_a_batch`.
+- **`FDS-2`.** Oak's `:index-definition` held the `seed`; froe's did not.
+  Both write it without the seed in the reindex commit:
+  `ReindexOperations.apply` clones the base state. Oak's later heartbeat
+  commit copies the seed in. This is a harness difference, so the phase
+  adds `FDS-3`, one more commit on both sides.
+
+The fourth run passed:
+
+| Measure | Result |
+| --- | --- |
+| Run time | 1 586 s |
+| Cases | 284 main cases, 195 saved and 89 refused by both; plus FDS-1 to FDS-3, all saved |
+| Findings | none |
+| In-scope digest lines identical | 16 217 |
+| Synchronous Lucene enumerated lines identical | 414 403 (11 indexes) |
+| Incremental directory files equal to Oak's | 73 |
+| Data-store lines identical | 9 013 (4 added records, all Oak's) |
+| `R-lucene-transient-upload` refusals | 0 (FDS-1 to FDS-3 included) |
+
+`FDS-2`'s `.cfs`, `.cfe` and `segments_1` have Oak's ids, and so do every
+incremental directory's `segments_N`, `.cfs` and `.cfe`. The only byte
+difference left is in each `.si`. The 13 digits of its `timestamp`
+diagnostic are Oak's `System.currentTimeMillis()` at the flush (for
+example froe `1796914151795`, Oak `1796914151051`). Oak stores that value
+only inside the file, so the replay cannot pin it. Both comparisons now
+zero those digits and compare every other byte.
 
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.

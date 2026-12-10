@@ -1138,7 +1138,12 @@ kept at commit as `DefaultIndexWriter.close(now)` keeps it (oak-lucene
   `:status/lastUpdated` is after the suggester's (or absent). A due update
   opens the writer if the editor did not. `now` is the commit's time, the
   generated value `:suggest-data/lastUpdated`; `:status/lastUpdated` takes
-  the same instant.
+  the same instant. A `lastUpdated` an earlier commit of the same batch
+  wrote counts as a millisecond or more before `now` even when the batch's
+  draws read one instant (froe's single batch clock, or a replay pinning
+  Oak's last reading): Oak's clock moves between the commits of a batch,
+  so with `suggestUpdateFrequencyMinutes` 0 each commit rebuilds
+  (`LI-large-segment`).
 * **The reader.** `updateSuggester` opens `DirectoryReader.open(writer,
   false)`: the session flushes, `maybeMerge` chooses merges **before** the
   session's deletes are applied, and each merge's `_mergeInit` applies
