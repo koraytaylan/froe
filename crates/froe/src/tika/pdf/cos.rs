@@ -251,43 +251,10 @@ fn remove_null_digits(mut plain: String) -> String {
     plain
 }
 
-/// Java's `Float.toString` (JDK 19 and later: the shortest decimal that
-/// rounds to the float), plain between 10⁻³ and 10⁷, else computerized
-/// scientific notation.
+/// Java's `Float.toString`: the crate's one implementation,
+/// [`crate::java_number::float_to_string`].
 pub(crate) fn java_float_string(value: f32) -> String {
-    if value.is_nan() {
-        return "NaN".to_owned();
-    }
-    if value.is_infinite() {
-        return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
-        } else {
-            "0.0"
-        }
-        .to_owned();
-    }
-    let magnitude = value.abs();
-    if (1.0e-3..1.0e7).contains(&magnitude) {
-        let plain = format!("{value}");
-        return if plain.contains('.') {
-            plain
-        } else {
-            format!("{plain}.0")
-        };
-    }
-    let scientific = format!("{value:e}");
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .unwrap_or((scientific.as_str(), "0"));
-    let mantissa = if mantissa.contains('.') {
-        mantissa.to_owned()
-    } else {
-        format!("{mantissa}.0")
-    };
-    format!("{mantissa}E{exponent}")
+    crate::java_number::float_to_string(value)
 }
 
 /// A decimal as `BigDecimal` holds it: `digits × 10^exponent`.
