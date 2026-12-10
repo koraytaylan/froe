@@ -229,31 +229,23 @@ fn lookbehind_grid_agrees_with_the_jdk() {
     replay.assert_conforms("lookbehind", |_| false);
 }
 
-/// Classes whose `&&` right operand is a nested class followed by `&`:
-/// Java's answers fit no rule the probes pin down (questions/wp7.md,
-/// "Residual divergences").
-const RESIDUAL_FOLLOWUPS: [&str; 4] = [
-    "fu-class/16",
-    "fu-class2/44",
-    "fu-class2/56",
-    "fu-class2/58",
-];
+/// The follow-up grids: `&&` operands, `iu` lone code points, nested
+/// lookbehind maxima, repeated captures, `\b{g}` anchors, possessive
+/// iterations, code-point stepping and `(?c)` over decomposed input; then
+/// `find`'s minimum length, code-point lookbehind windows, wrapped
+/// alternations, lazy lookarounds, `\X` in lookbehinds and quantified
+/// flag groups.
+#[test]
+fn follow_up_grids_agree_with_the_jdk() {
+    let file = load(&format!("{DIRECTORY}/grids.tsv.gz"));
+    let replay = replay_file(&file, |case| outcome(&parse_input(&case.input)));
+    replay.assert_conforms("grids", |_| false);
+}
 
 #[test]
 fn followup_questions_agree_with_the_jdk() {
     let file = load(&format!("{DIRECTORY}/followup.tsv"));
-    let mut replay = replay_file(&file, |case| outcome(&parse_input(&case.input)));
-    let before = replay.divergences.len();
-    replay.divergences.retain(|line| {
-        !RESIDUAL_FOLLOWUPS
-            .iter()
-            .any(|id| line.starts_with(&format!("{id} ")))
-    });
-    assert_eq!(
-        before - replay.divergences.len(),
-        RESIDUAL_FOLLOWUPS.len(),
-        "a residual case changed"
-    );
+    let replay = replay_file(&file, |case| outcome(&parse_input(&case.input)));
     replay.assert_conforms("followup", |_| false);
 }
 

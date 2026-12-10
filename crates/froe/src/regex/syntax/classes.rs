@@ -4,36 +4,71 @@
 //! Written clean-room; no JDK or prior-port source consulted.
 
 use super::super::RegexError;
-use super::super::charset::{CharSet, Fold};
+use super::super::charset::{CharSet, Fold, has_wide_case_partner};
 use super::escapes::ClassEscape;
 use super::parser::Parser;
 
-/// The members read so far in one class (or one `&&` operand).
+/// The members read so far in one class (or one sub-sequence of an `&&`
+/// operand), as Java's class parser keeps them (spec §3.3; probe families
+/// `fu-class2`, `cls`).
+///
+/// Lone code points below U+0100 collect in `bits`, apart from every other
+/// member. `bits` is never emptied: an `&&` folds it into `prev` and lowers
+/// `has_bits`, and a lone code point read after that raises it again, so
+/// the whole collection rejoins the class at its end (`[a&&[b]&]` is `a`
+/// and `&`).
 #[derive(Default)]
 struct Operand {
-    /// Their union.
-    union: Option<CharSet>,
-    /// The most recent nested class or other non-Latin-1-point member,
-    /// when it was the last thing read: an empty `&&` operand intersects
-    /// with it.
-    last_nested: Option<CharSet>,
-    /// Whether such a member was read at all.
-    any_nested: bool,
+    /// The members other than `bits`, and every `&&` result.
+    prev: Option<CharSet>,
+    /// Every lone code point below U+0100 read so far.
+    bits: Option<CharSet>,
+    /// Whether one was read since the last `&&`.
+    has_bits: bool,
+    /// The last member that was not such a code point, or the last right
+    /// operand; a lone code point clears it. An empty right operand
+    /// intersects with it.
+    curr: Option<CharSet>,
     /// Whether any member reads a whole code point.
     wide: bool,
 }
 
+/// Adds `set` to the union in `slot`.
+fn join(slot: &mut Option<CharSet>, set: CharSet) {
+    *slot = Some(match slot.take() {
+        None => set,
+        Some(CharSet::Union(mut members)) => {
+            members.push(set);
+            CharSet::Union(members)
+        }
+        Some(previous) => CharSet::Union(vec![previous, set]),
+    });
+}
+
 impl Operand {
-    fn add(&mut self, set: CharSet, wide: bool) {
+    /// A nested class or any member that is not a lone low code point.
+    fn add_node(&mut self, set: CharSet, wide: bool) {
         self.wide |= wide;
-        self.union = Some(match self.union.take() {
-            None => set,
-            Some(CharSet::Union(mut members)) => {
-                members.push(set);
-                CharSet::Union(members)
-            }
-            Some(previous) => CharSet::Union(vec![previous, set]),
-        });
+        self.curr = Some(set.clone());
+        join(&mut self.prev, set);
+    }
+
+    fn add_bits(&mut self, set: CharSet, wide: bool) {
+        self.wide |= wide;
+        self.has_bits = true;
+        self.curr = None;
+        join(&mut self.bits, set);
+    }
+
+    /// The set the members make at the class's `]`.
+    fn finish(self) -> Option<CharSet> {
+        let mut result = self.prev;
+        if self.has_bits
+            && let Some(bits) = self.bits
+        {
+            join(&mut result, bits);
+        }
+        result
     }
 }
 
@@ -55,13 +90,14 @@ impl Parser<'_> {
         }
         let operand = self.class_members(true)?;
         self.nesting -= 1;
-        let Some(set) = operand.union else {
+        let wide = operand.wide;
+        let Some(set) = operand.finish() else {
             return Err(self.error("Unclosed character class"));
         };
         if negated {
             return Ok((CharSet::Complement(Box::new(set)), true));
         }
-        Ok((set, operand.wide))
+        Ok((set, wide))
     }
 
     /// Members up to the class's `]`, which is consumed when `closes`.
@@ -81,9 +117,7 @@ impl Parser<'_> {
                 '[' => {
                     self.at += 1;
                     let (set, wide) = self.class()?;
-                    operand.add(set.clone(), wide);
-                    operand.last_nested = Some(set);
-                    operand.any_nested = true;
+                    operand.add_node(set, wide);
                 }
                 '&' if self.next_is_ampersand() => {
                     self.at += 2;
@@ -97,20 +131,11 @@ impl Parser<'_> {
                 }
                 _ => {
                     let (set, wide) = self.member()?;
-                    // A lone code point below U+0100 is kept apart from
-                    // every other member (ranges, escapes' sets, higher
-                    // code points), which an empty `&&` operand treats
-                    // like a nested class (probe family `fu-class2`).
-                    // Under `iu` every lone code point is such a member
-                    // (full fuzz probe: `(?iU)[^Kx-zs&&&]` compiles).
-                    if matches!(set, CharSet::Single(point, fold) if point < 0x100 && fold != Fold::Unicode)
-                    {
-                        operand.last_nested = None;
+                    if is_bits(&set) {
+                        operand.add_bits(set, wide);
                     } else {
-                        operand.last_nested = Some(set.clone());
-                        operand.any_nested = true;
+                        operand.add_node(set, wide);
                     }
-                    operand.add(set, wide);
                 }
             }
             first = false;
@@ -123,37 +148,57 @@ impl Parser<'_> {
             .is_some_and(|element| !element.quoted && element.point == u32::from('&'))
     }
 
-    /// `&&` and its right operand, which runs to the class's `]`.
+    /// `&&` and its right operand. The operand is a run of nested classes,
+    /// up to the class's `]` or the next `&`; any other member there starts
+    /// a sub-sequence that runs to the `]` (`[ab&&[a]c&&[c]]` is
+    /// `[ab]` meeting `[a]` joined with `[c&&[c]]`). A single `&` that ends
+    /// the run is then read as a member (probe family `cls`).
     fn intersection(&mut self, operand: &mut Operand) -> Result<(), RegexError> {
-        // A third `&` leaves the right operand empty; it then starts the
-        // next member (`[a&&&b]` is `a`, `&` and `b`; probe family `class`).
-        let right = if self.peek_is('&') {
-            Operand::default()
-        } else {
-            self.class_members(false)?
-        };
-        let wide = operand.wide || right.wide;
-        let left = operand.union.take();
-        let mut last = None;
-        operand.union = match (left, right.union) {
-            (Some(left), Some(right)) => {
-                Some(CharSet::Intersection(Box::new(left), Box::new(right)))
+        let mut right = None;
+        while let Some(element) = self.peek() {
+            if !element.quoted
+                && (element.point == u32::from(']') || element.point == u32::from('&'))
+            {
+                break;
             }
-            (None, Some(right)) => Some(right),
-            (Some(left), None) => match operand.last_nested.take() {
-                Some(nested) => {
-                    // A further empty operand meets the same member again
-                    // (`[^\sA-Z&&&&]` compiles; fuzz probe).
-                    last = Some(nested.clone());
-                    Some(CharSet::Intersection(Box::new(left), Box::new(nested)))
-                }
-                None if operand.any_nested => return Err(self.error("Bad intersection syntax")),
-                None => Some(left),
-            },
-            (None, None) => return Err(self.error("Bad class syntax")),
+            let (set, wide) = if !element.quoted && element.point == u32::from('[') {
+                self.at += 1;
+                self.class()?
+            } else {
+                let sub = self.class_members(false)?;
+                let wide = sub.wide;
+                let Some(set) = sub.finish() else { continue };
+                (set, wide)
+            };
+            operand.wide |= wide;
+            join(&mut right, set);
+        }
+        if self.peek().is_none() {
+            return Err(self.error("Unclosed character class"));
+        }
+        let had_bits = operand.has_bits;
+        let had_prev = operand.prev.is_some();
+        if operand.has_bits {
+            if let Some(bits) = operand.bits.clone() {
+                join(&mut operand.prev, bits);
+            }
+            operand.has_bits = false;
+        }
+        if right.is_some() {
+            operand.curr.clone_from(&right);
+        }
+        let Some(left) = operand.prev.take() else {
+            let Some(right) = right else {
+                return Err(self.error("Bad class syntax"));
+            };
+            operand.prev = Some(right);
+            return Ok(());
         };
-        operand.wide = wide;
-        operand.last_nested = last;
+        operand.prev = Some(match operand.curr.clone() {
+            Some(curr) => CharSet::Intersection(Box::new(left), Box::new(curr)),
+            None if had_bits && had_prev => return Err(self.error("Bad intersection syntax")),
+            None => left,
+        });
         Ok(())
     }
 
@@ -194,8 +239,9 @@ impl Parser<'_> {
             return Ok(Member::Point(element.point));
         }
         if self.starts_vertical_tab_range() {
-            // `\v` opening a range is U+000B, as it is closing one
-            // (`[\v-a]`; probe family `class`).
+            // `\v` before `-` is U+000B, as it is closing a range, even
+            // when the `-` is then a member itself (`[\v-a]`, `[\v-]`,
+            // `[\v-[b]]`; probe families `class` and `esc`).
             self.at += 1;
             return Ok(Member::Point(0x0B));
         }
@@ -205,18 +251,15 @@ impl Parser<'_> {
         })
     }
 
-    /// Whether the cursor, after a `\`, is on `v-` followed by a range end.
+    /// Whether the cursor, after a `\`, is on `v-` (at the end of the
+    /// pattern that is an unfinished range: probe family `esc`).
     fn starts_vertical_tab_range(&self) -> bool {
         let unquoted = |index: usize, wanted: char| {
             self.text
                 .get(index)
                 .is_some_and(|element| !element.quoted && element.point == u32::from(wanted))
         };
-        unquoted(self.at, 'v')
-            && unquoted(self.at + 1, '-')
-            && self.at + 2 < self.text.len()
-            && !unquoted(self.at + 2, '[')
-            && !unquoted(self.at + 2, ']')
+        unquoted(self.at, 'v') && unquoted(self.at + 1, '-')
     }
 
     fn range_end(&mut self) -> Result<u32, RegexError> {
@@ -229,6 +272,18 @@ impl Parser<'_> {
             return self.range_end_escape();
         }
         Ok(element.point)
+    }
+}
+
+/// Whether a member collects with the lone code points below U+0100 (see
+/// `Operand`). Under `iu` a code point that matches one at or above U+0100
+/// counts as another member (probe family `iub`: `k`, `s`, `ÿ`, `µ`).
+fn is_bits(set: &CharSet) -> bool {
+    match *set {
+        CharSet::Single(point, fold) => {
+            point < 0x100 && (fold != Fold::Unicode || !has_wide_case_partner(point))
+        }
+        _ => false,
     }
 }
 

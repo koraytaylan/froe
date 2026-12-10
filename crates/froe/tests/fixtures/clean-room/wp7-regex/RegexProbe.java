@@ -72,6 +72,10 @@ public class RegexProbe {
             try (Vectors vectors = new Vectors("RegexProbe")) {
                 new RegexProbe(vectors).followup();
             }
+        } else if (arguments.length == 1 && arguments[0].equals("grids")) {
+            try (Vectors vectors = new Vectors("RegexProbe")) {
+                new RegexProbe(vectors).grids();
+            }
         } else if (arguments.length == 1 && arguments[0].equals("lookbehind")) {
             try (Vectors vectors = new Vectors("RegexProbe")) {
                 new RegexProbe(vectors).lookbehindGrid();
@@ -85,7 +89,7 @@ public class RegexProbe {
                 new RegexProbe(vectors).fuzz(new SplittableRandom(seed), count);
             }
         } else {
-            throw new IllegalArgumentException("usage: cases | case | props | lookbehind | followup | fuzz SEED COUNT");
+            throw new IllegalArgumentException("usage: cases | case | props | lookbehind | followup | grids | fuzz SEED COUNT");
         }
     }
 
@@ -1117,6 +1121,752 @@ public class RegexProbe {
             }
         }
     }
+
+    // ---- mode grids: follow-up grids of the second WP7 session ----
+
+    void grids() {
+        classGrid();
+        caseBitsGrid();
+        lookbehindNestGrid();
+        captureGrid();
+        graphemeGrid();
+        possessiveGrid();
+        steppingGrid();
+        canonicalGrid();
+        minimumLengthGrid();
+        codePointBehindGrid();
+        wrappedChoiceGrid();
+        lazyLookGrid();
+        clusterBehindGrid();
+        emptyRepeatGrid();
+        classEscapeRound();
+        anchorRound();
+        lookbehindRound();
+        steppingRound();
+    }
+
+    /** `[L&&...]` with one to three right-operand tokens: how `&&` groups its operands. */
+    void classGrid() {
+        for (String left : GRID_CLS_LEFT) {
+            for (int length = 1; length <= 3; length++) {
+                int total = (int) Math.pow(GRID_CLS_TOKENS.length, length);
+                for (int index = 0; index < total; index++) {
+                    StringBuilder right = new StringBuilder();
+                    int rest = index;
+                    String[] picked = new String[length];
+                    for (int slot = length - 1; slot >= 0; slot--) {
+                        picked[slot] = GRID_CLS_TOKENS[rest % GRID_CLS_TOKENS.length];
+                        rest /= GRID_CLS_TOKENS.length;
+                    }
+                    for (String token : picked) {
+                        right.append(token);
+                    }
+                    add("cls", 'f', "[" + left + "&&" + right + "]", "abc&-");
+                }
+            }
+        }
+    }
+
+    /** Which lone code points below U+0100 an empty `&&` operand treats as a nested member. */
+    void caseBitsGrid() {
+        String meta = "[]\\&^-";
+        String[] flags = {"(?iu)", "(?i)", "(?iU)", "(?u)", ""};
+        int[] extra = {0x130, 0x131, 0x17F, 0x212A, 0x212B, 0x1E9E, 0x39C, 0x3BC};
+        for (String flag : flags) {
+            List<Integer> points = new ArrayList<>();
+            for (int point = 0x20; point < 0x7F; point++) {
+                points.add(point);
+            }
+            for (int point = 0xA0; point < 0x100; point++) {
+                points.add(point);
+            }
+            for (int point : extra) {
+                points.add(point);
+            }
+            for (int point : points) {
+                String escaped = "\\x{" + Integer.toHexString(point) + "}";
+                String literal = new String(Character.toChars(point));
+                if (meta.indexOf(point) < 0) {
+                    add("iub", 'c', flag + "[x-z" + literal + "&&&]", "");
+                }
+                add("iub", 'c', flag + "[x-z" + escaped + "&&&]", "");
+            }
+        }
+    }
+
+    /** Lookbehind maxima of nested quantified groups. */
+    void lookbehindNestGrid() {
+        for (String inner : GRID_LBN_INNER) {
+            for (String innerQuantifier : GRID_LBN_Q2) {
+                for (String wrap : GRID_LBN_WRAP) {
+                    for (String outerQuantifier : GRID_LBN_Q1) {
+                        String body = wrap.replace("%s", inner + innerQuantifier);
+                        add("lbn", 'c', "(?<=" + body + outerQuantifier + ")", "");
+                    }
+                }
+            }
+        }
+    }
+
+    /** Group values after each backtracking shape of a repeated capture. */
+    void captureGrid() {
+        String[] subjects = {"ab", "aab", "aaz"};
+        for (String body : GRID_CAPT_BODY) {
+            for (String quantifier : GRID_CAPT_QUANTIFIER) {
+                for (String wrap : GRID_CAPT_WRAP) {
+                    for (String inner : GRID_CAPT_INNER) {
+                        String pattern = wrap.replace("%s", inner.replace("%s", body) + quantifier);
+                        for (String subject : subjects) {
+                            add("capt", 'f', pattern, subject);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Which sub-match ends `\b{g}` measures from. */
+    void graphemeGrid() {
+        for (String item : GRID_BGY_ITEM) {
+            for (String quantifier : GRID_BGY_QUANTIFIER) {
+                for (String subject : new String[] {"abcd", "ab"}) {
+                    add("bgy", 'f', "^" + item + quantifier + "\\b{g}", subject);
+                }
+            }
+        }
+        for (String single : GRID_BGY_SINGLE) {
+            for (String subject : new String[] {"abcd", "ab", "abx"}) {
+                add("bgy", 'f', "^" + single + "\\b{g}", subject);
+                add("bgy", 'f', "^(?:" + single + ")\\b{g}", subject);
+                add("bgy", 'f', single + "\\b{g}", "z" + subject);
+            }
+        }
+        for (String item : GRID_BGY2) {
+            for (String subject : GRID_BGY2_SUBJECTS) {
+                add("bgy2", 'f', "^" + item + "\\b{g}", subject);
+                add("bgy2", 'f', item + "\\b{g}", "z" + subject);
+                add("bgy2", 'f', "^" + item + "\\b{g}c", subject);
+            }
+        }
+        for (String item : GRID_BGC) {
+            for (String subject : GRID_BGC_SUBJECTS) {
+                add("bgc", 'f', item + "\\b{g}", subject);
+                add("bgc", 'f', "^" + item + "\\b{g}", subject);
+                add("bgc", 'f', "\\b{g}" + item + "\\b{g}", subject);
+            }
+        }
+    }
+
+    /** Possessive repetitions of bodies with choices. */
+    void possessiveGrid() {
+        String[] subjects = {"abab", "aab", "ab", "aabab", "a", "abc", "aabc", "ababc", "aaab"};
+        for (String pattern : GRID_POSSESSIVE) {
+            for (String subject : subjects) {
+                add("ps", 'f', pattern, subject);
+            }
+        }
+    }
+
+    /** Whether `find` steps over a low surrogate, with and without `(?c)`. */
+    void steppingGrid() {
+        String[] prefixes = {"", "(?c)", "(?c:", "(?i)(?c)", "(?u)(?c)"};
+        String grinning = new String(Character.toChars(0x1F600));
+        for (String item : GRID_STEP_ITEMS) {
+            for (String prefix : prefixes) {
+                String close = prefix.equals("(?c:") ? ")" : "";
+                add("st", 'f', prefix + "(?:" + item + "x)?" + close, grinning + "b");
+                add("st", 'f', "(?:" + item + "x)?" + prefix + close, grinning + "b");
+            }
+        }
+    }
+
+    // ---- third WP7 session: grids that pinned the last full-fuzz rows ----
+
+    static final String SMILE = "😀";
+
+    /**
+     * Where `find` stops trying starts, seen through `\b{g}` reading past the
+     * end: the first subject length that throws, less one, is the minimum
+     * length (family `mlx`).
+     */
+    void minimumLengthGrid() {
+        String[] suffixes = {
+            "z", SMILE, SMILE + SMILE, "x" + SMILE + "y", "(?i)" + SMILE + SMILE, "\\x{1F600}\\x{1F600}",
+            "[" + SMILE + "]{2}", "\\X{2}", "\\R{2}", "(?:x?y){1,}", "(?:x?y){2,}", "(?:x?y){1,}zz",
+            "z(?:x?y){1,}", "zz(?:x?y){1,}zz", "(?:x?y){1}z", "(?:x?y){2}", "(?:x?y){1,}?zz", "(?:x?y)+zz",
+            "(?:x?y)*zz", "(x?y)+zz", "(?:x?y){1,}+zz", "(?:x?y){0,3}zz", "(?:yy){1,}zz", "(?:yy){2}zz",
+            "(?:(y)y){1,}zz", "(?:y|z){1,}zz", "(?:yy|zz){1,}zz", "(?:y\\b{g}){1,}zz", "(?>x?y){1,}zz",
+            "(?:(?>x?y)){1,}zz", "(?:x?y)zz", "(?:(?:x?y){1,}zz)zz", "((?:x?y){1,}zz)zz", "(?:(?:x?y){1,}|q)zz",
+            "(?:q|(?:x?y){1,})zz", "(?:(?:x?y){1,}zz|qqqqq)", "(?:(?:x?y){1,}zz){1,}zz", "(?=(?:x?y){1,})zz",
+            "(?:\\X){1,}zz", "(?:\\R){1,}zz", "(?:[xy]){1,}zz", "(?:" + SMILE + "){1,}zz", "(?:x){2,}zz",
+            "(?:x?y)?zz", "(?:x?y)??zz", "(?:x?y){0,1}zz", "(?:x?y){0}zz", "(?:x?y)?zz(?:x?y)?zz",
+            "(?:(?:x?y){1,})?zz", "(?>(?:x?y){1,}zz)zz", "(?i:(?:x?y){1,}zz)zz", "(?:(?:x?y){1,}zz){2}+zz",
+            "(?:zz(?:x?y){1,}zz){2}+zz", "(?c)e\\u0301zz", "(?:ab|cd){1,}zz",
+        };
+        for (String suffix : suffixes) {
+            for (int length = 1; length <= 9; length++) {
+                add("mlx", 'f', "\\b{g}a{0,9}+" + suffix, "a".repeat(length));
+            }
+        }
+    }
+
+    /**
+     * Which starts a lookbehind tries when the pattern holds a supplementary
+     * literal and the window's maximum wrapped below 0 (families `lbx`, `lbs`).
+     */
+    void codePointBehindGrid() {
+        String[] subjects = {"bbbb", "bbbb" + SMILE, SMILE + "bbb", "b" + SMILE + "bb" + SMILE + SMILE + "b",
+            SMILE + SMILE + SMILE, "bbbbc", "bbbbcc", "bbbbbbbb"};
+        int[][] bounds = {{0, 1}, {0, 2}, {1, 1}, {1, 2}, {2, 3}, {0, 3}, {1, 3}, {2, 2}, {3, 4}};
+        for (int[] bound : bounds) {
+            String b = "b{" + bound[0] + "," + bound[1] + "}";
+            String[] bodies = {"(?<=" + b + SMILE + "*)", "(?<=" + SMILE + "*" + b + ")", "(?<=" + b + SMILE + "+)",
+                "(?<=[b" + SMILE + "]{" + bound[0] + "," + bound[1] + "}" + SMILE + "*)", "(?<!" + b + SMILE + "*)",
+                "(?<=" + b + "x*)", "(?<=" + b + "\\x{1F600}*)"};
+            for (String body : bodies) {
+                for (String subject : subjects) {
+                    add("lbx", 'f', body, subject);
+                }
+                add("lbx", 'm', "b*" + body + "c*", "bbbbc");
+                add("lbx", 'm', "b*" + body + "c*", "bbbbcc");
+            }
+        }
+        String[] atoms = {SMILE, "\\x{1F600}", "[" + SMILE + "]", "𝐀", "(?i)" + SMILE, "a"};
+        String[] shapes = {"(?<=%s*)", "(?<=}?%s*)", "(?<=}?%s+)", "(?<=}}?%s*)", "(?<=(?:}|)%s*)", "(?<=%s*}?)",
+            "(?<!}?%s*)", "(?<=}{0,1}%s*)", "(?<=}??%s*)", "(?<=}?+%s*)"};
+        for (String atom : atoms) {
+            for (String shape : shapes) {
+                for (String subject : new String[] {"", "a", SMILE, "a" + SMILE, "}", "}" + SMILE}) {
+                    add("lbs", 'f', shape.replace("%s", atom), subject);
+                }
+            }
+        }
+    }
+
+    /**
+     * Lookbehind maxima of repeated bodies holding an alternation whose
+     * branches all wrapped below 0 (family `lbw3`).
+     */
+    void wrappedChoiceGrid() {
+        String choice = "(?>b+a|xy+)";
+        String[] around = {"", "B", "BC", "(?=x)", "\\b", "(?:)", "x?", "x*", "x{0}", "(x)", "(?:x|y)", "B*",
+            choice, "B" + choice, "(?<=x)", "$", "x{2}", "(?>x)", "\\X", "\\R"};
+        String[] shapes = {"(?<=(?:%s){1}+)", "(?<=(?:%s)++)", "(?<=(?:%s){2}+)", "(?<=(?>%s){1})",
+            "(?<=(?>%s){1,})", "(?<=(?:%s)?+)", "(?<=(?:%s){0,1}+)", "(?<=(?:%s){0}+)", "(?<=(?:%s){1})"};
+        for (String extra : around) {
+            for (String shape : shapes) {
+                add("lbw3", 'c', shape.replace("%s", choice + extra), "");
+                add("lbw3", 'c', shape.replace("%s", extra + choice), "");
+            }
+        }
+        String[] choices = {"(?>b+a|xy)", "(?>b+|xy+)", "(?:b+a|xy+|z+)", "(?>b+a)", "(?:b*a)", "(?:b+a|b+a)",
+            "(?:b+ab+a|xy+)", "(?>b+a)B"};
+        for (String other : choices) {
+            for (String shape : shapes) {
+                add("lbw3", 'c', shape.replace("%s", other), "");
+                add("lbw3", 'c', shape.replace("%s", other + "B"), "");
+            }
+        }
+    }
+
+    /** Lazy quantifiers on lookarounds and anchors, before back-references and `\b{g}` (families `lzq`, `lzb`). */
+    void lazyLookGrid() {
+        String[] looks = {"(?=(a))", "(?<=(a))", "(?!(b))", "(?=(a)|(b))", "(?=a*(a))", "(?=())", "(?=(){2})"};
+        String[] quantifiers = {"??", "?", "{0,1}?", "*?", "{1,2}?", "{0,2}?", "+?", "{1}?", "{0}?", "{1,}?",
+            "?+", "{0,1}", "*"};
+        for (String look : looks) {
+            for (String quantifier : quantifiers) {
+                for (String tail : new String[] {"\\w", "\\1", "\\w\\1", "(?:\\1|\\w)", "\\w*"}) {
+                    for (String subject : new String[] {"a", "aa", "ba", ""}) {
+                        add("lzq", 'f', look + quantifier + tail, subject);
+                    }
+                }
+            }
+        }
+        String[] lazy = {"(?!x)??", "(?=\\w)??", "(?!x)?", "(?=\\w)?", "\\b{g}??", "\\b??", "(?!x){0,1}?",
+            "(?=\\w\\w)??", "(?!\\w)??", "(?=)??", "(?<=\\w)??", "(?<!x)??", "(?=(\\w))??"};
+        for (String look : lazy) {
+            for (String before : new String[] {"", "a", "\\w", "a?"}) {
+                for (String after : new String[] {"\\b{g}", "\\b{g}a", "a\\b{g}", "\\w\\b{g}", "\\b{g}$",
+                    "\\w\\w\\b{g}", "\\w+\\b{g}b"}) {
+                    for (String subject : new String[] {"ab", "a", "é", "abc"}) {
+                        add("lzb", 'f', before + look + after, subject);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * `\X` and `(?c)` classes inside lookbehinds, and `\b{g}` after a
+     * repeated `(?c)` class (families `lbg`, `cbg`).
+     */
+    void clusterBehindGrid() {
+        String[] inners = {"()", "(x?)", "(\\G*?)", "(\\G*)", "(\\b*?)", "(\\G)"};
+        for (String inner : inners) {
+            for (String quantifier : new String[] {"{0,2}+", "*+", "{0,2}", "*", "?+", "{1,2}+", ""}) {
+                for (String shape : new String[] {"(?<!a%s\\X)", "(?<!a%sb)", "(?<=a%sb)|", "(?<!a%s(?c)[b])"}) {
+                    for (String subject : new String[] {"xAa", "Aaz", "aa", "ab"}) {
+                        add("lbg", 'f', "(?i)" + shape.replace("%s", inner + quantifier), subject);
+                    }
+                }
+            }
+        }
+        String[] cores = {"(?c:[^\\d]*\\b{g}s)", "(?c)[^\\d]*\\b{g}s", "(?c)[^\\d]+\\b{g}s", "(?c)[^\\d]*?\\b{g}s",
+            "(?c)[^\\d]*+\\b{g}s", "(?c)[^\\d]{0,9}\\b{g}s", "(?c)[a-z]*\\b{g}s", "(?c)\\p{L}*\\b{g}s",
+            "(?c)[^\\d]\\b{g}s", "(?c)[^\\d]{2}\\b{g}s", "(?c)(?:[^\\d])*\\b{g}s", "\\X*\\b{g}s", "(?c)[^\\d]*\\b{g}",
+            "(?c)\\w*\\b{g}s"};
+        for (String core : cores) {
+            for (String subject : new String[] {"ßb_\uD83D", "ab", "abc", "a", "é", "ss", "xs", "a\r\n"}) {
+                for (char op : new char[] {'m', 'f', 'l'}) {
+                    add("cbg", op, core, subject);
+                }
+            }
+        }
+    }
+
+    /** Quantified flag groups and empty groups before `\b{g}` (family `bge`). */
+    void emptyRepeatGrid() {
+        String[] middles = {"(?ms){1,}", "(?ms)*", "(?ms){2}", "(?ms){0,3}", "(?ms){1,}?", "(?ms){1,}+",
+            "(?:){1,}", "(?:)*", "(?:){2}", "(?ms)", "", "\\b+", "(?=)+", "(?ms){1,}(?ms){1,}", "(?i){0}",
+            "(?ms:){1,}", "(?ms){1,3}"};
+        for (String middle : middles) {
+            for (String head : new String[] {"a{1,3}", "a", "a+", "a{1,3}?", "(?:a|b){1,3}"}) {
+                for (String subject : new String[] {"ab", "aab", "aaaa", "a", "ba", "á"}) {
+                    add("bge", 'f', head + middle + "\\b{g}", subject);
+                    add("bge", 'm', head + middle + "\\b{g}", subject);
+                }
+            }
+        }
+    }
+
+    /** Escapes before `-` in a class, and digit escapes as range ends (families `esc`, `cde`). */
+    void classEscapeRound() {
+        String subject = "\u000B\n\u0085-a\t b ";
+        for (String escape : ROUND_ESC) {
+            for (String shape : ROUND_ESC_SHAPES) {
+                String pattern = shape.replace("%s", escape);
+                add("esc", 'f', pattern, subject);
+                add("esc", 'c', pattern, "");
+            }
+        }
+        for (String pattern : ROUND_CDE) {
+            add("cde", 'c', pattern, "");
+            add("cde", 'f', pattern, "3a5\bb9");
+        }
+    }
+
+    /**
+     * What `\b{g}` measures from after optional and zero-width constructs,
+     * repeated atomic alternations and repeated empty groups (families
+     * `bga`, `bgl`, `cge`).
+     */
+    void anchorRound() {
+        for (String item : ROUND_BGA) {
+            for (String subject : ROUND_BGA_SUBJECTS) {
+                add("bga", 'f', item + "\\b{g}", subject);
+                add("bga", 'f', item + "\\b{g}\\V|", subject);
+                add("bga", 'f', "(?<=" + item + "\\b{g})", subject);
+                add("bga", 'f', "(?=" + item + "\\b{g})", subject);
+                add("bga", 'f', "(?<=" + item + "(?:\\b{g}))", subject);
+            }
+        }
+        for (String item : ROUND_BGL) {
+            for (String subject : new String[] {"éÉAµ\u0085", "xyAz", "abAc", "xxx", "AAx"}) {
+                add("bgl", 'f', item, subject);
+            }
+        }
+        for (String group : ROUND_CGE) {
+            for (String quantifier : ROUND_CGE_QUANTIFIERS) {
+                for (String subject : new String[] {"xa", "a", "aa", "ab"}) {
+                    add("cge", 'f', group + quantifier, subject);
+                    add("cge", 'f', "(?U)" + group + quantifier, subject);
+                }
+            }
+        }
+    }
+
+    /** Lookbehind maxima: lazy and alternated parts, optional parts, counted atomic groups (`lbm`, `lbo`, `lbw`, `lbc`). */
+    void lookbehindRound() {
+        for (String body : ROUND_LBM) {
+            for (String kind : new String[] {"(?<!%s)", "(?<=%s)"}) {
+                String pattern = kind.replace("%s", body);
+                add("lbm", 'c', pattern, "");
+                for (String subject : new String[] {"ÉsSŸ", "xb", "a}b", "bbb", "Ab"}) {
+                    add("lbm", 'f', pattern, subject);
+                }
+            }
+        }
+        for (String prefix : ROUND_LBO_PREFIXES) {
+            for (String optional : ROUND_LBO_OPTIONAL) {
+                for (String quantifier : ROUND_LBO_QUANTIFIERS) {
+                    add("lbo", 'c', "(?<=" + prefix + optional + quantifier + ")", "");
+                    add("lbo", 'c', "(?<!" + prefix + optional + quantifier + "x)", "");
+                }
+            }
+        }
+        for (String item : ROUND_LBW) {
+            for (String wrap : new String[] {"%s", "%s|x"}) {
+                String pattern = wrap.replace("%s", item);
+                String positive = wrap.replace("<!", "<=").replace("%s", item.replace("<!", "<="));
+                add("lbw", 'c', pattern, "");
+                for (String subject : new String[] {"I_\ra", "a", "", "ba", "}0a"}) {
+                    add("lbw", 'f', pattern, subject);
+                    add("lbw", 'f', positive, subject);
+                }
+            }
+        }
+        for (String body : ROUND_LBC_BODIES) {
+            for (String quantifier : ROUND_LBC_QUANTIFIERS) {
+                for (String after : new String[] {"", "c", "c{2}\\b{g}"}) {
+                    for (String kind : new String[] {"(?<=", "(?<!"}) {
+                        add("lbc", 'c', kind + "(?>" + body + ")" + quantifier + after + ")", "");
+                    }
+                    add("lbc", 'c', "(?<=(?:" + body + ")" + quantifier + after + ")", "");
+                }
+            }
+        }
+    }
+
+    /** Which sets make `find` step by code point, with and without `(?c)` (families `cst`, `stp`, `stq`). */
+    void steppingRound() {
+        for (String item : ROUND_CST) {
+            for (String prefix : new String[] {"(?c)", ""}) {
+                for (String subject : ROUND_CST_SUBJECTS) {
+                    add("cst", 'f', prefix + item, subject);
+                }
+                add("cst", 'f', prefix + "b|" + item, ROUND_CST_SUBJECTS[0]);
+                add("cst", 'f', prefix + "(?:" + item + ")", ROUND_CST_SUBJECTS[0]);
+            }
+        }
+        String letter = "𝐀";
+        for (String item : ROUND_STP) {
+            for (String prefix : ROUND_STP_PREFIXES) {
+                String pattern = prefix.contains("%s") ? prefix.replace("%s", item) : prefix + item;
+                for (String subject : new String[] {letter, "a" + letter + "b", letter + letter}) {
+                    add("stp", 'f', pattern, subject);
+                }
+            }
+        }
+        for (String item : ROUND_STQ) {
+            for (String prefix : new String[] {"(?c)", ""}) {
+                String[] patterns = {prefix + item + "|[^\\x{1D400}]", prefix + "[^\\x{1D400}]|" + item,
+                    prefix + "(?:" + item + ")?[^\\x{1D400}]"};
+                for (String pattern : patterns) {
+                    for (String subject : new String[] {letter, "a" + letter + "b"}) {
+                        add("stq", 'f', pattern, subject);
+                    }
+                }
+            }
+        }
+    }
+
+    /** `(?c)` classes and properties over decomposed sequences, marks in every order. */
+    void canonicalGrid() {
+        for (String base : GRID_CANON_BASES) {
+            for (String prefix : new String[] {"", "(?c)"}) {
+                for (String subject : GRID_CANON_SUBJECTS) {
+                    add("cn1", 'f', prefix + base, subject);
+                }
+            }
+        }
+        for (String flag : GRID_CANON_FLAGS) {
+            for (String body : GRID_CANON_BODIES) {
+                for (String subject : GRID_CANON_CASE_SUBJECTS) {
+                    add("cn2", 'f', flag + body, subject);
+                }
+            }
+        }
+        List<String> sequences = new ArrayList<>();
+        for (String base : GRID_NFD_BASES) {
+            sequences.add(base);
+            markOrders(base, new boolean[GRID_NFD_MARKS.length], 3, sequences);
+        }
+        for (String cls : GRID_NFD_CLASSES) {
+            for (int index = 0; index < sequences.size(); index += 3) {
+                String subject = sequences.get(index);
+                add("cn3", 'f', "(?c)" + cls, subject);
+                add("cn3", 'f', "(?c)" + cls + "+", subject + "x");
+            }
+        }
+        for (String subject : sequences) {
+            add("cn4", 'f', "(?c)[éếệê]", subject);
+            add("cn4", 'f', "(?c)[^é]", subject);
+            add("cn4", 'f', "(?c)\\p{L}", subject);
+            add("cn4", 'f', "(?c)é", subject);
+        }
+    }
+
+    /** Every ordering of up to `depth` distinct marks after `prefix`. */
+    static void markOrders(String prefix, boolean[] used, int depth, List<String> out) {
+        if (depth == 0) {
+            return;
+        }
+        for (int mark = 0; mark < GRID_NFD_MARKS.length; mark++) {
+            if (used[mark]) {
+                continue;
+            }
+            used[mark] = true;
+            String next = prefix + GRID_NFD_MARKS[mark];
+            out.add(next);
+            markOrders(next, used, depth - 1, out);
+            used[mark] = false;
+        }
+    }
+
+    static final String[] ROUND_ESC = {
+        "\\v", "\\h", "\\s", "\\d", "\\w", "\\V", "\\H", "\\S", "\\R", "\\e", "\\t", "\\n", "\\cK", "\\x0B",
+        "\\p{L}", "\\N{LATIN SMALL LETTER A}", "\\b", "\\X", "\\a", "\\f", "\\0141", "\\u000B",
+    };
+    static final String[] ROUND_ESC_SHAPES = {
+        "[%s-]", "[^%s-]", "[%s-a]", "[%s-\\x{FFFF}]", "[a%s-]", "[%s-[b]]", "[%s-&&a]", "[b-%s]",
+        "[[ab]%s-]", "[%s-%s]", "[%s]", "[%s-x-z]",
+    };
+    static final String[] ROUND_BGA = {
+        "(?!a)?", "(?!a)", "(?=)?", "(?=)", "(?:)?", "(?:(?!a))?", "()?", "(?>)?", "(?!a)??", "(?!a)?+",
+        "(?:(?!a)|)", "(?!a)*", "(?!a){0,1}", "(?!a){1}", "(?=k|)?", "(?!^_.c)?", "(?!^)?", "(?!^_)?",
+        "(?=a)?", "(?<=a)?", "(?<!a)?", "\\b+", "\\b", "\\b{1}", "\\b*", "\\B?", "^?", "$?", "\\b?",
+        "(?:\\b)?", "(?:\\b)+", "(?:\\b){1,2}", "\\b{g}+", "\\b{g}?", "\\b{g}{2}", "\\Z+", "\\Z", "(?:\\Z)+",
+        "\\z+", "\\G+", "\\A+", "x?", "x*", "(?:x)?", "(x)?", "(?:x|)", "\\b+?", "\\b++", "(?:\\b+)",
+    };
+    static final String[] ROUND_BGA_SUBJECTS = {
+        "k\u0131\r\u0308", "abcd", "\u00DFx\u017F_", "B\n", "a\u0301b", "ab",
+    };
+    static final String[] ROUND_CGE = {
+        "(a(?:()){0,2})", "(a(()){0,2})", "(a(){0,2})", "(a(?:()){0,2}?)", "(a(?:()){1,2})", "(a(?:()){2})",
+        "(a(?:()){0,1})", "(a(?:()){0,})", "(a(?:()){0,2}+)", "(a(?:(b?)){0,2})", "(a(?:(x*)){0,2})",
+        "(a(?:()|x){0,2})", "(a(?i:()){0,2})", "(a(?:()b?){0,2})",
+    };
+    static final String[] ROUND_CGE_QUANTIFIERS = {
+        "{1,}?", "{1,}", "", "+", "*?", "{1,2}?", "{1}",
+    };
+    static final String[] ROUND_CST = {
+        "\\P{L}", "[\\P{L}]", "[\\P{L}a]", "[^a]", "[^\\x{1F600}]", "\\p{So}", "[\\p{So}]", "\\S", "[\\S]",
+        "\\W", ".", "[^\\d]", "\\D", "\\x{1F600}", "[\\x{1F600}]", "[a-\\x{1F600}]", "[\\P{L}[kk\u00E9]k]",
+        "[kk\u00E9]", "[[k]\\P{L}]", "[a[^b]]", "[^a[b]]", "\\p{Cs}", "[\\p{Cs}]", "\\p{IsAlphabetic}",
+        "[^\\p{L}]", "\\P{Lu}", "[\\D]", "[\\W]", "\\p{InBasic_Latin}", "[^\\uD83D]", "\\uDE00", "[\\uDE00]",
+        "\\x{DE00}", "[^\u00E9]", "[\\x{1F600}-\\x{1F64F}]", "\\N{GRINNING FACE}", "\\p{Lower}",
+        "[\\p{Lower}]", "\\p{javaLowerCase}", "\\h", "\\V", "[\\V]", "\\H", "\\w", "[\\w]", "\\s", "\\X",
+        "\\R",
+    };
+    static final String[] ROUND_CST_SUBJECTS = {
+        "1\uD835\uDC00\u00E9i", "a\uD83D\uDE00b", "\uD835\uDC00", "\uD83D\uDE00\uD83D\uDE00",
+        "x\uDC00\uD800y",
+    };
+    static final String[] ROUND_LBM = {
+        "a*?}", "a*?}|A", "A|a*?}", "[a\\w]*?}|A*(?<=)([^b])", "[a\\w]*?}|A*([^b])", "a*?}|A*b", "a+?}|b",
+        "a*?|b", "a{0,}?}|b", "a{1,}?}|b", "a??}|b", "(?:a*?)}|b", "(?:a)*?}|b", "a*?b*?|c", "a*}|b", "a+}|b",
+        "a*+}|b", "b|a*?", "A*([^b])", "A*b", "(?:a*?}|b)", "a*?}|bb", "a*?}|b{2}", "x(?:a*?}|b)",
+        "(?:a*?}|b)x", "a*?", "a*?}", "}a*?", "a*?a*?",
+    };
+    static final String[] ROUND_STP = {
+        "\\P{L}", "[\\P{L}]", "[^\\p{L}]", "\\p{Cs}", "[\\p{Cs}]", "\\P{Lu}", "[^\\p{Lu}]", "[^\\x{1D400}]",
+        "\\P{IsAlphabetic}", "[^\\p{IsAlphabetic}]", "[^\\p{L}a]", "[\\x{DC00}]", "[\\uDC00]", "\\uDC00",
+        "\\x{DC00}", "[^\\x{1D400}-\\x{1D4FF}]", "[\\x{DC00}-\\x{DFFF}]", "[^\\P{Cs}]", "[\\P{L}&&[^a]]",
+        "[\\P{L}&&\\P{N}]", "[^\\x{1D400}\\x{1F600}]", "\\P{Alpha}", "\\P{javaLetter}", "[^\\p{javaLetter}]",
+        "\\p{IsSurrogate}", "\\P{IsLatin}", "[\\P{L}a]", "[a\\P{L}]", "[[a]\\P{L}]", "[\\P{L}[a]]",
+        "[^a&&\\P{L}]", "\\P{InMathematical_Alphanumeric_Symbols}",
+        "[^\\p{InMathematical_Alphanumeric_Symbols}]", "[\\p{Cs}a]", "[^[\\p{L}]]", "[^\\p{L}[a]]", "\\p{Cn}",
+        "\\P{Lu}\\P{Lu}", "(?:\\P{L})", "(?:\\P{L}|x)",
+    };
+    static final String[] ROUND_STP_PREFIXES = {
+        "(?c)", "", "(?c:%s)", "x|(?c)", "(?c)x|", "(?i)(?c)", "(?u)(?c)",
+    };
+    static final String[] ROUND_LBO_PREFIXES = {
+        "", "a", "a*?", "a*", "a+?", "\\B+", "a{0,2147483646}", "a*?b", "(?:a|b)", "a{2147483647}",
+    };
+    static final String[] ROUND_LBO_OPTIONAL = {
+        "c", "c*?", "c*", "c+?", "c++", "(?:c*?)", "(?>c*?)", "(?>c+?)", "(?>c++)", "(?:c|d)",
+        "(?>c++\\b{1,})", "(c*?)", "(?:c*)",
+    };
+    static final String[] ROUND_LBO_QUANTIFIERS = {
+        "?", "??", "?+", "{0,1}", "*", "{0,2}",
+    };
+    static final String[] ROUND_STQ = {
+        "\\w", "\\W", "\\s", "\\S", "\\d", "\\D", "\\h", "\\H", "\\v", "\\V", ".", "\\X", "\\R", "[\\w]",
+        "[\\W]", "[\\S]", "[\\D]", "\\p{L}", "\\p{Lu}", "[\\p{L}]", "\\P{L}", "[^a]", "x", "\\x{1D400}",
+        "\\uD835", "[\\x{1D400}]", "\\p{javaLowerCase}", "\\p{Alpha}", "\\p{IsAlphabetic}",
+        "\\N{LATIN SMALL LETTER A}",
+    };
+    static final String[] ROUND_BGL = {
+        "(?>\\b{g}|A){1,}", "(?:\\b{g}|A){1,}", "(?>\\b{g}|A)+", "(?>\\b{g}|A)", "(?>\\b{g}|A){1,}\u00FF*",
+        "(?>\\b{g}){1,}", "\\b{g}{1,}", "(?:\\b{g}){1,}", "(?>\\b{g}|A){2,}", "(?>\\b{g}|A)*",
+        "(?>\\b{g}|A){1,3}", "(\\b{g}|A){1,}", "(?>\\b{g}|A)++", "(?>\\b{g}|A)+?", "(?>A|\\b{g}){1,}",
+        "(?>\\b{g}|A){1}", "(?>\\b{g}|A){1,}x*", "(?>\\b{g}|(?i)[[\u0301&][ab]]){1,}\u00FF*", "(?>\\b{g})+",
+        "(?>\\b{g})", "(?:\\b{g})+", "(?:\\b{g}|A)+", "(?:\\b{g}|A)",
+    };
+    static final String[] ROUND_LBW = {
+        "(?<!(}0{1,}\\A)?\\Ga?+)", "(?<!(}0{1,})?\\Ga?+)", "(?<!(}0{1,})?)", "(?<!(?:}0{1,})?)",
+        "(?<!(?:0{1,})?)", "(?<!(?:}0*)?)", "(?<!}?0*)", "(?<!(?:}0{1,})?a?+)", "(?<!(?:}0{1,})?a?)",
+        "(?<!(?:}0{1,})?a)", "(?<!(?:}0{1,})?\\G)", "(?<!0*a)", "(?<!}0*a?+)", "(?<!(?:}0*)?a?+)",
+        "(?<!(?:}0*)?a?+x?+)", "(?<!(?:}0*){0,1}a?+)", "(?<!(?:}0*)??a?+)", "(?<!(?>}0*)?a?+)",
+        "(?<!(}0*)?a{0,1}+)", "(?<!(?:}0*)?(?:a)?+)", "(?<!(?:}0*)?[a]?+)", "(?<!(?:0*)?a?+)",
+        "(?<!(?:}}0*)?a?+)",
+    };
+    static final String[] ROUND_CDE = {
+        "[\\1]", "[\\3]", "[\\9]", "[a-\\3]", "[\\3-5]", "[\\x{1F600}-\\3]", "[0-\\3D]", "[\\0]", "[\\8]",
+        "[0-\\9]", "[\\3a]", "[^\\3]", "[\\3&&3]", "[\\k<a>]", "[\\g]", "[\\i]", "[\\y]", "[a-\\y]",
+        "[a-\\k]", "[a-\\1]", "[\\B]", "[a-\\B]", "[\\b]", "[a-\\b]", "[\\X]", "[\\R]", "[\\G]", "[\\Z]",
+        "[\\A]", "[\\z]", "[\\Q]\\E]", "[a-\\Q]\\E]", "[a-\\E]", "[a-\\Qb\\E]", "[a-\\p{L}]", "[a-\\P{L}]",
+        "[a-\\N{LATIN SMALL LETTER B}]",
+    };
+    static final String[] ROUND_LBC_BODIES = {
+        "b{1,}a|x", "b*a|x", "a|bc", "b+|x", "b{1,}a\u0130{1,3}|x\\D.\\p{IsPunctuation}{1,}", "a|b", "b*|x",
+        "b{1,}|x", "b+a|xy+", "ab|c*", "a*?b|c",
+    };
+    static final String[] ROUND_LBC_QUANTIFIERS = {
+        "{0,2}?", "{0,2}", "{0,2}+", "{2}", "{1,3}", "{1,3}?", "?", "*", "+", "{0,1}", "{1}",
+    };
+
+    static final String[] GRID_CLS_TOKENS = {
+        "[a]", "[b]", "[c]", "a", "b", "c", "&", "&&",
+    };
+
+    static final String[] GRID_CLS_LEFT = {
+        "a", "ab", "abc", "[a]", "[ab]", "",
+    };
+
+    static final String[] GRID_LBN_INNER = {
+        "a", "(?:a|bc)", "(?>a|bc)", "(?>a)", "(?=a|bc)", "(?!a|bc)", "(?<=a|bc)", "(a|bc)", "\\X", "(?:a)",
+        "(a)", "(?:a{1,2})", "(?>a{1,2})", "\\b", "(?i)", "(?:)", "[a]", "(?:a|b)",
+    };
+
+    static final String[] GRID_LBN_Q2 = {
+        "", "{0}", "{0}?", "{0}+", "?", "??", "?+", "{2}", "{2}?", "{1,2}", "{1,2}?", "{1,2}+", "*",
+    };
+
+    static final String[] GRID_LBN_WRAP = {
+        "(?:%s)", "(%s)", "(?>%s)", "(?:%s|)", "(?:z%s)",
+    };
+
+    static final String[] GRID_LBN_Q1 = {
+        "", "{0}", "{0,2}?", "{2}", "{1,3}", "?", "*?", "{2}+",
+    };
+
+    static final String[] GRID_CAPT_BODY = {
+        "a", "a|b", "a+?", "a*", "(?:a)", "a(?=.)", "a{1,}?", "(?:a|b)c?", "[ab]",
+    };
+
+    static final String[] GRID_CAPT_QUANTIFIER = {
+        "{2}", "{2}?", "{2}+", "{2,}", "{2,}?", "{2,}+", "{2,3}", "{2,3}?", "{2,3}+", "+", "+?", "++", "*",
+        "*?", "*+", "?", "??", "?+", "{3}", "{3}+",
+    };
+
+    static final String[] GRID_CAPT_WRAP = {
+        "(?:%sz)?", "%sz|", "(?:%s)?+", "(?:%sz)?+", "(?>%sz)?", "%s(?!a)",
+    };
+
+    static final String[] GRID_CAPT_INNER = {
+        "(%s)", "((%s))", "(?:(%s))", "(%s)()",
+    };
+
+    static final String[] GRID_BGY_ITEM = {
+        "[ab]", "(?:a|b)", "(a|b)", "(?>a|b)", "(?:[ab])", "([ab])", "(?>[ab])", "(?:[ab]|xy)", "(?:xy|[ab])",
+        "(?=[ab])[ab]", "[ab](?=[a-d])", "(?:[ab](?=.))", "(?:[ab]x?)", "(?:[ab]x??)", "(?:[ab]x?+)",
+        "(?:[ab]x*)", "(?:[ab]x{0})", "(?:(?:a|b))", "(?:(?:a|b)x?)", "(?:\\w(?<=[ab]))", "[ab](?<=[ab])",
+        "(?:[ab](?!x))", "(?:[ab](?:))", "(?:[ab]\\b{g})", "(?:)[ab]", "(?:[ab]|)",
+    };
+
+    static final String[] GRID_BGY_QUANTIFIER = {
+        "{2}", "{2}?", "{2}+", "{1,2}", "{1,2}?", "{1,2}+", "*", "*?", "*+", "+", "+?", "++", "{2,}", "{0,2}",
+        "{2,}?", "{2,}+", "{0,2}+",
+    };
+
+    static final String[] GRID_BGY_SINGLE = {
+        "(?:ab)", "(ab)", "(?>ab)", "(?=ab)ab", "a(?=b)b", "ab(?=c)", "ab(?!x)", "(?<=)ab", "ab(?<=b)",
+        "(?:ab)?", "(?:ab)??", "(?:ab)?+", "(?:ab|x)", "(?:x|ab)", "(?:ab){1}", "(?:ab){1}+", "(?:ab){1}?",
+        "(ab)?+", "a(?:b)?+", "a(?:b|x)?+", "ab", "a[b]", "a(?:b)", "a(b)", "a(?>b)", "a(?:b|x)", "a(?:x|b)",
+        "a(b|x)", "ab?", "ab??", "ab?+", "ab*+", "ab++", "ab{1}+", "a(?:b)*+", "a(?:b)++", "a(?:b)*",
+        "a(?:b)+?", "a\\X", "\\X\\X", "\\X{2}", "(?:\\X){2}", "\\X+?", "a(?:b\\b)", "a(?=b).", "a(?!x).",
+        "(?:a(?=b))b", "(?>a)b", "(?>a)(?>b)", "(?:a)(?:b)", "(a)(b)", "a(?:(?:b))", "a(?:(?:b)|x)",
+        "a(?:(?>b)|x)", "(?:a|x)(?:b|x)", "(?:(?:a|x)b)", "(?:a(?:b|x))", "(?:(?:a|x)(?:b|x))", "a(?:b){1,1}",
+        "a(?:b|x){1}", "a(?:b|x){1}+", "a(?:b|x){1}?", "a(?:b|x){1,2}", "a(?:b|x)?", "a(?:b|x)??",
+    };
+
+    static final String[] GRID_BGY2 = {
+        "ab(?<=a.)", "ab(?<=(?:b))", "ab(?<!x)", "a(?<=a)b", "ab(?=)", "ab(?!)?", "a{1}b", "ab{1}",
+        "a(?:b){1}", "a(?:b){0}b", "a(?:x){0}b", "ab(?:x){0}", "ab(?:x){0}+", "ab(?:x){0}?", "ab(?:x|y){0}",
+        "ab(x){0}", "ab++", "ab*+", "ab?+", "a[b]++", "a\\w{1}+", "a\\w{1,2}+", "a\\w{1}?", "a\\w{1,2}?",
+        "a\\w??", "(ab)\\1{0}", "(a)(?:\\1|b)", "(b)?a(b)", "a\\b{g}b", "ab\\b{g}", "a\\Rb", "ab$", "ab\\b",
+        "ab\\B?", "a(?:)*b", "a(?:x?)*b", "a(?:x?){2}b", "a(?:b)+?", "a(?:b){1,2}?", "a(?:b|x)+?",
+        "(?:a|x)+?b", "a(?:b|x)*?", "a(?=b)(?:b)", "a(?:(?=b)b)", "a(?:b(?=c))", "a(?:b(?=c))?",
+        "a(?:b(?=c))?+", "a(?:b(?=c))??", "a(?>b(?=c))", "a(?:b(?<=b))", "a(?:b(?<=(?=b).))",
+        "ab(?<=(?:a|b){1})", "ab(?<=(?>b))", "ab(?<=b{1})", "ab(?<=b{1}+)", "a(?:b\\b{g})", "a(?:b\\b{g}){1}",
+        "(?:a\\b{g}b)", "a(?:\\b{g}b)", "a(?:\\b{g}b)+", "a(?:\\b{g}b)*", "(?=a)ab", "(?=ab)ab", "(?=abc)ab",
+        "(?!x)ab", "(?=a(?=b))ab", "(?:(?=a)a)b", "a(?:(?!x)b)", "a\\X", "a\\X?", "a\\X*", "a\\X+", "a\\X{1}",
+        "a(?:\\X)", "a(?>\\X)", "a(\\X)", "a(?=\\X)b", "a\\X{0}b", "a[\\x{1F600}b]", "a.", "a(?s:.)",
+        "a\\p{L}", "a\\N{LATIN SMALL LETTER B}", "\\Qab\\E", "a(?i)b", "a(?i:b)", "(?i)ab", "(?iu)ab",
+        "a(?:b|bc)", "a(?:bc|b)", "a(?:b|bc)c?", "(?:a|ab)b?", "a(?>b|bc)", "a(b|bc)",
+    };
+
+    static final String[] GRID_BGY2_SUBJECTS = {
+        "abcd", "ab", "abc",
+    };
+
+    static final String[] GRID_BGC = {
+        ".", "..", "\\X", "(?:.)", "(?:.){1}", ".{1}", "(?=.).", ".(?=.)", "(?>.)", ".(?<=.)", "(.)", "..?",
+        ".+?", "(?:.)+?", "(?:.)?+", ".++", ".{2}", "(?:.){2}", "(?:..)", "\\w", "\\p{M}", "[^x]", "\\R",
+        "(?=..)", "(?=...)", "(?=.)", "(?=.)..", "\\X\\X", "(?:\\X)",
+    };
+
+    static final String[] GRID_BGC_SUBJECTS = {
+        "e\u0301x", "xe\u0301", "\r\nx", "x\r\n", "\uD83D\uDC68\u200D\uD83D\uDC69x", "\u1100\u1161x",
+        "e\u0301\u0302x", "\uD83C\uDDEB\uD83C\uDDF7x",
+    };
+
+    static final String[] GRID_POSSESSIVE = {
+        "(?:a|ab){2}+$", "(?:a|ab){2,}+$", "(?:a|ab)++$", "(?:a|ab)*+$", "(?:a|ab){1,3}+$", "(a|ab){2}+$",
+        "(?:a|ab)?+b$", "(?:a+?){2}+$", "(?:a+?)++$", "(?:a*?b)++$", "(?:ab|a){2}+$", "(?:a|ab){2}+",
+        "(a|ab){2}+", "((?:a|ab)){2}+c", "(?:(a)|(ab)){2}+c", "(?:a|ab){2}+c", "(?:(a|ab)c?){2}+$",
+        "(a+?){2}+$", "(a*?){2}+b", "(?:a|ab|abab){2}+", "(?:(?:a|ab)(?=b)){2}+",
+    };
+
+    static final String[] GRID_STEP_ITEMS = {
+        "\\x{1F600}", "[\\x{1F600}]", "[^a\\x{1F600}]", "[\\x{1F600}-\\x{1F64F}]", "[^\\x{1F600}-\\x{1F64F}]",
+        "\\x{1F600}x", "\uD83D\uDE00", "[\uD83D\uDE00]", "\\x{DE00}", "[\\x{DE00}]", "\\p{So}", "[\\p{So}]",
+        "\uD83D\uDE00", "[\uD83D\uDE00]", "\\N{GRINNING FACE}", "[\\N{GRINNING FACE}]", "[a-\\x{1F600}]",
+        "[\\x{100}-\\x{1F600}]", "(?i)\\x{1F600}", "(?iu)[\\x{1F600}]", "[\\x{D800}-\\x{DFFF}]",
+        "[^\\x{D800}]",
+    };
+
+    static final String[] GRID_CANON_BASES = {
+        "[^\\x{1F600}-\\x{1F64F}]", "[^a]", "[\\x{1F600}]", "[\uD83D\uDE00]", "[^\uD83D\uDE00]",
+        "[^a\\x{1F600}]", "\\x{1F600}|[^a]", "[^a]|\\x{1F600}", "\\p{L}", "\\P{L}", ".", "[^a]{1,3}",
+        "[^\\x{1F600}]{1,3}", "\uD83D\uDE00|[^a]",
+    };
+
+    static final String[] GRID_CANON_SUBJECTS = {
+        "a\uD83D\uDE00b", "\uD83D\uDE00", "\uD83D", "\uDE00x", "x\uDE00", "\uD83D\uDE00\uD83D\uDE00", "\r\n",
+        "i\uD83D\uDE00\r\n", "e\u0301", "\u00E9\u0301",
+    };
+
+    static final String[] GRID_CANON_FLAGS = {
+        "(?iu)(?c)", "(?c)(?iu)", "(?i)(?c)", "(?ic)", "(?iuc)", "(?c)", "(?iu)",
+    };
+
+    static final String[] GRID_CANON_BODIES = {
+        "\\p{Lower}", "\\p{Upper}", "\\p{IsLowercase}", "\\p{Ll}", "[a-z]", "[^A-Z]", "\\p{javaLowerCase}",
+        "\\p{Lower}{2}+", "[\\p{Lower}]", "\\p{IsLatin}", "b", "[b]", "\\p{Alpha}",
+    };
+
+    static final String[] GRID_CANON_CASE_SUBJECTS = {
+        "IB", "ib", "K\u212A\u017Fs", "\u00C9\u00E9",
+    };
+
+    static final String[] GRID_NFD_BASES = {
+        "e", "a", "\u00E9", "\u00EA", "E", "x",
+    };
+
+    static final String[] GRID_NFD_MARKS = {
+        "\u0301", "\u0302", "\u0323", "\u0327", "\u0308",
+    };
+
+    static final String[] GRID_NFD_CLASSES = {
+        "[\u00E9]", "[\u00EA]", "[\u1EBF]", "[\u1EC7]", "[e]", "[^e]", "[^\u00E9]", "[\u0301]", "[\u1EA1]",
+        "[\\p{L}]", "\\p{L}", "[a-z]", "[\u00E0-\u00FF]", "[^x]", "[\u0323]", "\\p{M}", "[e\u0301]",
+        "[\u00E9\u00EA]", "[^\u0301]", "[\u1E17]", "[\u0229]", "[\u1E1D]",
+    };
+
 
     // ---- mode followup ----
 

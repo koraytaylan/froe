@@ -20,17 +20,11 @@ impl<'a> Search<'a> {
         next: Next<'_, 'a>,
     ) -> Outcome {
         match (repeat.iteration, repeat.greed) {
-            (Iteration::FirstWay, _) => self.repeat_first_ways(repeat, at, next),
-            (Iteration::Backtracking, Greed::Possessive) => {
-                let mut reached = None;
-                self.backtracking_iteration(repeat, Greed::Greedy, 0, at, &mut |_, end| {
-                    reached = Some(end);
-                    Ok(true)
-                })?;
-                match reached {
-                    Some(end) => next(self, end),
-                    None => Ok(false),
-                }
+            // A possessive repetition takes each iteration's first way,
+            // even when its body has choices: `(?:a|ab){2}+` does not
+            // match `abab` (probe family `ps`).
+            (Iteration::FirstWay, _) | (Iteration::Backtracking, Greed::Possessive) => {
+                self.repeat_first_ways(repeat, at, next)
             }
             (Iteration::Backtracking, greed) => {
                 self.backtracking_iteration(repeat, greed, 0, at, next)
@@ -49,8 +43,22 @@ impl<'a> Search<'a> {
         at: usize,
     ) -> Result<Option<usize>, super::Abort> {
         let end = self.first_way(&repeat.body, at)?;
-        let unrecorded =
-            !repeat.group && repeat.greed == Greed::Greedy && repeat.maximum == u32::MAX;
+        // `\X*`, a `(?c)` class's `[a]*` and a zero-width atom's `\b+`
+        // record each iteration all
+        // the same (probe families `bgy2` and `bga`: `^a\X*\b{g}c` reads
+        // past the end, `\b+\b{g}` fails inside the text).
+        let unrecorded = !repeat.group
+            && repeat.greed == Greed::Greedy
+            && repeat.maximum == u32::MAX
+            && !matches!(
+                repeat.body,
+                Node::Cluster
+                    | Node::Anchor(_)
+                    | Node::Char {
+                        canonical: true,
+                        ..
+                    }
+            );
         if let Some(end) = end
             && !unrecorded
         {
@@ -83,7 +91,12 @@ impl<'a> Search<'a> {
         let mut position = at;
         for _ in 0..repeat.minimum {
             let Some(end) = self.one_first_way(repeat, position)? else {
-                self.restore_span(direct, entry);
+                // A possessive repetition keeps what its iterations
+                // captured even short of its minimum (probe family
+                // `capt`: `(a){2}+z|` on `ab` reports group 1 at 0-1).
+                if repeat.greed != Greed::Possessive {
+                    self.restore_span(direct, entry);
+                }
                 return Ok(false);
             };
             position = end;
@@ -180,6 +193,10 @@ impl<'a> Search<'a> {
                     position = end;
                     count += 1;
                 }
+                // A lazy `??` comes back for the rest after an empty
+                // iteration too, which recorded where it ended (probe
+                // family `lzb`: `a?\b??a\b{g}` finds `a` in `ab`).
+                Some(end) if repeat.maximum == 1 => return next(self, end),
                 _ => return Ok(false),
             }
         }
@@ -196,8 +213,16 @@ impl<'a> Search<'a> {
     ) -> Outcome {
         let body = &repeat.body;
         if count < repeat.minimum {
+            // A repeated atomic group is one construct repeated, like a
+            // repeated character: an empty iteration still counts towards
+            // the minimum and the iterations after it are tried all the
+            // same (probe family `bgl`: `(?>\b{g}|A){2,}` fails where
+            // `\b{g}` alone holds). Any other group goes on to the rest at
+            // an empty one (probe family `fixed-empty`; full fuzz:
+            // `(||a){1,3}`).
+            let atomic = matches!(repeat.body, Node::Atomic(_));
             return self.run(body, at, &mut |search, end| {
-                if end == at {
+                if end == at && !atomic {
                     next(search, end)
                 } else {
                     search.backtracking_iteration(repeat, greed, count + 1, end, &mut *next)
@@ -212,10 +237,17 @@ impl<'a> Search<'a> {
             if next(self, at)? {
                 return Ok(true);
             }
+            let look = matches!(body, Node::LookAhead { .. } | Node::LookBehind(_));
             self.run(body, at, &mut |search, end| {
                 if end == at {
                     // The rest again, now with the empty iteration's
-                    // groups (fuzz probe: a lazy `()??` before `\1`).
+                    // groups (fuzz probe: a lazy `()??` before `\1`). A
+                    // lookaround's iteration is a completed sub-match
+                    // ending where it started, as with `?` (probe family
+                    // `lzb`: `(?=\w)??\b{g}a` stays inside `ab`).
+                    if look {
+                        search.carried.grapheme_anchor = end;
+                    }
                     next(search, end)
                 } else {
                     search.backtracking_iteration(repeat, greed, further, end, &mut *next)

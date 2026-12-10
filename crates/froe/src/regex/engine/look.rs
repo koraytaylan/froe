@@ -6,7 +6,7 @@
 //! Written clean-room; no JDK or prior-port source consulted.
 
 use super::super::syntax::tree::{Behind, Node};
-use super::atoms::code_point_before;
+use super::atoms::{code_point_at, code_point_before};
 use super::{Abort, Next, Outcome, Search};
 
 impl<'a> Search<'a> {
@@ -46,7 +46,7 @@ impl<'a> Search<'a> {
     /// starts, tried nearest first.
     fn look_behind_matches(&mut self, behind: &'a Behind, at: usize) -> Result<bool, Abort> {
         let starts: Vec<usize> = if behind.by_code_point {
-            self.code_point_starts(at, i64::from(behind.minimum), i64::from(behind.maximum))
+            self.code_point_starts(at, behind.minimum, behind.maximum)
         } else {
             // Java's `int` arithmetic: the window's ends wrap, and the
             // farthest start is bounded below by 0 (spec §6.6).
@@ -71,23 +71,57 @@ impl<'a> Search<'a> {
         Ok(false)
     }
 
-    /// The starts `minimum` to `maximum` code points before `at`.
-    fn code_point_starts(&self, at: usize, minimum: i64, maximum: i64) -> Vec<usize> {
+    /// The starts `minimum` to `maximum` code points before `at`, nearest
+    /// first, as Java's `int`s give them (probe family `lbx`). Each bound
+    /// is turned into units by walking its negation in code points: back
+    /// from `at` (to at most the start) when negative, forward (to at most
+    /// the end) when it wrapped positive, and not at all for `i32::MIN`,
+    /// whose negation is itself. So a maximum that wrapped below 0 reaches
+    /// back as far as the rest of the input is long: `(?<=b{2,3}E*)`, with
+    /// `E` a supplementary character, matches in `bbbbcc` at 4 but not in
+    /// `bbbbc`.
+    fn code_point_starts(&self, at: usize, minimum: i32, maximum: i32) -> Vec<usize> {
+        let nearest = at as i64 - self.code_point_units(at, minimum.wrapping_neg()) as i64;
+        let farthest =
+            (at as i64 - self.code_point_units(at, maximum.wrapping_neg()) as i64).max(0);
         let mut starts = Vec::new();
-        if minimum < 0 || maximum < minimum {
-            return starts;
-        }
         let mut position = at;
-        let mut count = 0_i64;
         loop {
-            if count >= minimum {
+            if (position as i64) < farthest {
+                return starts;
+            }
+            if position as i64 <= nearest {
                 starts.push(position);
             }
-            if count >= maximum || position == 0 {
+            if position == 0 {
                 return starts;
             }
             position -= code_point_before(self.text(), position).1;
-            count += 1;
+        }
+    }
+
+    /// The units `count` code points span from `at`: forward when `count`
+    /// is positive, back when it is negative (other than `i32::MIN`),
+    /// stopping at either end of the input.
+    fn code_point_units(&self, at: usize, count: i32) -> usize {
+        let text = self.text();
+        let mut position = at;
+        if count >= 0 {
+            for _ in 0..count {
+                if position >= text.len() {
+                    break;
+                }
+                position += code_point_at(text, position).1;
+            }
+            position - at
+        } else {
+            for _ in 0..count.wrapping_neg().max(0) {
+                if position == 0 {
+                    break;
+                }
+                position -= code_point_before(text, position).1;
+            }
+            at - position
         }
     }
 }

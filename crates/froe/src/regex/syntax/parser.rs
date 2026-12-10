@@ -32,6 +32,10 @@ pub(super) struct Parser<'s> {
     pub(super) nesting: usize,
     pub(super) has_backreference: bool,
     pub(super) steps_by_code_point: bool,
+    /// A lookbehind's "no obvious maximum" error, reported once the
+    /// quantifier after the lookbehind has been read: an error in that
+    /// quantifier comes first (full fuzz: `(?<!a*?a*?){1,?`).
+    deferred: Option<RegexError>,
 }
 
 /// One parsed atom, before a quantifier is applied.
@@ -57,6 +61,7 @@ impl<'s> Parser<'s> {
             nesting: 0,
             has_backreference: false,
             steps_by_code_point: false,
+            deferred: None,
         }
     }
 
@@ -213,6 +218,9 @@ impl<'s> Parser<'s> {
                 Atom::Node(node) => {
                     run.flush(&mut items);
                     items.push(self.quantifier_of(node, group)?);
+                    if let Some(error) = self.deferred.take() {
+                        return Err(error);
+                    }
                 }
                 Atom::Nothing => {
                     run.flush(&mut items);
@@ -255,8 +263,24 @@ impl<'s> Parser<'s> {
             '[' => {
                 self.at += 1;
                 let canonical = self.flags.has(Flags::CANON_EQ);
+                let start = self.at;
                 let (set, wide) = self.class()?;
-                self.note_set(wide);
+                // Under `(?c)` only a supplementary character written as
+                // itself, or a `\P` escape, makes `find` step by code point
+                // (probe families `cn1` and `stp`: `(?c)[^\x{1F600}]` and
+                // `(?c)[^\p{L}]` match a lone low surrogate, `(?c)[^😀]`
+                // and `(?c)[\P{L}]` do not).
+                if canonical {
+                    let end = self.at.min(self.text.len());
+                    if self.text[start.min(end)..end]
+                        .iter()
+                        .any(|element| element.raw_supplementary)
+                    {
+                        self.steps_by_code_point = true;
+                    }
+                } else {
+                    self.note_set(wide);
+                }
                 Ok(Atom::Node(Node::Char {
                     set,
                     wide,
@@ -296,6 +320,8 @@ impl<'s> Parser<'s> {
             }
             '?' | '*' | '+' => {
                 self.at += 1;
+                // As after nothing: the index lands after `(?x)` whitespace.
+                self.skip_ignorable();
                 Err(self.error(format!(
                     "Dangling meta character '{}'",
                     char::from_u32(point).unwrap_or('?')
@@ -327,7 +353,8 @@ impl<'s> Parser<'s> {
     /// Records a one-character construct whose set reaches past the BMP:
     /// `find()` then steps by code point (spec §5.3).
     pub(super) fn note_set(&mut self, wide: bool) {
-        if wide {
+        // Under `(?c)` only `\P` steps (see `property`).
+        if wide && !self.flags.has(Flags::CANON_EQ) {
             self.steps_by_code_point = true;
         }
     }
@@ -359,7 +386,10 @@ impl<'s> Parser<'s> {
         self.at += 1;
         let kind = self.next_point();
         match char::from_u32(kind).unwrap_or('\0') {
-            ':' => Ok(Atom::Node(self.closed_expression()?)),
+            ':' => {
+                let body = self.closed_expression()?;
+                Ok(Atom::Node(wrapped(body)))
+            }
             '=' | '!' => {
                 let body = self.closed_expression()?;
                 Ok(Atom::Node(Node::LookAhead {
@@ -395,13 +425,23 @@ impl<'s> Parser<'s> {
         let kind = self.next_point();
         if kind == u32::from('=') || kind == u32::from('!') {
             let start = self.at;
-            let body = self.closed_expression()?;
-            let window = analysis::lookbehind_window(&body).ok_or_else(|| {
-                self.error_at(
-                    "Look-behind group does not have an obvious maximum length",
-                    self.at as i64 - 2,
-                )
-            })?;
+            let body = self.expression()?;
+            let window = analysis::lookbehind_window(&body);
+            // Without its `)` the lookbehind is measured first (full fuzz:
+            // `(?<=a*?a*?` has no obvious maximum, at the last index).
+            let message = "Look-behind group does not have an obvious maximum length";
+            if !self.peek_is(')') {
+                if window.is_none() {
+                    return Err(self.error_at(message, self.at as i64 - 1));
+                }
+                self.at += 1;
+                return Err(self.error("Unclosed group"));
+            }
+            self.at += 1;
+            let window = window.unwrap_or_else(|| {
+                self.deferred = Some(self.error_at(message, self.at as i64 - 2));
+                (0, 0)
+            });
             let by_code_point = self.text[start.min(self.text.len())..]
                 .iter()
                 .any(|element| element.raw_supplementary);
@@ -461,7 +501,7 @@ impl<'s> Parser<'s> {
             match char::from_u32(point).unwrap_or('\0') {
                 '-' if !clearing => clearing = true,
                 ')' => return Ok(Atom::Nothing),
-                ':' => return Ok(Atom::Node(self.closed_expression()?)),
+                ':' => return Ok(Atom::Node(wrapped(self.closed_expression()?))),
                 _ => return Err(self.error("Unknown inline modifier")),
             }
         }
@@ -479,7 +519,9 @@ impl<'s> Parser<'s> {
     /// and `+` there are dangling.
     fn quantifier_after_nothing(&mut self) -> Result<Node, RegexError> {
         if self.peek_is('{') {
-            return self.quantifier(Node::Empty);
+            // A flags-only group counts as an empty group: `(?ms){1,}`
+            // repeats as `(?:){1,}` does (probe family `bge`).
+            return self.quantifier_of(Node::Empty, true);
         }
         let point = self.next_point();
         // Under `(?x)` the index lands after the whitespace that follows
@@ -527,9 +569,32 @@ impl<'s> Parser<'s> {
         } else {
             Greed::Greedy
         };
-        // `?` on a group is a full backtracking choice (spec §6.4).
-        let iteration = if maximum == 1 && element.point == u32::from('?') && group {
+        // `?` on a group is a full backtracking choice (spec §6.4); on a
+        // lookaround it is the one-way `{0,1}` (probe family `bga`:
+        // `(?!a)?\b{g}` fails inside the text), but a lazy `??` or
+        // `{0,1}?` on one still comes back to try it (probe family `lzq`:
+        // `(?=(a))??\1` matches `a`; `(?=(a))*?\1` does not).
+        let look = matches!(node, Node::LookAhead { .. } | Node::LookBehind(_));
+        let optional_group = element.point == u32::from('?') && group && !look;
+        let lazy_look = look && greed == Greed::Lazy;
+        let iteration = if maximum == 1 && (optional_group || lazy_look) {
             Iteration::Backtracking
+        } else if !group
+            && matches!(
+                node,
+                Node::Cluster
+                    | Node::Char {
+                        canonical: true,
+                        ..
+                    }
+            )
+        {
+            // `\X` alone has one way to match, and each iteration is a
+            // completed sub-match (probe family `bgy`: `\X{2}\b{g}` fails
+            // before the end, `(?:\X){2}\b{g}` does not); so has a `(?c)`
+            // class (probe family `cbg`: `(?c)[^\d]*\b{g}s` reads past the
+            // end of `ss`).
+            Iteration::FirstWay
         } else {
             analysis::iteration_of(&node)
         };
@@ -567,12 +632,14 @@ impl<'s> Parser<'s> {
             } else {
                 u32::MAX
             };
-            if maximum != u32::MAX && maximum < minimum {
-                return Err(self.error("Illegal repetition range"));
-            }
         }
+        // An unclosed closure is reported before a reversed range (full
+        // fuzz: `a{1,00*`).
         if point != u32::from('}') {
             return Err(self.error("Unclosed counted closure"));
+        }
+        if maximum != u32::MAX && maximum < minimum {
+            return Err(self.error("Illegal repetition range"));
         }
         Ok((minimum, maximum))
     }
@@ -628,5 +695,19 @@ impl LiteralRun {
             fold,
             by_code_point,
         });
+    }
+}
+
+/// The body of `(?:…)` or `(?i:…)`. A group inside is no longer the
+/// repeated construct itself: a repetition does not restore its captures
+/// (probe families `capt` and `cge`), a lookbehind does not measure an
+/// atomic group as one shape (probe family `lbn`) and `?` on a wrapped
+/// lookaround is a group's backtracking choice (probe family `bga`).
+fn wrapped(body: Node) -> Node {
+    match body {
+        Node::Capture { .. } | Node::Atomic(_) | Node::LookAhead { .. } | Node::LookBehind(_) => {
+            Node::Sequence(vec![body])
+        }
+        body => body,
     }
 }

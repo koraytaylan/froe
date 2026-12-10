@@ -384,7 +384,7 @@ Copy this section for each work package.
   residual divergences.
 - **Probe programs** (`crates/froe/tests/fixtures/clean-room/wp7-regex/`):
   - `RegexProbe.java` (`cases`, `case`, `props`, `lookbehind`,
-    `followup`, `fuzz SEED COUNT`);
+    `followup`, `grids`, `fuzz SEED COUNT`);
   - `RegexDataProbe.java` (`scripts`, `blocks`, `names`, `lookups`,
     `casing`, `graph`, `graph-fuzz SEED COUNT`): the data the engine is
     built from.
@@ -400,6 +400,7 @@ Copy this section for each work package.
   | `props.tsv.gz` | 255 | Membership dumps of every property and shorthand |
   | `lookbehind.tsv.gz` | 133,342 | Which lookbehind bodies have an obvious maximum: 22 quantifiers × 11 units, alone, in pairs, nested and in alternations |
   | `followup.tsv` | 238 | Questions the seeded fuzz raised: quotes, `&&`, lookbehind measuring, `(?c)`, empty iterations |
+  | `grids.tsv.gz` | 56,819 | Follow-up grids that pinned the full-fuzz residue: `&&` operands, nested lookbehind maxima, repeated captures, `\b{g}` anchors, `(?c)` over decomposed input, `find`'s minimum length, code-point lookbehind windows, lazy lookarounds, class escapes, code-point stepping |
   | `fuzz-seed-20261212.tsv.gz` | 16,582 | 1,500 seeded patterns over several subjects, seed 20261212; the committed subset |
   | `data-scripts.tsv`, `data-blocks.tsv.gz`, `data-names.tsv.gz`, `data-lookups.tsv`, `data-casing.tsv`, `data-graph.tsv.gz` | 619; 2,207; 34,903; 749; 309; 2,708 | The data dumps |
   | `data-graph-fuzz-seed-20261213.tsv.gz` | 20,000 | Seeded grapheme-cluster strings, seed 20261213 |
@@ -409,8 +410,8 @@ Copy this section for each work package.
   lines) and `corpus.tsv`.
 - **Local parity run (not committed):** `RegexProbe.java fuzz 1 95000`,
   seed 1, gave 1,035,980 rows (sha256 `0452e0dd…77db42a32`).
-  froe agrees on all but 182 rows (92 distinct patterns; see
-  `questions/wp7.md`, Residual divergences).
+  `RegexProbe.java fuzz 2 95000`, seed 2, gave 1,036,095 rows (sha256
+  `8206745d…d70b9ae0`). froe agrees on every row of both (2026-12-11).
   (`full_fuzz_agrees_with_the_jdk`, `FROE_REGEX_FUZZ_FULL`, ignored by
   default.)
 - **Decided refusals** (`RegexError::TooComplex(Limit::…)`, spec §9):
@@ -422,9 +423,7 @@ Copy this section for each work package.
     `stack-class`, `stack-nest`); no other committed row is refused.
   - `Limit::Nesting`: groups or classes nested deeper than 100.
   - `Limit::Length`: an input longer than a Java string can be.
-- **Divergences:** four classes whose `&&` right operand is a nested class
-  followed by `&` or by another `&&` (`fu-class/16`, `fu-class2/44`,
-  `fu-class2/56`, `fu-class2/58`; see `questions/wp7.md`). Patterns with
+- **Divergences:** none in any committed or local corpus. Patterns with
   lone surrogates compile (`Pattern::compile_utf16`), but a syntax error
   in one is not compared: froe's message text is a Rust string and shows
   the surrogate as U+FFFD.

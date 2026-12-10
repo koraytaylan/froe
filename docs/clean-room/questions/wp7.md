@@ -44,6 +44,18 @@ Case ids name rows of the vector files: `cases.tsv.gz` (families such as
 | §4: "Dangling meta character" index | full fuzz (local) | Under `(?x)` a dangling `?`, `*` or `+` with no atom before it is reported after the whitespace that follows it. | No |
 | §6.3: a possessive repetition gives nothing back | full fuzz (local) | When what follows a possessive repetition fails, the captures it made stay set for the next alternative (`()*+X\|` reports group 1 at `0-0`). | No |
 | §6.3/§6.4: an empty iteration ends the repetition | `fu-run/1`–`15` | A possessive repetition keeps the captures of its final empty iteration (`()*+` gives group 1 `0-0`); a greedy one does not (`()*`). A lazy optional group retries the rest after an empty iteration (`()??\1` matches), but a lazy `*?` on a fixed-path group does not (`()*?\1` fails). | No |
+| §10.1: `find()` skips starts too close to the end | `grids.tsv.gz` `mlx` | The minimum length counts code points: a supplementary character counts 1, written raw or escaped. A group with choices repeated greedily or lazily (`*`, `+`, any `{…}` but `?`, `??` and `{0,1}`; even `{0}`) counts 0, and nothing after it in the same branch counts either: `zz(?:x?y){1,}zz` counts 2, `(?:q\|(?:x?y){1,})zz` counts 2, `(?>(?:x?y){1,}zz)zz` counts 2 (`\b{g}a{0,9}+` before each, subjects of `a`s). | No |
+| §6.6: lookbehind windows | `grids.tsv.gz` `lbx`, `lbs` | In a pattern with a raw supplementary literal, each window bound is turned into units by walking its negation in code points from the lookbehind's position: back when negative, forward to the end of the input when a wrapped maximum makes it positive, and not at all for `i32::MIN`. So `(?<=b{2,3}😀*)` matches in `bbbbcc` at 4 but not in `bbbbc`, and `(?<=b{1,1}😀*)` never matches. | No |
+| §6.6: alternation maxima | `grids.tsv.gz` `lbw3`, `lbm` | The widest branch is found from −1, not 0: branches that all wrapped below 0 leave −1. Repeated, such a body has no obvious maximum unless something else in the body adds to its maximum: `(?<=(?:(?>b+a\|xy+)){1}+)` fails, `(?<=(?:(?>b+a\|xy+)B){1}+)` and `(?<=(?:(?>b+a\|xy+)(?>b+a\|xy+))++)` compile. `(?<=a*?}\|A*b)` never matches, though `(?<=a*?})` matches after `}`. | No |
+| §6.6: `{0,1}` measures as `?` | `grids.tsv.gz` `lbw3` | `{0,1}+` measures its body in line, as `?+` does: `(?<=(?:(?>b+a)B){0,1}+)` compiles. | No |
+| §6.6: `\X` and `(?c)` classes in a lookbehind | `grids.tsv.gz` `lbg` | They count at least 1 and at most 0, so a body holding one tries no start at all: `(?<!a()*+\X)` never sets group 1. | No |
+| §6.9: `\b{g}` after a repeated `(?c)` class | `grids.tsv.gz` `cbg` | A `(?c)` class repeated by `*`, `+` or a range records each iteration's end, as `\X*` does: `(?c)[^\d]*\b{g}s` reads past the end of `ss`. | No |
+| §6.4/§6.5: lazy optional lookarounds and anchors | `grids.tsv.gz` `lzq`, `lzb` | `??` and `{0,1}?` on a lookaround or an anchor try the rest first, then come back for one iteration, which records where it ended: `(?=(a))??\1` matches `a`, `a?\b??a\b{g}` finds `a` in `ab`. `*?` and `{0,2}?` on a lookaround never come back: `(?=(a))*?\1` does not match. | No |
+| §3.5: a quantifier after a flag group | `grids.tsv.gz` `bge` | `(?ms){1,}` repeats an empty group, as `(?:){1,}` does: `a(?ms){1,}\b{g}` finds nothing in `ab`. | No |
+| §6.4: an empty iteration of a repeated group | `grids.tsv.gz` `bgl`, full fuzz (local) | Below the minimum, an empty iteration of an atomic group counts and the next iteration is tried: `(?>\b{g}\|A){2,}` matches the empty string at 0 in `xxx`. Any other group goes on to the rest: `(\|\|a){1,3}` matches. | No |
+| §6.6: an unclosed lookbehind | full fuzz (local) | The body of a lookbehind cut off by the end of the pattern is measured first: with no obvious maximum the error is that, at the last index, ahead of "Unclosed group". A closed lookbehind with no obvious maximum is reported only after the quantifier that follows it parses. | No |
+| §3.3: classes | full fuzz (local), `grids.tsv.gz` `cls`, `esc`, `cde` | `\v` before `-` is U+000B (`[\v-]`, `[\v-[b]]`). A range ending in `\1`–`\9` is "Illegal/unsupported escape sequence". `[&&` at the end of the pattern is "Unclosed character class". The four `&&` cases left over from the second session (`fu-class/16`, `fu-class2/44`, `fu-class2/56`, `fu-class2/58`) follow the operand rules the `cls` grid pins down. | No |
+| §4: counted closures | full fuzz (local) | "Unclosed counted closure" is reported before "Illegal repetition range". | No |
 
 ## Residual divergences
 
@@ -70,3 +82,14 @@ These are known; the tests list them explicitly
   bookkeeping in nested possessive or lazy repetitions. None of the
   committed families (`cases`, the `fuzz` subset, `lookbehind`, `followup`,
   matcher vectors, corpus) diverges.
+
+## Follow-up (third session, 2026-12-11): residual divergences closed
+
+The residual divergences above are closed. The rows added to the
+corrections table give the rules; `grids.tsv.gz` (56,819 rows) now pins
+each of them. The `&&` cases are replayed with no exception list
+(`RESIDUAL_FOLLOWUPS` is gone).
+
+- Full fuzz, run locally and not committed: seed 1 (1,035,980 rows) and
+  a new seed 2 (`RegexProbe.java fuzz 2 95000`, 1,036,095 rows) both
+  agree on every row.

@@ -81,16 +81,14 @@ fn fresh_window(node: &Node) -> Option<Window> {
 
 fn add_window(window: &mut Window, node: &Node) -> Option<()> {
     match node {
-        // Under `(?c)` a class or property measures as `\X` does: nothing
-        // (probe family `fu-canon`; spec §6.6 `(?<=\X)`).
-        Node::Empty
-        | Node::Anchor(_)
-        | Node::LookAhead { .. }
-        | Node::LookBehind(_)
-        | Node::Cluster
+        Node::Empty | Node::Anchor(_) | Node::LookAhead { .. } | Node::LookBehind(_) => {}
+        // Under `(?c)` a class or property measures as `\X` does: at least
+        // one and at most none, so no start is tried (probe families
+        // `fu-canon` and `lbg`: `(?<!a()*+\X)` never sets group 1).
+        Node::Cluster
         | Node::Char {
             canonical: true, ..
-        } => {}
+        } => window.wrapping_add(1, 0),
         Node::Text { points, .. } => {
             let length = points.len() as i32;
             window.wrapping_add(length, length);
@@ -123,7 +121,14 @@ fn add_window(window: &mut Window, node: &Node) -> Option<()> {
                     },
                 });
             }
-            let range = range.unwrap_or_default();
+            let mut range = range.unwrap_or_default();
+            // The widest branch is found from -1 up: branches that all
+            // wrapped below 0 leave a maximum of -1 (probe families `lbm`:
+            // `(?<=a*?}|A*b)` never matches, `(?<=a*?})` matches after `}`;
+            // `lbw3`: `(?<=(?>b+a|xy+){1}+)` has no obvious maximum, but
+            // `(?<=(?:(?>b+a|xy+)B){1}+)` and `(?<=(?:AA)++)`, with `A`
+            // that alternation, do).
+            range.maximum = range.maximum.max(-1);
             window.wrapping_add(range.minimum, range.maximum);
             window.mark = window.maximum;
         }
@@ -141,9 +146,14 @@ fn count(bound: u32) -> i32 {
 }
 
 fn add_repeat_window(window: &mut Window, repeat: &Repeat) -> Option<()> {
-    if repeat.maximum == 1 && !repeat.counted {
-        if repeat.greed == Greed::Possessive {
-            // `?+` measures its body in line, as a plain group would.
+    // `{0,1}` measures as `?` does (probe family `lbo`: `(?<=(?:c|d){0,1})`
+    // compiles, `(?<=(?:c|d){0,2})` does not).
+    let optional = !repeat.counted || repeat.minimum == 0;
+    if repeat.maximum == 1 && optional {
+        if repeat.greed == Greed::Possessive || matches!(repeat.body, Node::Atomic(_)) {
+            // `?+`, and `?` on an atomic group, measure the body in line, as
+            // a plain group would (probe family `lbo`: `(?<=a(?>c*?)?)` has
+            // no obvious maximum, `(?<=a*(?>a)?)` and `(?<=a(?:c*?)?)` do).
             let (minimum, mark) = (window.minimum, window.mark);
             add_window(window, &repeat.body)?;
             window.minimum = minimum;
@@ -151,15 +161,19 @@ fn add_repeat_window(window: &mut Window, repeat: &Repeat) -> Option<()> {
         } else {
             // `?` and `??` measure their body on its own.
             let body = fresh_window(&repeat.body)?;
-            window.wrapping_add(0, body.maximum);
-            if repeat.group
+            let plain_group = repeat.group
                 && !matches!(
                     repeat.body,
                     Node::Atomic(_) | Node::LookAhead { .. } | Node::LookBehind(_)
-                )
-            {
-                // An optional plain group is a choice, like an alternation.
+                );
+            if plain_group {
+                // An optional plain group is a choice, like an alternation
+                // with an empty branch: its widest branch is found from 0
+                // up (probe family `lbw`: `(?<=(?:}0*)?a?+)` matches at 0).
+                window.wrapping_add(0, body.maximum.max(0));
                 window.mark = window.maximum;
+            } else {
+                window.wrapping_add(0, body.maximum);
             }
         }
         return Some(());
@@ -177,8 +191,12 @@ fn add_repeat_window(window: &mut Window, repeat: &Repeat) -> Option<()> {
         );
         return Some(());
     }
-    if repeat.group && repeat.greed != Greed::Possessive && !is_fixed(&repeat.body) {
-        // A group with choices repeated greedily or lazily.
+    let atomic = matches!(repeat.body, Node::Atomic(_));
+    if repeat.group && repeat.greed != Greed::Possessive && !atomic && !is_fixed(&repeat.body) {
+        // A group with choices repeated greedily or lazily; an atomic group
+        // repeated itself has one shape, one nested deeper does not (probe
+        // family `lbn`: `(?<=(?>a|bc){2})` compiles, `(?<=((?>a|bc)){2})`
+        // does not).
         return None;
     }
     // The rest multiply and add in wrapping `int`s, and have no obvious
@@ -203,7 +221,6 @@ fn is_fixed(node: &Node) -> bool {
         | Node::LineBreak
         | Node::Anchor(_)
         | Node::BackReference { .. }
-        | Node::Atomic(_)
         | Node::LookAhead { .. }
         | Node::LookBehind(_) => true,
         // `\X` and `(?c)` classes match a varying number of code points.
@@ -212,7 +229,7 @@ fn is_fixed(node: &Node) -> bool {
         }
         | Node::Cluster
         | Node::Alternation(_) => false,
-        Node::Capture { body, .. } => is_fixed(body),
+        Node::Capture { body, .. } | Node::Atomic(body) => is_fixed(body),
         Node::Sequence(items) => items.iter().all(is_fixed),
         Node::Repeat(repeat) => repeat.minimum == repeat.maximum && is_fixed(&repeat.body),
     }
@@ -227,7 +244,7 @@ pub(super) fn finish(source: &str, parsed: Parsed) -> Program {
     }
     let steps_by_code_point = parsed.steps_by_code_point || has_unicode_literal(&root);
     let anchored_at_start = starts_with_text_start(&root);
-    let minimum_length = minimum_length(&root);
+    let minimum_length = minimum_length(&root).0;
     Program {
         source: source.to_owned(),
         root,
@@ -240,26 +257,61 @@ pub(super) fn finish(source: &str, parsed: Parsed) -> Program {
     }
 }
 
-/// The fewest UTF-16 units a match of `node` spans.
-fn minimum_length(node: &Node) -> usize {
+/// The length `find` takes as the fewest units a match spans, which no
+/// start closer to the end than that is tried, and whether the measure
+/// stopped short (probe family `mlx`). Java counts code points, so a
+/// supplementary character counts 1 (`\u{1F600}\u{1F600}` counts 2), and
+/// stops at a group with choices repeated greedily or lazily: it counts 0
+/// and nothing after it in the same branch counts either (`zz(?:x?y)+zz`
+/// counts 2, `(?:q|(?:x?y)+)zz` counts 2).
+fn minimum_length(node: &Node) -> (usize, bool) {
     match node {
-        Node::Text { points, .. } => points
-            .iter()
-            .map(|&point| if point >= 0x1_0000 { 2 } else { 1 })
-            .sum(),
-        Node::Char { .. } | Node::LineBreak | Node::Cluster => 1,
-        Node::Capture { body, .. } | Node::Atomic(body) => minimum_length(body),
-        Node::Sequence(items) => items.iter().map(minimum_length).sum(),
-        Node::Alternation(branches) => branches.iter().map(minimum_length).min().unwrap_or(0),
-        Node::Repeat(repeat) => {
-            minimum_length(&repeat.body).saturating_mul(repeat.minimum as usize)
+        Node::Text { points, .. } => (points.len(), false),
+        Node::Char { .. } | Node::LineBreak | Node::Cluster => (1, false),
+        Node::Capture { body, .. } => minimum_length(body),
+        Node::Atomic(body) => (minimum_length(body).0, false),
+        Node::Sequence(items) => {
+            let mut total = 0usize;
+            for item in items {
+                let (length, stopped) = minimum_length(item);
+                total = total.saturating_add(length);
+                if stopped {
+                    return (total, true);
+                }
+            }
+            (total, false)
         }
+        Node::Alternation(branches) => (
+            branches
+                .iter()
+                .map(|branch| minimum_length(branch).0)
+                .min()
+                .unwrap_or(0),
+            false,
+        ),
+        Node::Repeat(repeat) if is_loop(repeat) => (0, true),
+        Node::Repeat(repeat) => (
+            minimum_length(&repeat.body)
+                .0
+                .saturating_mul(repeat.minimum as usize),
+            false,
+        ),
         Node::Empty
         | Node::Anchor(_)
         | Node::BackReference { .. }
         | Node::LookAhead { .. }
-        | Node::LookBehind(_) => 0,
+        | Node::LookBehind(_) => (0, false),
     }
+}
+
+/// A group with choices repeated greedily or lazily (not `?`): Java runs
+/// it as a loop over the group rather than a repetition of one shape.
+fn is_loop(repeat: &Repeat) -> bool {
+    repeat.group
+        && !(repeat.minimum == 0 && repeat.maximum == 1)
+        && repeat.greed != Greed::Possessive
+        && !matches!(repeat.body, Node::Atomic(_))
+        && !is_fixed(&repeat.body)
 }
 
 /// Gives each unbounded greedy repetition with choices that is not inside

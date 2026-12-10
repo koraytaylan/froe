@@ -322,6 +322,31 @@ pub(super) fn unicode_case_matches(member: u32, point: u32) -> bool {
     !caseless && case_key(point) == case_key(member)
 }
 
+/// Whether a code point below U+0100 matches, under `iu`, some code point
+/// at or above U+0100 (`k` and U+212A, `s` and U+017F, `ÿ` and U+0178).
+pub(super) fn has_wide_case_partner(point: u32) -> bool {
+    static TABLE: std::sync::OnceLock<[bool; 0x100]> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = [false; 0x100];
+        let mut by_key: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+        for low in 0..0x100 {
+            by_key.entry(case_key(low)).or_default().push(low);
+        }
+        for candidate in 0x100..=0x10_FFFF {
+            let Some(lows) = by_key.get(&case_key(candidate)) else {
+                continue;
+            };
+            for &low in lows {
+                if unicode_case_matches(low, candidate) {
+                    table[low as usize] = true;
+                }
+            }
+        }
+        table
+    });
+    table.get(point as usize).copied().unwrap_or(false)
+}
+
 fn range_contains(low: u32, high: u32, fold: Fold, point: u32) -> bool {
     let inside = |candidate: u32| (low..=high).contains(&candidate);
     if inside(point) {

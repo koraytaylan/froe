@@ -50,13 +50,23 @@ impl Parser<'_> {
             _ => {
                 return Ok(match self.escape_value(letter)? {
                     ClassEscape::Point(point) => {
-                        if point >= 0x1_0000 || (0xD800..0xE000).contains(&point) {
+                        if (point >= 0x1_0000 || (0xD800..0xE000).contains(&point))
+                            && !self.flags.has(Flags::CANON_EQ)
+                        {
                             self.steps_by_code_point = true;
                         }
                         Atom::Node(self.literal_node(point))
                     }
                     ClassEscape::Set(set, wide) => {
                         self.note_set(wide);
+                        if self.flags.has(Flags::CANON_EQ)
+                            && matches!(char::from_u32(letter), Some('D' | 'S' | 'W' | 'H' | 'V'))
+                        {
+                            // Outside a class these step under `(?c)` too
+                            // (probe family `stq`: `(?c)\W` does, `(?c)[\W]`
+                            // does not).
+                            self.steps_by_code_point = true;
+                        }
                         // `(?c)` reaches `\p` and `\P` but not the
                         // shorthands `\d`, `\s`, `\w`, `\h`, `\v` (full
                         // fuzz probe: `(?c)\W` finds `\r` in `\r\n`).
@@ -149,6 +159,13 @@ impl Parser<'_> {
                 };
             }
         };
+        // Under `(?c)` a `\P`, in a class or not, makes `find` step by code
+        // point, unlike every other set (probe families `stp` and `stq`;
+        // for `\D`, `\S`, `\W`, `\H` and `\V` outside a class see
+        // `escape`).
+        if self.flags.has(Flags::CANON_EQ) && letter == u32::from('P') {
+            self.steps_by_code_point = true;
+        }
         Ok(ClassEscape::Set(set, wide))
     }
 
@@ -186,6 +203,9 @@ impl Parser<'_> {
                 Err(self.error("Illegal character range"))
             }
             'v' => Ok(0x0B),
+            // A back-reference digit cannot end a range (probe family
+            // `cde`: `[a-\3]`).
+            '1'..='9' => Err(self.error("Illegal/unsupported escape sequence")),
             _ => match self.single(letter)? {
                 Single::Point(point) => Ok(point),
                 Single::Other => Err(self.error("Illegal/unsupported escape sequence")),
