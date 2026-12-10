@@ -29,7 +29,8 @@
 //! `ArrayUtil.oversize(minSize, 1)` on a 64-bit JVM (the image's) rounds
 //! `minSize + max(minSize >> 3, 3)` up to a multiple of 8.
 
-use super::java_deflater::{CompressionLevel, Deflater, FlushMode, Wrapper};
+use super::Wrapper;
+use super::deflater::{CompressionLevel, Deflater, FlushMode};
 
 /// The size of `DeflateCompressor.compressed` before any growth.
 const INITIAL_OUTPUT_LENGTH: usize = 64;

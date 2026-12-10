@@ -23,6 +23,7 @@ wait for the package to land.
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11 (see "WP12 follow-up"); its review is pending |
+| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
 
 ## Detail template
 
@@ -1784,3 +1785,130 @@ Copy this section for each work package.
   two `Write`s of the new file) and no `git show`, `git log -p`,
   `git blame` or `git cat-file`; the only `git diff` runs were `--check`
   and `--cached --stat`. The same holds for the deleted `external.rs`.
+
+## WP6 — `java.util.zip` drivers (R12–R15)
+
+- **Spec:** spec-java-zip.md (§2 Inflater, §3 ZipInputStream with its
+  InflaterInputStream and PushbackInputStream behaviour, §4
+  BufferedInputStream, §5 Deflater). The zlib 1.3.1 engine under
+  `zlib/{inflate,deflate,trees}` and `checksum.rs` is upstream-licensed and
+  was kept; it was read as the spec allows.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-11, on base `e4733db8`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes.
+  - `inventory.md` was read only for the R12–R15 rows (paths, names,
+    callers) and the §6 note on entry names.
+  - The cut-over commit `31ac6efa` deleted `zlib/java_inflater.rs`,
+    `zlib/java_deflater.rs`, `tika/zip/stream.rs`, `tika/zip/mod.rs` and
+    `tika/zip/buffered.rs` (with their in-file tests) with `git rm`,
+    unopened. Only their line counts (`wc -l`) were looked at before the
+    deletion. No `git show`, `git log -p`, `git blame` or diff of them was
+    run.
+  - The quarantined parts of `docs/analysis/zlib-deflate.md` and
+    `docs/analysis/tika-zipdocs.md` were not opened (neither file was
+    opened at all).
+  - The API was learned from compiler errors and from the callers, opened
+    by explicit path:
+    - the kept zlib files `zlib/mod.rs`, `inflate/mod.rs`,
+      `deflate/mod.rs`, `lucene.rs`, `vector_tests.rs` and
+      `vector_inputs.rs`;
+    - `tika/zip/tests.rs`, `tika/odf/support.rs`, `tika/anpa/section.rs`,
+      `tika/pdf/filter/flate.rs`, `index/lucene/term_lookup/compressed.rs`
+      and `tests/lucene_language/inflate.rs`.
+  - After the cut-over, one recursive `grep` ran over the kept zlib engine
+    directories (`zlib/{deflate,trees,inflate}`) for module paths. It did
+    not cover the rest of `crates/froe/src`.
+  - Public references were used from the implementer's knowledge, and no
+    web page was fetched. They were the Java SE 21 Javadoc contracts of the
+    classes, RFC 1950/1951, the zlib manual and PKWARE APPNOTE §4.3.7,
+    §4.3.9 and §4.5.3.
+- **Incidental exposure:** none.
+- **What replaced what:**
+  - `zlib/inflater.rs` (`Inflater`, `InflateError`, `InflateOutcome`, the
+    whole-input `inflate`) and `zlib/deflater.rs` (`Deflater`,
+    `CompressionLevel`, `FlushMode`) are thin drivers over the kept
+    engine. `Wrapper` moved into `zlib/mod.rs`.
+  - `tika/zip/` is split into:
+    - `source.rs`: the source and `PushbackInputStream`, 512 bytes;
+    - `stream.rs`: `ZipInputStream` with its `InflaterInputStream`
+      behaviour;
+    - `name.rs`: entry names, decoded through `crate::java_charset`'s
+      UTF-8 reporting decoder;
+    - `buffered.rs`: the `BufferedInputStream` model and `BufferedEntry`.
+  - `odf/support.rs` now reads a whole entry with
+    `ZipInputStream::read_to_end`.
+  - The malformed-name bug in inventory §6 is fixed: the class and message
+    now match Java.
+- **Questions asked:** none. The points settled by probe and three
+  corrections to the spec are in `questions/wp6.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp6-zip/ZipProbe.java`.
+  It uses only the public API:
+  - `ZipInputStream` over a recording `InputStream`;
+  - `Inflater`, `Deflater`, `BufferedInputStream`, `CRC32`.
+
+  Traces longer than 300 tokens keep the first 300 and fold the rest into
+  a count and CRC-32 (the same in the Rust replay).
+- **Vector files** (all in `wp6-zip/vectors.manifest`; all conform):
+  - `zip.tsv.gz`: 5,623 hand-built archives. Each archive is read with
+    read sizes 1, 7, 512, 8192, mixed, skip-all and skip-odd. The
+    archives cover:
+    - local headers, STORED and DEFLATED entries, data descriptors with
+      and without a signature, and ZIP64 extras and descriptors;
+    - bad CRCs, sizes and signatures, unknown methods, and the encrypted
+      flag;
+    - truncation at every byte of several archives.
+  - `names.tsv.gz`: 152,584 entry names:
+    - every 1- and 2-byte name;
+    - 3- and 4-byte names over 22 leads × 14 tails;
+    - mixed prefixes and suffixes, with flag bit 11 set and clear;
+    - 20,000 seeded random names.
+  - `inflater.tsv.gz`: 3,367 call-by-call traces (raw and zlib), covering
+    chunked `setInput` and output buffers of 0, 1, 7, 512, 1024 and
+    65,536 bytes, corrupt bytes at many offsets, every 2-byte zlib header, a preset-dictionary header (`needsDictionary`, adler) and `reset`.
+  - `deflater.tsv.gz`: 163 scripts. They cover:
+    - levels, strategies and flush modes;
+    - `setLevel`/`setStrategy` before, during and after `finish`;
+    - small output buffers, `reset` reuse and bad arguments.
+  - `buffered.tsv.gz`: 2,160 mark/read/reset/skip/available scripts over
+    sources with fill bounds and a throwing end.
+  - The seeded fuzz subsets, seed 20261211:
+    - `zip-fuzz-seed-20261211.tsv.gz`, 2,500 cases;
+    - `inflater-fuzz-seed-20261211.tsv.gz`, 4,000 cases;
+    - `deflater-fuzz-seed-20261211.tsv.gz`, 3,000 cases;
+    - `buffered-fuzz-seed-20261211.tsv.gz`, 5,000 cases.
+
+  In all, 178,397 committed cases.
+- **Full local parity corpus (not committed):** `zip-fuzz` seeds 1001–1003, `inflater-fuzz` seeds
+  2001–2003, `deflater-fuzz` seeds 3001–3002 and `buffered-fuzz` seeds
+  4001–4003, 100,000 cases each. All 1,100,000 of 1,100,000 cases conform.
+  At most two probe JVMs ran at once, and every run exited 0. Rerun with
+  the ignored test
+  `tika::zip::probe_tests::the_local_parity_corpus_matches_the_image` and
+  `FROE_WP6_PARITY_DIRECTORY`.
+- **Divergences:** none remain.
+  - The fuzz found one rule the hand-picked cases missed: a later ZIP64
+    tag-1 record overrides an earlier one.
+  - The committed vectors were then regenerated with shorter fuzz inputs
+    and fewer cases, to keep the directory to about 8.6 MB.
+- **Existing fixtures:** these pass unchanged:
+  - `zlib/vector_tests.rs` (the deflate and boundary vectors are byte
+    identical; inflate traces), `tika/zip/tests.rs` with `zip.zip`, and
+    the PDF Flate vectors;
+  - the Lucene compressing-codec writer and reader tests;
+  - the ODF, IDML, XLZ and ANPA corpora.
+- **Not probed, by scope:** `setDictionary` on either class. No froe
+  consumer calls it (spec §1), and the new drivers do not offer it. The
+  inflater reports `needsDictionary` and the dictionary id, and that is
+  probed.
+- **Residual risk:** these points are not probed directly; the fixture
+  corpora exercise them indirectly:
+  - the `BufferedEntry` fill model of the real `TikaInputStream` stack (it
+    is probed only against the recording source);
+  - `ZipInputStream::position`/`watch_end` as the ODF reader uses them;
+  - ZIP64 data descriptors on entries past 4 GiB (the 24-byte form is
+    probed only through declared sizes).
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** pending.
