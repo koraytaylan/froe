@@ -1,6 +1,6 @@
 """Writes lower-case-sigma.inputs.txt: strings holding a capital sigma (U+03A3) among cased and
 uncased letters, marks, digits, punctuation, CJK, Thai, kana, surrogates and U+FFFF, for
-WordBreakData.java to lower-case and break in the image. Fixed seed; one escaped string per line.
+SigmaVectors.java to lower-case and break in the image. Fixed seed; one escaped string per line.
 
 Usage: python3 gen_sigma_inputs.py <output file>"""
 import random

@@ -18,7 +18,7 @@ wait for the package to land.
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); a kept pool-tracking region is to be rewritten independently (see WP13) |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the kept pool-tracking region (inventory R41b, in `tika/xml` and `HX/reads.rs`) is to be rewritten independently (see WP13) |
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -1017,6 +1017,14 @@ Copy this section for each work package.
   their initialisers in `entity.rs`, and the UCS reader's `written`,
   `fresh` argument and byte-store helper in `tika/xml/input.rs`, from
   spec-jdk-xml §3.4 and §4 and the `pool.tsv` vectors.
+  - **Correction (dirty-room analyst, 2026-12-10, follow-up):** the same
+    region has a kept counterpart in the hyphenation grammar reader:
+    `HX/reads.rs`'s `odd` per-byte map, its updates in `read_ucs2`, and
+    the module doc's buffer-pool paragraph (the paragraph this entry's
+    incidental exposure names). The WP13 cut-over removed only its
+    refusal line. Both parts are now inventory row R41b, with the rewrite
+    scope in spec-jdk-xml §4; the HX part goes to the same blind
+    rewrite.
 - **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
   corrections and the probe findings of `questions/wp13.md` folded into
   spec-jdk-xml §2.1–§2.4, §3.1, §3.2, §3.4, §4 and §6.
@@ -1258,6 +1266,14 @@ Copy this section for each work package.
   corrections of `questions/wp8.md` folded into spec-java-breakiterator
   §3.2–§3.3 and spec-java-string-character §3; stale paths updated in
   both specs and in `docs/analysis`.
+- **Generators retired after the review (dirty-room analyst,
+  2026-12-10):** `tests/fixtures/lucene-custom-analysis/ThaiBreakData.java`
+  and `WordBreakData.java` were deleted; the reflective `tables` and
+  `breaks` modes of `lucene-language/stemmers/StemmersJudge.java` were
+  removed (with their jobs in `gen_stemmers.py`). `WordBreakData.java`'s
+  public-API half, which writes `lower-case-sigma.vectors.txt`, lives on
+  as `SigmaVectors.java`; run in the pinned image it reproduces the
+  committed vectors byte for byte (4,931 lines).
 - **Fixture gap found in review:**
   `tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt`
   was read only by a test in the deleted R27 file; since WP8 no test
@@ -1394,3 +1410,11 @@ Copy this section for each work package.
   coordinator: the `ArithmeticException` message ("/ by zero", or none
   once HotSpot compiles the path) is JVM history, and unobservable because
   Tika records only the exception class.
+- **Kept `tika/audio/stream.rs` (dirty-room analyst, follow-up,
+  2026-12-10):** froe-original. It adapts the stream the readers see to
+  public behaviour: `DataInputStream` reads, commons-io `skipFully` and
+  Tika's skip-fully wrapper. Its two little-endian helpers were named
+  after JDK-private helpers, and two doc comments (with one in
+  `tika/audio/mod.rs`) named JDK-internal classes. The helpers are renamed
+  `le_int`/`le_short` (callers in `wave.rs` updated) and the comments now
+  point at spec-java-sound §2.2. No inventory row is needed.
