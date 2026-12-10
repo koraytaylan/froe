@@ -534,8 +534,9 @@ see owner report risks). These files are **data, kept**:
 * `.../script.rs` — `UnicodeScript.of`, constant names, alias map used by
   `forName`;
 * `.../block.rs` — `UnicodeBlock.of`, names, `forName` key set;
-* `.../decomposition.rs`, `.../composition.rs` — NFD of each code point,
-  primary composites, canonical combining classes;
+* *(Amended after WP1.)* `decomposition.rs` and `composition.rs` are deleted: `CANON_EQ`
+  (`regex/normalization.rs`) now uses `java::unicode::normalizer` (WP1), and
+  `scripts/GenerateRegexTables.java` no longer writes them;
 * `.../names.bin` — `Character.getName` for every code point with its own
   name.
 * `crates/froe/src/index/lucene/analysis/unicode/lower_case.rs` (from

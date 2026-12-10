@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Bidi;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -33,10 +32,14 @@ import org.apache.fontbox.util.BoundingBox;
  *                   by the image's CMapParser, as described in cmap/predefined.rs;
  *   standard14.txt  the FontMetrics AFMParser.parse(true) yields for the 14 AFM files;
  *   tables.rs       the encoding tables of org.apache.pdfbox.pdmodel.font.encoding;
- *   hex_digits.rs, directionality.rs, presentation_forms.rs, diacritics.rs
- *                   java.lang.Character / java.text.Normalizer / ICU bidi tables;
+ *   directionality.rs
+ *                   the bidi classes java.text.Bidi uses (ICU's);
  *   glyphlist.txt, additional.txt, zapfdingbats.txt
  *                   the glyph lists, byte for byte.
+ *
+ * It no longer writes hex_digits.rs, presentation_forms.rs, diacritics.rs or the CHARACTER table
+ * of directionality.rs: the clean-room Unicode foundation (WP1, crates/froe/src/java/unicode/)
+ * answers those Character and Normalizer questions.
  *
  * Run (crates/froe/tests/fixtures/tika/pdf-font-data/README.md):
  *   java --add-exports java.base/jdk.internal.icu.impl=ALL-UNNAMED -cp $CP PdfFontDataTables.java <out>
@@ -54,10 +57,7 @@ public class PdfFontDataTables {
         writeCMaps(out.resolve("predefined.bin"));
         writeAfm(out.resolve("standard14.txt"));
         writeEncodings(out.resolve("tables.rs"));
-        writeHexDigits(out.resolve("hex_digits.rs"));
         writeDirectionality(out.resolve("directionality.rs"));
-        writePresentationForms(out.resolve("presentation_forms.rs"));
-        writeDiacritics(out.resolve("diacritics.rs"));
         for (String name : new String[] {"glyphlist.txt", "additional.txt", "zapfdingbats.txt"}) {
             try (InputStream in = org.apache.pdfbox.pdmodel.font.encoding.GlyphList.class
                     .getResourceAsStream("/org/apache/pdfbox/resources/glyphlist/" + name)) {
@@ -491,38 +491,6 @@ public class PdfFontDataTables {
         return out;
     }
 
-    static void writeHexDigits(Path path) throws IOException {
-        try (PrintWriter out = rust(path, "`Character.digit(char, 16)` for every UTF-16 unit it accepts, as runs",
-                "`(first unit, last unit, digit of the first)`; the digit rises by one along a run.")) {
-            out.println("/// The runs, ascending.");
-            out.println("#[rustfmt::skip]");
-            out.println("pub(super) const RUNS: &[(u16, u16, u8)] = &[");
-            int start = -1, first = 0, previous = -2, previousDigit = -2;
-            List<String> items = new ArrayList<>();
-            for (int c = 0; c <= 0x10000; c++) {
-                int digit = c <= 0xFFFF ? Character.digit((char) c, 16) : -1;
-                boolean continues = digit >= 0 && c == previous + 1 && digit == previousDigit + 1;
-                if (!continues && start >= 0) {
-                    items.add(String.format("(0x%04X, 0x%04X, %d)", start, previous, first));
-                    start = -1;
-                }
-                if (digit >= 0 && start < 0) {
-                    start = c;
-                    first = digit;
-                }
-                if (digit >= 0) {
-                    previous = c;
-                    previousDigit = digit;
-                } else {
-                    previous = -2;
-                    previousDigit = -2;
-                }
-            }
-            pack(out, items);
-            out.println("];");
-        }
-    }
-
     static void pack(PrintWriter out, List<String> items) {
         StringBuilder line = new StringBuilder("   ");
         for (String item : items) {
@@ -547,7 +515,7 @@ public class PdfFontDataTables {
     static void ranges(PrintWriter out, String name, String doc, java.util.function.IntUnaryOperator classOf) {
         out.println("/// " + doc);
         out.println("#[rustfmt::skip]");
-        // Only the tests read the ICU classes (they check `CHARACTER` against them).
+        // Only the tests read the ICU classes (they check `java::unicode` against them).
         if (name.equals("ICU")) out.println("#[cfg(test)]");
         out.println("pub(super) const " + name + ": &[(u32, u32, u8)] = &[");
         List<String> items = new ArrayList<>();
@@ -589,75 +557,11 @@ public class PdfFontDataTables {
         try (PrintWriter out = rust(path,
                 "Bidi classes that can make a string other than plain left-to-right: R, AL, AN and the",
                 "explicit embeddings, overrides and isolates, numbered as `Character.DIRECTIONALITY_*`.",
-                "`CHARACTER` is `Character.getDirectionality(int)`; `ICU` is the class `java.text.Bidi`",
-                "itself uses (`jdk.internal.icu.impl.UBiDiProps`, which also classes unassigned code",
-                "points). The generator checked every code point outside `ICU` leaves `new Bidi(s,",
-                "DIRECTION_DEFAULT_LEFT_TO_RIGHT)` unmixed at level 0, alone, as `a?1` and as `1?`.")) {
-            ranges(out, "CHARACTER", "`Character.getDirectionality` runs `(first, last, class)`.",
-                cp -> Character.getDirectionality(cp));
-            out.println();
+                "`ICU` is the class `java.text.Bidi` itself uses (`jdk.internal.icu.impl.UBiDiProps`,",
+                "which also classes unassigned code points). The generator checked every code point",
+                "outside `ICU` leaves `new Bidi(s, DIRECTION_DEFAULT_LEFT_TO_RIGHT)` unmixed at level 0,",
+                "alone, as `a?1` and as `1?`.")) {
             ranges(out, "ICU", "`UBiDiProps.getClass` runs `(first, last, class)`.", cp -> icu[cp]);
-        }
-    }
-
-    static void nfkc(PrintWriter out, String name, String doc, List<Integer> units) {
-        out.println("/// " + doc);
-        out.println("#[rustfmt::skip]");
-        out.println("pub(super) const " + name + ": &[(u16, &str)] = &[");
-        List<String> items = new ArrayList<>();
-        for (int c : units) {
-            String input = String.valueOf((char) c);
-            String normalized = Normalizer.normalize(input, Normalizer.Form.NFKC);
-            for (int i = 0; i < normalized.length(); i++) {
-                if (Character.isSurrogate(normalized.charAt(i))) throw new IllegalStateException("surrogate");
-            }
-            if (!normalized.equals(input)) items.add(String.format("(0x%04X, %s)", c, rustString(normalized)));
-        }
-        pack(out, items);
-        out.println("];");
-    }
-
-    static void writePresentationForms(Path path) throws IOException {
-        List<Integer> units = new ArrayList<>();
-        for (int c = 0xFB00; c <= 0xFDFF; c++) units.add(c);
-        for (int c = 0xFE70; c <= 0xFEFF; c++) units.add(c);
-        try (PrintWriter out = rust(path,
-                "`Normalizer.normalize(String.valueOf(c), NFKC)` for U+FB00–U+FDFF and U+FE70–U+FEFF",
-                "(`PDFTextStripper.normalizeWord`), untrimmed; a unit absent here normalizes to itself.")) {
-            nfkc(out, "NFKC", "`(unit, NFKC)`, ascending.", units);
-        }
-    }
-
-    static void writeDiacritics(Path path) throws IOException {
-        List<Integer> units = new ArrayList<>();
-        List<String> runs = new ArrayList<>();
-        int start = -1;
-        for (int c = 0; c <= 0x10000; c++) {
-            boolean member = false;
-            if (c <= 0xFFFF) {
-                int type = Character.getType((char) c);
-                member = type == Character.NON_SPACING_MARK || type == Character.MODIFIER_SYMBOL
-                    || type == Character.MODIFIER_LETTER;
-            }
-            if (member) {
-                units.add(c);
-                if (start < 0) start = c;
-            } else if (start >= 0) {
-                runs.add(String.format("(0x%04X, 0x%04X)", start, c - 1));
-                start = -1;
-            }
-        }
-        try (PrintWriter out = rust(path,
-                "`TextPosition.isDiacritic`'s `Character.getType(char)` test (`NON_SPACING_MARK`,",
-                "`MODIFIER_SYMBOL`, `MODIFIER_LETTER`) as runs of UTF-16 units, and `combineDiacritic`'s",
-                "`Normalizer.normalize(s, NFKC)` of each such unit, untrimmed (absent: itself).")) {
-            out.println("/// Runs `(first, last)` of the units in those categories, ascending.");
-            out.println("#[rustfmt::skip]");
-            out.println("pub(super) const RUNS: &[(u16, u16)] = &[");
-            pack(out, runs);
-            out.println("];");
-            out.println();
-            nfkc(out, "NFKC", "`(unit, NFKC)` for the units above that change, ascending.", units);
         }
     }
 }

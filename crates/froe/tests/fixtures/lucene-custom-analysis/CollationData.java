@@ -13,15 +13,12 @@ import java.util.*;
  *                                     and, per CollationData bundle, the tailoring the JVM appends to them
  *                                     (taken from Collator.getInstance(locale).getRules(), so a bundle whose
  *                                     tailoring would not parse is recorded with the tailoring that is used);
- *   out/collation-normalization.bin  canonical combining classes, the full NFD and NFKD decomposition of every
- *                                     code point (Hangul syllables excepted: algorithmic), as the JDK's ICU
- *                                     (jdk.internal.icu) computes them;
  *   out/collation-locales.txt        for a grid of (language, country, variant) triples, the length and
  *                                     String.hashCode of the rules Collator.getInstance(new Locale(...)) uses.
  *
- * The extractor also checks the assumptions the port relies on and fails loudly otherwise:
- * Normalizer2.getDecomposition(c) == Normalizer.normalize(c, NFD) whenever it is non-null, and
- * sun.text.ComposedCharIter enumerates exactly the documented ranges.
+ * It no longer writes collation-normalization.bin (combining classes and NFD/NFKD decompositions):
+ * the clean-room Unicode foundation (WP1, crates/froe/src/java/unicode/) replaced that file with data
+ * generated from the Unicode 15.0 UCD and checked by public-API probes.
  *
  * Run: gen-collation/run.sh CollationData
  */
@@ -60,7 +57,6 @@ public class CollationData {
         Files.createDirectories(Paths.get("out"));
         String def = defaultRules();
         writeRules(def);
-        writeNormalization();
         writeLocales();
         System.out.println("java.version " + System.getProperty("java.version") + " unicode via Character " + Character.getName(0x1FAE8));
     }
@@ -83,65 +79,6 @@ public class CollationData {
                 out.println(b + "\t" + escapeRules(r.substring(def.length())));
             }
         }
-    }
-
-    static void writeNormalization() throws Exception {
-        jdk.internal.icu.text.Normalizer2 nfd = jdk.internal.icu.text.Normalizer2.getNFDInstance();
-        List<int[]> ccc = new ArrayList<>();
-        Map<Integer, String> canonical = new TreeMap<>();
-        Map<Integer, String> compatibility = new TreeMap<>();
-        for (int c = 0; c <= 0x10FFFF; c++) {
-            int cc = jdk.internal.icu.lang.UCharacter.getCombiningClass(c);
-            if (cc != 0) ccc.add(new int[] {c, cc});
-            if (c >= 0xD800 && c <= 0xDFFF) continue;
-            String s = new String(Character.toChars(c));
-            String d = Normalizer.normalize(s, Normalizer.Form.NFD);
-            String k = Normalizer.normalize(s, Normalizer.Form.NFKD);
-            String raw = nfd.getDecomposition(c);
-            if (raw != null && !raw.equals(d)) throw new IllegalStateException("getDecomposition differs at " + c);
-            if (raw == null && !d.equals(s)) throw new IllegalStateException("getDecomposition null at " + c);
-            boolean hangul = c >= 0xAC00 && c <= 0xD7A3;
-            if (hangul) continue;
-            if (!d.equals(s)) canonical.put(c, d);
-            if (!k.equals(s)) compatibility.put(c, k);
-        }
-        checkComposedCharIter(canonical);
-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream("out/collation-normalization.bin")))) {
-            out.writeBytes("JNRM");
-            out.writeInt(ccc.size());
-            for (int[] e : ccc) { out.writeInt(e[0]); out.writeByte(e[1]); }
-            writeMap(out, canonical);
-            writeMap(out, compatibility);
-        }
-        System.out.println("ccc " + ccc.size() + " nfd " + canonical.size() + " nfkd " + compatibility.size());
-    }
-
-    static void writeMap(DataOutputStream out, Map<Integer, String> map) throws IOException {
-        out.writeInt(map.size());
-        for (var e : map.entrySet()) {
-            int[] cps = e.getValue().codePoints().toArray();
-            out.writeInt(e.getKey());
-            out.writeByte(cps.length);
-            for (int cp : cps) out.writeInt(cp);
-        }
-    }
-
-    static void checkComposedCharIter(Map<Integer, String> canonical) {
-        sun.text.ComposedCharIter iter = new sun.text.ComposedCharIter();
-        List<Integer> expected = new ArrayList<>();
-        for (int c : canonical.keySet()) {
-            boolean inRange = c < 0x30ff || (c >= 0xf900 && c < 0x115bc) || (c >= 0x1d15e && c < 0x1d1c1) || (c >= 0x2f800 && c < 0x2fa1e);
-            if (inRange) expected.add(c);
-        }
-        int i = 0;
-        int c;
-        while ((c = iter.next()) != sun.text.ComposedCharIter.DONE) {
-            if (i >= expected.size() || expected.get(i) != c) throw new IllegalStateException("ComposedCharIter differs at " + i + ": " + c);
-            if (!iter.decomposition().equals(canonical.get(c))) throw new IllegalStateException("ComposedCharIter decomposition differs at " + c);
-            i++;
-        }
-        if (i != expected.size()) throw new IllegalStateException("ComposedCharIter stops at " + i + " of " + expected.size());
-        System.out.println("ComposedCharIter " + i);
     }
 
     static final String[] LANGUAGES = {
