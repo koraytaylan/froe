@@ -21,10 +21,6 @@
 //! property, so a parse sees what the previous value's parse left there;
 //! [`Metadata`] is the caller's, and [`parse`] changes it exactly as Tika
 //! does.
-//!
-//! Where a parser's output depends on a part froe has not ported, [`parse`]
-//! answers [`ExtractionError::Unsupported`] instead of guessing: froe never
-//! indexes text Oak would not.
 
 pub mod afm;
 pub mod anpa;
@@ -86,11 +82,6 @@ pub enum ExtractionError {
         /// What throws, for diagnostics.
         reason: String,
     },
-    /// froe does not reproduce this parse; the caller must refuse.
-    Unsupported {
-        /// The parser and the part of its behaviour froe lacks.
-        reason: String,
-    },
     /// The image's own outcome depends on something froe cannot know —
     /// the JVM's stack or heap, the wall clock, the deployment, the JVM's
     /// history, or a parse that never returns. A decided refusal, except
@@ -148,13 +139,6 @@ impl ExtractionError {
         }
     }
 
-    /// A parse froe does not reproduce.
-    pub(crate) fn unsupported(reason: impl Into<String>) -> Self {
-        Self::Unsupported {
-            reason: reason.into(),
-        }
-    }
-
     /// A parse whose outcome depends on `cause`.
     pub(crate) fn undecidable(cause: Undecidable, reason: impl Into<String>) -> Self {
         Self::Undecidable {
@@ -196,8 +180,8 @@ pub struct Options<'a> {
 /// # Errors
 ///
 /// [`ExtractionError::Failed`] when the image's parse throws (Oak indexes
-/// `TextExtractionError`), [`ExtractionError::Unsupported`] when froe does
-/// not reproduce the parse.
+/// `TextExtractionError`), [`ExtractionError::Undecidable`] when the
+/// image's outcome depends on what froe cannot know.
 pub fn parse(
     content: &[u8],
     media_type: &str,

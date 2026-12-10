@@ -626,9 +626,7 @@ Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
 refuse these, because Oak's own result would depend on diff order, stack
 depth or a Java hash collision under one in a billion, because Oak
 itself cannot write the target, or because reproducing it would mean
-reproducing a JVM limit of the consumer's. `R-tika-gap` is
-different: Oak accepts those commits, and froe does not yet build what Oak
-writes for them:
+reproducing a JVM limit of the consumer's:
 
 | Rule | Refused | Why |
 |---|---|---|
@@ -646,7 +644,6 @@ writes for them:
 | `R-privilege-depth` | A stored privilege aggregation deeper than 1024 levels | Java's outcome depends on its thread stack |
 | `R-java-stack-depth` | A Lucene `function` nested past 1000 levels | Java's outcome depends on the consumer JVM's thread stack |
 | `R-tika-undecidable` | A binary under a synchronous `lucene` definition whose parse in the image would hit a limit of the consumer JVM rather than an answer of the content: stack depth, heap, wall clock (Oak's 60 s extraction timeout), a PDFBox hang, a state left by an earlier parse in the same JVM (`IptcAnpaParser`'s static format), or the deployment's filesystem; the refusal names which | Oak's text, or its `TextExtractionError`, depends on that JVM, not on the binary |
-| `R-tika-gap` | A binary whose parse reaches a case froe's Tika port records as not reproduced; the refusal names it | Not yet built: Oak indexes these |
 | `R-tika-config` | A synchronous `lucene` definition with its own `tika/config.xml` | Its parser and detector classes resolve against the consumer deployment's OSGi wiring |
 | `R-analysis-undecidable` | An analyzer whose answer in the image depends on the consumer JVM or deployment: an n-gram tokenizer buffer whose allocation depends on the heap, a mapping file looked up on the deployment's file system, a regular expression or Hunspell affix condition past the depth Java's thread stack reaches, a class whose failing static initialiser answers by the JVM's history; the refusal names which | Oak's tokens, or its exception, depend on that JVM or deployment, not on the definition and the content |
 | `R-hyphenation-xml` | A hyphenation grammar whose XML reaches what varies (an external entity on the deployment's file system, a `jar:` URL's jar file copied into a temporary file there, the network, a URL protocol the running framework's bundles serve, the bundled DTD's URL with the framework's random UUID, a recycled thread-local buffer, a directory order the file system decides, an entry of a jar archive the deployment ships — its JDK's `jmods` and `lib` archives and its OSGi bundles); the refusal names which | The deployment's file system, network, framework state and installed classes and files, not the definition or the content, decide Oak's answer |

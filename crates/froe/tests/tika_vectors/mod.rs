@@ -176,7 +176,6 @@ pub(crate) fn judge_with(
     );
     let oak = oak_value(expected, write_limit);
     match (result, oak) {
-        (Err(ExtractionError::Unsupported { reason }), _) => Verdict::Refused(reason),
         (Err(ExtractionError::Undecidable { cause, reason }), _) => {
             Verdict::Refused(format!("{reason} (depends on {})", cause.describe()))
         }

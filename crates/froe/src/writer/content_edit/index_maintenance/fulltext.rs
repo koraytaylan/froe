@@ -22,7 +22,7 @@
 //! extracted-text cache the session keeps across the batch's commits and
 //! `TextExtractionError`. The definition's `analyzers` node builds its
 //! default analyzer. What remains refused is named: `R-tika-undecidable`
-//! and `R-tika-gap` for a parse, `R-tika-config` for a custom
+//! for a parse, `R-tika-config` for a custom
 //! `tika/config.xml`, `R-analysis-undecidable` for an analyzer whose
 //! outcome depends on the JVM's heap, stack or file system, and Oak's own
 //! failures as Oak's exceptions.

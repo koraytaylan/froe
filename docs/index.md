@@ -478,9 +478,8 @@ What each choice reproduces:
   threw. A parse whose outcome in the image depends on the JVM rather than
   the binary — its stack, heap, the 60 s extraction timeout, a PDFBox
   hang, an earlier parse's static state — is refused by name
-  (`R-tika-undecidable`), as is a case froe's port does not reproduce
-  (`R-tika-gap`) and a definition with its own `tika/config.xml`
-  (`R-tika-config`). Oak's 60 s timeout is assumed not reached: froe
+  (`R-tika-undecidable`), as is a definition with its own
+  `tika/config.xml` (`R-tika-config`). Oak's 60 s timeout is assumed not reached: froe
   cannot tell how long the image's parse of a binary would take.
 * `skip` and `marker` extract nothing. Oak indexes **nothing** for a type
   Tika does not support, which `skip` reproduces; where Tika threw it

@@ -156,8 +156,14 @@ impl ExtractionRuntime {
     ///
     /// # Errors
     ///
-    /// [`ExtractionRefusal`] for a parse froe does not reproduce or whose
-    /// outcome in the image froe cannot know.
+    /// [`ExtractionRefusal`] for a parse whose outcome in the image froe
+    /// cannot know.
+    ///
+    /// # Panics
+    ///
+    /// Not in practice: a `canonical` of exactly `text/plain`, `text/csv`
+    /// or `text/tsv` is `MediaType.parse` of `media_type` printed with no
+    /// parameters, which [`TextExtractor::new`] accepts.
     pub fn extract_property(
         &self,
         request: &PropertyExtraction<'_>,
@@ -172,10 +178,7 @@ impl ExtractionRuntime {
                     request.encoding,
                     request.write_limit,
                 )
-                .map_err(|error| ExtractionRefusal {
-                    rule: "R-tika-gap",
-                    reason: error.to_string(),
-                })?,
+                .expect("a canonical text/plain, text/csv or text/tsv is a text path"),
             )
         } else {
             None
@@ -235,12 +238,6 @@ impl ExtractionRuntime {
                     return Err(ExtractionRefusal {
                         rule: "R-tika-undecidable",
                         reason: format!("{reason}: Oak's outcome depends on {}", cause.describe()),
-                    });
-                }
-                Err(ExtractionError::Unsupported { reason }) => {
-                    return Err(ExtractionRefusal {
-                        rule: "R-tika-gap",
-                        reason,
                     });
                 }
             };

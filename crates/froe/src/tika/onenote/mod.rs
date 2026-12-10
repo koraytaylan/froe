@@ -53,9 +53,7 @@ const ALTERNATIVE_PACKAGING: [u8; 16] = [
 /// malformed [MS-ONESTORE] structure, and every alternative-packaging file
 /// whose packaging header is well formed); [`ExtractionError::Undecidable`]
 /// for the inputs whose outcome in the image depends on its heap or stack
-/// rather than on the bytes (or that never return), and
-/// [`ExtractionError::Unsupported`] past froe's walk budget and for text the
-/// caller's charsets cannot decode.
+/// rather than on the bytes (or that never return).
 pub fn parse_onenote(
     content: &[u8],
     media_type: &str,
@@ -72,7 +70,6 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
     match parse_document(content, document, options) {
         Ok(()) => document.end_document(),
         Err(Fault::Limit) => Err(Halt::WriteLimit),
-        Err(Fault::Refused(reason)) => Err(Halt::unsupported(reason)),
         Err(Fault::Undecidable(cause, reason)) => Err(Halt::undecidable(cause, reason)),
         Err(Fault::Io(reason)) => Err(Halt::failed(format!("IOException: {reason}"))),
         Err(Fault::Thrown(reason)) => Err(Halt::failed(reason)),

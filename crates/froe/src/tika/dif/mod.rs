@@ -46,8 +46,8 @@ const COORDINATES: &[&str] = &[
 ///
 /// [`ExtractionError::Failed`] when the image's parse throws (a document
 /// Xerces rejects, or the data stack running empty);
-/// [`ExtractionError::Unsupported`] for input froe does not reproduce
-/// (see `tika::xml::sax`).
+/// [`ExtractionError::Undecidable`] where the image's outcome depends on what froe cannot
+/// know.
 pub fn parse_dif(
     content: &[u8],
     media_type: &str,

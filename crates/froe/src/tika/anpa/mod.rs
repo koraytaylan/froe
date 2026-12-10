@@ -68,9 +68,9 @@ const CLASS: &str = "org.apache.tika.parser.iptc.IptcAnpaParser";
 ///
 /// # Errors
 ///
-/// As [`super::parse`]; [`ExtractionError::Unsupported`] when the message
-/// names no wire service and its text depends on the format an earlier
-/// parse left in the parser.
+/// As [`super::parse`]; [`ExtractionError::Undecidable`] when the message names no wire
+/// service and its text depends on the format an earlier parse left in
+/// the parser.
 pub fn parse_anpa(
     content: &[u8],
     media_type: &str,

@@ -27,7 +27,7 @@ use super::{ExtractionError, Metadata, Options};
 /// # Errors
 ///
 /// [`ExtractionError::Failed`] where the image's parse throws,
-/// [`ExtractionError::Unsupported`] where froe does not reproduce it.
+/// [`ExtractionError::Undecidable`] where the image's outcome depends on what froe cannot know.
 pub fn parse_idml(
     content: &[u8],
     media_type: &str,

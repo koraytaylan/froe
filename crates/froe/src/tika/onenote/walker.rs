@@ -441,7 +441,6 @@ pub(super) fn from_halt(halt: Halt) -> Fault {
     match halt {
         Halt::WriteLimit => Fault::Limit,
         Halt::Error(ExtractionError::Failed { reason }) => Fault::Thrown(reason),
-        Halt::Error(ExtractionError::Unsupported { reason }) => Fault::Refused(reason),
         Halt::Error(ExtractionError::Undecidable { cause, reason }) => {
             Fault::Undecidable(cause, reason)
         }

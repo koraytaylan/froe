@@ -868,8 +868,7 @@ data-store blob's text from before the batch, which froe cannot know;
 its 300 s expiry is assumed not reached, as is the 60 s extraction
 timeout — froe cannot tell how long the image's parse takes. A parse
 whose outcome depends on the JVM is `R-tika-undecidable`, naming which;
-a case the port records as not reproduced, `R-tika-gap`; a custom
-`tika/config.xml`, `R-tika-config`. The `analyzers` node builds the
+a custom `tika/config.xml`, `R-tika-config`. The `analyzers` node builds the
 default analyzer through the custom-analysis port
 (`lucene-custom-analysis.md`), wrapped as Oak wraps it
 (`PerFieldAnalyzerWrapper` for `:ancestors`, `LimitTokenCountAnalyzer`

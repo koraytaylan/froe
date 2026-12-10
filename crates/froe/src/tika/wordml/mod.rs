@@ -42,8 +42,8 @@ const VML: &str = "urn:schemas-microsoft-com:vml";
 /// # Errors
 ///
 /// [`ExtractionError::Failed`] when the image's parse throws (a document
-/// Xerces rejects); [`ExtractionError::Unsupported`] for input froe does
-/// not reproduce (see `tika::xml::sax`).
+/// Xerces rejects); [`ExtractionError::Undecidable`] where the image's outcome depends on
+/// what froe cannot know.
 pub fn parse_wordml(
     content: &[u8],
     media_type: &str,

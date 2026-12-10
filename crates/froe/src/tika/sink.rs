@@ -66,25 +66,16 @@ impl Halt {
         Self::Error(ExtractionError::failed(reason))
     }
 
-    /// froe does not reproduce the parse.
-    pub(crate) fn unsupported(reason: impl Into<String>) -> Self {
-        Self::Error(ExtractionError::unsupported(reason))
-    }
-
     /// A parse whose outcome depends on `cause`.
     pub(crate) fn undecidable(cause: super::Undecidable, reason: impl Into<String>) -> Self {
         Self::Error(ExtractionError::undecidable(cause, reason))
     }
 
-    /// Whether the parse ends in a refusal — froe's own
-    /// ([`ExtractionError::Unsupported`]) or a decided one
-    /// ([`ExtractionError::Undecidable`]) — which no Java `catch` the port
+    /// Whether the parse ends in a decided refusal
+    /// ([`ExtractionError::Undecidable`]), which no Java `catch` the port
     /// models may swallow or replace: it reaches the caller as it is.
     pub(crate) const fn is_refusal(&self) -> bool {
-        matches!(
-            self,
-            Self::Error(ExtractionError::Unsupported { .. } | ExtractionError::Undecidable { .. })
-        )
+        matches!(self, Self::Error(ExtractionError::Undecidable { .. }))
     }
 }
 

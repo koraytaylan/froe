@@ -66,7 +66,7 @@ fn anpa_matches_the_images_tika_with_the_inherited_format() {
         let agrees = match result {
             Ok(text) => !failed && text.units() == units.as_slice(),
             Err(ExtractionError::Failed { .. }) => failed,
-            Err(ExtractionError::Unsupported { .. } | ExtractionError::Undecidable { .. }) => false,
+            Err(ExtractionError::Undecidable { .. }) => false,
         };
         if !agrees {
             differing.push((*input).to_owned());

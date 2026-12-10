@@ -67,13 +67,7 @@ fn xml_corpus_matches_with_the_jdk_decoders() {
                 _ => Some(&units[..]),
             };
             match (result, oak) {
-                (
-                    Err(
-                        ExtractionError::Unsupported { reason }
-                        | ExtractionError::Undecidable { reason, .. },
-                    ),
-                    _,
-                ) => {
+                (Err(ExtractionError::Undecidable { reason, .. }), _) => {
                     refused.push(format!("{name}: {reason}"));
                     break;
                 }

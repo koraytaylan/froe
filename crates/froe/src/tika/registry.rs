@@ -357,7 +357,7 @@ pub(crate) fn text_and_csv_finds_no_charset(content: &[u8], metadata: &Metadata)
 /// of an `IOException` or `RuntimeException`, an empty stream's
 /// `ZeroByteFileException`, an `EncryptedDocumentException` or its own
 /// `SecureContentHandler`'s — is swallowed, a Java `Error` propagates, and
-/// a parse froe does not reproduce is refused.
+/// a refused parse (one whose outcome froe cannot know) stays refused.
 pub(crate) fn parse_embedded_body(
     document: &mut Document<'_>,
     content: &[u8],

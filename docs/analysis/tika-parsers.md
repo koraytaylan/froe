@@ -375,8 +375,6 @@ pub fn froe::tika::parse(
 
 - `Ok(text)` is the string Oak indexes.
 - `Err(Failed { .. })` means Oak indexes `TextExtractionError`.
-- `Err(Unsupported { .. })` means froe does not reproduce the parse (§7)
-  and must keep refusing.
 - `Err(Undecidable { cause, .. })` means the image's own outcome depends on
   `cause` — the JVM's stack or heap, the wall clock, a parse that never
   returns, an earlier parse's state, or the deployment — a decided
@@ -405,7 +403,7 @@ Its production implementation is `crate::java_charset::JdkCharsets`
 
 ## 7. Not reproduced, and why
 
-Every outcome but text and Failed is one of two refusals.
+Every outcome but text and Failed is a decided refusal.
 
 **Decided refusals** (`ExtractionError::Undecidable`): the image's own
 outcome depends on something froe cannot know.
@@ -417,11 +415,9 @@ outcome depends on something froe cannot know.
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
 | `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors); SAX only, as the `StAX` reader XFA uses starts fresh (zeroed buffers; a name it fails to scan fails the tag the same way whatever the `QName` held) |
 
-**froe's gaps** (`ExtractionError::Unsupported`):
-
-- None: no parser refuses a path froe does not reproduce.
-
-Closed since: DCT data with an embedded ICC profile (`LittleCMS` is
+**froe's gaps:** none. The last ones closed, and with them
+`ExtractionError::Unsupported` and its rule, `R-tika-gap`, were removed:
+DCT data with an embedded ICC profile (`LittleCMS` is
 ported, `pdf/filter/dct/lcms`); ODF pictures read read by read
 (`odf/picture.rs`, `registry/entry.rs`). The picture's `TikaInputStream`
 pulls the zip stream as Java does: 8192, then the room its `mark(65536)`

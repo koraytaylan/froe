@@ -270,7 +270,8 @@ impl BinaryTextPolicy {
     ///
     /// # Errors
     ///
-    /// [`ExtractionRefusal`] where froe does not reproduce Oak's extraction.
+    /// [`ExtractionRefusal`] where Oak's extraction depends on what froe
+    /// cannot know, or the definition has its own Tika configuration.
     pub fn property_texts(
         &self,
         provider: &dyn crate::SegmentProvider,

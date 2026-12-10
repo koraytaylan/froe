@@ -20,8 +20,6 @@ pub(super) enum Fault {
     Io(&'static str),
     /// Any other `Throwable`: the image's parse throws.
     Thrown(String),
-    /// An embedded parse froe does not reproduce.
-    Refused(String),
     /// The image's outcome depends on what the cause names.
     Undecidable(crate::tika::Undecidable, String),
     /// `WriteOutContentHandler`'s limit stopped the parse.
