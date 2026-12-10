@@ -30,7 +30,6 @@
 use std::sync::Arc;
 
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
-use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::binaries::{
@@ -44,7 +43,6 @@ use crate::index::lucene::documents::old_format::{
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
 use crate::index::lucene::documents::rules::{IndexingRules, format_version, fresh_format_version};
 use crate::index::{converting_long, strict_boolean};
-use crate::progress::DiscardedProgress;
 use crate::writer::content_edit::changes::NodeChange;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditResult};
@@ -52,9 +50,7 @@ use crate::writer::index::definition_update::{
     DefinitionEdits, DisablerVerdict, INDEX_VERSION_PROPERTY, STORED_DEFINITION_CHILD,
     clone_visible_state,
 };
-use crate::writer::index::lucene_reindex::{
-    LuceneRebuildSubject, lucene_definition_edits, rebuild_lucene_index,
-};
+use crate::writer::index::lucene_reindex::lucene_definition_edits;
 use crate::writer::record_writer::SegmentSink;
 
 use super::fulltext_incremental::{IncrementalSubject, write_incrementally};
@@ -586,32 +582,24 @@ fn rebuild_whole<Sink: SegmentSink>(
     // Removed when the commit's grafts are done: the suggester's files are
     // read from it then.
     let _work = RemovedOnDrop(work.clone());
-    let runs = RunLocation::new(work.join("runs"), "sync-lucene");
-    let budget = SortBudget::of_bytes(SORT_BUDGET_BYTES);
-    let segment_directory = work.join("segment");
-    let subject = LuceneRebuildSubject {
-        state_root: &owner.after,
-        definition: &editor.definition,
-        rules,
-        policy: &policy,
-        segment_directory: &segment_directory,
-        runs: &runs,
-        budget: &budget,
-    };
-    let mut writer = new_writer()?;
-    let built = std::fs::create_dir_all(work.join("runs"))
-        .map_err(crate::Error::from)
-        .and_then(|()| rebuild_lucene_index(&subject, &mut writer, &mut DiscardedProgress));
+    let reindexed = super::fulltext_reindex::reindex(
+        cycle,
+        new_writer,
+        judgement,
+        (&owner.after, &editor.definition, rules, &policy),
+        &work,
+    )?;
+    let built = reindexed.built;
     // The reindex's `close`: no `lastUpdated` survives `removeIndexState`,
     // so an enabled suggester is built from the new index.
-    let built = built.map_err(|error| sync_lucene_failure(index_path, error))?;
     let suggest = super::suggest_maintenance::for_rebuild(
         (rules, &mut cycle.values),
         index_path,
         &policy,
-        (&segment_directory, &built.files),
+        (&reindexed.directory, &built.files),
         &work.join("suggester"),
     )?;
+    let mut writer = new_writer()?;
     let mut edits = DefinitionEdits::reindexed(DisablerVerdict::Leave, Vec::new());
     lucene_definition_edits(
         cycle.commit.provider,

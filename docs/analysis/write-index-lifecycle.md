@@ -691,7 +691,8 @@ this means:
 Reproducing the incremental case needs Lucene's incremental `IndexWriter`
 semantics (segment generations, buffered deletes and `.del` files, the
 merge policies, OakDirectory file naming); the rebuild case is plan 0010's
-offline reindex with the in-commit bookkeeping above. **Decision: Q1**,
+offline reindex with the in-commit bookkeeping above (its writer since
+replaced by the session, see "The reindex's writer" below). **Decision: Q1**,
 superseded by the incremental-writer correction below. Neither the fixture nor
 Sling's `LuceneIndexRepositoryInitializer` creates such a definition.
 
@@ -1059,10 +1060,49 @@ field kind, offsets, frequencies-only postings, payloads, sorted sets, a
 throwing document, deletes; the sizes flush at calls 18917 and 17452, and
 a whole session refuses at 17452) and for two sessions of large
 documents that flush at the same calls under both (`ram/flushes`, whose
-files are then compared as above, `.cfs` by length). Built from the
-bytecode but not pinned by a script: the apply-all, which needs over a
-hundred flushes in one commit, or deletes past 16 MiB that the two
-sizes all but always reach on different calls.
+files are then compared as above, `.cfs` by length). The apply-all is
+pinned twice: fifteen thousand thousand-character subtree deletes pass
+16 MiB at call 13467 with compressed oops and 12888 without
+(`ram/applyall`, traced; a whole session refuses at 12888), and
+1.2-million-character deletes pass it at the same call under both
+(`ram/applied`): every buffered delete is applied there and the older
+segment's deletions written at once (each apply advances its `.del`
+generation; the commit holds `_0_3.del`; an
+`applyDeletesAndPurge` counts in `flushCount` too), the next document
+flushes on its own slice's deletes, and a later flush finds the frozen
+packets past 8 MiB and applies them all again — files as Lucene writes
+them. `ram/binary` traces 3 000 updates with binary doc values
+(`BinaryDocValuesWriter`: `PagedBytes` in 32 KiB blocks, an
+`AppendingDeltaPackedLongBuffer` of lengths, the documents-with-field
+bits), the type the suggester's `text` field and `simbin:` use.
+
+*The reindex's writer.* A rebuild in the commit (§2.5) runs the same
+session: `removeIndexState` left `:data` empty, and `DefaultIndexWriter`
+with `reindex` set calls `addDocument` — no delete term, so `onInsert`
+alone and never an apply-all from a document — for each document the
+traversal makes, under the same `LuceneIndexWriterConfig`. froe feeds
+plan 0010's walk into that session document by document
+(`index_maintenance::fulltext_reindex`): a segment flushed each time the
+buffer fills, Lucene's descriptors with their clock readings drawn as
+`:data/timestamp` values, the merge policy's merges at `close`, and the
+refusals above — `R-lucene-ram-flush` where the two reference sizes
+flush at different documents, `R-merge-scheduling` where a merge is
+found after a flush before `close` (ten flushed segments under the tiered
+policy). `ram/reindex` pins it: 120 `addDocument` calls of some 350 KiB
+of text flush after documents 38, 76 and 114 under both sizes, and froe
+writes the four segments and the commit as the image does. (Before, the
+rebuild wrote plan 0010's single segment with froe's own diagnostics.)
+
+*Plan 0010's offline reindex (`froe index reindex`).* Oak's own reindex —
+the async lane's, or `oak-run`'s through `LuceneIndexEditorProvider` —
+uses the same 16 MiB `LuceneIndexWriterConfig` and so flushes mid-run as
+above; froe's offline reindex writes one segment, as plan 0010 decided:
+its standard is enumeration equality, and segment layout is not compared
+(`docs/plans/0010-lucene-offline-reindex/ARCHITECTURE.md`). Matching the
+layout there would mean refusing every reindex past ten flushes — about
+160 MiB of writer RAM — whose mid-run merge Oak's concurrent merge thread
+runs beside the indexing thread, i.e. nearly every reindex the offline
+path exists for; the layout difference stays plan 0010's accepted one.
 
 *Correction (plan 0012) — `useInSuggest` on this path.* A definition with
 a property (named or a pattern) that has `useInSuggest` has its suggester

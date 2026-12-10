@@ -9,7 +9,8 @@ use std::path::Path;
 use super::ram_flush::{FlushControl, QueuedDelete};
 use super::tests::{Memory, document, fixtures};
 use super::{
-    MergePolicyChoice, ScratchDirectory, SessionPlaces, WriterCall, WriterSettings, run_session,
+    MergePolicyChoice, ScratchDirectory, SessionOutcome, SessionPlaces, WriterCall, WriterSettings,
+    run_session,
 };
 use crate::error::Error;
 use crate::external_sort::{RunLocation, SortBudget};
@@ -55,18 +56,24 @@ fn base36(k: i32) -> String {
     digits.into_iter().rev().collect()
 }
 
-/// `IncProbe.generate(seed, from, count, body, width)`.
-pub(super) fn generate(seed: i64, from: i32, count: i32, body: usize, width: usize) -> Vec<String> {
+/// `IncProbe.generate(seed, from, count, body, width, binary, add)`.
+pub(super) fn generate(seed: i64, (from, count): (i32, i32), shape: &Shape) -> Vec<String> {
+    let &Shape {
+        body,
+        width,
+        binary,
+        add,
+    } = shape;
     let mut random = Generator { state: seed };
     let mut lines = Vec::new();
     for j in from..from + count {
         let r = random.next();
-        let path = if j > from && r % 20 == 0 {
+        let path = if !add && j > from && r % 20 == 0 {
             format!("/d/{}", from + random.next() % (j - from))
         } else {
             format!("/d/{j}")
         };
-        let mut line = vec![format!("upd {path}")];
+        let mut line = vec![format!("{} {path}", if add { "add" } else { "upd" })];
         if width > 0 {
             let own: Vec<String> = (0..body)
                 .map(|i| format!("{:z<width$}", format!("u{}x{i}", base36(j))))
@@ -96,34 +103,74 @@ pub(super) fn generate(seed: i64, from: i32, count: i32, body: usize, width: usi
                 .collect();
             line.push(format!("p:pay={}", all.join("_")));
         }
+        if binary > 0 {
+            let length = random.next() % binary;
+            let value: String = (0..length)
+                .map(|v| char::from(b'a' + u8::try_from((j + v) % 26).expect("a letter")))
+                .collect();
+            line.push(format!("b:bin={value}"));
+        }
         lines.push(line.join(" "));
-        if random.next() % 50 == 0 {
+        if !add && random.next() % 50 == 0 {
             lines.push(format!("del /d/{}", from + random.next() % (j - from + 1)));
         }
     }
     lines
 }
 
-/// A probe script with its `gen` lines expanded.
+/// What each generated document holds besides the fixed fields.
+pub(super) struct Shape {
+    /// Words in the body.
+    pub(super) body: usize,
+    /// With a width, the body's words are the document's own, padded.
+    pub(super) width: usize,
+    /// With a bound, a binary doc value of up to `binary - 1` bytes.
+    pub(super) binary: i32,
+    /// Whether each is an `addDocument` and no delete follows: a reindex.
+    pub(super) add: bool,
+}
+
+/// `text` padded with `z` to `width` characters.
+fn padded(text: &str, width: usize) -> String {
+    let mut padded = text.to_owned();
+    while padded.len() < width {
+        padded.push('z');
+    }
+    padded
+}
+
+/// A probe script with its `gen`, `dels` and `big` lines expanded.
 pub(super) fn expand(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let words: Vec<&str> = line.split_whitespace().collect();
+        let number = |at: usize, default: i64| {
+            words
+                .get(at)
+                .map_or(default, |word| word.parse::<i64>().expect("a number"))
+        };
+        let size = |at: usize| usize::try_from(number(at, 0)).expect("a size");
         if words[0] == "gen" {
-            let number = |at: usize| words[at].parse::<i64>().expect("a number");
-            let body = words
-                .get(4)
-                .map_or(60, |words| words.parse().expect("a count"));
-            let width = words
-                .get(5)
-                .map_or(0, |words| words.parse().expect("a width"));
-            lines.extend(generate(
-                number(1),
-                i32::try_from(number(2)).expect("int"),
-                i32::try_from(number(3)).expect("int"),
-                body,
-                width,
-            ));
+            let shape = Shape {
+                body: usize::try_from(number(4, 60)).expect("a count"),
+                width: size(5),
+                binary: i32::try_from(number(6, 0)).expect("a bound"),
+                add: words.get(7) == Some(&"add"),
+            };
+            let int = |at: usize| i32::try_from(number(at, 0)).expect("int");
+            lines.extend(generate(number(1, 0), (int(2), int(3)), &shape));
+        } else if words[0] == "dels" {
+            for i in 0..size(2) {
+                lines.push(format!(
+                    "del {}",
+                    padded(&format!("{}{i}", words[1]), size(3))
+                ));
+            }
+        } else if words[0] == "big" {
+            let body: Vec<String> = (0..size(2))
+                .map(|i| padded(&format!("w{i}"), size(3)))
+                .collect();
+            lines.push(format!("upd {} t:body={}", words[1], body.join("_")));
         } else {
             lines.push(line.to_owned());
         }
@@ -152,7 +199,7 @@ fn trace(lines: &[String], at: usize, scratch: &Path) -> Vec<Vec<Reading>> {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words[0] {
             "open" | "trace" => {}
-            "upd" => {
+            "upd" | "add" => {
                 call += 1;
                 let current = writer.get_or_insert_with(|| {
                     segment += 1;
@@ -170,11 +217,8 @@ fn trace(lines: &[String], at: usize, scratch: &Path) -> Vec<Vec<Reading>> {
                     current.ram_bytes_used(0).expect("counted"),
                     current.ram_bytes_used(1).expect("counted"),
                 ];
-                let pressure = control.document(words[1], kept, bytes);
-                assert_eq!(
-                    pressure.apply, [false; 2],
-                    "call {call}: no apply-all expected"
-                );
+                let term = (words[0] == "upd").then_some(words[1]);
+                let pressure = control.document(term, kept, bytes);
                 if kept {
                     active = bytes[at] + control.counts(at).0;
                 }
@@ -183,9 +227,16 @@ fn trace(lines: &[String], at: usize, scratch: &Path) -> Vec<Vec<Reading>> {
                         .take()
                         .and_then(|done| done.global_fields().cloned())
                         .expect("a writer");
-                    let apply = control.flushed();
-                    assert_eq!(apply, [false; 2], "call {call}: no apply-all expected");
                     active = 0;
+                    flushes += 1;
+                    // `applyDeletesAndPurge` counts as a flush too.
+                    if control.flushed()[at] {
+                        control.applied_all();
+                        flushes += 1;
+                    }
+                }
+                if pressure.apply[at] {
+                    control.applied_all();
                     flushes += 1;
                 }
                 readings.push((call, active, control.counts(at).1, flushes));
@@ -196,11 +247,10 @@ fn trace(lines: &[String], at: usize, scratch: &Path) -> Vec<Vec<Reading>> {
                     QueuedDelete::Term(words[1].as_bytes().to_vec()),
                     QueuedDelete::Prefix(format!("{}/", words[1]).into_bytes()),
                 ] {
-                    let pressure = control.delete(delete);
-                    assert_eq!(
-                        pressure.apply, [false; 2],
-                        "call {call}: no apply-all expected"
-                    );
+                    if control.delete(delete).apply[at] {
+                        control.applied_all();
+                        flushes += 1;
+                    }
                 }
                 readings.push((call, active, control.counts(at).1, flushes));
             }
@@ -355,4 +405,116 @@ fn a_session_flushes_where_lucene_s_ram_buffer_fills() {
         MergePolicyChoice::Tiered,
         false,
     );
+}
+
+/// Three thousand updates, each with a binary doc value of up to 2999
+/// bytes besides every other kind: `BinaryDocValuesWriter`'s paged bytes,
+/// lengths and documents-with-field bits, counted per call.
+#[test]
+fn binary_doc_values_count_as_lucene_counts_them() {
+    compare("binary");
+}
+
+/// Fifteen thousand subtree deletes of thousand-character paths: the
+/// global buffer passes 16 MiB at call 13467 with compressed oops and at
+/// call 12888 without, and `onDelete` sets the apply-all flag there; the
+/// big document after them flushes with the rest. A whole session refuses
+/// at the first of the two calls.
+#[test]
+fn an_apply_all_the_reference_size_decides_is_counted_and_refused() {
+    compare("applyall");
+    let root = fixtures().join("ram").join("applyall");
+    let lines = expand(&std::fs::read_to_string(root.join("script")).expect("script"));
+    let calls: Vec<WriterCall> = lines
+        .iter()
+        .skip_while(|line| *line != "trace")
+        .take_while(|line| *line != "close")
+        .filter_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            match words[0] {
+                "upd" => Some(WriterCall::Update {
+                    path: words[1].to_owned(),
+                    document: document(&words),
+                }),
+                "del" => Some(WriterCall::DeleteSubtree {
+                    path: words[1].to_owned(),
+                }),
+                _ => None,
+            }
+        })
+        .collect();
+    match session_over_nothing(&calls, "applyall") {
+        Err(Error::IndexingStopped {
+            rule: Some(rule),
+            details,
+            ..
+        }) => {
+            assert_eq!(rule, "R-lucene-ram-flush");
+            assert!(details.contains("call 12888"), "{details}");
+            assert!(details.contains("apply every buffered delete"), "{details}");
+        }
+        other => panic!("expected the refusal, got {other:?}"),
+    }
+}
+
+/// Deletes of 1.2-million-character paths pass 16 MiB at the same call
+/// under either reference size: every buffered delete is applied there
+/// (`_0`'s deletions written at once), the document after them flushes on
+/// its own slice's deletes, and a later flush finds the frozen packets
+/// past 8 MiB and applies them all again. Files as Lucene writes them.
+#[test]
+fn a_session_applies_every_buffered_delete_where_lucene_does() {
+    compare("applied");
+    super::tests::replay_in(
+        &fixtures().join("ram").join("applied"),
+        "applied",
+        MergePolicyChoice::Tiered,
+        false,
+    );
+}
+
+/// A reindex's writer: 120 `addDocument` calls of some 350 KiB of text
+/// each, no delete term. Lucene flushes after documents 38, 76 and 114
+/// under either reference size, and froe writes the same four segments.
+#[test]
+fn a_reindex_flushes_where_lucene_s_ram_buffer_fills() {
+    compare("reindex");
+    super::tests::replay_in(
+        &fixtures().join("ram").join("reindex"),
+        "reindex",
+        MergePolicyChoice::Tiered,
+        false,
+    );
+}
+
+/// `calls` in one session over an empty directory.
+fn session_over_nothing(calls: &[WriterCall], name: &str) -> crate::error::Result<SessionOutcome> {
+    let scratch = std::env::temp_dir().join(format!(
+        "froe-ram-{name}-session-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let memory = Memory::default();
+    let runs = RunLocation::new(&scratch, "runs");
+    let budget = SortBudget::of_bytes(1 << 26);
+    let settings = WriterSettings {
+        codec: SegmentCodec::Oak,
+        merge_policy: MergePolicyChoice::Tiered,
+        timestamps: Vec::new(),
+        near_real_time: false,
+    };
+    let outcome = run_session(
+        SessionPlaces {
+            files: &memory,
+            listing: &[],
+            scratch: &scratch,
+            runs: &runs,
+            budget: &budget,
+        },
+        calls,
+        &settings,
+    );
+    let _ = std::fs::remove_dir_all(&scratch);
+    outcome
 }

@@ -1,0 +1,18 @@
+open
+upd /e/0 t:body=e0_common
+upd /e/1 t:body=e1_common
+upd /e/2 t:body=e2_common
+upd /e/3 t:body=e3_common
+upd /e/4 t:body=e4_common
+close
+open
+trace
+upd /a t:body=alpha
+del /e/1
+dels /x/ 15000 1000
+upd /b t:body=beta
+del /e/2
+big /c 20000 250
+del /e/3
+upd /d t:body=delta
+close

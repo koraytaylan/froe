@@ -1,0 +1,19 @@
+file _0.cfe 287
+file _0.cfs 13576680
+file _0.si 232
+file _1.cfe 287
+file _1.cfs 13526123
+file _1.si 232
+file _2.cfe 287
+file _2.cfs 13526104
+file _2.si 232
+file _3.cfe 287
+file _3.cfs 2136553
+file _3.si 232
+file segments.gen 20
+file segments_1 189
+generation=1 version=9 counter=4
+seg _0 docs=38 delGen=-1 delCount=0 cfs=true size=13577199 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796890346472}
+seg _1 docs=38 delGen=-1 delCount=0 cfs=true size=13526642 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796890352303}
+seg _2 docs=38 delGen=-1 delCount=0 cfs=true size=13526623 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796890357717}
+seg _3 docs=6 delGen=-1 delCount=0 cfs=true size=2137072 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796890358790}

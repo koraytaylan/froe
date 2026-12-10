@@ -2,7 +2,7 @@
 //! the deletes, merge, commit.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::merge::{self, MergeContext, deleted_documents};
 use super::ram_flush::{FlushControl, Pressure, QueuedDelete};
@@ -73,41 +73,94 @@ pub fn run_session(
     calls: &[WriterCall],
     settings: &WriterSettings,
 ) -> Result<SessionOutcome> {
-    let mut session = Session::open(places, settings)?;
-    let writer = session.buffer(calls)?;
-    // `close`'s full flush: the per-thread writer still holding
-    // documents.
-    let flushed = match writer {
-        Some(writer) => {
-            session.flush(writer)?;
-            true
-        }
-        None => false,
-    };
-    if settings.near_real_time {
-        // `DirectoryReader.open(writer, false)`: the flush above, a reader
-        // over every segment with a live document, and the merges chosen
-        // with the deletes still buffered; each merge applies them to its
-        // own segments, and `close` to the rest.
-        session.outcome.suggest_terms = session.reader_terms()?;
-        if flushed {
-            session.merge(true)?;
-        }
-        session.apply_deletes()?;
-    } else {
-        session.apply_deletes()?;
-        if flushed {
-            session.merge(false)?;
-        }
+    let mut feed = SessionFeed::open(places, settings)?;
+    for request in calls {
+        feed.call(request)?;
     }
-    if session.version == session.start_version {
-        session.outcome.generation = session.generation;
-        return Ok(session.outcome);
+    feed.close()
+}
+
+/// A writer session fed one call at a time, as a walk that makes its
+/// documents as it goes (a reindex) feeds Oak's writer.
+pub struct SessionFeed<'a> {
+    session: Session<'a>,
+    writer: Option<LuceneIndexWriter<ScratchDirectory>>,
+    calls: usize,
+}
+
+impl<'a> SessionFeed<'a> {
+    /// `new IndexWriter(directory, config)` over the index `places` hold.
+    ///
+    /// # Errors
+    ///
+    /// A malformed index or a failed read.
+    pub fn open(places: SessionPlaces<'a>, settings: &'a WriterSettings) -> Result<Self> {
+        Ok(Self {
+            session: Session::open(places, settings)?,
+            writer: None,
+            calls: 0,
+        })
     }
-    session.commit()
+
+    /// One call on the writer, and the flushes, applies and merges it
+    /// triggers.
+    ///
+    /// # Errors
+    ///
+    /// A failed write, Oak's own failure while a document is inverted, or
+    /// a refusal (`R-lucene-ram-flush`, `R-merge-scheduling`).
+    pub fn call(&mut self, request: &WriterCall) -> Result<()> {
+        self.calls += 1;
+        self.session.call(&mut self.writer, request, self.calls)
+    }
+
+    /// `close`: the full flush, the deletes, the merges and the commit.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionFeed::call`].
+    pub fn close(self) -> Result<SessionOutcome> {
+        self.session.close(self.writer)
+    }
 }
 
 impl<'a> Session<'a> {
+    fn close(
+        mut self,
+        writer: Option<LuceneIndexWriter<ScratchDirectory>>,
+    ) -> Result<SessionOutcome> {
+        // `close`'s full flush: the per-thread writer still holding
+        // documents.
+        let flushed = match writer {
+            Some(writer) => {
+                self.flush(writer)?;
+                true
+            }
+            None => false,
+        };
+        if self.settings.near_real_time {
+            // `DirectoryReader.open(writer, false)`: the flush above, a reader
+            // over every segment with a live document, and the merges chosen
+            // with the deletes still buffered; each merge applies them to its
+            // own segments, and `close` to the rest.
+            self.outcome.suggest_terms = self.reader_terms()?;
+            if flushed {
+                self.merge(true)?;
+            }
+            self.apply_deletes()?;
+        } else {
+            self.apply_deletes()?;
+            if flushed {
+                self.merge(false)?;
+            }
+        }
+        if self.version == self.start_version {
+            self.outcome.generation = self.generation;
+            return Ok(self.outcome);
+        }
+        self.commit()
+    }
+
     /// `new IndexWriter(directory, CREATE_OR_APPEND)`: the last commit
     /// read, unreferenced files deleted, the field numbering seeded.
     fn open(places: SessionPlaces<'a>, settings: &'a WriterSettings) -> Result<Self> {
@@ -176,7 +229,8 @@ impl<'a> Session<'a> {
         let name = segment_name(self.counter);
         self.counter += 1;
         self.version += 1;
-        let directory = std::mem::replace(&mut self.directory, ScratchDirectory::placeholder());
+        let interim = self.directory.interim();
+        let directory = std::mem::replace(&mut self.directory, interim);
         LuceneIndexWriter::new(
             directory,
             self.places.runs.clone(),
@@ -260,63 +314,56 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// The calls, into the per-thread writer and the delete queue, the
-    /// writer flushed each time its RAM fills the buffer; returns the
-    /// writer `close` flushes.
-    fn buffer(
+    /// One call, into the per-thread writer and the delete queue, the
+    /// writer flushed when its RAM fills the buffer.
+    fn call(
         &mut self,
-        calls: &[WriterCall],
-    ) -> Result<Option<LuceneIndexWriter<ScratchDirectory>>> {
-        let mut writer: Option<LuceneIndexWriter<ScratchDirectory>> = None;
-        for (call, request) in calls.iter().enumerate() {
-            let call = call + 1;
-            match request {
-                WriterCall::Update { path, document } => {
-                    if writer.is_none() {
-                        writer = Some(self.new_writer());
-                    }
-                    let Some(active) = writer.as_mut() else {
-                        continue;
-                    };
-                    let before = active.dropped_documents();
-                    let number = active.numbered_documents();
-                    active.add_document(document)?;
-                    self.paths.push(path.clone());
-                    // A dropped document never reaches `finishDocument`,
-                    // so its update's delete is never buffered.
-                    let kept = active.dropped_documents() == before;
-                    if kept {
-                        let tag = Tag {
-                            generation: self.flushed.len(),
-                            upto: number,
-                        };
-                        self.deletes
-                            .buffered
-                            .push((BufferedDelete::Term(path.clone()), tag));
-                    } else {
-                        self.outcome.failed_updates += 1;
-                    }
-                    let bytes = [
-                        active.ram_bytes_used(0).unwrap_or(0),
-                        active.ram_bytes_used(1).unwrap_or(0),
-                    ];
-                    let pressure = self.control.document(path, kept, bytes);
-                    self.relieve(&mut writer, pressure, call)?;
-                }
-                WriterCall::DeleteTerm { path } => {
-                    self.delete(&mut writer, BufferedDelete::Term(path.clone()), call)?;
-                }
-                WriterCall::DeleteSubtree { path } => {
-                    self.delete(&mut writer, BufferedDelete::Term(path.clone()), call)?;
-                    self.delete(
-                        &mut writer,
-                        BufferedDelete::Prefix(format!("{path}/")),
-                        call,
-                    )?;
-                }
+        writer: &mut Option<LuceneIndexWriter<ScratchDirectory>>,
+        request: &WriterCall,
+        call: usize,
+    ) -> Result<()> {
+        let (path, document, update) = match request {
+            WriterCall::Update { path, document } => (path, document, true),
+            WriterCall::Add { path, document } => (path, document, false),
+            WriterCall::DeleteTerm { path } => {
+                return self.delete(writer, BufferedDelete::Term(path.clone()), call);
             }
+            WriterCall::DeleteSubtree { path } => {
+                self.delete(writer, BufferedDelete::Term(path.clone()), call)?;
+                return self.delete(writer, BufferedDelete::Prefix(format!("{path}/")), call);
+            }
+        };
+        if writer.is_none() {
+            *writer = Some(self.new_writer());
         }
-        Ok(writer)
+        let Some(active) = writer.as_mut() else {
+            return Ok(());
+        };
+        let before = active.dropped_documents();
+        let number = active.numbered_documents();
+        active.add_document(document)?;
+        self.paths.push(path.clone());
+        // A dropped document never reaches `finishDocument`, so its
+        // update's delete is never buffered.
+        let kept = active.dropped_documents() == before;
+        if !kept {
+            self.outcome.failed_updates += 1;
+        } else if update {
+            let tag = Tag {
+                generation: self.flushed.len(),
+                upto: number,
+            };
+            self.deletes
+                .buffered
+                .push((BufferedDelete::Term(path.clone()), tag));
+        }
+        let bytes = [
+            active.ram_bytes_used(0).unwrap_or(0),
+            active.ram_bytes_used(1).unwrap_or(0),
+        ];
+        let term = update.then_some(path.as_str());
+        let pressure = self.control.document(term, kept, bytes);
+        self.relieve(writer, pressure, call)
     }
 
     /// `DocumentsWriterPerThread.flush`, `sealFlushedSegment` and
@@ -331,7 +378,9 @@ impl<'a> Session<'a> {
         };
         self.outcome.readings.push(generation);
         let (directory, flushed) = writer.finish_segment(&options)?;
-        self.directory = directory;
+        // What an apply-all wrote while the writer held the directory.
+        let interim = std::mem::replace(&mut self.directory, directory);
+        self.directory.written.extend(interim.written);
         self.global = global;
         let mut deleted = vec![false; usize::try_from(flushed.document_count).unwrap_or(0)];
         for document in &flushed.deleted {
@@ -597,10 +646,11 @@ impl<'a> Session<'a> {
 }
 
 impl ScratchDirectory {
-    /// A directory standing in while the writer owns the real one.
-    fn placeholder() -> Self {
+    /// The same directory, standing in while the writer owns this one:
+    /// the deletions an apply-all writes meanwhile go through it.
+    fn interim(&self) -> Self {
         Self {
-            path: PathBuf::new(),
+            path: self.path.clone(),
             written: BTreeMap::new(),
         }
     }

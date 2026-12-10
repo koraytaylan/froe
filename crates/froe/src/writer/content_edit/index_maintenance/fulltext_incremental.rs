@@ -305,6 +305,13 @@ fn set_created(
     Ok(())
 }
 
+/// The merge policy the definition `node` names.
+pub(super) fn merge_policy_of(node: &NodeState<'_>) -> EditResult<MergePolicyChoice> {
+    Ok(MergePolicyChoice::from_definition(
+        string_property(node, MERGE_POLICY_PROPERTY)?.as_deref(),
+    ))
+}
+
 /// A single-valued string property, as `getOptionalValue(…, null)` reads
 /// it.
 fn string_property(node: &NodeState<'_>, name: &str) -> EditResult<Option<String>> {
