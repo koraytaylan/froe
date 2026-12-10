@@ -27,7 +27,7 @@ use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings, TokenStreamResu
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::documents::binaries::BinaryTextPolicy;
 use crate::index::lucene::documents::extraction::BinaryGate;
-use crate::index::lucene::documents::facets::{FacetDimension, FacetValue};
+use crate::index::lucene::documents::facets::FacetDimension;
 use crate::index::lucene::documents::rules::{
     AppliedRule, IndexingRule, IndexingRules, PropertyDefinition,
 };
@@ -48,7 +48,7 @@ mod similarity;
 mod update_check;
 pub use update_check::DocumentOutcome;
 
-use facet_build::{build_facets, pending_facet_field};
+use facet_build::build_facets;
 
 /// `FieldNames.PATH`.
 const PATH_FIELD: &str = ":path";
@@ -174,6 +174,27 @@ impl<'definition> DocumentMaker<'definition> {
         }
     }
 
+    /// Whether `DefaultIndexWriter.updateDocument` leaves `document`
+    /// unwritten: it holds `:path` alone and the definition has a
+    /// `valueRegex`.
+    ///
+    /// ```java
+    /// boolean containsOnlyPath = FieldNames.PATH.equals(fieldName) && !f.hasNext();
+    /// boolean isPropertyRegexMatchingEnabled = definition.getPropertyRegex() != null;
+    /// if (reindex) { if (containsOnlyPath && isPropertyRegexMatchingEnabled) return; addDocument(doc); }
+    /// else if (containsOnlyPath && isPropertyRegexMatchingEnabled) deleteDocuments(newPathTerm(path));
+    /// else updateDocument(newPathTerm(path), doc);
+    /// ```
+    ///
+    /// A reindex skips the document and an incremental commit deletes the
+    /// path's term instead — and the editor counts it as indexed either
+    /// way, because `addOrUpdate` returned `true` before the writer looked.
+    #[must_use]
+    pub fn path_only_under_value_regex(&self, document: &Document) -> bool {
+        self.rules.value_regex.is_some()
+            && matches!(document.fields.as_slice(), [only] if only.name == PATH_FIELD)
+    }
+
     /// The document for one node, or `None` when the node contributed
     /// nothing — which is Oak's `dirty` flag, and the reason a node under
     /// a rule that does not index every node of its type produces no
@@ -199,7 +220,7 @@ impl<'definition> DocumentMaker<'definition> {
         if !rule.indexes_all_nodes_of_matching_type && !state.dirty {
             return Ok(None);
         }
-        self.index_node_name(path, rule, &mut state);
+        self.index_node_name(path, rule, &mut state)?;
         if self.rules.evaluate_path_restrictions {
             self.index_ancestors(path, &mut state);
         }
@@ -487,7 +508,10 @@ impl DocumentMaker<'_> {
                 let Some(text) = value.as_text() else {
                     continue;
                 };
-                if !self.includes_value(&text, definition)? || !self.passes_value_regex(&text)? {
+                // The definition's `valueRegex` first, then the property's
+                // own value pattern: either one's failure
+                // fails the commit, so the order is Oak's.
+                if !self.passes_value_regex(&text)? || !self.includes_value(&text, definition)? {
                     continue;
                 }
                 if definition.analyzed && included_by_definition {
@@ -509,7 +533,7 @@ impl DocumentMaker<'_> {
             }
         }
         if definition.facet {
-            Self::index_facet(property, state);
+            Self::index_facet(root.provider(), property, definition, state)?;
         }
         if definition.similarity_tags {
             self.index_similarity_tag(root.provider(), property, state)?;
@@ -674,56 +698,6 @@ impl DocumentMaker<'_> {
         state.dirty = true;
         Ok(())
     }
-
-    /// §5.1: one facet value per non-empty value, which the build pass
-    /// turns into three fields.
-    ///
-    /// Both of `indexFacetProperty`'s arms test the property's **type
-    /// tag**:
-    ///
-    /// ```java
-    /// if (tag == Type.STRINGS.tag() && property.isArray()) { … } else if (tag == Type.STRING.tag()) { … }
-    /// ```
-    ///
-    /// and `Type.STRINGS.tag()` is `Type.STRING.tag()` — the array shares
-    /// its scalar's tag. So a faceted property of any other type adds no
-    /// facet field at all, while the configuration is still consulted for
-    /// it and its `facets` node still appears.
-    fn index_facet(property: &PropertyState, state: &mut DocumentState) {
-        let string_valued = property.property_type == PropertyType::String;
-        let multi_valued = matches!(property.values, PropertyValues::Multiple(_)) && string_valued;
-        // The configuration is consulted for every facet property, so the
-        // dimension is recorded before the type test that keeps a
-        // non-string one from contributing a field.
-        state.dimensions.push(FacetDimension {
-            name: property.name.clone(),
-            multi_valued,
-        });
-        if !string_valued {
-            return;
-        }
-        let mut values = Vec::new();
-        for value in values_of(property) {
-            let Some(text) = value.as_text() else {
-                continue;
-            };
-            if text.is_empty() {
-                // An empty value is skipped rather than refused.
-                continue;
-            }
-            values.push(FacetValue {
-                dimension: property.name.clone(),
-                label: text,
-            });
-        }
-        if values.is_empty() {
-            return;
-        }
-        state.facet = true;
-        for value in values {
-            state.add_dirty(pending_facet_field(&property.name, value));
-        }
-    }
 }
 
 /// `includePropertyType`, over whichever of the two lists the caller is
@@ -755,6 +729,17 @@ fn type_of_name(name: &str) -> Option<PropertyType> {
     }
 }
 
+/// `PropertyDefinition.getType()`: the declared `type`, `STRING` when the
+/// definition declares none (`isTypeDefined()` false). The ordered doc
+/// value and the facet test this tag rather than the property's own.
+fn declared_type(definition: &PropertyDefinition) -> PropertyType {
+    definition
+        .declared_type
+        .as_deref()
+        .and_then(type_of_name)
+        .unwrap_or(PropertyType::String)
+}
+
 /// Every value of a property, single or multiple.
 fn values_of(property: &PropertyState) -> &[PropertyValue] {
     match &property.values {
@@ -773,7 +758,15 @@ impl DocumentMaker<'_> {
         state: &mut DocumentState,
     ) -> IndexResult<()> {
         for definition in &rule.null_checked {
-            if property_for(node, definition)?.is_none() {
+            // `isPropertyNull`: a relative property whose intermediate
+            // node does not exist is **not** null — measured in the pinned
+            // image, `jcr:content/foo` adds no marker to a node without
+            // `jcr:content` and one to a node whose `jcr:content` lacks
+            // `foo`.
+            let Some(owner) = property_node(node, definition)? else {
+                continue;
+            };
+            if owner.property(leaf_name(definition))?.is_none() {
                 state.add_dirty(string_field(NULL_PROPERTIES_FIELD, &definition.name, false));
             }
         }
@@ -799,15 +792,28 @@ impl DocumentMaker<'_> {
         Ok(())
     }
 
-    /// §3.7: the `:nodeName` term, and the node name's own `:fulltext`
-    /// value.
-    fn index_node_name(&self, path: &str, rule: &AppliedRule<'_>, state: &mut DocumentState) {
+    /// §3.7: the node name's own `:fulltext` value, which the
+    /// definition-level `valueRegex` gates as it gates a property value:
+    ///
+    /// ```java
+    /// Pattern propertyRegex = definition.getPropertyRegex();
+    /// boolean shouldAdd = propertyRegex == null || propertyRegex.matcher(nodeName).find();
+    /// if (shouldAdd) indexFulltextValue(document, nodeName);
+    /// ```
+    ///
+    /// Measured in the pinned image: under `valueRegex = hello`, the node
+    /// `other` adds no name value and `say-hello` adds its own.
+    fn index_node_name(
+        &self,
+        path: &str,
+        rule: &AppliedRule<'_>,
+        state: &mut DocumentState,
+    ) -> IndexResult<()> {
         let name = path.rsplit('/').next().unwrap_or(path);
-        if rule.fulltext_enabled {
-            // The definition-level `valueRegex` gates only the
-            // per-property fulltext loop, never the node name's value.
+        if rule.fulltext_enabled && self.passes_value_regex(name)? {
             self.index_fulltext(FULLTEXT_FIELD, name, None, state);
         }
+        Ok(())
     }
 
     /// `addNodeNameField`, which runs **before** the empty-document check
@@ -865,13 +871,13 @@ impl DocumentMaker<'_> {
     }
 }
 
-/// The property a definition names, through its ancestors when the name
-/// is relative — `FulltextDocumentMaker.relativeProperty`, which walks the
-/// subtree rather than looking a slash-bearing name up as a property.
-fn property_for(
-    node: &NodeState<'_>,
+/// `FulltextDocumentMaker.getPropertyNode`: the node a definition's
+/// property lives on, through its ancestors when the name is relative, or
+/// `None` when an intermediate node does not exist.
+fn property_node<'node>(
+    node: &NodeState<'node>,
     definition: &PropertyDefinition,
-) -> IndexResult<Option<PropertyState>> {
+) -> IndexResult<Option<NodeState<'node>>> {
     let mut current = *node;
     for ancestor in &definition.ancestors {
         let Some(child) = current.child_node(ancestor)? else {
@@ -879,12 +885,29 @@ fn property_for(
         };
         current = child;
     }
-    let name = definition
+    Ok(Some(current))
+}
+
+/// `PropertyDefinition.nonRelativeName`.
+fn leaf_name(definition: &PropertyDefinition) -> &str {
+    definition
         .name
         .rsplit('/')
         .next()
-        .unwrap_or(&definition.name);
-    Ok(current.property(name)?)
+        .unwrap_or(&definition.name)
+}
+
+/// The property a definition names, through its ancestors when the name
+/// is relative — walking the subtree rather than looking a slash-bearing
+/// name up as a property. A missing intermediate node is no property.
+fn property_for(
+    node: &NodeState<'_>,
+    definition: &PropertyDefinition,
+) -> IndexResult<Option<PropertyState>> {
+    match property_node(node, definition)? {
+        Some(owner) => Ok(owner.property(leaf_name(definition))?),
+        None => Ok(None),
+    }
 }
 
 /// Oak's `PathUtils.getParentPath`.

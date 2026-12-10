@@ -422,6 +422,12 @@ pub(crate) fn walk_documents(
                     seen.multi_valued = true;
                 }
             }
+            // `DefaultIndexWriter.updateDocument` with `reindex` set: a
+            // path-only document under a `valueRegex` is counted and not
+            // added.
+            if maker.path_only_under_value_regex(&made.document) {
+                return Ok(());
+            }
             add(absolute(path), made.document)
         })
     })?;

@@ -26,6 +26,10 @@ pub(crate) const SYNCHRONOUS: &[&str] = &[
     "codec",
     "incremental",
     "suggest",
+    "facets",
+    "regex",
+    "nulls",
+    "aggregate",
 ];
 
 /// The definition path of the synchronous definition `name`.
@@ -211,6 +215,7 @@ pub(crate) fn run(r: &mut Runner) {
     );
     hybrid(r);
     crate::content_edit_lucene_incremental::run(r);
+    crate::content_edit_lucene_documents::run(r);
     r.run(&Case::refused(
         "LU-bad-analyzer",
         &[
@@ -630,6 +635,9 @@ pub(crate) fn is_synchronous_index_data(path: &str) -> bool {
     if path == fds || path.starts_with(&format!("{fds}/")) {
         return true;
     }
+    if crate::content_edit_lucene_documents::is_nested_index_data(path) {
+        return true;
+    }
     SYNCHRONOUS.iter().any(|name| {
         [":data", ":suggest-data"].iter().any(|child| {
             let data = format!("{}/{child}", synchronous_path(name));
@@ -648,4 +656,7 @@ pub(crate) fn report_synchronous_indexes(froe_store: &Path, oak_store: &Path, wo
     let files =
         crate::content_edit_lucene_incremental::assert_directories_agree(froe_store, oak_store);
     eprintln!("  incrementally updated Lucene directories: {files} files agree with Oak's");
+    let nested =
+        crate::content_edit_lucene_documents::assert_nested_directory_agrees(froe_store, oak_store);
+    eprintln!("  the nested synchronous definition: {nested} files agree with Oak's");
 }

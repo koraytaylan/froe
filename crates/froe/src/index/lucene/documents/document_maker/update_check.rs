@@ -50,7 +50,7 @@ impl DocumentMaker<'_> {
         if !rule.indexes_all_nodes_of_matching_type && !state.dirty {
             return Ok(None);
         }
-        self.index_node_name(path, rule, &mut state);
+        self.index_node_name(path, rule, &mut state)?;
         if self.rules.evaluate_path_restrictions {
             self.index_ancestors(path, &mut state);
         }
@@ -124,7 +124,7 @@ impl DocumentMaker<'_> {
         // The rest of the document, as `make` builds it, for the writer's
         // inversion to judge.
         Self::add_node_name_field(path, rule, &mut state);
-        self.index_node_name(path, rule, &mut state);
+        self.index_node_name(path, rule, &mut state)?;
         if self.rules.evaluate_path_restrictions {
             self.index_ancestors(path, &mut state);
         }
