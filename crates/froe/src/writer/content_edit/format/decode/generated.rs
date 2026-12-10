@@ -53,7 +53,8 @@ fn decode_entry(json: Json, prefix: &str) -> Decoded<GeneratedValue> {
         Located::at(
             &kind_field,
             FormatProblem::WrongShape {
-                expected: "one of identifier, time, user, counter, seed, node-name, salt",
+                expected: "one of identifier, time, user, counter, seed, node-name, salt, \
+                           counter-seed, unique-key",
             },
         )
     })?;
@@ -80,23 +81,30 @@ fn misfit(kind: GeneratedKind, value: &str) -> Option<&'static str> {
         GeneratedKind::Identifier => is_uuid(value),
         GeneratedKind::Time => parse_now(value).is_some() || value.parse::<i64>().is_ok(),
         GeneratedKind::User => true,
-        GeneratedKind::Counter | GeneratedKind::Seed => value.parse::<i64>().is_ok(),
-        GeneratedKind::NodeName => is_random_node_name(value),
-        GeneratedKind::Salt => {
-            value.len() == 16
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        GeneratedKind::Counter | GeneratedKind::Seed | GeneratedKind::CounterSeed => {
+            value.parse::<i64>().is_ok()
         }
+        GeneratedKind::NodeName => is_random_node_name(value),
+        GeneratedKind::Salt => value.len() == 16 && is_lower_hex(value),
+        GeneratedKind::UniqueKey => value.len() == 32 && is_lower_hex(value),
     };
     (!fits).then_some(match kind {
         GeneratedKind::Identifier => "a UUID in lower-case hex (8-4-4-4-12)",
         GeneratedKind::Time => "a JCR date as Oak writes it, or epoch milliseconds",
         GeneratedKind::User => "a string",
-        GeneratedKind::Counter | GeneratedKind::Seed => "a 64-bit whole number in decimal",
+        GeneratedKind::Counter | GeneratedKind::Seed | GeneratedKind::CounterSeed => {
+            "a 64-bit whole number in decimal"
+        }
         GeneratedKind::NodeName => "21 characters of [A-Za-z0-9_-]",
         GeneratedKind::Salt => "16 lower-case hex digits",
+        GeneratedKind::UniqueKey => "32 lower-case hex digits",
     })
+}
+
+/// Whether `text` is lower-case hex digits only.
+fn is_lower_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Whether `text` is a UUID as `UUID.toString` writes one.

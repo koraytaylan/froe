@@ -42,6 +42,13 @@ pub enum GeneratedKind {
     NodeName,
     /// A password hash's random salt (`write-user-management.md` §2.6).
     Salt,
+    /// The seed of the `java.util.Random` every approximate counter of the
+    /// batch draws from — presence, value and `:count_` name
+    /// (`write-index-lifecycle.md` §6.3).
+    CounterSeed,
+    /// A Lucene index file's random `uniqueKey`, 32 lower-case hex digits
+    /// (`write-index-lifecycle.md` §6.6).
+    UniqueKey,
 }
 
 impl GeneratedKind {
@@ -56,6 +63,8 @@ impl GeneratedKind {
             GeneratedKind::Seed => "seed",
             GeneratedKind::NodeName => "node-name",
             GeneratedKind::Salt => "salt",
+            GeneratedKind::CounterSeed => "counter-seed",
+            GeneratedKind::UniqueKey => "unique-key",
         }
     }
 
@@ -70,6 +79,8 @@ impl GeneratedKind {
             GeneratedKind::Seed,
             GeneratedKind::NodeName,
             GeneratedKind::Salt,
+            GeneratedKind::CounterSeed,
+            GeneratedKind::UniqueKey,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)
@@ -147,6 +158,10 @@ struct Pins {
     entries: Vec<(GeneratedValue, bool)>,
     /// The first pinned value that did not fit where it was used.
     conflict: Option<(String, String)>,
+    /// The approximate counters' generator, once the batch's first counter
+    /// draw seeded it: one stream for every commit of the batch, as Oak's
+    /// static `ApproximateCounter.RANDOM` is one.
+    counters: Option<crate::java::JavaRandom>,
 }
 
 impl Pins {
@@ -249,6 +264,7 @@ impl SessionValues {
         self.pins = Arc::new(Mutex::new(Pins {
             entries: pinned.iter().map(|value| (value.clone(), false)).collect(),
             conflict: None,
+            counters: None,
         }));
         self
     }
@@ -463,6 +479,88 @@ impl SessionValues {
         milliseconds
     }
 
+    /// Runs `draw` over the batch's approximate-counter generator: seeded
+    /// by the first call — with the pinned seed, or a fresh one recorded
+    /// for the definition at `path` — and continued by every later one,
+    /// across the batch's commits.
+    pub(crate) fn with_counter_random<T>(
+        &mut self,
+        path: &ContentPath,
+        draw: impl FnOnce(&mut dyn crate::writer::index::approximate_counter::CounterRandom) -> T,
+    ) -> Result<T> {
+        let mut pins = self
+            .pins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pins.counters.is_none() {
+            let pinned = pins
+                .take_kind(GeneratedKind::CounterSeed)
+                .map(|pinned| (pinned.value.parse::<i64>(), pinned.value));
+            let seed = match pinned {
+                Some((Ok(seed), _)) => seed,
+                Some((Err(_), text)) => {
+                    pins.conflict(
+                        path,
+                        format!(
+                            "the counter seed is a whole number, and the pinned {text:?} is not one"
+                        ),
+                    );
+                    fresh_seed()?
+                }
+                None => fresh_seed()?,
+            };
+            pins.counters = Some(crate::java::JavaRandom::new(seed));
+            drop(pins);
+            self.record(path, "", GeneratedKind::CounterSeed, &seed.to_string());
+            pins = self
+                .pins
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        let random = pins
+            .counters
+            .as_mut()
+            .unwrap_or_else(|| unreachable!("seeded above"));
+        Ok(draw(random))
+    }
+
+    /// The batch's approximate-counter generator as a source a builder
+    /// holds, seeded now as [`Self::with_counter_random`] seeds it.
+    pub(crate) fn counter_random(&mut self, path: &ContentPath) -> Result<SessionCounters<'_>> {
+        self.with_counter_random(path, |_| ())?;
+        Ok(SessionCounters { values: self })
+    }
+
+    /// A Lucene index file's random `uniqueKey` for `property` of `path`,
+    /// as `OakDirectory` draws one from its `SecureRandom`; or the pinned
+    /// one.
+    pub(crate) fn unique_key(&mut self, path: &ContentPath, property: &str) -> Result<[u8; 16]> {
+        let mut key = [0u8; 16];
+        let pinned = self.pinned(path, property, GeneratedKind::UniqueKey);
+        match pinned.as_deref().map(parse_unique_key) {
+            Some(Some(parsed)) => key = parsed,
+            Some(None) => {
+                self.conflict(
+                    path,
+                    format!(
+                        "{} is 32 lower-case hex digits, and the pinned {:?} is not",
+                        item(path, property),
+                        pinned.unwrap_or_default()
+                    ),
+                );
+                crate::writer::identifier_generator::random_bytes(&mut key)?;
+            }
+            None => crate::writer::identifier_generator::random_bytes(&mut key)?,
+        }
+        self.record(
+            path,
+            property,
+            GeneratedKind::UniqueKey,
+            &crate::sha256::lower_hex(&key),
+        );
+        Ok(key)
+    }
+
     /// Records a counter value a commit consolidated.
     pub(crate) fn counter(&mut self, path: &ContentPath, property: &str, value: i64) {
         self.derived(path, property, GeneratedKind::Counter, &value.to_string());
@@ -516,10 +614,80 @@ impl SessionValues {
         self.record(path, "", GeneratedKind::NodeName, name);
     }
 
+    /// A session drawing from this one's pins and counter generator, with
+    /// a log of its own, which [`Self::extend_log`] folds back.
+    pub(crate) fn sharing(&self) -> Self {
+        SessionValues {
+            log: Vec::new(),
+            ..self.clone()
+        }
+    }
+
+    /// Appends what a [`Self::sharing`] session generated.
+    pub(crate) fn extend_log(&mut self, log: Vec<GeneratedValue>) {
+        self.log.extend(log);
+    }
+
     /// Everything generated so far.
     pub(crate) fn take_log(&mut self) -> Vec<GeneratedValue> {
         std::mem::take(&mut self.log)
     }
+}
+
+/// The batch's seeded approximate-counter generator, borrowed from a
+/// session ([`SessionValues::counter_random`]).
+pub(crate) struct SessionCounters<'values> {
+    values: &'values mut SessionValues,
+}
+
+impl SessionCounters<'_> {
+    fn draw<T>(
+        &mut self,
+        draw: impl FnOnce(&mut dyn crate::writer::index::approximate_counter::CounterRandom) -> T,
+    ) -> T {
+        let mut pins = self.values.lock_pins();
+        let random = pins
+            .counters
+            .as_mut()
+            .unwrap_or_else(|| unreachable!("seeded when the source was made"));
+        draw(random)
+    }
+}
+
+impl crate::writer::index::approximate_counter::CounterRandom for SessionCounters<'_> {
+    fn next_int(&mut self, bound: i32) -> i32 {
+        self.draw(|random| random.next_int(bound))
+    }
+
+    fn uuid(&mut self) -> String {
+        self.draw(|random| random.uuid())
+    }
+}
+
+/// A fresh seed for the approximate counters' generator.
+fn fresh_seed() -> Result<i64> {
+    let mut bytes = [0u8; 8];
+    crate::writer::identifier_generator::random_bytes(&mut bytes)?;
+    Ok(i64::from_be_bytes(bytes))
+}
+
+/// Sixteen bytes from 32 lower-case hex digits, as a `uniqueKey` is
+/// stored; `None` for any other text.
+fn parse_unique_key(text: &str) -> Option<[u8; 16]> {
+    let digits = text.as_bytes();
+    if digits.len() != 32 {
+        return None;
+    }
+    let nibble = |digit: u8| match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        _ => None,
+    };
+    let mut key = [0u8; 16];
+    for (at, byte) in key.iter_mut().enumerate() {
+        *byte = (nibble(digits[2 * at])? << 4) | nibble(digits[2 * at + 1])?;
+    }
+    Some(key)
 }
 
 /// A fresh random identifier, as `UUIDUtils.generateUUID` makes one: a

@@ -781,7 +781,14 @@ itself can produce:
   batches.
 
 SCOPE.md asks for the second, and this document specifies it as the call-site
-table above. It sits in tension with IPS §13 invariant 1 ("a rebuild writes
+table above. *Settled (plan 0012 review):* the draws come from one
+`java.util.Random` per batch — Oak's `RANDOM` is one static generator too —
+seeded by a generated `counter-seed` (pinned on a replay, drawn from the
+operating system otherwise); the gates are its `nextInt` and each
+`:count_<uuid>` name its next two `nextLong`s as a version 4 UUID. The
+apply replays its plan's seed, so plan, apply and a `--generated` replay
+write the same counters, byte for byte. A rebuild's builders draw from the
+same generator. It sits in tension with IPS §13 invariant 1 ("a rebuild writes
 none"), which was written for rebuilds; the choice for incremental edits is
 recorded as an open question (§7) for the safety case to settle. Either way the
 interop comparison excludes `:count_*` by prefix (IPS §11).

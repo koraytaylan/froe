@@ -918,6 +918,16 @@ For a new binary of length `L` in a store with a named file data store:
   root, digest, `rename` into place (or touch an existing record, checking
   its length) — then a `BLOB_ID` record `"<hex>#<L>"`.
 
+*When* (plan 0012 review): `ValueFactory.createBinary` → `Root.createBlob`
+→ `SegmentWriter.writeStream` writes the record when the value is created,
+not when the session saves, so a value the same save replaces or removes
+keeps its record, and so does a save that changes nothing. froe writes
+each new binary value's record as its operation applies (`set`: values in
+order; `add-node`: properties in order, then children depth first — the
+calls the edit probe makes), and lists the ids in that order
+(`StagedBatch::created_binaries`); the final tree's write finds them in
+place. A batch that changes nothing writes those records and moves no head.
+
 Durability is froe's addition, not Oak's: fsync the record and its new
 directories **before** any segment referencing it is written, so a published
 head never references a missing record. A refused or failed batch may leave
@@ -965,7 +975,9 @@ deduplicated record's included; a failure is logged, not thrown).
 froe reproduces the append (`tree/blob_id_tracker.rs`) when the store
 directory is named `segmentstore`, a sibling `blobids` directory exists, and
 the store has a `:clusterId`: after the data store's records are durable
-and before the head moves, it writes the batch's record ids as one closed
+and before the head moves, it writes the batch's record ids — every
+`createBinary` call's, in call order, duplicates and replaced values
+included (§6.5) — as one closed
 generation `blob-<id>.<millis>.gen` (`millis` = the session's clock,
 bumped past any existing name), through a temporary name and an atomic
 link. As in Oak a failure to write is not the commit's failure. Without

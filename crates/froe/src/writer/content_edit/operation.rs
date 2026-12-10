@@ -365,6 +365,7 @@ impl PreparedEdit {
     /// Applies the batch: write, verify, publish, reopen and verify.
     pub fn apply(self) -> EditResult<EditOutcome> {
         if self.plan.is_empty() {
+            self.write_unpublished_binaries()?;
             return Ok(EditOutcome {
                 head_before: self.plan.staged.head_before,
                 head_after: self.plan.staged.head_before,
@@ -399,6 +400,45 @@ impl PreparedEdit {
             head_after,
             staged,
         })
+    }
+
+    /// A batch that changes nothing still ran its `createBinary` calls:
+    /// Oak's data store keeps their records and its tracker their ids,
+    /// though no commit references them. Writes those, and no segment.
+    fn write_unpublished_binaries(&self) -> EditResult<()> {
+        let (Some(data_store), false) = (
+            self.data_store.as_ref(),
+            self.plan.staged.created_binaries.is_empty(),
+        ) else {
+            return Ok(());
+        };
+        self.recheck_before_mutation()?;
+        let writing = data_store.writing();
+        let mut created = Vec::new();
+        for operation in &self.operations {
+            created.extend(crate::writer::content_edit::tree::create_binaries(
+                operation, &writing,
+            )?);
+        }
+        if created != self.plan.staged.created_binaries {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: "the batch created other binaries under the lock than the plan \
+                          shown"
+                    .to_owned(),
+            }));
+        }
+        let repository = Repository::open(&self.directory)?;
+        let head = repository.head_record_identifier();
+        if let Ok(root) = crate::writer::content_edit::system::content_root(&repository, head) {
+            let _tracked = track_blob_identifiers(
+                &self.directory,
+                &root,
+                created.iter().map(String::as_str),
+                self.options.session_values()?.instant().0,
+            );
+        }
+        probe(AFTER_DATA_STORE_WRITE)?;
+        Ok(())
     }
 
     fn write_and_publish(
@@ -438,10 +478,20 @@ impl PreparedEdit {
                     .to_owned(),
             }));
         }
+        if staged.created_binaries != self.plan.staged.created_binaries {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: "the batch created other binaries under the lock than the plan \
+                          shown; refusing before any record is published"
+                    .to_owned(),
+            }));
+        }
+        // Every record a `createBinary` call wrote, in call order, as
+        // `DataStoreBlobStore.writeBlob` hands each to the tracker — one a
+        // later value replaced before the save included.
         let records: Vec<&str> = staged
-            .binaries
+            .created_binaries
             .iter()
-            .filter_map(|binary| binary.blob_identifier.as_deref())
+            .map(String::as_str)
             .filter(|identifier| !identifier.starts_with("0x"))
             .collect();
         if !records.is_empty() {

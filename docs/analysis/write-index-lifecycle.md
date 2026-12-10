@@ -278,7 +278,9 @@ The output of a successful property or reference rebuild is independent of the
 traversal order: a mirror tree is a function of its `(key, path)` set, a valid
 unique index has one value per key, and the reference strategy is the mirror.
 Only the approximate counter's `:count_*` draws (IPS §11) depend on order and
-chance, and they are excluded from every comparison.
+chance, and they are excluded from every comparison with Oak. Within froe
+they follow from the batch's generated `counter-seed`
+(`write-content-edits.md` §4.4), so a plan, its apply and a replay agree.
 
 ### 2.6 Iteration order of the definitions, and why it matters once
 
@@ -1010,7 +1012,14 @@ descriptor's `timestamp` diagnostic (`System.currentTimeMillis()` when
 `setDiagnostics` runs) is the batch's instant, a generated `time` listed
 as `:data/timestamp` — the flush's, then each merge's that writes a
 segment — so `--now` or a `--generated` replay writes the descriptor byte
-for byte; the suggester's is `:suggest-data/timestamp`. What stays the
+for byte; the suggester's is `:suggest-data/timestamp`. Each file a commit
+adds gets `OakDirectory`'s `uniqueKey` — 16 bytes from its `SecureRandom`,
+a generated `unique-key` listed as `<directory>/<file>/uniqueKey` — and the
+`jcr:lastModified` its flush stamps from `System.currentTimeMillis()`
+(`OakStreamingIndexFile`, `OakBufferedIndexFile`): the batch's clock, a
+generated `time` in epoch milliseconds listed as
+`<directory>/<file>/jcr:lastModified`. The node of a file a commit leaves
+untouched is kept as it was. What stays the
 deployment's: the diagnostics' `os`, `os.arch`, `os.version`,
 `java.vendor` and `java.version` are the image's.
 

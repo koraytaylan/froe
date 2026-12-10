@@ -20,10 +20,13 @@
 //!
 //! An index that is correct and no longer used is the worst outcome a
 //! maintenance command can have, because nothing reports it. So froe runs
-//! Oak's own algorithm with froe's own entropy: the *bytes* cannot match —
-//! the name, the presence and the value are each drawn from a random
-//! generator, and two Oak reindexes of one tree disagree on them — but the
-//! behaviour does, which is what the cost model reads.
+//! Oak's own algorithm over a random source of its own (`CounterRandom`):
+//! the name, the presence and the value are each drawn from Oak's static
+//! `RANDOM` and `UUID.randomUUID()`, whose state depends on the JVM's
+//! history, so two Oak reindexes of one tree disagree on them. The offline
+//! rebuilds draw from the operating system (`OsEntropy`); a content edit
+//! draws from a `java.util.Random` seeded by one generated value, so its
+//! plan, its apply and a `--generated` replay write the same counters.
 
 use crate::error::Result;
 
@@ -31,10 +34,90 @@ use crate::error::Result;
 pub const COUNT_PROPERTY_PREFIX: &str = ":count_";
 
 /// `ApproximateCounter.COUNT_RESOLUTION`.
-const COUNT_RESOLUTION: i64 = 100;
+const COUNT_RESOLUTION: i32 = 100;
 
 /// `ApproximateCounter.COUNT_MAX`.
 const COUNT_MAX: i64 = 10_000_000;
+
+/// Where the counter's random draws come from: Oak's static
+/// `ApproximateCounter.RANDOM` for the gates and `UUID.randomUUID()` for a
+/// counter's property name.
+pub(crate) trait CounterRandom {
+    /// `RANDOM.nextInt(bound)` for a positive bound.
+    fn next_int(&mut self, bound: i32) -> i32;
+    /// A fresh `UUID.randomUUID()`, as Oak renders it in a property name.
+    fn uuid(&mut self) -> String;
+}
+
+impl<Random: CounterRandom + ?Sized> CounterRandom for &mut Random {
+    fn next_int(&mut self, bound: i32) -> i32 {
+        (**self).next_int(bound)
+    }
+
+    fn uuid(&mut self) -> String {
+        (**self).uuid()
+    }
+}
+
+/// The operating system's entropy, for the offline rebuilds.
+pub(crate) struct OsEntropy;
+
+impl CounterRandom for OsEntropy {
+    /// Java's own `nextInt` rejects the biased tail of the range; this
+    /// draws a 32-bit value and reduces it modulo the bound. The bias is at
+    /// most one part in 2^32 over a bound never larger than 100,000, and
+    /// the counter is an estimate whose whole point is that it is
+    /// approximate.
+    fn next_int(&mut self, bound: i32) -> i32 {
+        if bound <= 1 {
+            return 0;
+        }
+        let bound = u32::try_from(bound).unwrap_or(1);
+        i32::try_from(crate::writer::identifier_generator::random_u32() % bound).unwrap_or(0)
+    }
+
+    /// The same entropy stream every other identifier draws from, with a
+    /// proper random variant nibble in place of the segment kind marker.
+    fn uuid(&mut self) -> String {
+        let identifier = crate::writer::identifier_generator::new_data_segment_identifier();
+        uuid_text(
+            identifier.most_significant_bits,
+            identifier.least_significant_bits,
+        )
+    }
+}
+
+/// A seeded `java.util.Random` serves every draw — the gates and the
+/// names — so a batch's counters follow from its one generated seed.
+impl CounterRandom for crate::java::JavaRandom {
+    fn next_int(&mut self, bound: i32) -> i32 {
+        if bound <= 1 {
+            return 0;
+        }
+        crate::java::JavaRandom::next_int(self, bound)
+    }
+
+    fn uuid(&mut self) -> String {
+        let most = self.next_long().cast_unsigned();
+        let least = self.next_long().cast_unsigned();
+        // Version 4, as `UUID.randomUUID` marks it; [`uuid_text`] sets the
+        // variant.
+        uuid_text((most & !0xF000) | 0x4000, least)
+    }
+}
+
+/// A UUID's text, the IETF variant bits set in `least`.
+fn uuid_text(most: u64, least: u64) -> String {
+    let least = (least & 0x3FFF_FFFF_FFFF_FFFF) | 0x8000_0000_0000_0000;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        most >> 32,
+        (most >> 16) & 0xFFFF,
+        most & 0xFFFF,
+        least >> 48,
+        least & 0xFFFF_FFFF_FFFF,
+    )
+}
 
 /// The positive counters accumulated on one node during a rebuild.
 ///
@@ -46,36 +129,18 @@ pub struct ApproximateCounter {
 }
 
 impl ApproximateCounter {
-    /// `adjustCountSync(node, 1)`: one insert.
-    ///
-    /// Both gates are `RANDOM.nextInt(n) != 0` / `> 0`, so each passes with
-    /// probability `1/n`.
-    pub fn record_one_insert(&mut self) {
-        if next_below(COUNT_RESOLUTION) != 0 {
-            return;
+    /// `adjustCountSync(node, 1)`: one insert, drawn from `random`.
+    pub(crate) fn record_one_insert(&mut self, random: &mut dyn CounterRandom) {
+        if let Some(value) = adjust_once(&self.values, true, random) {
+            self.values.push(value);
         }
-        let max = self.maximum();
-        if max >= COUNT_MAX {
-            return;
-        }
-        // `Math.max(COUNT_RESOLUTION, max * 2) / COUNT_RESOLUTION`, in
-        // integer arithmetic as Java does it.
-        let x = COUNT_RESOLUTION.max(max.saturating_mul(2)) / COUNT_RESOLUTION;
-        if next_below(x) > 0 {
-            return;
-        }
-        self.values.push(x * COUNT_RESOLUTION);
-    }
-
-    /// `getMaxCount(node, true)`: the largest positive counter, or zero.
-    fn maximum(&self) -> i64 {
-        self.values.iter().copied().max().unwrap_or(0)
     }
 
     /// The counters as properties, each under a fresh random name.
-    pub fn properties<Sink: crate::writer::record_writer::SegmentSink>(
+    pub(crate) fn properties<Sink: crate::writer::record_writer::SegmentSink>(
         &self,
         writer: &mut crate::writer::record_writer::RecordWriter<Sink>,
+        random: &mut dyn CounterRandom,
     ) -> Result<Vec<crate::writer::record_writer::PropertyToWrite>> {
         use crate::writer::record_writer::{PropertyToWrite, PropertyValuesToWrite};
 
@@ -83,7 +148,7 @@ impl ApproximateCounter {
         for value in &self.values {
             let written = writer.write_string(&value.to_string())?;
             properties.push(PropertyToWrite {
-                name: format!("{COUNT_PROPERTY_PREFIX}{}", random_identifier()),
+                name: counter_property_name(random),
                 property_type: crate::PropertyType::Long,
                 values: PropertyValuesToWrite::Single(written),
             });
@@ -98,9 +163,14 @@ impl ApproximateCounter {
 /// writes nothing — which it does with probability at least 99/100.
 ///
 /// `getMaxCount(node, added)` considers only the counters of the same
-/// sign, as Oak's does.
-pub(crate) fn adjust_once(existing: &[i64], added: bool) -> Option<i64> {
-    if next_below(COUNT_RESOLUTION) != 0 {
+/// sign, as Oak's does. Both gates are `RANDOM.nextInt(n) != 0` / `> 0`,
+/// so each passes with probability `1/n`.
+pub(crate) fn adjust_once(
+    existing: &[i64],
+    added: bool,
+    random: &mut dyn CounterRandom,
+) -> Option<i64> {
+    if random.next_int(COUNT_RESOLUTION) != 0 {
         return None;
     }
     let max = existing
@@ -114,48 +184,58 @@ pub(crate) fn adjust_once(existing: &[i64], added: bool) -> Option<i64> {
     if max >= COUNT_MAX {
         return None;
     }
-    let x = COUNT_RESOLUTION.max(max.saturating_mul(2)) / COUNT_RESOLUTION;
-    if next_below(x) > 0 {
+    // `Math.max(COUNT_RESOLUTION, max * 2) / COUNT_RESOLUTION`, in integer
+    // arithmetic as Java does it.
+    let resolution = i64::from(COUNT_RESOLUTION);
+    let x = resolution.max(max.saturating_mul(2)) / resolution;
+    if random.next_int(i32::try_from(x).unwrap_or(i32::MAX)) > 0 {
         return None;
     }
-    let value = x * COUNT_RESOLUTION;
+    let value = x * resolution;
     Some(if added { value } else { -value })
 }
 
 /// A fresh `:count_<uuid>` property name.
-pub(crate) fn counter_property_name() -> String {
-    format!("{COUNT_PROPERTY_PREFIX}{}", random_identifier())
+pub(crate) fn counter_property_name(random: &mut dyn CounterRandom) -> String {
+    format!("{COUNT_PROPERTY_PREFIX}{}", random.uuid())
 }
 
-/// `RANDOM.nextInt(bound)` for a positive bound.
-///
-/// Java's own `nextInt` rejects the biased tail of the range; froe draws a
-/// 32-bit value and reduces it modulo the bound. The bias is at most one
-/// part in 2^32 over a bound never larger than 100,000, and nothing here
-/// is a security decision — the counter is an estimate whose whole point
-/// is that it is approximate.
-fn next_below(bound: i64) -> i64 {
-    if bound <= 1 {
-        return 0;
+#[cfg(test)]
+mod tests {
+    use super::{CounterRandom, adjust_once, counter_property_name};
+    use crate::java::JavaRandom;
+
+    /// A seeded draw is a function of its seed: the gates of
+    /// `adjustCountSync` and the `:count_` name, as `java.util.Random`
+    /// gives them.
+    #[test]
+    fn a_seeded_counter_replays() {
+        let draws = |seed| {
+            let mut random = JavaRandom::new(seed);
+            let mut written = Vec::new();
+            for _ in 0..2000 {
+                if let Some(value) = adjust_once(&[], true, &mut random) {
+                    written.push((value, counter_property_name(&mut random)));
+                }
+            }
+            written
+        };
+        let first = draws(42);
+        assert!(!first.is_empty(), "about one draw in a hundred writes");
+        assert_eq!(first, draws(42));
+        assert_ne!(first, draws(43));
+        let (_, name) = &first[0];
+        assert_eq!(name.len(), ":count_".len() + 36);
+        assert_eq!(&name[":count_".len() + 14..=":count_".len() + 14], "4");
+        // `new Random(42).nextInt(100)` is 30: no counter on the first draw.
+        assert_eq!(JavaRandom::new(42).next_int(100), 30);
+        assert_eq!(
+            adjust_once(
+                &[],
+                true,
+                &mut JavaRandom::new(42) as &mut dyn CounterRandom
+            ),
+            None
+        );
     }
-    let bound = u64::try_from(bound).unwrap_or(1);
-    i64::try_from(u64::from(crate::writer::identifier_generator::random_u32()) % bound).unwrap_or(0)
-}
-
-/// `UUID.randomUUID()`, rendered as Oak renders it in a property name.
-///
-/// The same entropy stream every other identifier draws from, with a
-/// proper random variant nibble in place of the segment kind marker.
-fn random_identifier() -> String {
-    let identifier = crate::writer::identifier_generator::new_data_segment_identifier();
-    let most = identifier.most_significant_bits;
-    let least = (identifier.least_significant_bits & 0x3FFF_FFFF_FFFF_FFFF) | 0x8000_0000_0000_0000;
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        most >> 32,
-        (most >> 16) & 0xFFFF,
-        most & 0xFFFF,
-        least >> 48,
-        least & 0xFFFF_FFFF_FFFF,
-    )
 }

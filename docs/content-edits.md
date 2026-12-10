@@ -74,7 +74,7 @@ Every writing command takes:
 
 | Flag | Effect |
 |---|---|
-| `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. |
+| `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. Binary content the plan writes (Oak's 256 KiB bulk segments) waits in an owner-only file under the system temporary directory (`TMPDIR`), unlinked as soon as it is open, so later commits of the batch read it back without holding it in memory. |
 | `--yes`, `-y` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
 | `--output text\|json` | Print the outcome as lines (default) or as one JSON object — see [What the outcome reports](#what-the-outcome-reports). |
@@ -398,6 +398,8 @@ property and kind:
 | `seed` | The random `seed` a synchronous `counter` index draws when it has none. |
 | `node-name` | A new authorizable's random node name (`RandomAuthorizableNodeName`). |
 | `salt` | The random salt of a password hashed from plaintext. |
+| `counter-seed` | The seed of the `java.util.Random` every approximate `:count_*` counter of the batch draws from — whether a counter is written, its value and its `:count_<uuid>` name — listed once, at the definition whose counter drew first. Oak's own generator is a static `Random` whose state no store records. |
+| `unique-key` | A Lucene index file's random `uniqueKey` (32 hex digits), listed at the definition under `:data/<file>/uniqueKey` or `:suggest-data/<file>/uniqueKey`. |
 
 A synchronous `lucene` definition's hidden `:status` node is listed at the
 definition, under the property `:status/<name>`: its `uid` (a `time`, in
@@ -407,6 +409,11 @@ a commit writes records the clock in its `timestamp` diagnostic, listed as
 `:data/timestamp` (the flush's, then each merge's) or
 `:suggest-data/timestamp` (a suggester build's), a `time` in epoch
 milliseconds; pinned, the descriptors are written with those readings.
+Each file a commit adds to `:data` or `:suggest-data` records its
+`jcr:lastModified` — Oak's `System.currentTimeMillis()` when the file is
+flushed, that is, the batch's clock (`--now`) — listed as a `time` in
+epoch milliseconds under `<directory>/<file>/jcr:lastModified`, beside its
+`unique-key`.
 
 Autocreated items are written when a node is added, copied, given a mixin
 or a new primary type: random identifiers, the clock, the session user, a
@@ -488,18 +495,27 @@ With `--data-store`, as Oak's segment writer and data store blob store do:
 a binary under 16 512 bytes stays in a segment; one up to the minimum
 record length gets an in-memory `0x…` id and no file; a larger one is
 stored at `DIR/ab/cd/ef/<sha-256>` and named `<sha-256>#<length>`. The
-record is written to a temporary file in `DIR`, fsynced and linked into
-place — an existing record is never rewritten, only its modification time
+record is written when the operation creates the value, as Oak's
+`ValueFactory.createBinary` writes it — so a value the same save replaces
+or removes keeps its record, and a batch that changes nothing still writes
+the records of the binaries it created — to a temporary file in `DIR`,
+fsynced and linked into place — an existing record is never rewritten, only its modification time
 advanced — and every record is durable before the head moves. A failed
 batch can leave records nothing references, which Oak's data store garbage
-collection removes and a retry reuses. `--dry-run` prints each id without
-writing. froe follows no symbolic link below `DIR`, and does not accept a
-directory holding none of the records the store references.
+collection removes and a retry reuses. In Oak's layout (`<home>/segmentstore`
+beside a `<home>/blobids` tracker), every created record's id is added to
+the blob-id tracker, in creation order, as `DataStoreBlobStore.writeBlob`
+adds it. `--dry-run` prints each id without writing. froe follows no
+symbolic link below `DIR`, and does not accept a directory holding none of
+the records the store references.
 
 ## Generated values and replay
 
-Every value froe draws — identifiers, times, seeds, node names, salts —
-can be fixed, so a batch can be replayed exactly:
+Every value froe draws — identifiers, times, seeds, node names, salts,
+the approximate counters' seed, Lucene files' `uniqueKey` and
+`jcr:lastModified` — is in the `generated` log and can be fixed, so a
+batch can be replayed exactly: a replay over an equal store writes an
+equal repository, byte for byte, indexes included.
 
 - **The apply shows what it publishes.** A confirmed run plans under the
   lock, prints the plan, and then writes the batch reusing every value that
@@ -525,7 +541,9 @@ can be fixed, so a batch can be replayed exactly:
   total — must equal the entry. Each value must be one froe could have
   generated: a lower-case UUID, a JCR date as Oak writes it (or epoch
   milliseconds for a `LONG` clock reading), a 64-bit integer, a
-  21-character node name, a 16-digit hex salt. An entry that does not fit
+  21-character node name, a 16-digit hex salt, a 32-digit hex
+  `uniqueKey`. The counter seed is taken by kind alone, by the batch's
+  first counter draw. An entry that does not fit
   where it is used, or that the batch never uses, rejects the batch —
   a replay is exact or does not happen.
 - **Operation fields** fix single values too: `create-user`,

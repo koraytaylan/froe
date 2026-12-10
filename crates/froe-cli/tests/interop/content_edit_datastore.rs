@@ -252,6 +252,10 @@ pub(crate) fn run(start: &Path, work: &Path) -> (usize, usize) {
         set(&root(), "at", &binary(&bytes(16_512, 2))),
         set(&root(), "large", &binary(&bytes(300_000, 3))),
         set(&root(), "again", &binary(&present())),
+        // `createBinary` writes the record of a value the same save then
+        // replaces: both sides keep it.
+        set(&root(), "replaced", &binary(&bytes(18_000, 4))),
+        set(&root(), "replaced", &binary(&bytes(19_000, 5))),
     ];
     let oak = work.join("oak");
     with_data_store(
@@ -298,7 +302,26 @@ pub(crate) fn run(start: &Path, work: &Path) -> (usize, usize) {
     );
     let added = ours.len() - seeded_records.len();
     assert!(added > 0, "the batch put no record in the data store");
+    replaced_record_kept(&ours, &theirs);
     (compared, added)
+}
+
+/// `createBinary` wrote the record of the value the same save replaced:
+/// both data stores keep it.
+fn replaced_record_kept(
+    ours: &BTreeMap<String, (u64, u64)>,
+    theirs: &BTreeMap<String, (u64, u64)>,
+) {
+    let content = bytes(18_000, 4);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.hash(&mut hasher);
+    let replaced = (content.len() as u64, hasher.finish());
+    for (side, records) in [("froe", ours), ("Oak", theirs)] {
+        assert!(
+            records.values().any(|record| *record == replaced),
+            "{side} kept no record of the binary the save replaced"
+        );
+    }
 }
 
 /// Copies a directory tree.

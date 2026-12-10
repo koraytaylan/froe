@@ -22,6 +22,8 @@ mod changes;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod format;
+#[cfg(test)]
+mod generated_replay_tests;
 mod hooks;
 mod index_maintenance;
 mod index_selection;

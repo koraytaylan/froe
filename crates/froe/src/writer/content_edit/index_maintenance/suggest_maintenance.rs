@@ -359,8 +359,14 @@ pub(super) fn write_update<Sink: SegmentSink>(
             } else {
                 judgement.node.child_node(SUGGEST_DATA)?
             };
-            let record =
-                write_directory(new_writer, existing.as_ref(), definition, written, removed)?;
+            let record = write_directory(
+                new_writer,
+                (&mut *cycle.values, &judgement.index_path, SUGGEST_DATA),
+                existing.as_ref(),
+                definition,
+                written,
+                removed,
+            )?;
             cycle.tree.graft(&parent, SUGGEST_DATA, record)?;
         }
         SuggestUpdate::Untouched | SuggestUpdate::Swallowed => {}
@@ -395,14 +401,19 @@ pub(super) fn write_reindexed<Sink: SegmentSink>(
 }
 
 /// An `OakDirectory` node: the files of `existing` neither removed nor
-/// replaced kept as they were, each of `written` added.
+/// replaced kept as they were, each of `written` added — its `uniqueKey`
+/// and `jcr:lastModified` drawn from `values` for the definition at
+/// `index_path`, as `<directory>/<file>/uniqueKey` and
+/// `<directory>/<file>/jcr:lastModified`.
 pub(super) fn write_directory<Sink: SegmentSink>(
     new_writer: &mut NewWriter<'_, Sink>,
+    (values, index_path, directory_name): (&mut SessionValues, &str, &str),
     existing: Option<&NodeState<'_>>,
     definition: &IndexDefinition,
     written: &BTreeMap<String, PathBuf>,
     removed: &BTreeSet<String>,
 ) -> EditResult<crate::segment::record::RecordIdentifier> {
+    let path = ContentPath::parse(index_path).unwrap_or_else(|_| ContentPath::root());
     let mut writer = new_writer()?;
     let listing = if definition.lucene.save_directory_listing {
         DirectoryListing::Saved
@@ -417,8 +428,18 @@ pub(super) fn write_directory<Sink: SegmentSink>(
             }
         }
     }
-    for (name, path) in written {
-        directory.add_file(name, std::fs::File::open(path).map_err(crate::Error::from)?)?;
+    for (name, file) in written {
+        // `OakDirectory.createOutput` draws the key; the file's flush
+        // stamps `System.currentTimeMillis()`, the commit's clock.
+        let key = values.unique_key(&path, &format!("{directory_name}/{name}/uniqueKey"))?;
+        let last_modified =
+            values.epoch_time(&path, &format!("{directory_name}/{name}/jcr:lastModified"));
+        directory.add_file_drawn(
+            name,
+            std::fs::File::open(file).map_err(crate::Error::from)?,
+            key,
+            last_modified,
+        )?;
     }
     let record = directory.finish()?;
     writer.finish()?;

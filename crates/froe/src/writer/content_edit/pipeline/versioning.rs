@@ -377,6 +377,7 @@ impl Batch<'_> {
                 ..Versioning::default()
             }),
             users: RefCell::new(Vec::new()),
+            created: RefCell::new(Vec::new()),
         };
         let mut written = Vec::new();
         let s1 = trial.run_segments(s0, segments, &mut written, &mut || {

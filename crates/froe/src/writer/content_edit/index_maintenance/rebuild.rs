@@ -19,7 +19,9 @@ use crate::content::property::PropertyType;
 use crate::index::path_filter::PathVerdict;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::problem::EditResult;
+use crate::writer::content_edit::session::values::{SessionCounters, SessionValues};
 use crate::writer::index::IndexEntry;
+use crate::writer::index::approximate_counter::CounterRandom;
 use crate::writer::index::counter_builder::CounterBuilder;
 use crate::writer::index::property_builder::{MirrorBuilder, UniqueBuilder};
 use crate::writer::index::property_collector::walk_visible;
@@ -45,7 +47,7 @@ pub(super) fn rebuild<Sink: SegmentSink>(
         return fulltext::rebuild(cycle, new_writer, owner, judgement, editor);
     }
     let mut writer = new_writer()?;
-    let built = build(&mut writer, owner, judgement)?;
+    let built = build(&mut writer, owner, judgement, cycle.values)?;
     writer.finish()?;
     let Some((children, nodes_visited, entries)) = built else {
         return Ok(());
@@ -71,10 +73,21 @@ fn build<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
     owner: &Owner<'_>,
     judgement: &Judgement<'_>,
+    values: &mut SessionValues,
 ) -> EditResult<Option<Built>> {
+    // The approximate counters the storage strategies adjust per insert
+    // draw from the batch's generator.
+    let definition = crate::writer::content_edit::model::ContentPath::parse(&judgement.index_path)
+        .unwrap_or_else(|_| crate::writer::content_edit::model::ContentPath::root());
     Ok(Some(match &judgement.editor {
-        Editor::Property(editor) => property(editor, owner, writer, &judgement.index_path)?,
-        Editor::Reference => references(owner, writer)?,
+        Editor::Property(editor) => property(
+            editor,
+            owner,
+            writer,
+            &judgement.index_path,
+            Box::new(values.counter_random(&definition)?),
+        )?,
+        Editor::Reference => references(owner, writer, values.counter_random(&definition)?)?,
         Editor::Counter { seed, resolution } => {
             let built =
                 CounterBuilder::with_seed(*seed, *resolution).build(&owner.after, writer)?;
@@ -101,6 +114,7 @@ fn property<Sink: SegmentSink>(
     owner: &Owner<'_>,
     writer: &mut RecordWriter<Sink>,
     index_path: &str,
+    random: Box<dyn CounterRandom + '_>,
 ) -> EditResult<Built> {
     let definition = &editor.definition;
     // Each entry with its insertion sequence in Oak's traversal.
@@ -160,14 +174,14 @@ fn property<Sink: SegmentSink>(
             ));
         }
         entries.sort();
-        let mut builder = UniqueBuilder::new(writer);
+        let mut builder = UniqueBuilder::with_counter_random(writer, random);
         for (entry, _) in &entries {
             builder.push(&entry.key, &entry.path)?;
         }
         builder.finish()?.0
     } else {
         entries.sort();
-        let mut builder = MirrorBuilder::new(writer);
+        let mut builder = MirrorBuilder::with_counter_random(writer, random);
         for (entry, _) in &entries {
             builder.push(&entry.key, &entry.path)?;
         }
@@ -268,6 +282,7 @@ fn walk_in_diff_order(
 fn references<Sink: SegmentSink>(
     owner: &Owner<'_>,
     writer: &mut RecordWriter<Sink>,
+    mut random: SessionCounters<'_>,
 ) -> EditResult<Built> {
     let mut strong: BTreeSet<IndexEntry> = BTreeSet::new();
     let mut weak: BTreeSet<IndexEntry> = BTreeSet::new();
@@ -282,7 +297,7 @@ fn references<Sink: SegmentSink>(
         if set.is_empty() {
             continue;
         }
-        let mut builder = MirrorBuilder::new(writer);
+        let mut builder = MirrorBuilder::with_counter_random(writer, Box::new(&mut random));
         for entry in &set {
             builder.push(&entry.key, &entry.path)?;
         }
