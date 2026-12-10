@@ -217,8 +217,6 @@ enum Outcome {
     Load,
     /// The hook log.
     Log(String),
-    /// A path froe refuses.
-    Refused(String),
 }
 
 /// `RTE <class>: <message>` for a throwable that ends the document.
@@ -232,15 +230,12 @@ fn fatal(error: &PdfError) -> String {
 
 /// `PdfTextHooks.main` for one document.
 fn run(bytes: &[u8]) -> Outcome {
-    let document = match load(bytes) {
-        Ok(document) => document,
-        Err(PdfError::Unsupported(message)) => return Outcome::Refused(message),
-        Err(_) => return Outcome::Load,
+    let Ok(document) = load(bytes) else {
+        return Outcome::Load;
     };
     let mut output = Recording::default();
     let pages = match pages(&document) {
         Ok(pages) => pages,
-        Err(PdfError::Unsupported(message)) => return Outcome::Refused(message),
         Err(error) => return Outcome::Log(fatal(&error)),
     };
     let mut stripper = TextStripper::new(&document);
@@ -255,7 +250,6 @@ fn run(bytes: &[u8]) -> Outcome {
         };
         match result {
             Ok(()) => {}
-            Err(PdfError::Unsupported(message)) => return Outcome::Refused(message),
             Err(error) => {
                 output.log.push_str(&fatal(&error));
                 return Outcome::Log(output.log);
@@ -304,18 +298,16 @@ fn first_difference(expected: &str, actual: &str) -> String {
     format!("extra line {:?}", actual_lines.next())
 }
 
-/// Compares one document's run with its digest line: `Some` refusal
-/// message when froe refused it.
+/// Compares one document's run with its digest line.
 fn check(
     bytes: Option<&Vec<u8>>,
     name: &str,
     expected: &str,
     samples: &BTreeMap<String, String>,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     let bytes = bytes.ok_or_else(|| format!("{name}: no such fixture"))?;
     match (run(bytes), expected) {
-        (Outcome::Refused(message), _) => Ok(Some(message)),
-        (Outcome::Load, "LOAD") => Ok(None),
+        (Outcome::Load, "LOAD") => Ok(()),
         (Outcome::Load, _) => Err(format!("{name}: the load failed")),
         (Outcome::Log(_), "LOAD") => Err(format!("{name}: loaded where PDFBox failed")),
         (Outcome::Log(log), digest) => {
@@ -323,7 +315,7 @@ fn check(
             hasher.update(log.as_bytes());
             let actual = format!("{} {}", lower_hex(&hasher.finish()), log.lines().count());
             if actual == digest {
-                return Ok(None);
+                return Ok(());
             }
             let detail = samples.get(name).map_or_else(
                 || {
@@ -347,20 +339,17 @@ fn check_corpus(directory: &str, prefix: &str, digests: &str, samples_file: &str
     let samples = samples(samples_file);
     let files = crate::tika::test_fixtures::files(directory);
     let mut matched = 0;
-    let mut refusals: BTreeMap<String, usize> = BTreeMap::new();
     let mut differences = Vec::new();
     for line in digests.lines() {
         let (name, expected) = line.split_once(' ').expect("digest line");
         let bytes = files.get(&format!("{prefix}{name}"));
         match check(bytes, name, expected, &samples) {
-            Ok(None) => matched += 1,
-            Ok(Some(message)) => *refusals.entry(message).or_default() += 1,
+            Ok(()) => matched += 1,
             Err(difference) => differences.push(difference),
         }
     }
-    let refused: usize = refusals.values().sum();
     eprintln!(
-        "{directory}: {matched} matched, {refused} refused, {} differ; refusals: {refusals:#?}",
+        "{directory}: {matched} matched, {} differ",
         differences.len()
     );
     assert!(

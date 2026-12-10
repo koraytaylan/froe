@@ -139,16 +139,12 @@ fn matches_pdfbox() {
         })
         .collect();
     assert!(!names.is_empty(), "no pdf-parser vectors");
-    let (mut matched, mut unsupported, mut failures) = (0, Vec::new(), Vec::new());
+    let (mut matched, mut failures) = (0, Vec::new());
     for name in names {
         let bytes = &files[name];
         let expected = std::str::from_utf8(&files[&name.replace(".pdf", ".expected")]).unwrap();
         let outcome = match load(bytes) {
             Ok(document) => describe(&document) == expected,
-            Err(PdfError::Unsupported(reason)) => {
-                unsupported.push(format!("{name}: {reason}"));
-                continue;
-            }
             Err(error) => expected.starts_with(error_kind(&error)),
         };
         if outcome {
@@ -157,9 +153,6 @@ fn matches_pdfbox() {
             failures.push(name.clone());
         }
     }
-    eprintln!(
-        "{matched} match, {} unsupported: {unsupported:#?}",
-        unsupported.len()
-    );
+    eprintln!("{matched} match");
     assert!(failures.is_empty(), "differ from PDFBox: {failures:?}");
 }

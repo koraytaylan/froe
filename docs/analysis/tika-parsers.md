@@ -304,9 +304,6 @@ Closed since the first port:
 
 What PDF still refuses:
 
-- **DCT data with an embedded ICC profile that passes the JDK's checks.**
-  LittleCMS then decides whether the profile loads, serialises and
-  converts the pixels, and the port does not reproduce LittleCMS.
 - **Limits the JVM decides** (`Undecidable::Heap` or `StackDepth`, through
   `PdfError::Undecidable`):
   - outputs over 256 MiB;
@@ -416,9 +413,10 @@ outcome depends on something froe cannot know.
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data with an embedded ICC profile that reaches LittleCMS.
+- None: no parser refuses a path froe does not reproduce.
 
-Closed since: ODF pictures read read by read
+Closed since: DCT data with an embedded ICC profile (`LittleCMS` is
+ported, `pdf/filter/dct/lcms`); ODF pictures read read by read
 (`odf/picture.rs`, `registry/entry.rs`). The picture's `TikaInputStream`
 pulls the zip stream as Java does: 8192, then the room its `mark(65536)`
 grows the buffer by, then 65536 a read. Each event is weighed against

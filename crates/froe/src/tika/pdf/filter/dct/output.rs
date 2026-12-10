@@ -145,7 +145,7 @@ pub(super) fn render(
 
 /// `smoothing_ok`: the latched `coef_bits[1..=5]` of every component, when
 /// a progressive image has the tables and coefficients smoothing needs.
-fn smoothing_latch(decompress: &Decompress<'_>) -> Option<Vec<[i32; 6]>> {
+pub(super) fn smoothing_latch(decompress: &Decompress<'_>) -> Option<Vec<[i32; 6]>> {
     if !decompress.frame.progressive {
         return None;
     }

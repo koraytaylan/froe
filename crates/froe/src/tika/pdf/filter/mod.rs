@@ -21,9 +21,8 @@
 //! - `JPXDecode` and `JBIG2Decode` throw `MissingImageReaderException`
 //!   before reading: the image has no JPEG 2000 or JBIG2 `ImageIO` reader.
 //! - `DCTDecode` hands the bytes to the JDK's `JPEGImageReader` (its Java
-//!   metadata parser and libjpeg 6b), ported in [`dct`]; only an embedded
-//!   ICC profile that would reach `LittleCMS` is refused
-//!   ([`PdfError::Unsupported`]).
+//!   metadata parser, libjpeg 6b and the `LittleCMS` it hands embedded
+//!   ICC profiles to), ported in [`dct`].
 //!
 //! Outputs beyond [`MAXIMUM_DECODED`] (the JVM's heap would decide:
 //! [`Undecidable::Heap`]) and a TIFF predictor over empty rows (`PDFBox`

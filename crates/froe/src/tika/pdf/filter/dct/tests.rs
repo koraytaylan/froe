@@ -71,12 +71,15 @@ fn image_vectors() {
         let input = parse_input(fields[1], &bases);
         let result = decode(&input);
         checked += 1;
-        if matches!(&result, Err(PdfError::Unsupported(message)) if message.contains("LittleCMS")) {
-            refused += 1;
-            continue;
-        }
         if matches!(&result, Err(PdfError::Undecidable(Undecidable::Heap, _))) {
             heap += 1;
+            continue;
+        }
+        if matches!(
+            &result,
+            Err(PdfError::Undecidable(..))
+        ) {
+            refused += 1;
             continue;
         }
         let actual = describe(&result);
@@ -97,7 +100,7 @@ fn image_vectors() {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    // The embedded ICC profiles LittleCMS would load (see `icc`), and the
-    // one 900 MB raster.
-    assert_eq!((refused, heap), (31, 1));
+    // No refusal but the one 900 MB raster, which only the JVM's heap
+    // decides.
+    assert_eq!((refused, heap), (0, 1));
 }

@@ -75,9 +75,6 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
         // exception, unless the write limit stops it first.
         // So does a parse whose stack or heap runs out; one that never
         // returns does not end at all.
-        Err(PdfError::Unsupported(_)) if recorded && options.write_limit.is_none() => {
-            Err(Halt::failed("TikaException: Unable to extract PDF content"))
-        }
         Err(PdfError::Undecidable(cause, _))
             if recorded && options.write_limit.is_none() && cause != Undecidable::Hang =>
         {
@@ -282,7 +279,6 @@ impl<'p, 'd, 'm> Extraction<'p, 'd, 'm> {
 fn halt(error: PdfError) -> Halt {
     match error {
         PdfError::Io(message) | PdfError::Runtime(message) => Halt::failed(message),
-        PdfError::Unsupported(message) => Halt::unsupported(message),
         PdfError::Undecidable(cause, message) => Halt::undecidable(cause, message),
         PdfError::Handler(halt) => halt,
     }

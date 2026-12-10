@@ -583,7 +583,7 @@ impl Metadata {
                 }
             }
             if let Some(profile) = &jfif.profile {
-                icc::get_instance(profile)?;
+                drop(icc::get_instance(profile)?);
             }
         }
         self.check_native_nodes()?;

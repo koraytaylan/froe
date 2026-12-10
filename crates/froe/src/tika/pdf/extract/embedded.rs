@@ -297,18 +297,13 @@ impl Extraction<'_, '_, '_> {
 /// the handler exception it is.
 fn embedded_failure(halt: Halt) -> PdfError {
     match halt {
-        Halt::Error(ExtractionError::Failed { reason }) if is_java_error(&reason) => {
+        Halt::Error(ExtractionError::Failed { reason })
+            if crate::tika::registry::is_java_error(&reason) =>
+        {
             PdfError::Runtime(reason)
         }
         other => PdfError::Handler(other),
     }
-}
-
-/// Whether a failure's reason names a Java `Error` (`NoClassDefFoundError`
-/// and the like) rather than an exception.
-fn is_java_error(reason: &str) -> bool {
-    let thrown = reason.split(':').next().unwrap_or_default();
-    !thrown.contains(' ') && thrown.ends_with("Error")
 }
 
 /// The entries of `HashMap<String, PDComplexFileSpecification>` filled in
@@ -329,4 +324,40 @@ pub(super) fn record_stream_exception(document: &mut Document<'_>, message: &str
         .metadata
         .add(&EMBEDDED_STREAM_EXCEPTION, message)
         .map_err(|error| PdfError::Runtime(format!("PropertyTypeException: {}", error.name)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::embedded_failure;
+    use crate::tika::ExtractionError;
+    use crate::tika::pdf::cos::PdfError;
+    use crate::tika::sink::Halt;
+
+    fn failed(reason: &str) -> Halt {
+        Halt::Error(ExtractionError::Failed {
+            reason: reason.to_owned(),
+        })
+    }
+
+    #[test]
+    fn only_java_errors_leave_the_embedded_parse_as_runtime_failures() {
+        let error = "java.lang.NoClassDefFoundError: org/apache/commons/csv/CSVFormat";
+        assert_eq!(
+            embedded_failure(failed(error)),
+            PdfError::Runtime(error.to_owned())
+        );
+        // PDFBox messages that start with a bare `Error:` (probe z09) are
+        // exceptions the handler sees.
+        for reason in [
+            "Error: Expected an integer type, actual='x'",
+            "Error",
+            "TikaException: Unable to extract PDF content",
+        ] {
+            assert_eq!(
+                embedded_failure(failed(reason)),
+                PdfError::Handler(failed(reason)),
+                "{reason}"
+            );
+        }
+    }
 }
