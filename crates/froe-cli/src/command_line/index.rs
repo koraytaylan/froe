@@ -9,6 +9,57 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 
+/// The `FileDataStore` an offline index command writes Lucene files to,
+/// as `froe content edit --data-store` names it.
+#[derive(Clone, PartialEq, Eq, Debug, clap::Args)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the fields name the flags, spelled as `froe content edit` spells them"
+)]
+pub(crate) struct DataStoreArguments {
+    /// The `FileDataStore` root every Lucene index file goes to, as Oak
+    /// writes them with a blob store bound: content up to the minimum
+    /// record length as an in-memory `0x` id, longer content as a record,
+    /// tracked in the blob-id tracker beside the segment store. Required
+    /// in a store whose archives reference an external blob store; give it
+    /// too for a data-store-configured store that holds no external
+    /// reference yet.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) data_store: Option<PathBuf>,
+    /// Content up to this many bytes gets an in-memory `0x` id rather than
+    /// a data store record (the data store's `minRecordLength`).
+    #[arg(
+        long,
+        value_name = "BYTES",
+        default_value_t = froe::writer::content_edit::DEFAULT_MIN_RECORD_LENGTH,
+        requires = "data_store"
+    )]
+    pub(crate) data_store_min_record_length: u32,
+    /// Whether data store ids end in `#<length>` (the data store's
+    /// `encodeLengthInId`).
+    #[arg(
+        long,
+        value_name = "BOOL",
+        default_value_t = true,
+        action = clap::ArgAction::Set,
+        requires = "data_store"
+    )]
+    pub(crate) data_store_length_in_id: bool,
+}
+
+impl DataStoreArguments {
+    /// The library's options, when a data store is named.
+    pub(crate) fn options(&self) -> Option<froe::writer::content_edit::DataStoreOptions> {
+        self.data_store
+            .as_ref()
+            .map(|directory| froe::writer::content_edit::DataStoreOptions {
+                directory: directory.clone(),
+                min_record_length: self.data_store_min_record_length,
+                length_in_id: self.data_store_length_in_id,
+            })
+    }
+}
+
 /// What a binary property contributes to a Lucene index.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
 pub(crate) enum BinaryTextChoice {
@@ -193,6 +244,9 @@ pub(crate) enum IndexAction {
         /// blob's content identity, which an inlined value has none of.
         #[arg(long, value_name = "DIRECTORY", requires = "binary_text")]
         pre_extracted_text_directory: Option<PathBuf>,
+        /// Where the rebuilt Lucene files go in a store with a data store.
+        #[command(flatten)]
+        data_store: DataStoreArguments,
     },
     /// Import Lucene index data built out of band back into a stopped
     /// store.
@@ -237,6 +291,9 @@ pub(crate) enum IndexAction {
         /// Answer yes to the plan confirmation.
         #[arg(long)]
         yes: bool,
+        /// Where the imported files go in a store with a data store.
+        #[command(flatten)]
+        data_store: DataStoreArguments,
     },
 }
 

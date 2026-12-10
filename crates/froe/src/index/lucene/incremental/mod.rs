@@ -67,6 +67,7 @@ use crate::java_hash::JavaHashMap;
 
 pub use commit::{CommitEntry, commit_file_name, deletions_file_name, radix_36, segment_name};
 pub use merge_policy::MergePolicyChoice;
+pub(crate) use session::compound_parts;
 pub use session::{SessionFeed, SessionPlaces, run_session};
 
 /// `FieldNames.PATH`.
