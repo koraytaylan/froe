@@ -9,47 +9,130 @@
 //! `crates/froe/tests/fixtures/clean-room/wp13-jdk-xml/`. Written
 //! clean-room; no JDK or prior-port source consulted.
 //!
-//! The other limits this parser keeps (spec §6, decided by the WP13 probe
-//! `cases`, `c4/*`): entity expansions (64,000, reading an external entity
-//! included) and attributes per element (10,000) fail as the image fails,
-//! with its message and location; the entity sizes and the entity
-//! replacement count, whose failure points hang on how the scanners report
-//! what they read, are refused once a grammar could reach them.
+//! The other limits this parser keeps (spec §6, decided by the WP13 probes
+//! `cases`, `reduced`, `large`, `nodes` and `c4fuzz`) all fail as the image
+//! fails, with its message and location: entity expansions (64,000, reading
+//! an external entity included), attributes per element (10,000), the
+//! accumulated entity size (50,000,000, `JAXP00010004`), a parameter
+//! entity's declared size (1,000,000, `JAXP00010003`) and the nodes made in
+//! entity references (3,000,000, `JAXP00010007`). The sizes are counted the
+//! way the probes show the image's scanners report what they read: per
+//! scanner call, in loads of 64 units from an internal entity's 1,024-unit
+//! buffer (`Counts`).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
+use super::Unsupported;
+use super::XmlError;
 use super::input::{EntityKind, Scanner};
-use super::{Unsupported, XmlError};
 
 /// `jdk.xml.maxXMLNameLimit` in the image's `jaxp.properties`.
 const NAME_LIMIT: usize = 1000;
-/// `jdk.xml.entityExpansionLimit`, the default.
-const EXPANSIONS: u64 = 64_000;
 /// `jdk.xml.elementAttributeLimit`.
 const ATTRIBUTES: usize = 10_000;
-/// `jdk.xml.entityReplacementLimit`: nodes made inside general entities.
-/// Every node takes at least one unit of an entity's text, so a parse that
-/// starts general entities holding no more units than this in all cannot
-/// reach it, nor the total entity size limit (50,000,000) after the DTD.
-const REPLACEMENT_NODES: u64 = 3_000_000;
-/// `jdk.xml.totalEntitySizeLimit`, which the declared values reach in the
-/// DTD.
-const TOTAL_ENTITY_SIZE: u64 = 50_000_000;
-/// `jdk.xml.maxParameterEntitySizeLimit`: a parameter entity's declared
-/// values, by name.
-const PARAMETER_ENTITY_SIZE: u64 = 1_000_000;
+
+/// The counted limits' values, and what set them as the messages name it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Values {
+    /// `jdk.xml.entityExpansionLimit`.
+    pub(super) expansions: u64,
+    /// `jdk.xml.totalEntitySizeLimit`.
+    pub(super) total: u64,
+    /// `jdk.xml.maxParameterEntitySizeLimit`.
+    pub(super) parameter: u64,
+    /// `jdk.xml.entityReplacementLimit`.
+    pub(super) nodes: u64,
+    /// The source the size and node messages name.
+    pub(super) source: &'static str,
+}
+
+/// The image's values: the defaults, which secure processing sets.
+const IMAGE: Values = Values {
+    expansions: 64_000,
+    total: 50_000_000,
+    parameter: 1_000_000,
+    nodes: 3_000_000,
+    source: "FEATURE_SECURE_PROCESSING",
+};
+
+#[cfg(test)]
+thread_local! {
+    /// Lowered values for the probe's `reduced` documents, which set them
+    /// as system properties.
+    static LOWERED: Cell<Option<Values>> = const { Cell::new(None) };
+}
+
+/// The values the parses on this thread count against.
+fn values() -> Values {
+    #[cfg(test)]
+    if let Some(values) = LOWERED.with(Cell::get) {
+        return values;
+    }
+    IMAGE
+}
+
+/// Runs `body` with the limits the probe's `reduced` mode sets as system
+/// properties.
+#[cfg(test)]
+pub(super) fn with_lowered<T>(body: impl FnOnce() -> T) -> T {
+    let lowered = Values {
+        expansions: 40,
+        total: 600,
+        parameter: 150,
+        nodes: 25,
+        source: "system property",
+    };
+    LOWERED.with(|cell| cell.set(Some(lowered)));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+    LOWERED.with(|cell| cell.set(None));
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
 
 /// The running counts of one parse.
-#[derive(Default)]
 pub(super) struct Counts {
+    values: Values,
     /// Entities started by a reference.
     expansions: u64,
-    /// The units of the general entities started.
-    general_text: u64,
-    /// The units of the entity values declared.
-    declared: u64,
+    /// Declared entity values and what the scanner read inside general
+    /// entities; set back to zero after the internal subset. `skipSpaces`
+    /// across a load subtracts (see [`Scanner::skip_spaces`]).
+    total: Cell<i64>,
+    /// Nodes made inside general entities.
+    nodes: Cell<u64>,
     /// The units declared for each parameter entity.
     parameter: HashMap<Vec<u16>, u64>,
+    /// Units read inside a general entity since the last check.
+    pending: Cell<i64>,
+    /// Character data scanned whose `characters` event is still to come:
+    /// it comes, a node, when the content scanner meets the next markup or
+    /// reference (probe `nodes`).
+    text: Cell<bool>,
+    /// The scanner methods in progress that check once, at their end.
+    batch: Cell<u32>,
+    /// The references in progress, whose units are not counted.
+    uncounted: Cell<u32>,
+}
+
+impl Default for Counts {
+    fn default() -> Self {
+        Self {
+            values: values(),
+            expansions: 0,
+            total: Cell::new(0),
+            nodes: Cell::new(0),
+            parameter: HashMap::new(),
+            pending: Cell::new(0),
+            text: Cell::new(false),
+            batch: Cell::new(0),
+            uncounted: Cell::new(0),
+        }
+    }
+}
+
+/// [`grouped`] for a count.
+fn grouped_u64(n: u64) -> String {
+    grouped(usize::try_from(n).unwrap_or(usize::MAX))
 }
 
 /// `n` as `MessageFormat` writes an integer argument in `en_US`: digits
@@ -116,51 +199,199 @@ impl Scanner<'_> {
 impl Scanner<'_> {
     /// An entity a reference started, now the innermost one: one more
     /// expansion, failing past the limit where the entity starts (its line
-    /// 1, column 1); a general entity's units counted.
+    /// 1, column 1).
     pub(super) fn entity_started(&mut self) -> Result<(), XmlError> {
-        let kind = self.entity_kind();
-        if kind == EntityKind::Subset {
+        if self.entity_kind() == EntityKind::Subset {
             return Ok(());
         }
         self.limits.expansions += 1;
-        if self.limits.expansions > EXPANSIONS {
+        let limit = self.limits.values.expansions;
+        if self.limits.expansions > limit {
             return Err(self.fatal(format!(
-                "JAXP00010001: The parser has encountered more than \"{EXPANSIONS}\" entity expansions in this document; this is the limit imposed by the JDK."
+                "JAXP00010001: The parser has encountered more than \"{limit}\" entity expansions in this document; this is the limit imposed by the JDK."
             )));
-        }
-        if kind == EntityKind::General {
-            self.limits.general_text += self.top().units.len() as u64;
-            if self.limits.general_text > REPLACEMENT_NODES {
-                return Err(XmlError::Unsupported(Unsupported(
-                    "general entities holding more units than the jdk.xml entity replacement limit, where the parser's size and node counts could fail"
-                        .to_owned(),
-                )));
-            }
         }
         Ok(())
     }
 
-    /// An internal entity declared with `length` units: past the limits of
-    /// the declared sizes, refused.
-    pub(super) fn entity_declared(
+    /// `units` more of the value declared for entity `name`, as one
+    /// `scanLiteral` call or one character between calls gives them: a
+    /// parameter entity's own size, then the total, past their limits the
+    /// fatal error here.
+    pub(super) fn entity_value_read(
         &mut self,
         parameter: bool,
         name: &[u16],
-        length: usize,
+        units: usize,
     ) -> Result<(), XmlError> {
-        let length = length as u64;
-        self.limits.declared += length;
-        let own = if parameter {
+        let units = units as u64;
+        if parameter {
             let own = self.limits.parameter.entry(name.to_vec()).or_insert(0);
-            *own += length;
-            *own
-        } else {
-            0
-        };
-        if own > PARAMETER_ENTITY_SIZE || self.limits.declared > TOTAL_ENTITY_SIZE {
-            return Err(XmlError::Unsupported(Unsupported(
-                "entity values past the jdk.xml entity size limits, whose failure point hangs on the scanner's reads"
-                    .to_owned(),
+            *own += units;
+            let own = *own;
+            let limit = self.limits.values.parameter;
+            if own > limit {
+                return Err(self.fatal(format!(
+                    "JAXP00010003: The length of entity \"%{}\" is \"{}\" that exceeds the \"{}\" limit set by \"{}\".",
+                    String::from_utf16_lossy(name),
+                    grouped_u64(own),
+                    grouped_u64(limit),
+                    self.limits.values.source,
+                )));
+            }
+        }
+        self.add_to_total(units.cast_signed())
+    }
+
+    /// The characters a built-in or character reference gives: added to
+    /// the total.
+    pub(super) fn reference_resolved(&self, units: usize) -> Result<(), XmlError> {
+        self.add_to_total(units as i64)
+    }
+
+    /// The internal subset scanned: the total starts again.
+    pub(super) fn internal_subset_scanned(&self) {
+        self.limits.total.set(0);
+    }
+
+    /// `units` read by the scanner from the innermost entity: counted
+    /// inside a general entity, unless a reference's.
+    pub(super) fn units_read(&self, units: usize) {
+        self.length_read(units as i64);
+    }
+
+    /// A length a scanner method reports, which `skipSpaces` makes
+    /// negative across a load: counted as [`Scanner::units_read`].
+    pub(super) fn length_read(&self, length: i64) {
+        let counts = &self.limits;
+        if counts.uncounted.get() == 0 && self.entity_kind() == EntityKind::General {
+            counts.pending.set(counts.pending.get() + length);
+        }
+    }
+
+    /// Character data scanned, its `characters` event a node: counted at
+    /// once, unless markup or a reference follows, which the content
+    /// scanner takes the first character of (and the `/` of an end tag)
+    /// before the event, or its first `scanContent` call ran to the
+    /// entity's end (`crossing`), where the second goes on in the entity
+    /// around it (probe `nodes`).
+    pub(super) fn text_scanned(&self, text: &[u16], crossing: bool) -> Result<(), XmlError> {
+        if text.is_empty() && !self.limits.text.get() {
+            return Ok(());
+        }
+        let markup = matches!(self.peek_at(0), Some(0x3C | 0x26));
+        if crossing || markup {
+            self.limits.text.set(true);
+            return Ok(());
+        }
+        self.limits.text.set(false);
+        self.node_made()
+    }
+
+    /// The markup or reference after character data met: its event's node
+    /// counted, in the entity the scanner is in now.
+    pub(super) fn text_ended(&self) -> Result<(), XmlError> {
+        if self.limits.text.replace(false) {
+            return self.node_made();
+        }
+        Ok(())
+    }
+
+    /// The units read since the last check added to the total, unless a
+    /// scanner method that checks once at its end is in progress.
+    pub(super) fn check_units_read(&self) -> Result<(), XmlError> {
+        let counts = &self.limits;
+        if counts.batch.get() > 0 {
+            return Ok(());
+        }
+        let pending = counts.pending.replace(0);
+        if pending == 0 {
+            return Ok(());
+        }
+        self.add_to_total(pending)
+    }
+
+    /// Runs a scanner method that checks what it read once, at its end.
+    pub(super) fn checked_once<T>(
+        &mut self,
+        method: impl FnOnce(&mut Self) -> Result<T, XmlError>,
+    ) -> Result<T, XmlError> {
+        self.check_units_read()?;
+        let counts = &self.limits;
+        counts.batch.set(counts.batch.get() + 1);
+        let result = method(self);
+        let counts = &self.limits;
+        counts.batch.set(counts.batch.get() - 1);
+        let value = result?;
+        self.check_units_read()?;
+        Ok(value)
+    }
+
+    /// Runs the scanning of a reference, whose units are not counted.
+    pub(super) fn uncounted<T>(
+        &mut self,
+        scan: impl FnOnce(&mut Self) -> Result<T, XmlError>,
+    ) -> Result<T, XmlError> {
+        self.check_units_read()?;
+        let counts = &self.limits;
+        counts.uncounted.set(counts.uncounted.get() + 1);
+        let result = scan(self);
+        let counts = &self.limits;
+        counts.uncounted.set(counts.uncounted.get() - 1);
+        result
+    }
+
+    /// Runs a scan inside a reference whose units are counted after all:
+    /// an entity name in an attribute value.
+    pub(super) fn counted<T>(
+        &mut self,
+        scan: impl FnOnce(&mut Self) -> Result<T, XmlError>,
+    ) -> Result<T, XmlError> {
+        let outer = self.limits.uncounted.replace(0);
+        let result = scan(self);
+        self.limits.uncounted.set(outer);
+        result
+    }
+
+    /// The `units` a character reference gives: added to the total inside
+    /// a general entity.
+    pub(super) fn character_reference_resolved(&self, units: usize) -> Result<(), XmlError> {
+        if self.entity_kind() != EntityKind::General {
+            return Ok(());
+        }
+        self.add_to_total(units as i64)
+    }
+
+    /// A node the scanner made: counted inside a general entity, past the
+    /// limit the fatal error here.
+    pub(super) fn node_made(&self) -> Result<(), XmlError> {
+        if self.entity_kind() != EntityKind::General {
+            return Ok(());
+        }
+        let counts = &self.limits;
+        let nodes = counts.nodes.get() + 1;
+        counts.nodes.set(nodes);
+        if nodes > counts.values.nodes {
+            return Err(self.fatal(format!(
+                "JAXP00010007: The total number of nodes in entity references is \"{}\" that is over the limit \"{}\" set by \"{}\".",
+                grouped_u64(nodes),
+                grouped_u64(counts.values.nodes),
+                counts.values.source,
+            )));
+        }
+        Ok(())
+    }
+
+    fn add_to_total(&self, units: i64) -> Result<(), XmlError> {
+        let counts = &self.limits;
+        let total = counts.total.get() + units;
+        counts.total.set(total);
+        if total > counts.values.total.cast_signed() {
+            return Err(self.fatal(format!(
+                "JAXP00010004: The accumulated size of entities is \"{}\" that exceeded the \"{}\" limit set by \"{}\".",
+                grouped_u64(total.cast_unsigned()),
+                grouped_u64(counts.values.total),
+                counts.values.source,
             )));
         }
         Ok(())
@@ -206,75 +437,7 @@ impl Scanner<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::super::super::super::error::AnalysisError;
     use super::grouped;
-    use crate::clean_room::{self, Outcome};
-
-    /// The grammars froe refuses (spec §6 decision): the image fails them
-    /// on its entity size and replacement limits.
-    const REFUSED: &[&str] = &[
-        "c4/total/text-1000/50001",
-        "c4/replacement/nested/4",
-        "c4/parameter/declared/1000001",
-    ];
-
-    /// What loading `bytes` as a grammar gives: `OK`, the
-    /// `SAXParseException` text `PatternParser` wraps, or the refusal.
-    fn outcome(bytes: &[u8]) -> String {
-        match super::super::super::load(bytes, None, "hyph.xml") {
-            Ok(_) => "OK".to_owned(),
-            Err(AnalysisError::Java(exception)) => {
-                let text = exception.to_string();
-                let inner = text.strip_prefix("java.io.IOException: ").unwrap_or(&text);
-                inner.split(" | ").next().unwrap_or(inner).to_owned()
-            }
-            Err(AnalysisError::Unsupported(what)) => format!("unsupported: {what}"),
-        }
-    }
-
-    /// The `jdk.xml` limit cases of `XmlLimitsProbe` for the hyphenation
-    /// reader's parser (`c4/`): names, expansions, attributes and the
-    /// refused sizes, as the image's plain SAX parser met them.
-    #[test]
-    fn grammars_meet_the_limits_where_the_image_does() {
-        let file = clean_room::load("wp13-jdk-xml/cases.tsv.gz");
-        let mut compared = 0;
-        let mut failures = Vec::new();
-        for case in &file.cases {
-            let Some(rest) = case.identifier.strip_prefix("c4/") else {
-                continue;
-            };
-            if rest.starts_with("stax/") || rest.starts_with("ucs/") {
-                continue;
-            }
-            let Outcome::Returned { result } = &case.expected else {
-                panic!("{}: the probe threw", case.identifier);
-            };
-            let image = result.split_once('|').map_or("", |(_, outcome)| outcome);
-            let image = image.strip_prefix("E:").unwrap_or(image);
-            let port = outcome(&case.input_bytes().expect("hex input"));
-            let refused = REFUSED.contains(&case.identifier.as_str());
-            let agrees = if refused {
-                port.starts_with("unsupported: ")
-            } else {
-                clean_room::escape::unescape(image).is_ok_and(|image| port == image)
-            };
-            if !agrees {
-                failures.push(format!(
-                    "{}\n  image {image}\n  port  {port}",
-                    case.identifier
-                ));
-            }
-            compared += 1;
-        }
-        assert!(compared > 0);
-        assert!(
-            failures.is_empty(),
-            "{} of {compared} differ:\n{}",
-            failures.len(),
-            failures.join("\n")
-        );
-    }
 
     #[test]
     fn integers_are_grouped_by_three_as_message_format_writes_them() {

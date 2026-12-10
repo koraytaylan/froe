@@ -88,10 +88,7 @@ impl Parser<'_, '_> {
         self.invoke_listeners();
         let entity = self.cur_mut()?;
         if length == entity.ch.len() {
-            let mut grown = vec![0_u16; entity.ch.len() * 2];
-            grown[..length].copy_from_slice(&entity.slice(offset, length)?);
-            entity.ch = grown;
-            entity.written = length;
+            entity.grow(entity.ch.len() * 2, length);
         } else {
             entity.copy_within(offset, 0, length)?;
         }

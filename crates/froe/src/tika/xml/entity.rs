@@ -6,7 +6,7 @@ use super::chars;
 use super::encodings;
 use super::input::{BUFFER_SIZE, JavaReader, ReadContext, Reader};
 use super::java_reader::{self, BufferedReader, InputStreamReader};
-use super::state::{Entity, EntityDecl, EntityHandler, Parser};
+use super::state::{Contents, Entity, EntityDecl, EntityHandler, Parser};
 use super::{Error, Result};
 
 /// `Entity.ScannedEntity.DEFAULT_INTERNAL_BUFFER_SIZE`.
@@ -82,6 +82,7 @@ impl Parser<'_, '_> {
         }
         let mut context = ReadContext {
             stream: &mut self.stream,
+            pooled: !self.stax,
             may_read_chunks: entity.may_read_chunks,
             xml_decl_chunk_read: &mut entity.xml_decl_chunk_read,
         };
@@ -89,7 +90,7 @@ impl Parser<'_, '_> {
             .reader
             .read(&mut context, &mut entity.ch, offset, length)?;
         if count > 0 {
-            entity.written = entity.written.max(offset + count as usize);
+            entity.contents.wrote(offset, count.unsigned_abs() as usize);
         }
         self.report_bytes();
         let entity = self.cur_mut()?;
@@ -153,7 +154,6 @@ impl Parser<'_, '_> {
         self.push_entity(Entity {
             name: name.to_owned(),
             ch: vec![0; INTERNAL_BUFFER_SIZE],
-            written: 0,
             position: 0,
             count: 0,
             reader: Reader::Text { text, position: 0 },
@@ -163,7 +163,7 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: None,
-            fresh: self.stax,
+            contents: Contents::new(INTERNAL_BUFFER_SIZE, !self.stax),
         });
         self.count_expansion()?;
         self.handler_start_entity(name, false);
@@ -224,11 +224,11 @@ impl Parser<'_, '_> {
             }
             [0x00, 0x00, 0x00, 0x3C] => {
                 self.stream.reset();
-                ("ISO-10646-UCS-4", Reader::ucs(true, true, self.stax))
+                ("ISO-10646-UCS-4", Reader::ucs(true, true))
             }
             [0x3C, 0x00, 0x00, 0x00] => {
                 self.stream.reset();
-                ("ISO-10646-UCS-4", Reader::ucs(true, false, self.stax))
+                ("ISO-10646-UCS-4", Reader::ucs(true, false))
             }
             [0x00, 0x00, 0x3C, 0x00] | [0x00, 0x3C, 0x00, 0x00] => {
                 return Err(Error::Fatal("EncodingByteOrderUnsupported".into()));
@@ -256,7 +256,6 @@ impl Parser<'_, '_> {
         self.push_entity(Entity {
             name: "[xml]".into(),
             ch: vec![0; BUFFER_SIZE],
-            written: 0,
             position: 0,
             count: 0,
             reader,
@@ -266,7 +265,7 @@ impl Parser<'_, '_> {
             may_read_chunks: false,
             xml_decl_chunk_read: false,
             encoding: Some(encoding.into()),
-            fresh: self.stax,
+            contents: Contents::new(BUFFER_SIZE, !self.stax),
         });
         Ok(())
     }
@@ -290,7 +289,7 @@ impl Parser<'_, '_> {
                 _ => return self.switch_reader(encoding),
             };
             let big_endian = current == "UTF-16BE";
-            let reader = Reader::ucs(four, big_endian, self.stax);
+            let reader = Reader::ucs(four, big_endian);
             self.cur_mut()?.reader = reader;
             return Ok(());
         }
@@ -318,7 +317,7 @@ impl Parser<'_, '_> {
             _ => {}
         }
         // `fAllowJavaEncodings` is on in the image: a name EncodingMap does
-        // not know goes to `InputStreamReader` as written.
+        // not map is taken as the Java charset name it is.
         // (`isValidJavaEncoding` accepts every valid IANA name.)
         if !chars::is_valid_iana_encoding(encoding) {
             return Err(Error::Fatal("EncodingDeclInvalid".into()));

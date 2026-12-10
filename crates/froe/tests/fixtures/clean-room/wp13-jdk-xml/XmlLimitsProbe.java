@@ -79,7 +79,8 @@ public class XmlLimitsProbe {
 
     public static void main(String[] arguments) throws Exception {
         String mode = arguments.length == 0 ? "" : arguments[0];
-        boolean lowered = mode.equals("reduced") || mode.equals("fuzz")
+        boolean lowered = mode.equals("reduced") || mode.equals("fuzz") || mode.equals("c4fuzz")
+            || mode.equals("nodes") || mode.equals("hex") || mode.equals("literal-end")
             || (mode.equals("values") && arguments.length == 2 && arguments[1].equals("reduced"));
         if (lowered) {
             for (String[] limit : REDUCED) {
@@ -101,6 +102,23 @@ public class XmlLimitsProbe {
                 case "cases" -> cases(vectors);
                 case "reduced" -> reduced(vectors);
                 case "pool" -> pool(vectors);
+                case "large" -> large(vectors);
+                case "nodes" -> nodes(vectors);
+                case "c4fuzz" -> {
+                    long seed = Long.parseLong(arguments[1]);
+                    int count = Integer.parseInt(arguments[2]);
+                    vectors.metadata("seed", Long.toString(seed));
+                    vectors.metadata("generator", "random-entity-documents-c4/SplittableRandom");
+                    c4Fuzz(vectors, new SplittableRandom(seed), count);
+                }
+                case "literal-end" -> literalEnd(vectors);
+                case "hex" -> {
+                    // Local reduction: each argument a hex document, run as c4.
+                    for (int index = 1; index < arguments.length; index++) {
+                        document(vectors, "c4", "hex/" + index,
+                            java.util.HexFormat.of().parseHex(arguments[index]));
+                    }
+                }
                 case "fuzz" -> {
                     long seed = Long.parseLong(arguments[1]);
                     int count = Integer.parseInt(arguments[2]);
@@ -109,7 +127,7 @@ public class XmlLimitsProbe {
                     fuzz(vectors, new SplittableRandom(seed), count);
                 }
                 default -> throw new IllegalArgumentException(
-                    "usage: values [reduced] | cases | reduced | pool | fuzz SEED COUNT");
+                    "usage: values [reduced] | cases | reduced | large | nodes | pool | fuzz SEED COUNT | c4fuzz SEED COUNT | literal-end | hex DOCUMENT...");
             }
         }
     }
@@ -248,6 +266,7 @@ public class XmlLimitsProbe {
 
     static final String[] ALL = {"c1", "c3", "c4"};
     static final String[] SAX_STAX = {"c1", "c3"};
+    static final String[] C4 = {"c4"};
 
     // ---- values ----
 
@@ -344,17 +363,6 @@ public class XmlLimitsProbe {
                 utf8(dtd("hyphenation-info", "<!ENTITY e \"x\">") + "<hyphenation-info a=\"" + repeat("&e;", count) + "\"/>"));
             document(vectors, "c4", "exp/nested-element/" + count,
                 utf8(dtd("hyphenation-info", "<!ENTITY e \"x\">") + "<hyphenation-info>\n<x>" + repeat("&e;", count) + "</x></hyphenation-info>"));
-        }
-        // The c4 limits froe refuses near: entity text and nodes, a
-        // parameter entity's size.
-        document(vectors, "c4", "total/text-1000/50001",
-            utf8(dtd("hyphenation-info", "<!ENTITY e \"" + repeat("t", 1000) + "\">") + "<hyphenation-info>" + repeat("&e;", 50_001) + "</hyphenation-info>"));
-        document(vectors, "c4", "replacement/nested/4",
-            utf8(dtd("hyphenation-info", "<!ENTITY a \"" + repeat("<b/>", 1000) + "\"><!ENTITY c \"" + repeat("&a;", 1000) + "\">")
-                + "<hyphenation-info>&c;&c;&c;&c;</hyphenation-info>"));
-        for (int size : new int[] {1_000_000, 1_000_001}) {
-            document(vectors, "c4", "parameter/declared/" + size,
-                utf8(dtd("hyphenation-info", "<!ENTITY % p \"" + repeat("t", size) + "\">") + "<hyphenation-info/>"));
         }
         // Attributes per element.
         for (int count : new int[] {9_999, 10_000, 10_001}) {
@@ -495,22 +503,22 @@ public class XmlLimitsProbe {
         // Total entity size: text read inside general entities.
         for (int count = 5; count <= 7; count++) {
             int n = count;
-            each(vectors, SAX_STAX, "total/text-100/" + n, null,
+            each(vectors, ALL, "total/text-100/" + n, null,
                 root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", 100) + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
         }
         for (int size : new int[] {98, 99, 100, 101, 119, 120, 121}) {
-            each(vectors, SAX_STAX, "total/text-x5/" + size, null,
+            each(vectors, ALL, "total/text-x5/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", size) + "\">") + "<" + root + ">" + repeat("&e;", 5) + "</" + root + ">"));
         }
         // Declared values add to the total while the DTD is read.
         for (int size : new int[] {599, 600, 601}) {
-            each(vectors, SAX_STAX, "total/declared/" + size, null,
+            each(vectors, ALL, "total/declared/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", size) + "\">") + "<" + root + "/>"));
-            each(vectors, SAX_STAX, "total/declared-two/" + size, null,
+            each(vectors, ALL, "total/declared-two/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", size - 300) + "\"><!ENTITY f \"" + repeat("t", 300) + "\">") + "<" + root + "/>"));
-            each(vectors, SAX_STAX, "total/declared-reference/" + size, null,
+            each(vectors, ALL, "total/declared-reference/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", 10) + "\"><!ENTITY f \"&e;" + repeat("t", size - 4) + "\">") + "<" + root + "/>"));
-            each(vectors, SAX_STAX, "total/declared-charref/" + size, null,
+            each(vectors, ALL, "total/declared-charref/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY f \"&#65;" + repeat("t", size - 1) + "\">") + "<" + root + "/>"));
         }
         // Markup inside an entity: names, attribute values, comments, PIs,
@@ -531,24 +539,24 @@ public class XmlLimitsProbe {
         for (String[] entry : markup) {
             for (int count : new int[] {10, 20, 30, 40}) {
                 int n = count;
-                each(vectors, SAX_STAX, "total/markup/" + entry[0] + "/" + n, null,
+                each(vectors, ALL, "total/markup/" + entry[0] + "/" + n, null,
                     root -> utf8(dtd(root, "<!ENTITY g \"gg\"><!ENTITY e \"" + entry[1] + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
             }
         }
         // Parameter entity size.
         for (int size : new int[] {149, 150, 151}) {
-            each(vectors, SAX_STAX, "parameter/declared/" + size, null,
+            each(vectors, ALL, "parameter/declared/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY % p \"" + repeat("t", size) + "\">") + "<" + root + "/>"));
-            each(vectors, SAX_STAX, "parameter/declared-twice/" + size, null,
+            each(vectors, ALL, "parameter/declared-twice/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY % p \"" + repeat("t", size - 75) + "\"><!ENTITY % p \"" + repeat("t", 75) + "\">") + "<" + root + "/>"));
-            each(vectors, SAX_STAX, "parameter/two-names/" + size, null,
+            each(vectors, ALL, "parameter/two-names/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY % p \"" + repeat("t", size - 75) + "\"><!ENTITY % q \"" + repeat("t", 75) + "\">") + "<" + root + "/>"));
-            each(vectors, SAX_STAX, "parameter/general-same-name/" + size, null,
+            each(vectors, ALL, "parameter/general-same-name/" + size, null,
                 root -> utf8(dtd(root, "<!ENTITY % p \"" + repeat("t", size - 75) + "\"><!ENTITY p \"" + repeat("t", 75) + "\">") + "<" + root + "/>"));
         }
         for (int count : new int[] {1, 3, 4, 5, 8}) {
             int n = count;
-            each(vectors, SAX_STAX, "parameter/referenced/" + n, null,
+            each(vectors, ALL, "parameter/referenced/" + n, null,
                 root -> utf8(dtd(root, "<!ENTITY % p \"<!ENTITY x '" + repeat("t", 20) + "'>\">" + repeat("%p;", n)) + "<" + root + "/>"));
         }
         // Entity replacement: nodes produced inside general entities.
@@ -567,14 +575,92 @@ public class XmlLimitsProbe {
         for (String[] entry : nodes) {
             for (int count = 1; count <= 30; count++) {
                 int n = count;
-                each(vectors, SAX_STAX, "replacement/" + entry[0] + "/" + n, null,
+                each(vectors, ALL, "replacement/" + entry[0] + "/" + n, null,
                     root -> utf8(dtd(root, "<!ENTITY g \"g\"><!ENTITY e \"" + entry[1] + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
             }
+        }
+        // Where the hyphenation reader's parser (c4) meets the size and node
+        // limits: entity text across its 64-unit loads, names, spaces and
+        // line ends, attribute values, external and nested entities.
+        for (int size : new int[] {1, 63, 64, 65, 66, 127, 128, 129, 150, 199, 200, 201, 599, 600, 601}) {
+            for (int refs : new int[] {1, 2, 3, 4}) {
+                int n = refs;
+                each(vectors, C4, "total/chunk/" + size + "/" + n, null,
+                    root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", size) + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
+            }
+        }
+        String[][] chunked = {
+            {"name-70", "<" + repeat("n", 70) + "/>"},
+            {"name-130", "<" + repeat("n", 130) + "/>"},
+            {"name-after-62", repeat("t", 62) + "<abcdef/>"},
+            {"attribute-70", "<a b='" + repeat("v", 70) + "'/>"},
+            {"attribute-name-70", "<a " + repeat("b", 70) + "='v'/>"},
+            {"spaces-70", "<a" + repeat(" ", 70) + "/>"},
+            {"text-spaces-70", repeat(" ", 70)},
+            {"newlines-70", repeat("&#10;", 3) + repeat("\n", 70)},
+            {"crlf-40", repeat("\r\n", 40)},
+            {"comment-70", "<!--" + repeat("c", 70) + "-->"},
+            {"pi-70", "<?p " + repeat("d", 70) + "?>"},
+            {"cdata-70", "<![CDATA[" + repeat("c", 70) + "]]>"},
+            {"brackets-70", repeat("]", 70)},
+            {"nested-70", repeat("t", 30) + "&g;" + repeat("t", 40)},
+            {"end-tag-70", "<" + repeat("n", 30) + ">" + repeat("t", 10) + "</" + repeat("n", 30) + ">"},
+            {"prefixed-70", "<p:" + repeat("a", 30) + " xmlns:p='" + repeat("u", 20) + "' p:b='c'/>"},
+            {"charrefs-30", repeat("&#65;", 30)},
+            {"builtins-30", repeat("&amp;", 30)},
+            {"mixed", "t<a>t<b c='d'>&#65;&amp;</b></a>\n<!--x--><?y z?>"},
+        };
+        for (String[] entry : chunked) {
+            for (int refs : new int[] {1, 2, 3, 5, 8, 13}) {
+                int n = refs;
+                each(vectors, C4, "total/shape/" + entry[0] + "/" + n, null,
+                    root -> utf8(dtd(root, "<!ENTITY g \"" + repeat("g", 7) + "\"><!ENTITY e \"" + entry[1] + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
+                each(vectors, C4, "replacement/shape/" + entry[0] + "/" + n, null,
+                    root -> utf8(dtd(root, "<!ENTITY g \"<g/>\"><!ENTITY e \"" + entry[1] + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
+            }
+        }
+        for (int refs : new int[] {1, 2, 3, 5, 8}) {
+            int n = refs;
+            each(vectors, C4, "total/in-attribute/" + n, null,
+                root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("v", 70) + "\">") + "<" + root + " a=\"" + repeat("&e;", n) + "\"/>"));
+            each(vectors, C4, "total/external/" + n, null,
+                root -> utf8(dtd(root, "<!ENTITY f SYSTEM \"file:///opt/java/openjdk/release\">") + "<" + root + ">" + repeat("&f;", n) + "</" + root + ">"));
+            each(vectors, C4, "total/declared-then-text/" + n, null,
+                root -> utf8(dtd(root, "<!ENTITY e \"" + repeat("t", 250) + "\"><!ENTITY f \"" + repeat("t", 250) + "\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
+        }
+        // Declared values across the document's own reads (8,192 characters
+        // at most): the total is checked after each scanLiteral call.
+        for (int size : new int[] {500, 7000, 8100, 8200, 9000, 20000}) {
+            for (int count : new int[] {1, 2, 3}) {
+                int n = count;
+                each(vectors, C4, "total/declared-long/" + size + "/" + n, null, root -> {
+                    StringBuilder many = new StringBuilder();
+                    for (int index = 0; index < n; index++) {
+                        many.append("<!ENTITY d").append(index).append(" \"").append(repeat("t", size / n)).append("\">");
+                    }
+                    return utf8(dtd(root, many.toString()) + "<" + root + "/>");
+                });
+                each(vectors, C4, "parameter/declared-long/" + size + "/" + n, null, root -> {
+                    StringBuilder many = new StringBuilder();
+                    for (int index = 0; index < n; index++) {
+                        many.append("<!ENTITY % p \"").append(repeat("t", size / n / 50)).append("&#65;&#x10000;\n").append("\">");
+                    }
+                    return utf8(dtd(root, many.toString()) + "<" + root + "/>");
+                });
+            }
+        }
+        for (int size : new int[] {60, 64, 70, 149, 150, 151, 300}) {
+            each(vectors, C4, "parameter/referenced-text/" + size, null,
+                root -> utf8(dtd(root, "<!ENTITY % p \"<!ENTITY x '" + repeat("t", size - 16) + "'>\">%p;%p;") + "<" + root + "/>"));
+            each(vectors, C4, "parameter/with-reference/" + size, null,
+                root -> utf8(dtd(root, "<!ENTITY e \"ee\"><!ENTITY % p \"&e;" + repeat("t", size - 3) + "\">") + "<" + root + "/>"));
+            each(vectors, C4, "parameter/with-charrefs/" + size, null,
+                root -> utf8(dtd(root, "<!ENTITY % p \"" + repeat("&#65;", 5) + repeat("t", size - 5) + "\">") + "<" + root + "/>"));
         }
         // Expansions under the lowered StAX limit (c1 keeps Tika's 20).
         for (int count : new int[] {20, 21, 39, 40, 41}) {
             int n = count;
-            each(vectors, SAX_STAX, "expansions/flat/" + n, null,
+            each(vectors, ALL, "expansions/flat/" + n, null,
                 root -> utf8(dtd(root, "<!ENTITY e \"x\">") + "<" + root + ">" + repeat("&e;", n) + "</" + root + ">"));
         }
         // Two parses in a row: counts start again.
@@ -585,6 +671,80 @@ public class XmlLimitsProbe {
                 String two = config.equals("c1") ? c1(first) : c3(first);
                 return one + "||" + two;
             });
+        }
+    }
+
+    /** The c4 size and node limits at the image's own values: large documents. */
+    static void large(Vectors vectors) {
+        // The c4 size and node limits at the image's own values.
+        for (int count : new int[] {50_000, 50_001}) {
+            document(vectors, "c4", "total/text-1000/" + count,
+                utf8(dtd("hyphenation-info", "<!ENTITY e \"" + repeat("t", 1000) + "\">") + "<hyphenation-info>" + repeat("&e;", count) + "</hyphenation-info>"));
+        }
+        for (int count : new int[] {2, 3, 4}) {
+            document(vectors, "c4", "replacement/nested/" + count,
+                utf8(dtd("hyphenation-info", "<!ENTITY a \"" + repeat("<b/>", 1000) + "\"><!ENTITY c \"" + repeat("&a;", 1000) + "\">")
+                    + "<hyphenation-info>" + repeat("&c;", count) + "</hyphenation-info>"));
+        }
+        for (int size : new int[] {1_000_000, 1_000_001}) {
+            document(vectors, "c4", "parameter/declared/" + size,
+                utf8(dtd("hyphenation-info", "<!ENTITY % p \"" + repeat("t", size) + "\">") + "<hyphenation-info/>"));
+        }
+    }
+
+    // ---- nodes: where the hyphenation reader's parser counts each node ----
+
+    /**
+     * Under the lowered node limit (25): an entity `p` making 25 - k empty
+     * elements, then an entity `e` of the shape under test, so the parse
+     * fails at e's (k+1)th node, where the location shows it is counted.
+     * A character reference in a shape is written `&#38;#N;`, so that the
+     * replacement text holds it.
+     */
+    static void nodes(Vectors vectors) {
+        String[][] shapes = {
+            {"text-start", "t<b/>"},
+            {"text-end", "<b/>t"},
+            {"text-end-tag", "<a>t</a>"},
+            {"text-ref", "<a>t&amp;</a>"},
+            {"text-charref", "<a>t&#38;#65;t</a>"},
+            {"text-entity", "<a>t&g;t</a>"},
+            {"text-pi", "<a>t<?y z?></a>"},
+            {"text-comment", "<a>t<!--x--></a>"},
+            {"text-cdata", "<a>t<![CDATA[c]]></a>"},
+            {"text-start-tag", "<a>t<b/></a>"},
+            {"charref-start", "&#38;#65;<b/>"},
+            {"charref-in", "<a>&#38;#65;</a>"},
+            {"charrefs-in", "<a>&#38;#65;&#38;#66;</a>"},
+            {"charref-ref", "<a>&#38;#65;&amp;</a>"},
+            {"ref-in", "<a>&amp;</a>"},
+            {"refs-in", "<a>&amp;&lt;</a>"},
+            {"ref-text", "<a>&amp;t</a>"},
+            {"ref-start", "&amp;<b/>"},
+            {"attr-charref", "<b c='d'>&#38;#65;</b>"},
+            {"attr-text", "<b c='d'>t</b>"},
+            {"newline", "<a>\n</a>"},
+            {"newline-tag", "\n<b/>"},
+            {"comment", "<!--x--><b/>"},
+            {"pi", "<?y z?><b/>"},
+            {"cdata", "<![CDATA[c]]><b/>"},
+            {"cdata-in", "<a><![CDATA[c]]></a>"},
+            {"empty-in", "<a></a>"},
+            {"nested", "<a><b/></a>"},
+            {"spaces-in", "<a>  </a>"},
+            {"mixed", "t<a>t<b c='d'>&#38;#65;&amp;</b></a>\n<!--x--><?y z?>"},
+            {"entity-in", "<a>&g;</a>"},
+            {"entity-text", "<a>&h;</a>"},
+            {"entity-start", "&h;<b/>"},
+        };
+        for (String[] shape : shapes) {
+            for (int k = 0; k <= 8; k++) {
+                int before = 25 - k;
+                String subset = "<!ENTITY g \"<g/>\"><!ENTITY h \"hh\"><!ENTITY p \"" + repeat("<a/>", before)
+                    + "\"><!ENTITY e \"" + shape[1] + "\">";
+                document(vectors, "c4", "nodes/" + shape[0] + "/" + k,
+                    utf8(dtd("hyphenation-info", subset) + "<hyphenation-info>&p;&e;</hyphenation-info>"));
+            }
         }
     }
 
@@ -625,6 +785,33 @@ public class XmlLimitsProbe {
         }
     }
 
+    /** Random documents for the hyphenation reader's parser, with long runs. */
+    /** Entity values the stream ends in, after line ends and other text. */
+    static void literalEnd(Vectors vectors) {
+        String head = "<!DOCTYPE r [<!ENTITY e0 \"x\"><!ENTITY e1 \"";
+        String[] prefixes = {"", "a", "&e0;", "&#65;", "ab"};
+        String[] ends = {"\n", "\n\n", "\n\n\n", "\r\n\r\n", "\n\n\nb", "\n\n\n "};
+        int index = 0;
+        for (String prefix : prefixes) {
+            for (String end : ends) {
+                document(vectors, "c4", "literal-end/" + index++, utf8(head + prefix + end));
+            }
+        }
+        document(vectors, "c4", "literal-end/" + index++, utf8("<!DOCTYPE r [<!ENTITY e1 \"a\n\n\nb\">]><r/>"));
+        document(vectors, "c4", "literal-end/" + index++, utf8("<!DOCTYPE r [<!ENTITY e1 \"a\n\n\nb\n\n\n"));
+        document(vectors, "c4", "literal-end/" + index, utf8("<!DOCTYPE r [<!ENTITY e1 \"a\n\n\nb\n\n\nc"));
+    }
+
+    static void c4Fuzz(Vectors vectors, SplittableRandom random, int count) {
+        wide = true;
+        for (int index = 0; index < count; index++) {
+            document(vectors, "c4", "c4fuzz/" + index, utf8(randomDocument(random)));
+        }
+    }
+
+    /** Whether the generator also makes long runs, names and line ends. */
+    static boolean wide;
+
     static String randomDocument(SplittableRandom random) {
         List<String> general = new ArrayList<>();
         StringBuilder subset = new StringBuilder();
@@ -659,8 +846,14 @@ public class XmlLimitsProbe {
         StringBuilder out = new StringBuilder();
         int pieces = random.nextInt(0, 5);
         for (int index = 0; index < pieces; index++) {
-            int kind = random.nextInt(9);
+            int kind = random.nextInt(wide ? 14 : 9);
             switch (kind) {
+                case 9 -> out.append(repeat("t", random.nextInt(40, 140)));
+                case 10 -> out.append("<").append(repeat("n", random.nextInt(1, 90)))
+                    .append(random.nextBoolean() ? " b='" + repeat("v", random.nextInt(0, 90)) + "'" : "").append("/>");
+                case 11 -> out.append(repeat(random.nextBoolean() ? " " : "\n", random.nextInt(1, 90)));
+                case 12 -> out.append(repeat("\r\n", random.nextInt(1, 40)));
+                case 13 -> out.append("<?p ").append(repeat("d", random.nextInt(0, 80))).append("?>");
                 case 0 -> out.append(repeat("t", random.nextInt(1, 40)));
                 case 1 -> out.append("<a").append(random.nextBoolean() ? " b='" + repeat("v", random.nextInt(0, 8)) + "'" : "").append("/>");
                 case 2 -> {

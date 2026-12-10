@@ -18,7 +18,7 @@ wait for the package to land.
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the kept pool-tracking region (inventory R41b, in `tika/xml` and `HX/reads.rs`) is to be rewritten independently (see WP13) |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the pool-tracking region (inventory R41b) cut blind and rewritten in the follow-up session, review pending (see WP13) |
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -987,11 +987,10 @@ Copy this section for each work package.
 - **Refusals (`Undecidable`), each pinned by a vector:**
   - The `StAX` reader opening an external DTD or entity: `Deployment`.
   - A UCS-2 document of odd length in the pooled parser: `JvmHistory`.
-  - Hyphenation grammars (C4) whose general entities start more than
-    3,000,000 units in all, or whose declared values pass the parameter
-    (1,000,000) or total (50,000,000) size: `Unsupported`. Expansions,
-    attributes and names in C4 are reproduced exactly, message and
-    location included.
+  - (Removed in the follow-up session below: hyphenation grammars past
+    the C4 size and node limits, formerly `Unsupported`, now fail as the
+    image fails.) Expansions, attributes, names, sizes and nodes in C4
+    are reproduced exactly, message and location included.
 - **Contamination incidents:** none.
 - **Similarity review (process.md §6):** clean for the WP13 code. Done on
   2026-12-10 by the dirty-room analyst session.
@@ -1028,6 +1027,79 @@ Copy this section for each work package.
 - **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
   corrections and the probe findings of `questions/wp13.md` folded into
   spec-jdk-xml §2.1–§2.4, §3.1, §3.2, §3.4, §4 and §6.
+- **Follow-up session (same clean-room implementer, 2026-12-10 to
+  2026-12-11, branch from `fea4101`, develop merged at `01d0145`):**
+  - **Attestation:** as above; inputs were spec-jdk-xml (§2, §3.4, §4,
+    §6, including the R41b rewrite scope), the probes below, and the
+    kept froe files outside R41b. No OpenJDK source, no quarantined file,
+    history, blame or diff.
+  - **C4 size and node limits, now reproduced (no refusal):** the
+    `Unsupported` refusals of grammars whose general entities start more
+    than 3,000,000 units, whose parameter entity passes 1,000,000 or
+    whose declared values pass 50,000,000 are removed. `HX/limits.rs`
+    counts the accumulated size (`JAXP00010004`), the parameter entity
+    size (`JAXP00010003`, the entity named `%name`) and the nodes in
+    entity references (`JAXP00010007`) the way the probes show the
+    image's scanners report what they read (questions/wp13.md, the §6
+    rows), with the image's message and location; the hooks are in
+    `HX/{input,loads,content,declarations,document,reads}.rs`.
+  - **Probe runs added to `XmlLimitsProbe.java` (all in
+    `vectors.manifest`):** `reduced` now covers C4 (1,526 documents);
+    `large` (7 documents at the real limits: 50,000,000-unit totals,
+    nested expansions, 1,000,000-unit parameter entities); `nodes` (297
+    node-count shapes); `literal-end` (33 entity values the stream ends
+    in); `c4fuzz 20261213 5000` (`c4-fuzz-seed-20261213.tsv.gz`, the
+    committed seeded subset, lowered limits). A `hex DOCUMENT...` mode
+    runs given documents, for local reduction only.
+  - **Local fuzz (not committed):** `c4fuzz 777001 100000`, run through
+    `limit_cases::local_fuzz_run` (`HX_C4_FUZZ`): 99,959 of 100,000 conform
+    (outcome, message, line and column). **Known residual, 41 cases
+    (0.041%):** the right limit code and the right value ("601" etc.),
+    but the column is off by 1 or 2 (once 13, once 56): the size or node
+    total reaches the limit one scanner step earlier or later than in
+    the image. A reduced example (an entity `e0` holding `&amp;<c>`, an
+    empty element with a 63-unit attribute, 84 line ends, then
+    `</c>&#65;<a b='vv'/>`, expanded twice after a filler entity) shows
+    the port counting two units at the `6` of `&#65;` where the image
+    counts one at `6` and one at `5`, for one alignment of the line-end
+    run against the 64-unit loads only. Not resolved: further attempts
+    were speculative without a model of the step that defers that unit.
+    Reproduce with `XmlLimitsProbe c4fuzz 777001 100000` and the test
+    above.
+  - **C3 (`StAX`) error messages (keys only):** unobservable, so not
+    reproduced. The only `StAX` caller is the PDF XFA extraction
+    (`tika/pdf/extract/xfa.rs`); its failure text goes only into the
+    `EXCEPTION_WARNING` metadata value (`tika/pdf/extract/xmp` `record`).
+    The extraction head output keeps the number of values per metadata
+    name, not their text, and indexing reads back only `Content-Type`,
+    so the text reaches no Lucene field, extracted text, segment-store
+    property or stored log.
+  - **R41b rewrite (pooled-buffer tracking):** cut blind by scripts that
+    located the items by field, signature and line shape and printed
+    only line numbers, kinds and counts, never content:
+    - `tika/xml/state.rs` (26 lines), `entity.rs` (6), `input.rs` (32),
+      `scanner.rs` (2), `scanner11.rs` (1), `document.rs` (1), `sax.rs`
+      (1 doc line): the `written`/`fresh` fields, their checks,
+      initialisers, the `fresh` argument of `Reader::ucs` and the UCS
+      reader's byte-store code. The word match also took two lines outside
+      R41b (a `sax.rs` field doc and an `entity.rs` comment line about
+      Java encoding names); both were rewritten from their context;
+    - `HX/reads.rs` (55 lines): the `odd` map with its doc, its
+      initialisers, `read_ucs2` whole, the refusal-message constant, the
+      module doc's buffer-pool paragraph and one module-doc line, and
+      doc lines naming the map.
+
+    Rebuilt from spec-jdk-xml §3.4 and §4 and `pool.tsv` with a new
+    design: `tika/xml/state.rs` `Contents` (per entity character buffer:
+    the prefix this parse wrote, the extent an earlier parse left, a
+    pooled buffer for C1/C2 and a new zeroed one for C3), checked by
+    `Entity::at`, `slice`, `copy_within` and the new `Entity::grow`; the
+    UCS reader's `filled` high-water mark and `ReadContext::pooled` in
+    `tika/xml/input.rs`; `HX/reads.rs` `Pairing` (a mirror of the UCS-2
+    reader's byte buffer as this parse's reads stored it) and a new
+    `read_ucs2`. A stale position becoming visible is refused (`tika`:
+    `JvmHistory`; HX: `Unsupported`). `pool.tsv`, the decoder corpus and
+    the HX reader vectors pass unchanged.
 
 ## WP14 — Class-name validation and platform-loader resources (R43–R44)
 

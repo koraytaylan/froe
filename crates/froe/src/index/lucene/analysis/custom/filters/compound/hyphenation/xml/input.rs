@@ -25,13 +25,13 @@ pub(super) struct Entity {
     pub(super) units: Rc<Vec<u16>>,
     at: usize,
     line: i32,
-    column: i32,
+    pub(super) column: i32,
     system_id: Option<String>,
     /// Xerces' buffer and reader, for an entity Xerces' readers read.
     model: Option<RefCell<Model>>,
     /// Whether the entity is external: line ends are normalized only
     /// there.
-    external: bool,
+    pub(super) external: bool,
     /// The markup depth when the entity started.
     pub(super) markup_depth: i32,
     /// What the entity is.
@@ -242,7 +242,7 @@ impl<'handler> Scanner<'handler> {
     }
 
     /// The innermost entity, the left ones dropped first.
-    fn top_mut(&mut self) -> &mut Entity {
+    pub(super) fn top_mut(&mut self) -> &mut Entity {
         while self.entities.last().is_some_and(|entity| entity.left.get()) {
             self.entities.pop();
         }
@@ -264,6 +264,7 @@ impl<'handler> Scanner<'handler> {
     /// Starts reading an entity's replacement text.
     pub(super) fn push_entity(&mut self, name: Vec<u16>, text: Rc<Vec<u16>>) {
         let markup_depth = self.markup_depth;
+        let model = Model::internal(text.len());
         self.push(Entity {
             name: Some(name),
             units: text,
@@ -271,7 +272,7 @@ impl<'handler> Scanner<'handler> {
             line: 1,
             column: 1,
             system_id: None,
-            model: None,
+            model: Some(RefCell::new(model)),
             external: false,
             markup_depth,
             kind: EntityKind::General,
@@ -568,7 +569,9 @@ impl<'handler> Scanner<'handler> {
     }
 
     /// `peekChar()`: the next unit of the innermost entity, `None` at its end.
+    /// What a `scanChar` read before is checked first.
     pub(super) fn peek(&self) -> Result<Option<u16>, XmlError> {
+        self.check_units_read()?;
         if self.at_end()? {
             return Ok(None);
         }
@@ -623,8 +626,16 @@ impl<'handler> Scanner<'handler> {
         entity.unit(entity.at + offset)
     }
 
-    /// Consumes one character, a line end normalized to `\n`.
+    /// Consumes one character, a line end normalized to `\n`, its units
+    /// counted (`super::limits`).
     pub(super) fn advance(&mut self) -> Option<u16> {
+        let start = self.top().at;
+        let unit = self.advance_unit();
+        self.units_read(self.top().at - start);
+        unit
+    }
+
+    fn advance_unit(&mut self) -> Option<u16> {
         let line_end = self.line_end_here();
         let xml11 = self.xml11;
         let entity = self.top_mut();
@@ -655,19 +666,30 @@ impl<'handler> Scanner<'handler> {
     pub(super) fn skip_char(&mut self, expected: u8) -> Result<bool, XmlError> {
         if self.peek()? == Some(u16::from(expected)) {
             self.advance();
+            self.check_units_read()?;
             return Ok(true);
         }
         Ok(false)
     }
 
     /// `skipSpaces()`.
+    /// Each space is counted as the distance in the buffer from the one
+    /// before (`super::limits`): one, but across a load back to the
+    /// buffer's start a negative length (probe `reduced`,
+    /// `c4/total/shape/spaces-70`).
     pub(super) fn skip_spaces(&mut self) -> Result<bool, XmlError> {
         let mut skipped = false;
+        let mut offset = None;
         while let Some(unit) = self.peek()? {
             if !is_space(unit) {
                 break;
             }
-            self.advance();
+            let index = self.space_index();
+            let previous = offset.unwrap_or(index - 1);
+            self.length_read(index - previous);
+            self.check_units_read()?;
+            offset = Some(index);
+            self.uncounted(|scanner| Ok(scanner.advance()))?;
             skipped = true;
         }
         Ok(skipped)
@@ -677,8 +699,12 @@ impl<'handler> Scanner<'handler> {
     /// raises a malformed sequence among them.
     pub(super) fn skip_string(&mut self, expected: &str) -> Result<bool, XmlError> {
         if self.xml11 {
-            return self.skip_string_11(expected);
+            return self.checked_once(|scanner| scanner.skip_string_11(expected));
         }
+        self.checked_once(|scanner| scanner.skip_string_10(expected))
+    }
+
+    fn skip_string_10(&mut self, expected: &str) -> Result<bool, XmlError> {
         let length = expected.len();
         if self.available(length)? < length {
             return Ok(false);
@@ -723,6 +749,10 @@ impl<'handler> Scanner<'handler> {
 
     /// `skipString(name)` for an end tag's expected name.
     pub(super) fn skip_units(&mut self, expected: &[u16]) -> Result<bool, XmlError> {
+        self.checked_once(|scanner| scanner.skip_units_once(expected))
+    }
+
+    fn skip_units_once(&mut self, expected: &[u16]) -> Result<bool, XmlError> {
         if self.available(expected.len())? < expected.len() {
             return Ok(false);
         }
@@ -788,7 +818,7 @@ impl<'handler> Scanner<'handler> {
     /// character is; a second colon ends a qualified name.
     fn scan_name_parts(&mut self, qualified: bool) -> Result<Option<NameParts>, XmlError> {
         let previous = self.set_scan(Scan::Name(self.top().at));
-        let parts = self.scan_name_units(qualified);
+        let parts = self.checked_once(|scanner| scanner.scan_name_units(qualified));
         self.set_scan(previous);
         parts
     }
@@ -918,58 +948,6 @@ impl<'handler> Scanner<'handler> {
             }
         }
         Err(self.fatal(message(&hex(unit))))
-    }
-
-    /// A run of line ends as `normalizeNewlines` reads one in the
-    /// document entity: each becomes `\n`, and a lone `\r` is counted
-    /// twice among the newlines Xerces takes off the run's length when it
-    /// adds the length to the column, so each costs the line a column.
-    ///
-    /// In `scanContent`, `scanLiteral` and `scanData` the run stops at the
-    /// buffer's end, and one short of it, where the scan returns before
-    /// counting the columns: `true` then.
-    pub(super) fn take_line_ends(&mut self, out: &mut Vec<u16>) -> Result<bool, XmlError> {
-        let external = self.top().external;
-        let text = self.scan.get() == Scan::Text;
-        let mut lone = 0;
-        while self.peek()?.is_some() && self.line_end_here() {
-            let unit = self.peek_at(0);
-            let next = self.peek_at(1);
-            if unit == Some(0x0D) && next != Some(0x0A) && !(self.xml11 && next == Some(0x85)) {
-                lone += 1;
-            }
-            self.advance();
-            out.push(0x0A);
-            match self.buffered().filter(|_| text) {
-                Some(1) => return Ok(true),
-                Some(0) => break,
-                _ => {}
-            }
-        }
-        if external {
-            self.top_mut().column -= lone;
-        }
-        Ok(false)
-    }
-
-    /// Hands `text` to `characters`, unless it is whitespace in
-    /// element-only content, which Xerces reports as ignorable.
-    pub(super) fn deliver(
-        &mut self,
-        text: &[u16],
-        ignorable_candidate: bool,
-    ) -> Result<(), XmlError> {
-        if text.is_empty() {
-            return Ok(());
-        }
-        let in_element_content = self
-            .elements
-            .last()
-            .is_some_and(|element| element.element_content);
-        if ignorable_candidate && in_element_content && text.iter().all(|&unit| is_space(unit)) {
-            return Ok(());
-        }
-        self.handler.characters(text).map_err(XmlError::Handler)
     }
 }
 
