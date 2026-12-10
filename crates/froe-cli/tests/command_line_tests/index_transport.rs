@@ -248,6 +248,16 @@ pub(crate) fn a_dump_writes_oak_runs_layout_and_leaves_the_store_untouched() {
         "{}",
         run.stdout
     );
+    // The store has no nodetype index, so — as `froe index list` does — the
+    // dump says on standard error that non-root definitions were not
+    // enumerated, and never on standard output.
+    assert!(
+        run.stderr
+            .contains("warning: non-root index definitions were not enumerated"),
+        "{}",
+        run.stderr
+    );
+    assert!(!run.stdout.contains("warning"), "{}", run.stdout);
 
     // oak-run's importer scans this directory's direct children.
     let dumps = output.join("index-dumps");

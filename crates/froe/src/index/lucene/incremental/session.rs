@@ -665,7 +665,9 @@ impl ScratchDirectory {
 /// The per-format files of each compound segment the session wrote, by
 /// name, with their lengths, as its `.cfe` lists them: Lucene writes each
 /// one and deletes it once `.cfs` holds it.
-fn compound_parts(written: &BTreeMap<String, std::path::PathBuf>) -> Result<Vec<(String, u64)>> {
+pub(crate) fn compound_parts(
+    written: &BTreeMap<String, std::path::PathBuf>,
+) -> Result<Vec<(String, u64)>> {
     let lucene = |error: crate::index::lucene::read::LuceneReadError| Error::InvalidFormat {
         details: error.to_string(),
     };

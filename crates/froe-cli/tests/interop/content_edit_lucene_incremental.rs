@@ -191,7 +191,11 @@ fn large_segment() -> Vec<String> {
 
 /// One directory of a definition, read through `OakDirectory`: each file
 /// by name, with its bytes.
-fn read_directory(store: &Path, definition_path: &str, child: &str) -> BTreeMap<String, Vec<u8>> {
+pub(crate) fn read_directory(
+    store: &Path,
+    definition_path: &str,
+    child: &str,
+) -> BTreeMap<String, Vec<u8>> {
     use std::io::Read as _;
 
     let repository = froe::Repository::open(store).expect("open the store");

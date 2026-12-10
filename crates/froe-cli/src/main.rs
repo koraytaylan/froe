@@ -460,6 +460,7 @@ fn run_index(action: IndexAction, reporter: &Reporter) -> froe::Result<ExitCode>
         sort_budget_mebibytes,
         binary_text,
         pre_extracted_text_directory,
+        data_store,
         ..
     } = action
     {
@@ -472,6 +473,7 @@ fn run_index(action: IndexAction, reporter: &Reporter) -> froe::Result<ExitCode>
             sort_budget_mebibytes,
             binary_text,
             pre_extracted_text_directory,
+            data_store: data_store.options(),
         };
         return if index_reindex::run_reindex(&repository_path, &command_line, reporter)? {
             Ok(ExitCode::SUCCESS)
@@ -486,6 +488,7 @@ fn run_index(action: IndexAction, reporter: &Reporter) -> froe::Result<ExitCode>
         indexes,
         dry_run,
         yes,
+        data_store,
         ..
     } = action
     {
@@ -494,6 +497,7 @@ fn run_index(action: IndexAction, reporter: &Reporter) -> froe::Result<ExitCode>
             indexes,
             dry_run,
             assume_yes: yes,
+            data_store: data_store.options(),
         };
         return if index_import::run_import(&repository_path, &command_line, reporter)? {
             Ok(ExitCode::SUCCESS)

@@ -457,3 +457,184 @@ fn a_dump_of_nothing_writes_the_directory_and_says_it_is_not_importable() {
     assert!(!outcome.is_importable());
     assert_eq!(outcome.no_checkpoint_reason, None);
 }
+
+/// A Lucene definition holding the sample index as `:data`.
+fn lucene_definition() -> Node {
+    Node::new()
+        .with(
+            "jcr:primaryType",
+            Property::Name("oak:QueryIndexDefinition".to_owned()),
+        )
+        .with("type", Property::Text("lucene".to_owned()))
+        .with_child(":data", streaming_data(&sample_files()))
+}
+
+/// A mirror entry for `path` below one key.
+fn mirrored(path: &[&str]) -> Node {
+    path.iter().rev().fold(
+        Node::new().with("match", Property::Boolean(true)),
+        |child, name| Node::new().with_child(name, child),
+    )
+}
+
+/// `/oak:index/nodetype`, declaring `oak:QueryIndexDefinition` and
+/// mirroring every definition of the store, under the URL-encoded key, as
+/// Oak's nodetype index stores them.
+fn declaring_nodetype_index() -> Node {
+    let key = Node::new()
+        .with_child(
+            "oak:index",
+            mirrored(&["lucene"]).with_child(
+                "nodetype",
+                Node::new().with("match", Property::Boolean(true)),
+            ),
+        )
+        .with_child("content", mirrored(&["scope", "oak:index", "nested"]));
+    Node::new()
+        .with(
+            "jcr:primaryType",
+            Property::Name("oak:QueryIndexDefinition".to_owned()),
+        )
+        .with("type", Property::Text("property".to_owned()))
+        .with(
+            "propertyNames",
+            Property::Names(vec![
+                "jcr:primaryType".to_owned(),
+                "jcr:mixinTypes".to_owned(),
+            ]),
+        )
+        .with(
+            "declaringNodeTypes",
+            Property::Names(vec!["oak:QueryIndexDefinition".to_owned()]),
+        )
+        .with_child(
+            ":index",
+            Node::new().with_child("oak%3AQueryIndexDefinition", key),
+        )
+}
+
+/// A store with `/oak:index/lucene` and a nested
+/// `/content/scope/oak:index/nested`, with or without a nodetype index
+/// that declares `oak:QueryIndexDefinition`.
+fn store_with_nested(directory: &TestDirectory, declared: bool) -> PathBuf {
+    let store = directory.store();
+    let mut oak_index = Node::new().with_child("lucene", lucene_definition());
+    if declared {
+        oak_index = oak_index.with_child("nodetype", declaring_nodetype_index());
+    }
+    let root = Node::new().with_child("oak:index", oak_index).with_child(
+        "content",
+        Node::new().with_child(
+            "scope",
+            Node::new().with_child(
+                "oak:index",
+                Node::new().with_child("nested", lucene_definition()),
+            ),
+        ),
+    );
+    write_repository_with_tree(&store, &root);
+    store
+}
+
+/// A nested definition named by its full path is dumped, whatever node
+/// owns it — the path service is not consulted, as oak-run does not
+/// consult it for `--index-paths` — under oak-run's folder name for the
+/// path, with the full path in `index-details.txt`.
+#[test]
+fn a_nested_definition_named_by_its_path_is_dumped() {
+    let directory = TestDirectory::new("nested-named");
+    let store = store_with_nested(&directory, false);
+    let outcome = dump_lucene_indexes(
+        &Repository::open(&store).expect("open"),
+        &DumpOptions::new(
+            vec!["/content/scope/oak:index/nested".to_owned()],
+            directory.output(),
+        ),
+    )
+    .expect("dump");
+    assert_eq!(outcome.indexes.len(), 1);
+    assert_eq!(outcome.indexes[0].path, "/content/scope/oak:index/nested");
+    assert_eq!(outcome.indexes[0].directory, "scope_nested");
+    assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+    let dumps = directory.output().join(INDEX_DUMPS_DIRECTORY_NAME);
+    let details = std::fs::read_to_string(dumps.join("scope_nested").join(INDEX_DETAILS_FILE_NAME))
+        .expect("read index-details.txt");
+    assert!(
+        details.contains(r"indexPath=/content/scope/oak\:index/nested"),
+        "{details}"
+    );
+    let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dumps.join("scope_nested/data"))
+        .expect("read the data")
+        .map(|entry| {
+            let entry = entry.expect("entry");
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                std::fs::read(entry.path()).expect("read"),
+            )
+        })
+        .collect();
+    files.sort();
+    assert_eq!(files, sample_files());
+}
+
+/// A named path that is no definition is refused by name, nested or not.
+#[test]
+fn a_named_path_holding_no_definition_is_refused() {
+    let directory = TestDirectory::new("nested-missing");
+    let store = store_with_nested(&directory, false);
+    for wanted in ["/content/scope/oak:index/absent", "/content/scope"] {
+        let failure = dump_lucene_indexes(
+            &Repository::open(&store).expect("open"),
+            &DumpOptions::new(vec![wanted.to_owned()], directory.output()),
+        )
+        .expect_err("refused");
+        assert!(failure.to_string().contains(wanted), "{failure}");
+    }
+}
+
+/// Unnarrowed, the dump lists what Oak's index path service lists: the
+/// nested definition too when the nodetype index declares
+/// `oak:QueryIndexDefinition`, and only `/oak:index`'s children — with the
+/// warning `froe index list` gives — when it does not.
+#[test]
+fn an_unnarrowed_dump_lists_what_the_index_path_service_lists() {
+    let directory = TestDirectory::new("nested-declared");
+    let store = store_with_nested(&directory, true);
+    let outcome = dump_lucene_indexes(
+        &Repository::open(&store).expect("open"),
+        &DumpOptions::new(Vec::new(), directory.output()),
+    )
+    .expect("dump");
+    let paths: Vec<&str> = outcome
+        .indexes
+        .iter()
+        .map(|index| index.path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        ["/content/scope/oak:index/nested", "/oak:index/lucene"]
+    );
+    assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+
+    let directory = TestDirectory::new("nested-undeclared");
+    let store = store_with_nested(&directory, false);
+    let outcome = dump_lucene_indexes(
+        &Repository::open(&store).expect("open"),
+        &DumpOptions::new(Vec::new(), directory.output()),
+    )
+    .expect("dump");
+    let paths: Vec<&str> = outcome
+        .indexes
+        .iter()
+        .map(|index| index.path.as_str())
+        .collect();
+    assert_eq!(paths, ["/oak:index/lucene"]);
+    assert!(
+        matches!(
+            outcome.warnings.as_slice(),
+            [froe::index::IndexWarning::NonRootDefinitionsNotEnumerated { .. }]
+        ),
+        "{:?}",
+        outcome.warnings
+    );
+}

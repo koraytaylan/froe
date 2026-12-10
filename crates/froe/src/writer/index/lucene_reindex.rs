@@ -115,6 +115,9 @@ pub struct LuceneRebuild {
     /// The facet dimensions the documents indexed, for the `facets` subtree
     /// the visible definition persists.
     pub facet_dimensions: Vec<FacetDimension>,
+    /// With a data store, every id `DataStoreBlobStore.writeBlob` returned,
+    /// in the order Oak's copy-on-write directory uploads the files.
+    pub(crate) uploads: Vec<String>,
 }
 
 /// What one rebuild is over: the state, the definition and its rules, the
@@ -139,6 +142,9 @@ pub struct LuceneRebuildSubject<'subject> {
 /// A directory of real files under the run's subdirectory.
 struct WorkingDirectory {
     path: PathBuf,
+    /// Every file written, in the order its output was closed — Lucene's
+    /// order, which `CopyOnWriteDirectory` uploads in.
+    closed: Vec<String>,
 }
 
 impl SegmentDirectory for WorkingDirectory {
@@ -150,6 +156,8 @@ impl SegmentDirectory for WorkingDirectory {
         let mut file = std::fs::File::create(self.path.join(name))?;
         write(&mut file)?;
         file.sync_all()?;
+        self.closed.retain(|closed| closed != name);
+        self.closed.push(name.to_owned());
         Ok(())
     }
 }
@@ -234,6 +242,24 @@ pub fn rebuild_lucene_index<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<LuceneRebuild> {
+    rebuild_lucene_index_into(subject, None, writer, observer)
+}
+
+/// [`rebuild_lucene_index`], writing every file through `data_store` when
+/// one is named — `BlobStoreBlobFactory`, as Oak's async indexer writes
+/// them with a blob store bound (`index-lucene-storage.md` §4).
+///
+/// # Errors
+///
+/// As [`rebuild_lucene_index`], and `R-lucene-transient-upload` for a file
+/// Lucene wrote and deleted that a data-store record would hold — checked
+/// before the first record is written.
+pub(crate) fn rebuild_lucene_index_into<Sink: SegmentSink>(
+    subject: &LuceneRebuildSubject<'_>,
+    data_store: Option<&crate::writer::content_edit::DataStore>,
+    writer: &mut RecordWriter<Sink>,
+    observer: &mut dyn ProgressObserver,
+) -> Result<LuceneRebuild> {
     let &LuceneRebuildSubject {
         definition,
         segment_directory,
@@ -251,14 +277,29 @@ pub fn rebuild_lucene_index<Sink: SegmentSink>(
     probe(AFTER_SEGMENT_FINISHED)?;
     plant_a_stray_file(segment_directory)?;
 
+    if let Some(data_store) = data_store {
+        let transient = transient_files(segment_directory, &written)?;
+        if let Some(details) = crate::writer::index::lucene_data_store::transient_upload(
+            &transient,
+            data_store.min_record_length(),
+        ) {
+            return Err(crate::writer::index::lucene_data_store::refusal(
+                crate::writer::index::lucene_data_store::TRANSIENT_UPLOAD_RULE,
+                &definition.path,
+                details,
+            ));
+        }
+    }
     let copied = copy_segment_into_store(
         definition,
         segment_directory,
-        &written.index,
+        &written,
+        data_store,
         writer,
         observer,
     )?;
     Ok(LuceneRebuild {
+        uploads: copied.2,
         data_record: copied.0,
         // Live documents: one Lucene numbered and dropped is not counted.
         documents: u64::try_from(written.index.document_count - written.index.deleted_count)
@@ -317,6 +358,29 @@ struct WrittenSegment {
     index: WrittenIndex,
     nodes_visited: u64,
     facet_dimensions: Vec<FacetDimension>,
+    /// Every file the writer closed, in order, kept or not.
+    closed: Vec<String>,
+}
+
+/// The files Lucene wrote and deleted before the commit, with their
+/// lengths: each compound segment's per-format files, as its `.cfe` lists
+/// them, and any file written that the commit does not keep.
+fn transient_files(
+    segment_directory: &Path,
+    written: &WrittenSegment,
+) -> Result<Vec<(String, u64)>> {
+    let files: std::collections::BTreeMap<String, PathBuf> = written
+        .closed
+        .iter()
+        .map(|name| (name.clone(), segment_directory.join(name)))
+        .collect();
+    let mut transient = crate::index::lucene::incremental::compound_parts(&files)?;
+    for name in &written.closed {
+        if !written.index.files.contains(name) {
+            transient.push((name.clone(), std::fs::metadata(&files[name])?.len()));
+        }
+    }
+    Ok(transient)
 }
 
 /// The walk, the maker and plan 0009's writer.
@@ -327,6 +391,7 @@ fn make_and_write_documents(
     let mut index_writer = LuceneIndexWriter::new(
         WorkingDirectory {
             path: subject.segment_directory.to_path_buf(),
+            closed: Vec::new(),
         },
         subject.runs.clone(),
         subject.budget.clone(),
@@ -348,8 +413,9 @@ fn make_and_write_documents(
     probe(AFTER_LAST_DOCUMENT)?;
 
     let step = Step::new(SEGMENT_STEP, WorkUnit::IndexDocuments).with_total(walked.documents);
-    let (_directory, index) = observe(observer, &step, |_| index_writer.finish())?;
+    let (directory, index) = observe(observer, &step, |_| index_writer.finish())?;
     Ok(WrittenSegment {
+        closed: directory.closed,
         index,
         nodes_visited: walked.nodes_visited,
         facet_dimensions: walked.facet_dimensions,
@@ -422,6 +488,12 @@ pub(crate) fn walk_documents(
                     seen.multi_valued = true;
                 }
             }
+            // `DefaultIndexWriter.updateDocument` with `reindex` set: a
+            // path-only document under a `valueRegex` is counted and not
+            // added.
+            if maker.path_only_under_value_regex(&made.document) {
+                return Ok(());
+            }
             add(absolute(path), made.document)
         })
     })?;
@@ -438,7 +510,8 @@ fn absolute(path: &str) -> &str {
     if path.is_empty() { "/" } else { path }
 }
 
-/// Copies the segment's own file set into a `:data` node.
+/// Copies the segment's own file set into a `:data` node, and returns the
+/// data-store ids in upload order.
 ///
 /// **By name, from the set `finish` returned** — never from the directory
 /// listing, so a spill file an interrupted merge left behind can never reach
@@ -446,16 +519,19 @@ fn absolute(path: &str) -> &str {
 fn copy_segment_into_store<Sink: SegmentSink>(
     definition: &IndexDefinition,
     segment_directory: &Path,
-    written: &WrittenIndex,
+    segment: &WrittenSegment,
+    data_store: Option<&crate::writer::content_edit::DataStore>,
     writer: &mut RecordWriter<Sink>,
     observer: &mut dyn ProgressObserver,
-) -> Result<(RecordIdentifier, u64)> {
+) -> Result<(RecordIdentifier, u64, Vec<String>)> {
+    let written = &segment.index;
     let listing = if definition.lucene.save_directory_listing {
         DirectoryListing::Saved
     } else {
         DirectoryListing::Omitted
     };
-    let mut directory = OakDirectoryWriter::new(writer, definition.lucene.blob_size, listing);
+    let mut directory = OakDirectoryWriter::new(writer, definition.lucene.blob_size, listing)
+        .with_data_store(data_store);
     let mut bytes = 0u64;
     let step = Step::new(COPY_STEP, WorkUnit::Files).with_total(written.files.len() as u64);
     let copied: Result<()> = observe(observer, &step, |observer| {
@@ -472,7 +548,18 @@ fn copy_segment_into_store<Sink: SegmentSink>(
         Ok(())
     });
     copied?;
-    Ok((directory.finish()?, bytes))
+    // `CopyOnWriteDirectory`'s one copier queue uploads each file as Lucene
+    // closes it.
+    let mut blobs = directory.take_blobs();
+    blobs.sort_by_key(|blob| {
+        segment
+            .closed
+            .iter()
+            .position(|closed| *closed == blob.name)
+            .unwrap_or(usize::MAX)
+    });
+    let uploads = blobs.into_iter().map(|blob| blob.identifier).collect();
+    Ok((directory.finish()?, bytes, uploads))
 }
 
 /// The definition bookkeeping Oak's own cycle and its fulltext editor

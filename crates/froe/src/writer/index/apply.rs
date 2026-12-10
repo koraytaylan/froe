@@ -105,6 +105,10 @@ pub struct RebuiltDefinition {
     pub report: DefinitionReport,
     /// What the tail has to check, and against what.
     pub verification: Verification,
+    /// The cycle Oak reindexes it in — its lane, or the head's commit — and
+    /// the data-store ids its Lucene files were written under, in upload
+    /// order; no cycle for a reset.
+    pub(crate) uploads: (Option<String>, Vec<String>),
 }
 
 /// What verifying one rebuilt definition needs that the written subtree does
@@ -234,6 +238,12 @@ pub(crate) fn apply_prepared(
     }
 
     prepared.recheck_before_mutation()?;
+    let data_store = prepared
+        .data_store
+        .as_ref()
+        .map(crate::writer::content_edit::DataStore::writing);
+    let _scope =
+        crate::index::lucene::documents::custom_analyzers::with_data_store(data_store.as_ref());
 
     let run = RunDirectory::create(prepared)?;
     let outcome = apply_under_the_lock(prepared, &run, observer);
@@ -404,6 +414,7 @@ fn build_and_publish(
     })?;
 
     writer.finish()?;
+    crate::writer::index::lucene_data_store::track_reindex(&prepared.directory, store, &rebuilt)?;
 
     probe(BEFORE_HEAD_PUBLISH)?;
     if !store.compare_and_set_head(head_before, super_root) {
@@ -505,92 +516,8 @@ fn reset_one<Sink: SegmentSink>(
             retained_hidden_children: retained,
         },
         verification: Verification::NodeTreeOnly,
+        uploads: (None, Vec::new()),
     }))
-}
-
-/// What the Lucene arm hands back to the dispatch.
-type LuceneArm = (
-    Vec<(String, RecordIdentifier)>,
-    DefinitionReport,
-    Verification,
-    crate::writer::index::lucene_reindex::LuceneRebuild,
-);
-
-/// The Lucene arm, lifted out of the dispatch so that neither function
-/// outgrows what a reader holds at once.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the dispatch's own inputs, passed through rather than re-derived"
-)]
-fn rebuild_lucene_one<Sink: SegmentSink>(
-    writer: &mut RecordWriter<Sink>,
-    selected: &crate::writer::index::selection::SelectedIndex,
-    definition: &crate::content::node::NodeState<'_>,
-    prepared: &PreparedReindex,
-    state_root: &crate::content::node::NodeState<'_>,
-    location: &RunLocation,
-    budget: &SortBudget,
-    run: &RunDirectory,
-    observer: &mut dyn ProgressObserver,
-) -> Result<LuceneArm> {
-    let policy = prepared.options.binary_text_policy().ok_or_else(|| {
-        // Selection refuses without one, so this is the wiring
-        // assertion rather than the gate: an arm reached with no
-        // policy is a selection that changed under it.
-        Error::InvalidFormat {
-            details:
-                crate::writer::index::selection::SelectionRefusal::LuceneWithoutBinaryTextPolicy {
-                    path: selected.definition.path.clone(),
-                }
-                .to_string(),
-        }
-    })?;
-    // Oak's own cycle builds the node types from the state it
-    // indexes, so the rules resolve against the state root and
-    // never against the head.
-    let mut warnings = Vec::new();
-    let rules = crate::index::lucene::documents::rules::IndexingRules::read(
-        definition,
-        &selected.definition.path,
-        state_root,
-        &mut warnings,
-    )
-    .map_err(index_error_to_store_error)?;
-    let segment_directory = run.path.join(format!(
-        "{}-segment",
-        sanitized_prefix(&selected.definition.path)
-    ));
-    // Oak's extraction, when the run reproduces it, reads the definition's
-    // own Tika settings.
-    let policy = &policy
-        .for_definition(definition, &selected.definition.path)
-        .map_err(index_error_to_store_error)?;
-    let subject = crate::writer::index::lucene_reindex::LuceneRebuildSubject {
-        state_root,
-        definition: &selected.definition,
-        rules: &rules,
-        policy,
-        segment_directory: &segment_directory,
-        runs: location,
-        budget,
-    };
-    let built =
-        crate::writer::index::lucene_reindex::rebuild_lucene_index(&subject, writer, observer)?;
-    let children = vec![(
-        crate::index::lucene::INDEX_DATA_CHILD_NAME.to_owned(),
-        built.data_record,
-    )];
-    let report = DefinitionReport::RebuiltIndex {
-        documents: built.documents,
-        nodes_visited: built.nodes_visited,
-        files: built.files.clone(),
-        segment_bytes: built.segment_bytes,
-    };
-    let verification = Verification::LuceneSegment {
-        documents: built.documents,
-        files: built.files.clone(),
-    };
-    Ok((children, report, verification, built))
 }
 
 /// The lane checkpoint's `properties/created`, when the state is a
@@ -678,7 +605,7 @@ fn rebuild_one<Sink: SegmentSink>(
             )
         }
         Some(crate::index::IndexType::Lucene) => {
-            let (children, report, verification, built) = rebuild_lucene_one(
+            let (children, report, verification, built) = lucene_arm::rebuild_lucene_one(
                 writer,
                 selected,
                 definition,
@@ -728,6 +655,7 @@ fn rebuild_one<Sink: SegmentSink>(
         rebuilt_record,
         report,
         verification,
+        uploads: crate::writer::index::lucene_data_store::uploads_of(&selected.state, lucene_built),
     })
 }
 
@@ -993,6 +921,7 @@ fn index_error_to_store_error(error: crate::index::IndexError) -> Error {
     }
 }
 
+mod lucene_arm;
 mod verification;
 
 #[cfg(test)]

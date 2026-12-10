@@ -30,6 +30,8 @@ pub struct PreparedLuceneImport {
     pub(crate) fingerprint: DirectoryFingerprint,
     pub(crate) certified_archive_number: u32,
     pub(crate) repository_lock: Arc<RepositoryLock>,
+    /// The data store the options name, checked against the store.
+    pub(crate) data_store: Option<crate::writer::content_edit::DataStore>,
 }
 
 impl PreparedLuceneImport {
@@ -62,7 +64,9 @@ impl PreparedLuceneImport {
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
         let repository = Repository::open(&directory)?;
-        let plan = build_plan(&directory, &repository, options)?;
+        let data_store =
+            crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
+        let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;
         let fingerprint = directory_fingerprint(&directory)?;
         let certified_archive_number =
             crate::writer::store_writer::next_cleanup_archive_number(&directory)?;
@@ -78,6 +82,7 @@ impl PreparedLuceneImport {
             fingerprint,
             certified_archive_number,
             repository_lock,
+            data_store,
         })
     }
 

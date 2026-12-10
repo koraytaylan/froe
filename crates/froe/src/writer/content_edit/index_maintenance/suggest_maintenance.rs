@@ -514,12 +514,9 @@ pub(super) fn write_directory<Sink: SegmentSink>(
     Ok(record)
 }
 
-/// The rule for an index file Oak's copy-on-write directory may or may not
-/// upload.
-pub(super) const TRANSIENT_UPLOAD_RULE: &str = "R-lucene-transient-upload";
-
-/// The rule for a store whose deleted-blob collector was flagged.
-pub(super) const ACTIVE_DELETION_RULE: &str = "R-lucene-active-deletion";
+pub(super) use crate::writer::index::lucene_data_store::{
+    ACTIVE_DELETION_RULE, TRANSIENT_UPLOAD_RULE,
+};
 
 /// What froe cannot write as Oak would when the files go to a blob store:
 ///
@@ -556,124 +553,21 @@ fn external_directory_guards(
     let Some(data_store) = data_store else {
         return Ok(());
     };
-    // `OakIndexFile`: the content and its sixteen key bytes.
-    if let Some((name, length)) = files
-        .transient
-        .iter()
-        .find(|(_, length)| length + 16 > data_store.min_record_length())
-    {
-        return Err(EditError::rule(
-            TRANSIENT_UPLOAD_RULE,
-            at,
-            format!(
-                "Lucene writes {name} ({length} bytes) and deletes it before the commit; \
-                 CopyOnWriteDirectory uploads it to the data store, leaving a record and a \
-                 blob-id tracker line, only if its copier thread reaches it first — thread \
-                 scheduling froe cannot know"
-            ),
-        ));
+    if let Some(details) = crate::writer::index::lucene_data_store::transient_upload(
+        files.transient,
+        data_store.min_record_length(),
+    ) {
+        return Err(EditError::rule(TRANSIENT_UPLOAD_RULE, at, details));
     }
-    if let Some(marked) = active_deletion_marking(cycle, at, existing)? {
+    if let Some(marked) = crate::writer::index::lucene_data_store::active_deletion_marking(
+        &cycle.commit.before_root,
+        at,
+        existing,
+    )? {
         return Err(EditError::rule(ACTIVE_DELETION_RULE, at, marked));
     }
     Ok(())
 }
-
-/// The first Lucene `:data` file — of the directory being written, then of
-/// every index path `ActiveDeletedBlobCollectorMBeanImpl` marks — that
-/// carries `unsafeForActiveDeletion = true`.
-///
-/// `markCurrentIndexFilesUnsafeForActiveDeletion` walks
-/// `IndexPathService.getIndexPaths()` ([`crate::index::definition::index_paths`]:
-/// every `oak:QueryIndexDefinition` the node-type index lists, or the
-/// root's when it does not declare the type) and marks each child of
-/// `:data` of those whose `type` is `lucene`. Where the path service
-/// throws (the node-type index unusable), the marking throws after the
-/// flag was raised and leaves no trace, so whether it is up cannot be read
-/// from the store at all: that is refused too.
-fn active_deletion_marking(
-    cycle: &Cycle<'_, '_>,
-    at: &str,
-    existing: Option<&NodeState<'_>>,
-) -> EditResult<Option<String>> {
-    let marked = |directory: &NodeState<'_>, path: &str| -> EditResult<Option<String>> {
-        for (name, file) in directory.child_node_entries()? {
-            let flagged = file
-                .property(UNSAFE_FOR_ACTIVE_DELETION)?
-                .is_some_and(|property| {
-                    matches!(
-                        property.values,
-                        PropertyValues::Single(PropertyValue::Boolean(true))
-                    )
-                });
-            if flagged {
-                return Ok(Some(format!("{path}/{name}")));
-            }
-        }
-        Ok(None)
-    };
-    if let Some(existing) = existing
-        && let Some(found) = marked(existing, at)?
-    {
-        return Ok(Some(marked_text(&found)));
-    }
-    let root = &cycle.commit.before_root;
-    let paths = match crate::index::definition::index_paths(root) {
-        Ok(paths) => paths,
-        Err(
-            error @ (crate::index::IndexError::NodeTypeIndexUnusable { .. }
-            | crate::index::IndexError::NodeTypeIndexHasNoData { .. }),
-        ) => {
-            return Ok(Some(format!(
-                "{error}: Oak's index path service throws there, so the deleted-blob \
-                 collector's MBean marks no file when it raises its flag, and whether the \
-                 running JVM holds that flag — which marks every file Oak writes — cannot be \
-                 read from the store"
-            )));
-        }
-        Err(error) => {
-            return Err(crate::writer::content_edit::problem::EditError::from(
-                crate::writer::index::property_collector::index_error_to_store_error(error),
-            ));
-        }
-    };
-    for path in paths {
-        let mut node = Some(*root);
-        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
-            node = match node {
-                Some(parent) => parent.child_node(segment)?,
-                None => None,
-            };
-        }
-        let Some(definition) = node else {
-            continue;
-        };
-        let lucene = definition.property("type")?.is_some_and(|property| {
-            matches!(&property.values, PropertyValues::Single(value) if value.as_text().as_deref() == Some("lucene"))
-        });
-        if !lucene {
-            continue;
-        }
-        if let Some(data) = definition.child_node(crate::index::lucene::INDEX_DATA_CHILD_NAME)?
-            && let Some(found) = marked(&data, &format!("{path}/:data"))?
-        {
-            return Ok(Some(marked_text(&found)));
-        }
-    }
-    Ok(None)
-}
-
-/// The refusal's details for a marked file.
-fn marked_text(file: &str) -> String {
-    format!(
-        "{file} is marked unsafeForActiveDeletion: the deployment's deleted-blob collector \
-         was flagged (ActiveDeletedBlobCollectorMBean), and whether the running JVM still \
-         holds the flag — which marks every file Oak writes — is not in the store"
-    )
-}
-
-/// `OakDirectory.PROP_UNSAFE_FOR_ACTIVE_DELETION`.
-const UNSAFE_FOR_ACTIVE_DELETION: &str = "unsafeForActiveDeletion";
 
 /// [`build`] over the index a rebuild just wrote to `segment_directory`,
 /// into a suggest directory the reindex emptied: the near-real-time
