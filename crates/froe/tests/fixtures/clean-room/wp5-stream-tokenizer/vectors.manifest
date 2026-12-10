@@ -1,0 +1,6 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE                     OUTPUT                                      ARGS
+StreamTokenizerProbe.java   stream-tokenizer.tsv.gz
+StreamTokenizerProbe.java   stream-tokenizer-sweep.tsv.gz               sweep 4
+StreamTokenizerProbe.java   stream-tokenizer-fuzz-seed-20261210.tsv.gz  fuzz 20261210 20000

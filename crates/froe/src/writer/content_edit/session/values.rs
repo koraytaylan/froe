@@ -162,6 +162,9 @@ struct Pins {
     /// draw seeded it: one stream for every commit of the batch, as Oak's
     /// static `ApproximateCounter.RANDOM` is one.
     counters: Option<crate::java::JavaRandom>,
+    /// Every `time` the batch's commits drew, by path and property: what a
+    /// later commit of the batch reads back as written earlier in it.
+    times: Vec<(ContentPath, String, String)>,
 }
 
 impl Pins {
@@ -281,6 +284,7 @@ impl SessionValues {
             entries: pinned.iter().map(|value| (value.clone(), false)).collect(),
             conflict: None,
             counters: None,
+            times: Vec::new(),
         }));
         self
     }
@@ -332,6 +336,15 @@ impl SessionValues {
             }));
         }
         Ok(())
+    }
+
+    /// Whether an earlier [`SessionValues::time`] draw of this batch, in
+    /// any of its commits, gave `value` for `property` of `path`.
+    pub(crate) fn drew(&self, path: &ContentPath, property: &str, value: &str) -> bool {
+        self.lock_pins()
+            .times
+            .iter()
+            .any(|(at, name, drawn)| at == path && name == property && drawn == value)
     }
 
     fn record(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind, value: &str) {
@@ -427,6 +440,9 @@ impl SessionValues {
             .pinned_date(path, property)
             .unwrap_or_else(|| self.now.clone());
         self.record(path, property, GeneratedKind::Time, &now);
+        self.lock_pins()
+            .times
+            .push((path.clone(), property.to_owned(), now.clone()));
         now
     }
 

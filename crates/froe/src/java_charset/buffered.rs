@@ -1,261 +1,291 @@
-//! `java.io.BufferedReader` (spec §2.5, and its Javadoc): an 8,192-unit
-//! buffer filled by one read of the reader under it, `mark`/`reset`,
-//! `readLine`, and `read(cbuf, off, len)`, which reads on while the
-//! reader under it is `ready()`.
+//! `java.io.BufferedReader` (spec §2.5) over any reader of UTF-16 units:
+//! the units each call returns, and when it calls the reader under it.
 //!
-//! Written clean-room; no JDK or prior-port source consulted.
+//! The reader keeps a store of 8,192 units. Units are handed out from the
+//! store; once it is used up, one call of the reader below refills it.
+//! A marked position keeps its units in the store until the read-ahead
+//! limit has been passed at a refill; a limit beyond the store's size
+//! grows the store. A line that ended at `\r` leaves a note that a `\n`
+//! coming next belongs to it. The model was fitted to
+//! `BufferedReaderProbe.java`'s logs of the calls a scripted reader saw.
+//!
+//! Specification: `docs/clean-room/spec-java-charsets.md` §2.5. Public
+//! reference: the Java SE 21 Javadoc of `java.io.BufferedReader` and
+//! `java.io.Reader`. Probe corpus:
+//! `tests/fixtures/clean-room/wp4a-charsets/` (`BufferedReaderProbe.java`,
+//! `buffered-reader.tsv.gz`, `buffered-reader-fuzz-seed-20261212.tsv.gz`;
+//! `ReaderProbe.java`'s `br` cases). Written clean-room; no JDK or
+//! prior-port source consulted.
 
-/// The default buffer size.
-const SIZE: usize = 8192;
+/// The store's size before any mark grows it.
+const STORE: usize = 8192;
 
-/// A `java.io.Reader` a `BufferedReader` reads from.
+#[cfg(test)]
+const CR: u16 = 0x0d;
+const LF: u16 = 0x0a;
+
+/// A `java.io.Reader`, as a `BufferedReader` calls it.
 pub(crate) trait UnitSource {
     /// The reader's `IOException`.
     type Error;
 
     /// `read(cbuf, off, len)` into all of `out` (never empty): how many
-    /// units, `None` at the end.
+    /// units were read, `None` at the end.
     fn read(&mut self, out: &mut [u16]) -> Result<Option<usize>, Self::Error>;
 
     /// `ready()`.
     fn ready(&mut self) -> Result<bool, Self::Error>;
 }
 
-/// Why `reset()` threw its `IOException`.
+/// The `IOException` of a `reset()` that has no mark to return to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResetError {
-    /// `Stream not marked`: no mark was ever set.
-    NotMarked,
-    /// `Mark invalid`: a fill dropped the mark.
-    Invalid,
+    /// `mark` was never called.
+    NeverMarked,
+    /// The read-ahead limit was passed.
+    Invalidated,
 }
 
-#[cfg(test)]
 impl ResetError {
     /// The exception's message.
+    #[cfg(test)]
     pub(crate) fn message(self) -> &'static str {
         match self {
-            Self::NotMarked => "Stream not marked",
-            Self::Invalid => "Mark invalid",
+            Self::NeverMarked => "Stream not marked",
+            Self::Invalidated => "Mark invalid",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mark {
-    Unset,
-    Invalid,
-    At { position: usize, limit: usize },
+/// Where `reset()` returns to.
+#[derive(Clone, Copy, Debug)]
+enum Bookmark {
+    None,
+    Lost,
+    Kept {
+        /// The marked unit's index in the store.
+        at: usize,
+        /// The read-ahead limit.
+        limit: usize,
+        /// Whether a line had just ended at `\r` when marked.
+        after_cr: bool,
+    },
 }
 
-/// A `BufferedReader`'s state; the reader under it is passed to each call.
+/// A `BufferedReader`'s state; the reader below is passed to each call.
 pub(crate) struct BufferedReader {
-    buffer: Vec<u16>,
-    /// The next unit to hand out.
-    position: usize,
-    /// The end of the buffered units.
-    count: usize,
-    mark: Mark,
-    /// A `readLine` ended at `\r`: a `\n` next is part of that terminator.
-    skip_lf: bool,
-    /// `skip_lf` as it was at the mark.
-    marked_skip_lf: bool,
-}
-
-impl Default for BufferedReader {
-    fn default() -> Self {
-        Self::new()
-    }
+    store: Vec<u16>,
+    /// The units not yet handed out are `store[next..filled]`.
+    next: usize,
+    filled: usize,
+    bookmark: Bookmark,
+    /// The last line ended at `\r`: a `\n` next is skipped.
+    after_cr: bool,
 }
 
 impl BufferedReader {
-    /// An empty reader with the default buffer.
+    /// An empty reader with the default store.
     pub(crate) fn new() -> Self {
         Self {
-            buffer: vec![0; SIZE],
-            position: 0,
-            count: 0,
-            mark: Mark::Unset,
-            skip_lf: false,
-            marked_skip_lf: false,
+            store: vec![0; STORE],
+            next: 0,
+            filled: 0,
+            bookmark: Bookmark::None,
+            after_cr: false,
         }
     }
 
-    /// Refills the buffer by one read of `inner`, keeping the marked units
-    /// while the mark holds.
-    fn fill<R: UnitSource>(&mut self, inner: &mut R) -> Result<(), R::Error> {
-        let mut start = 0;
-        if let Mark::At { position, limit } = self.mark {
-            let kept = self.position - position;
-            if kept >= limit {
-                self.mark = Mark::Invalid;
+    /// Units are waiting in the store.
+    fn holding(&self) -> bool {
+        self.next < self.filled
+    }
+
+    /// Makes room in the store (keeping a marked stretch that is still
+    /// within its limit) and reads the reader below into it once, again
+    /// while it answers 0: whether units arrived.
+    fn refill<S: UnitSource>(&mut self, source: &mut S) -> Result<bool, S::Error> {
+        let mut keep = None;
+        if let Bookmark::Kept { at, limit, .. } = &mut self.bookmark {
+            if self.next - *at >= *limit {
+                self.bookmark = Bookmark::Lost;
             } else {
-                if limit > self.buffer.len() {
-                    self.buffer.resize(limit, 0);
-                }
-                self.buffer.copy_within(position..self.position, 0);
-                self.mark = Mark::At { position: 0, limit };
-                start = kept;
+                keep = Some((*at, *limit));
+                *at = 0;
             }
         }
-        self.position = start;
-        self.count = start;
+        match keep {
+            None => {
+                self.next = 0;
+                self.filled = 0;
+            }
+            Some((at, limit)) => {
+                self.store.copy_within(at..self.filled, 0);
+                self.filled -= at;
+                self.next = self.filled;
+                if limit > self.store.len() {
+                    self.store.resize(limit, 0);
+                }
+            }
+        }
         loop {
-            match inner.read(&mut self.buffer[start..])? {
+            match source.read(&mut self.store[self.filled..])? {
+                None => return Ok(false),
                 Some(0) => {}
-                Some(read) => {
-                    self.count = start + read;
-                    return Ok(());
+                Some(count) => {
+                    self.filled += count;
+                    return Ok(true);
                 }
-                None => return Ok(()),
             }
         }
+    }
+
+    /// Makes sure a unit is waiting, a `\n` owed to the last line skipped:
+    /// `false` at the end.
+    fn settle<S: UnitSource>(&mut self, source: &mut S) -> Result<bool, S::Error> {
+        if !self.holding() && !self.refill(source)? {
+            return Ok(false);
+        }
+        if self.after_cr {
+            self.after_cr = false;
+            if self.store[self.next] == LF {
+                self.next += 1;
+                if !self.holding() && !self.refill(source)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// `read()`: the next unit, `None` at the end.
-    pub(crate) fn read<R: UnitSource>(&mut self, inner: &mut R) -> Result<Option<u16>, R::Error> {
-        loop {
-            if self.position >= self.count {
-                self.fill(inner)?;
-                if self.position >= self.count {
-                    return Ok(None);
-                }
-            }
-            let unit = self.buffer[self.position];
-            self.position += 1;
-            if std::mem::take(&mut self.skip_lf) && unit == u16::from(b'\n') {
-                continue;
-            }
-            return Ok(Some(unit));
-        }
-    }
-
-    /// One read into `out`: from the buffer, or straight from `inner` for a
-    /// large read with nothing buffered and no mark.
-    fn read_once<R: UnitSource>(
-        &mut self,
-        inner: &mut R,
-        out: &mut [u16],
-    ) -> Result<Option<usize>, R::Error> {
-        if self.position >= self.count {
-            if out.len() >= self.buffer.len()
-                && !matches!(self.mark, Mark::At { .. })
-                && !self.skip_lf
-            {
-                return inner.read(out);
-            }
-            self.fill(inner)?;
-        }
-        if self.position >= self.count {
+    pub(crate) fn read<S: UnitSource>(&mut self, source: &mut S) -> Result<Option<u16>, S::Error> {
+        if !self.settle(source)? {
             return Ok(None);
         }
-        if std::mem::take(&mut self.skip_lf) && self.buffer[self.position] == u16::from(b'\n') {
-            self.position += 1;
-            if self.position >= self.count {
-                self.fill(inner)?;
-            }
-            if self.position >= self.count {
-                return Ok(None);
-            }
+        let unit = self.store[self.next];
+        self.next += 1;
+        Ok(Some(unit))
+    }
+
+    /// One step of a bulk read: from the store, or (store empty, no mark,
+    /// `out` at least the store's size) straight from the reader below.
+    fn read_some<S: UnitSource>(
+        &mut self,
+        source: &mut S,
+        out: &mut [u16],
+    ) -> Result<Option<usize>, S::Error> {
+        if !self.holding()
+            && !self.after_cr
+            && out.len() >= self.store.len()
+            && !matches!(self.bookmark, Bookmark::Kept { .. })
+        {
+            return source.read(out);
         }
-        let count = out.len().min(self.count - self.position);
-        out[..count].copy_from_slice(&self.buffer[self.position..self.position + count]);
-        self.position += count;
+        if !self.settle(source)? {
+            return Ok(None);
+        }
+        let count = out.len().min(self.filled - self.next);
+        out[..count].copy_from_slice(&self.store[self.next..self.next + count]);
+        self.next += count;
         Ok(Some(count))
     }
 
     /// `read(cbuf, off, len)` into all of `out`: how many units, `None` at
-    /// the end.
-    pub(crate) fn read_into<R: UnitSource>(
+    /// the end. It reads on only while a step brought units and the
+    /// reader below is `ready()`.
+    pub(crate) fn read_into<S: UnitSource>(
         &mut self,
-        inner: &mut R,
+        source: &mut S,
         out: &mut [u16],
-    ) -> Result<Option<usize>, R::Error> {
+    ) -> Result<Option<usize>, S::Error> {
         if out.is_empty() {
             return Ok(Some(0));
         }
-        let Some(mut count) = self.read_once(inner, out)? else {
+        let Some(mut count) = self.read_some(source, out)? else {
             return Ok(None);
         };
-        while count < out.len() && inner.ready()? {
-            match self.read_once(inner, &mut out[count..])? {
-                Some(more) if more > 0 => count += more,
-                _ => break,
-            }
+        let mut step = count;
+        while step > 0 && count < out.len() && source.ready()? {
+            step = self.read_some(source, &mut out[count..])?.unwrap_or(0);
+            count += step;
         }
         Ok(Some(count))
     }
 
-    /// `readLine()`: the units before the next `\n`, `\r` or `\r\n`;
+    /// `readLine()`: the units up to `\n`, `\r` or `\r\n`, without it;
     /// `None` at the end.
     #[cfg(test)]
-    pub(crate) fn read_line<R: UnitSource>(
+    pub(crate) fn read_line<S: UnitSource>(
         &mut self,
-        inner: &mut R,
-    ) -> Result<Option<Vec<u16>>, R::Error> {
-        let mut line: Vec<u16> = Vec::new();
-        let mut omit_lf = self.skip_lf;
+        source: &mut S,
+    ) -> Result<Option<Vec<u16>>, S::Error> {
+        let mut line = Vec::new();
         loop {
-            if self.position >= self.count {
-                self.fill(inner)?;
-            }
-            if self.position >= self.count {
+            if !self.settle(source)? {
                 return Ok((!line.is_empty()).then_some(line));
             }
-            if omit_lf && self.buffer[self.position] == u16::from(b'\n') {
-                self.position += 1;
-            }
-            self.skip_lf = false;
-            omit_lf = false;
-            let rest = &self.buffer[self.position..self.count];
-            if let Some(at) = rest
-                .iter()
-                .position(|&unit| unit == u16::from(b'\n') || unit == u16::from(b'\r'))
-            {
-                line.extend_from_slice(&rest[..at]);
-                self.skip_lf = rest[at] == u16::from(b'\r');
-                self.position += at + 1;
+            let waiting = &self.store[self.next..self.filled];
+            if let Some(end) = waiting.iter().position(|&unit| unit == CR || unit == LF) {
+                line.extend_from_slice(&waiting[..end]);
+                self.after_cr = waiting[end] == CR;
+                self.next += end + 1;
                 return Ok(Some(line));
             }
-            line.extend_from_slice(rest);
-            self.position = self.count;
+            line.extend_from_slice(waiting);
+            self.next = self.filled;
         }
     }
 
-    /// `ready()`: units are buffered, or the reader under it is ready.
+    /// `skip(n)`: how many units were skipped, fewer than `count` only at
+    /// the end.
     #[cfg(test)]
-    pub(crate) fn ready<R: UnitSource>(&mut self, inner: &mut R) -> Result<bool, R::Error> {
-        if self.skip_lf {
-            if self.position >= self.count && inner.ready()? {
-                self.fill(inner)?;
+    pub(crate) fn skip<S: UnitSource>(
+        &mut self,
+        source: &mut S,
+        count: usize,
+    ) -> Result<usize, S::Error> {
+        let mut skipped = 0;
+        while skipped < count && self.settle(source)? {
+            let step = (count - skipped).min(self.filled - self.next);
+            self.next += step;
+            skipped += step;
+        }
+        Ok(skipped)
+    }
+
+    /// `ready()`: units are waiting here, or the reader below is ready.
+    #[cfg(test)]
+    pub(crate) fn ready<S: UnitSource>(&mut self, source: &mut S) -> Result<bool, S::Error> {
+        if self.after_cr {
+            if !self.holding() && source.ready()? {
+                self.refill(source)?;
             }
-            if self.position < self.count {
-                if self.buffer[self.position] == u16::from(b'\n') {
-                    self.position += 1;
-                }
-                self.skip_lf = false;
+            if self.holding() && self.store[self.next] == LF {
+                self.next += 1;
+                self.after_cr = false;
             }
         }
-        Ok(self.position < self.count || inner.ready()?)
+        Ok(self.holding() || source.ready()?)
     }
 
-    /// `mark(limit)`.
+    /// `mark(limit)`: `reset()` returns here until more than `limit` units
+    /// have been read past it by the time the store is refilled.
     pub(crate) fn mark(&mut self, limit: usize) {
-        self.mark = Mark::At {
-            position: self.position,
+        self.bookmark = Bookmark::Kept {
+            at: self.next,
             limit,
+            after_cr: self.after_cr,
         };
-        self.marked_skip_lf = self.skip_lf;
     }
 
-    /// `reset()`.
+    /// `reset()`: back to the mark.
     pub(crate) fn reset(&mut self) -> Result<(), ResetError> {
-        match self.mark {
-            Mark::Unset => Err(ResetError::NotMarked),
-            Mark::Invalid => Err(ResetError::Invalid),
-            Mark::At { position, .. } => {
-                self.position = position;
-                self.skip_lf = self.marked_skip_lf;
+        match self.bookmark {
+            Bookmark::None => Err(ResetError::NeverMarked),
+            Bookmark::Lost => Err(ResetError::Invalidated),
+            Bookmark::Kept { at, after_cr, .. } => {
+                self.next = at;
+                self.after_cr = after_cr;
                 Ok(())
             }
         }

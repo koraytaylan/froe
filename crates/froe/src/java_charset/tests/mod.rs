@@ -5,6 +5,7 @@
 //!
 //! Written clean-room; no JDK or prior-port source consulted.
 
+mod buffered;
 mod fixtures;
 mod probes;
 mod reader;

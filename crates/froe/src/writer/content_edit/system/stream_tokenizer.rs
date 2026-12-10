@@ -1,421 +1,271 @@
-//! `java.io.StreamTokenizer` as Jackrabbit's CND `Lexer` configures it
-//! (`write-registration-and-blobs.md` §3.7): a port of the JDK's
-//! `nextToken` state machine over the text's UTF-16 code units.
+//! The tokens Jackrabbit's CND `Lexer` reads: `java.io.StreamTokenizer`
+//! with the `Lexer`'s configuration (`:` and `_` word characters, `//` and
+//! `/* */` comments, `[ ] > , - + ( ) = <` ordinary), as the pinned image's
+//! JDK tokenizes.
 //!
-//! The configuration is fixed: the default constructor's tables (white
-//! space up to U+0020, word characters `a–z`, `A–Z` and U+00A0–U+00FF, `/`
-//! a comment character, `"` and `'` quotes, number parsing for `0–9`, `.`
-//! and `-`), then the `Lexer`'s changes — `:` and `_` word characters,
-//! `//` and `/* */` comments, and `[ ] > , - + ( ) = <` ordinary, which
-//! takes `-` out of number parsing. A code unit above U+00FF is a word
-//! character. The JDK's quirks are kept: a number is parsed by repeated
-//! multiplication and one final division, an unterminated quote ends at a
-//! line end, an escape at the end of input yields U+FFFF, and a carriage
-//! return inside a `/* */` comment swallows the character after it.
+//! Spec: `docs/clean-room/spec-java-io-text.md` §2.3. Public references: the
+//! Java SE 21 `java.io.StreamTokenizer` Javadoc (character classes,
+//! `parseNumbers`, `quoteChar`, `slashStarComments`, `slashSlashComments`,
+//! `ordinaryChar`, `wordChars`) and Jackrabbit's `Lexer` (Apache-2.0) for
+//! the configuration. Probe corpus:
+//! `tests/fixtures/clean-room/wp5-stream-tokenizer/`.
+//!
+//! Written clean-room; no JDK or prior-port source consulted.
+//!
+//! Character classes after the configuration:
+//!
+//! | Class | Units |
+//! |---|---|
+//! | white space | U+0000–U+0020 |
+//! | word | `a`–`z`, `A`–`Z`, `:`, `_`, U+00A0 and above |
+//! | numeric | `0`–`9`, `.` |
+//! | quote | `"`, `'` |
+//! | comment | `/` |
+//! | ordinary | every other unit, one token each |
+//!
+//! Quirks the probes pin, which this module keeps:
+//!
+//! - a number's digits accumulate as one integer-valued `double`, then
+//!   divide once by ten to the number of decimals (itself a product of
+//!   tens), so overflowing inputs give `Infinity` or `NaN`;
+//! - a quoted string stops before a line terminator; a backslash at the end
+//!   of the input stands for U+FFFF;
+//! - in a block comment the unit after a line terminator is never examined,
+//!   so it cannot close the comment, though it may be the `*` before the
+//!   closing `/`;
+//! - a lone `/` drops the next unit unexamined, then skips to the end of
+//!   the line.
 
-/// `StreamTokenizer.CT_WHITESPACE`.
-const WHITESPACE: u8 = 1;
-/// `StreamTokenizer.CT_DIGIT`.
-const DIGIT: u8 = 2;
-/// `StreamTokenizer.CT_ALPHA`.
-const ALPHA: u8 = 4;
-/// `StreamTokenizer.CT_QUOTE`.
-const QUOTE: u8 = 8;
-/// `StreamTokenizer.CT_COMMENT`.
-const COMMENT: u8 = 16;
+const LINE_FEED: u16 = b'\n' as u16;
+const CARRIAGE_RETURN: u16 = b'\r' as u16;
+const SLASH: u16 = b'/' as u16;
+const STAR: u16 = b'*' as u16;
+const BACKSLASH: u16 = b'\\' as u16;
+const DOT: u16 = b'.' as u16;
 
-/// One token.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Token {
-    /// `TT_EOF`.
+/// The unit a backslash at the end of the input stands for (Java's `-1`
+/// narrowed to a `char`).
+const END_OF_INPUT_UNIT: u16 = 0xFFFF;
+
+/// One token: `TT_EOF`, `TT_WORD` with `sval`, a quoted string with its
+/// `sval`, `TT_NUMBER` with `nval`, or an ordinary character's `ttype`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Token {
     End,
-    /// `TT_WORD`, with its text.
     Word(String),
-    /// `TT_NUMBER`, with its value.
+    /// The quote character (`ttype`) and the text.
+    Quoted(u16, String),
     Number(f64),
-    /// A quoted string, with the quote character and the unescaped text.
-    Quoted(String),
-    /// An ordinary character.
     Ordinary(u16),
 }
 
-/// What the next read starts from (`peekc`).
-#[derive(Clone, Copy, Debug)]
-enum Peek {
-    /// `NEED_CHAR`: read a new character.
-    NeedCharacter,
-    /// A character already read, or `-1` for the end of input.
-    Character(i32),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Space,
+    Word,
+    Numeric,
+    Quote,
+    Comment,
+    Ordinary,
 }
 
-/// The tokenizer over one text.
-pub(super) struct StreamTokenizer {
+fn class(unit: u16) -> Class {
+    match unit {
+        0..=0x20 => Class::Space,
+        0x30..=0x39 | DOT => Class::Numeric,
+        0x22 | 0x27 => Class::Quote,
+        SLASH => Class::Comment,
+        0x41..=0x5A | 0x61..=0x7A | 0x3A | 0x5F | 0xA0.. => Class::Word,
+        _ => Class::Ordinary,
+    }
+}
+
+fn is_line_end(unit: u16) -> bool {
+    unit == LINE_FEED || unit == CARRIAGE_RETURN
+}
+
+fn is_digit(unit: u16) -> bool {
+    (0x30..=0x39).contains(&unit)
+}
+
+fn is_octal(unit: u16) -> bool {
+    (0x30..=0x37).contains(&unit)
+}
+
+/// The tokenizer over a text's UTF-16 units.
+pub(crate) struct StreamTokenizer {
     units: Vec<u16>,
     position: usize,
-    peek: Peek,
-    table: [u8; 256],
 }
 
 impl StreamTokenizer {
-    /// A tokenizer configured as `Lexer`'s constructor configures one.
-    pub(super) fn new(text: &str) -> Self {
-        let mut table = [0u8; 256];
-        let mut word_characters = |from: u8, to: u8| {
-            for character in from..=to {
-                table[usize::from(character)] |= ALPHA;
-            }
-        };
-        word_characters(b'a', b'z');
-        word_characters(b'A', b'Z');
-        word_characters(160, 255);
-        for character in 0..=b' ' {
-            table[usize::from(character)] = WHITESPACE;
-        }
-        table[usize::from(b'/')] = COMMENT;
-        table[usize::from(b'"')] = QUOTE;
-        table[usize::from(b'\'')] = QUOTE;
-        for character in b'0'..=b'9' {
-            table[usize::from(character)] |= DIGIT;
-        }
-        table[usize::from(b'.')] |= DIGIT;
-        table[usize::from(b'-')] |= DIGIT;
-        // The Lexer's own configuration.
-        for character in [b':', b'_'] {
-            table[usize::from(character)] |= ALPHA;
-        }
-        for character in [b'[', b']', b'>', b',', b'-', b'+', b'(', b')', b'=', b'<'] {
-            table[usize::from(character)] = 0;
-        }
+    pub(crate) fn new(text: &str) -> Self {
         Self {
             units: text.encode_utf16().collect(),
             position: 0,
-            peek: Peek::NeedCharacter,
-            table,
         }
     }
 
-    /// `Reader.read()`: the next code unit, or `-1`.
-    fn read(&mut self) -> i32 {
-        match self.units.get(self.position) {
-            Some(unit) => {
-                self.position += 1;
-                i32::from(*unit)
-            }
-            None => -1,
-        }
+    fn peek(&self) -> Option<u16> {
+        self.units.get(self.position).copied()
     }
 
-    fn class_of(&self, character: i32) -> u8 {
-        match usize::try_from(character) {
-            Ok(index) if index < 256 => self.table[index],
-            Ok(_) => ALPHA,
-            Err(_) => WHITESPACE,
-        }
+    fn take(&mut self) -> Option<u16> {
+        let unit = self.peek()?;
+        self.position += 1;
+        Some(unit)
     }
 
-    /// `nextToken()`, with `eolIsSignificant(false)` and
-    /// `lowerCaseMode(false)`. Comments are skipped in a loop where the JDK
-    /// recurses.
-    pub(super) fn next_token(&mut self) -> Token {
+    /// `nextToken`.
+    pub(crate) fn next_token(&mut self) -> Token {
         loop {
-            if let Some(token) = self.next_token_or_comment() {
-                return token;
-            }
-        }
-    }
-
-    /// One pass of `nextToken`: `None` when a comment was skipped and the
-    /// JDK would call itself again.
-    fn next_token_or_comment(&mut self) -> Option<Token> {
-        let mut character = match self.peek {
-            Peek::Character(character) => character,
-            Peek::NeedCharacter => self.read(),
-        };
-        if character < 0 {
-            return Some(Token::End);
-        }
-        self.peek = Peek::NeedCharacter;
-        let mut class = self.class_of(character);
-        while class & WHITESPACE != 0 {
-            if character == i32::from(b'\r') {
-                character = self.read();
-                if character == i32::from(b'\n') {
-                    character = self.read();
-                }
-            } else {
-                character = self.read();
-            }
-            if character < 0 {
-                return Some(Token::End);
-            }
-            class = self.class_of(character);
-        }
-        if class & DIGIT != 0 {
-            return Some(self.number(character));
-        }
-        if class & ALPHA != 0 {
-            return Some(self.word(character));
-        }
-        if class & QUOTE != 0 {
-            return Some(self.quoted(character));
-        }
-        if character == i32::from(b'/') {
-            return self.slash();
-        }
-        if class & COMMENT != 0 {
-            self.skip_line();
-            return None;
-        }
-        Some(Token::Ordinary(character as u16))
-    }
-
-    fn number(&mut self, first: i32) -> Token {
-        let mut character = first;
-        let mut negative = false;
-        if character == i32::from(b'-') {
-            character = self.read();
-            if character != i32::from(b'.')
-                && !(i32::from(b'0')..=i32::from(b'9')).contains(&character)
-            {
-                self.peek = Peek::Character(character);
-                return Token::Ordinary(u16::from(b'-'));
-            }
-            negative = true;
-        }
-        let mut value = 0f64;
-        let mut decimal_exponent = 0i32;
-        let mut seen_dot = 0i32;
-        loop {
-            if character == i32::from(b'.') && seen_dot == 0 {
-                seen_dot = 1;
-            } else if (i32::from(b'0')..=i32::from(b'9')).contains(&character) {
-                value = value * 10.0 + f64::from(character - i32::from(b'0'));
-                decimal_exponent += seen_dot;
-            } else {
-                break;
-            }
-            character = self.read();
-        }
-        self.peek = Peek::Character(character);
-        if decimal_exponent != 0 {
-            let mut denominator = 10f64;
-            decimal_exponent -= 1;
-            while decimal_exponent > 0 {
-                denominator *= 10.0;
-                decimal_exponent -= 1;
-            }
-            value /= denominator;
-        }
-        Token::Number(if negative { -value } else { value })
-    }
-
-    fn word(&mut self, first: i32) -> Token {
-        let mut units = Vec::new();
-        let mut character = first;
-        loop {
-            units.push(character as u16);
-            character = self.read();
-            let class = if character < 0 {
-                WHITESPACE
-            } else {
-                self.class_of(character)
+            let Some(unit) = self.take() else {
+                return Token::End;
             };
-            if class & (ALPHA | DIGIT) == 0 {
+            match class(unit) {
+                Class::Space => {}
+                Class::Word => return Token::Word(self.word()),
+                Class::Numeric => return Token::Number(self.number(unit)),
+                Class::Quote => return Token::Quoted(unit, self.quoted(unit)),
+                Class::Comment => match self.take() {
+                    None => return Token::End,
+                    Some(STAR) => {
+                        if !self.skip_block_comment() {
+                            return Token::End;
+                        }
+                    }
+                    // `//`, or `/` and a unit it drops: the rest of the line.
+                    Some(_) => self.skip_line(),
+                },
+                Class::Ordinary => return Token::Ordinary(unit),
+            }
+        }
+    }
+
+    /// The word whose first unit was just taken.
+    fn word(&mut self) -> String {
+        let start = self.position - 1;
+        while self
+            .peek()
+            .is_some_and(|unit| matches!(class(unit), Class::Word | Class::Numeric))
+        {
+            self.position += 1;
+        }
+        String::from_utf16_lossy(&self.units[start..self.position])
+    }
+
+    fn number(&mut self, first: u16) -> f64 {
+        let mut value = 0.0_f64;
+        let mut seen_dot = false;
+        let mut decimals = 0_u32;
+        let mut unit = first;
+        loop {
+            if unit == DOT {
+                seen_dot = true;
+            } else {
+                value = value * 10.0 + f64::from(unit - 0x30);
+                if seen_dot {
+                    decimals += 1;
+                }
+            }
+            match self.peek() {
+                Some(next) if is_digit(next) || (next == DOT && !seen_dot) => {
+                    self.position += 1;
+                    unit = next;
+                }
+                _ => break,
+            }
+        }
+        if decimals > 0 {
+            let mut scale = 10.0_f64;
+            for _ in 1..decimals {
+                scale *= 10.0;
+            }
+            value /= scale;
+        }
+        value
+    }
+
+    fn quoted(&mut self, quote: u16) -> String {
+        let mut text = Vec::new();
+        while let Some(unit) = self.peek() {
+            if unit == quote {
+                self.position += 1;
                 break;
             }
-        }
-        self.peek = Peek::Character(character);
-        Token::Word(String::from_utf16_lossy(&units))
-    }
-
-    fn quoted(&mut self, quote: i32) -> Token {
-        let mut units = Vec::new();
-        let mut next = self.read();
-        while next >= 0 && next != quote && next != i32::from(b'\n') && next != i32::from(b'\r') {
-            let character;
-            if next == i32::from(b'\\') {
-                let escaped = self.read();
-                if (i32::from(b'0')..=i32::from(b'7')).contains(&escaped) {
-                    let (value, lookahead) = self.octal(escaped);
-                    character = value;
-                    next = lookahead;
-                } else {
-                    character = match u8::try_from(escaped).unwrap_or(0) {
-                        b'a' => 0x7,
-                        b'b' => 0x8,
-                        b'f' => 0xC,
-                        b'n' => i32::from(b'\n'),
-                        b'r' => i32::from(b'\r'),
-                        b't' => i32::from(b'\t'),
-                        b'v' => 0xB,
-                        _ => escaped,
-                    };
-                    next = self.read();
-                }
-            } else {
-                character = next;
-                next = self.read();
+            if is_line_end(unit) {
+                break;
             }
-            // `(char) c`: the end of input after a backslash is U+FFFF.
-            units.push(character as u16);
-        }
-        self.peek = if next == quote {
-            Peek::NeedCharacter
-        } else {
-            Peek::Character(next)
-        };
-        Token::Quoted(String::from_utf16_lossy(&units))
-    }
-
-    /// An octal escape after its first digit: up to three digits, the
-    /// third only when the first is at most `3`. Returns the value and the
-    /// lookahead character.
-    fn octal(&mut self, first: i32) -> (i32, i32) {
-        let mut value = first - i32::from(b'0');
-        let second = self.read();
-        if !(i32::from(b'0')..=i32::from(b'7')).contains(&second) {
-            return (value, second);
-        }
-        value = (value << 3) + (second - i32::from(b'0'));
-        let third = self.read();
-        if (i32::from(b'0')..=i32::from(b'7')).contains(&third) && first <= i32::from(b'3') {
-            value = (value << 3) + (third - i32::from(b'0'));
-            (value, self.read())
-        } else {
-            (value, third)
-        }
-    }
-
-    /// A `/`: a `/* */` or `//` comment (both enabled), or — `/` being a
-    /// comment character — a comment to the end of the line.
-    fn slash(&mut self) -> Option<Token> {
-        let character = self.read();
-        if character == i32::from(b'*') {
-            let mut previous = 0;
-            loop {
-                let mut current = self.read();
-                if current == i32::from(b'/') && previous == i32::from(b'*') {
-                    return None;
-                }
-                if current == i32::from(b'\r') {
-                    current = self.read();
-                    if current == i32::from(b'\n') {
-                        current = self.read();
+            self.position += 1;
+            if unit != BACKSLASH {
+                text.push(unit);
+                continue;
+            }
+            let Some(escaped) = self.take() else {
+                text.push(END_OF_INPUT_UNIT);
+                break;
+            };
+            if is_octal(escaped) {
+                let mut value = escaped - 0x30;
+                if let Some(second) = self.peek().filter(|unit| is_octal(*unit)) {
+                    self.position += 1;
+                    value = value * 8 + (second - 0x30);
+                    if escaped <= 0x33
+                        && let Some(third) = self.peek().filter(|unit| is_octal(*unit))
+                    {
+                        self.position += 1;
+                        value = value * 8 + (third - 0x30);
                     }
-                } else if current == i32::from(b'\n') {
-                    current = self.read();
                 }
-                if current < 0 {
-                    return Some(Token::End);
-                }
-                previous = current;
+                text.push(value);
+            } else {
+                text.push(match escaped {
+                    0x61 => 0x07, // \a
+                    0x62 => 0x08, // \b
+                    0x66 => 0x0C, // \f
+                    0x6E => 0x0A, // \n
+                    0x72 => 0x0D, // \r
+                    0x74 => 0x09, // \t
+                    0x76 => 0x0B, // \v
+                    other => other,
+                });
             }
         }
-        if character == i32::from(b'/') {
-            self.skip_line();
-            return None;
-        }
-        // `ct['/']` is `CT_COMMENT`: the JDK discards the character just
-        // read — a line end included — and skips to the next line end.
-        self.skip_line();
-        None
+        String::from_utf16_lossy(&text)
     }
 
-    /// Skips to the end of the line, leaving the line end as the next
-    /// character.
+    /// Skips to the next line terminator, leaving it for the caller.
     fn skip_line(&mut self) {
+        while self.peek().is_some_and(|unit| !is_line_end(unit)) {
+            self.position += 1;
+        }
+    }
+
+    /// Skips a block comment after its `/*`; `false` when the input ends
+    /// first.
+    fn skip_block_comment(&mut self) -> bool {
+        let mut previous = 0_u16;
         loop {
-            let character = self.read();
-            if character == i32::from(b'\n') || character == i32::from(b'\r') || character < 0 {
-                self.peek = Peek::Character(character);
-                return;
+            let Some(mut unit) = self.take() else {
+                return false;
+            };
+            if unit == SLASH && previous == STAR {
+                return true;
             }
+            if is_line_end(unit) {
+                if unit == CARRIAGE_RETURN && self.peek() == Some(LINE_FEED) {
+                    self.position += 1;
+                }
+                // The unit after a line end is taken without a look.
+                let Some(after) = self.take() else {
+                    return false;
+                };
+                unit = after;
+            }
+            previous = unit;
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{StreamTokenizer, Token};
-
-    fn tokens(text: &str) -> Vec<Token> {
-        let mut tokenizer = StreamTokenizer::new(text);
-        let mut all = Vec::new();
-        loop {
-            let token = tokenizer.next_token();
-            if token == Token::End {
-                return all;
-            }
-            all.push(token);
-        }
-    }
-
-    fn word(text: &str) -> Token {
-        Token::Word(text.to_owned())
-    }
-
-    fn ordinary(character: char) -> Token {
-        Token::Ordinary(character as u16)
-    }
-
-    #[test]
-    fn names_keep_colons_digits_and_dots_but_not_dashes() {
-        assert_eq!(
-            tokens("[my:type1.v2] > nt:base"),
-            vec![
-                ordinary('['),
-                word("my:type1.v2"),
-                ordinary(']'),
-                ordinary('>'),
-                word("nt:base"),
-            ]
-        );
-        assert_eq!(tokens("a-b"), vec![word("a"), ordinary('-'), word("b")]);
-    }
-
-    #[test]
-    fn numbers_are_parsed_as_the_jdk_does() {
-        assert_eq!(tokens("12"), vec![Token::Number(12.0)]);
-        assert_eq!(tokens("1.5x"), vec![Token::Number(1.5), word("x")]);
-        // `-` is ordinary in the Lexer, so it never starts a number.
-        assert_eq!(tokens("-1"), vec![ordinary('-'), Token::Number(1.0)]);
-        // A lone dot is the number 0.0; a second dot starts a new one.
-        assert_eq!(
-            tokens(". 1.2.3"),
-            vec![Token::Number(0.0), Token::Number(1.2), Token::Number(0.3)]
-        );
-    }
-
-    #[test]
-    fn quotes_unescape_and_stop_at_line_ends() {
-        assert_eq!(
-            tokens(r"'a\'b\n\101\0777' x"),
-            vec![Token::Quoted("a'b\nA\u{3f}7".to_owned()), word("x")]
-        );
-        assert_eq!(
-            tokens("'open\nnext"),
-            vec![Token::Quoted("open".to_owned()), word("next")]
-        );
-        assert_eq!(tokens("'\\"), vec![Token::Quoted("\u{ffff}".to_owned())]);
-    }
-
-    #[test]
-    fn comments_of_every_kind_are_skipped() {
-        assert_eq!(
-            tokens("a // one\nb /* two\n */ c / three\nd"),
-            vec![word("a"), word("b"), word("c"), word("d")]
-        );
-        // The character after a lone `/` is discarded unexamined, even a
-        // line end, so the next line is a comment too.
-        assert_eq!(tokens("a /\nb\nc"), vec![word("a"), word("c")]);
-        assert_eq!(tokens("a /* never closed"), vec![word("a")]);
-    }
-
-    #[test]
-    fn other_characters_are_ordinary_and_wide_ones_are_words() {
-        assert_eq!(
-            tokens("! * ? é€"),
-            vec![ordinary('!'), ordinary('*'), ordinary('?'), word("é€")]
-        );
-    }
-}
+mod tests;

@@ -274,7 +274,7 @@ pub(crate) fn uni_name(code_point: u32) -> String {
     format!("uni{code_point:04X}")
 }
 
-pub(crate) use super::affine::transformed_width;
+pub(crate) use super::geom::transformed_width;
 
 impl SystemFont {
     /// `info.getFont()`: the parsed program.
