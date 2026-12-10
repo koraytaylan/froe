@@ -245,11 +245,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// Drains the postings run into `.doc`, `.pos`, `.pay`, `.tim` and
-    /// `.tip`, field by field in field-number order.
-    ///
-    /// Lucene's own writer happens to go in field-name order; the reader
-    /// keys fields by number and holds them in a name-ordered map of its
-    /// own, so neither order is visible to it.
+    /// `.tip`, field by field in field-name order, as
+    /// `FreqProxTermsWriter.flush` sorts them — the records sort by name
+    /// ([`PostingRecord`](super::inverted::PostingRecord)), so the bytes are Lucene's whatever order the
+    /// fields were numbered in.
     ///
     /// Returns the indexes of the fields it wrote terms for, which
     /// `PerFieldPostingsFormat` gives its attributes.
@@ -410,8 +409,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
-    /// Drains every doc-value field into `.dvd` and `.dvm`, in field-number
-    /// order, or writes neither file when the segment has none.
+    /// Drains every doc-value field into `.dvd` and `.dvm`, in the
+    /// iteration order of `DocValuesProcessor.writers` — a JDK `HashMap`
+    /// keyed by field name, replayed by [`crate::java_hash::JavaHashSet`] —
+    /// or writes neither file when the segment has none.
     fn write_doc_values(&mut self, pending: &mut Vec<Pending>) -> Result<()> {
         if self.fields.iter().all(|field| field.doc_values.is_none()) {
             return Ok(());
@@ -420,7 +421,12 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         let metadata = self.temporary("dvm")?;
         let mut consumer = DocValuesConsumer::new(data, metadata, i64::from(self.document_count))?;
 
-        for index in 0..self.fields.len() {
+        let order = self
+            .doc_value_writers
+            .iter()
+            .map(|name| self.index_of(name))
+            .collect::<Result<Vec<usize>>>()?;
+        for index in order {
             let Some(kind) = self.fields[index].doc_values else {
                 continue;
             };

@@ -2249,7 +2249,8 @@ segment. Neither belongs in an "unread, so anything goes" list.
 | Decision | Lucene | froe | Why both are valid |
 | --- | --- | --- | --- |
 | packed format per bit width | `fastestFormatAndBits` selects `PACKED_SINGLE_BLOCK` for 1, 2 and 4 bits | the same | not an alternative since plan 0012: froe's `ForUtil` writes Lucene's table and layout |
-| postings field order | by field name (`FreqProxTermsWriter` sorts its fields) | by field number | the reader keys fields by number and holds them in a name-ordered map; the two orders agree whenever fields are numbered in name order |
+| postings field order | by field name (`FreqProxTermsWriter` sorts its fields) | the same | not an alternative: the postings records sort by the field's UTF-16 name |
+| doc-value field order | the iteration order of `DocValuesProcessor`'s `HashMap` of writers | the same | not an alternative: replayed with the crate's JDK `HashMap` (`java_hash`) |
 | all-equal block | emits the `ALL_VALUES_EQUAL` escape — bits-per-value 0, then one `VInt` | the same | not an alternative; the block writers' `bitsRequired == 0` path is this escape |
 | transducer arcs | the fixed-array form (`ARCS_AS_FIXED_ARRAY`, a `VInt` arc count, a `VInt` bytes-per-arc) for a node with ≥5 arcs at depth ≤3 or ≥10 deeper | linear arcs only | the reader dispatches on the flags byte **per node**; linear is slower to seek and correct everywhere |
 | transducer packing | unpacked, from its own terms writer | unpacked | Lucene's own choice here, not a concession |
