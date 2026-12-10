@@ -293,7 +293,8 @@ unique case-insensitively), the principal, the password hash, and
 `anonymous`, `jcr:read` for a group, none for a system user. Members are
 stored as `rep:members` weak references, at most 100 per property, the rest
 on `rep:membersList` overflow nodes, in the Java hash order Oak writes
-them in. An operation finds an authorizable by ID as Oak's user manager
+them in (tree bins included), on the overflow node Oak picks in the
+session's child order. An operation finds an authorizable by ID as Oak's user manager
 does: one created earlier in the batch, or the committed one the `uuid`
 index names. What Oak reports without failing is listed as a `user` line
 and does not refuse the batch. The commit runs `UserValidator`,
@@ -623,9 +624,8 @@ exception or commit-failure code:
 ### What froe refuses by decision
 
 Plan 0012 ([scope](plans/0012-complete-content-edits/SCOPE.md)) decided to
-refuse these, because Oak's own result would depend on diff order, stack
-depth or a Java hash collision under one in a billion, because Oak
-itself cannot write the target, or because reproducing it would mean
+refuse these, because Oak's own result would depend on diff order or stack
+depth, because Oak itself cannot write the target, or because reproducing it would mean
 reproducing a JVM limit of the consumer's:
 
 | Rule | Refused | Why |
@@ -633,8 +633,6 @@ reproducing a JVM limit of the consumer's:
 | `R-ac-root` | The root's policy and the repository policy both lose principals in one batch | Oak keeps only one removal, in a diff order; save them in two batches |
 | `R-ac-collision` | Removing a permission-store hash node that holds two or more collision children | Oak's promotion follows an enumeration order |
 | `R-version-restore` | A restore that needs a chained restore of a versioned child | Oak's chained restore depends on state froe does not reproduce |
-| `R-um-hash-order` | A member or impersonator set whose Java hash collection would build a tree bin | Below one in a billion |
-| `R-um-member-tiebreak` | Overflow nodes that tie for the fewest members after the batch changed `rep:membersList` | Oak's choice follows a hash order |
 | `R-type-constraint` | A regular expression in a value constraint deep enough to pass froe's bounds | Java's outcome depends on its thread stack |
 | `R-copy-version-storage` | A `copy` out of version storage | Decided, though Oak accepts some |
 | `R-version-op-order` | An explicit version operation after a content operation | Oak's result would depend on how its commit meets the session's pending changes |

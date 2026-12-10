@@ -250,8 +250,8 @@ impl<V, K: JavaKey> JavaHashMap<V, K> {
     }
 
     /// Whether a bucket ever became a tree bin: the iteration order then
-    /// follows Java's red-black links, which callers that refuse that rare
-    /// case (`write-user-management.md` §3.2, **R-um-hash-order**) test.
+    /// follows Java's red-black links, which tests pin.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn was_treeified(&self) -> bool {
         self.treeified
@@ -632,6 +632,7 @@ impl<K: JavaKey> JavaHashSet<K> {
     }
 
     /// Whether a bucket ever became a tree bin.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn was_treeified(&self) -> bool {
         self.map.was_treeified()
