@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use super::merge::{self, MergeContext, deleted_documents};
+use super::ram_flush::{FlushControl, Pressure, QueuedDelete};
 use super::{
-    BufferedDelete, CommitEntry, Deletes, LiveSegment, ScratchDirectory, SessionOutcome,
-    WriterCall, WriterSettings, apply_to_existing, apply_to_new, commit, commit_file_name,
-    deletions_file_name, latest_commit, lucene_diagnostics, open_segment, segment_name,
-    write_deletions_file,
+    BufferedDelete, CommitEntry, Deletes, Generation, LiveSegment, ScratchDirectory,
+    SessionOutcome, Tag, WriterCall, WriterSettings, apply_to_existing, apply_to_new, commit,
+    commit_file_name, deletions_file_name, latest_commit, lucene_diagnostics, open_segment,
+    segment_name, write_deletions_file,
 };
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::segment_info::{SegmentDirectory, SegmentOptions};
 use crate::index::lucene::segment_reader::IndexFiles;
@@ -45,10 +46,20 @@ struct Session<'a> {
     user_data: Vec<(String, String)>,
     outcome: SessionOutcome,
     deletes: Deletes,
-    new_paths: Vec<String>,
-    /// The segment this session flushed.
-    new_segment: Option<String>,
+    /// The paths of the per-thread writer's documents.
+    paths: Vec<String>,
+    /// The segments this session flushed, in order.
+    flushed: Vec<Generation>,
+    /// The RAM the flush control weighs.
+    control: FlushControl,
 }
+
+/// The rule a RAM-buffer decision that depends on the consumer JVM's
+/// object reference size refuses by.
+pub(crate) const RAM_FLUSH_RULE: &str = "R-lucene-ram-flush";
+
+/// The rule a merge started before `close` refuses by.
+pub(crate) const MERGE_SCHEDULING_RULE: &str = "R-merge-scheduling";
 
 /// Runs one writer session over the index `places` hold, replaying
 /// `calls`.
@@ -64,6 +75,8 @@ pub fn run_session(
 ) -> Result<SessionOutcome> {
     let mut session = Session::open(places, settings)?;
     let writer = session.buffer(calls)?;
+    // `close`'s full flush: the per-thread writer still holding
+    // documents.
     let flushed = match writer {
         Some(writer) => {
             session.flush(writer)?;
@@ -144,62 +157,162 @@ impl<'a> Session<'a> {
             deletes: Deletes {
                 buffered: Vec::new(),
             },
-            new_paths: Vec::new(),
-            new_segment: None,
+            paths: Vec::new(),
+            flushed: Vec::new(),
+            control: FlushControl::default(),
         })
     }
 
-    /// The calls, into one `DocumentsWriterPerThread` and the delete
-    /// queue.
+    /// Where a delete buffered now reaches.
+    fn tag(&self, writer: Option<&LuceneIndexWriter<ScratchDirectory>>) -> Tag {
+        Tag {
+            generation: self.flushed.len(),
+            upto: writer.map_or(0, LuceneIndexWriter::numbered_documents),
+        }
+    }
+
+    /// A new per-thread writer, under the next segment name.
+    fn new_writer(&mut self) -> LuceneIndexWriter<ScratchDirectory> {
+        let name = segment_name(self.counter);
+        self.counter += 1;
+        self.version += 1;
+        let directory = std::mem::replace(&mut self.directory, ScratchDirectory::placeholder());
+        LuceneIndexWriter::new(
+            directory,
+            self.places.runs.clone(),
+            self.places.budget.clone(),
+        )
+        .with_codec(self.settings.codec)
+        .into_index(&name, self.global.clone())
+        .with_ram_accounting()
+    }
+
+    /// One `deleteDocuments` call, and what the flush control makes of it.
+    fn delete(
+        &mut self,
+        writer: &mut Option<LuceneIndexWriter<ScratchDirectory>>,
+        delete: BufferedDelete,
+        call: usize,
+    ) -> Result<()> {
+        let tag = self.tag(writer.as_ref());
+        let queued = match &delete {
+            BufferedDelete::Term(path) => QueuedDelete::Term(path.as_bytes().to_vec()),
+            BufferedDelete::Prefix(prefix) => QueuedDelete::Prefix(prefix.as_bytes().to_vec()),
+        };
+        self.deletes.buffered.push((delete, tag));
+        let pressure = self.control.delete(queued);
+        self.relieve(writer, pressure, call)
+    }
+
+    /// What `postUpdate` and the events after it do under `pressure`: the
+    /// deletes applied at once, the per-thread writer flushed, the merge
+    /// that flush may trigger, and the apply-all that the frozen packets
+    /// past half the buffer trigger.
+    fn relieve(
+        &mut self,
+        writer: &mut Option<LuceneIndexWriter<ScratchDirectory>>,
+        pressure: Pressure,
+        call: usize,
+    ) -> Result<()> {
+        decided(pressure.flush, call, "flush the per-thread writer")?;
+        decided(pressure.apply, call, "apply every buffered delete")?;
+        let mut flushed = false;
+        let mut threshold = false;
+        if pressure.flush[0]
+            && let Some(done) = writer.take()
+        {
+            self.flush(done)?;
+            let apply = self.control.flushed();
+            decided(apply, call, "apply every buffered delete after the flush")?;
+            threshold = apply[0];
+            flushed = true;
+        }
+        if pressure.apply[0] {
+            self.apply_now()?;
+        }
+        if flushed && merge::any_merge(self.settings, &self.segments)? {
+            return Err(Error::IndexingStopped {
+                rule: Some(MERGE_SCHEDULING_RULE),
+                exception: None,
+                details: format!(
+                    "call {call} of the session filled Lucene's 16 MiB RAM buffer, and the \
+                     merge policy found a merge after that flush: ConcurrentMergeScheduler \
+                     runs it on its own thread while Oak's thread goes on writing, and which \
+                     takes the next segment name and the buffered deletes first depends on \
+                     the JVM's thread scheduling"
+                ),
+            });
+        }
+        if threshold {
+            self.apply_now()?;
+        }
+        Ok(())
+    }
+
+    /// `applyAllDeletesAndUpdates` between calls: every buffered delete
+    /// applied to every segment flushed so far, each changed segment's
+    /// deletions written at once (`ReaderPool.release`), the packets
+    /// pruned.
+    fn apply_now(&mut self) -> Result<()> {
+        self.apply_deletes()?;
+        self.write_pending_deletions()?;
+        self.control.applied_all();
+        Ok(())
+    }
+
+    /// The calls, into the per-thread writer and the delete queue, the
+    /// writer flushed each time its RAM fills the buffer; returns the
+    /// writer `close` flushes.
     fn buffer(
         &mut self,
         calls: &[WriterCall],
     ) -> Result<Option<LuceneIndexWriter<ScratchDirectory>>> {
         let mut writer: Option<LuceneIndexWriter<ScratchDirectory>> = None;
-        for call in calls {
-            let numbered = writer.as_ref().map(LuceneIndexWriter::numbered_documents);
-            match call {
+        for (call, request) in calls.iter().enumerate() {
+            let call = call + 1;
+            match request {
                 WriterCall::Update { path, document } => {
-                    let active = writer.get_or_insert_with(|| {
-                        let name = segment_name(self.counter);
-                        self.counter += 1;
-                        self.version += 1;
-                        let directory =
-                            std::mem::replace(&mut self.directory, ScratchDirectory::placeholder());
-                        LuceneIndexWriter::new(
-                            directory,
-                            self.places.runs.clone(),
-                            self.places.budget.clone(),
-                        )
-                        .with_codec(self.settings.codec)
-                        .into_index(&name, self.global.clone())
-                    });
+                    if writer.is_none() {
+                        writer = Some(self.new_writer());
+                    }
+                    let Some(active) = writer.as_mut() else {
+                        continue;
+                    };
                     let before = active.dropped_documents();
                     let number = active.numbered_documents();
                     active.add_document(document)?;
-                    self.new_paths.push(path.clone());
+                    self.paths.push(path.clone());
                     // A dropped document never reaches `finishDocument`,
                     // so its update's delete is never buffered.
-                    if active.dropped_documents() == before {
+                    let kept = active.dropped_documents() == before;
+                    if kept {
+                        let tag = Tag {
+                            generation: self.flushed.len(),
+                            upto: number,
+                        };
                         self.deletes
                             .buffered
-                            .push((BufferedDelete::Term(path.clone()), Some(number)));
+                            .push((BufferedDelete::Term(path.clone()), tag));
                     } else {
                         self.outcome.failed_updates += 1;
                     }
+                    let bytes = [
+                        active.ram_bytes_used(0).unwrap_or(0),
+                        active.ram_bytes_used(1).unwrap_or(0),
+                    ];
+                    let pressure = self.control.document(path, kept, bytes);
+                    self.relieve(&mut writer, pressure, call)?;
                 }
                 WriterCall::DeleteTerm { path } => {
-                    self.deletes
-                        .buffered
-                        .push((BufferedDelete::Term(path.clone()), numbered));
+                    self.delete(&mut writer, BufferedDelete::Term(path.clone()), call)?;
                 }
                 WriterCall::DeleteSubtree { path } => {
-                    self.deletes
-                        .buffered
-                        .push((BufferedDelete::Term(path.clone()), numbered));
-                    self.deletes
-                        .buffered
-                        .push((BufferedDelete::Prefix(format!("{path}/")), numbered));
+                    self.delete(&mut writer, BufferedDelete::Term(path.clone()), call)?;
+                    self.delete(
+                        &mut writer,
+                        BufferedDelete::Prefix(format!("{path}/")),
+                        call,
+                    )?;
                 }
             }
         }
@@ -210,12 +323,13 @@ impl<'a> Session<'a> {
     /// `publishFlushedSegment`.
     fn flush(&mut self, writer: LuceneIndexWriter<ScratchDirectory>) -> Result<()> {
         let global = writer.global_fields().cloned().unwrap_or_default();
+        let generation = self.flushed.len();
         let options = SegmentOptions {
             compound: true,
-            diagnostics: lucene_diagnostics("flush", self.settings.timestamp(0), &[]),
+            diagnostics: lucene_diagnostics("flush", self.settings.timestamp(generation), &[]),
             java_file_order: true,
         };
-        self.outcome.readings.push(0);
+        self.outcome.readings.push(generation);
         let (directory, flushed) = writer.finish_segment(&options)?;
         self.directory = directory;
         self.global = global;
@@ -225,10 +339,12 @@ impl<'a> Session<'a> {
         }
         // `FreqProxTermsWriter.applyDeletes`: a term delete reaches the
         // documents numbered before it.
-        for (delete, upto) in &self.deletes.buffered {
-            if let (BufferedDelete::Term(path), Some(upto)) = (delete, upto) {
-                for (document, document_path) in self.new_paths.iter().enumerate() {
-                    if i32::try_from(document).is_ok_and(|document| document < *upto)
+        for (delete, tag) in &self.deletes.buffered {
+            if let BufferedDelete::Term(path) = delete
+                && tag.generation == generation
+            {
+                for (document, document_path) in self.paths.iter().enumerate() {
+                    if i32::try_from(document).is_ok_and(|document| document < tag.upto)
                         && document_path == path
                     {
                         deleted[document] = true;
@@ -273,41 +389,34 @@ impl<'a> Session<'a> {
             let length = std::fs::metadata(self.places.scratch.join(&name))?.len();
             segment.file_lengths.insert(name, length);
         }
-        self.new_segment = Some(segment.name.clone());
+        self.flushed.push(Generation {
+            name: segment.name.clone(),
+            paths: std::mem::take(&mut self.paths),
+        });
         self.segments.push(segment);
         // `publishFlushedSegment`'s checkpoint.
         self.version += 1;
         Ok(())
     }
 
-    /// `applyAllDeletesAndUpdates`: the global packet against every older
-    /// segment, the segment-private one (a prefix delete after the first
-    /// document) against the new; a segment left with no live document is
-    /// dropped.
+    /// `applyAllDeletesAndUpdates`: the global packets against every older
+    /// segment, each flushed segment's private one (its prefix deletes)
+    /// against itself; a segment left with no live document is dropped.
     fn apply_deletes(&mut self) -> Result<()> {
-        let new_segment = self.new_segment.as_ref().and_then(|name| {
-            self.segments
-                .iter()
-                .position(|segment| &segment.name == name)
-        });
-        let private_packet = new_segment.is_some()
-            && self.deletes.buffered.iter().any(|(delete, upto)| {
-                matches!(delete, BufferedDelete::Prefix(_)) && upto.is_some()
-            });
-        let global_packet = !self.deletes.buffered.is_empty();
-        if !global_packet && !private_packet {
+        if self.deletes.buffered.is_empty() {
             return Ok(());
         }
         let mut any_new = false;
         let mut all_deleted: Vec<usize> = Vec::new();
         for (at, segment) in self.segments.iter_mut().enumerate() {
-            let newly = if Some(at) == new_segment {
-                if !private_packet {
-                    continue;
-                }
-                apply_to_new(segment, &self.deletes, &self.new_paths)
-            } else {
-                apply_to_existing(self.places.files, segment, &self.deletes)?
+            let newly = match generation_of(&self.flushed, &segment.name) {
+                Some(generation) => apply_to_new(
+                    segment,
+                    &self.deletes,
+                    &self.flushed[generation].paths,
+                    generation,
+                ),
+                None => apply_to_existing(self.places.files, segment, &self.deletes)?,
             };
             any_new |= newly > 0;
             if segment.deleted_count() == segment.document_count {
@@ -331,8 +440,7 @@ impl<'a> Session<'a> {
     fn merge(&mut self, deferred: bool) -> Result<()> {
         let files = self.places.files;
         let deletes = &self.deletes;
-        let new_paths = &self.new_paths;
-        let new_segment = self.new_segment.clone();
+        let flushed = &self.flushed;
         let mut applied = false;
         let mut init = |segments: &mut Vec<LiveSegment>, names: &mut Vec<String>| -> Result<i64> {
             let mut any_new = false;
@@ -341,10 +449,11 @@ impl<'a> Session<'a> {
                 if !names.contains(&segment.name) {
                     continue;
                 }
-                let newly = if new_segment.as_ref() == Some(&segment.name) {
-                    apply_to_new(segment, deletes, new_paths)
-                } else {
-                    apply_to_existing(files, segment, deletes)?
+                let newly = match generation_of(flushed, &segment.name) {
+                    Some(generation) => {
+                        apply_to_new(segment, deletes, &flushed[generation].paths, generation)
+                    }
+                    None => apply_to_existing(files, segment, deletes)?,
                 };
                 any_new |= newly > 0;
                 applied |= newly > 0;
@@ -397,7 +506,9 @@ impl<'a> Session<'a> {
     /// `commitInternal`: each pending deletion at its next generation,
     /// `segments_<N+1>`, `segments.gen`, and every file the new commit no
     /// longer references deleted.
-    fn commit(mut self) -> Result<SessionOutcome> {
+    /// Each pending deletion at its next generation, as
+    /// `ReaderPool.release` or `commitInternal` writes it.
+    fn write_pending_deletions(&mut self) -> Result<()> {
         for segment in &mut self.segments {
             if !segment.pending {
                 continue;
@@ -413,10 +524,17 @@ impl<'a> Session<'a> {
             }
             let name = deletions_file_name(&segment.name, next);
             write_deletions_file(&mut self.directory, &name, segment.document_count, &deleted)?;
+            let length = std::fs::metadata(self.places.scratch.join(&name))?.len();
+            segment.file_lengths.insert(name, length);
             segment.deletion_generation = next;
             segment.deletion_count = i32::try_from(deleted.len()).unwrap_or(i32::MAX);
             segment.pending = false;
         }
+        Ok(())
+    }
+
+    fn commit(mut self) -> Result<SessionOutcome> {
+        self.write_pending_deletions()?;
         let next_generation = self.generation + 1;
         let entries: Vec<CommitEntry> = self
             .segments
@@ -486,4 +604,35 @@ impl ScratchDirectory {
             written: BTreeMap::new(),
         }
     }
+}
+
+/// The flush generation of the session's segment `name`.
+fn generation_of(flushed: &[Generation], name: &str) -> Option<usize> {
+    flushed
+        .iter()
+        .position(|generation| generation.name == name)
+}
+
+/// The decision both object reference sizes reach, or the refusal when
+/// they part: `RamUsageEstimator` sizes Lucene's deletes by the consumer
+/// JVM's references, 4 bytes with compressed oops and 8 without (a heap
+/// past 32 GiB), which froe cannot see.
+fn decided(decision: [bool; 2], call: usize, what: &str) -> Result<()> {
+    if decision[0] == decision[1] {
+        return Ok(());
+    }
+    let (with, without) = if decision[0] {
+        ("compressed", "8-byte")
+    } else {
+        ("8-byte", "compressed")
+    };
+    Err(Error::IndexingStopped {
+        rule: Some(RAM_FLUSH_RULE),
+        exception: None,
+        details: format!(
+            "at call {call} of the session Lucene's 16 MiB RAM buffer would {what} on a JVM \
+             with {with} object references and not on one with {without}: whether it does \
+             depends on the consumer JVM's heap (compressed oops), which froe cannot see"
+        ),
+    })
 }

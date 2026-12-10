@@ -1001,8 +1001,11 @@ name order (found by the `content_edit` interop phase, pinned by the
 list its files in `SegmentInfo.files()` order — the `HashSet<String>`
 Lucene builds from the files the segment's writers created, in creation
 order (flush: stored fields, doc values, postings, norms, field infos;
-merge: stored fields, postings, doc values, norms, field infos), sized
-`max(n / .75 + 1, 16)` — so `.cfs` and `.cfe` are byte-identical too. Each
+merge: stored fields, postings, doc values, norms, field infos), sized as
+the image's JDK 21 sizes `new HashSet<>(c)` — `HashMap.newHashMap(max(n,
+12))`, sixteen buckets up to twelve files, where JDK 8's `n / .75 + 1`
+made thirty-two at twelve (found by the `ram/flushes` script, whose
+segments carry `.pay`) — so `.cfs` and `.cfe` are byte-identical too. Each
 descriptor's `timestamp` diagnostic (`System.currentTimeMillis()` when
 `setDiagnostics` runs) is the batch's instant, a generated `time` listed
 as `:data/timestamp` — the flush's, then each merge's that writes a
@@ -1011,22 +1014,55 @@ for byte; the suggester's is `:suggest-data/timestamp`. What stays the
 deployment's: the diagnostics' `os`, `os.arch`, `os.version`,
 `java.vendor` and `java.version` are the image's.
 
-*Open — the RAM-buffer flush.* Within one session Lucene flushes the
-`DocumentsWriterPerThread` once its `bytesUsed` plus the buffered deletes'
-bytes reach `ramBufferSizeMB` (16, `LuceneIndexWriterConfig`), and
-`maybeMerge` runs after each such flush; froe flushes once, at close, so a
-commit whose buffered documents pass 16 MB is written as one segment where
-Oak writes several. The accounting is not wholly the content's:
-`BufferedUpdates.BYTES_PER_DEL_TERM`, charged for every `updateDocument`'s
-`:path` term, and the norms' and doc values' `ramBytesUsed` are built from
-`RamUsageEstimator`'s JVM constants — the pinned image gives 160 bytes per
-delete term by default and 196 under `-Xmx40g` or
-`-XX:-UseCompressedOops` (reference size 8 instead of 4), so the document
-after which the buffer fills can depend on the consumer JVM's heap. Not
-built yet: the byte-exact accounting (term byte and int pools, posting
-arrays, hash tables, norms, doc values, deletes) evaluated under each
-reference size, reproducing the flushes where every setting agrees and
-refusing where they do not.
+*The RAM-buffer flush.* Within one session Lucene flushes the
+`DocumentsWriterPerThread` once its `bytesUsed`, its pending deletes, the
+delete queue's global buffer and the frozen packets the
+`BufferedUpdatesStream` holds reach `ramBufferSizeMB` — 16, fixed:
+`LuceneIndexEditorProvider` builds `new LuceneIndexWriterConfig()`, whose
+default neither the definition nor an OSGi setting changes
+(`maxBufferedDeleteTerms`, from `oak.index.lucene.maxBufferedDeleteTerms`,
+is unset). froe counts what Lucene 4.7 counts, document by document
+(`index::lucene::writer::ram` for the per-thread writer,
+`index::lucene::incremental::ram_flush` for the deletes): the term byte
+pool and int pool in 32 KiB blocks, each field's `BytesRefHash` table and
+posting arrays (sized by its first value's index options, every flag on
+for a field first met unindexed), each token's slice writes (doc codes,
+frequencies, positions, payloads, offsets), the norms' and doc values'
+`AppendingDeltaPackedLongBuffer`/`AppendingPackedLongBuffer` pages,
+`FixedBitSet`s and sorted dictionaries, a dropped document's
+`BYTES_PER_DEL_DOCID`, and the deletes — `BYTES_PER_DEL_TERM` per new
+term, `BYTES_PER_DEL_QUERY` per new query, the first document's own term
+left out of its writer's slice, the frozen packets sized as
+`PrefixCodedTerms` (1 KiB `RAMFile` buffers) plus the frozen packet's own
+`BYTES_PER_DEL_QUERY`. The buffer is checked after each document that
+reached `finishDocument`; at or past it the writer flushes that segment
+(a new name, a descriptor with its own clock reading, its term deletes
+applied, its prefix deletes kept as its private packet), and a later
+segment's deletes reach every document of an older one, as the global
+packets do. Lucene's constants come from `RamUsageEstimator`, which sizes
+an object reference by the consumer JVM: 4 bytes with compressed oops
+(the image's default; a delete term costs 160 bytes, a query 76), 8
+without (`-XX:-UseCompressedOops`, or a heap past 32 GiB: 196 and 96).
+froe evaluates every decision under both and reproduces it where they
+agree; where they part — the flush, or the apply-all of the deletes
+(past the buffer on a delete, or the frozen packets past half of it after
+a flush), falls on one call under one size and not under the other —
+the commit is refused (`R-lucene-ram-flush`). Many small documents
+usually part (each `updateDocument` costs 72 bytes more under 8-byte
+references); few large ones agree. A flush before `close` after which
+the merge policy finds a merge is refused too (`R-merge-scheduling`):
+`ConcurrentMergeScheduler` starts it on its own thread while Oak's goes
+on. `ram_tests.rs` replays `IncProbe`'s `trace` — the flush control's
+`activeBytes`, `getDeleteBytesUsed` and flush count after every call,
+under both JVM settings — for 48 000 mixed updates (`ram/mixed`: every
+field kind, offsets, frequencies-only postings, payloads, sorted sets, a
+throwing document, deletes; the sizes flush at calls 18917 and 17452, and
+a whole session refuses at 17452) and for two sessions of large
+documents that flush at the same calls under both (`ram/flushes`, whose
+files are then compared as above, `.cfs` by length). Built from the
+bytecode but not pinned by a script: the apply-all, which needs over a
+hundred flushes in one commit, or deletes past 16 MiB that the two
+sizes all but always reach on different calls.
 
 *Correction (plan 0012) — `useInSuggest` on this path.* A definition with
 a property (named or a pattern) that has `useInSuggest` has its suggester

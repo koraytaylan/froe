@@ -87,6 +87,14 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                 }
                 return Err(error);
             }
+            // `DocFieldProcessor`'s first pass: the field's writers, then
+            // its doc value, in document order.
+            if let Some(ram) = self.ram.as_mut() {
+                ram.field(&field.name, field.indexed.then_some(field.options));
+                if let Some(value) = &field.doc_value {
+                    ram.doc_value(&field.name, this_document, value);
+                }
+            }
             // `DocValuesProcessor.addField`, right after `addOrUpdate`: the
             // field's writer enters the map the first time a value comes.
             if field.doc_value.is_some() {
@@ -208,7 +216,10 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         if !self.fields[index].indexed {
             return Ok(Ok(None));
         }
-        let mut inverter = GroupInverter::default();
+        let mut inverter = GroupInverter {
+            occurrences: self.ram.is_some().then(Vec::new),
+            ..GroupInverter::default()
+        };
         let options = self.fields[index].options;
         let mut outcome = Ok(());
         for (value_index, field) in group.iter().enumerate() {
@@ -231,6 +242,9 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             inverter.boost *= field.boost;
         }
 
+        if let (Some(ram), Some(occurrences)) = (self.ram.as_mut(), &inverter.occurrences) {
+            ram.invert(&self.fields[index].name, document, occurrences);
+        }
         let state = &mut self.fields[index];
         self.statistics.skipped_over_long_terms += inverter.skipped;
         if inverter.payloads_seen {
@@ -266,9 +280,11 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         // yielded no token: `1.0 / sqrt(0)` is infinite, which quantizes to
         // `0xff`.
         let length = inverter.length.wrapping_sub(inverter.overlaps) as u32;
-        Ok(Ok(
-            (!state.omit_norms).then(|| norm_byte(inverter.boost, length))
-        ))
+        let norm = (!state.omit_norms).then(|| norm_byte(inverter.boost, length));
+        if let (Some(ram), Some(norm)) = (self.ram.as_mut(), norm) {
+            ram.norm(&self.fields[index].name, document, norm);
+        }
+        Ok(Ok(norm))
     }
 }
 
@@ -282,6 +298,9 @@ struct GroupInverter {
     skipped: u64,
     payloads_seen: bool,
     terms: BTreeMap<Vec<u8>, (i32, Vec<PostingPosition>)>,
+    /// Each token `TermsHashPerField.add` takes, in order, when the
+    /// writer counts its RAM.
+    occurrences: Option<Vec<super::ram::Occurrence>>,
 }
 
 impl Default for GroupInverter {
@@ -295,6 +314,7 @@ impl Default for GroupInverter {
             skipped: 0,
             payloads_seen: false,
             terms: BTreeMap::new(),
+            occurrences: None,
         }
     }
 }
@@ -367,6 +387,15 @@ impl GroupInverter {
             // The over-long term is dropped and its document kept, and the
             // position it occupied still counts toward the norm.
             if token.bytes.len() <= MAXIMUM_TERM_LENGTH {
+                if let Some(occurrences) = self.occurrences.as_mut() {
+                    occurrences.push(super::ram::Occurrence {
+                        term: token.bytes.clone(),
+                        position,
+                        start,
+                        end,
+                        payload: token.payload.as_ref().map_or(0, Vec::len),
+                    });
+                }
                 let entry = self
                     .terms
                     .entry(token.bytes.clone())

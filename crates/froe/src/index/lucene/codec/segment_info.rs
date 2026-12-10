@@ -236,13 +236,22 @@ impl SegmentOptions {
     }
 }
 
+/// The initial capacity of `new HashSet<>(c)` for `c.size()` of `size` on
+/// the image's JDK 21: `HashMap.newHashMap(Math.max(size, 12))`, that is
+/// `(int) Math.ceil(max / 0.75)` — sixteen buckets for twelve files, where
+/// JDK 8's `(int) (size / .75f) + 1` made thirty-two.
+fn copy_capacity(size: usize) -> usize {
+    let wanted = size.max(12);
+    // `ceil(wanted / 0.75)`, exact in integers.
+    (wanted * 4).div_ceil(3)
+}
+
 /// The descriptor's file set: `SegmentInfo.setFiles(new HashSet<>(created))`
 /// and then `addFile(<segment>.si)`, in a `java.util.HashSet`'s iteration
 /// order, which is what `writeStringSet` writes.
 fn descriptor_files(created: &[String], segment: &str) -> Vec<String> {
-    // `(int) (c.size() / .75f) + 1`, exact in integers for any real size.
-    let capacity = (created.len() * 4 / 3 + 1).max(16);
-    let mut set = crate::java_hash::JavaHashSet::with_initial_capacity(capacity);
+    let mut set =
+        crate::java_hash::JavaHashSet::with_initial_capacity(copy_capacity(created.len()));
     for name in created {
         set.insert(name.clone());
     }
@@ -278,8 +287,8 @@ fn compound_order(mut created: Vec<String>, merged: bool) -> Vec<String> {
             .unwrap_or(table.len())
     };
     created.sort_by_key(|name| rank(name));
-    let capacity = (created.len() * 4 / 3 + 1).max(16);
-    let mut set = crate::java_hash::JavaHashSet::with_initial_capacity(capacity);
+    let mut set =
+        crate::java_hash::JavaHashSet::with_initial_capacity(copy_capacity(created.len()));
     for name in created {
         set.insert(name);
     }

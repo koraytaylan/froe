@@ -17,8 +17,8 @@ use crate::index::lucene::writer::{DocValue, Document, Field, SegmentCodec, Stor
 
 /// An in-memory directory.
 #[derive(Default)]
-struct Memory {
-    files: BTreeMap<String, Vec<u8>>,
+pub(super) struct Memory {
+    pub(super) files: BTreeMap<String, Vec<u8>>,
 }
 
 impl IndexFiles for Memory {
@@ -32,7 +32,7 @@ impl IndexFiles for Memory {
     }
 }
 
-fn fixtures() -> PathBuf {
+pub(super) fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lucene-incremental")
 }
 
@@ -92,7 +92,7 @@ fn doc_value_field(name: &str, value: DocValue) -> Field {
 }
 
 /// One probe line's document.
-fn document(words: &[&str]) -> Document {
+pub(super) fn document(words: &[&str]) -> Document {
     let mut document = Document::new().with(string_field(":path", words[1], true));
     for spec in &words[2..] {
         let (kind, rest) = spec.split_once(':').expect("kind");
@@ -107,11 +107,52 @@ fn document(words: &[&str]) -> Document {
             "st" => Field::stored(name, StoredValue::Text(value.to_owned())),
             "n" => doc_value_field(name, DocValue::Numeric(value.parse().expect("a long"))),
             "d" => doc_value_field(name, DocValue::Sorted(value.as_bytes().to_vec())),
+            "o" => Field::indexed(
+                name,
+                IndexOptions::DocumentsAndFrequenciesAndPositionsAndOffsets,
+                whitespace_tokens(&value.replace('_', " ")),
+            ),
+            "f" => Field::indexed(
+                name,
+                IndexOptions::DocumentsAndFrequencies,
+                whitespace_tokens(&value.replace('_', " ")),
+            ),
+            "ss" => {
+                // One `SortedSetDocValuesField` per value.
+                for one in value.split(',') {
+                    document = document.with(doc_value_field(
+                        name,
+                        DocValue::SortedSet(vec![one.as_bytes().to_vec()]),
+                    ));
+                }
+                continue;
+            }
+            "p" => Field::indexed(
+                name,
+                IndexOptions::DocumentsAndFrequenciesAndPositions,
+                payload_tokens(&value.replace('_', " ")),
+            ),
             other => panic!("probe field kind {other}"),
         };
         document = document.with(field);
     }
     document
+}
+
+/// `WhitespaceTokenizer` then `DelimitedPayloadTokenFilter('|',
+/// IdentityEncoder)`: each token's text after its `|` becomes its
+/// payload, its offsets left as the tokenizer set them.
+fn payload_tokens(text: &str) -> Vec<Token> {
+    whitespace_tokens(text)
+        .into_iter()
+        .map(|mut token| {
+            if let Some(at) = token.bytes.iter().position(|byte| *byte == b'|') {
+                token.payload = Some(token.bytes[at + 1..].to_vec());
+                token.bytes.truncate(at);
+            }
+            token
+        })
+        .collect()
 }
 
 /// What `STATE.txt` says of one close.
@@ -182,7 +223,17 @@ fn compared_exactly(name: &str) -> bool {
 }
 
 fn replay(script: &str, policy: MergePolicyChoice) {
-    let root = fixtures().join(script);
+    replay_in(&fixtures().join(script), script, policy, true);
+}
+
+/// Replays the script under `root`; `whole_compound` compares each
+/// `.cfs` byte for byte too, not only its length.
+pub(super) fn replay_in(
+    root: &Path,
+    script: &str,
+    policy: MergePolicyChoice,
+    whole_compound: bool,
+) {
     let text = std::fs::read_to_string(root.join("script")).expect("script");
     let scratch = std::env::temp_dir().join(format!(
         "froe-incremental-{script}-{}-{:?}",
@@ -194,9 +245,10 @@ fn replay(script: &str, policy: MergePolicyChoice) {
     let mut calls: Vec<WriterCall> = Vec::new();
     let mut closes = 0;
     let mut seen: Vec<String> = Vec::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+    for line in super::ram_tests::expand(&text) {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words[0] {
+            "trace" => {}
             "open" => calls.clear(),
             "upd" => calls.push(WriterCall::Update {
                 path: words[1].to_owned(),
@@ -219,8 +271,10 @@ fn replay(script: &str, policy: MergePolicyChoice) {
                 let merged = fresh(&expected.merged);
                 // A flushed segment merged away in its own session left no
                 // descriptor; any reading of the same length sizes it alike.
-                let reading = flushed.first().or(merged.first()).copied().unwrap_or(0);
-                timestamps.push(reading);
+                if flushed.is_empty() {
+                    timestamps.push(merged.first().copied().unwrap_or(0));
+                }
+                timestamps.extend(flushed);
                 timestamps.extend(merged);
                 seen.extend(expected.flushed.iter().map(|(name, _)| name.clone()));
                 seen.extend(expected.merged.iter().map(|(name, _)| name.clone()));
@@ -264,7 +318,10 @@ fn replay(script: &str, policy: MergePolicyChoice) {
                     "{script} close {closes}: files and lengths"
                 );
                 for (name, bytes) in &memory.files {
-                    let exact = compared_exactly(name);
+                    let compound = Path::new(name)
+                        .extension()
+                        .is_some_and(|extension| extension == "cfs");
+                    let exact = compared_exactly(name) && (whole_compound || !compound);
                     if exact {
                         let oak = std::fs::read(root.join(closes.to_string()).join(name))
                             .expect("fixture file");

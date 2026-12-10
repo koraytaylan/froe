@@ -1,0 +1,10 @@
+open
+trace
+gen 11 0 12000
+upd /bad n:sort=5
+gen 12 12000 14000
+close
+open
+trace
+gen 13 26000 22000
+close

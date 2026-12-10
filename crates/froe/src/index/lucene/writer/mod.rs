@@ -59,6 +59,7 @@ mod global_fields;
 mod inversion;
 mod inverted;
 mod merge_feed;
+pub(crate) mod ram;
 
 use crate::external_sort::{RunLocation, SortBudget};
 use crate::index::lucene::codec::field_infos::DocValuesType;
