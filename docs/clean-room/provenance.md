@@ -11,11 +11,13 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean. Rewritten by a fresh session (see "WP4a follow-up"); its review pending |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
+| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
+| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
 
 ## Detail template
 
@@ -308,6 +310,52 @@ Copy this section for each work package.
     `buffered.rs` rewrites it from spec §2.5 and the Javadoc, pinning
     `readLine` and `ready()` around line terminators by probe first. The
     remaining WP4a code stands.
+
+### WP4a follow-up — `BufferedReader` rewrite (`java_charset/buffered.rs`)
+
+- **Spec:** spec-java-charsets.md §2.5. Base: `develop` at `16dd51c`.
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-10, that had never seen the replaced file.
+- **Sources consulted:** the spec (§1, §2.4, §2.5, §4–§7); process.md,
+  harness.md, the WP0 harness example probe (its `Vectors` class);
+  `questions/wp4a.md`; this log in its current form only; `inventory.md`
+  for paths of R16–R17; the Java SE 21 Javadoc of `BufferedReader` and
+  `Reader` (general knowledge, not fetched); black-box probes (below).
+  The API was learned from the compiler errors after deleting the file
+  and from its callers, opened by explicit path:
+  `java_charset/{mod,stream,reader}.rs`, `java_charset/tests/{mod,reader,probes}.rs`,
+  `tika/xml/java_reader.rs`, `tika_text/mod.rs`, `tika_text/csv_sniffer.rs`;
+  also `wp4a-charsets/ReaderProbe.java` (a clean WP4a probe).
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1: the old `buffered.rs` was deleted with `git rm` before
+  anything else (commit "remove BufferedReader model for clean-room
+  rewrite") without being opened, and neither its body nor its git
+  history was read; no OpenJDK source, no quarantined document, no
+  dirty-room tool, no recursive search over `crates/froe/src`; the probes
+  pass `lint-probes.sh`.
+- **Questions asked:** none; behaviour settled by probe and one
+  correction to §2.5.3 in `questions/wp4a.md`.
+- **Probe program:** `wp4a-charsets/BufferedReaderProbe.java` (a scripted
+  `Reader` that plays given `read`/`ready()` answers, including 0 counts,
+  short counts and throws, and logs every call; hand-picked mode and
+  `fuzz SEED COUNT`).
+- **Vector files** (`wp4a-charsets/vectors.manifest`):
+  - `buffered-reader.tsv.gz`: 25,554 hand-picked cases (33 texts × 13
+    read/ready scripts × 59 operation scripts, plus 243 cases whose
+    reader throws);
+  - `buffered-reader-fuzz-seed-20261212.tsv.gz`: 5,000 cases, seed
+    20261212.
+  - Both pass, as do the unchanged `reader.tsv.gz` `br`/`br-report` cases
+    and every caller's tests.
+- **Full fuzz run (not committed):** `BufferedReaderProbe fuzz 9182736
+  200000` (200,000 cases, seed 9182736) compared through
+  `FROE_WP4A_BUFFERED_FUZZ` on 2026-12-10: 0 divergences.
+- **Not modelled** (unrepresentable in froe's API, or unused): negative
+  `skip` (`IllegalArgumentException: skip value is negative`) and `mark`
+  (`IllegalArgumentException: Read-ahead limit < 0`), out-of-range
+  `read` offsets, `close()` (`IOException: Stream closed` after it); seen
+  once by a scratch probe, not committed.
+- **Similarity review:** pending.
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
@@ -652,4 +700,132 @@ Copy this section for each work package.
   `malformed.tsv`, `roundtrip.tsv`, the WP4a corpora, `jdk-decoders.txt`,
   and the Hunspell, Tika and hyphenation suites.
 - **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP5 — `StreamTokenizer` for the CND lexer (R18)
+
+- **Spec:** spec-java-io-text.md §2.3 (the `Properties` and `URLEncoder`
+  parts of that spec are not R-entries and were not touched).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`. The same session then did WP16.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R18 row (path, name, callers). No cut-over commit existed on the
+  base, so the session made it: `writer/content_edit/system/stream_tokenizer.rs`
+  (with its in-file tests) was deleted with `git rm` unopened. The API
+  (`StreamTokenizer::new(&str)`, `next_token()`, `Token::{End, Word,
+  Quoted, Number, Ordinary}`) was taken from the one caller, `cnd.rs`.
+  `Token::Quoted` now also carries the quote character (Java's `ttype`),
+  and `cnd.rs` was adapted to match.
+- **Incidental exposure:** none.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp5.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp5-stream-tokenizer/StreamTokenizerProbe.java`.
+  It is public API only: a `StreamTokenizer` over a `StringReader` with
+  the Jackrabbit `Lexer` configuration, its public `ttype`/`sval`/`nval`,
+  and `Double.doubleToRawLongBits`.
+- **Vector files** (all in `wp5-stream-tokenizer/vectors.manifest`):
+  - `stream-tokenizer.tsv.gz`: 111 hand-picked texts (the spec's
+    examples, number overflow, escapes, comment quirks, wide units);
+  - `stream-tokenizer-sweep.tsv.gz`: 23,143 systematic cases. These are
+    every unit U+0000–U+0120 in 11 contexts; numbers of 1–40 digits with
+    every dot position; and every string up to length 4 (comments: 5)
+    over five small alphabets for comments, numbers, quotes, octal
+    escapes and a mix;
+  - `stream-tokenizer-fuzz-seed-20261210.tsv.gz`: 20,000 seeded random
+    CND-like texts, seed 20261210.
+- **Full local parity corpus (not committed):** `fuzz SEED 250000` for
+  seeds 1001–1004, plus `sweep 6`, which takes the exhaustive strings to
+  length 6 (comments: 7), 691,829 cases. All 1,691,829 of 1,691,829
+  cases conform. Rerun with the ignored test
+  `stream_tokenizer::tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP5_FUZZ_DIRECTORY`.
+- **Divergence handled in the probe:** the raw bits of a NaN `nval` depend
+  on the host CPU (`0xfff8…` on the image's amd64, `0x7ff8…` on aarch64).
+  The probe prints `nan` for every NaN, and its `String.valueOf` is
+  still compared.
+- **Tests replaced:** the deleted file's in-file tests went with it
+  unopened (spec §5 lists them). They are replaced by the vector tests and
+  the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
+  tests and the node-type import tests pass unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP16 — AWT geometry (R52–R53)
+
+- **Spec:** spec-java-awt-geom.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `16dd51c`, after it finished WP5. The two areas
+  share no source.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R52–R53 rows (paths, names, callers). No cut-over commit
+  existed on the base, so the session made it:
+  - `tika/pdf/font/affine.rs` (R52, with its test) was deleted with
+    `git rm` unopened.
+  - R53 is a region of a kept file, `Shape` in `tika/pdf/font/charstring.rs`.
+    The region was found from a map of line kinds (doc, item, body, close,
+    blank, by line number, no text shown) plus the line numbers of the
+    top-level items named `Shape`. Its doc comment, struct and `impl` (lines
+    150–224 as of `16dd51c`) were deleted with `sed` unread.
+  - The API (`transformed_width(f32, &[f32; 6]) -> f32`; `Shape` with
+    `Default`, `Copy`, `move_to`, `draw`, `draw_or_move`, `close`,
+    `has_current_point`, `append`, `append_itself`) was rebuilt from the
+    compiler's errors and the callers: `charstring.rs` (the FontBox port,
+    kept), `type1.rs`, `type1c.rs` and `mapper.rs`.
+- **Incidental exposure:** opening the rest of `charstring.rs` as the
+  caller showed two things just outside the deleted region:
+  - an 11-line enum of segment kinds (`Move`, `Draw`, `Close`, each with
+    a doc naming the `PathIterator` constant), which was probably part of
+    the R53 port. The session deleted it and wrote its own `Kind` enum in
+    `geom.rs`. That enum's three kinds are the ones spec §2.2 names
+    (MOVE, DRAW, CLOSE).
+  - the module doc comment, which states the self-append outcome in
+    behavioural terms, as the spec does.
+
+  No code from the port's struct or `impl` was seen. The coordinator
+  should weigh the exposure in the similarity review.
+- **Questions asked:** none; the points settled by probe are in
+  `questions/wp16.md`.
+- **New module:** `crates/froe/src/tika/pdf/font/geom.rs` (with
+  `geom/tests.rs`), which holds both `transformed_width` and `Shape`.
+  `charstring.rs`, `mapper.rs` and `type1c.rs` were re-pointed to it.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp16-awt-geom/GeomProbe.java`.
+  It is public API only: `AffineTransform` (constructor, `scale`,
+  `transform`, `getType`), `Point2D.Float`, `GeneralPath` (`moveTo`,
+  `lineTo`, `curveTo`, `closePath`, `getCurrentPoint`, `append`,
+  `getPathIterator`) and `PathIterator`.
+- **Vector files** (all in `wp16-awt-geom/vectors.manifest`):
+  - `affine-width.tsv.gz`: 16,866 cases. These are 27 hand-picked
+    matrices (the spec's examples, signed zeros, NaN, infinities and
+    overflow) with their `getType()`; each entry over 22 special values
+    against 5 base matrices and 15 widths (9,900); and ±0, 1 and NaN in
+    every entry at once (6,912);
+  - `affine-width-fuzz-seed-20261210.tsv.gz`: 20,000 seeded random
+    matrices and widths, seed 20261210;
+  - `path2d.tsv.gz`: 8,919 cases. These are 20 hand-picked op pairs;
+    self-append over 9 segment patterns × 0–120 repeats; and every op
+    string up to length 5, both appended to and appending a line path;
+  - `path2d-fuzz-seed-20261210.tsv.gz`: 10,000 seeded random path pairs,
+    seed 20261210.
+- **Full local parity corpus (not committed):** `width-fuzz SEED 250000`
+  for seeds 1001–1004, and `path-fuzz SEED 100000` for seeds 2001–2002.
+  All 1,200,000 of 1,200,000 cases conform. Rerun with the ignored test
+  `geom::tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP16_FUZZ_DIRECTORY`.
+- **Divergence handled in the probe:** NaN bits are host-dependent, so
+  the probe prints `nan` for any NaN result (spec §6 asks for
+  payload-agnostic NaN).
+- **Tests replaced:** spec §5 asked to move the `affine.rs` test
+  `states_pick_the_terms` into the new module. It was deleted unopened
+  with its file and could not be moved. The spec's own §2.1 examples and
+  the vectors cover it, in `geom/tests.rs`. The `charstring.rs` tests
+  (`seac_of_itself`, `width_comes_from_hsbw_sbw_and_div`), the in-crate
+  font tests and `tika_pdf_tests` (the pdf-font and pdf-text packs) pass
+  unchanged.
+- **Contamination incidents:** none beyond the incidental exposure above.
 - **Similarity review:** pending.

@@ -4,8 +4,8 @@
 //! the font takes the substitute [`mapper`](super::mapper) picks (in the
 //! image always a TrueType font).
 
-use super::affine::transformed_width;
 use super::cff::CffFont;
+use super::geom::transformed_width;
 use super::mapper::{self, Mapping, uni_name};
 use super::simple::{SPACE_NAME, Simple, SimpleEncoding, Subclass};
 use super::truetype::is_zero_box;
