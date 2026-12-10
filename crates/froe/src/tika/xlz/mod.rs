@@ -5,10 +5,11 @@
 //! sets the `Content-Type` and parses the entry with
 //! `XLIFF12ContentHandler` into a *second* `XHTMLContentHandler` wrapped
 //! around the parser's own. That inner handler writes its own head into
-//! the outer one: the `html`, `head` and `body` elements vanish there, but
-//! its `meta` elements open the outer head, and its title characters end
-//! it — so the outer head, then the rest of the inner one, precede the
-//! first content, and every `.xlf` entry adds another inner head. Block
+//! the outer one's body: its `html` element ends the outer head, its
+//! `head` element vanishes, its `meta` and `title` elements and newlines
+//! pass, and its `html` and `body` elements stay open — so every `.xlf`
+//! entry adds another inner head, and nests two elements deeper until
+//! `SecureContentHandler`'s hundred levels stop the parse. Block
 //! elements get two newlines (one from each handler). Neither handler's
 //! `endDocument` is ever called, so an archive whose XLIFF writes nothing
 //! yields no text at all.
@@ -101,11 +102,13 @@ struct Inner<'a, 'd> {
 }
 
 impl Inner<'_, '_> {
-    /// `lazyStartHead`: `html` and `head` are the outer handler's own
-    /// elements, which it drops; the newlines pass.
+    /// `lazyStartHead`: `html` ends the outer head and opens an element
+    /// in its body (never closed); `head` the outer handler drops; the
+    /// newlines pass.
     fn lazy_start_head(&mut self) -> Step {
         if !self.head_started {
             self.head_started = true;
+            self.document.start("html")?;
             self.document.newline()?;
             self.document.newline()?;
         }
@@ -136,7 +139,10 @@ impl Inner<'_, '_> {
         self.document.characters(&title)?;
         self.document.end("title")?;
         self.document.newline()?;
-        self.document.newline()
+        // `head` ends (dropped), then `body` opens, never closed either:
+        // each entry nests two elements deeper.
+        self.document.newline()?;
+        self.document.start("body")
     }
 
     /// `startElement(name)` of a body element.

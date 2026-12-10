@@ -71,12 +71,12 @@ pub use version::Version;
 /// (`docs/analysis/lucene-custom-analysis.md` §5). The refusal names which.
 pub const ANALYSIS_UNDECIDABLE: &str = "R-analysis-undecidable";
 
-/// The rule of a hyphenation grammar whose XML the parser port refuses
-/// (`docs/analysis/lucene-custom-analysis.md` §5): what depends on the
-/// deployment or the framework (an external entity on its file system, the
-/// bundle URL's random UUID, a recycled thread-local buffer) and what the
-/// port does not follow (`XML11EntityScanner`'s loads, a name past
-/// `jdk.xml.maxXMLNameLimit`, other URL protocols). The refusal names which.
+/// The rule of a hyphenation grammar whose XML reaches what the deployment
+/// decides (`docs/analysis/lucene-custom-analysis.md` §5): its file system
+/// and network, the framework's state (the bundle URL's random UUID, a
+/// recycled thread-local buffer), and the classes and files of the
+/// archives it ships (JDK `jmods` and `lib`, Felix bundles). The refusal
+/// names which.
 pub const HYPHENATION_XML: &str = "R-hyphenation-xml";
 
 /// How a hyphenation grammar's refusal begins

@@ -3,7 +3,9 @@
 //! `docs/analysis/lucene-4-7-codec.md` §8.1. Every `.dvm` below is a whole
 //! metadata file, derived from the Java quoted there; the `.dvd` payloads
 //! are built from the block-packed and monotonic forms of §2, with an
-//! independent bit packer in this file rather than the writer's own.
+//! independent bit packer in this file rather than the writer's own. The
+//! hash-ordered `TABLE_COMPRESSED` table is checked against Lucene's own
+//! files (`fixtures/lucene-4-7-table-compressed`).
 
 use froe::SortedPasses;
 use froe::index::lucene::codec::doc_values::{
@@ -306,17 +308,18 @@ fn a_negative_double_makes_the_delta_overflow_and_takes_the_table() {
         }
         .bytes(),
     );
-    // The table, ascending — froe's order, not the hash order Lucene
-    // happens to produce (§10.3).
+    // The table in the iteration order of Lucene's `HashSet<Long>`: both
+    // values spread into bucket 0, so they stay in insertion order — the
+    // image's JDK prints `[4607182418800017408, -4616189618054758400]`.
     push_vint(&mut metadata, 2);
-    metadata.extend_from_slice(&negative.to_be_bytes());
     metadata.extend_from_slice(&positive.to_be_bytes());
+    metadata.extend_from_slice(&negative.to_be_bytes());
     metadata.extend_from_slice(&END_OF_FIELDS);
 
     // One bit per ordinal: the first document holds the positive value,
-    // which is ordinal 1.
+    // which is ordinal 0.
     let mut data = data_header();
-    data.extend(pack(&[1, 0], 1));
+    data.extend(pack(&[0, 1], 1));
 
     assert_files(
         "a negative double",
@@ -427,7 +430,8 @@ fn a_document_without_the_field_gets_a_missing_bitset() {
         }
         .bytes(),
     );
-    // A missing value counts as zero, so the table holds 0, 5 and 7.
+    // A missing value counts as zero, so the table holds 0, 5 and 7 —
+    // added as 5, 0, 7, and iterated by bucket as 0, 5, 7.
     push_vint(&mut metadata, 3);
     for value in [0i64, 5, 7] {
         metadata.extend_from_slice(&value.to_be_bytes());
@@ -694,5 +698,48 @@ fn a_numeric_stream_of_the_wrong_length_is_refused() {
     assert!(
         refusal.to_string().contains("one value per document"),
         "{refusal}"
+    );
+}
+
+/// The value of document `d` in `fixtures/lucene-4-7-table-compressed`
+/// (`DvTable.value` there): hash-zero longs (`k << 32 | k`), multiples of
+/// 64, negatives and scattered squares, every seventh document from the
+/// fourth missing.
+fn table_fixture_value(d: i64) -> Option<i64> {
+    if d % 7 == 3 {
+        return None;
+    }
+    let r = (d * 37) % 230;
+    Some(if r < 20 {
+        ((r + 1) << 32) | (r + 1)
+    } else if r < 45 {
+        64 * (r - 19)
+    } else if r < 60 {
+        -(r * 1_000_003)
+    } else {
+        r * r * 7919 - 123_456_789
+    })
+}
+
+/// Lucene writes a `TABLE_COMPRESSED` field's table as `uniqueValues.toArray()`
+/// — the iteration order of a `HashSet<Long>` filled in document order —
+/// and the ordinals by that table. The fixture is Lucene 4.7.2's own
+/// `IndexWriter` output for 700 documents whose 231 distinct values make
+/// one bucket a tree bin that the resizes then split.
+#[test]
+fn a_table_compressed_field_writes_lucene_s_hash_ordered_table() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/lucene-4-7-table-compressed");
+    let read = |name: &str| std::fs::read(fixture.join(name)).expect("read the fixture");
+    let values: Vec<Option<i64>> = (0..700).map(table_fixture_value).collect();
+    let mut records = numeric_records(&values);
+    let mut consumer = consumer(700);
+    consumer.add_numeric(0, &mut records).expect("the field");
+    let files = consumer.finish().expect("finish");
+    assert_files(
+        "the hash-ordered table",
+        &(files.data, files.metadata),
+        &read("_0_Lucene45_0.dvd"),
+        &read("_0_Lucene45_0.dvm"),
     );
 }

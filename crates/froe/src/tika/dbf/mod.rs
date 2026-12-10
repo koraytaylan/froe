@@ -4,9 +4,11 @@
 //!
 //! The header's code page byte is not read. The column names and character
 //! cells are ISO-8859-1 unless the first ten rows hold more than 20 bytes
-//! of character data: then `getCharset` constructs an
-//! `Icu4jEncodingDetector`, which needs ICU4J — absent from the image — so
-//! every such parse throws `NoClassDefFoundError` before the body starts.
+//! of character data: then `getCharset` reads them with POI's `IOUtils`
+//! (`DBFParser.getCharset`, line 139), absent from the image, so every
+//! such parse throws `NoClassDefFoundError: org/apache/poi/util/IOUtils`
+//! before the body starts (before the `Icu4jEncodingDetector` it would
+//! construct, which needs the absent ICU4J too).
 //! Other cells are US-ASCII, dates (`D`) `MM/DD/YYYY` when all three
 //! parts parse as `int`s, date-times (`T`) the Julian day as
 //! `yyyy-MM-dd'T'00:00:00'Z'` in the hybrid calendar.
@@ -65,12 +67,17 @@ struct Column {
 struct Stream<'a> {
     content: &'a [u8],
     position: usize,
+    /// Raised once a read asks past the data.
+    past_end: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl Stream<'_> {
     /// `is.read()`.
     fn read(&mut self) -> Option<u8> {
-        let byte = self.content.get(self.position).copied()?;
+        let Some(byte) = self.content.get(self.position).copied() else {
+            self.past_end.set(true);
+            return None;
+        };
         self.position += 1;
         Some(byte)
     }
@@ -78,6 +85,7 @@ impl Stream<'_> {
     /// `IOUtils.readFully` / `skipFully`: `n` bytes or `EOFException`.
     fn take(&mut self, n: usize) -> Step<&[u8]> {
         if self.content.len() - self.position < n {
+            self.past_end.set(true);
             self.position = self.content.len();
             return Err(Halt::failed("EOFException in DBFFileHeader"));
         }
@@ -87,6 +95,9 @@ impl Stream<'_> {
 
     /// `IOUtils.read(is, bytes)`: up to `n` bytes.
     fn read_up_to(&mut self, n: usize) -> &[u8] {
+        if n > self.content.len() - self.position {
+            self.past_end.set(true);
+        }
         let n = n.min(self.content.len() - self.position);
         self.position += n;
         &self.content[self.position - n..self.position]
@@ -115,6 +126,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     let mut stream = Stream {
         content,
         position: 0,
+        past_end: std::rc::Rc::clone(&document.input.past_end),
     };
     let (version, modified, columns) = header(&mut stream)?;
     // The first rows, read before the charset is chosen.
@@ -137,7 +149,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     document.bytes_read = stream.position as u64;
     if character_bytes > 20 {
         return Err(Halt::failed(
-            "NoClassDefFoundError: com/ibm/icu/text/CharsetDetector (Icu4jEncodingDetector)",
+            "java.lang.NoClassDefFoundError: org/apache/poi/util/IOUtils",
         ));
     }
     let metadata = &mut *document.metadata;

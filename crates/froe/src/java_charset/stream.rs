@@ -11,6 +11,8 @@
 //! read-ahead limit, and keeps reading while `ready()`.
 
 use super::{ByteBuf, CharBuf, CharsetDecoder, CoderResult};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// What the blob stream answers to `available()`.
 ///
@@ -26,13 +28,32 @@ pub enum Availability {
     Zero,
 }
 
+/// How a [`ByteStream`] meets the end of its data.
+#[derive(Clone, Debug)]
+enum Tail {
+    /// `-1`, with `available()` as it says.
+    Ends(Availability),
+    /// A zip entry's `TikaInputStream` (a `BufferedInputStream` that reads
+    /// on while the zip stream's `available()` answers 1): `available()`
+    /// is positive until a read asks past the data, which then gets what
+    /// remains and `-1` — or, where the entry's next read throws, throws.
+    Entry {
+        /// Whether a read asked past the data (raised for the caller too).
+        past_end: Rc<Cell<bool>>,
+        /// Whether that read throws.
+        throws: bool,
+    },
+}
+
 /// A mark-supporting stream over a byte array that reads as much as asked
-/// (`ByteArrayInputStream`, `SegmentStream`).
+/// (`ByteArrayInputStream`, `SegmentStream`, a zip entry's
+/// `TikaInputStream`).
 #[derive(Clone, Debug)]
 pub(crate) struct ByteStream<'a> {
     data: &'a [u8],
     position: usize,
-    availability: Availability,
+    tail: Tail,
+    threw: bool,
 }
 
 impl<'a> ByteStream<'a> {
@@ -41,14 +62,54 @@ impl<'a> ByteStream<'a> {
         Self {
             data,
             position: 0,
-            availability,
+            tail: Tail::Ends(availability),
+            threw: false,
         }
     }
 
-    /// `read(b, off, len)`: `None` at end of stream.
+    /// A zip entry's `TikaInputStream` over the `data` it delivered, whose
+    /// next read of the zip stream `throws` or returns `-1`; `past_end`
+    /// is raised (and, already raised, says the `-1` was read).
+    pub(crate) fn entry(data: &'a [u8], throws: bool, past_end: Rc<Cell<bool>>) -> Self {
+        Self {
+            data,
+            position: 0,
+            tail: Tail::Entry { past_end, throws },
+            threw: false,
+        }
+    }
+
+    /// The bytes read so far.
+    pub(crate) fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Whether a read of a zip entry's stream asked past its data.
+    pub(crate) fn past_end(&self) -> bool {
+        matches!(&self.tail, Tail::Entry { past_end, .. } if past_end.get())
+    }
+
+    /// Whether a read threw: everything since is lost to the caller.
+    pub(crate) fn threw(&self) -> bool {
+        self.threw
+    }
+
+    /// `read(b, off, len)`: `None` at end of stream (or where it threw).
     fn read(&mut self, target: &mut [u8]) -> Option<usize> {
+        if self.threw {
+            return None;
+        }
         if target.is_empty() {
             return Some(0);
+        }
+        if let Tail::Entry { past_end, throws } = &self.tail
+            && target.len() > self.data.len() - self.position
+        {
+            past_end.set(true);
+            if *throws {
+                self.threw = true;
+                return None;
+            }
         }
         let rest = &self.data[self.position..];
         if rest.is_empty() {
@@ -62,9 +123,11 @@ impl<'a> ByteStream<'a> {
 
     /// `available()`.
     fn available(&self) -> usize {
-        match self.availability {
-            Availability::Remaining => self.data.len() - self.position,
-            Availability::Zero => 0,
+        let rest = self.data.len() - self.position;
+        match &self.tail {
+            Tail::Ends(Availability::Remaining) => rest,
+            Tail::Ends(Availability::Zero) => 0,
+            Tail::Entry { past_end, throws } => rest + usize::from(*throws || !past_end.get()),
         }
     }
 }
@@ -158,6 +221,11 @@ impl<'a> StreamDecoder<'a> {
             }
             _ => Some(pair[0]),
         }
+    }
+
+    /// The stream beneath.
+    pub(crate) fn input(&self) -> &ByteStream<'a> {
+        &self.input
     }
 
     /// `ready()`.
@@ -307,6 +375,11 @@ impl<'a> BufferedReader<'a> {
             self.chars = destination + read;
             self.next = destination;
         }
+    }
+
+    /// The stream beneath the decoder.
+    pub(crate) fn input(&self) -> &ByteStream<'a> {
+        self.input.input()
     }
 
     /// `read()`.

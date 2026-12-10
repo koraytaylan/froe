@@ -18,9 +18,10 @@ documents with froe's writer and compares every sub-file and the `.del`.
 * `thrown` — a stream throwing in a field's second value.
 * `failed-payload-finished`, `failed-payload` — a payload met only in the
   failed document, with and without a later document finishing the field.
-* `checks` — `DocInverterPerField`'s checks and a `NumberFormatException`;
-  the fields are named in the order they first appear, so that froe's
-  field-number postings order is Lucene's name order.
+* `checks` — `DocInverterPerField`'s checks and a `NumberFormatException`.
+* `name-order` — fields numbered in an order unlike their name order
+  (`zeta` before `beta`, `Alpha` and `alpha`, a non-ASCII name), whose
+  postings Lucene writes by name.
 * `only-failed` — a segment whose one document failed (`updateDocument`
   writes the same bytes).
 
@@ -37,8 +38,8 @@ m:new	0
 ```
 
 The failed update's delete term is never applied: the earlier document
-stays live, which is why froe refuses such an update
-(`R-analysis-stale-document`).
+stays live, as froe's incremental writer leaves it
+(`sync_lucene_binary_tests.rs`).
 
 Regenerate inside the pinned image
 (`apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9`,

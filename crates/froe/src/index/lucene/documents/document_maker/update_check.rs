@@ -23,6 +23,42 @@ pub enum DocumentOutcome {
 }
 
 impl DocumentMaker<'_> {
+    /// `makeDocument(state, isUpdate, propertiesModified)` as
+    /// `FulltextIndexEditor.addOrUpdate` calls it: [`Self::make`] with the
+    /// update check of [`Self::yields_document`] between the fields and
+    /// the node name.
+    ///
+    /// # Errors
+    ///
+    /// What [`Self::make`] raises.
+    pub fn make_for_editor(
+        &self,
+        node: &NodeState<'_>,
+        path: &str,
+        rule: &AppliedRule<'_>,
+        is_update: bool,
+        properties_modified: &[PropertyState],
+    ) -> IndexResult<Option<super::MadeDocument>> {
+        let mut state = self.fields_before_the_update_check(node, path, rule)?;
+        if !state.dirty {
+            state.dirty = single_property_removed(rule, properties_modified)?;
+        }
+        if is_update && !state.dirty {
+            return Ok(None);
+        }
+        Self::add_node_name_field(path, rule, &mut state);
+        if !rule.indexes_all_nodes_of_matching_type && !state.dirty {
+            return Ok(None);
+        }
+        self.index_node_name(path, rule, &mut state);
+        if self.rules.evaluate_path_restrictions {
+            self.index_ancestors(path, &mut state);
+        }
+        // What an analyzer threw rides in its fields, for the writer's
+        // inversion to meet (as [`Self::make`]).
+        Ok(Some(self.finalize(state)))
+    }
+
     /// Whether `makeDocument(state, isUpdate, propertiesModified)` returns
     /// a document at all — what `FulltextIndexEditor.leave` counts into
     /// `:status/indexedNodes` — without building one.

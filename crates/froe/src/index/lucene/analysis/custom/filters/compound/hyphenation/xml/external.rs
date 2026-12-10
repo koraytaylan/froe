@@ -3,31 +3,12 @@
 
 use super::super::super::super::super::error::JavaException;
 use super::super::super::super::super::image::{self, OpenFailure, Opened};
-use super::super::super::super::super::jdk_character;
 use super::super::super::super::collation;
-use super::{Unsupported, XmlError};
-
-/// `ParseUtil.decode` of a URL path: `%` escapes as UTF-8 bytes.
-fn decode_path(path: &str) -> Option<String> {
-    let bytes = path.as_bytes();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let pair = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
-            out.push(u8::from_str_radix(pair, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
+use super::{Unsupported, XmlError, url};
 
 /// `java.io.File`'s normalization of a Unix path: repeated slashes as one,
 /// no trailing slash.
-fn normalize_file(path: &str) -> String {
+pub(super) fn normalize_file(path: &str) -> String {
     let mut out = String::new();
     for unit in path.chars() {
         if unit == '/' && out.ends_with('/') {
@@ -54,64 +35,38 @@ pub(super) struct ExternalBytes {
     pub(super) file: String,
 }
 
-/// `java.net.URL`'s protocol: the letters before the first `:` that no
-/// `/` precedes, when they make a valid protocol, lower-cased.
-fn url_protocol(spec: &str) -> Option<(String, &str)> {
-    let mut rest = spec.trim_matches(|unit: char| unit <= ' ');
-    if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case("url:") {
-        rest = &rest[4..];
-    }
-    let end = rest.find(['/', ':'])?;
-    if !rest[end..].starts_with(':') {
-        return None;
-    }
-    let protocol = rest[..end].to_lowercase();
-    let mut chars = protocol.chars().map(u32::from);
-    let valid = chars.next().is_some_and(jdk_character::is_letter)
-        && chars.all(|point| {
-            jdk_character::is_letter_or_digit(point) || matches!(point, 0x2B | 0x2D | 0x2E)
-        });
-    valid.then(|| (protocol, &rest[end + 1..]))
-}
-
 /// Opening the external `what` (a subset or entity) at the expanded
 /// `location` as `URL.openConnection().getInputStream()` does on the
 /// image's file system ([`image::open_url_file`]): a directory reads as its
 /// listing, a file as its bytes, and a failure is the
-/// `FileNotFoundException`. A location without a protocol fails as `new
-/// URL` does; other protocols and hosts are refused.
+/// `FileNotFoundException`. Every other URL fails or is refused as
+/// [`url::open`] says.
 pub(super) fn open_external(location: &str, what: &str) -> Result<ExternalBytes, XmlError> {
-    let refuse = || XmlError::Unsupported(Unsupported(format!("the external {what} {location}")));
-    let Some((protocol, rest)) = url_protocol(location) else {
-        return Err(XmlError::Handler(JavaException::new(
-            "java.net.MalformedURLException",
-            format!("no protocol: {location}"),
-        )));
-    };
-    if protocol != "file" {
-        return Err(refuse());
-    }
-    // The reference after `#` and the query after `?` are not the path's.
-    let rest = rest.split('#').next().unwrap_or_default();
-    let rest = rest.split('?').next().unwrap_or_default();
-    let mut path = rest;
-    if let Some(after) = path
-        .strip_prefix("//")
-        .filter(|after| !after.starts_with("//"))
-    {
-        let end = after.find('/').unwrap_or(after.len());
-        let host = &after[..end];
-        if !host.is_empty() && host != "~" && !host.eq_ignore_ascii_case("localhost") {
-            return Err(refuse());
+    let decoded = match url::open(location)? {
+        url::Target::File(decoded) => decoded,
+        url::Target::Jrt(resource) => {
+            return Ok(ExternalBytes {
+                bytes: resource.bytes.to_vec(),
+                complete: resource.bytes.len() == resource.size,
+                eager: resource.eager,
+                file: location.to_owned(),
+            });
         }
-        path = &after[end..];
-    }
-    if path.is_empty() {
-        return Err(refuse());
-    }
-    let Some(decoded) = decode_path(path) else {
-        return Err(refuse());
     };
+    if decoded.contains('\0') {
+        return Err(XmlError::Handler(JavaException::new(
+            "java.io.FileNotFoundException",
+            "Invalid file path",
+        )));
+    }
+    if decoded.is_empty() {
+        // `new File("")` is neither a directory nor a file anyone can
+        // open: `open("")` fails whatever the file system holds.
+        return Err(XmlError::Handler(JavaException::new(
+            "java.io.FileNotFoundException",
+            " (No such file or directory)",
+        )));
+    }
     let file = normalize_file(&decoded);
     match image::open_url_file(&file) {
         Ok(Opened::File {

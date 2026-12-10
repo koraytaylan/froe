@@ -781,14 +781,12 @@ It proves the two indexes have **the same contents**: the same fields with
 the same options, the same terms with the same postings, the same stored
 values, doc values and norms, over the same documents.
 
-It does **not** prove the two indexes are the same bytes, and they are not.
-froe writes postings field by field in number order where Lucene goes by
-name; froe's transducers carry linear
-arcs where Lucene emits a fixed array for a wide node; froe orders a
-`TABLE_COMPRESSED` value table ascending where Lucene leaves it in hash
-order. Each is a choice the reader dispatches on, recorded in §10.3 of the
-codec specification, and each is invisible to the enumeration precisely
-because the reader honours what the file says.
+It does **not** prove the two indexes are the same bytes: the reader
+honours whatever encoding a file says, so a different but valid encoding
+would enumerate the same. Byte equality is pinned elsewhere — the writer
+tests compare froe's files with Lucene-written fixtures byte for byte,
+including the transducer's fixed-array arcs and the `TABLE_COMPRESSED`
+value table in `HashSet<Long>` order (§10.3 of the codec specification).
 
 Nor does it say anything about **merging or deletions**: both indexes are
 one segment written in one commit, which is what froe writes and all it
@@ -1048,6 +1046,24 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    so its files leave the digest comparison: both stores are dumped
    (`froe index dump --index …`) and each index is enumerated by the judge
    and compared document by document, as `lucene_reindex` compares.
+   Two more synchronous definitions over one subtree are then updated
+   batch by batch (`content_edit_lucene_incremental.rs`, cases `LI-…`):
+   an update (a new segment and `_0_1.del`), a delete alone (the next
+   `.del` generation), a node no rule indexes (no write at all), eleven
+   single-node appends until `TieredMergePolicy` merges, a delete that
+   empties the last segment (dropped) with an update in the same commit,
+   and deletes across the merged segment. One of them has `useInSuggest`
+   and `suggestUpdateFrequencyMinutes` 0, so every commit that opens its
+   writer rebuilds `:suggest-data` from the near-real-time reader. Besides
+   the enumeration, both directories of both definitions are read through
+   `OakDirectory` on each side and must hold the same file names and
+   lengths, and the same bytes for every file without a clock in it
+   (all but `.si`, `segments_N`, `.cfs` and `.cfe`); `:suggest-data`'s
+   `lastUpdated` must match.
+   (Its first run, area `lucene` alone, found the merged segment's `.pos`
+   written in field-number order; Lucene writes postings in field-name
+   order. Fixed; the rerun: 28 cases, 8 814 digest lines, 11 indexes'
+   1 037 enumerated lines and 55 directory files identical.)
 7. **External blob store.** Sling is booted again with
    `SegmentNodeStoreService` `customBlobStore` and an `OakFileDataStore`
    (an extra feature file and `-CC …=MERGE_LATEST`). Oak puts one

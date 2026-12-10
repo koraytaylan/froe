@@ -1,9 +1,9 @@
 /*
  * Lucene's own transducer reader, over transducers froe wrote.
  *
- * froe's `.tip` writer emits a subset of what Lucene's builder does —
- * linear arcs only, never the fixed-array form — and the reader dispatches
- * on that per node. So "froe's bytes parse" is not the claim: the claim is
+ * froe's `.tip` writer emits what Lucene's builder does, linear and
+ * fixed-array nodes alike, and the reader dispatches on that per node. So
+ * "froe's bytes parse" is not the claim: the claim is
  * that Lucene enumerates exactly the key/output pairs froe put in, which is
  * what a terms index has to do for a seek to find a block.
  *

@@ -362,7 +362,6 @@ impl Matcher<'_> {
         let mut position = position;
         let mut count: i32 = 0;
         while position < self.to {
-            self.charge()?;
             let (point, length) = match reading {
                 Reading::Unit => (u32::from(self.unit(position)?), 1),
                 Reading::CodePoint => {

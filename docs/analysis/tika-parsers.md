@@ -413,26 +413,58 @@ outcome depends on something froe cannot know.
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **ODF pictures, at one read:** froe weighs and limits a picture's text
-  as if the parser had read the whole entry, not read by read. Two narrow
-  bands stay refused. The first is text that meets the container's
-  `SecureContentHandler` when weighed against the entry's start but not
-  against its end; the position moves between the two as the parser
-  reads. The second is a failing entry that the reading parser hands
-  text from under a write limit, where the limit falls within the text
-  the parser may still hold back at the failing read. For
-  `TextAndCSVParser` that is less than 102 464 chars of its total. Other
-  parsers, and pictures inside an embedded document, have no such bound.
-  Outside these bands the outcome is decided:
-  - the zip bomb fires early, or the text passes the limit early: the
-    image's outcome;
-  - no limit, or a limit the whole text does not pass: the container
-    fails at the next `getNextEntry`.
+- None: no parser refuses a path froe does not reproduce.
 
-  Pinned in the image (`odf-picture-*.odt`, `ReadLog`): the switch falls
-  at the exact char the read log gives.
+Closed since: DCT data with an embedded ICC profile (`LittleCMS` is
+ported, `pdf/filter/dct/lcms`); ODF pictures read read by read
+(`odf/picture.rs`, `registry/entry.rs`). The picture's `TikaInputStream`
+pulls the zip stream as Java does: 8192, then the room its `mark(65536)`
+grows the buffer by, then 65536 a read. Each event is weighed against
+the position beneath once the reads serving it were made. A failing
+entry throws at the parser's first read asking past the data, which
+takes what it has written along to the next entry's throw. The 20480-char
+bursts the image's read log shows are `CSVSniffer`'s `mark(20000)`, which
+grows `BufferedReader`'s buffer to 20000 chars. The readers follow the
+stream:
+- read by read: `TextAndCSVParser` and `MIFParser` through
+  `java_charset::stream` (MIF loses the lines of the fill that throws),
+  Xerces through `SliceStream`, and `IptcAnpaParser` through
+  `zip::BufferedEntry`, a model of the JDK `BufferedInputStream` over the
+  entry (its `mark`s, growth and refills, `TikaInputStream.skip`, and
+  reads the inflater's input fills bound): `getSection` catches the throw
+  and comes back empty, and a picture of exactly 512 KiB leaves the `-1`
+  unread, so the body's second read throws `IndexOutOfBoundsException`;
+- flagging their reads past the data: RTF, mbox (8192-byte fills), DBF,
+  AppleSingle, `WPInputStream`'s and `AFMParser`'s byte reads, the JDK's
+  MIDI reader (which stops at the end of the track), `Mp3Parser`'s frame
+  scan, and the `ZipInputStream` of a nested ODF, IDML or XLZ (its
+  512-byte fills); a Java `Error` such a parser meets before that read
+  still escapes (a DBF picture: `NoClassDefFoundError:
+  org/apache/poi/util/IOUtils`, which `getCharset` meets first);
+- by the bytes they report read: the rest, which read their input whole,
+  to the `-1`, before writing (class, TTF, OneNote, CHM, PDF), or write
+  no body text (audio, FLV, JBIG2 images, owner files).
 
-Closed since: the `String` API (`tika::parse` and `Document::finish`
+Pinned in the image (`odf-picture-*.odt`, `odf-picture-reads.zip`):
+`SecureContentHandler` between 1 540 972 and 1 540 974 chars; the text
+written before the failure of text (139 264 picture chars), SVG, mbox,
+RTF, AFM (with and without the newline after `EndFontMetrics`), ANPA
+(under and over 512 KiB), MIDI, MIF, WordPerfect and nested XLZ
+pictures, each at the limit either side; intact ANPA pictures of 70 KiB
+and of exactly 512 KiB; and a failing picture inside an ODT picture
+(neither is written; the package parses). Every probe of a read-all-first
+parser (class, TTF, OneNote, MP3) wrote nothing of a failing picture, as
+the rule says. In the same probes, `XLZParser`'s inner
+`XHTMLContentHandler` passes `html` and `body` to the outer one — only
+`head` and `frameset` are `XHTMLContentHandler`'s `AUTO` elements — so an
+inner head lands in the outer body (written when XLZ is a picture) and
+each `.xlf` entry nests two elements deeper: 48 entries meet
+`SecureContentHandler`'s 100 levels, as the image shows. The harness
+`OakParse` writes one head newline fewer than Oak: its class-path
+`DefaultParser` holds the leaves directly, while Oak's, under OSGi, holds
+the bundle's `DefaultParser`, so Oak records one `X-Parsed-By` value more
+(as the corpus outputs `extract.jsp` wrote in the bundle show, and as
+froe does). Also closed: the `String` API (`tika::parse` and `Document::finish`
 return a `JavaString` of UTF-16 units, lone surrogates kept; Oak's path,
 `parse_blob`, already answered units); the detectors' regular
 expressions (the magic and glob patterns run to completion on
@@ -559,7 +591,7 @@ every registered type (`mime` tests); the two stay separate.
   calls `parse_embedded_body`, with the container's `Options`.
 - `odf/picture.rs` calls it too. An entry whose data fails past the
   detector's prefix fails the container at the next entry, unless the
-  write limit comes first (§7 gives the band froe refuses).
+  write limit or `SecureContentHandler` stops it first (§7).
 - `mbox` hands each message, as `message/rfc822`, to `parse_embedded`.
   The type resolves through `text/x-tika-text-based-message` to
   `text/plain`, so to `TextAndCSVParser`.

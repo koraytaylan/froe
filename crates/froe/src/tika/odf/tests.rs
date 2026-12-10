@@ -179,56 +179,231 @@ fn parse_fixture(
     write_limit: Option<usize>,
 ) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
     let path = format!("{}/tests/fixtures/tika/{name}", env!("CARGO_MANIFEST_DIR"));
-    let content = std::fs::read(path).expect("the fixture");
-    let mut metadata = Metadata::new();
-    metadata.set_name("Content-Type", "application/vnd.oasis.opendocument.text");
+    oak_parse(&std::fs::read(path).expect("the fixture"), write_limit)
+}
+
+/// Oak's parse of the package `content` (`tika::parse`, as `OakParse`
+/// runs it in the image) under `write_limit`. `OakParse` builds Oak's
+/// configuration on the class path, where its `DefaultParser` holds the
+/// leaves directly; under `OSGi` it holds the bundle's `DefaultParser`, so
+/// Oak records one `X-Parsed-By` value more — one more head newline, as
+/// the corpus `extract.jsp` outputs (written in the bundle) show and
+/// froe reproduces: the image's texts below are one newline longer here.
+fn oak_parse(
+    content: &[u8],
+    write_limit: Option<usize>,
+) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
     let options = Options {
         write_limit,
         charsets: &JdkCharsets,
     };
-    let mut document = Document::new(&mut metadata, write_limit);
-    let outcome = super::parse(&content, &mut document, options);
-    document.finish(outcome)
+    crate::tika::parse(
+        content,
+        "application/vnd.oasis.opendocument.text",
+        &mut Metadata::new(),
+        options,
+    )
+}
+
+// The image's runs below are `OakParse` (Oak's `AutoDetectParser` over
+// the package, its default detector, a `WriteOutContentHandler`), whose
+// head holds one newline fewer than `tika::parse` writes (8, not 9): the
+// limits here are the image's plus one, so that both cut the same text
+// after the head.
+
+/// The `Failed` reason, or `None` for another outcome.
+fn failure(
+    outcome: &Result<crate::tika::JavaString, crate::tika::ExtractionError>,
+) -> Option<&str> {
+    match outcome {
+        Err(crate::tika::ExtractionError::Failed { reason }) => Some(reason),
+        _ => None,
+    }
 }
 
 /// A picture whose text (3 000 022 chars from a 3 KiB package) meets
-/// `SecureContentHandler`: the image's Oak parse (`OakParse`) fails with
-/// `Zip bomb detected!`.
+/// `SecureContentHandler`: the image fails with `Zip bomb detected!`.
 #[test]
 fn a_picture_meeting_secure_content_handler_fails_the_parse() {
     assert_eq!(
-        parse_fixture("odf-picture-bomb.odt", None),
-        Err(crate::tika::ExtractionError::Failed {
-            reason: "Zip bomb detected!".to_owned()
-        })
+        failure(&parse_fixture("odf-picture-bomb.odt", None)),
+        Some("Zip bomb detected!")
+    );
+}
+
+/// Text pictures either side of the point where the container's
+/// `SecureContentHandler` fires: weighed against the position beneath the
+/// zip stream after the reads the picture's `TikaInputStream` made to
+/// serve each 4096-char `characters` call. The image parses
+/// 1 540 972 `a`s after the noise and fails on 1 540 974.
+#[test]
+fn secure_content_handler_weighs_each_read_of_the_picture() {
+    assert!(parse_fixture("odf-picture-band-ok.odt", None).is_ok());
+    assert_eq!(
+        failure(&parse_fixture("odf-picture-band-bomb.odt", None)),
+        Some("Zip bomb detected!")
     );
 }
 
 /// A text picture whose entry fails its CRC at the read after its last
-/// byte (`odf-picture-probes.py`). In the image (`OakParse`, 8 head
-/// newlines where `OpenDocumentParser` alone writes 5) the picture's
-/// parser swallows the failure, the next `getNextEntry` rethrows it, and
-/// the parse fails for limits from 139 275 up, 139 264 of the picture's
-/// chars having been written (`ReadLog`); below that, the write limit is
-/// reached first and the text up to it is kept.
+/// byte. `TextAndCSVParser` meets the throw at its reader's read past the
+/// data, having written 139 264 of the picture's chars (the image's read
+/// log, `ReadLog`); the next `getNextEntry` throws again and fails the
+/// parse, unless the write limit came first. The image keeps the text for
+/// limits up to 139 274 and fails from 139 275.
 #[test]
-fn a_failing_text_picture_fails_unless_the_write_limit_comes_first() {
-    for limit in [None, Some(10_000_000), Some(150_035)] {
+fn a_failing_text_picture_writes_up_to_its_failing_read() {
+    for limit in [None, Some(139_276), Some(10_000_000)] {
+        let outcome = parse_fixture("odf-picture-crc.odt", limit);
         assert!(
-            matches!(
-                parse_fixture("odf-picture-crc.odt", limit),
-                Err(crate::tika::ExtractionError::Failed { .. })
-            ),
-            "{limit:?}"
+            failure(&outcome).is_some_and(|reason| reason.contains("invalid entry CRC")),
+            "{limit:?}: {outcome:?}"
         );
     }
-    let words: String = (0..15_000).fold(String::new(), |mut words, index| {
+    let words = (0..15_000).fold(String::new(), |mut words, index| {
         let _ = write!(words, "word{index:05} ");
         words
     });
-    let whole = format!("\n\n\n\n\nHi\n<meta charset=\"UTF-8\">{words}");
-    for limit in [1000, 47_000] {
+    let whole = format!("\n\n\n\n\n\n\n\n\nHi\n<meta charset=\"UTF-8\">{words}");
+    for limit in [1000, 47_000, 139_275] {
         let text = parse_fixture("odf-picture-crc.odt", Some(limit)).expect("the limit");
         assert_eq!(text, whole[..limit], "{limit}");
     }
 }
+
+/// An SVG picture whose entry fails its CRC: `DcXMLParser`'s Xerces meets
+/// the throw at its read past the data, and its `finally` closes the
+/// paragraph. The image writes 89 364 chars (`OakParse`, ending
+/// `word08934\n\n`), keeping the text for limits up to 89 363 and failing
+/// from 89 364.
+#[test]
+fn a_failing_svg_picture_writes_up_to_its_failing_read() {
+    let outcome = parse_fixture("odf-picture-svgcrc.odt", Some(89_365));
+    assert!(failure(&outcome).is_some(), "{outcome:?}");
+    let text = parse_fixture("odf-picture-svgcrc.odt", Some(89_364)).expect("the limit");
+    assert_eq!(text.len(), 89_364);
+    assert!(text.to_string_lossy().ends_with("word08934\n"), "{text:?}");
+}
+
+/// Failing mbox and RTF pictures: `MboxParser`'s `BufferedReader` meets
+/// the throw at the 8192-byte fill past the data, before the messages it
+/// would end; `RTFParser` reads the document to its closing brace and
+/// never asks past it, so all of its text reaches the container before
+/// the next entry throws. The image writes 501 and 144 013 chars.
+#[test]
+fn failing_mbox_and_rtf_pictures_write_up_to_their_failing_reads() {
+    for (name, written) in [
+        ("odf-picture-mbox.odt", 502),
+        ("odf-picture-rtf.odt", 144_014),
+    ] {
+        let outcome = parse_fixture(name, Some(written));
+        assert!(failure(&outcome).is_some(), "{name}: {outcome:?}");
+        let text = parse_fixture(name, Some(written - 1)).expect("the limit");
+        assert_eq!(text.len(), written - 1, "{name}");
+    }
+}
+
+/// The probe `name` of `odf-picture-reads.zip` (see its generator).
+fn read_probe(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/tests/fixtures/tika/odf-picture-reads.zip",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let archive = crate::tika::zip::read_archive(&std::fs::read(path).expect("the fixture"))
+        .expect("the archive");
+    archive
+        .into_iter()
+        .find(|(entry, _)| entry == name)
+        .map(|(_, bytes)| bytes)
+        .expect("the probe")
+}
+
+/// The parse of the probe `name` as `media_type` under `write_limit`.
+fn parse_probe(
+    name: &str,
+    media_type: &str,
+    write_limit: Option<usize>,
+) -> Result<crate::tika::JavaString, crate::tika::ExtractionError> {
+    let options = Options {
+        write_limit,
+        charsets: &JdkCharsets,
+    };
+    crate::tika::parse(&read_probe(name), media_type, &mut Metadata::new(), options)
+}
+
+/// Failing pictures of the parsers that write while they read, each ending
+/// where its text ends: the image writes what came before the read that
+/// asks past the data (`AFMParser`'s byte reads stop at the newline after
+/// `EndFontMetrics`, one byte short of the end; without it they meet the
+/// end before anything is written; `IptcAnpaParser`'s body read of a
+/// picture under 512 KiB asks one byte past it and comes back empty, one
+/// over 512 KiB reads its body from the buffer; the JDK's MIDI reader
+/// stops at the end of the track; `MIFParser` loses the lines of its last
+/// 8 KiB fill; `WPInputStream` writes the last paragraph before its read
+/// of the end; an XLZ picture's zip stream asks for 512 bytes past it).
+/// The image's text before the failure, plus the head newline (and the
+/// nested XLIFF head's) the harness's parser chain lacks.
+#[test]
+fn each_parser_writes_up_to_the_read_its_failing_picture_throws_at() {
+    for (name, written) in [
+        ("afm-nl.odt", 13_761),
+        ("afm-nonl.odt", 12),
+        ("anpa-70k.odt", 14),
+        ("anpa-600k.odt", 507_903),
+        ("midi.odt", 67_214),
+        ("mif-crlf.odt", 50_962),
+        ("wp-par.odt", 70_708),
+        ("nested-xlz.odt", 85_231),
+    ] {
+        let outcome = parse_probe(name, ODT, Some(written));
+        assert!(failure(&outcome).is_some(), "{name}: {outcome:?}");
+        let text = parse_probe(name, ODT, Some(written - 1)).expect("the limit");
+        assert_eq!(text.len(), written - 1, "{name}");
+    }
+}
+
+/// Intact ANPA pictures: the sections see what the buffer holds and one
+/// byte more; a picture of exactly 512 KiB leaves the zip stream's `-1`
+/// unread by `scanFormat`, so the body read comes back short and its
+/// second read throws `IndexOutOfBoundsException`, swallowed.
+#[test]
+fn an_anpa_picture_reads_its_sections_from_the_buffer() {
+    let text = parse_probe("anpa-70k-ok.odt", ODT, None).expect("parses");
+    assert_eq!(text.len(), 67_748);
+    let text = parse_probe("anpa-512k-ok.odt", ODT, None).expect("parses");
+    assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nHi\n");
+}
+
+/// A DBF picture fails the package with the `NoClassDefFoundError` that
+/// `getCharset` meets, before any read of its rows asks past the data.
+#[test]
+fn a_dbf_picture_fails_at_the_class_poi_lacks() {
+    assert_eq!(
+        failure(&parse_probe("dbf.odt", ODT, None)),
+        Some("java.lang.NoClassDefFoundError: org/apache/poi/util/IOUtils")
+    );
+}
+
+/// Every `.xlf` entry's inner handler leaves `html` and `body` open: 47
+/// entries pass, the 48th nests `SecureContentHandler` 100 deep.
+#[test]
+fn xlz_entries_nest_two_elements_deeper_each() {
+    const XLZ: &str = "application/x-xliff+zip";
+    let text = parse_probe("xlz-47.xlz", XLZ, None).expect("parses");
+    assert_eq!(text.len(), 3_204);
+    assert_eq!(
+        failure(&parse_probe("xlz-48.xlz", XLZ, None)),
+        Some("Suspected zip bomb: 100 levels of XML element nesting")
+    );
+}
+
+/// A failing picture inside an ODT picture: the image writes neither, and
+/// the outer package parses.
+#[test]
+fn a_failing_picture_of_a_picture_leaves_the_package_whole() {
+    let text = parse_probe("odt-in-odt.odt", ODT, None).expect("parses");
+    assert_eq!(text.to_string_lossy(), "\n\n\n\n\n\n\n\n\nOuter\nInner\n\n");
+}
+
+/// The ODT type.
+const ODT: &str = "application/vnd.oasis.opendocument.text";

@@ -8,8 +8,9 @@
 //! Snowball-like steps run over R1 (at least three) and R2.
 //!
 //! Java fails on an empty term (`storeYandI` reads its first unit and
-//! throws `StringIndexOutOfBoundsException`); no tokenizer emits one, and
-//! this port returns it unchanged instead.
+//! throws `StringIndexOutOfBoundsException`); the filter raises that
+//! exception before calling [`stem`] (`Stemmer::throws_on`), so `stem`
+//! never sees an empty term and returns it unchanged if it did.
 
 use std::collections::HashMap;
 

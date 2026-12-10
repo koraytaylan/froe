@@ -15,6 +15,10 @@ use crate::java_charset::JdkCharsets;
 pub(crate) use tree::HyphenationTree;
 use xml::XmlError;
 
+/// How often a grammar is parsed again for a cut-dependent charset: each
+/// run settles at least one more entity's reads.
+const MAX_RUNS: usize = 16;
+
 /// `HyphenationTree.loadPatterns(InputSource)` over a resource's bytes:
 /// the stream, the factory's `encoding` (`null` letting the parser
 /// decide) and the resource name as system identifier, which expands
@@ -29,21 +33,40 @@ pub(crate) fn load(
     encoding: Option<&str>,
     system_id: &str,
 ) -> AnalysisResult<HyphenationTree> {
-    let mut tree = HyphenationTree::new();
     let user_directory = xml::user_directory_uri(USER_DIRECTORY);
-    let parsed = {
-        let mut handler = parser::PatternParser::new(&mut tree);
-        xml::parse(
-            bytes,
-            encoding,
-            system_id,
-            &user_directory,
-            &JdkCharsets,
-            &mut handler,
-        )
+    xml::forget_reads();
+    // `x-JISAutoDetect` chooses its decoder from where Xerces' reads cut
+    // the stream: a parse whose reads chose another than the guess runs
+    // again with the characters they gave, until the reads agree.
+    let mut runs = 0;
+    let (tree, parsed) = loop {
+        let mut tree = HyphenationTree::new();
+        let parsed = {
+            let mut handler = parser::PatternParser::new(&mut tree);
+            xml::parse(
+                bytes,
+                encoding,
+                system_id,
+                &user_directory,
+                &JdkCharsets,
+                &mut handler,
+            )
+        };
+        runs += 1;
+        if !matches!(parsed, Err(XmlError::Rerun)) || runs > MAX_RUNS {
+            break (tree, parsed);
+        }
     };
+    xml::forget_reads();
+    let mut tree = tree;
     match parsed {
         Ok(()) => {}
+        Err(XmlError::Rerun) => {
+            return Err(AnalysisError::Unsupported(format!(
+                "{}{system_id}: x-JISAutoDetect reads that do not settle on one decoding",
+                crate::index::lucene::analysis::custom::HYPHENATION_GRAMMAR_PREFIX
+            )));
+        }
         Err(XmlError::Fatal(fatal)) => return Err(sax_failure(fatal).into()),
         Err(XmlError::Handler(exception)) => return Err(exception.into()),
         Err(XmlError::Unsupported(xml::Unsupported(what))) => {

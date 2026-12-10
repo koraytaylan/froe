@@ -12,6 +12,8 @@
 
 use crate::checksum::Crc32;
 use crate::zlib::{Inflater, Wrapper};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// An exception `ZipInputStream` throws.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +97,8 @@ struct Source<'a> {
     pos: usize,
     pushback: [u8; BUFFER],
     pushback_pos: usize,
+    /// Raised by a read of the data beneath that asks past its end.
+    past_end: Option<Rc<Cell<bool>>>,
 }
 
 impl Source<'_> {
@@ -107,6 +111,11 @@ impl Source<'_> {
         let wanted = b.len() - available;
         if wanted == 0 {
             return Some(available);
+        }
+        if wanted > self.data.len() - self.pos
+            && let Some(past_end) = &self.past_end
+        {
+            past_end.set(true);
         }
         if self.pos >= self.data.len() {
             return (available != 0).then_some(available);
@@ -181,6 +190,9 @@ pub(crate) struct ZipInputStream<'a> {
     remaining: i64,
     /// Output the last `DataFormatException` discarded, if one was thrown.
     data_error: Option<usize>,
+    /// The current entry's output so far at each fill of the inflater's
+    /// input: where a read of it stops short of its request.
+    fills: Vec<u64>,
 }
 
 impl<'a> ZipInputStream<'a> {
@@ -192,6 +204,7 @@ impl<'a> ZipInputStream<'a> {
                 pos: 0,
                 pushback: [0; BUFFER],
                 pushback_pos: BUFFER,
+                past_end: None,
             },
             inf: Inflater::new(Wrapper::Raw),
             buf: [0; BUFFER],
@@ -201,6 +214,7 @@ impl<'a> ZipInputStream<'a> {
             crc: Crc32::new(),
             remaining: 0,
             data_error: None,
+            fills: Vec::new(),
         }
     }
 
@@ -208,6 +222,19 @@ impl<'a> ZipInputStream<'a> {
     /// the `TikaInputStream` beneath the zip stream.
     pub(crate) fn position(&self) -> u64 {
         self.source.pos as u64
+    }
+
+    /// Raises `past_end` at each read of the data beneath that asks past
+    /// its end: where the data is a zip entry's, the read a throwing end
+    /// fails.
+    pub(crate) fn watch_end(&mut self, past_end: Rc<Cell<bool>>) {
+        self.source.past_end = Some(past_end);
+    }
+
+    /// The current entry's output so far at each fill of the inflater's
+    /// input (none for a stored entry).
+    pub(crate) fn fills(&self) -> &[u64] {
+        &self.fills
     }
 
     /// `getNextEntry()`: closes the current entry (reading it to its end),
@@ -218,6 +245,7 @@ impl<'a> ZipInputStream<'a> {
         }
         self.crc = Crc32::new();
         self.inf.reset();
+        self.fills.clear();
         self.entry = self.read_loc()?;
         if let Some(entry) = &self.entry
             && entry.method == STORED
@@ -307,6 +335,7 @@ impl<'a> ZipInputStream<'a> {
 
     /// `InflaterInputStream.fill`.
     fn fill(&mut self) -> Result<(), ZipError> {
+        self.fills.push(self.inf.bytes_written());
         let Some(count) = self.source.read(&mut self.buf) else {
             return Err(ZipError::eof("Unexpected end of ZLIB input stream"));
         };

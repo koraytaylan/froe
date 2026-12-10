@@ -186,6 +186,44 @@ impl<Sink: Write> CompressingStoredFieldsWriter<Sink> {
         Ok((self.data.into_inner(), index))
     }
 
+    /// Whether no document is buffered: a merge copies a whole chunk only
+    /// at a chunk boundary.
+    #[must_use]
+    pub fn at_chunk_boundary(&self) -> bool {
+        self.field_counts.is_empty()
+    }
+
+    /// The chunk size.
+    #[must_use]
+    pub const fn chunk_size(&self) -> usize {
+        self.chunk_size
+    }
+
+    /// The bulk copy of `CompressingStoredFieldsWriter.merge`: one chunk's
+    /// index entry and header at this writer's document base, and its
+    /// compressed bytes verbatim.
+    ///
+    /// # Errors
+    ///
+    /// A failed write.
+    pub fn copy_chunk(
+        &mut self,
+        field_counts: &[u32],
+        lengths: &[u32],
+        compressed: &[u8],
+    ) -> Result<()> {
+        let documents = field_counts.len();
+        self.index
+            .write_index(documents as u32, self.data.position())?;
+        self.data.write_vint(self.document_base.cast_signed())?;
+        self.data.write_vint(documents as i32)?;
+        save_ints(field_counts, &mut self.data)?;
+        save_ints(lengths, &mut self.data)?;
+        self.data.write_bytes(compressed)?;
+        self.document_base += documents as u32;
+        Ok(())
+    }
+
     fn flush(&mut self) -> Result<()> {
         let documents = self.field_counts.len();
         self.index

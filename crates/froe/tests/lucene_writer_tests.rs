@@ -510,14 +510,17 @@ fn a_second_doc_value_type_for_one_field_drops_the_document_as_lucene_does() {
     assert_eq!(directory.files["_0_1.del"], read("_0_1.del"));
     // Field infos — `body`, met only in the dropped document, indexed and
     // without norms — stored fields with the dropped document's empty
-    // record, postings and terms are Lucene's bytes — `.doc`'s
-    // packed-format table included, now that froe chooses `ForUtil`'s
-    // formats as Lucene does. `.dvd` and `.dvm` differ only in the order of
-    // their two fields, which Lucene takes from a hash map's iteration.
+    // record, postings and terms, and the doc values in the iteration
+    // order of Lucene's `HashMap` of doc-value writers: every sub-file is
+    // Lucene's bytes.
     let ours = sub_files(&directory.files["_0.cfe"], &directory.files["_0.cfs"]);
     let lucene = sub_files(&read("_0.cfe"), &read("_0.cfs"));
-    for name in [".fnm", ".fdt", ".fdx", ".doc", ".pos", ".tim", ".tip"] {
-        assert!(ours[name] == lucene[name], "{name} differs from Lucene's");
+    assert_eq!(
+        ours.keys().collect::<Vec<_>>(),
+        lucene.keys().collect::<Vec<_>>()
+    );
+    for (name, bytes) in &lucene {
+        assert!(ours[name] == *bytes, "{name} differs from Lucene's");
     }
 
     let commit = read_commit_file(&mut directory.reader("segments_1"), "segments_1", |name| {
@@ -666,9 +669,8 @@ const LUCENE46_FIXTURE: &str = "lucene-4-7-lucene46-codec";
 
 /// `Lucene46` stores fields in LZ4 chunks — of 128 documents, or 16 KiB,
 /// one of them sliced past 32 KiB — and names its postings and doc values
-/// per format, with the format and suffix as attributes: `.fdt`, `.fdx`,
-/// `.fnm`, `.pos`, `.tim` and `.tip` are Lucene's bytes, and the compound
-/// file holds the same names.
+/// per format, with the format and suffix as attributes: every sub-file is
+/// Lucene's bytes, and the compound file holds the same names.
 #[test]
 fn the_lucene46_codec_writes_lucene_s_compressed_stored_fields_and_per_field_files() {
     let workspace = Workspace::new("lucene46");
@@ -692,16 +694,12 @@ fn the_lucene46_codec_writes_lucene_s_compressed_stored_fields_and_per_field_fil
         ours.keys().collect::<Vec<_>>(),
         lucene.keys().collect::<Vec<_>>()
     );
-    for name in [
-        ".fnm",
-        ".fdt",
-        ".fdx",
-        "_Lucene41_0.pos",
-        "_Lucene41_0.tim",
-        "_Lucene41_0.tip",
-    ] {
-        assert!(ours[name] == lucene[name], "{name} differs from Lucene's");
-    }
+    let differing: Vec<&String> = lucene
+        .iter()
+        .filter(|(name, bytes)| ours[*name] != **bytes)
+        .map(|(name, _)| name)
+        .collect();
+    assert!(differing.is_empty(), "{differing:?} differ from Lucene's");
     let commit = read_commit_file(&mut directory.reader("segments_1"), "segments_1", |name| {
         Ok(directory.reader(name))
     })
@@ -793,13 +791,9 @@ fn the_compressing_codec_writes_lucene_s_deflate_chunks() {
         ours.keys().collect::<Vec<_>>(),
         lucene.keys().collect::<Vec<_>>()
     );
-    // `.doc` and `.tip` are §10.3's valid alternatives — `PACKED` at every
-    // bit width, linear transducer arcs — which no codec changes.
     let differing: Vec<&String> = ours
         .iter()
-        .filter(|(name, bytes)| {
-            ![".doc", ".tip"].contains(&name.as_str()) && lucene[*name] != **bytes
-        })
+        .filter(|(name, bytes)| lucene[*name] != **bytes)
         .map(|(name, _)| name)
         .collect();
     assert!(differing.is_empty(), "{differing:?} differ from Lucene's");

@@ -1,0 +1,245 @@
+//! Synchronous Lucene definitions updated batch by batch
+//! (`write-index-lifecycle.md` §6.6): Oak's `DefaultIndexWriter` appends
+//! a segment per commit, marks older segments' documents in `.del` files,
+//! merges under `TieredMergePolicy`, drops a segment its deletes empty and
+//! writes nothing when its editor makes no call; a definition with
+//! `useInSuggest` rebuilds `:suggest-data` as `AnalyzingInfixSuggester`
+//! does, from the near-real-time reader the commit opens.
+//!
+//! Both definitions cover one subtree, so every batch updates both. The
+//! suggester's definition sets `suggestUpdateFrequencyMinutes` to 0, so
+//! each commit that opens its writer rebuilds the suggester (the default
+//! ten minutes would make every later batch of the run skip it).
+//!
+//! [`assert_directories_agree`] compares what the enumeration cannot see:
+//! the directory's file names and lengths — which segments, `.del`
+//! generations and `segments_N` the commits left — and the bytes of every
+//! file that carries no commit time (`.si` and `segments_N` hold Oak's
+//! clock and `.cfs`/`.cfe` order their entries by a hash set).
+
+use std::collections::BTreeMap;
+
+use super::*;
+
+/// The definitions the cases add, by name (each a synchronous definition
+/// [`crate::content_edit_lucene::SYNCHRONOUS`] enumerates).
+pub(crate) const DEFINITIONS: &[&str] = &["incremental", "suggest"];
+
+/// The definition with `useInSuggest`.
+const SUGGEST: &str = "suggest";
+
+fn root() -> String {
+    format!("{EDITED}/lucene/incremental")
+}
+
+fn titled(name: &str, title: &str) -> String {
+    format!(
+        r#""{name}":{{"primaryType":"nt:unstructured","properties":{{"jcr:title":{}}}}}"#,
+        string(title)
+    )
+}
+
+/// A definition over [`root`] with `jcr:title` analyzed and
+/// property-indexed, `suggest` adding `useInSuggest` and a zero update
+/// interval.
+fn definition(suggest: bool) -> String {
+    let (property_extra, definition_extra) = if suggest {
+        (
+            r#","useInSuggest":{"type":"Boolean","value":true}"#,
+            format!(r#","suggestUpdateFrequencyMinutes":{}"#, typed("Long", "0")),
+        )
+    } else {
+        ("", String::new())
+    };
+    let rules = format!(
+        concat!(
+            r#""indexRules":{{"primaryType":"nt:unstructured","children":{{"nt:unstructured":{{"primaryType":"nt:unstructured","children":{{"properties":{{"primaryType":"nt:unstructured","children":{{"#,
+            r#""title":{{"primaryType":"nt:unstructured","properties":{{"name":{{"type":"String","value":"jcr:title"}},"propertyIndex":{{"type":"Boolean","value":true}},"analyzed":{{"type":"Boolean","value":true}}{}}}}}"#,
+            r#"}}}}}}}}}}}}"#
+        ),
+        property_extra
+    );
+    format!(
+        r#""primaryType":"oak:QueryIndexDefinition","properties":{{"type":{},"compatVersion":{},"includedPaths":{}{definition_extra}}},"children":{{{rules}}}"#,
+        string("lucene"),
+        typed("Long", "2"),
+        typed_values("String", &format!("\"{}\"", root()))
+    )
+}
+
+/// The cases, in order: each depends on the segments the earlier ones
+/// left.
+pub(crate) fn run(r: &mut Runner) {
+    let starting: Vec<String> = ["a", "b", "c"]
+        .iter()
+        .map(|name| titled(name, &format!("hello {name} world")))
+        .collect();
+    let mut start = vec![add_with(
+        &root(),
+        &format!(
+            r#""primaryType":"nt:unstructured","children":{{{}}}"#,
+            starting.join(",")
+        ),
+    )];
+    for name in DEFINITIONS {
+        start.push(add_with(
+            &crate::content_edit_lucene::synchronous_path(name),
+            &definition(*name == SUGGEST),
+        ));
+    }
+    r.run(&Case::saved("LI-start", &start));
+    // An update: a segment for the new document, `_0_1.del` for the old.
+    r.run(&Case::saved(
+        "LI-update",
+        &[set(
+            &format!("{}/a", root()),
+            "jcr:title",
+            &string("brave new world"),
+        )],
+    ));
+    // A delete alone: no segment, the next `.del` generation.
+    r.run(&Case::saved(
+        "LI-delete",
+        &[remove(&format!("{}/b", root()))],
+    ));
+    // A node no rule indexes: the editor makes no call, so neither writer
+    // opens and nothing under the definitions moves.
+    r.run(&Case::saved(
+        "LI-no-write",
+        &[add(&format!("{}/unindexed", root()), "oak:Unstructured")],
+    ));
+    // A segment a commit at a time, until `TieredMergePolicy` merges.
+    for index in 0..11 {
+        r.run(&Case::saved(
+            &format!("LI-append-{index}"),
+            &[add_with(
+                &format!("{}/n{index}", root()),
+                &format!(
+                    r#""primaryType":"nt:unstructured","properties":{{"jcr:title":{}}}"#,
+                    string(&format!("zebra number {index} hello"))
+                ),
+            )],
+        ));
+    }
+    // The last append's segment holds one document: deleting it empties
+    // the segment, which the commit drops; with the update below, the
+    // suggester's reader opens over segments the merge has not reached.
+    r.run(&Case::saved(
+        "LI-delete-empties",
+        &[
+            remove(&format!("{}/n10", root())),
+            set(
+                &format!("{}/n3", root()),
+                "jcr:title",
+                &string("okapi replaced"),
+            ),
+        ],
+    ));
+    // Deletes across the merged segment.
+    r.run(&Case::saved(
+        "LI-delete-many",
+        &[
+            remove(&format!("{}/n0", root())),
+            remove(&format!("{}/n1", root())),
+            remove(&format!("{}/n2", root())),
+            remove(&format!("{}/c", root())),
+        ],
+    ));
+}
+
+/// One directory of a definition, read through `OakDirectory`: each file
+/// by name, with its bytes.
+fn read_directory(store: &Path, definition_path: &str, child: &str) -> BTreeMap<String, Vec<u8>> {
+    use std::io::Read as _;
+
+    let repository = froe::Repository::open(store).expect("open the store");
+    let node = repository
+        .node_at_path(definition_path)
+        .expect("resolve the definition")
+        .unwrap_or_else(|| panic!("{definition_path} is not in the store"));
+    let definition =
+        froe::index::IndexDefinition::read(&node, definition_path).expect("model the definition");
+    let Some(directory) =
+        froe::index::lucene::OakDirectory::open(&repository, &node, &definition, child)
+            .expect("open the directory")
+    else {
+        return BTreeMap::new();
+    };
+    directory
+        .file_names()
+        .iter()
+        .map(|name| {
+            let mut bytes = Vec::new();
+            directory
+                .file(name)
+                .expect("open a file")
+                .reader()
+                .read_to_end(&mut bytes)
+                .expect("read a file");
+            (name.clone(), bytes)
+        })
+        .collect()
+}
+
+/// A file that holds the committing clock or a hash set's order.
+fn varies(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension == "si" || extension == "cfs" || extension == "cfe")
+        || (name.starts_with("segments_"))
+}
+
+/// `:suggest-data/lastUpdated` of `definition_path`, as its value reads.
+fn suggest_updated(store: &Path, definition_path: &str) -> Option<String> {
+    let repository = froe::Repository::open(store).expect("open the store");
+    let node = repository
+        .node_at_path(&format!("{definition_path}/:suggest-data"))
+        .expect("resolve :suggest-data")?;
+    let property = node.property("lastUpdated").expect("read lastUpdated")?;
+    Some(format!("{:?}", property.values))
+}
+
+/// Each definition's `:data` and `:suggest-data` hold the files Oak's hold:
+/// the same names and lengths, and the same bytes where no clock enters.
+/// Returns how many files were compared.
+pub(crate) fn assert_directories_agree(froe_store: &Path, oak_store: &Path) -> usize {
+    let mut compared = 0;
+    for name in DEFINITIONS {
+        let path = crate::content_edit_lucene::synchronous_path(name);
+        for child in [":data", ":suggest-data"] {
+            let theirs = read_directory(oak_store, &path, child);
+            let ours = read_directory(froe_store, &path, child);
+            let shape = |files: &BTreeMap<String, Vec<u8>>| -> Vec<(String, usize)> {
+                files
+                    .iter()
+                    .map(|(file, bytes)| (file.clone(), bytes.len()))
+                    .collect()
+            };
+            assert_eq!(
+                shape(&ours),
+                shape(&theirs),
+                "{path}/{child}: froe's files (left) are not Oak's (right)"
+            );
+            for (file, bytes) in &ours {
+                if !varies(file) {
+                    assert!(
+                        *bytes == theirs[file],
+                        "{path}/{child}/{file}: froe's bytes differ from Oak's"
+                    );
+                }
+            }
+            compared += ours.len();
+        }
+        assert_eq!(
+            suggest_updated(froe_store, &path),
+            suggest_updated(oak_store, &path),
+            "{path}: :suggest-data/lastUpdated differs"
+        );
+    }
+    let suggest = crate::content_edit_lucene::synchronous_path(SUGGEST);
+    assert!(
+        !read_directory(oak_store, &suggest, ":suggest-data").is_empty(),
+        "{suggest}: Oak built no suggester, so the cases say nothing about it"
+    );
+    compared
+}

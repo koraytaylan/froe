@@ -1,0 +1,16 @@
+open reindex
+upd /a hello_world
+upd /b hello_there
+close 1000000000000
+open update
+upd /c brave_new_world
+close 1000000060000
+open update
+upd /d zebra_crossing
+del /b
+close 1000000700000
+open update
+close 1000002000000
+open reindex
+upd /a hello_again
+close 1000002100000

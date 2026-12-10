@@ -8,17 +8,19 @@
 //! fatal error: its message, the line and column it reports, and the
 //! system identifier it expands against the Sling process's `user.dir`.
 //! XML 1.0 and 1.1 are read, in every encoding the image's Xerces reads
-//! itself and every one it hands to the JDK (`crate::java_charset`) but
-//! `x-JISAutoDetect`. External DTDs, parameter entities and parsed entities are
+//! itself and every one it hands to the JDK (`crate::java_charset`), whose
+//! `InputStreamReader` reads are followed (`java_reads`), `x-JISAutoDetect`
+//! included. External DTDs, parameter entities and parsed entities are
 //! read from the image's file system as the Sling process reads it
-//! (`custom::image`). What the port does not read is refused rather than
-//! guessed: `x-JISAutoDetect`, whose decoder depends on where the
-//! stream's reads cut it, a UCS-2 odd byte paired with
-//! a recycled buffer's byte, a reader error past an XML 1.1 entity's first
-//! full read, files that vary between containers or past the bytes the
-//! image data carries, the bundle's `hyphenation.dtd` where its bundle URL
-//! (holding Felix's random framework UUID) would show, and URL protocols
-//! other than `file:`.
+//! (`custom::image`) and from its JDK's module image (`jrt`), behind the
+//! URLs `java.net.URL` opens (`url`, `jar`). What varies is refused as
+//! decided: a UCS-2 odd byte paired with a recycled buffer's byte, files
+//! of the deployment's file system (a jar file's temporary copy included),
+//! the network, protocols the framework's bundles serve, directory
+//! listings the file system orders, and the bundle's `hyphenation.dtd`
+//! where its bundle URL (holding Felix's random framework UUID) would
+//! show — and the entries of the jar archives the deployment ships (its
+//! JDK's `jmods` and `lib`, its Felix bundles), its classes and files.
 
 mod chars;
 mod content;
@@ -28,14 +30,26 @@ mod document;
 mod dtd;
 mod entities;
 mod external;
+#[cfg(test)]
+mod image_cases;
 mod input;
+mod jar;
+mod java_reads;
 mod java_uri;
+mod jrt;
 mod loads;
 mod namespaces;
+#[cfg(test)]
+mod reader_cases;
 mod reads;
 mod setup;
 mod subset;
+#[cfg(test)]
+mod sweep;
 mod system_id;
+mod url;
+#[cfg(test)]
+mod vector_cases;
 mod version;
 mod xerces_uri;
 
@@ -73,6 +87,9 @@ pub(crate) enum XmlError {
     Handler(JavaException),
     /// Something the port does not reproduce.
     Unsupported(Unsupported),
+    /// A cut-dependent JDK reader's reads chose another decoding than the
+    /// whole-stream guess: the parse runs again with what they gave.
+    Rerun,
 }
 
 impl DocumentSource<'_> {
@@ -191,6 +208,12 @@ pub(super) fn declaration_end(bytes: &[u8], reader: &decode::Reader) -> Option<u
     Some(close.map_or(usize::MAX, |at| {
         starts.get(at + 2).copied().unwrap_or(bytes.len())
     }))
+}
+
+/// Starts a grammar's parses afresh: what an earlier grammar's reads gave
+/// for a cut-dependent charset is forgotten.
+pub(crate) fn forget_reads() {
+    decode::forget();
 }
 
 /// The `file:` URI of a working directory as `XMLEntityManager.getUserDir`

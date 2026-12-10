@@ -1,0 +1,8 @@
+file _0.cfe 224
+file _0.cfs 708
+file _0.si 232
+file _0_2.del 31
+file segments.gen 20
+file segments_3 81
+generation=3 version=8 counter=2
+seg _0 docs=3 delGen=2 delCount=2 cfs=true size=1195 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796885022133}

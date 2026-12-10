@@ -1,8 +1,13 @@
 //! `DutchStemmer` (Lucene 4.7.2 `analysis/nl/DutchStemmer.java`,
 //! deprecated): the pre-3.1 Dutch stemmer with `DutchAnalyzer`'s default
 //! stem dictionary, on UTF-16 units as Java's `StringBuilder` holds them.
+//!
+//! An empty term reaches `storeYandI`, whose `sb.charAt(0)` throws
+//! `StringIndexOutOfBoundsException: Index 0 out of bounds for length 0`
+//! (JDK 21 in the image); `DutchStemFilter.incrementToken` lets it through
+//! unwrapped, and so does this port.
 
-use super::super::super::error::{AnalysisError, AnalysisResult};
+use super::super::super::error::{AnalysisResult, JavaException};
 use super::super::super::jdk_character::is_letter;
 use super::lower_case::java_lower_case;
 
@@ -94,9 +99,11 @@ impl DutchStemmer {
             return Ok(units(stem));
         }
         if term.is_empty() {
-            return Err(AnalysisError::Unsupported(
-                "DutchStemmer over an empty term".to_owned(),
-            ));
+            // `storeYandI`'s `sb.charAt(0)`.
+            return Err(JavaException::string_index_out_of_bounds(
+                "Index 0 out of bounds for length 0",
+            )
+            .into());
         }
         self.buffer = term;
         substitute(&mut self.buffer);
@@ -313,5 +320,28 @@ impl DutchStemmer {
         if last > 0 && is(buffer[last], b'y') && is_vowel(buffer[last - 1]) {
             buffer[last] = u16::from(b'Y');
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::error::{AnalysisError, JavaException};
+    use super::{DutchStemmer, units};
+
+    /// The image's `new DutchStemmer().stem("")` (Lucene 4.7.2, JDK
+    /// 21.0.10), and `DutchStemFilter` over an empty token, both throw this
+    /// with no cause.
+    #[test]
+    fn an_empty_term_throws_as_store_y_and_i_does() {
+        let mut stemmer = DutchStemmer::default();
+        assert_eq!(
+            stemmer.stem(&[]),
+            Err(AnalysisError::Java(JavaException::new(
+                "java.lang.StringIndexOutOfBoundsException",
+                "Index 0 out of bounds for length 0",
+            )))
+        );
+        // The stemmer keeps working after the failure, as Java's does.
+        assert_eq!(stemmer.stem(&units("fietsen")), Ok(units("fiets")));
     }
 }

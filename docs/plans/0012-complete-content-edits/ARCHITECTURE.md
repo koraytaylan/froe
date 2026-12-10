@@ -14,7 +14,7 @@
 
 ## Untrusted inputs
 
-The batch file (format limits of plan 0011, plus CND text and regular expressions — regex compilation is bounded in pattern length and matching in steps and depth), the store's content (node types, privileges and definitions read from the store are validated before use), data-store directories (no symlink following outside the root).
+The batch file (format limits of plan 0011, plus CND text and regular expressions — regex compilation is bounded in pattern length and matching in depth; a match's work is not bounded, so a catastrophically backtracking pattern runs as long as the JDK's would, as Oak's commit does — `java-regex.md` §9), the store's content (node types, privileges and definitions read from the store are validated before use), data-store directories (no symlink following outside the root).
 
 ## Data flow
 

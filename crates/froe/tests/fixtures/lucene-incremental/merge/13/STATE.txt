@@ -1,0 +1,11 @@
+file _c.cfe 224
+file _c.cfs 1115
+file _c.si 270
+file _d.cfe 224
+file _d.cfs 640
+file _d.si 232
+file segments.gen 20
+file segments_d 117
+generation=13 version=33 counter=14
+seg _c docs=11 delGen=-1 delCount=0 cfs=true size=1609 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, mergeMaxNumSegments=-1, os.arch=amd64, source=merge, mergeFactor=10, os.version=7.1.10-200.fc44.aarch64, timestamp=1796885027292}
+seg _d docs=1 delGen=-1 delCount=0 cfs=true size=1096 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1796885027423}

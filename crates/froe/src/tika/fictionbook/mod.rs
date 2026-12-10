@@ -47,6 +47,7 @@ pub fn parse_fictionbook(
 /// The leaf parser's `parse`, for `registry::run`.
 pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Options<'_>) -> Step {
     leaf::in_paragraph(document, |document| {
+        let input = document.input.clone();
         let mut handler = Handler {
             document,
             options,
@@ -54,7 +55,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             binary_data: Vec::new(),
             metadata: Metadata::new(),
         };
-        sax::parse(content, &mut handler, options.charsets)
+        sax::parse_input(content, &input, &mut handler, options.charsets)
     })
 }
 

@@ -12,6 +12,7 @@
 use super::WireFormat;
 use crate::tika::oakstream::BlobStream;
 use crate::tika::sink::{Halt, Step};
+use crate::tika::zip::{BufferedEntry, Threw};
 
 /// A section's limit and delimiters (`getSection(InputStream, String)`).
 #[derive(Clone, Copy)]
@@ -46,7 +47,59 @@ pub(super) const FOOTER: Kind = Kind {
     finish: 0x04,
 };
 
-/// The input stream's position over the content.
+/// The stream a message's sections are read from (`getSection`).
+pub(super) trait Sections {
+    /// `getSection(is, maxsize, bstart, bfinish, true)`: the section's
+    /// bytes, empty where an `IOException` was caught; the
+    /// `IndexOutOfBoundsException` of a second read escapes.
+    fn section(&mut self, kind: Kind) -> Step<Vec<u8>>;
+}
+
+/// What `getSection`'s scan found in the bytes it read.
+struct Scan {
+    started: bool,
+    finished: bool,
+    start: usize,
+    read: usize,
+}
+
+/// `getSection`'s scan of `buffer` for `kind`'s delimiters.
+fn scan(buffer: &[u8], kind: Kind) -> Scan {
+    let mut found = Scan {
+        started: false,
+        finished: false,
+        start: 0,
+        read: 0,
+    };
+    while found.read < buffer.len() {
+        let byte = buffer[found.read];
+        if !found.started {
+            found.started = byte == kind.start;
+            found.start = found.read + 1;
+            found.read += 1;
+            continue;
+        }
+        if byte == kind.finish {
+            found.finished = true;
+            break;
+        }
+        found.read += 1;
+    }
+    found
+}
+
+/// The section a scan found: through the finish byte, or what was read
+/// once started.
+fn value(buffer: &[u8], found: &Scan) -> Vec<u8> {
+    if found.finished || found.started {
+        buffer[found.start..found.read].to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The input stream's position over the content of a blob read as
+/// `model` answers `available()`.
 pub(super) struct Stream<'a> {
     content: &'a [u8],
     position: usize,
@@ -62,40 +115,82 @@ impl<'a> Stream<'a> {
             model,
         }
     }
+}
 
-    /// `getSection(is, maxsize, bstart, bfinish, true)`.
-    pub(super) fn section(&mut self, kind: Kind) -> Vec<u8> {
+impl Sections for Stream<'_> {
+    /// A read returns all it asks for, which `available()` bounds.
+    fn section(&mut self, kind: Kind) -> Step<Vec<u8>> {
         let available = self.model.available(self.content.len() - self.position);
         let buffer = &self.content[self.position..self.position + kind.max_size.min(available)];
-        let mut started = false;
-        let mut start = 0;
-        let mut read = 0;
-        let mut finished = false;
-        while read < buffer.len() {
-            let byte = buffer[read];
-            if !started {
-                started = byte == kind.start;
-                start = read + 1;
-                read += 1;
-                continue;
-            }
-            if byte == kind.finish {
-                finished = true;
-                break;
-            }
-            read += 1;
-        }
-        if finished {
+        let found = scan(buffer, kind);
+        if found.finished {
             // `is.reset(); is.skip(read)`: onto the finish byte.
-            self.position += read;
-            buffer[start..read].to_vec()
-        } else if started {
-            buffer[start..read].to_vec()
-        } else {
-            Vec::new()
+            self.position += found.read;
         }
+        Ok(value(buffer, &found))
     }
 }
+
+/// A zip entry's `TikaInputStream` ([`BufferedEntry`]), after the type
+/// detector's look and `scanFormat`'s.
+pub(super) struct EntryStream<'a> {
+    content: &'a [u8],
+    stream: BufferedEntry<'a>,
+}
+
+impl<'a> EntryStream<'a> {
+    /// The entry's stream as `IptcAnpaParser` gets it: the detector has
+    /// read its prefix and `scanFormat` up to 512 KiB (an `IOException`
+    /// it catches), each rewinding to the start.
+    pub(super) fn new(content: &'a [u8], fills: &'a [u64], throws: bool) -> Self {
+        let mut stream = BufferedEntry::new(content.len(), fills, throws);
+        // An entry whose prefix throws never reaches the parser.
+        let _ = stream.detect();
+        stream.mark(SCAN_SIZE);
+        let _ = stream.read(SCAN_SIZE);
+        let _ = stream.reset();
+        Self { content, stream }
+    }
+}
+
+impl Sections for EntryStream<'_> {
+    fn section(&mut self, kind: Kind) -> Step<Vec<u8>> {
+        let maxsize = kind.max_size.min(self.stream.available());
+        self.stream.mark(maxsize);
+        let from = self.stream.position();
+        let mut total = 0;
+        let mut remainder = maxsize;
+        while remainder > 0 {
+            if total > 0 {
+                // `is.read(buf, maxsize - remainder, maxsize)`: past the
+                // array's end.
+                return Err(Halt::failed(
+                    "IndexOutOfBoundsException in IptcAnpaParser.getSection",
+                ));
+            }
+            match self.stream.read(maxsize) {
+                Err(Threw) => return Ok(Vec::new()),
+                Ok(None) => remainder = 0,
+                Ok(Some(count)) => {
+                    remainder -= count;
+                    total += count;
+                }
+            }
+        }
+        let buffer = &self.content[from..from + total];
+        let found = scan(buffer, kind);
+        if self.stream.reset().is_err() {
+            return Ok(Vec::new());
+        }
+        if found.finished && self.stream.skip(found.read).is_err() {
+            return Ok(Vec::new());
+        }
+        Ok(value(buffer, &found))
+    }
+}
+
+/// `scanFormat`'s read: 512 KiB.
+const SCAN_SIZE: usize = 524_288;
 
 /// `scanFormat`: the wire service the first 512 KiB name, if any — the
 /// last of "ap-wf", "reuters", "new york times" and "bloomberg news" in

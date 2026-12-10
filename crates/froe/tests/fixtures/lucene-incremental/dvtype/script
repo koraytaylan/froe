@@ -1,0 +1,12 @@
+open
+upd /a d:foo=x s:f=a
+upd /m s:f=m
+close
+open
+upd /b n:foo=5 s:f=b
+upd /c s:f=c
+upd /m s:f=m2 n:foo=7
+close
+open
+upd /d d:foo=y
+close

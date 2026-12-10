@@ -1,7 +1,7 @@
 //! The tree bins of `java.util.HashMap` (`HashMap.TreeNode`, JDK 21): a
 //! bucket that grew to nine entries in a table of at least 64 buckets
 //! becomes a red-black tree ordered by spread hash (a signed comparison)
-//! and then by `String.compareTo`.
+//! and then by the key's `compareTo` ([`JavaKey::compare`]).
 //!
 //! Iteration never walks the tree: it follows the entries' `next` links.
 //! What the tree changes is where those links put an entry —
@@ -10,12 +10,11 @@
 //! port below keeps every link Java keeps, in the same order Java sets
 //! them. The red-black methods are Java's adaptations of CLR, transcribed
 //! branch for branch; `tieBreakOrder` never runs, because two distinct
-//! strings never compare equal.
+//! strings (or longs) never compare equal.
 
 use std::cmp::Ordering;
 
-use super::{JavaHashMap, TreeLinks, UNTREEIFY_THRESHOLD};
-use crate::hashing::compare_utf16_strings;
+use super::{JavaHashMap, JavaKey, TreeLinks, UNTREEIFY_THRESHOLD};
 
 /// Which child of its parent a tree entry hangs from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,7 +23,7 @@ enum Side {
     Right,
 }
 
-impl<V> JavaHashMap<V> {
+impl<V, K: JavaKey> JavaHashMap<V, K> {
     fn links(&self, index: usize) -> &TreeLinks {
         self.entry(index)
             .tree
@@ -79,13 +78,13 @@ impl<V> JavaHashMap<V> {
     }
 
     /// The direction `treeify` and `putTreeVal` descend for `key` with
-    /// `hash` at `node`: by signed hash, then by `String.compareTo`.
-    fn direction(&self, hash: i32, key: &str, node: usize) -> Side {
+    /// `hash` at `node`: by signed hash, then by the key's `compareTo`.
+    fn direction(&self, hash: i32, key: &K::Lookup, node: usize) -> Side {
         let entry = self.entry(node);
         let order = match entry.hash.cmp(&hash) {
             Ordering::Greater => Ordering::Less,
             Ordering::Less => Ordering::Greater,
-            Ordering::Equal => compare_utf16_strings(key, &entry.key),
+            Ordering::Equal => K::compare(key, entry.key.borrow()),
         };
         if order == Ordering::Greater {
             Side::Right
@@ -136,7 +135,7 @@ impl<V> JavaHashMap<V> {
             let hash = self.entry(index).hash;
             let mut node = tree_root;
             loop {
-                let side = self.direction(hash, &self.entry(index).key, node);
+                let side = self.direction(hash, self.entry(index).key.borrow(), node);
                 let child = match side {
                     Side::Left => self.left(node),
                     Side::Right => self.right(node),
@@ -170,7 +169,7 @@ impl<V> JavaHashMap<V> {
     /// `TreeNode.putTreeVal` for a key the bin does not hold: descend to a
     /// free slot, link the new entry after its tree parent, rebalance, and
     /// move the root to the front.
-    pub(super) fn put_tree_value(&mut self, first: usize, key: String, hash: i32, value: V) {
+    pub(super) fn put_tree_value(&mut self, first: usize, key: K, hash: i32, value: V) {
         let root = if self.parent(first).is_some() {
             self.root_of(first)
         } else {
@@ -178,7 +177,7 @@ impl<V> JavaHashMap<V> {
         };
         let mut node = root;
         loop {
-            let side = self.direction(hash, &key, node);
+            let side = self.direction(hash, key.borrow(), node);
             let child = match side {
                 Side::Left => self.left(node),
                 Side::Right => self.right(node),
@@ -631,7 +630,7 @@ impl<V> JavaHashMap<V> {
     /// pair consistent, children ordered by hash, no red node with two red
     /// children. `None` when `key` is absent or not in a tree bin.
     #[cfg(test)]
-    pub(super) fn tree_invariants_hold(&self, key: &str) -> Option<bool> {
+    pub(super) fn tree_invariants_hold(&self, key: &K::Lookup) -> Option<bool> {
         let index = self.find(key)?;
         self.entry(index).tree?;
         Some(self.check_invariants(self.root_of(index)))
@@ -677,16 +676,16 @@ impl<V> JavaHashMap<V> {
 
     /// Whether `key` sits in a tree bin.
     #[cfg(test)]
-    pub(super) fn is_in_tree_bin(&self, key: &str) -> bool {
+    pub(super) fn is_in_tree_bin(&self, key: &K::Lookup) -> bool {
         self.find(key)
             .is_some_and(|index| self.entry(index).tree.is_some())
     }
 
     /// The root of the tree bin holding `key`.
     #[cfg(test)]
-    pub(super) fn tree_root_key(&self, key: &str) -> Option<&str> {
+    pub(super) fn tree_root_key(&self, key: &K::Lookup) -> Option<&K::Lookup> {
         let index = self.find(key)?;
         self.entry(index).tree?;
-        Some(self.entry(self.root_of(index)).key.as_str())
+        Some(self.entry(self.root_of(index)).key.borrow())
     }
 }

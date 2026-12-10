@@ -33,6 +33,7 @@ use crate::index::lucene::codec::norms::NormRecord;
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
 use crate::index::lucene::writer::codec::{AnyStoredFieldsWriter, SegmentCodec};
+use crate::index::lucene::writer::global_fields::GlobalFieldNumbers;
 use crate::index::lucene::writer::{DocValue, Field};
 
 /// How the writer's refusal of a doc-value type change begins.
@@ -65,6 +66,12 @@ pub(super) fn java_string_order(left: &str, right: &str) -> std::cmp::Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
 
+/// A field name's sort key for [`PostingRecord`]: its UTF-16 code units,
+/// big-endian, whose byte order is [`java_string_order`].
+pub(super) fn field_order_key(name: &str) -> Vec<u8> {
+    name.encode_utf16().flat_map(u16::to_be_bytes).collect()
+}
+
 /// The segment every index froe writes holds.
 const SEGMENT: &str = "_0";
 
@@ -74,8 +81,16 @@ const SEGMENT: &str = "_0";
 pub(crate) const MAXIMUM_SEGMENT_FILES_OPEN: usize = 5;
 
 /// One document's postings for one term of one field.
+///
+/// Records sort by the field's **name** first — its UTF-16 code units,
+/// big-endian, which order as Java's `String.compareTo` — because
+/// `FreqProxTermsWriter.flush` sorts its fields by name before writing
+/// them, whatever numbers they were given. A name is known when its record
+/// is spilled, and the order between two names never depends on fields met
+/// later, so every run and their merge agree on it.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) struct PostingRecord {
+    pub(super) field_order: Vec<u8>,
     pub(super) field: i32,
     pub(super) term: Vec<u8>,
     pub(super) document: i32,
@@ -107,6 +122,8 @@ pub(super) struct ValueRecord {
 
 impl SpillRecord for PostingRecord {
     fn encode(&self, buffer: &mut Vec<u8>) {
+        buffer.extend_from_slice(&(self.field_order.len() as u32).to_be_bytes());
+        buffer.extend_from_slice(&self.field_order);
         buffer.extend_from_slice(&self.field.to_be_bytes());
         buffer.extend_from_slice(&(self.term.len() as u32).to_be_bytes());
         buffer.extend_from_slice(&self.term);
@@ -125,6 +142,8 @@ impl SpillRecord for PostingRecord {
 
     fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = ByteReader::new(bytes);
+        let order_length = reader.int()? as usize;
+        let field_order = reader.take(order_length)?.to_vec();
         let field = reader.int()?;
         let term_length = reader.int()? as usize;
         let term = reader.take(term_length)?.to_vec();
@@ -146,6 +165,7 @@ impl SpillRecord for PostingRecord {
             });
         }
         Ok(Self {
+            field_order,
             field,
             term,
             document,
@@ -155,9 +175,10 @@ impl SpillRecord for PostingRecord {
     }
 
     fn resident_size(&self) -> usize {
-        // The record's own bytes: the fixed head, the term, sixteen per
-        // position and the payloads.
-        20 + self.term.len()
+        // The record's own bytes: the fixed head, the field's sort key, the
+        // term, sixteen per position and the payloads.
+        20 + self.field_order.len()
+            + self.term.len()
             + self
                 .positions
                 .iter()
@@ -288,7 +309,11 @@ pub struct LuceneIndexWriter<Directory: SegmentDirectory> {
     pub(super) budget: SortBudget,
     pub(super) document_count: i32,
     pub(super) fields: Vec<FieldState>,
-    by_name: BTreeMap<String, usize>,
+    pub(super) by_name: BTreeMap<String, usize>,
+    /// `DocValuesProcessor.writers`, a `HashMap<String, DocValuesWriter>`
+    /// a field enters when its first doc value is taken: `flush` writes
+    /// the fields in that map's iteration order.
+    pub(super) doc_value_writers: crate::java_hash::JavaHashSet,
     pub(super) postings: SortedRuns<PostingRecord>,
     pub(super) stored: Option<AnyStoredFieldsWriter<File>>,
     pub(super) codec: SegmentCodec,
@@ -296,6 +321,12 @@ pub struct LuceneIndexWriter<Directory: SegmentDirectory> {
     pub(super) statistics: IndexWriterStatistics,
     /// The documents dropped after taking their number, ascending.
     pub(super) deleted: Vec<i32>,
+    /// The segment's name: `_0` for a fresh index.
+    pub(super) segment: String,
+    /// The index-wide numbering of an `IndexWriter` that opened an existing
+    /// index; `None` numbers fields from zero in arrival order, as a fresh
+    /// index does.
+    pub(super) global: Option<GlobalFieldNumbers>,
 }
 
 impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
@@ -313,13 +344,31 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
             document_count: 0,
             fields: Vec::new(),
             by_name: BTreeMap::new(),
+            doc_value_writers: crate::java_hash::JavaHashSet::new(),
             postings,
             stored: None,
             codec: SegmentCodec::default(),
             temporaries: Vec::new(),
             statistics: IndexWriterStatistics::default(),
             deleted: Vec::new(),
+            segment: SEGMENT.to_owned(),
+            global: None,
         }
+    }
+
+    /// The same writer, flushing the segment `segment` and numbering its
+    /// fields against the index-wide `global` numbering.
+    #[must_use]
+    pub fn into_index(mut self, segment: &str, global: GlobalFieldNumbers) -> Self {
+        segment.clone_into(&mut self.segment);
+        self.global = Some(global);
+        self
+    }
+
+    /// The index-wide numbering, with what this segment added to it.
+    #[must_use]
+    pub fn global_fields(&self) -> Option<&GlobalFieldNumbers> {
+        self.global.as_ref()
     }
 
     /// The same writer, writing with `codec` — `oakCodec` unless set.
@@ -332,10 +381,11 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
     /// A working file under the run location, removed when the segment is
     /// assembled.
     pub(super) fn temporary(&mut self, extension: &str) -> Result<File> {
-        let path = self
-            .runs
-            .directory()
-            .join(format!("{}-{SEGMENT}.{extension}", self.runs.name_prefix()));
+        let path = self.runs.directory().join(format!(
+            "{}-{}.{extension}",
+            self.runs.name_prefix(),
+            self.segment
+        ));
         let file = File::create(&path)?;
         self.temporaries.push(path);
         Ok(file)
@@ -397,14 +447,33 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                         });
                     }
                     Some(_) => {}
-                    None => state.doc_values = Some(kind),
+                    None => {
+                        state.doc_values = Some(kind);
+                        if let Some(global) = self.global.as_mut() {
+                            global.set_doc_values(&field.name, kind);
+                        }
+                    }
                 }
             }
             return Ok(index);
         }
-        let number = i32::try_from(self.fields.len()).map_err(|_| Error::InvalidFormat {
-            details: "more fields than a field number can hold".to_owned(),
-        })?;
+        let kind = field.doc_value.as_ref().map(DocValue::kind);
+        let number = if let Some(global) = self.global.as_mut() {
+            if let Some(current) = kind.and_then(|kind| global.conflicts(&field.name, kind)) {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "{DOC_VALUES_TYPE_CHANGE} {} is already {current:?} doc values in the \
+                         index and this document makes it {kind:?}",
+                        field.name
+                    ),
+                });
+            }
+            global.add_or_get(&field.name, None, kind)
+        } else {
+            i32::try_from(self.fields.len()).map_err(|_| Error::InvalidFormat {
+                details: "more fields than a field number can hold".to_owned(),
+            })?
+        };
         self.fields.push(FieldState {
             name: field.name.clone(),
             number,
@@ -509,6 +578,18 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
                     value: sorted,
                     document,
                 })?;
+            }
+
+            // Sparse: a document without a value is `null` in the
+            // consumer's iteration, which the write fills in.
+            if let Some(DocValue::Binary(bytes)) = value {
+                let location = self.field_runs(number, "values");
+                let budget = self.budget.clone();
+                let value = Some(bytes.clone());
+                self.fields[index]
+                    .values
+                    .get_or_insert_with(|| SortedRuns::new(location, budget))
+                    .push(ValueRecord { value, document })?;
             }
 
             let norm = norms.get(&index).copied();
@@ -656,8 +737,9 @@ mod tests {
         Document::new().with(field)
     }
 
-    /// What one such record costs resident.
-    const RECORD_BYTES: usize = 20 + 2;
+    /// What one such record costs resident: the head, the sort key of
+    /// `body` (four UTF-16 units) and a two-byte term.
+    const RECORD_BYTES: usize = 20 + 8 + 2;
 
     #[test]
     fn the_shared_budget_spills_one_record_past_its_limit() {

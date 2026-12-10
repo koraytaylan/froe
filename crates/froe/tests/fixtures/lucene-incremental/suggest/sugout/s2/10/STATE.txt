@@ -1,0 +1,28 @@
+updated=true
+:data exists=true
+  @dirListing=[_a.pos, _a.tim, _a.si, _a.tip, _a.fnm, segments.gen, _a.fdt, _a.doc, _a.fdx, segments_a]
+  _a.doc 67
+  _a.fdt 133
+  _a.fdx 114
+  _a.fnm 73
+  _a.pos 44
+  _a.si 305
+  _a.tim 366
+  _a.tip 91
+  segments.gen 20
+  segments_a 81
+:suggest-data exists=true
+  @lastUpdated=2001-09-09T03:31:40.000Z
+  @dirListing=[_9_Lucene45_0.dvm, _9.fnm, _9_Lucene41_0.tip, _9.fdx, _9.fdt, _9_Lucene41_0.doc, _9_Lucene41_0.tim, _9_Lucene45_0.dvd, segments_a, segments.gen, _9.si]
+  _9.fdt 44
+  _9.fdx 45
+  _9.fnm 383
+  _9.si 350
+  _9_Lucene41_0.doc 111
+  _9_Lucene41_0.tim 444
+  _9_Lucene41_0.tip 91
+  _9_Lucene45_0.dvd 152
+  _9_Lucene45_0.dvm 94
+  segments.gen 20
+  segments_a 81
+:status @lastUpdated=2001-09-09T03:31:40.000Z

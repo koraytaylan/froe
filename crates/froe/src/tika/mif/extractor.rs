@@ -182,19 +182,19 @@ fn is(units: &[u16], text: &str) -> bool {
 }
 
 /// The lines `BufferedReader.readLine` returns.
-fn lines(text: &[u16]) -> Vec<&[u16]> {
+fn lines(text: &[u16]) -> Vec<(&[u16], usize)> {
     let mut lines = Vec::new();
     let mut start = 0;
     let mut index = 0;
     while index < text.len() {
         match text[index] {
             0x0A => {
-                lines.push(&text[start..index]);
+                lines.push((&text[start..index], index));
                 index += 1;
                 start = index;
             }
             0x0D => {
-                lines.push(&text[start..index]);
+                lines.push((&text[start..index], index));
                 index += 1;
                 if text.get(index) == Some(&0x0A) {
                     index += 1;
@@ -205,16 +205,30 @@ fn lines(text: &[u16]) -> Vec<&[u16]> {
         }
     }
     if start < text.len() {
-        lines.push(&text[start..]);
+        lines.push((&text[start..], text.len()));
     }
     lines
 }
 
-/// `MIFExtractor.parse` into `MIFContentHandler` over `document`.
-pub(super) fn extract(text: &[u16], document: &mut Document<'_>) -> Step {
+/// `MIFExtractor.parse` into `MIFContentHandler` over `document`, for
+/// the lines `readLine` returns from `text`; `at_line` learns, before each
+/// line is handled, the index of the unit that ended it (`text.len()` for
+/// a last line the end of the data ended). Where the reader threw,
+/// `complete` is false: the text after the last terminator is lost with
+/// the throw, and the handler never ends the document.
+pub(super) fn extract(
+    text: &[u16],
+    complete: bool,
+    document: &mut Document<'_>,
+    at_line: &mut dyn FnMut(usize, &mut Document<'_>),
+) -> Step {
     let mut handler = Handler::default();
     let mut open: Vec<&[u16]> = Vec::new();
-    for line in lines(text) {
+    for (line, end) in lines(text) {
+        if !complete && end == text.len() {
+            break;
+        }
+        at_line(end, document);
         let trimmed = trim(line);
         if line.contains(&LT) && !line.contains(&GT) {
             if let Some(name) = open_tag(trimmed) {
@@ -243,7 +257,9 @@ pub(super) fn extract(text: &[u16], document: &mut Document<'_>) -> Step {
             handler.end(name, document)?;
         }
     }
-    handler.end_document(document);
+    if complete {
+        handler.end_document(document);
+    }
     Ok(())
 }
 
@@ -273,10 +289,19 @@ mod tests {
     #[test]
     fn lines_end_as_read_line_ends_them() {
         let text = units("a\r\nb\rc\n\nd");
-        let found: Vec<Vec<u16>> = lines(&text).into_iter().map(<[u16]>::to_vec).collect();
+        let found: Vec<(Vec<u16>, usize)> = lines(&text)
+            .into_iter()
+            .map(|(line, end)| (line.to_vec(), end))
+            .collect();
         assert_eq!(
             found,
-            vec![units("a"), units("b"), units("c"), units(""), units("d")]
+            vec![
+                (units("a"), 1),
+                (units("b"), 4),
+                (units("c"), 6),
+                (units(""), 7),
+                (units("d"), 9)
+            ]
         );
         assert_eq!(trim(&units("\u{1} x \u{0}")), units("x").as_slice());
     }
