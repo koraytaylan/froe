@@ -88,3 +88,63 @@ fn random_strings_lower_case_as_the_image_does() {
         .compare(lowered)
         .assert_conforms();
 }
+
+/// UTF-16 units of a `lower-case-sigma.vectors.txt` field: `\uXXXX`
+/// escapes and plain ASCII.
+fn unescape_units(field: &str) -> Vec<u16> {
+    let mut units = Vec::new();
+    let mut rest = field;
+    while !rest.is_empty() {
+        if let Some(hex) = rest.strip_prefix("\\u") {
+            units.push(u16::from_str_radix(&hex[..4], 16).expect("four hex digits"));
+            rest = &hex[4..];
+        } else {
+            let unit = rest.as_bytes()[0];
+            assert!(unit.is_ascii(), "plain ASCII or an escape");
+            units.push(u16::from(unit));
+            rest = &rest[1..];
+        }
+    }
+    units
+}
+
+/// `tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt`:
+/// for each capital-sigma context, the image's `toLowerCase` under `nl_NL`
+/// and `fr_FR`, and the offsets its word instance reports as boundaries.
+#[test]
+fn the_lucene_sigma_vectors_lower_case_as_the_image_does() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt"
+    );
+    let vectors = std::fs::read_to_string(path).expect("the sigma vectors");
+    let mut checked = 0;
+    for (index, line) in vectors.lines().enumerate() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [input, dutch, french, boundaries] = fields[..] else {
+            panic!("line {}: four fields", index + 1);
+        };
+        let text = unescape_units(input);
+        let lowered = to_lower_case(&text);
+        assert_eq!(lowered, unescape_units(dutch), "line {} (nl_NL)", index + 1);
+        assert_eq!(
+            lowered,
+            unescape_units(french),
+            "line {} (fr_FR)",
+            index + 1
+        );
+        let words = crate::java::BreakIterator::root_words(&text);
+        let found: Vec<String> = (0..=text.len())
+            .filter(|&offset| words.is_boundary(offset))
+            .map(|offset| offset.to_string())
+            .collect();
+        assert_eq!(
+            found.join(","),
+            boundaries,
+            "line {} (boundaries)",
+            index + 1
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 4931);
+}

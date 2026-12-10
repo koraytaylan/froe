@@ -1207,8 +1207,9 @@ Copy this section for each work package.
   answers and the 31,992-word check above.
 - **Existing fixtures:** pass unchanged, including `thai/boundaries.tsv`
   (9,140 vectors), the `thai.*` families, `lucene-language/thai/data.z`,
-  stemmers `data.z` and `lower-{tag}.tsv`, and
-  `lower-case-sigma.vectors.txt`.
+  stemmers `data.z` and `lower-{tag}.tsv`. *(Corrected after review:
+  `lower-case-sigma.vectors.txt` was not read by any test when WP8 landed;
+  see the follow-up below.)*
 - **Contamination incidents:**
   - First session (reported by the coordinator): a minor exposure — `grep`
     output that included lines from the old R-entry files. The second
@@ -1262,6 +1263,15 @@ Copy this section for each work package.
   was read only by a test in the deleted R27 file; since WP8 no test
   reads it (contrary to "Existing fixtures" above). A clean-room harness
   that replays it through `crate::java::to_lower_case` is outstanding.
+- **Fixture gap closed (WP8 implementer, 2026-12-10, on develop
+  `4772143`):** `java/casing/tests.rs`
+  `the_lucene_sigma_vectors_lower_case_as_the_image_does` replays all
+  4,931 lines of `lower-case-sigma.vectors.txt` (fixture and its README
+  opened by explicit path): the `nl_NL` and `fr_FR` lower-casings through
+  `crate::java::to_lower_case`, and the boundary column as the offsets
+  where `crate::java::BreakIterator::root_words` answers `isBoundary`
+  (the `isBoundary` answer at every offset 0..=length). All 4,931 pass with no code change;
+  the fixture is unchanged.
 
 ## WP17 — Java Sound (R54–R56)
 
