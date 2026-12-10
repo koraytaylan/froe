@@ -91,42 +91,8 @@ pub(crate) fn java_property_logical_lines(content: &str) -> Vec<Vec<char>> {
 }
 
 pub(crate) fn split_java_property(line: &[char]) -> (&[char], &[char]) {
-    let mut key_length = 0usize;
-    let mut value_start = line.len();
-    let mut has_separator = false;
-    let mut preceding_backslash = false;
-    while key_length < line.len() {
-        let character = line[key_length];
-        if matches!(character, '=' | ':') && !preceding_backslash {
-            value_start = key_length + 1;
-            has_separator = true;
-            break;
-        }
-        if is_java_property_whitespace(character) && !preceding_backslash {
-            value_start = key_length + 1;
-            break;
-        }
-        if character == '\\' {
-            preceding_backslash = !preceding_backslash;
-        } else {
-            preceding_backslash = false;
-        }
-        key_length += 1;
+        todo!("R57 clean-room rewrite")
     }
-
-    while value_start < line.len() {
-        let character = line[value_start];
-        if !is_java_property_whitespace(character) {
-            if !has_separator && matches!(character, '=' | ':') {
-                has_separator = true;
-            } else {
-                break;
-            }
-        }
-        value_start += 1;
-    }
-    (&line[..key_length], &line[value_start..])
-}
 
 pub(crate) fn decode_java_property_component(component: &[char]) -> Result<Vec<u16>> {
     let mut decoded = Vec::with_capacity(component.len());

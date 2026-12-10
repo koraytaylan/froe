@@ -21,48 +21,7 @@ const CRAFTED: [u32; 21] = [
     0x66B, 0x2D, 0x24, 0x2C, 0x5B0, 0x0D, 0x3C, 0x10800,
 ];
 
-/// `java.util.Random`.
-struct JavaRandom {
-    /// The 48-bit state.
-    seed: i64,
-}
-
-impl JavaRandom {
-    /// The state mask.
-    const MASK: i64 = (1 << 48) - 1;
-    /// The multiplier.
-    const MULTIPLIER: i64 = 0x5_DEEC_E66D;
-
-    /// `new Random(seed)`.
-    fn new(seed: i64) -> Self {
-        Self {
-            seed: (seed ^ Self::MULTIPLIER) & Self::MASK,
-        }
-    }
-
-    /// `next(bits)`.
-    fn next(&mut self, bits: u32) -> i32 {
-        self.seed = self.seed.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB) & Self::MASK;
-        (self.seed >> (48 - bits)) as i32
-    }
-
-    /// `nextInt(bound)`.
-    fn next_int(&mut self, bound: i32) -> i32 {
-        let mut random = self.next(31);
-        let mask = bound - 1;
-        if bound & mask == 0 {
-            return ((i64::from(bound) * i64::from(random)) >> 31) as i32;
-        }
-        let mut unsigned = random;
-        loop {
-            random = unsigned % bound;
-            if unsigned.wrapping_sub(random).wrapping_add(mask) >= 0 {
-                return random;
-            }
-            unsigned = self.next(31);
-        }
-    }
-}
+use crate::java::random::JavaRandom;
 
 /// `StringBuilder.appendCodePoint`.
 fn append_code_point(units: &mut Vec<u16>, code_point: u32) {

@@ -35,24 +35,7 @@ impl JavaRandom {
 
     /// `nextInt(bound)` for a positive `bound`.
     pub(crate) fn next_int(&mut self, bound: i32) -> i32 {
-        let mut random = self.next(31);
-        let mask = bound - 1;
-        if bound & mask == 0 {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "Java's `(int) ((bound * (long) r) >> 31)` is below `bound`"
-            )]
-            let value = ((i64::from(bound) * i64::from(random)) >> 31) as i32;
-            return value;
-        }
-        let mut unsigned = random;
-        loop {
-            random = unsigned % bound;
-            if unsigned.wrapping_sub(random).wrapping_add(mask) >= 0 {
-                return random;
-            }
-            unsigned = self.next(31);
-        }
+        todo!("R58 clean-room rewrite")
     }
 
     /// `nextLong()`.

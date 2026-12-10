@@ -100,28 +100,8 @@ fn hexadecimal_digit(unit: u16) -> Option<i32> {
 
 /// `Integer.parseInt(text, 16)` of four units.
 fn parse_hexadecimal(text: &[u16]) -> AnalysisResult<i32> {
-    let failure = || -> AnalysisResult<i32> {
-        Err(JavaException::with_units(
-            "java.lang.NumberFormatException",
-            &quoted("For input string: \"", text, "\" under radix 16"),
-        )
-        .into())
-    };
-    let (negative, digits) = match text[0] {
-        0x2d => (true, &text[1..]),
-        0x2b => (false, &text[1..]),
-        unit if unit < 0x30 => return failure(),
-        _ => (false, text),
-    };
-    let mut value = 0;
-    for &unit in digits {
-        let Some(digit) = hexadecimal_digit(unit) else {
-            return failure();
-        };
-        value = value * 16 + digit;
+        todo!("R29b clean-room rewrite")
     }
-    Ok(if negative { -value } else { value })
-}
 
 /// `parseString(s)`.
 fn parse_string(text: &[u16]) -> AnalysisResult<Vec<u16>> {
