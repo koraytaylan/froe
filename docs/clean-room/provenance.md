@@ -18,11 +18,11 @@ wait for the package to land.
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the pool-tracking region (inventory R41b) cut blind and rewritten in the follow-up session, review pending (see WP13) |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the pool-tracking region (inventory R41b) cut blind and rewritten in the follow-up session, and that rewrite and the C4 limit code reviewed clean (dirty-room analyst, 2026-12-11; see WP13) |
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | Pending |
+| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11 (see "WP12 follow-up"); its review is pending |
 
 ## Detail template
 
@@ -1101,6 +1101,24 @@ Copy this section for each work package.
     `read_ucs2`. A stale position becoming visible is refused (`tika`:
     `JvmHistory`; HX: `Unsupported`). `pool.tsv`, the decoder corpus and
     the HX reader vectors pass unchanged.
+- **Similarity review of the follow-up (process.md §6):** clean. Done on
+  2026-12-11 by the dirty-room analyst session.
+  - **Reviewed:** the R41b rewrite (`tika/xml/{state,entity,input}.rs`
+    `Contents`, `filled`, `pooled`; `HX/reads.rs` `Pairing`, `read_ucs2`)
+    and the C4 size and node limit code (`HX/limits.rs` and its hooks in
+    `HX/{input,loads,content,declarations,document,reads}.rs`).
+  - **Compared against:** the removed R41b region as of `8cfec10^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R41 rows.
+  - **Result:** no region needs an independent rewrite. The pool tracking
+    is a new design from spec-jdk-xml §3.4 and §4; the limit code follows
+    the probe findings (questions/wp13.md, §6 rows) and spec §2.2–§2.4.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the §6 and §3.2
+  rows of `questions/wp13.md` folded into spec-jdk-xml §2.1 (table),
+  §2.3, §2.4 and §6: the C4 sizes and node count are modelled, with their
+  messages, counting points and the known location residual; C3 messages
+  stay keys (unobservable).
 
 ## WP14 — Class-name validation and platform-loader resources (R43–R44)
 
@@ -1606,6 +1624,88 @@ Copy this section for each work package.
   `image_cases.rs`, `vector_cases.rs`, `sweep.rs`, `image.rs`,
   `mapping-image-files`/`image-file-exists`, `tika_mime_tests` and the
   CND/template URI tests.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6): one finding.** Done on 2026-12-11
+  by the dirty-room analyst session.
+  - **Reviewed:** `java/net/{mod,uri,url,resolve,escape,chars,integer,file}.rs`,
+    `tika/mime/uri.rs`, the rebuilt `HX/{external,jrt}.rs`, and the
+    changed call sites in `HX/system_id.rs`, `HX/xerces_uri.rs`,
+    `custom/image_files.rs` and `custom/image.rs`.
+  - **Compared against:** the deleted R35–R40 ports as of `7ee875f^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R35–R40
+    rows.
+  - **Clean:** everything except one region of `java/net/uri.rs`. The
+    character classes are stated from RFC 2396 and spec §2.2, with no
+    copied tables. Parsing, resolution, decoding, `URL` parsing and
+    opening follow the spec's steps, the probe findings and the callers'
+    API. `HX/jrt.rs` follows froe's own data format
+    (`data/image/jrt/README.md`) and the kept `custom/image.rs`.
+  - **Finding: rewrite the IPv6 literal parser in `java/net/uri.rs`
+    (`ipv6`, `after_gap`, `hex_sequence`) independently.** Its
+    decomposition and control structure follow earlier code beyond what
+    spec §2.4 and the probe log give. No observable behaviour is known to
+    be wrong: every reason and index it produces is pinned by the probe
+    corpora (`questions/wp12.md`, "Points settled by probe").
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+  - **Action:** a fresh clean-room session that has not read the region
+    rewrites it from spec §2.4 and the probe log, keeping the `uri*.tsv.gz`
+    vectors passing. The rest of WP12 stands.
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the four
+  corrections and the probe findings of `questions/wp12.md` folded into
+  spec-java-net-uri-url §1 (current paths), §2.4, §2.7, §3 and §9.
+
+### WP12 follow-up — IPv6 literal parser rewrite (inventory R35b)
+
+- **Spec:** spec-java-net-uri-url.md §2.4 ("Rewrite scope (inventory
+  R35b)") and `questions/wp12.md` ("Points settled by probe").
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-11, on base `f03ccde`. The session had not read the region
+  before.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `provenance.md` was read in its
+  current form only; the git history of `java/net/uri.rs` was not viewed.
+- **Cut:** commit `ad9eecbe` (`refactor(net): cut the IPv6 literal parser
+  from the URI parser for the clean-room rewrite (R35b)`) removed `ipv6`,
+  `after_gap`, `hex_sequence`, `hex_digits` and `at_gap` (108 lines) with a
+  script that located each function by its signature line and matching
+  closing brace and printed only line numbers and counts; their bodies
+  were never displayed. Only then was the rest of `uri.rs` (the callers:
+  `ipv6_reference`, `dotted_quad`, `server`) read, plus `java/net/url.rs`.
+- **Inputs read besides the spec:** RFC 2373 §2.2, RFC 2732; the WP12
+  vectors (as data) and the new probe output.
+- **Design:** `ipv6_address` cuts the literal at its first `::` into a head
+  and a tail, splits each on `:` into pieces (`pieces`), and checks every
+  piece by its place (`Piece::Head`/`Piece::Tail`, first or not) in
+  `ipv6_piece`, which returns the bytes it stands for (2 per group, 4 for
+  the final dotted quad, read by the kept `dotted_quad`); the total is
+  compared with 16 at the end. Shape modelled on `url.rs`'s
+  `ipv6_pieces`.
+- **Renames (review follow-up):** `url.rs` `is_valid_protocol` →
+  `is_protocol_name`; `uri.rs` `Parser` → `UriScan`.
+- **Questions asked:** none; the probe findings are in `questions/wp12.md`
+  ("Follow-up: the IPv6 literal (R35b rewrite)").
+- **Probe program:** `NetProbe.java` gained the public-API-only modes
+  `uri-ipv6` and `uri-ipv6-fuzz SEED COUNT`.
+- **Vector files** (in `wp12-java-net/vectors.manifest`):
+  - `uri-ipv6.tsv.gz`: 21,804 cases — group counts 0–9 at every `::`
+    position (and none), a second `::` at every later position, a final
+    dotted quad, 54 malformed or edge tokens (hex lengths, bad hex, dotted
+    quads good/short/long/over 255/overflowing, stray `.`, `%`, `]`, `/`,
+    non-ASCII) at every group position of every shape, 24 scopes after 8
+    addresses, and every prefix and suffix of 6 literals, each in two
+    wrappers (`//[…]/`, `s://u@[…]:8/p`);
+  - `uri-ipv6-fuzz-seed-20261211.tsv.gz`: 20,000 seeded random literals.
+- **Local parity corpus (not committed):** `uri-ipv6-fuzz 7 200000`
+  (200,000 cases): 0 divergent fields, through
+  `java::net::tests::the_local_parity_corpus_matches_the_image`.
+- **Existing vectors:** every WP12 vector file (`uri`, `uri-sweep-*`,
+  `uri-fuzz`, `resolve`, `resolve-fuzz`, `url*`, `open*`, `file`,
+  `parse-int`) passes unchanged.
 - **Contamination incidents:** none.
 - **Similarity review:** pending.
 

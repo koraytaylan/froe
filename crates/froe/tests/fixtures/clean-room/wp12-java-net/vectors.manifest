@@ -7,6 +7,8 @@ NetProbe.java  uri-sweep-0300-ffff-step-251.tsv.gz     uri-sweep 300 ffff 251
 NetProbe.java  uri-fuzz-seed-20261210.tsv.gz           uri-fuzz 20261210 20000
 NetProbe.java  uri-lone.tsv.gz                         uri-lone
 NetProbe.java  uri-supplementary-step-4099.tsv.gz      uri-supplementary 10000 10ffff 4099
+NetProbe.java  uri-ipv6.tsv.gz                         uri-ipv6
+NetProbe.java  uri-ipv6-fuzz-seed-20261211.tsv.gz      uri-ipv6-fuzz 20261211 20000
 NetProbe.java  resolve.tsv.gz                          resolve
 NetProbe.java  resolve-fuzz-seed-20261210.tsv.gz       resolve-fuzz 20261210 20000
 NetProbe.java  url.tsv.gz                              url

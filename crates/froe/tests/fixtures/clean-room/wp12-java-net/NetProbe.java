@@ -11,6 +11,8 @@
 //   java NetProbe.java uri                       hand-picked URI strings
 //   java NetProbe.java uri-sweep FROM TO STEP    every unit FROM..TO (STEP) in each context
 //   java NetProbe.java uri-fuzz SEED COUNT       seeded random URI strings
+//   java NetProbe.java uri-ipv6                  IPv6 literal grid (R35b)
+//   java NetProbe.java uri-ipv6-fuzz SEED COUNT  seeded random IPv6 literals
 //   java NetProbe.java resolve                   hand-picked base/child grid
 //   java NetProbe.java resolve-fuzz SEED COUNT   seeded random base/child pairs
 //   java NetProbe.java url                       hand-picked URL specs
@@ -63,6 +65,17 @@ public class NetProbe {
                     int count = Integer.parseInt(arguments[2]);
                     for (int index = 0; index < count; index++) {
                         uri(vectors, "fuzz/" + index, randomUri(random));
+                    }
+                }
+                case "uri-ipv6" -> ipv6Grid(vectors);
+                case "uri-ipv6-fuzz" -> {
+                    long seed = Long.parseLong(arguments[1]);
+                    vectors.metadata("seed", Long.toString(seed));
+                    vectors.metadata("generator", "uri-ipv6/SplittableRandom");
+                    SplittableRandom random = new SplittableRandom(seed);
+                    int count = Integer.parseInt(arguments[2]);
+                    for (int index = 0; index < count; index++) {
+                        uri(vectors, "ipv6-fuzz/" + index, randomIpv6(random));
                     }
                 }
                 case "resolve" -> resolveHandPicked(vectors);
@@ -214,6 +227,164 @@ public class NetProbe {
                 uri(vectors, "sweep/" + String.format("%04x", unit) + "/" + context, text);
             }
         }
+    }
+
+    // ---- URI: IPv6 literals (R35b) ----
+
+    /** The wrappers an address is probed in; `%s` is the text between the brackets. */
+    static final String[] IPV6_WRAPPERS = {"//[%s]/", "s://u@[%s]:8/p"};
+
+    static void ipv6(Vectors vectors, String caseId, String address) {
+        for (int wrapper = 0; wrapper < IPV6_WRAPPERS.length; wrapper++) {
+            uri(vectors, "ipv6/" + caseId + "/" + wrapper,
+                IPV6_WRAPPERS[wrapper].replace("%s", address));
+        }
+    }
+
+    /** `count` groups, the group at `index` (when in range) replaced by `token`. */
+    static List<String> ipv6Groups(int count, int index, String token) {
+        List<String> groups = new ArrayList<>();
+        for (int at = 0; at < count; at++) {
+            groups.add(at == index ? token : Integer.toHexString(at + 1) + "a".repeat(at % 4));
+        }
+        return groups;
+    }
+
+    /** The groups joined by `:`, with `::` before group `gap` and before group `second`. */
+    static String ipv6Join(List<String> groups, int gap, int second) {
+        StringBuilder out = new StringBuilder();
+        for (int at = 0; at <= groups.size(); at++) {
+            if (at == gap || at == second) {
+                out.append("::");
+            } else if (at > 0 && at < groups.size()) {
+                out.append(':');
+            }
+            if (at < groups.size()) {
+                out.append(groups.get(at));
+            }
+        }
+        return out.toString();
+    }
+
+    static final String[] IPV6_TOKENS = {
+        "0", "f", "ffff", "FfFf", "0ffff", "00000", "fffff", "10000", "000000001", "g", "1g", "g1",
+        "", "1.2.3.4", "0.0.0.0", "255.255.255.255", "256.1.1.1", "1.256.1.1", "1.2.3.256",
+        "99999999999.1.1.1", "1.2.3", "1.2.3.4.5", "1..2.3", ".1.2.3", "1.2.3.", "1.2.3.4x",
+        "x.1.2.3", "01.2.3.4", "1.2.3.04", "0001.2.3.4", "1.2.3.4.", "1.2.3.4:1", "a.1.2.3",
+        "1.2.a.3", "1.2.3.a", "1.2.3.4%", "%", "-", "+1", " ", "\u0661", "\uff11", "\u00e9", "]",
+        "[", "/", "@", "1.2.3.4.5.6", "1.2", "1", "12.34.56.78", "1:2", "1.", "."
+    };
+
+    static final String[] IPV6_SCOPES = {
+        "", "%", "%a", "%eth0", "%a.b_c", "%A9", "%-", "%a-b", "%%", "%a%", "%a%b", "%\u00e9",
+        "%:", "%a:b", "%[", "%]", "%@", "%/", "%.", "%_", "%1.2.3.4", "%::1", "% ", "%%41"
+    };
+
+    static final String[] IPV6_LITERALS = {
+        "", ":", "::", ":::", "::::", "1::2::3", "1:::2", ":::1", "1:::", "::1::", ":1", "1:", ":1:2",
+        "1:2:", ":1::", "::1:", "1::2:", ":1::2", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8:9", "::1.2.3.4",
+        "::ffff:1.2.3.4", "1:2:3:4:5:6:1.2.3.4", "1:2:3:4:5:6:7:1.2.3.4", "1.2.3.4", "1.2.3.4::",
+        "1.2.3.4::1", "::1.2.3.4:1", "::1.2.3.4.5", "1:2:3:4:5:1.2.3.4", "::1:2:3:4:5:1.2.3.4",
+        "::1:2:3:4:5:6:1.2.3.4", "1::1.2.3.4", "1:2:3:4:5:6:7::", "::1:2:3:4:5:6:7", "1:2:3:4::5:6:7",
+        "1:2:3:4:5:6:7:8::", "::1:2:3:4:5:6:7:8", "1:2:3:4::5:6:7:8", "12345::", "::12345", "g::",
+        "::g", "fffff::", "0000f::", "::1.2.3.4%a", "v1.x", "%x", "%", "::%", "1%a", "1.2.3.4%a",
+        "::1.2.3.4:", "::1.2.3.4.", "::.1.2.3.4", "1:2:3:4:5:6:7:8%a", "::0:0:0:0:0:0:0", "0::0"
+    };
+
+    static void ipv6Grid(Vectors vectors) {
+        for (String literal : IPV6_LITERALS) {
+            ipv6(vectors, "literal/" + hex16(literal), literal);
+        }
+        // Every group count 0..9 and every gap position (or none); the same
+        // with a dotted quad for the last group; and a second gap anywhere.
+        for (int count = 0; count <= 9; count++) {
+            for (int gap = -1; gap <= count; gap++) {
+                List<String> groups = ipv6Groups(count, -1, "");
+                ipv6(vectors, "shape/" + count + "/" + gap, ipv6Join(groups, gap, -1));
+                for (int second = gap + 1; gap >= 0 && second <= count; second++) {
+                    ipv6(vectors, "twogaps/" + count + "/" + gap + "/" + second,
+                        ipv6Join(groups, gap, second));
+                }
+                if (count > 0) {
+                    groups.set(count - 1, "1.2.3.4");
+                    ipv6(vectors, "quad/" + count + "/" + gap, ipv6Join(groups, gap, -1));
+                }
+            }
+        }
+        // Every token at every group position, for counts 1..9 and every gap.
+        for (int count = 1; count <= 9; count++) {
+            for (int gap = -1; gap <= count; gap++) {
+                for (int index = 0; index < count; index++) {
+                    for (int token = 0; token < IPV6_TOKENS.length; token++) {
+                        String text = ipv6Join(ipv6Groups(count, index, IPV6_TOKENS[token]), gap, -1);
+                        uri(vectors, "ipv6/token/" + count + "/" + gap + "/" + index + "/" + token,
+                            IPV6_WRAPPERS[(count + gap + index + token) & 1].replace("%s", text));
+                    }
+                }
+            }
+        }
+        // Scopes after valid and invalid addresses.
+        String[] bases = {"::1", "1:2:3:4:5:6:7:8", "::1.2.3.4", "1::", "", "1:2", "g::", "::1.2.3"};
+        for (int base = 0; base < bases.length; base++) {
+            for (int scope = 0; scope < IPV6_SCOPES.length; scope++) {
+                ipv6(vectors, "scope/" + base + "/" + scope, bases[base] + IPV6_SCOPES[scope]);
+            }
+        }
+        // Every prefix and suffix of some literals.
+        String[] whole = {
+            "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:1.2.3.4", "::ffff:255.255.255.255", "abcd::ef01:2345",
+            "1::1.2.3.4%eth0", "ffff:ffff::ffff:ffff:ffff"
+        };
+        for (int text = 0; text < whole.length; text++) {
+            String literal = whole[text];
+            for (int cut = 0; cut <= literal.length(); cut++) {
+                ipv6(vectors, "prefix/" + text + "/" + cut, literal.substring(0, cut));
+                ipv6(vectors, "suffix/" + text + "/" + cut, literal.substring(cut));
+            }
+        }
+    }
+
+    static String randomIpv6Piece(SplittableRandom random) {
+        return switch (random.nextInt(14)) {
+            case 0, 1, 2, 3 -> randomText(random, "0123456789abcdefABCDEF", 4, 0);
+            case 4 -> randomText(random, "0123456789abcdef", 7, 0);
+            case 5 -> random.nextInt(256) + "." + random.nextInt(256) + "." + random.nextInt(256)
+                + "." + random.nextInt(256);
+            case 6 -> randomText(random, "0123456789.", 12, 0);
+            case 7 -> randomText(random, "0123456789abcdef.:", 8, 0);
+            case 8 -> randomText(random, "019af.:%g", 5, 20);
+            case 9 -> random.nextInt(300) + "." + random.nextInt(300) + "." + random.nextInt(300)
+                + (random.nextBoolean() ? "." + random.nextInt(1000) : "");
+            case 10 -> randomChar(random);
+            case 11 -> "";
+            default -> randomText(random, "0f", 2, 0);
+        };
+    }
+
+    static String randomIpv6(SplittableRandom random) {
+        StringBuilder out = new StringBuilder();
+        int count = random.nextInt(11);
+        int gap = random.nextInt(3) == 0 ? -1 : random.nextInt(count + 1);
+        for (int at = 0; at <= count; at++) {
+            if (at == gap) {
+                out.append("::");
+            } else if (at > 0 && at < count) {
+                out.append(random.nextInt(30) == 0 ? "::" : ":");
+            }
+            if (at < count) {
+                out.append(randomIpv6Piece(random));
+            }
+        }
+        if (random.nextInt(5) == 0) {
+            out.append('%').append(randomText(random, "aZ09._-%:", 4, 10));
+        }
+        String address = random.nextInt(6) == 0 ? mutate(random, out.toString()) : out.toString();
+        return switch (random.nextInt(6)) {
+            case 0 -> "s://u@[" + address + "]:8/p";
+            case 1 -> "x://[" + address + "]#f";
+            case 2 -> "//[" + address + "]";
+            default -> "//[" + address + "]/";
+        };
     }
 
     static void uriHandPicked(Vectors vectors) {

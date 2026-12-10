@@ -56,9 +56,9 @@ image's `/opt/java/openjdk/conf/jaxp.properties` sets (non-comment lines):
 |---|---|---|---|---|
 | entity expansions `jdk.xml.entityExpansionLimit` | **20** (set by Tika) | 64,000 (default; fails at the 64,000th, §3.1) | 64,000 (default; modelled, §6) | `EntityExpansionLimit` |
 | attributes per element `jdk.xml.elementAttributeLimit` | 10,000 | 10,000 | 10,000 (modelled, §6) | `ElementAttributeLimit` |
-| total entity size `jdk.xml.totalEntitySizeLimit` | 50,000,000 | 50,000,000 | 50,000,000 (refused where reachable, §6) | `TotalEntitySizeLimit` |
-| single parameter entity `jdk.xml.maxParameterEntitySizeLimit` | 1,000,000 | 1,000,000 | 1,000,000 (refused where reachable, §6) | `MaxEntitySizeLimit` |
-| general entity replacement `jdk.xml.entityReplacementLimit` | 3,000,000 | 3,000,000 | 3,000,000 (refused where reachable, §6) | `EntityReplacementLimit` |
+| total entity size `jdk.xml.totalEntitySizeLimit` | 50,000,000 | 50,000,000 | 50,000,000 (modelled, §2.2) | `TotalEntitySizeLimit` |
+| single parameter entity `jdk.xml.maxParameterEntitySizeLimit` | 1,000,000 | 1,000,000 | 1,000,000 (modelled, §2.2) | `MaxEntitySizeLimit` |
+| general entity replacement `jdk.xml.entityReplacementLimit` | 3,000,000 | 3,000,000 | 3,000,000 (modelled, §2.2) | `EntityReplacementLimit` |
 | name length `jdk.xml.maxXMLNameLimit` | 1,000 | 1,000 | **1,000, set by `jaxp.properties`** | `MaxXMLNameLimit` |
 | single general entity size `jdk.xml.maxGeneralEntitySizeLimit` | 0 = unlimited (still adds to the total) | same | same | — |
 | element depth `jdk.xml.maxElementDepth` | 0 = unlimited | same | same | — |
@@ -118,9 +118,14 @@ the counting and comparison:
 - C1/C2/C3: froe exposes only the error *key* (table above); the message
   text is not reproduced.
 - C4: the full message is reproduced, with line and column (Xerces'
-  location rules, Apache side). The name, expansion and attribute
-  limits are modelled; the size and replacement limits are refused where
-  a grammar could reach them (§6).
+  location rules, Apache side). Every limit is modelled, message and
+  location included; nothing is refused (WP13 follow-up; one known
+  location residual, §6).
+- C3: the error text stays as keys. It is unobservable: the only `StAX`
+  caller is the PDF XFA extraction, whose failure text reaches only the
+  `X-TIKA:EXCEPTION:warn` metadata value; the extraction head output
+  records the number of values per name, not their text, and the indexer
+  reads back only `Content-Type` (questions/wp13.md, §3.2 row).
 
 ### 2.4 The limit message (C4)
 
@@ -149,6 +154,39 @@ Arguments, observable:
   "10,000" is the limit imposed by the JDK.` (two spaces after the
   colon), right after the 10,001st attribute, with the document's system
   identifier.
+
+The size and node messages (C4, probes `reduced`, `large`, `nodes`,
+`c4fuzz`; `{3}` is `FEATURE_SECURE_PROCESSING` for the plain parser,
+`system property` under lowered values):
+
+- `JAXP00010004: The accumulated size of entities is "X" that exceeded the "L" limit set by "S".`
+- `JAXP00010003: The length of entity "%p" is "X" that exceeds the "L" limit set by "S".`
+  (a parameter entity is named with its `%`).
+- `JAXP00010007: The total number of nodes in entity references is "X" that is over the limit "L" set by "S".`
+
+Where they fire (C4, probed; questions/wp13.md §6 rows):
+
+- **Accumulated size.** An internal entity is read in loads of at most 64
+  units into a 1,024-unit buffer. The size grows by what each scanner call
+  read and is checked at the end of the call (a name, a content run, a
+  literal, a data run, a skipped string; one unit for a single
+  character). Reference syntax (`&`, `#`, `;`, character-reference digits,
+  the entity name in content) is not counted; in attribute values the
+  entity name is. A built-in reference adds 1 (2 for `>` and `"` in
+  attribute values); a character reference adds its units inside a
+  general entity only. Skipped spaces add the buffer distance from the
+  previous space, negative across a load. The total restarts after the
+  internal subset. Declared values count per literal call, a surrogate
+  pair as 1.
+- **Nodes.** Element and attribute names, character and built-in
+  references (after the `;`), comments, PIs and CDATA sections (at their
+  end), and character runs: checked after the following `<` (`</` for an
+  end tag) or `&` is consumed; a run that reached the entity's end
+  continues into the parent and counts only if the parent is a general
+  entity. End tags are not nodes.
+- **Location** after a line end between two literal reads of an entity
+  value: column 2 when more of the value follows, column 1 when the
+  stream ends there (`Premature end of file.`).
 
 ## 3. The SJSXP StAX reader (C3)
 
@@ -259,13 +297,13 @@ involved (see `crates/froe/tests/fixtures/tika/xml/README.md`, `SaxDump.java`).
 ## 6. Risks and notes
 
 - **C4 reaches every limit** (probe `cases`, `c4/*`; the plain parser
-  names `FEATURE_SECURE_PROCESSING` in the size messages). Expansions and
-  attributes per element are modelled exactly, message and location
-  included. The sizes and the replacement count, whose failure points
-  hang on how the scanners report what they read, are refused
-  (`Unsupported`) once a grammar's general entities start more than
-  3,000,000 units in all, a parameter entity is declared with more than
-  1,000,000 units, or the declared values pass 50,000,000.
+  names `FEATURE_SECURE_PROCESSING` in the size messages). All of them
+  are modelled, message and location included (§2.4); the former
+  `Unsupported` refusals are gone. **Known residual:** in a local
+  100,000-grammar fuzz run (`c4fuzz 777001 100000`), 41 cases (0.041%)
+  give the right code and value but a column off by 1–2 (twice more): one
+  counting step's timing at some load alignments is not modelled
+  (provenance.md, WP13 follow-up).
 - Tika SAX keeps its limit of 20 across pool resets (froe's doc says
   "checked in the image"); re-verify with probe 2.
 

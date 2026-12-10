@@ -5,8 +5,9 @@
 //! Spec: `docs/clean-room/spec-java-net-uri-url.md` §2; references: RFC
 //! 2396 (§3, Appendix A), RFC 2732, RFC 2373 §2.2 and the `java.net.URI`
 //! Javadoc. Probe corpus: `tests/fixtures/clean-room/wp12-java-net/`
-//! (`uri*.tsv.gz`). Written clean-room; no JDK or prior-port source
-//! consulted.
+//! (`uri*.tsv.gz`, the IPv6 literal also `uri-ipv6*.tsv.gz`). Written
+//! clean-room; no JDK or prior-port source consulted. The IPv6 literal
+//! reader was rewritten by a separate clean-room session (inventory R35b).
 //!
 //! The parse reads the string left to right: a scheme when a `:` comes
 //! before any `/`, `?` or `#`; an opaque part when the scheme is not
@@ -81,7 +82,7 @@ pub(crate) struct Uri {
 impl Uri {
     /// `new URI(text)`.
     pub(crate) fn parse(text: &[u16]) -> Result<Self, UriSyntaxError> {
-        Parser::new(text).parse()
+        UriScan::new(text).parse()
     }
 
     /// `new URI(text)` for Rust text.
@@ -127,13 +128,21 @@ const OPEN: u16 = b'[' as u16;
 const CLOSE: u16 = b']' as u16;
 const HYPHEN: u16 = b'-' as u16;
 
+/// Where a piece of an IPv6 address stands: before the `::` gap (or in
+/// an address without one) or after it, and whether it comes first there.
+#[derive(Clone, Copy)]
+enum Piece {
+    Head { first: bool },
+    Tail { first: bool },
+}
+
 /// One parse of one string.
-struct Parser<'input> {
+struct UriScan<'input> {
     input: &'input [u16],
     uri: Uri,
 }
 
-impl<'input> Parser<'input> {
+impl<'input> UriScan<'input> {
     fn new(input: &'input [u16]) -> Self {
         Self {
             input,
@@ -420,7 +429,7 @@ impl<'input> Parser<'input> {
     /// `%scope`.
     fn ipv6_reference(&self, start: usize, end: usize) -> Result<(), UriSyntaxError> {
         let percent = self.find(start, end, &[PERCENT]);
-        self.ipv6(start, percent)?;
+        self.ipv6_address(start, percent)?;
         if percent < end {
             if percent + 1 == end {
                 return Err(self.fail_without_index("scope id expected"));
@@ -435,112 +444,106 @@ impl<'input> Parser<'input> {
         Ok(())
     }
 
-    fn at_gap(&self, index: usize, end: usize) -> bool {
-        self.at(index, end, COLON) && self.at(index + 1, end, COLON)
-    }
-
-    /// RFC 2373 `IPv6address`, which must take all of `start..end`.
-    fn ipv6(&self, start: usize, end: usize) -> Result<(), UriSyntaxError> {
+    /// The IPv6 address `start..end` (RFC 2373 §2.2 text forms).
+    ///
+    /// The text is cut at its first `::` into a head and a tail, each a
+    /// `:`-separated list of pieces checked left to right (so the first
+    /// fault in reading order is the one reported); the bytes the pieces
+    /// stand for are added up and compared with 16 once every piece is
+    /// good.
+    fn ipv6_address(&self, start: usize, end: usize) -> Result<(), UriSyntaxError> {
+        let gap = (start..end.saturating_sub(1))
+            .find(|&index| self.input[index] == COLON && self.input[index + 1] == COLON);
+        let head_end = gap.unwrap_or(end);
+        // A good dotted quad runs to `end` and holds no `:`, so it is
+        // always the last piece read.
         let mut bytes = 0;
-        let mut compressed = false;
-        let at = match self.hex_sequence(start, end, &mut bytes)? {
-            Some(stop) if self.at_gap(stop, end) => {
-                compressed = true;
-                self.after_gap(stop + 2, end, &mut bytes)?
+        if head_end > start {
+            for (number, (from, to)) in self.pieces(start, head_end).enumerate() {
+                let piece = Piece::Head { first: number == 0 };
+                bytes += self.ipv6_piece(start, from, to, end, piece)?;
             }
-            Some(stop) if self.at(stop, end, COLON) => {
-                bytes += 4;
-                self.dotted_quad(stop + 1, end, "Expected IPv4 address")?
+        } else if gap.is_none() {
+            return Err(self.fail("Malformed IPv6 address", start));
+        }
+        if let Some(gap) = gap {
+            let tail_start = gap + 2;
+            if tail_start < end {
+                for (number, (from, to)) in self.pieces(tail_start, end).enumerate() {
+                    let piece = Piece::Tail { first: number == 0 };
+                    bytes += self.ipv6_piece(start, from, to, end, piece)?;
+                }
             }
-            Some(stop) => stop,
-            None if self.at_gap(start, end) => {
-                compressed = true;
-                self.after_gap(start + 2, end, &mut bytes)?
-            }
-            None => return Err(self.fail("Malformed IPv6 address", start)),
+        }
+        let reason = match (bytes, gap) {
+            (17.., _) => "IPv6 address too long",
+            (16, Some(_)) => "Malformed IPv6 address",
+            (..16, None) => "IPv6 address too short",
+            _ => return Ok(()),
         };
-        if at < end {
-            return Err(self.fail("Malformed IPv6 address", start));
-        }
-        if bytes > 16 {
-            return Err(self.fail("IPv6 address too long", start));
-        }
-        if !compressed && bytes < 16 {
-            return Err(self.fail("IPv6 address too short", start));
-        }
-        if compressed && bytes == 16 {
-            return Err(self.fail("Malformed IPv6 address", start));
-        }
-        Ok(())
+        Err(self.fail(reason, start))
     }
 
-    /// What follows `::`: nothing, hex pieces, hex pieces and an IPv4
-    /// address, or an IPv4 address.
-    fn after_gap(
+    /// The `(from, to)` bounds of the `:`-separated pieces of `start..end`.
+    fn pieces(&self, start: usize, end: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let mut from = Some(start);
+        std::iter::from_fn(move || {
+            let begin = from?;
+            let stop = self.find(begin, end, &[COLON]);
+            from = (stop < end).then_some(stop + 1);
+            Some((begin, stop))
+        })
+    }
+
+    /// One piece `from..to` of the address `address..end`: how many bytes
+    /// it stands for. A dotted quad is read from `from` to `end`.
+    fn ipv6_piece(
         &self,
-        start: usize,
+        address: usize,
+        from: usize,
+        to: usize,
         end: usize,
-        bytes: &mut usize,
+        piece: Piece,
     ) -> Result<usize, UriSyntaxError> {
-        const EXPECTED: &str = "Expected hex digits or IPv4 address";
-        if start == end {
-            return Ok(start);
-        }
-        match self.hex_sequence(start, end, bytes)? {
-            Some(stop) if self.at(stop, end, COLON) => {
-                *bytes += 4;
-                self.dotted_quad(stop + 1, end, EXPECTED)
-            }
-            Some(stop) => Ok(stop),
-            None => {
-                *bytes += 4;
-                self.dotted_quad(start, end, EXPECTED)
-            }
-        }
-    }
-
-    /// The end of the hex digits from `start`.
-    fn hex_digits(&self, start: usize, end: usize) -> usize {
-        (start..end)
+        let digits = (from..to)
             .find(|&index| !is_hex(self.input[index]))
-            .unwrap_or(end)
-    }
-
-    /// `hex4 *(":" hex4)` from `start`, stopping before `::` and before a
-    /// `:` that introduces an IPv4 address; `None` when `start` holds no
-    /// hex piece (or the first piece is an IPv4 address). Counts two bytes
-    /// a piece.
-    fn hex_sequence(
-        &self,
-        start: usize,
-        end: usize,
-        bytes: &mut usize,
-    ) -> Result<Option<usize>, UriSyntaxError> {
-        let stop = self.hex_digits(start, end);
-        if stop == start || self.at(stop, end, DOT) {
-            return Ok(None);
+            .unwrap_or(to);
+        let dot_follows = self.at(digits, to, DOT);
+        // A dotted quad may stand anywhere but first; right after the gap
+        // it may even start with its dot.
+        let quad = match piece {
+            Piece::Head { first: true } => false,
+            Piece::Tail { first: true } => dot_follows,
+            _ => dot_follows && digits > from,
+        };
+        if quad {
+            let reason = match piece {
+                Piece::Head { .. } => "Expected IPv4 address",
+                Piece::Tail { .. } => "Expected hex digits or IPv4 address",
+            };
+            self.dotted_quad(from, end, reason)?;
+            return Ok(4);
         }
-        if stop - start > 4 {
-            return Err(self.fail("IPv6 hexadecimal digit sequence too long", start));
+        if digits == from || (dot_follows && matches!(piece, Piece::Head { first: true })) {
+            return Err(match piece {
+                Piece::Head { first: true } => self.fail("Malformed IPv6 address", address),
+                Piece::Tail { first: true } => {
+                    self.fail("Expected hex digits or IPv4 address", from)
+                }
+                // An empty piece before another `:` is a second gap.
+                Piece::Tail { first: false } if from == to && to < end => {
+                    self.fail("Expected hex digits or IPv4 address", from)
+                }
+                _ => self.fail("Expected digits for an IPv6 address", from),
+            });
         }
-        *bytes += 2;
-        let mut at = stop;
-        while self.at(at, end, COLON) && !self.at_gap(at, end) {
-            let piece = at + 1;
-            let stop = self.hex_digits(piece, end);
-            if stop == piece {
-                return Err(self.fail("Expected digits for an IPv6 address", piece));
-            }
-            if self.at(stop, end, DOT) {
-                break;
-            }
-            if stop - piece > 4 {
-                return Err(self.fail("IPv6 hexadecimal digit sequence too long", piece));
-            }
-            *bytes += 2;
-            at = stop;
+        if digits - from > 4 {
+            return Err(self.fail("IPv6 hexadecimal digit sequence too long", from));
         }
-        Ok(Some(at))
+        if digits < to {
+            return Err(self.fail("Malformed IPv6 address", address));
+        }
+        Ok(2)
     }
 
     /// A dotted quad that must take all of `start..end`: when the units
