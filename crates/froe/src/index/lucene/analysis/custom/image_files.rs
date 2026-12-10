@@ -34,21 +34,3 @@ pub(crate) fn file_exists(name: &[u16]) -> Result<bool, HostDependent> {
     }
     exists(&normalized).map_err(|ContainerDependent(path)| HostDependent(path))
 }
-
-/// `UnixFileSystem.normalize`: repeated `/` collapsed, a trailing `/`
-/// removed (but not from `/` itself).
-fn normalize(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    let mut previous_slash = false;
-    for character in path.chars() {
-        if character == '/' && previous_slash {
-            continue;
-        }
-        previous_slash = character == '/';
-        out.push(character);
-    }
-    if out.len() > 1 && out.ends_with('/') {
-        out.pop();
-    }
-    out
-}
