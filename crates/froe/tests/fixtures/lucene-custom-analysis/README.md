@@ -75,11 +75,11 @@ them in `FULL_VECTORS`:
 * Data extractors, whose outputs are checked into `custom/data/` (the JDK-derived ones into
   `custom/data/jdk/`, see its README):
   `ThaiBreakData.java` (the Thai break-iterator data, see
-  `docs/analysis/lucene-thai-word-filter.md`), `CollationData.java` (the
-  JDK 21 collation rules of every locale bundle, plus `collation-locales.txt`, the
-  image's bundle resolution for 8680 locale triples; see
-  `docs/analysis/lucene-collation.md`; it no longer writes the normalization
-  data, which `crates/froe/src/java/unicode/` replaced),
+  `docs/analysis/lucene-thai-word-filter.md`). `CollationData.java`, which
+  wrote the collation rules and `collation-locales.txt` (the image's bundle
+  resolution for 8680 locale triples, kept as a vector file), was removed by
+  the WP9 clean-room rewrite; the rules are now dumped through the public API
+  by `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`;
   `jflex_tables.py` (the JFlex scanner tables from the 4.7.2 generated
   sources), `gen_ascii_folding.py` (`ASCIIFoldingFilter`'s mapping) and
   `gen_analyzer_words.py` (the stop-word arrays of the German, French and

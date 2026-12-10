@@ -22,6 +22,7 @@ wait for the package to land.
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Pending |
+| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | Pending |
 
 ## Detail template
 
@@ -1196,4 +1197,114 @@ Copy this section for each work package.
   expectation (spec §5). `tika_midi_tests` (563 vectors) and
   `tika_audio_tests` (581 vectors) pass unchanged.
 - **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP9 — `java.text.Collator` (R19–R23)
+
+- **Spec:** `spec-java-collator.md`. Built on WP1 (`unicode-foundation.md`,
+  `crate::java::unicode`, through the clean WP1 seam
+  `filters/collation/decomposition.rs`).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10 to 2026-12-11, on base `develop` at `fe6abab`.
+- **Sources consulted:** the spec; process.md, harness.md,
+  unicode-foundation.md and the WP0/WP1 harness and `crate::java::unicode`
+  API; `inventory.md` for the R19–R24 rows (paths, names, callers) and the
+  §4 lists only; the Java SE 21 Javadoc of `java.util.ResourceBundle.Control`
+  (`getCandidateLocales`, fetched) and, from general knowledge, of
+  `Collator`, `RuleBasedCollator`, `CollationElementIterator`,
+  `CollationKey` and `Locale`; black-box probes of the pinned image
+  (below). Callers and kept files were opened by explicit path:
+  `filters/collation/mod.rs` and `collator.rs` (Apache-2.0 Lucene-side
+  code the inventory keeps), `decomposition.rs` (WP1), `custom/error.rs`,
+  `custom/tests/{mod,harness}.rs`, the clean-room harness
+  (`tests/clean_room/`), and the fixture READMEs.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area, apart from the near misses listed under
+  incidents: no OpenJDK source, no body of an R19–R23 file or its history,
+  no quarantined document, no dirty-room tool, and no reflection into JDK
+  internals in probes. The cut-over commit `fa1ed1e`
+  (`chore(clean-room): delete the collator ports (R19-R23) for WP9
+  cut-over`) removed `collation/{locales,pattern,quotation,tables,elements,tests}.rs`,
+  `CollationData.java` and (separately, in this WP's commit)
+  `data/jdk/collation-rules.txt` with `git rm`, unopened. The API was
+  rebuilt from the compiler's errors and the callers.
+- **Questions asked:** none; the points settled by probe and 17
+  corrections to the spec are in `questions/wp9.md`.
+- **New modules** (`crates/froe/src/index/lucene/analysis/custom/filters/collation/`):
+  `prenormalize.rs` (rule pre-normalisation with the JDK's buffer and
+  stale-step faults), `rules.rs` (parser, merge, errors), `table.rs`
+  (orders, contractions, expansions, composed characters, elements),
+  `locales.rs` (resolution and per-tailoring table cache),
+  `collator.rs` (rewritten key building), and `tests.rs` (parity suite).
+  `data/jdk/collation-rules.txt` is replaced by `collation-rules.tsv`
+  (root rules, 30 distinct tailorings, 166 available locales), dumped by
+  `CollatorProbe.java data` through `getRules()` only.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp9-collator/CollatorProbe.java`.
+  It is public API only: `Collator.getInstance`, `getAvailableLocales`,
+  `RuleBasedCollator` (constructor, `getRules`, `clone`, `setStrength`,
+  `setDecomposition`, `getCollationKey`), `CollationKey.toByteArray`,
+  `Locale` and `java.text.Normalizer` (to pick NFKD-changing code
+  points). Exploratory variants of it (rule × text element dumps through
+  `getCollationElementIterator`) were run from the session's scratch
+  directory and are not committed; their findings are in the committed
+  vectors' `EXTRA_RULES`.
+- **Vector files** (all in `wp9-collator/vectors.manifest`):
+  - `collator-hand.tsv.gz`: 28,016 cases: 397 rule sets (333 hand rules
+    covering every relation, reset, prefix reset, expansion, contraction,
+    quoting, `@`, `!`, Thai/Lao, supplementary and composed characters
+    and the errors; 61 extra rules for supplementary slots, ignorables,
+    resets with extensions, the Romanian placement, unpaired surrogates,
+    empty rules, the reset anchor and the entry standing in after an
+    expanding reset, extension values and shared composed entries; `s300`/`t300`/`i300` for counters past 255), each
+    built and then keyed for 77 texts (300 for the counters) at
+    4 strengths × 3 decompositions;
+  - `collator-faults.tsv.gz`: 7,588 builds: the pre-normalisation growth
+    grid and the supplementary stale-step grid;
+  - `collator-display.tsv.gz`: 22,628 builds: the message quoting of a
+    sampled set of BMP units (everything below U+0800, every fourth unit,
+    space characters, surrogate edges) in two rule shapes;
+  - `collator-points.tsv.gz`: 23,989 cases: the root collator's TERTIARY
+    key at NO and FULL decomposition for the same BMP sample, every
+    0x101st supplementary code point and every NFKD-changing
+    supplementary code point;
+  - `collator-locales.tsv.gz`: 10,790 cases: every available locale's
+    defaults and 65 texts × 12 keys;
+  - `collator-tailorings.tsv.gz`: 7,462 cases: per distinct tailoring, up
+    to 600 texts built from the code points it names;
+  - `collator-fuzz-seed-20261213.tsv.gz`: 6,810 cases from 3,000 seeded
+    rule sets (seed 20261213) with 3 texts each.
+  Plus `collation-locales.txt` (8,680 resolution triples, kept) and the
+  unchanged analyzer fixtures `collation` (121 cases) and
+  `collation-locales` (143 cases).
+- **Full local parity corpus (not committed):** `CollatorProbe.java fuzz
+  <seed> 250000` for seeds 3001–3004 (1,000,000 rule sets, 2,262,532
+  cases) plus `display all` (78,080 cases) and `points all` (101,268
+  cases), run through `FROE_WP9_VECTORS=<files> cargo test -p froe --lib
+  collation::tests::local_vectors -- --nocapture`. The first pass found
+  five behaviours the committed vectors had missed (the reset anchor,
+  the entry standing in after an expanding reset, extension values
+  taken at build time, composed characters sharing their decomposition's
+  entry, adjacency against the stand-in); after fixing them all
+  2,441,880 cases match. Two fresh seeds (3005, 3006), never used for
+  fitting, were run afterwards as a hold-out: all 1,131,065 cases match.
+- **Divergences:** none known. Fitted points that the vectors cover only
+  thinly are listed as residual risks in the report: the merge rules
+  around expanding resets were found late (by the full fuzz run) and
+  rest on a few dozen hand cases plus the fuzz; the size the pre-normalisation
+  buffer grows to (never observable: the largest expansion is 4×);
+  whether planes 4 and above alias the BMP as `& 0x3FFFF` implies for
+  U+4xxxx (untested; no locale names such code points).
+- **Tests replaced:** the deleted `collation/tests.rs` (unopened) is
+  replaced by a new `tests.rs`: the seven vector files above, the 8,680
+  resolution triples, U+11938 coverage, and two env-gated helpers
+  (`FROE_WP9_VECTORS` runs local vector files; `FROE_WP9_DEBUG` prints one
+  case).
+- **Contamination incidents:** none. Two near misses, no content seen:
+  a `grep` over `docs/` for a collation term matched the quarantined
+  `docs/analysis/lucene-collation.md`; its lines were filtered out of the
+  output unseen and later searches excluded it. A recursive `grep` over
+  the worktree for the old data file's name touched `crates/froe/src`
+  (against the lead's addendum); it printed only class-name lines of
+  `data/jdk/osgi-classes.txt` (the R19–R23 files were already deleted). A
+  second such search was refused by the session's permission guard.
 - **Similarity review:** pending.

@@ -154,7 +154,7 @@ through the public API when the consuming module is rewritten.
   * *(Deleted by WP8: `LA/language/stemmers/data/jvm-characters.tsv`; the stemmers read `src/java/unicode/` through `crate::java`.)*
 * Break iteration and collation:
   * *(Deleted by WP8: `LA/language/stemmers/data/jvm-word-breaks.tsv`, `LA/custom/data/jdk/WordBreakIteratorData`, `LA/custom/data/jdk/thai/{WordBreakIteratorData_th,thai_dict}`; replaced by the black-box model data `src/java/break_iterator/word-break.txt` and the word list `thai-words.txt`.)*
-  * `LA/custom/data/jdk/collation-rules.txt` (can be re-dumped via public `RuleBasedCollator.getRules()`).
+  * *(Replaced by WP9: `LA/custom/data/jdk/collation-rules.txt` is now `collation-rules.tsv`, re-dumped through the public `RuleBasedCollator.getRules()` by `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`.)*
 * Bidi and PDF Unicode: `tika/pdf/text/bidi/tables.rs`; `tika/pdf/font_data/unicode/*.rs` (+ `tika/pdf/text/unicode.rs` accessor).
 * Time zones:
   * `tika/javatime/zones.txt` (IANA tzdb; R: dumped by reflection, the layout mirrors `ZoneInfo`).

@@ -28,7 +28,9 @@ legacy "JRE/COMPAT" rule tables, even with CLDR as the default provider; *(verif
 ## 2. Data that may be used as-is ("data, kept")
 
 - `crates/froe/src/index/lucene/analysis/custom/data/jdk/collation-rules.txt` — the default
-  rule string and the 39 locale tailorings. Re-derivable black-box: for every locale `L` in
+  rule string and the 39 locale tailorings. *(Amended after WP9: replaced by
+  `collation-rules.tsv`, dumped as described next by `wp9-collator/CollatorProbe.java data`;
+  the 166 available locales share 30 distinct tailorings.)* Re-derivable black-box: for every locale `L` in
   `Collator.getAvailableLocales()` (plus `sr_Latn`), `((RuleBasedCollator)Collator.getInstance(L)).getRules()`
   minus the root rules prefix. The root line is `getRules()` of `Locale.ROOT`.
 - *(Amended after WP1.)* Canonical combining classes and NFD/NFKD decompositions: use
