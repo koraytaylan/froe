@@ -63,6 +63,7 @@ fn outcome(bytes: &[u8]) -> String {
         }
         Err(XmlError::Handler(exception)) => format!("handler: {exception}"),
         Err(XmlError::Unsupported(what)) => format!("unsupported: {}", what.0),
+        Err(XmlError::Undecidable(_, what)) => format!("unsupported: {what}"),
         Err(XmlError::Rerun) => "rerun".to_owned(),
     };
     format!("s={};c={}|{outcome}", handler.starts, handler.characters)

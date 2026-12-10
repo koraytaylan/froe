@@ -107,7 +107,7 @@ impl Scanner<'_> {
             Loaded::More => Ok(true),
             Loaded::End => Ok(false),
             Loaded::Failed(message) => Err(self.decode_failure(&message)),
-            Loaded::Refused(refusal) => Err(refusal.into()),
+            Loaded::Undecidable(cause, what) => Err(XmlError::Undecidable(cause, what)),
             Loaded::Truncated => unreachable!(
                 "no parse reads past the bytes the image's data carries: {}",
                 self.truncation()

@@ -1095,6 +1095,15 @@ Copy this section for each work package.
       `Unsupported(String)`, with no typed cause. The message now names
       `Undecidable::JvmHistory`'s description instead of adding a typed
       variant to that public enum.
+    - **Typed cause (coordinator decision, 2026-12-11):** `AnalysisError`
+      gained `Undecidable(crate::tika::Undecidable, String)`. The HX
+      refusal travels as `Loaded::Undecidable` and `XmlError::Undecidable`,
+      replacing `Loaded::Refused`, which had no other producer. It reaches
+      callers as `AnalysisError::Undecidable(JvmHistory, …)`. Its display
+      text is unchanged, and every caller treats it as it treats
+      `Unsupported`. New test:
+      `reader_cases::an_odd_ucs2_grammar_is_refused_as_decided_by_the_jvm_history`.
+      No new sources.
   - **C3 (`StAX`) error messages (keys only):** unobservable, so not
     reproduced. The only `StAX` caller is the PDF XFA extraction
     (`tika/pdf/extract/xfa.rs`); its failure text goes only into the
@@ -1127,7 +1136,7 @@ Copy this section for each work package.
     `tika/xml/input.rs`; `HX/reads.rs` `Pairing` (a mirror of the UCS-2
     reader's byte buffer as this parse's reads stored it) and a new
     `read_ucs2`. A stale position becoming visible is refused (`tika`:
-    `JvmHistory`; HX: `Unsupported`). `pool.tsv`, the decoder corpus and
+    `JvmHistory`; HX: `Unsupported`, since typed `JvmHistory`). `pool.tsv`, the decoder corpus and
     the HX reader vectors pass unchanged.
 - **Similarity review of the follow-up (process.md §6):** clean. Done on
   2026-12-11 by the dirty-room analyst session.
