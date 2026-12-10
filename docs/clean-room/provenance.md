@@ -23,7 +23,7 @@ wait for the package to land.
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
-| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | Pending |
+| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9) |
 
 ## Detail template
 
@@ -1917,7 +1917,36 @@ Copy this section for each work package.
   (against the lead's addendum); it printed only class-name lines of
   `data/jdk/osgi-classes.txt` (the R19–R23 files were already deleted). A
   second such search was refused by the session's permission guard.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6): one finding.** Done on 2026-12-11
+  by the dirty-room analyst session.
+  - **Reviewed:** `filters/collation/{prenormalize,rules,table,locales,collator,decomposition,mod}.rs`.
+  - **Compared against:** the deleted R19–R23 ports and the pre-WP9
+    `collator.rs`, as of `fa1ed1e^`, and the OpenJDK `jdk-21.0.10+7`
+    sources of the classes in the R19–R23 rows.
+  - **Clean:** everything except one region of `collator.rs`. The parser,
+    merge, tables, elements, pre-normalisation and locale resolution follow
+    the spec, the Javadoc and the probe findings with designs of their own.
+  - **Finding: rewrite `collator.rs` `Collator::key` independently
+    (inventory R23b).** The pre-WP9 `collator.rs` was not an R-entry, so
+    the session reasonably kept and edited it as Lucene-side code; its key
+    building was, however, JDK-derived, and the rewritten function follows
+    it beyond what spec §6.2 gives. No observable behaviour is known to be
+    wrong. Not an attestation breach.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+  - **Action:** a fresh clean-room session that has not read `collator.rs`
+    rewrites `Collator::key` from spec §6.2 (rewrite scope there) and the
+    WP9 vectors. The rest of WP9 stands.
+- **Rule data check (dirty-room analyst, 2026-12-11):**
+  `data/jdk/collation-rules.tsv` holds the same rule content as the
+  deleted `collation-rules.txt`. Decoded from their two escapings, the
+  root rules (850 units) are equal, the 30 distinct tailorings are the same
+  set, and each of the old file's 38 bundle lines equals the tailoring its
+  locale row names. The new file adds only the mapping of all 166
+  available locales.
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the 17 corrections
+  of `questions/wp9.md` folded into spec-java-collator §2, §4, §5, §5.1,
+  §6.1, §6.2 and §9.
 
 ### WP9 follow-up — planes, lone surrogates, expanding-reset grid (2026-12-11)
 
@@ -1944,7 +1973,8 @@ Copy this section for each work package.
   `resets 1` (490,728 cases) match. Hold-out fuzz seed 3007 (565,204
   cases) found one rule: a reset replaced by the next reset still
   becomes the entry before, so the second reset never "names the last
-  entry" (`questions/wp9.md`, §5 adjacency row); fixed in `rules.rs`.
+  entry" (a new row in `questions/wp9.md`, with one for plane
+  aliasing); fixed in `rules.rs`.
   A further fresh seed, 3008 (565,006 cases), then matched with no
   change, and seeds 3001–3006 plus the full display and code-point
   sweeps (3,572,945 cases) were re-run after the fix: all match.
