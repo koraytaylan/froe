@@ -1,0 +1,11 @@
+file _a.doc 2307
+file _a.fdt 20933
+file _a.fdx 16034
+file _a.fnm 66
+file _a.si 298
+file _a.tim 14278
+file _a.tip 397
+file segments.gen 20
+file segments_a 81
+generation=10 version=23 counter=11
+seg _a docs=2000 delGen=-1 delCount=0 cfs=false size=54313 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, mergeMaxNumSegments=-1, os.arch=amd64, source=merge, mergeFactor=10, os.version=7.1.10-200.fc44.aarch64, timestamp=1796884698433}

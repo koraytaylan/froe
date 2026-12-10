@@ -975,8 +975,18 @@ copy, `IndexWriterUtils.getIndexWriterConfig`) runs them in one session
   segments in the policy's order (size descending, name), compound when
   the merged size is at most 10% of the index (`noCFSRatio`), with
   `source=merge` diagnostics, and takes the place of its first segment.
-  `mitigated` (`CommitMitigatingTieredMergePolicy`) measures the commit
-  rate on the JVM's wall clock and is refused (`R-merge-mitigated`).
+  `mitigated` (`CommitMitigatingTieredMergePolicy`, a fresh instance
+  per writer) is `TieredMergePolicy`'s selection with
+  `reclaimDeletesWeight` 1.5, which returns no merge while the index has
+  fewer than 20 segments and the documents per second (since the policy
+  was built) exceed 1 000 or the eligible megabytes per second exceed 5 —
+  both measured on the wall clock. froe writes the selection's outcome
+  when it finds no merge or there are 20 segments or more, and refuses
+  the rest (`R-merge-mitigated`): the image, given one script, merged at
+  the tenth close when each commit took three seconds and did not when it
+  ran at once (`tests/fixtures/lucene-incremental/mitigated`). The
+  `oak.lucene.cmmp` system property, which makes every definition
+  `mitigated`, is the deployment's.
 * **The commit.** The version counts each `changed()` Lucene makes (new
   segment name, flush, applied deletes, dropped segments, each merge); a
   session whose version did not move writes no commit. Otherwise

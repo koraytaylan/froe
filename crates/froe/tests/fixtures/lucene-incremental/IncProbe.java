@@ -49,10 +49,14 @@ public class IncProbe {
                     c.setRAMBufferSizeMB(IndexWriterConfig.DEFAULT_RAM_BUFFER_SIZE_MB);
                     c.setMaxBufferedDeleteTerms(IndexWriterConfig.DISABLE_AUTO_FLUSH);
                     if (mergePolicy.equals("no")) c.setMergePolicy(NoMergePolicy.COMPOUND_FILES);
+                    else if (mergePolicy.equals("mitigated")) c.setMergePolicy(new org.apache.jackrabbit.oak.plugins.index.lucene.writer.CommitMitigatingTieredMergePolicy());
                     else c.setMergePolicy(new TieredMergePolicy());
                     w = new IndexWriter(d, c);
                     break;
                 }
+                case "sleep":
+                    Thread.sleep(Long.parseLong(p[1]));
+                    break;
                 case "upd":
                 case "add": {
                     Document doc = new Document();

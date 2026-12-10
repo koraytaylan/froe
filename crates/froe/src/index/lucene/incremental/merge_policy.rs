@@ -16,6 +16,13 @@ const TIERED_MAX_MERGED_SEGMENT_BYTES: i64 = 5 * 1024 * 1024 * 1024;
 const TIERED_FLOOR_SEGMENT_BYTES: i64 = 2 * 1024 * 1024;
 const TIERED_RECLAIM_DELETES_WEIGHT: f64 = 2.0;
 
+/// `CommitMitigatingTieredMergePolicy`'s own defaults where they differ
+/// from `TieredMergePolicy`'s (oak-lucene 1.90.0).
+const MITIGATING_RECLAIM_DELETES_WEIGHT: f64 = 1.5;
+/// `maxNoOfSegsForMitigation`: below this many segments the policy may
+/// skip a merge by the commit rates it measures.
+const MITIGATING_MAX_SEGMENTS: usize = 20;
+
 /// `LogMergePolicy`'s defaults.
 const LOG_MERGE_FACTOR: usize = 10;
 const LOG_LEVEL_SPAN: f64 = 0.75;
@@ -91,27 +98,46 @@ fn document_size(segment: &PolicySegment) -> i64 {
 /// `findMerges(trigger, infos)`: each merge as the indexes of its segments
 /// in `segments`, in the merge's own order.
 ///
+/// `CommitMitigatingTieredMergePolicy` is `TieredMergePolicy`'s selection
+/// with `reclaimDeletesWeight` 1.5, preceded by two checks that return no
+/// merge: the documents per second since the policy was built (or last
+/// asked) above 1 000, and, in the selection loop, the eligible segments'
+/// megabytes per second above 5 — each only while the index holds fewer
+/// than 20 segments. Both rates divide by the wall-clock time the writer
+/// spent, so with 20 segments or more, or when the selection finds no
+/// merge anyway, the outcome is the selection's.
+///
 /// # Errors
 ///
-/// `CommitMitigatingTieredMergePolicy`, whose choice reads the wall clock
-/// (its commit rate per second), which froe cannot reproduce.
+/// `R-merge-mitigated`: `CommitMitigatingTieredMergePolicy` below 20
+/// segments when its selection finds a merge, which the rates measured on
+/// the consumer JVM's wall clock decide to run or to skip.
 pub(crate) fn find_merges(
     policy: MergePolicyChoice,
     segments: &[PolicySegment],
 ) -> Result<Vec<Vec<usize>>> {
     match policy {
-        MergePolicyChoice::Tiered => Ok(tiered(segments)),
+        MergePolicyChoice::Tiered => Ok(tiered(segments, TIERED_RECLAIM_DELETES_WEIGHT)),
         MergePolicyChoice::No => Ok(Vec::new()),
         MergePolicyChoice::LogByteSize => Ok(log(segments, byte_size, 1.6, 2048.0, true)),
         MergePolicyChoice::LogDoc => Ok(log(segments, document_size, 1000.0, f64::MAX, false)),
-        MergePolicyChoice::CommitMitigating => Err(Error::IndexingStopped {
-            rule: Some("R-merge-mitigated"),
-            exception: None,
-            details: "the definition's mergePolicy is \"mitigated\": \
-                      CommitMitigatingTieredMergePolicy merges by the commit and document rates \
-                      it measures on the wall clock"
-                .to_owned(),
-        }),
+        MergePolicyChoice::CommitMitigating => {
+            let merges = tiered(segments, MITIGATING_RECLAIM_DELETES_WEIGHT);
+            if merges.is_empty() || segments.len() >= MITIGATING_MAX_SEGMENTS {
+                return Ok(merges);
+            }
+            Err(Error::IndexingStopped {
+                rule: Some("R-merge-mitigated"),
+                exception: None,
+                details: format!(
+                    "the definition's mergePolicy is \"mitigated\": with {} segments, fewer \
+                     than {MITIGATING_MAX_SEGMENTS}, CommitMitigatingTieredMergePolicy runs or \
+                     skips the merge it finds by the commit rates it measures on the consumer \
+                     JVM's wall clock",
+                    segments.len()
+                ),
+            })
+        }
     }
 }
 
@@ -138,7 +164,7 @@ fn floor_size(bytes: i64) -> i64 {
 }
 
 /// `TieredMergePolicy.findMerges`.
-fn tiered(segments: &[PolicySegment]) -> Vec<Vec<usize>> {
+fn tiered(segments: &[PolicySegment], reclaim_deletes_weight: f64) -> Vec<Vec<usize>> {
     if segments.is_empty() {
         return Vec::new();
     }
@@ -208,7 +234,7 @@ fn tiered(segments: &[PolicySegment]) -> Vec<Vec<usize>> {
                 candidate.push(*at);
                 after += bytes;
             }
-            let score = tiered_score(segments, &candidate, hit_too_large);
+            let score = tiered_score(segments, &candidate, hit_too_large, reclaim_deletes_weight);
             if best
                 .as_ref()
                 .is_none_or(|(best_score, _)| score < *best_score)
@@ -230,7 +256,12 @@ fn tiered(segments: &[PolicySegment]) -> Vec<Vec<usize>> {
 }
 
 /// `TieredMergePolicy.score`.
-fn tiered_score(segments: &[PolicySegment], candidate: &[usize], hit_too_large: bool) -> f64 {
+fn tiered_score(
+    segments: &[PolicySegment],
+    candidate: &[usize],
+    hit_too_large: bool,
+    reclaim_deletes_weight: f64,
+) -> f64 {
     let mut before: i64 = 0;
     let mut after: i64 = 0;
     let mut after_floored: i64 = 0;
@@ -248,7 +279,7 @@ fn tiered_score(segments: &[PolicySegment], candidate: &[usize], hit_too_large: 
     let mut score = skew;
     score *= (after as f64).powf(0.05);
     let non_deleted = after as f64 / before as f64;
-    score *= non_deleted.powf(TIERED_RECLAIM_DELETES_WEIGHT);
+    score *= non_deleted.powf(reclaim_deletes_weight);
     score
 }
 
@@ -359,6 +390,42 @@ mod tests {
         assert_eq!(
             names,
             ["_0", "_3", "_4", "_5", "_6", "_7", "_8", "_9", "_a", "_b"]
+        );
+    }
+
+    /// `mitigated`: the pinned image ran one script twice
+    /// (`tests/fixtures/lucene-incremental/mitigated`, 200 documents a
+    /// commit), and its tenth close merged when each commit slept three
+    /// seconds and did not when it ran at once: the commit rate read on the
+    /// wall clock decided. froe follows the selection when it finds nothing
+    /// or the index holds 20 segments, and refuses the merge it would find
+    /// below that.
+    #[test]
+    fn the_mitigated_policy_refuses_only_the_merges_the_clock_decides() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/lucene-incremental/mitigated");
+        let fast = std::fs::read_to_string(fixtures.join("fast/STATE-10.txt")).expect("fast");
+        let slow = std::fs::read_to_string(fixtures.join("slow/STATE-10.txt")).expect("slow");
+        assert!(!fast.contains("source=merge") && slow.contains("source=merge"));
+
+        let nine: Vec<PolicySegment> = (0..9)
+            .map(|at| segment(&format!("_{at}"), 5932, 200, 0))
+            .collect();
+        let merges = find_merges(MergePolicyChoice::CommitMitigating, &nine).expect("no merge");
+        assert!(merges.is_empty());
+        let mut ten = nine.clone();
+        ten.push(segment("_9", 5932, 200, 0));
+        let refused =
+            find_merges(MergePolicyChoice::CommitMitigating, &ten).expect_err("the clock decides");
+        assert!(format!("{refused:?}").contains("R-merge-mitigated"));
+        // Twenty segments: no rate is consulted, and the selection is
+        // `TieredMergePolicy`'s but for `reclaimDeletesWeight`.
+        let twenty: Vec<PolicySegment> = (0..20)
+            .map(|at| segment(&format!("_{at}"), 5932, 200, 0))
+            .collect();
+        assert_eq!(
+            find_merges(MergePolicyChoice::CommitMitigating, &twenty).expect("selection"),
+            find_merges(MergePolicyChoice::Tiered, &twenty).expect("tiered")
         );
     }
 
