@@ -171,6 +171,11 @@ Two more entry points drive the same scanner:
   `XFAExtractor` uses. It has fresh buffers (reads past what was written
   are zeros) and the JDK's limit of 64000 entity expansions. An external
   DTD or entity fails as the image's `accessExternalDTD` makes it fail.
+  An XML 1.1 element or attribute name that `scanQName` rejects (`:` or
+  an unpaired high surrogate) leaves its character unread. The tag then
+  fails with `ElementUnterminated` or `EqRequiredInAttribute`, as the image
+  does. The recycled `QName` only names things in the message, so this
+  mode does not refuse here.
 `xml::leaf` holds the shared pieces: the outcome mapping, Java `finally`
 semantics, raw writes, `ElementMetadataHandler`, commons-codec Base64.
 

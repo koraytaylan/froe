@@ -390,4 +390,20 @@ write('xfa-space', page_doc(
     catalog_extra=b' /AcroForm << /Fields [] /XFA 10 0 R >>',
     more={10: stream(b'<!DOCTYPE x [<!ELEMENT x (text)*><!ELEMENT text (p)*><!ELEMENT p (#PCDATA)>]>'
                        b'<x><text>\n <p>one</p>\n <p>two</p>\n</text></x>')}))
+# --- XFA names a fresh StAX reader's scanner fails to scan (XML 1.1) ---------
+def xfa_text(name, body, encoding='utf-8'):
+    write(name, page_doc(
+        catalog_extra=b' /AcroForm << /Fields [] /XFA 10 0 R >>',
+        more={10: stream(body.encode(encoding, 'surrogatepass'))}))
+
+
+xfa_text('xfa11-colon-root', '<?xml version="1.1"?><:x><text>never</text></:x>')
+xfa_text('xfa11-colon-element', '<?xml version="1.1"?><x><text>a</text><:b/></x>')
+xfa_text('xfa11-colon-after-end', '<?xml version="1.1"?><x><y><text>a</text></y><:b/></x>')
+xfa_text('xfa11-colon-attribute', '<?xml version="1.1"?><x><text>a</text><y :b="1"/></x>')
+xfa_text('xfa11-colon-second-attribute', '<?xml version="1.1"?><x><text>a</text><y c="2" :b="1"/></x>')
+xfa_text('xfa11-surrogate-element',
+         '<?xml version="1.1" encoding="UTF-16BE"?><x><text>a</text><\ud800x/></x>', 'utf-16-be')
+xfa_text('xfa11-surrogate-attribute',
+         '<?xml version="1.1" encoding="UTF-16BE"?><x><text>a</text><y \ud800x="1"/></x>', 'utf-16-be')
 print('written to', OUT)

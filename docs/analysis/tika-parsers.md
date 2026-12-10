@@ -256,9 +256,9 @@ limits, text and metadata counts):
   trips `SecureContentHandler`'s ratio check. 3168 comparisons agree, 0
   refused, 0 differ.
 - `pdf-xmp/`: 82 crafted XMP packets, all agree.
-- `pdf-gaps/`: 68 documents for embedded files, the AcroForm fixup, XFA,
+- `pdf-gaps/`: 75 documents for embedded files, the AcroForm fixup, XFA,
   dates and XMP encodings, plus 510 PDFBox and 56 jempbox date vectors.
-  67 agree; 1 refused as `JvmHistory` (an identity hash code in
+  74 agree; 1 refused as `JvmHistory` (an identity hash code in
   `COSDictionary.toString`).
 - Each layer has its own vectors from the image's PDFBox: `pdf-filter/`
   (4047), `pdf-crypt/` (9 documents, 1519 handlers), `pdf-font-data/`,
@@ -400,7 +400,7 @@ outcome depends on something froe cannot know.
 | `StackDepth` | PDF (§5); FLV AMF values nested past 1000; ASM annotation values nested past 1000; OneNote walks past 256 frames (a cycle that writes text under a write limit included), property sets and arrays and file node lists nested past froe's bounds |
 | `Heap` | PDF (§5); a TrueType font whose tables, read again for each record naming them, make fontbox hold more than 256 MiB; a MIDI track (`MidiParser`, `AudioParser`) allocated past the input's end beyond 64 MiB; OneNote property data, global ID copies and dependency overrides past 2^31 entries |
 | `Hang` | PDF (§5); a OneNote fragment chain that loops without growing |
-| `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors) |
+| `JvmHistory` | an ANPA message naming no wire service (the singleton's format; `parse_blob` decides it when the caller knows); Xerces reading its thread's pooled entity buffer or a recycled `QName` past what this parse wrote (`xml/state.rs`, `element.rs`, `document11.rs`, `input.rs` — the n8018 XML vectors); SAX only, as the `StAX` reader XFA uses starts fresh (zeroed buffers; a name it fails to scan fails the tag the same way whatever the `QName` held) |
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 

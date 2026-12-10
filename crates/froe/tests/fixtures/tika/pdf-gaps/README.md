@@ -1,6 +1,6 @@
 # pdf-gaps
 
-68 one-page PDFs for the extraction paths of Tika 1.28.5's PDF parser
+75 one-page PDFs for the extraction paths of Tika 1.28.5's PDF parser
 (PDFBox 2.0.35, jempbox 1.8.17) that froe once refused, plus two tables of
 date vectors. The `.expected`, `.meta` and `.values` files are what the
 pinned image (`apache/sling@sha256:8722cd66…`) wrote through
@@ -27,7 +27,10 @@ hold stack traces.
   - entity expansions at 21, 2600 and 64001;
   - external DTDs and entities, which `accessExternalDTD` refuses;
   - undeclared entities, unbound prefixes, trailing content;
-  - UTF-16, ISO-8859-1, and element-content whitespace.
+  - UTF-16, ISO-8859-1, and element-content whitespace;
+  - XML 1.1 element and attribute names that a fresh reader fails to
+    scan (`:` or an unpaired high surrogate), which fail without the
+    recycled `QName` mattering.
 - **Metadata.**
   - Octal-escaped info strings.
   - Info dates in `DateConverter`'s alternative formats, zones and
