@@ -106,7 +106,13 @@ over it; entries in archive order (`handleZipStream`):
   `finally` (a Xerces error is a swallowed `TikaException`; the
   container's write limit or ratio check propagates), and its own newline
   after it. Every other parser runs as it does at the top level, its
-  reads of the entry followed as `tika-parsers.md` §7 describes. The
+  reads of the entry followed as `tika-parsers.md` §7 describes; a Java
+  `Error` it throws (`NoClassDefFoundError`, `OutOfMemoryError`) is not
+  swallowed and fails the parse, and the parse of a package holding this
+  one. `ChmParser` catches a failing read's `IOException` in
+  `ChmExtractor`, so a CHM picture fails the package with
+  `NoClassDefFoundError` (TagSoup) unless the extractor refuses its bytes,
+  whose exception is swallowed (`tika-docs.md` §2). The
   entry is read whole first, except where its parser reads nothing past
   the detector's 64 KiB prefix (`EmptyParser`, an absent or unlinked
   parser, `TextAndCSVParser` finding no charset): the rest is then

@@ -66,7 +66,7 @@ fn vectors(directory: &str) -> Vec<Vector> {
 }
 
 /// Reads a `.expected` file: whether the parse threw, and the text.
-fn read_expected(content: &[u8]) -> (bool, Vec<u16>) {
+fn read_expected(content: &[u8]) -> (String, Vec<u16>) {
     let content = std::str::from_utf8(content).expect("an ASCII expected text");
     let (status, hex) = content.split_once('\n').expect("a status line");
     let digits: String = hex.chars().filter(char::is_ascii_hexdigit).collect();
@@ -75,7 +75,15 @@ fn read_expected(content: &[u8]) -> (bool, Vec<u16>) {
         .chunks(4)
         .map(|unit| u16::from_str_radix(std::str::from_utf8(unit).unwrap(), 16).unwrap())
         .collect();
-    (status.starts_with("ERROR"), units)
+    let thrown = status.strip_prefix("ERROR").map(|throwable| {
+        throwable
+            .trim()
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    });
+    (thrown.unwrap_or_default(), units)
 }
 
 /// What a corpus check found.
@@ -113,6 +121,8 @@ struct Case<'v> {
     media_type: String,
     encoding: Option<String>,
     failed: bool,
+    /// The class of what the image's parse threw (empty when it did not).
+    thrown: String,
     units: Vec<u16>,
 }
 
@@ -140,11 +150,18 @@ fn judge(parse: ParseFn, case: &Case<'_>, limit: Option<usize>) -> Verdict {
         (Err(ExtractionError::Undecidable { cause, reason }), _) => {
             Verdict::Refused(format!("{reason} (depends on {})", cause.describe()))
         }
-        (Err(ExtractionError::Failed { .. }), None) => Verdict::Agrees,
+        // A Java `Error` escapes a container's parse where an exception
+        // does not: froe must fail with the same kind.
+        (Err(error @ ExtractionError::Failed { .. }), None)
+            if error.is_java_error() == case.thrown.ends_with("Error") =>
+        {
+            Verdict::Agrees
+        }
         (Ok(text), Some(oak)) if text.units() == oak => Verdict::Agrees,
         (found, oak) => Verdict::Differs(format!(
-            "limit {limit:?}:\n froe {found:?}\n oak  {:?}",
-            oak.map(String::from_utf16_lossy)
+            "limit {limit:?}:\n froe {found:?}\n oak  {:?} {}",
+            oak.map(String::from_utf16_lossy),
+            case.thrown
         )),
     }
 }
@@ -171,13 +188,15 @@ pub(crate) fn check_corpus(
                 .get(extension)
                 .map(|bytes| String::from_utf8_lossy(bytes).trim().to_owned())
         };
-        let (failed, units) =
+        let (thrown, units) =
             read_expected(vector.files.get("expected").expect("a .expected file"));
+        let failed = !thrown.is_empty();
         let case = Case {
             content: &vector.files["bin"],
             media_type: text("type").expect("a .type file"),
             encoding: text("encoding"),
             failed,
+            thrown,
             units,
         };
         let input = format!("{directory}/{}", vector.name);

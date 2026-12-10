@@ -407,9 +407,9 @@ impl<'a> Reader<'a> {
             return Ok(built.clone());
         }
         if building.contains(&index) {
-            return Err(Halt::failed(
-                "StackOverflowError: a dynamic constant among its own arguments",
-            ));
+            // A dynamic constant among its own arguments: the recursion
+            // never ends, whatever the stack.
+            return Err(Halt::failed("java.lang.StackOverflowError"));
         }
         if building.len() >= DYNAMIC_DEPTH {
             return Err(Halt::undecidable(

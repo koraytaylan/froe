@@ -127,7 +127,7 @@ fn failing_entry(
         // its failure fails the parse.
         LeafParser::Empty | LeafParser::Absent(_) => end,
         LeafParser::Unlinked(_, missing) => Err(Halt::failed(format!(
-            "NoClassDefFoundError: {}",
+            "java.lang.NoClassDefFoundError: {}",
             missing.replace('.', "/")
         ))),
         LeafParser::TextAndCsv if registry::text_and_csv_finds_no_charset(bytes, metadata) => end,
