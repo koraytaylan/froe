@@ -580,6 +580,20 @@ impl Record {
         writer: &mut RecordWriter<Sink>,
         written: &BTreeMap<String, RecordIdentifier>,
     ) -> Result<RecordIdentifier> {
+        self.write_with_keys(writer, written, &mut Vec::new())
+    }
+
+    /// [`Self::write_records`], `keys` collecting each leaf entry's key
+    /// record. Two entries of one key hold distinct key records, as the
+    /// writes that stored them left them, and a diff names the key record
+    /// of the entry its key finds: `MapRecord.getEntries` replaces only the
+    /// entry holding that record.
+    fn write_with_keys<Sink: SegmentSink>(
+        &self,
+        writer: &mut RecordWriter<Sink>,
+        written: &BTreeMap<String, RecordIdentifier>,
+        keys: &mut Vec<(Entry, RecordIdentifier)>,
+    ) -> Result<RecordIdentifier> {
         let value = |entry: &Entry| match entry.record {
             Some(record) => Ok(record),
             None => written
@@ -593,7 +607,17 @@ impl Record {
             Self::Leaf { level, entries } => {
                 let mut prepared = Vec::with_capacity(entries.len());
                 for entry in entries {
-                    let key = writer.write_string(&entry.name)?;
+                    let namesake = entries
+                        .iter()
+                        .filter(|other| other.name == entry.name)
+                        .count()
+                        > 1;
+                    let key = if namesake {
+                        writer.write_distinct_string(&entry.name)?
+                    } else {
+                        writer.write_string(&entry.name)?
+                    };
+                    keys.push((entry.clone(), key));
                     prepared.push((entry.hash, entry.name.clone(), key, value(entry)?));
                 }
                 writer.write_map_leaf(&mut prepared, *level)
@@ -602,7 +626,7 @@ impl Record {
                 let mut identifiers = Vec::with_capacity(buckets.len());
                 for bucket in buckets {
                     identifiers.push(match bucket {
-                        Some(bucket) => Some(bucket.write_records(writer, written)?),
+                        Some(bucket) => Some(bucket.write_with_keys(writer, written, keys)?),
                         None => None,
                     });
                 }
@@ -611,8 +635,12 @@ impl Record {
                 writer.write_map_branch_of(*level, size, &identifiers)
             }
             Self::Diff { entry, base } => {
-                let base = base.write_records(writer, written)?;
-                let key = writer.write_string(&entry.name)?;
+                let found = base.find(&entry.name).cloned();
+                let base = base.write_with_keys(writer, written, keys)?;
+                let key = match keys.iter().find(|(kept, _)| Some(kept) == found.as_ref()) {
+                    Some((_, key)) => *key,
+                    None => writer.write_string(&entry.name)?,
+                };
                 writer.write_map_diff(entry.hash, key, value(entry)?, base)
             }
         }

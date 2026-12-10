@@ -235,9 +235,10 @@ fn a_child_count_of_one_without_a_name_fails_as_oak_does() {
 }
 
 /// The users root after the batch that stores both `?abc` entries with
-/// `more` appended to it: its `?abc` entries, the found one's children,
+/// `more` appended to it: the child count of each `?abc` entry, the found
+/// one's children,
 /// and whether its map is a diff record.
-fn in_one_batch(more: &[String]) -> EditResult<(usize, Vec<String>, bool)> {
+fn in_one_batch(more: &[String]) -> EditResult<(Vec<usize>, Vec<String>, bool)> {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
     let (head, mut lines) = merged_leaf(
@@ -261,7 +262,14 @@ fn in_one_batch(more: &[String]) -> EditResult<(usize, Vec<String>, bool)> {
         map_layout(&staged, users.child_map_identifier().unwrap()).unwrap(),
         MapLayout::Diff { .. }
     );
-    Ok((namesakes(&staged, head), found, diff))
+    let entries: Vec<usize> = users
+        .child_node_entries()
+        .unwrap()
+        .into_iter()
+        .filter(|(name, _)| name == "?abc")
+        .map(|(_, entry)| entry.child_node_entries().unwrap().len())
+        .collect();
+    Ok((entries, found, diff))
 }
 
 #[test]
@@ -275,7 +283,7 @@ fn a_diff_over_the_merged_leaf_replaces_only_the_found_entry() {
     let one = [create("user", "u7", Some("/home/users/?abc"))];
     assert_eq!(
         in_one_batch(&one).unwrap(),
-        (2, vec!["keep".to_owned(), u7.clone()], true)
+        (vec![2, 0], vec!["keep".to_owned(), u7.clone()], true)
     );
     let two = [
         create("user", "u7", Some("/home/users/?abc")),
@@ -283,7 +291,7 @@ fn a_diff_over_the_merged_leaf_replaces_only_the_found_entry() {
     ];
     assert_eq!(
         in_one_batch(&two).unwrap(),
-        (2, vec!["keep".to_owned(), u7, u8], true)
+        (vec![3, 0], vec!["keep".to_owned(), u7, u8], true)
     );
 }
 

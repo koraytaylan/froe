@@ -356,6 +356,24 @@ longer exists, `UserUtil.isType` answers false, and creation proceeds.
 >   one entry per decoded key where it rebuilds a leaf — the later stored
 >   one unless the key changed (observed with JspRun D1–D9; froe's
 >   `writer::oak_map_update`, tests in `users/tests/duplicate_keys.rs`).
+>   A diff record names the key record of the entry its key finds, and
+>   `getEntries` replaces only that entry: its namesake stays (TIEH, the
+>   state after `VersionHook`; S1–S3 saved). Within one batch the commit
+>   writes the root's map over the one the last flush wrote, so a single
+>   change after a flush that merged a leaf is a diff over that leaf,
+>   which froe writes record for record from its replay (S1); a later
+>   rebuild unwraps the diff and puts its entry last, over its namesake
+>   (S4). `TypeEditor` judges each node against the parent the diff walk
+>   descended from — the namesake its own entry holds, not the one a
+>   lookup by path finds. `getChildNodeCount` counts both entries, less
+>   one per removed name: a count above one keeps a map even of one
+>   entry (E6, E7), and a count of one over names the batch all removed
+>   leaves `Template` no first name — `NoSuchElementException` fails the
+>   commit (E5). Full compaction (`FileStore.compactFull`) adds each
+>   entry `getChildNodeEntries` yields to a fresh builder by name, so the
+>   later of two entries of one key is kept and the other dropped with
+>   its subtree (compaction S0, S1: froe's compaction digests equal to
+>   Oak's).
 >   The probe's division by `qH - pH` never meets zero, whatever the
 >   leaf: the bounds keep `pH <= h <= qH`, and the probe after either
 >   bound reaches `h` ends the search before the other can.
@@ -1153,7 +1171,8 @@ Cases (each its own batch unless joined; IDs prefixed `froe-um-`):
 | U17 | `add-members` of 60 IDs, nine of whose content IDs share a bucket of 128; of 150 IDs, twelve sharing a bucket of 256 | `HashMap` and overflow-chunk `HashSet` tree bins (§3.2) |
 | U18 | 30 `grant-impersonation`s, ten of whose principal names share a bucket of 64, then three revocations | the impersonators' `HashSet` tree bin and its rewrite order (§4.3) |
 | U-cut-second | two `create-group`s under `/home/groups😀abc` (the groups root a leaf map) | the second creation's lookup flushes; refused by both with `OakConstraint0001` on the mirrored group (§2.3) |
-| U-cut-flushed | a `create-group` under `/home/groups😀abc`, then one in an ordinary folder | the second lookup's flush and the commit's leaf rebuild: saved, the group at `/home/groups/?abc/…` (§2.3) |
+| U-cut-flushed-existing | a `create-group` under `/home/groups😀abc`, then one in an existing folder | the second lookup's flush, then one changed child: a diff record over the flushed leaf finds no `?abc`, so `VersionEditor` mirrors the cut folder into an empty one; refused by both with `OakConstraint0021` (§2.3) |
+| U-cut-flushed | a `create-group` under `/home/groups😀abc`, then one in a new folder | the second lookup's flush and the commit's leaf rebuild: saved, the group at `/home/groups/?abc/…` (§2.3). With a default folder (the random node name's first character) Oak's own outcome follows that draw — an existing folder refuses as above — so both cases name the folder |
 | U-cut-alone | the last users case: every child of `/home/groups` removed and a group created under `/home/groups😀abc` | the cut folder as the root's only child, a template: saved; the probe reports the path each created object had, since the save disconnects it (§2.3) |
 
 Refusals (both sides refuse; froe's head unchanged — the existing

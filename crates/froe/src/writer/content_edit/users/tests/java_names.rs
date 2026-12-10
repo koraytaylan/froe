@@ -532,3 +532,81 @@ fn a_merged_leaf_keeps_both_entries_in_record_order() {
         "the committed value's record orders first"
     );
 }
+
+#[test]
+fn a_flushed_cut_is_found_only_when_the_commit_rebuilds_the_leaf() {
+    // JspRun F1/F2/F3 (a groups root of the folders `x` and `y`, a leaf
+    // map): the second creation's lookup flushes the root, the cut folder
+    // stored under the Java string's hash. A second group in a new folder
+    // makes the commit rebuild the leaf, which finds the cut folder as
+    // "?abc": saved. One in an existing folder changes one child, a diff
+    // record over the flushed leaf, so nothing finds the cut folder and
+    // `VersionEditor` mirrors it into an empty "?abc": OakConstraint0021.
+    // Where the default intermediate path lands depends on the random node
+    // name, so Oak's outcome follows that draw.
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let mut head = empty_groups(&staged, head);
+    let folder = Node::typed("rep:AuthorizableFolder");
+    for name in ["x", "y"] {
+        head = grafted(&staged, head, "/home/groups", name, &folder);
+    }
+    let cut = create("group", "cut3", Some("/home/groups😀abc"));
+    let (rule, path, details) = refused(run(
+        &staged,
+        head,
+        &[&cut, &create("group", "cut4", Some("/home/groups/x"))],
+    ));
+    assert_eq!((rule, path.as_str()), ("TypeEditor", "/home/groups/?abc"));
+    assert!(details.starts_with("constraint 21"), "{details}");
+    let (batch, after) = apply(
+        &staged,
+        head,
+        &[&cut, &create("group", "cut4", Some("/home/groups/z"))],
+    );
+    assert_eq!(batch.users.len(), 2);
+    assert_eq!(
+        children(&staged, after, "/home/groups/?abc"),
+        ["cut3cut3cut3cut3cut3c"]
+    );
+}
+
+#[test]
+fn values_generated_below_a_cut_folder_name_its_stored_form_and_replay() {
+    // The generated values of a creation below a cut folder name their
+    // path as Oak's store does, `?` for the lone surrogate: the log parses
+    // back as `--generated` pins, and the replay lands where the first run
+    // did.
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let mut head = empty_groups(&staged, head);
+    let folder = Node::typed("rep:AuthorizableFolder");
+    for name in ["x", "y"] {
+        head = grafted(&staged, head, "/home/groups", name, &folder);
+    }
+    let lines = [
+        r#"{"op":"create-group","id":"cut3","intermediatePath":"/home/groups😀abc"}"#,
+        r#"{"op":"create-group","id":"cut4","intermediatePath":"/home/groups/z"}"#,
+    ];
+    let (first, _) = apply(&staged, head, &lines);
+    let cut = first.users[0].path.clone();
+    assert!(cut.starts_with("/home/groups/?abc/"), "{cut}");
+    let mut text = String::new();
+    for value in &first.generated {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            text,
+            "{{\"path\":\"{}\",\"property\":\"{}\",\"kind\":\"{}\",\"value\":\"{}\"}}",
+            value.path.as_str(),
+            value.property,
+            value.kind.name(),
+            value.value
+        );
+    }
+    assert!(text.contains(&format!("\"path\":\"{cut}\"")), "{text}");
+    let pins = crate::writer::content_edit::parse_generated(std::io::Cursor::new(text)).unwrap();
+    assert_eq!(pins, first.generated);
+    let again = super::creation::replay(&staged, head, &lines, &pins).unwrap();
+    assert_eq!(again.generated, first.generated);
+    assert_eq!(again.users[0].path, cut);
+}

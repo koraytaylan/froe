@@ -11,6 +11,13 @@
 //! then reuses the first unused pinned value of its kind for its path and
 //! property, so a batch replays exactly — the apply under the lock replays
 //! its own plan this way, and `--generated` a log a run printed.
+//!
+//! A value's path is logged and matched in its *stored form*: a segment
+//! only Java holds (`crate::java_name`, a cut inside a supplementary
+//! character) is written as the segment writer stores it, `?` in place of
+//! the lone surrogate — the path Oak's stored state, its hooks and froe's
+//! other reports name — so a log reads back as a pin, and a pin taken from
+//! Oak's store fits.
 
 use std::sync::{Arc, Mutex};
 
@@ -148,6 +155,17 @@ pub fn parse_now(text: &str) -> Option<(i64, i32)> {
         .then_some((milliseconds, offset))
 }
 
+/// `path` in its stored form (module documentation): every segment only
+/// Java holds as the segment writer stores it.
+fn stored_path(path: &ContentPath) -> ContentPath {
+    match crate::java_name::scrub(path.as_str()) {
+        std::borrow::Cow::Borrowed(_) => path.clone(),
+        std::borrow::Cow::Owned(stored) => {
+            ContentPath::parse(&stored).unwrap_or_else(|_| path.clone())
+        }
+    }
+}
+
 /// Generated values a replay pins: each is used, in order, by the first
 /// draw of its kind for its path and property, instead of a fresh draw.
 /// Shared by every clone of a [`SessionValues`], so a value is used once
@@ -171,7 +189,10 @@ impl Pins {
     /// The first unused pin for `property` of `path`, marked used.
     fn take(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind) -> Option<String> {
         let (value, used) = self.entries.iter_mut().find(|(value, used)| {
-            !*used && value.kind == kind && value.property == property && value.path == *path
+            !*used
+                && value.kind == kind
+                && value.property == property
+                && value.path == stored_path(path)
         })?;
         *used = true;
         Some(value.value.clone())
@@ -349,7 +370,7 @@ impl SessionValues {
 
     fn record(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind, value: &str) {
         self.log.push(GeneratedValue {
-            path: path.clone(),
+            path: stored_path(path),
             property: property.to_owned(),
             kind,
             value: value.to_owned(),
@@ -636,7 +657,7 @@ impl SessionValues {
         pinned_for: Option<&ContentPath>,
     ) {
         if let Some(expected) = pinned_for
-            && expected != path
+            && *expected != stored_path(path)
         {
             self.conflict(
                 path,
