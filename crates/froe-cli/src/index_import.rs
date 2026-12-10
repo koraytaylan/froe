@@ -25,12 +25,19 @@ pub(crate) struct ImportCommandLine {
     pub(crate) indexes: Vec<String>,
     pub(crate) dry_run: bool,
     pub(crate) assume_yes: bool,
+    /// `--data-store` and its two settings.
+    pub(crate) data_store: Option<froe::writer::content_edit::DataStoreOptions>,
 }
 
 impl ImportCommandLine {
     /// The library options this command line asks for.
     fn options(&self) -> LuceneImportOptions {
-        LuceneImportOptions::new(self.input.clone()).with_indexes(self.indexes.clone())
+        let options =
+            LuceneImportOptions::new(self.input.clone()).with_indexes(self.indexes.clone());
+        match &self.data_store {
+            Some(data_store) => options.with_data_store(data_store.clone()),
+            None => options,
+        }
     }
 }
 
