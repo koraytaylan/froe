@@ -23,7 +23,7 @@ fn find(stream: &mut Stream<'_>, wanted: i32) -> Read<()> {
         if stream.int()? == wanted {
             return Ok(());
         }
-        let mut length = stream.rl_int()?;
+        let mut length = stream.le_int()?;
         if length > 0 && length % 2 == 1 {
             length = length.wrapping_add(1);
         }
@@ -40,13 +40,13 @@ pub(super) fn wave(stream: &mut Stream<'_>) -> Read<Format> {
         return Err(Thrown::Unsupported);
     }
     find(stream, code(*b"fmt "))?;
-    let length = stream.rl_int()?;
-    let tag = stream.rl_short()?;
-    let channels = i32::from(stream.rl_short()?);
-    let sample_rate = stream.rl_int()?;
-    stream.rl_int()?;
-    stream.rl_short()?;
-    let bits = i32::from(stream.rl_short()?);
+    let length = stream.le_int()?;
+    let tag = stream.le_short()?;
+    let channels = i32::from(stream.le_short()?);
+    let sample_rate = stream.le_int()?;
+    stream.le_int()?;
+    stream.le_short()?;
+    let bits = i32::from(stream.le_short()?);
     let encoding = match tag {
         1 if bits == 8 => Encoding::PcmUnsigned,
         1 => Encoding::PcmSigned,

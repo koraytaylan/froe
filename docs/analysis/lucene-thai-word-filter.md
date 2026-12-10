@@ -31,9 +31,10 @@ once.
 | `WordBreakIteratorData_th` (19652 B) | `sun/text/resources/ext/` | `c295e2797a3cb07074c9f84a5b59fccf7328ca595659f8cfa5be46226b97b710` |
 | `thai_dict` (308377 B) | `sun/text/resources/ext/` | `c5129c3875aecbdf860005efb4a720d94eddbd19e5ea63bbc1f0d378a9482e7a` |
 
-The extractor is `tests/fixtures/lucene-custom-analysis/ThaiBreakData.java`
-(sha256 `2d80306bde8a409d050a8e9f9864a1076c6bd28d1021a5146b82742419e6a2c4`).
-It reads `jrt:/modules/...` in the image, offline, through `run-thai.sh`.
+The extractor was `tests/fixtures/lucene-custom-analysis/ThaiBreakData.java`
+(sha256 `2d80306bde8a409d050a8e9f9864a1076c6bd28d1021a5146b82742419e6a2c4`;
+deleted after the WP8 review with the data it extracted).
+It read `jrt:/modules/...` in the image, offline, through `run-thai.sh`.
 In the same run it also confirmed:
 
 - `getWordInstance(th)` is a `sun.text.DictionaryBasedBreakIterator`;

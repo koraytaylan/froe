@@ -218,6 +218,14 @@ Observable behaviour (probed: `pool.tsv`, below):
 - Probed (`pool.tsv`): an odd-length UCS-2 document parsed after `<r/>`
   is well-formed, after the filler document an error; froe refuses it as
   `JvmHistory`.
+- **Rewrite scope (inventory R41b).** The tracking of what the current
+  parse wrote into the pooled buffers is R41-derived wherever it sits:
+  the entity character buffer and the UCS reader's byte buffer in
+  `tika/xml` (C1, C2; zeros for C3), and the UCS-2 reader's byte buffer
+  of the hyphenation grammar reader (`HX/reads.rs`, C4). A clean session
+  rebuilds it from the two bullets above and §3.4: for each buffer,
+  which positions this parse has written, and the refusal when a read or
+  the odd-byte pairing reaches a position it has not.
 
 ## 5. Black-box probe plan
 

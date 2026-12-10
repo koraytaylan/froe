@@ -339,10 +339,8 @@ def main():
     lower, lower_full = lower_jobs(test_root, inputs, seed)
     jobs += more + lower + configuration_jobs(inputs)
     jobs += [
-        "out/stemmers/tables.tsv\ttables\t-\t\t",
         "out/stemmers/rslp-pt.tsv\trslp\tportuguese.rslp\t\t",
         "out/stemmers/rslp-gl.tsv\trslp\tgalician.rslp\t\t",
-        "out/stemmers/breaks.tsv\tbreaks\t-\t\t",
     ]
     write(os.path.join(work, "jobs-stemmers.tsv"), jobs)
     write(os.path.join(work, "jobs-stemmers-full.tsv"), full + more_full + lower_full)

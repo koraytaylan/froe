@@ -17,7 +17,8 @@ Dutch analyzers use before `LUCENE_31`.
   through `language::resources::bundled`.
 * Character behaviour is the image JVM's (Temurin 21.0.10). The tables in
   `stemmers/data/` were dumped inside the image by
-  `tests/fixtures/lucene-language/stemmers/StemmersJudge.java`:
+  `tests/fixtures/lucene-language/stemmers/StemmersJudge.java` (whose
+  `tables` and `breaks` modes were removed after the WP8 review):
   `jvm-characters.tsv` holds `Character.isLetter(char)`,
   `Character.isUpperCase(char)` and `ConditionalSpecialCasing.isCased(int)`;
   `jvm-word-breaks.tsv` holds the word `BreakIterator`'s state tables and
