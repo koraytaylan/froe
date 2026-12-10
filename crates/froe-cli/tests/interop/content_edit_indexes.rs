@@ -408,7 +408,8 @@ fn hybrid_cases(r: &mut Runner) {
         "OakConstraint0030",
         "constraint 30: Uniqueness constraint violated",
     ));
-    r.run(&Case::either(
+    // F-8: the fulltext editor's reindex writes to a `ReadOnlyBuilder`.
+    r.run(&Case::refused(
         "L19",
         &[add_with(
             &format!("{x}/nrt"),
@@ -417,5 +418,7 @@ fn hybrid_cases(r: &mut Runner) {
                 hybrid("\"async\",\"nrt\"")
             ),
         )],
+        "ReadyOnlyBuilderException: This builder is read-only.",
+        "ReadyOnlyBuilderException: This builder is read-only.",
     ));
 }

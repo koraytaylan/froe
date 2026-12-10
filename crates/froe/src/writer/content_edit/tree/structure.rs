@@ -80,15 +80,22 @@ fn exists_error(path: &ContentPath) -> EditError {
 }
 
 impl EditTree<'_> {
-    /// The checks `SessionDelegate.move` and `MutableRoot.move` make.
-    fn check_relocation(&self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
+    /// The checks `SessionDelegate.move` and `MutableRoot.move` make; a
+    /// copy (`into_itself_allowed`) has no check of its destination
+    /// against its source.
+    fn check_relocation(
+        &self,
+        from: &ContentPath,
+        to: &ContentPath,
+        into_itself_allowed: bool,
+    ) -> EditResult<()> {
         if from.is_root() || to.is_root() {
             return Err(EditError::refused(EditProblem::RootNotEditable));
         }
         if self.exists(to)? {
             return Err(exists_error(to));
         }
-        if to.is_same_or_descendant_of(from) {
+        if !into_itself_allowed && to.is_same_or_descendant_of(from) {
             return Err(EditError::refused(EditProblem::IntoItself {
                 from: from.as_str().to_owned(),
                 to: to.as_str().to_owned(),
@@ -177,7 +184,7 @@ impl EditTree<'_> {
     /// `remove()` of the source, then `updateChildOrder(false)` on the old
     /// parent and the new one.
     pub(super) fn move_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
-        self.check_relocation(from, to)?;
+        self.check_relocation(from, to, false)?;
         // `SessionDelegate.move` checks the source's and the destination's
         // parents (§10.2), not the moved node.
         let (from_parent, _) = Self::split(from)?;
@@ -258,7 +265,7 @@ impl EditTree<'_> {
         // itself: a protected node is refused (`write-access-control.md`
         // §5.1).
         self.check_not_protected(path)?;
-        self.check_relocation(path, &to)?;
+        self.check_relocation(path, &to, false)?;
         let next = if self.parent_is_orderable(&parent_path)? {
             // `parent.getNodes()`: hidden children are not siblings.
             let names: Vec<String> = self
@@ -359,10 +366,24 @@ impl EditTree<'_> {
     /// `WorkspaceDelegate.copy`: from the segment's base, which is the
     /// persisted head the copy commits on (the tree holds nothing else).
     pub(super) fn copy_node(&mut self, from: &ContentPath, to: &ContentPath) -> EditResult<()> {
-        self.check_relocation(from, to)?;
+        self.check_relocation(from, to, true)?;
         let (to_parent, to_name) = Self::split(to)?;
         self.check_not_protected(&to_parent)?;
         let source = self.stored_view(from)?.ok_or_else(|| not_found(from))?;
+        if to.is_same_or_descendant_of(from) {
+            // `WorkspaceCopy.copy` iterates the live source's children while
+            // it adds below them, so each level copies the copy just made:
+            // the recursion has no end and overflows any stack (measured in
+            // the image: 1 497 levels on a 512 KiB stack, 14 734 on 4 MiB).
+            return Err(EditError::rule(
+                "StackOverflowError",
+                from.as_str(),
+                format!(
+                    "java.lang.StackOverflowError: WorkspaceCopy.copy recurses without end \
+                     copying {from} into itself at {to}"
+                ),
+            ));
+        }
         let parent_types = {
             let (session, root) = self.session_parts();
             let parent = existing_in(session.provider, root, &to_parent)?;

@@ -117,7 +117,11 @@ hour's deadline). Every phase passed. Seconds are the test's own:
 
 `content_edit`'s first run showed one refusal named differently from Oak's
 (see its section); after the fix it was rerun on a fresh `generate` (182
-s) and passed in 1 554 s with 12 805 digest lines identical.
+s) and passed in 1 554 s with 12 805 digest lines identical. A
+follow-up that names every refusal with Oak's own exception and reproduces
+two former decided refusals added seven cases; its rerun on a fresh
+`generate` (167 s) passed in 1 592 s with 259 cases and 12 815 digest
+lines identical.
 
 Tests are `#[ignore]`d by default so they don't run in the normal
 `cargo test` gate. The `interop` feature flag gates compilation; without
@@ -1163,6 +1167,37 @@ saved by both, 78 refused by both, one refused by froe's decision
 identical; the eleven synchronous Lucene indexes 1 037 enumerated lines
 identical and the 55 incrementally updated directory files Oak's; the data
 store variant 8 483 lines identical with the two records Oak's.
+
+A follow-up (task 1212) named three refusals with Oak's own exception and
+reproduced two decided refusals. The three refusals:
+
+- The permission store is judged by the session first: a `set`, an
+  `add-node`, a `move` or `copy` across it, and the removal of anything
+  below it get a `ConstraintViolationException`. Only removing the store or
+  changing its own type or mixins reaches `OakConstraint0041`. Cases
+  `R-refused-permission-store`, `-add`, `-remove` and `-type`.
+- `I-5c`: `java.lang.StackOverflowError`. The copy into itself recurses
+  without end at every stack size.
+- `L19`: `ReadyOnlyBuilderException`.
+
+The two reproduced refusals, formerly `R-ac-root` and `R-ac-collision`, are
+now cases `A12` (promotion from a hash node with three collision children)
+and `A13` (the root and the repository policy losing principals in one
+batch). The follow-up's first rerun compared all 259 cases equal, but
+stopped on a stale expectation in the phase's own froe-only refusal list,
+which still expected `R-permission-store` for a `set` on the store. That
+list now expects the session's refusal, plus a `set-primary-type` that
+reaches `R-permission-store`. The second rerun, on a fresh `generate`
+(167 s), passed:
+
+| Measure | Result |
+| --- | --- |
+| Run time | 1 592 s |
+| Cases | 259: 178 saved by both, 81 refused by both, one `R-version-op-order` |
+| Findings | none |
+| In-scope digest lines identical | 12 815 |
+| Synchronous Lucene enumerated lines identical | 1 037 |
+| Data-store lines identical | 8 489 |
 
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.

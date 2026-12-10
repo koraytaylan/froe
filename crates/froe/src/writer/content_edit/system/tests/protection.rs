@@ -25,19 +25,26 @@ fn protected_subtrees_and_the_permission_store_are_refused() {
             r#"{"op":"move","from":"/content","to":"/jcr:system/jcr:versionStorage/content"}"#,
             "R-system-protected",
         ),
+        // The image's session fails first: `rep:PermissionStore` has no
+        // definition for `x` (`ConstraintViolationException`).
         (
             r#"{"op":"set","path":"/jcr:system/rep:permissionStore","property":"x","value":{"type":"String","value":"y"}}"#,
-            "R-permission-store",
-        ),
-        (
-            r#"{"op":"remove-node","path":"/jcr:system/rep:permissionStore"}"#,
-            "R-permission-store",
+            "Session",
         ),
     ];
     for (line, rule) in cases {
         let (found, operation, details) = refusal(run(&staged, head, &operations(&[line])));
         assert_eq!((found, operation), (rule, Some(0)), "{line}: {details}");
     }
+    // The session removes the store itself (`rep:system`'s residual child
+    // definition is not protected); `PermissionStoreValidator` fails the
+    // commit, as in the image.
+    let (found, _, details) = refusal(run(
+        &staged,
+        head,
+        &operations(&[r#"{"op":"remove-node","path":"/jcr:system/rep:permissionStore"}"#]),
+    ));
+    assert_eq!(found, "R-permission-store", "{details}");
 }
 
 #[test]
@@ -127,13 +134,16 @@ fn a_copy_out_of_the_permission_store_is_a_copy_like_any_other() {
         head,
         &[r#"{"op":"copy","from":"/jcr:system/rep:permissionStore","to":"/content/store"}"#],
     );
-    assert_eq!(values(&staged, head, "/content/store", "rep:entry"), ["x"]);
+    assert_eq!(
+        values(&staged, head, "/content/store", "rep:accessControlledPath"),
+        ["x"]
+    );
     assert_eq!(
         values(
             &staged,
             head,
             "/jcr:system/rep:permissionStore",
-            "rep:entry"
+            "rep:accessControlledPath"
         ),
         ["x"]
     );

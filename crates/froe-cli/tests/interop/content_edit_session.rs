@@ -256,9 +256,12 @@ fn run_part_2(r: &mut Runner) {
 fn run_part_3(r: &mut Runner) {
     let s = root();
     let marker = string("touched");
-    r.run(&Case::either(
+    // `WorkspaceCopy.copy` recurses without end: Oak's own failure.
+    r.run(&Case::refused(
         "I-5c",
         &[copy(&format!("{s}/src"), &format!("{s}/src/inner/self"))],
+        "java.lang.StackOverflowError",
+        "java.lang.StackOverflowError",
     ));
     r.run(&Case::saved(
         "I-6a",

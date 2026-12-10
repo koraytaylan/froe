@@ -9,8 +9,7 @@
 //! every node on the way to a change — an ACL whose entry changed is
 //! reported changed, as Oak's diff reports it.
 
-use std::collections::{HashMap, HashSet};
-
+use crate::content::map::compare::{ChildChange, child_node_changes};
 use crate::content::node::NodeState;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::problem::EditResult;
@@ -54,44 +53,33 @@ pub(crate) fn walk<'provider>(
         if visit(&node)? == Descend::Skip {
             continue;
         }
-        let before_children = match &node.before {
-            Some(state) => state.child_node_entries()?,
-            None => Vec::new(),
+        // In the order Oak's diff reports them: a node on both sides
+        // through `SegmentNodeState.compareAgainstBaseState` (map records
+        // compared in hash order, a diff record's own entry last); an added
+        // or deleted node's children in their enumeration order.
+        let reported: Vec<ChildChange<'provider>> = match (&node.before, &node.after) {
+            (Some(before), Some(after)) => child_node_changes(before, after)?,
+            (None, Some(after)) => after
+                .child_node_entries()?
+                .into_iter()
+                .map(|(name, child)| (name, None, Some(child)))
+                .collect(),
+            (Some(before), None) => before
+                .child_node_entries()?
+                .into_iter()
+                .map(|(name, child)| (name, Some(child), None))
+                .collect(),
+            (None, None) => Vec::new(),
         };
-        let after_children = match &node.after {
-            Some(state) => state.child_node_entries()?,
-            None => Vec::new(),
-        };
-        let before_by_name: HashMap<&str, NodeState<'provider>> = before_children
-            .iter()
-            .map(|(name, state)| (name.as_str(), *state))
-            .collect();
-        let after_names: HashSet<&str> = after_children
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect();
-        let mut children = Vec::new();
-        for (name, child) in &after_children {
-            if name.starts_with(':') {
-                continue;
-            }
-            let before = before_by_name.get(name.as_str()).copied();
-            children.push(DiffNode {
-                path: node.path.stored_child(name),
+        let children: Vec<DiffNode<'provider>> = reported
+            .into_iter()
+            .filter(|(name, _, _)| !name.starts_with(':'))
+            .map(|(name, before, after)| DiffNode {
+                path: node.path.stored_child(&name),
                 before,
-                after: Some(*child),
-            });
-        }
-        for (name, child) in &before_children {
-            if name.starts_with(':') || after_names.contains(name.as_str()) {
-                continue;
-            }
-            children.push(DiffNode {
-                path: node.path.stored_child(name),
-                before: Some(*child),
-                after: None,
-            });
-        }
+                after,
+            })
+            .collect();
         pending.extend(children.into_iter().rev());
     }
     Ok(())

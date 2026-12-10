@@ -387,8 +387,13 @@ fn a_copy_into_its_own_subtree_is_refused() {
     ) else {
         panic!("the copy was accepted");
     };
+    // Oak's own failure, at any stack size: froe reports it.
     assert!(
-        matches!(problem, EditProblem::IntoItself { .. }),
+        matches!(
+            &problem,
+            EditProblem::Refused { rule: "StackOverflowError", details, .. }
+                if details.starts_with("java.lang.StackOverflowError")
+        ),
         "{problem}"
     );
 }

@@ -139,8 +139,16 @@ pub(crate) const BUILT_INS: &str = r"
   - rep:bits (LONG) protected multiple mandatory IGNORE
 
 [rep:PermissionStore]
-  - * (UNDEFINED) protected IGNORE
+  - rep:accessControlledPath (STRING) protected IGNORE
+  - rep:numPermissions (LONG) protected IGNORE
+  - rep:modCount (LONG) protected IGNORE
   + * (rep:PermissionStore) = rep:PermissionStore protected IGNORE
+  + * (rep:Permissions) = rep:Permissions protected IGNORE
+
+[rep:Permissions]
+  - * (UNDEFINED) protected IGNORE
+  - * (UNDEFINED) protected multiple IGNORE
+  + * (rep:Permissions) = rep:Permissions protected IGNORE
 
 [mix:title] mixin
   - jcr:title (STRING)
@@ -214,7 +222,7 @@ fn initial_store(omitted: &[&str], content: Node) -> (MemorySegments, RecordIden
         ("rep:privileges", privileges),
         (
             "rep:permissionStore",
-            Node::typed("rep:PermissionStore").string("rep:entry", "x"),
+            Node::typed("rep:PermissionStore").string("rep:accessControlledPath", "x"),
         ),
         ("jcr:versionStorage", Node::typed("nt:unstructured")),
     ];

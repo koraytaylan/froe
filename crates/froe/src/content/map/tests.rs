@@ -541,3 +541,83 @@ fn level_six_shift_masks_to_five_bits() {
     let shift = (32i32 - (6i32 + 1) * 5) & 31;
     assert_eq!(shift, 29);
 }
+
+/// `MapRecord.compare` merges both leaves in hash order, interleaving
+/// deletions, changes and additions, and reports a diff record's own entry
+/// after its base's changes.
+#[test]
+fn comparison_follows_hash_order_and_reports_a_diff_entry_last() {
+    use super::compare::{MapChange, compare_maps};
+    let segment = data_segment_identifier(1);
+    let at = |record| RecordIdentifier::new(segment, record);
+    let mut diff = 0xFFFF_FFFFu32.to_be_bytes().to_vec();
+    diff.extend_from_slice(&map_entry_hash("alpha").to_be_bytes());
+    diff.extend_from_slice(&identifier_bytes(1));
+    diff.extend_from_slice(&identifier_bytes(6));
+    diff.extend_from_slice(&identifier_bytes(10));
+    let mut provider = MemorySegmentProvider::default();
+    provider.insert(
+        segment,
+        synthetic_data_segment(
+            &[],
+            &[
+                (1, 4, small_string_record("alpha")),
+                (2, 4, small_string_record("beta")),
+                (3, 4, small_string_record("gamma")),
+                (4, 4, small_string_record("v4")),
+                (5, 4, small_string_record("v5")),
+                (6, 4, small_string_record("v6")),
+                (7, 4, small_string_record("delta")),
+                (8, 4, small_string_record("v8")),
+                (9, 4, small_string_record("v9")),
+                (10, 0, leaf_record(0, &[("alpha", 1, 4), ("beta", 2, 5)])),
+                (
+                    11,
+                    0,
+                    leaf_record(0, &[("alpha", 1, 4), ("beta", 2, 5), ("gamma", 3, 6)]),
+                ),
+                (
+                    12,
+                    0,
+                    leaf_record(0, &[("beta", 2, 9), ("gamma", 3, 6), ("delta", 7, 8)]),
+                ),
+                (13, 0, leaf_record(0, &[("alpha", 1, 4), ("beta", 2, 9)])),
+                (20, 1, diff),
+            ],
+        ),
+    );
+    let change = |name: &str, before: Option<u32>, after: Option<u32>| MapChange {
+        name: name.to_owned(),
+        before: before.map(at),
+        after: after.map(at),
+    };
+    let mut expected = vec![
+        change("alpha", Some(4), None),
+        change("beta", Some(5), Some(9)),
+        change("delta", None, Some(8)),
+    ];
+    expected.sort_by_key(|change| map_entry_hash(&change.name));
+    assert_eq!(
+        compare_maps(&provider, at(11), at(12)).expect("compare"),
+        expected
+    );
+    assert_eq!(
+        compare_maps(&provider, at(10), at(20)).expect("compare"),
+        [change("alpha", Some(4), Some(6))]
+    );
+    // The base differs from `before` in beta; the diff's alpha comes last.
+    assert_eq!(
+        compare_maps(&provider, at(13), at(20)).expect("compare"),
+        [
+            change("beta", Some(9), Some(5)),
+            change("alpha", Some(4), Some(6))
+        ]
+    );
+    assert_eq!(
+        compare_maps(&provider, at(20), at(13)).expect("compare"),
+        [
+            change("beta", Some(5), Some(9)),
+            change("alpha", Some(6), Some(4))
+        ]
+    );
+}

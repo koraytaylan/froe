@@ -1,5 +1,5 @@
 //! Access control's interop cases (`write-access-control.md` §8): A1 …
-//! A11, S1 … S6, P1 and the refusals, each its own batch, so the
+//! A13, S1 … S6, P1 and the refusals, each its own batch, so the
 //! permission store is derived per batch on both sides.
 
 use super::*;
@@ -84,7 +84,7 @@ pub(crate) fn setup(port: u16) {
             add_with(
                 &root(),
                 &format!(
-                    r#""primaryType":"nt:unstructured","children":{{"acl":{{"primaryType":"nt:unstructured","children":{{"child":{plain}}}}},"acl2":{plain},"tree":{{"primaryType":"nt:unstructured","children":{{"a":{{"primaryType":"nt:unstructured","children":{{"b":{plain}}}}}}}}},"Aa":{plain},"BB":{plain},"x":{plain}}}"#
+                    r#""primaryType":"nt:unstructured","children":{{"acl":{{"primaryType":"nt:unstructured","children":{{"child":{plain}}}}},"acl2":{plain},"tree":{{"primaryType":"nt:unstructured","children":{{"a":{{"primaryType":"nt:unstructured","children":{{"b":{plain}}}}}}}}},"Aa":{plain},"BB":{plain},"AaAa":{plain},"BBBB":{plain},"AaBB":{plain},"BBAa":{plain},"x":{plain}}}"#
                 ),
             ),
             add_ace(&at("tree/a"), &entry(A, true, &["jcr:read"], "")),
@@ -173,6 +173,7 @@ pub(crate) fn run(r: &mut Runner) {
         ],
     ));
     r.run(&Case::saved("A11-promote", &[remove_acl(&at("Aa"))]));
+    collisions_and_root(r);
     r.run(&Case::saved("S3", &[copy(&at("tree"), &at("tree-copy"))]));
     r.run(&Case::saved("S1", &[move_to(&at("tree"), &at("moved"))]));
     r.run(&Case::saved("S2", &[rename(&at("moved/a"), "z")]));
@@ -187,6 +188,41 @@ pub(crate) fn run(r: &mut Runner) {
         ],
     ));
     refusals(r);
+}
+
+/// A12 and A13: orders Oak decides deterministically — a hash node's
+/// collision children, and the diff order of two removals under `""`.
+fn collisions_and_root(r: &mut Runner) {
+    // Four colliding paths share one hash node: removing it promotes the
+    // first collision child in Oak's enumeration order and re-attaches
+    // the others below it.
+    let colliding = ["AaAa", "BBBB", "AaBB", "BBAa"];
+    let lines: Vec<String> = colliding
+        .iter()
+        .map(|name| add_ace(&at(name), &entry(A, true, &["jcr:read"], "")))
+        .collect();
+    r.run(&Case::saved("A12", &lines));
+    r.run(&Case::saved(
+        "A12-promote",
+        &[remove_acl(&at("AaAa")), remove_acl(&at("BBBB"))],
+    ));
+    r.run(&Case::saved(
+        "A12-promote-again",
+        &[remove_acl(&at("AaBB"))],
+    ));
+    // The root's policy and the repository policy both lose a principal:
+    // both removals go under the key "", and Oak keeps the later one.
+    r.run(&Case::saved(
+        "A13",
+        &[
+            ace("remove-ace", Some("/"), &entry(B, true, &["jcr:read"], "")),
+            ace(
+                "remove-ace",
+                None,
+                &entry(A, true, &["jcr:namespaceManagement"], ""),
+            ),
+        ],
+    ));
 }
 
 /// Refusals against a store holding a policy: both sides refuse.

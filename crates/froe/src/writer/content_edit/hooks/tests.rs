@@ -161,7 +161,7 @@ fn each_refusal_predicate_fires_by_name() {
             "R-system-protected",
         ),
         (
-            r#"{"op":"set","path":"/jcr:system/rep:permissionStore/x","property":"p","value":{"type":"String","value":"v"}}"#,
+            r#"{"op":"add-node","path":"/jcr:system/rep:permissionStore","primaryType":"nt:unstructured"}"#,
             "R-permission-store",
         ),
         (

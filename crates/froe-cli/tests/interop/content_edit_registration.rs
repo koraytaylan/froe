@@ -220,10 +220,6 @@ fn refusals(r: &mut Runner) {
             "R-refused-node-types",
             add("/jcr:system/jcr:nodeTypes/froer:fake", "nt:unstructured"),
         ),
-        (
-            "R-refused-permission-store",
-            set("/jcr:system/rep:permissionStore", "p", &string("v")),
-        ),
         ("R-refused-rep", register_privilege("rep:x", &[])),
         (
             "R-refused-single",
@@ -243,4 +239,41 @@ fn refusals(r: &mut Runner) {
     for (id, line) in cases {
         r.run(&Case::refused(id, &[line], "", ""));
     }
+    permission_store(r);
+}
+
+/// The permission store: the session's checks fail first where the
+/// image's do (`rep:PermissionStore` defines no residual property, and its
+/// children are protected); what passes them fails
+/// `PermissionStoreValidator` at the commit (`OakConstraint0041`).
+fn permission_store(r: &mut Runner) {
+    const STORE: &str = "/jcr:system/rep:permissionStore";
+    let session = "ConstraintViolationException";
+    r.run(&Case::refused(
+        "R-refused-permission-store",
+        &[set(STORE, "p", &string("v"))],
+        "ConstraintViolationException: No matching property definition: p = v",
+        "ConstraintViolationException: no matching property definition",
+    ));
+    r.run(&Case::refused(
+        "R-refused-permission-store-add",
+        &[add(
+            &format!("{STORE}/default/froe-added"),
+            "nt:unstructured",
+        )],
+        "ConstraintViolationException: Item is protected.",
+        session,
+    ));
+    r.run(&Case::refused(
+        "R-refused-permission-store-remove",
+        &[remove(STORE)],
+        "OakConstraint0041: Attempt to modify permission store.",
+        "Constraint 41: Attempt to modify permission store.",
+    ));
+    r.run(&Case::refused(
+        "R-refused-permission-store-type",
+        &[set_primary_type(STORE, "nt:unstructured")],
+        "OakConstraint0041: Attempt to modify permission store.",
+        "Constraint 41: Attempt to modify permission store.",
+    ));
 }

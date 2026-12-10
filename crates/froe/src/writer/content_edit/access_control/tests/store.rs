@@ -1,7 +1,8 @@
 //! `PermissionHook`'s removals, counters and collisions
 //! (`write-access-control.md` §3.4, §3.5; interop rows A5–A7, A11) and the
-//! refusals SCOPE decided (R-ac-root, R-ac-collision, R-ac-workspace).
+//! refusal SCOPE decided (R-ac-workspace).
 
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::access_control::permission_store::PermissionChangeKind;
 use crate::writer::content_edit::pipeline::StagedSegments;
 use crate::writer::content_edit::system::tests::values;
@@ -182,49 +183,144 @@ fn a11_colliding_paths_share_a_hash_node_and_promote_on_removal() {
     );
 }
 
-#[test]
-fn removing_a_hash_node_with_two_collision_children_is_refused() {
-    let (segments, head) = initial();
-    let staged = StagedSegments::new(&segments);
-    let head = bootstrap(&staged, head);
-    let paths = ["/content/AaAa", "/content/BBBB", "/content/AaBB"];
+/// Four paths whose `String.hashCode` collide, so their entries share
+/// one hash node of `froe-ac-a`.
+const COLLIDING: [&str; 4] = [
+    "/content/AaAa",
+    "/content/BBBB",
+    "/content/AaBB",
+    "/content/BBAa",
+];
+
+/// The colliding paths, each with its own `froe-ac-a` entry, saved at once.
+fn with_collisions(staged: &StagedSegments<'_>, head: RecordIdentifier) -> RecordIdentifier {
+    let head = bootstrap(staged, head);
     let mut lines = Vec::new();
-    for path in paths {
+    for path in COLLIDING {
         lines.push(format!(
             r#"{{"op":"add-node","path":"{path}","primaryType":"nt:unstructured"}}"#
         ));
         lines.push(add_ace(path, "froe-ac-a", true, &["jcr:read"]));
     }
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let head = apply(&staged, head, &lines);
-    let hash = hash_node("froe-ac-a", paths[0]);
-    assert_eq!(children(&staged, head, &hash).len(), 3);
-    let at_hash = values(&staged, head, &hash, "rep:accessControlledPath");
-    let (rule, _) = refusal(run(
-        &staged,
-        head,
-        &[&format!(r#"{{"op":"remove-acl","path":"{}"}}"#, at_hash[0])],
-    ));
-    assert_eq!(rule, "R-ac-collision");
-    let collision = values(
-        &staged,
-        head,
-        &format!("{hash}/c0"),
-        "rep:accessControlledPath",
-    );
-    let head = apply(
-        &staged,
-        head,
-        &[&format!(
-            r#"{{"op":"remove-acl","path":"{}"}}"#,
-            collision[0]
-        )],
-    );
-    assert!(!exists(&staged, head, &format!("{hash}/c0")));
+    apply(staged, head, &lines)
 }
 
+/// A hash node's own path, its children, and its principal's count.
+type Layout = (String, Vec<String>, String);
+
+/// The hash node's own path and its collision children's, each as
+/// `name=rep:accessControlledPath`, sorted, with the principal's count.
+fn collision_layout(staged: &StagedSegments<'_>, head: RecordIdentifier) -> Layout {
+    let hash = hash_node("froe-ac-a", COLLIDING[0]);
+    let own = values(staged, head, &hash, "rep:accessControlledPath").remove(0);
+    let mut children: Vec<String> = children(staged, head, &hash)
+        .into_iter()
+        .map(|name| {
+            if name.starts_with('c') {
+                let acp = values(
+                    staged,
+                    head,
+                    &format!("{hash}/{name}"),
+                    "rep:accessControlledPath",
+                );
+                format!("{name}={}", acp[0])
+            } else {
+                name
+            }
+        })
+        .collect();
+    children.sort();
+    let count = values(
+        staged,
+        head,
+        &format!("{STORE}/froe-ac-a"),
+        "rep:numPermissions",
+    )
+    .remove(0);
+    (own, children, count)
+}
+
+fn remove_acls(paths: &[&str]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| format!(r#"{{"op":"remove-acl","path":"{path}"}}"#))
+        .collect()
+}
+
+fn layout(own: &str, children: &[&str], count: &str) -> Layout {
+    (
+        own.to_owned(),
+        children.iter().map(|child| (*child).to_owned()).collect(),
+        count.to_owned(),
+    )
+}
+
+/// `removePermissionEntries` promotes the hash node's first collision
+/// child in enumeration order and re-attaches the others below it, in one
+/// commit or across several. Every expected layout is the image's
+/// (`PermissionHook` on a segment store, Oak 1.90.0).
 #[test]
-fn losing_principals_at_the_root_and_the_repository_together_is_refused() {
+fn removing_a_hash_node_promotes_its_first_collision_child_as_oak_does() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_collisions(&staged, head);
+    assert_eq!(
+        collision_layout(&staged, head),
+        layout(
+            "/content/AaAa",
+            &[
+                "0",
+                "c0=/content/AaBB",
+                "c1=/content/BBAa",
+                "c2=/content/BBBB"
+            ],
+            "4"
+        )
+    );
+    let cases: [(&[&str], Layout); 4] = [
+        (
+            &["/content/AaAa"],
+            layout(
+                "/content/AaBB",
+                &["0", "c1=/content/BBAa", "c2=/content/BBBB"],
+                "3",
+            ),
+        ),
+        (
+            &["/content/AaAa", "/content/BBBB"],
+            layout("/content/AaBB", &["0", "c1=/content/BBAa"], "2"),
+        ),
+        (
+            &["/content/AaAa", "/content/BBBB", "/content/AaBB"],
+            layout("/content/BBAa", &["0"], "1"),
+        ),
+        (
+            &["/content/BBAa", "/content/AaBB"],
+            layout("/content/AaAa", &["0", "c2=/content/BBBB"], "2"),
+        ),
+    ];
+    for (removed, expected) in cases {
+        let lines = remove_acls(removed);
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let after = apply(&staged, head, &lines);
+        assert_eq!(collision_layout(&staged, after), expected, "{removed:?}");
+    }
+    // A promoted hash node, saved, loses a collision child as any other.
+    let first = apply(&staged, head, &[&remove_acls(&["/content/AaAa"])[0]]);
+    let second = apply(&staged, first, &[&remove_acls(&["/content/BBBB"])[0]]);
+    assert_eq!(
+        collision_layout(&staged, second),
+        layout("/content/AaBB", &["0", "c1=/content/BBAa"], "2")
+    );
+}
+
+/// The root's policy and the repository policy losing principals in one
+/// commit both put their removal under the key `""`; Oak's diff reports
+/// `rep:repoPolicy` after `rep:policy`, so only the repository policy's
+/// removal runs and the root's lost entry stays (as in the image).
+#[test]
+fn losing_principals_at_the_root_and_the_repository_together_keeps_the_later_removal() {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);
     let head = bootstrap(&staged, head);
@@ -244,16 +340,28 @@ fn losing_principals_at_the_root_and_the_repository_together_is_refused() {
             entry_fields("froe-ac-a", true, &[privilege])
         )
     };
-    let (rule, _) = refusal(run(
+    let both = apply(
         &staged,
         head,
         &[
             &keep_a("\"/\"", "jcr:read"),
             &keep_a("null", "jcr:namespaceManagement"),
         ],
-    ));
-    assert_eq!(rule, "R-ac-root");
-    // One of them alone is accepted.
+    );
+    assert!(exists(&staged, both, &hash_node("froe-ac-b", "/")));
+    assert!(!exists(&staged, both, &hash_node("froe-ac-b", "")));
+    assert_eq!(
+        values(
+            &staged,
+            both,
+            &format!("{STORE}/froe-ac-b"),
+            "rep:numPermissions"
+        ),
+        ["1"]
+    );
+    assert!(exists(&staged, both, &hash_node("froe-ac-a", "/")));
+    assert!(exists(&staged, both, &hash_node("froe-ac-a", "")));
+    // One of them alone removes its own lost entry.
     let head = apply(&staged, head, &[&keep_a("\"/\"", "jcr:read")]);
     assert!(!exists(&staged, head, &hash_node("froe-ac-b", "/")));
     assert!(exists(&staged, head, &hash_node("froe-ac-b", "")));
