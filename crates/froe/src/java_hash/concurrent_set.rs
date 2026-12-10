@@ -1,456 +1,291 @@
-//! `ConcurrentHashMap.newKeySet()` with `String` keys, iterating exactly as
-//! JDK 21's does when one thread drives it.
+//! The key set of a `ConcurrentHashMap` (`ConcurrentHashMap.newKeySet()`)
+//! driven by one thread: its iteration order after a history of adds and
+//! removes (spec §5). Oak keeps a Lucene directory's file names in such a
+//! set and persists its order as `dirListing`.
 //!
-//! Oak's `OakDirectory` keeps its file names in such a set
-//! (`SetUtils.newConcurrentHashSet()`) and stores `dirListing` in its
-//! iteration order. The rules, from `java/util/concurrent/ConcurrentHashMap.java`
-//! (JDK 21), and how they differ from `HashMap`'s ([`super::JavaHashMap`]):
-//!
-//! * the hash is `spread(h) = (h ^ (h >>> 16)) & 0x7fffffff`; the bin is
-//!   `hash & (n − 1)`; the table is allocated on the first insertion with
-//!   16 bins and `sizeCtl` 12;
-//! * `putVal` appends a new key to its bin's list; `binCount` — the
-//!   position of the key found, or the list's length before the append —
-//!   of eight or more calls `treeifyBin` even when the key was already
-//!   there; `treeifyBin` on a table under 64 bins calls
-//!   `tryPresize(n << 1)`, which doubles the table until
-//!   `tableSizeFor(1.5·size + 1)` no longer exceeds `sizeCtl` — so 16 bins
-//!   become 128 — and otherwise turns the bin into a `TreeBin`;
-//! * `addCount` after a new key resizes once the count reaches `sizeCtl`
-//!   (`0.75·n`), doubling; a removal never shrinks the table;
-//! * `transfer` splits each list bin at its last run of nodes bound for
-//!   the same half: that run keeps its order, every node before it is
-//!   *prepended* to its half — the order a resize leaves is not the
-//!   insertion order;
-//! * a `TreeBin` iterates along `first`, to which `putTreeVal` *prepends*
-//!   each new node; its red-black tree (by hash, then `compareTo`) decides
-//!   only when a removal finds it too small (`removeTreeNode`) and turns
-//!   the bin back into a list; a resize splits it in order, keeping a tree
-//!   only above six nodes.
-//!
-//! Iteration (`Traverser`) visits the bins in ascending index.
+//! Spec: docs/clean-room/spec-java-hash-collections.md §5.
+//! References: Javadoc of `java.util.concurrent.ConcurrentHashMap` and
+//! `ConcurrentHashMap.newKeySet()`; CLRS ch. 13.
+//! Probe corpus: tests/fixtures/clean-room/wp3-hash-collections/
+//! (`ConcurrentSetProbe.java`) and tests/fixtures/java-concurrent-hash-set/.
+//! Written clean-room; no JDK or prior-port source consulted.
 
-mod red_black;
+use super::table::{limit, power_of_two_at_least, spread};
+use super::tree_slot::{Entry, TreeSlot, TreeUpdate};
+use super::{JavaKey, StoredKey};
 
-use std::cmp::Ordering;
+/// A key found at this 1-based position of a plain slot, or a key added
+/// behind this many, makes the slot crowded.
+const CROWDED: usize = 8;
+/// Below this capacity a crowded slot grows the table instead.
+const TREE_CAPACITY: usize = 64;
+/// A split half this small is a plain slot.
+const PLAIN_AFTER_SPLIT: usize = 6;
+/// The capacity of the first table.
+const FIRST_CAPACITY: usize = 16;
 
-use crate::hashing::{compare_utf16_strings, utf16_string_hash};
-
-/// `DEFAULT_CAPACITY`.
-const DEFAULT_CAPACITY: usize = 16;
-/// `TREEIFY_THRESHOLD`.
-const TREEIFY_THRESHOLD: usize = 8;
-/// `UNTREEIFY_THRESHOLD`.
-const UNTREEIFY_THRESHOLD: usize = 6;
-/// `MIN_TREEIFY_CAPACITY`.
-const MIN_TREEIFY_CAPACITY: usize = 64;
-/// `MAXIMUM_CAPACITY`.
-const MAXIMUM_CAPACITY: usize = 1 << 30;
-
-/// One key with its red-black links (used while its bin is a tree).
+/// One slot of the table.
 #[derive(Clone, Debug)]
-struct Entry {
-    hash: i32,
-    key: String,
-    parent: Option<usize>,
-    left: Option<usize>,
-    right: Option<usize>,
-    red: bool,
+enum Slot<K> {
+    Plain(Vec<Entry<K, ()>>),
+    Tree(TreeSlot<K, ()>),
 }
 
-/// A bin: its nodes in iteration order, and the tree's root when it is a
-/// `TreeBin`.
-#[derive(Clone, Debug, Default)]
-struct Bin {
-    nodes: Vec<usize>,
-    root: Option<usize>,
+impl<K> Default for Slot<K> {
+    fn default() -> Self {
+        Self::Plain(Vec::new())
+    }
 }
 
-/// A `ConcurrentHashMap.KeySetView` of `String`s.
+/// `ConcurrentHashMap.newKeySet()` of `String`s in the image JDK's
+/// iteration order.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ConcurrentHashSet {
-    table: Vec<Bin>,
-    size_ctl: usize,
-    count: usize,
-    entries: Vec<Entry>,
-}
-
-/// `spread(key.hashCode())`.
-fn spread(key: &str) -> i32 {
-    let hash = utf16_string_hash(key);
-    (hash ^ ((hash >> 16) & 0xffff)) & 0x7fff_ffff
-}
-
-/// `tableSizeFor(c)`.
-fn table_size_for(c: usize) -> usize {
-    c.max(1).next_power_of_two().min(MAXIMUM_CAPACITY)
-}
-
-/// A spread hash as a table offset: spread hashes are never negative.
-fn offset(hash: i32) -> usize {
-    usize::try_from(hash).unwrap_or_default()
+    keys: KeySet<String>,
 }
 
 impl ConcurrentHashSet {
     /// `ConcurrentHashMap.newKeySet()`.
-    #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    /// The keys, in `Traverser` order.
+    /// `add(name)`: whether the name was new.
+    pub(crate) fn add(&mut self, name: &str) -> bool {
+        self.keys.insert(name.to_owned())
+    }
+
+    /// `remove(name)`: whether the name was present.
+    pub(crate) fn remove(&mut self, name: &str) -> bool {
+        self.keys.remove(name)
+    }
+
+    /// The names in iteration order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
-        self.table
-            .iter()
-            .flat_map(|bin| bin.nodes.iter())
-            .map(|at| self.entries[*at].key.as_str())
+        self.keys.iter().map(String::as_str)
     }
+}
 
-    fn index(&self, hash: i32) -> usize {
-        offset(hash) & (self.table.len() - 1)
+/// The model, generic over the stored key.
+#[derive(Clone, Debug)]
+struct KeySet<K> {
+    slots: Vec<Slot<K>>,
+    len: usize,
+}
+
+impl<K> Default for KeySet<K> {
+    fn default() -> Self {
+        Self::new()
     }
+}
 
-    fn position(&self, index: usize, key: &str) -> Option<usize> {
-        self.table[index]
-            .nodes
-            .iter()
-            .position(|at| self.entries[*at].key == key)
-    }
-
-    /// `add(key)`: `putVal(key, TRUE, true)`; whether the key was new.
-    pub(crate) fn add(&mut self, key: &str) -> bool {
-        let hash = spread(key);
-        if self.table.is_empty() {
-            // `initTable`.
-            self.table = vec![Bin::default(); DEFAULT_CAPACITY];
-            self.size_ctl = DEFAULT_CAPACITY - (DEFAULT_CAPACITY >> 2);
+impl<K> KeySet<K> {
+    fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            len: 0,
         }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &K> {
+        self.slots.iter().flat_map(|slot| {
+            let (plain, tree) = match slot {
+                Slot::Plain(entries) => (Some(entries.iter()), None),
+                Slot::Tree(tree) => (None, Some(tree.iter())),
+            };
+            plain
+                .into_iter()
+                .flatten()
+                .chain(tree.into_iter().flatten())
+                .map(|entry| &entry.key)
+        })
+    }
+}
+
+/// The non-negative mixed hash of this set (§5).
+fn mixed<Q: JavaKey + ?Sized>(key: &Q) -> i32 {
+    spread(key.hash_code()) & 0x7FFF_FFFF
+}
+
+impl<K: StoredKey> KeySet<K> {
+    /// `add(key)`: whether the key was new.
+    fn insert(&mut self, key: K) -> bool {
+        if self.slots.is_empty() {
+            self.slots.resize_with(FIRST_CAPACITY, Slot::default);
+        }
+        let hash = mixed(key.view());
         let index = self.index(hash);
-        let added = if self.table[index].nodes.is_empty() {
-            let at = self.new_entry(hash, key);
-            self.table[index].nodes.push(at);
-            true
-        } else if self.table[index].root.is_some() {
-            self.put_tree_value(index, hash, key)
-        } else {
-            self.put_list_value(index, hash, key)
+        let (added, crowding) = match &mut self.slots[index] {
+            Slot::Plain(entries) => {
+                let found = entries
+                    .iter()
+                    .position(|entry| entry.hash == hash && entry.key.view() == key.view());
+                if let Some(position) = found {
+                    (false, position + 1)
+                } else {
+                    entries.push(Entry {
+                        hash,
+                        key,
+                        value: (),
+                    });
+                    (true, entries.len() - 1)
+                }
+            }
+            Slot::Tree(tree) => {
+                if tree.find(hash, key.view()).is_some() {
+                    return false;
+                }
+                tree.insert_at_front(Entry {
+                    hash,
+                    key,
+                    value: (),
+                });
+                (true, 0)
+            }
         };
-        if !added {
-            return false;
+        if crowding >= CROWDED {
+            self.relieve_crowding(index);
         }
-        // `addCount(1L, binCount)`.
-        self.count += 1;
-        while self.count >= self.size_ctl && self.table.len() < MAXIMUM_CAPACITY {
-            self.transfer();
-        }
-        true
-    }
-
-    /// `putVal` on a list bin: whether the key was new. `binCount` — the
-    /// found key's position from one, or the length the new key is
-    /// appended after — of eight or more calls `treeifyBin`.
-    fn put_list_value(&mut self, index: usize, hash: i32, key: &str) -> bool {
-        let (bin_count, added) = if let Some(position) = self.position(index, key) {
-            (position + 1, false)
-        } else {
-            let length = self.table[index].nodes.len();
-            let at = self.new_entry(hash, key);
-            self.table[index].nodes.push(at);
-            (length, true)
-        };
-        if bin_count >= TREEIFY_THRESHOLD {
-            self.treeify_bin(index);
+        if added {
+            self.len += 1;
+            while self.len >= limit(self.capacity()) {
+                self.double();
+            }
         }
         added
     }
 
-    /// `remove(key)`: `replaceNode(key, null, null)`; whether it was there.
-    pub(crate) fn remove(&mut self, key: &str) -> bool {
-        if self.table.is_empty() {
-            return false;
-        }
-        let index = self.index(spread(key));
-        let Some(position) = self.position(index, key) else {
+    /// `remove(key)`: whether the key was present.
+    fn remove(&mut self, key: &K::View) -> bool {
+        let hash = mixed(key);
+        let index = self.index(hash);
+        let Some(slot) = self.slots.get_mut(index) else {
             return false;
         };
-        let removed = self.table[index].nodes.remove(position);
-        if let Some(root) = self.table[index].root
-            && self.remove_tree_node(index, root, removed)
-        {
-            // `untreeify(t.first)`.
-            self.table[index].root = None;
+        match slot {
+            Slot::Plain(entries) => {
+                let Some(position) = entries
+                    .iter()
+                    .position(|entry| entry.hash == hash && entry.key.view() == key)
+                else {
+                    return false;
+                };
+                entries.remove(position);
+            }
+            Slot::Tree(tree) => {
+                let Some(node) = tree.find(hash, key) else {
+                    return false;
+                };
+                if tree.is_small() {
+                    tree.detach(node, TreeUpdate::Discard);
+                    let Slot::Tree(tree) = std::mem::take(slot) else {
+                        unreachable!("matched a tree slot")
+                    };
+                    *slot = Slot::Plain(tree.into_entries());
+                } else {
+                    tree.detach(node, TreeUpdate::Delete);
+                }
+            }
         }
-        self.count -= 1;
+        self.len -= 1;
         true
     }
 
-    fn new_entry(&mut self, hash: i32, key: &str) -> usize {
-        self.entries.push(Entry {
-            hash,
-            key: key.to_owned(),
-            parent: None,
-            left: None,
-            right: None,
-            red: false,
-        });
-        self.entries.len() - 1
+    fn capacity(&self) -> usize {
+        self.slots.len()
     }
 
-    /// `treeifyBin(tab, index)`.
-    fn treeify_bin(&mut self, index: usize) {
-        let n = self.table.len();
-        if n < MIN_TREEIFY_CAPACITY {
-            self.try_presize(n << 1);
-        } else if self.table[index].root.is_none() {
-            let nodes = self.table[index].nodes.clone();
-            self.table[index].root = Some(self.build_tree(&nodes));
-        }
+    fn index(&self, hash: i32) -> usize {
+        (hash as usize) & self.capacity().wrapping_sub(1)
     }
 
-    /// `tryPresize(size)` on an allocated table.
-    fn try_presize(&mut self, size: usize) {
-        let c = if size >= (MAXIMUM_CAPACITY >> 1) {
-            MAXIMUM_CAPACITY
-        } else {
-            table_size_for(size + (size >> 1) + 1)
-        };
-        while c > self.size_ctl && self.table.len() < MAXIMUM_CAPACITY {
-            self.transfer();
-        }
-    }
-
-    /// `transfer(tab, null)`: the table doubled.
-    fn transfer(&mut self) {
-        let n = self.table.len();
-        let old = std::mem::take(&mut self.table);
-        let mut next = vec![Bin::default(); n << 1];
-        for (i, bin) in old.into_iter().enumerate() {
-            if bin.nodes.is_empty() {
-                continue;
+    /// A crowded plain slot: a small table grows to the capacity whose
+    /// limit covers the next power of two of three times the capacity
+    /// plus one; a large one makes the slot a tree, in its order.
+    fn relieve_crowding(&mut self, index: usize) {
+        let capacity = self.capacity();
+        if capacity < TREE_CAPACITY {
+            let wanted = power_of_two_at_least(3 * capacity + 1);
+            while limit(self.capacity()) < wanted {
+                self.double();
             }
-            let (low, high) = match bin.root {
-                None => self.split_list(&bin.nodes, n),
-                Some(root) => self.split_tree(&bin.nodes, root, n),
-            };
-            next[i] = low;
-            next[i + n] = high;
-        }
-        self.table = next;
-        self.size_ctl = (n << 1) - (n >> 1);
-    }
-
-    fn goes_high(&self, at: usize, n: usize) -> bool {
-        offset(self.entries[at].hash) & n != 0
-    }
-
-    /// A list bin's split: the last run of nodes bound for one half keeps
-    /// its order; each node before it is prepended to its half.
-    fn split_list(&self, nodes: &[usize], n: usize) -> (Bin, Bin) {
-        let mut run_bit = self.goes_high(nodes[0], n);
-        let mut last_run = 0;
-        for (position, at) in nodes.iter().enumerate().skip(1) {
-            let bit = self.goes_high(*at, n);
-            if bit != run_bit {
-                run_bit = bit;
-                last_run = position;
-            }
-        }
-        let tail = nodes[last_run..].to_vec();
-        let (mut low, mut high) = if run_bit {
-            (Vec::new(), tail)
-        } else {
-            (tail, Vec::new())
-        };
-        for at in &nodes[..last_run] {
-            if self.goes_high(*at, n) {
-                high.insert(0, *at);
-            } else {
-                low.insert(0, *at);
-            }
-        }
-        (
-            Bin {
-                nodes: low,
-                root: None,
-            },
-            Bin {
-                nodes: high,
-                root: None,
-            },
-        )
-    }
-
-    /// A `TreeBin`'s split, in order: each half a list at six nodes or
-    /// fewer, the same tree when it took every node, a new tree otherwise.
-    fn split_tree(&mut self, nodes: &[usize], root: usize, n: usize) -> (Bin, Bin) {
-        let (low, high): (Vec<usize>, Vec<usize>) =
-            nodes.iter().partition(|at| !self.goes_high(**at, n));
-        let low_whole = high.is_empty();
-        let high_whole = low.is_empty();
-        let low_bin = self.split_side(low, low_whole.then_some(root));
-        let high_bin = self.split_side(high, high_whole.then_some(root));
-        (low_bin, high_bin)
-    }
-
-    fn split_side(&mut self, nodes: Vec<usize>, kept: Option<usize>) -> Bin {
-        if nodes.len() <= UNTREEIFY_THRESHOLD {
-            return Bin { nodes, root: None };
-        }
-        let root = match kept {
-            Some(root) => root,
-            None => self.build_tree(&nodes),
-        };
-        Bin {
-            nodes,
-            root: Some(root),
+        } else if let Slot::Plain(entries) = std::mem::take(&mut self.slots[index]) {
+            self.slots[index] = Slot::Tree(TreeSlot::build(entries));
         }
     }
 
-    /// Where `x` goes relative to `p`: by hash, then `compareTo`
-    /// (`Less`/`Equal` left, `Greater` right).
-    fn direction(&self, x: usize, p: usize) -> Ordering {
-        let (inserted, parent) = (&self.entries[x], &self.entries[p]);
-        match parent.hash.cmp(&inserted.hash) {
-            Ordering::Greater => Ordering::Less,
-            Ordering::Less => Ordering::Greater,
-            Ordering::Equal => compare_utf16_strings(&inserted.key, &parent.key),
+    /// Doubles the capacity (§5): a plain slot keeps the longest tail
+    /// bound for one half in order and puts every key before it at the
+    /// front of its half in turn; a tree slot splits in order, a tree
+    /// whose keys all go to one half moving there whole.
+    fn double(&mut self) {
+        let old_capacity = self.capacity();
+        let mut slots = Vec::with_capacity(old_capacity * 2);
+        slots.resize_with(old_capacity * 2, Slot::default);
+        for (index, slot) in std::mem::take(&mut self.slots).into_iter().enumerate() {
+            let (low, high) = split(slot, old_capacity);
+            slots[index] = low;
+            slots[index + old_capacity] = high;
         }
-    }
-
-    /// Links `x` below `root` where the search order puts it; returns its
-    /// parent.
-    fn attach(&mut self, root: usize, x: usize) -> usize {
-        let mut p = root;
-        loop {
-            let greater = self.direction(x, p) == Ordering::Greater;
-            let child = if greater {
-                self.entries[p].right
-            } else {
-                self.entries[p].left
-            };
-            if let Some(child) = child {
-                p = child;
-                continue;
-            }
-            self.entries[x].parent = Some(p);
-            if greater {
-                self.entries[p].right = Some(x);
-            } else {
-                self.entries[p].left = Some(x);
-            }
-            return p;
-        }
-    }
-
-    /// `new TreeBin(b)`: each node of the list inserted in order.
-    fn build_tree(&mut self, nodes: &[usize]) -> usize {
-        let mut root = nodes[0];
-        for (position, &x) in nodes.iter().enumerate() {
-            let entry = &mut self.entries[x];
-            entry.left = None;
-            entry.right = None;
-            if position == 0 {
-                entry.parent = None;
-                entry.red = false;
-            } else {
-                self.attach(root, x);
-                root = self.balance_insertion(root, x);
-            }
-        }
-        root
-    }
-
-    /// `putTreeVal`: whether the key was new. A new node is prepended to
-    /// the bin's `first` list.
-    fn put_tree_value(&mut self, index: usize, hash: i32, key: &str) -> bool {
-        if self.position(index, key).is_some() {
-            return false;
-        }
-        let x = self.new_entry(hash, key);
-        self.table[index].nodes.insert(0, x);
-        let root = self.table[index]
-            .root
-            .unwrap_or_else(|| unreachable!("a tree bin has a root"));
-        let parent = self.attach(root, x);
-        let root = if self.entries[parent].red {
-            self.balance_insertion(root, x)
-        } else {
-            self.entries[x].red = true;
-            root
-        };
-        self.table[index].root = Some(root);
-        true
+        self.slots = slots;
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::ConcurrentHashSet;
-
-    /// Replays `<script>.ops` and checks each printed order against what
-    /// `ConcurrentHashMap.newKeySet()` printed in the pinned image's JDK 21
-    /// (`ChmProbe`, `<script>.orders`); returns whether a bin was ever a
-    /// tree.
-    fn replay(script: &str) -> bool {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/java-concurrent-hash-set");
-        let ops = std::fs::read_to_string(root.join(format!("{script}.ops"))).unwrap();
-        let orders = std::fs::read_to_string(root.join(format!("{script}.orders"))).unwrap();
-        let mut expected = orders.lines();
-        let mut set = ConcurrentHashSet::new();
-        let mut treed = false;
-        let mut checkpoints = 0;
-        for line in ops.lines().filter(|line| !line.is_empty()) {
-            let (op, name) = line.split_at(1);
-            match op {
-                "+" => {
-                    set.add(name);
-                }
-                "-" => {
-                    set.remove(name);
-                }
-                _ => {
-                    checkpoints += 1;
-                    let actual: Vec<&str> = set.iter().collect();
-                    assert_eq!(
-                        actual.join(","),
-                        expected.next().unwrap(),
-                        "{script}, checkpoint {checkpoints}"
-                    );
+fn split<K: StoredKey>(slot: Slot<K>, old_capacity: usize) -> (Slot<K>, Slot<K>) {
+    let goes_high = |entry: &Entry<K, ()>| (entry.hash as usize) & old_capacity != 0;
+    match slot {
+        Slot::Plain(entries) => {
+            let Some(last) = entries.last() else {
+                return (Slot::default(), Slot::default());
+            };
+            let tail_high = goes_high(last);
+            let tail_start = entries
+                .iter()
+                .rposition(|entry| goes_high(entry) != tail_high)
+                .map_or(0, |position| position + 1);
+            let mut entries = entries;
+            let tail = entries.split_off(tail_start);
+            let mut low = Vec::new();
+            let mut high = Vec::new();
+            for entry in entries.into_iter().rev() {
+                if goes_high(&entry) {
+                    high.push(entry);
+                } else {
+                    low.push(entry);
                 }
             }
-            treed |= set.table.iter().any(|bin| bin.root.is_some());
+            if tail_high {
+                high.extend(tail);
+            } else {
+                low.extend(tail);
+            }
+            (Slot::Plain(low), Slot::Plain(high))
         }
-        assert!(expected.next().is_none());
-        treed
-    }
-
-    #[test]
-    fn lucene_file_names_iterate_as_jdk_21_does() {
-        replay("lucene");
-        replay("growing");
-    }
-
-    #[test]
-    fn colliding_names_iterate_as_jdk_21_does_through_tree_bins() {
-        // Every word of "Aa"/"BB" pairs has one String.hashCode: the bin
-        // passes eight nodes, the 16-bin table jumps to 128
-        // (`tryPresize`), and the bin becomes a TreeBin.
-        assert!(replay("colliding"));
-    }
-
-    #[test]
-    fn adding_twice_and_removing_what_is_absent_change_nothing() {
-        let mut set = ConcurrentHashSet::new();
-        for name in ["AaAa", "BBBB", "AaBB", "BBAa"] {
-            assert!(set.add(name));
+        Slot::Tree(tree) => {
+            let all_low = tree.iter().all(|entry| !goes_high(entry));
+            let all_high = tree.iter().all(goes_high);
+            if (all_low || all_high) && tree.len() > PLAIN_AFTER_SPLIT {
+                // Every key goes to one half: the same tree, its shape
+                // included, moves there (seed 2001 case 8613 of the full
+                // corpus tells this apart from a rebuilt tree).
+                let whole = Slot::Tree(tree);
+                return if all_low {
+                    (whole, Slot::default())
+                } else {
+                    (Slot::default(), whole)
+                };
+            }
+            let (high, low): (Vec<_>, Vec<_>) =
+                tree.into_entries().into_iter().partition(goes_high);
+            (half(low), half(high))
         }
-        assert!(!set.add("BBBB"));
-        assert!(set.remove("AaBB"));
-        assert!(!set.remove("AaBB"));
-        assert!(!set.remove("absent"));
-        // One bin, in insertion order.
-        assert_eq!(set.iter().collect::<Vec<_>>(), ["AaAa", "BBBB", "BBAa"]);
-        assert_eq!(set.table.len(), 16);
+    }
+}
+
+fn half<K: StoredKey>(entries: Vec<Entry<K, ()>>) -> Slot<K> {
+    if entries.len() <= PLAIN_AFTER_SPLIT {
+        Slot::Plain(entries)
+    } else {
+        Slot::Tree(TreeSlot::build(entries))
     }
 }

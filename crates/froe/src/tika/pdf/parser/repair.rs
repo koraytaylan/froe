@@ -1,9 +1,9 @@
 //! `COSParser`'s brute-force searches over the whole file: every `n g obj`
 //! header, the last meaningful `%%EOF`, xref tables and xref streams.
 
+use super::KeyedHashMap;
 use super::document::CosParser;
 use super::dynamic::object_key;
-use super::java_map::JavaHashMap;
 use super::lexer::{is_digit, is_whitespace};
 use super::source::SequentialSource;
 use super::xref::MINIMUM_SEARCH_OFFSET;
@@ -32,7 +32,7 @@ impl CosParser<'_> {
             return Ok(());
         }
         self.bf_search_for_last_eof_marker()?;
-        self.bf_objects = Some(JavaHashMap::new());
+        self.bf_objects = Some(KeyedHashMap::new());
         let origin = self.lexer.source.position();
         let mut scan = ObjectScan {
             offset: MINIMUM_SEARCH_OFFSET,
@@ -71,7 +71,7 @@ impl CosParser<'_> {
     /// Records `n g` at `offset` in `bfSearchCOSObjectKeyOffsets`.
     fn bf_put(&mut self, number: i64, generation: i32, offset: i64) {
         if let Some(found) = self.bf_objects.as_mut() {
-            found.put(object_key(number, generation), offset);
+            found.insert(object_key(number, generation), offset);
         }
     }
 

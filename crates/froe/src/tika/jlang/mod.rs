@@ -1,15 +1,12 @@
 //! The few `java.lang` and `java.util` behaviours the media parsers' output
 //! depends on, as the image's JDK 21.0.10 has them: `Float.toString` and
 //! `Double.toString` (the shortest-decimal algorithm of JDK 19 and later),
-//! `Integer.parseInt`, `String.trim`, `String.hashCode` and the iteration
-//! order of a `HashMap` with `String` keys, and `Date.toString` in the
+//! `Integer.parseInt`, `String.trim`, `String.hashCode`, and `Date.toString` in the
 //! image's default time zone (`Etc/UTC`).
 
 mod date;
-mod hash_map;
 
 pub(crate) use date::date_to_string;
-pub(crate) use hash_map::HashMapOrder;
 
 /// `Float.toString(value)`.
 pub(crate) fn float_to_string(value: f32) -> String {

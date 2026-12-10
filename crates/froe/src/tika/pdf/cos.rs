@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::java_hash::JavaKey;
 use crate::tika::sink::Halt;
 
 /// `COSObjectKey`: object number and generation.
@@ -61,6 +62,28 @@ impl ObjectKey {
             self
         }
     }
+}
+
+/// `COSObjectKey.hashCode`: `Long.hashCode` of the number shifted left by
+/// four plus the generation; `compareTo`: by number, then generation.
+/// Both are Java's signed `long` and `int`.
+impl JavaKey for ObjectKey {
+    fn hash_code(&self) -> i32 {
+        let combined = (self.number as i64)
+            .wrapping_shl(4)
+            .wrapping_add(i64::from(self.generation as i32));
+        combined.hash_code()
+    }
+
+    fn compare_to(&self, other: &Self) -> std::cmp::Ordering {
+        (self.number as i64)
+            .cmp(&(other.number as i64))
+            .then((self.generation as i32).cmp(&(other.generation as i32)))
+    }
+}
+
+impl crate::java_hash::StoredKey for ObjectKey {
+    type View = Self;
 }
 
 /// A COS object.

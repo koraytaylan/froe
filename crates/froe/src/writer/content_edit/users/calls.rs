@@ -156,7 +156,7 @@ fn write_impersonators(
     path: &ContentPath,
     names: &JavaHashSet,
 ) -> EditResult<()> {
-    let value = if names.len() == 0 {
+    let value = if names.is_empty() {
         None
     } else {
         Some(

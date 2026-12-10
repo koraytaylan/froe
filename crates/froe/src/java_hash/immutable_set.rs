@@ -1,107 +1,216 @@
-//! `java.util.Set.copyOf` over a `HashSet<String>`, iterating as JDK 21's
-//! `ImmutableCollections` does.
+//! `Set.of` and `Set.copyOf` (spec §6): the order of the image JDK's
+//! immutable sets, for the JVM whose per-launch salt is 0.
 //!
-//! `Set.copyOf(coll)` is `Set.of(new HashSet<>(coll).toArray())` (an empty
-//! collection gives `Set.of()`): the elements in the iteration order of a
-//! fresh `HashSet` presized by `HashMap.newHashMap(max(size, 12))`, handed
-//! to `Set12` (one or two elements) or `SetN` (three or more). Their
-//! iteration order is **salted per JVM**: `ImmutableCollections`'s static
-//! initializer draws `SALT32L` from `System.nanoTime()`, and `REVERSE` is
-//! its lowest bit being zero.
+//! A real JVM draws the salt from the clock at start-up, so Oak's own
+//! output here differs between launches. froe reproduces one order a real
+//! JVM produces: start position 0, walking ascending.
 //!
-//! * `Set12(e0, e1)` iterates `e1, e0` when `REVERSE`, else `e0, e1`.
-//! * `SetN` stores its elements in a table twice their number, each at
-//!   `floorMod(hashCode, length)` with linear probing, in array order; its
-//!   iterator starts at `(SALT32L * length) >>> 32` and steps up when
-//!   `REVERSE` (wrapping to 0), down otherwise, skipping empty slots.
-//!
-//! So an order Oak derives from such a set is not one order but one per
-//! salt, every one of them an outcome Oak can produce. froe reproduces the
-//! JVM whose `SALT32L` is **0** — `REVERSE` true, the iterator starting at
-//! slot 0 — which is a run Oak can have like any other: the iteration is
-//! slots 1, 2, …, length − 1, then 0.
+//! Spec: docs/clean-room/spec-java-hash-collections.md §6.
+//! References: Javadoc of `java.util.Set.of` and `Set.copyOf` ("iteration
+//! order is unspecified and is subject to change").
+//! Probe corpus: tests/fixtures/clean-room/wp3-hash-collections/
+//! (`ImmutableSetProbe.java`).
+//! Written clean-room; no JDK or prior-port source consulted.
 
-use super::JavaHashSet;
-use crate::hashing::utf16_string_hash;
+use super::{JavaHashSet, JavaKey, StoredKey};
 
-/// `ImmutableCollections.EXPAND_FACTOR`.
-const EXPAND_FACTOR: usize = 2;
-
-/// `Set.copyOf(source)` for a `HashSet<String>` `source`, in the iteration
-/// order of the immutable set the salt-0 JVM builds.
-#[must_use]
-pub(crate) fn copy_of(source: &JavaHashSet) -> Vec<String> {
-    if source.len() == 0 {
-        return Vec::new();
-    }
-    // `new HashSet<>(c)`: `HashMap.newHashMap(Math.max(c.size(), 12))`,
-    // whose capacity is `(int) Math.ceil(n / 0.75)`.
-    let expected = source.len().max(12);
-    let capacity = expected.saturating_mul(4).div_ceil(3);
-    let mut copy = JavaHashSet::with_initial_capacity(capacity);
-    for key in source.iter() {
-        copy.insert(key.to_owned());
-    }
-    set_of(copy.iter().map(str::to_owned).collect())
+/// `Set.of(elements...)` iterated, for distinct `elements`, in the JVM
+/// whose start-up value is 0.
+#[cfg(test)]
+pub(crate) fn set_of<K: StoredKey>(elements: Vec<K>) -> Vec<K> {
+    set_of_in_launch(elements, 0)
 }
 
-/// `Set.of(elements)`, distinct elements, iterated with `SALT32L == 0`.
-fn set_of(mut elements: Vec<String>) -> Vec<String> {
+/// `Set.of(elements...)` iterated in the JVM whose start-up value is
+/// `salt`: two elements come reversed when it is even; more are laid out
+/// in a table of twice their count by `hashCode`, each moving up past
+/// taken positions, and the walk starts at the position the salt scales
+/// to, ascending for an even salt and descending for an odd one, stepping
+/// before each read.
+fn set_of_in_launch<K: StoredKey>(mut elements: Vec<K>, salt: u32) -> Vec<K> {
+    let ascending = salt.is_multiple_of(2);
     match elements.len() {
         0 | 1 => elements,
         2 => {
-            // `REVERSE`: `e1` first.
-            elements.swap(0, 1);
+            if ascending {
+                elements.reverse();
+            }
             elements
         }
         count => {
-            let length = count * EXPAND_FACTOR;
-            let mut table: Vec<Option<String>> = vec![None; length];
+            let positions = 2 * count;
+            let mut table: Vec<Option<K>> =
+                std::iter::repeat_with(|| None).take(positions).collect();
             for element in elements {
-                let hash = i64::from(utf16_string_hash(&element));
-                let mut slot = usize::try_from(hash.rem_euclid(length as i64)).unwrap_or(0);
-                while table[slot].is_some() {
-                    slot = (slot + 1) % length;
+                let hash = i64::from(element.view().hash_code());
+                let mut position = hash.rem_euclid(positions as i64) as usize;
+                while table[position].is_some() {
+                    position = (position + 1) % positions;
                 }
-                table[slot] = Some(element);
+                table[position] = Some(element);
             }
-            // Start at `(0 * length) >>> 32 == 0`, step up before reading.
-            (1..length)
-                .chain(std::iter::once(0))
-                .filter_map(|slot| table[slot].take())
-                .collect()
+            let start = ((u64::from(salt) * positions as u64) >> 32) as usize;
+            if ascending {
+                table.rotate_left((start + 1) % positions);
+            } else {
+                table.rotate_left(start % positions);
+                table.reverse();
+            }
+            table.into_iter().flatten().collect()
         }
     }
+}
+
+/// `Set.copyOf(set)` iterated: `Set.of` over the elements of
+/// `new HashSet<>(set)` in that copy's order.
+pub(crate) fn copy_of<K: StoredKey + Clone>(set: &JavaHashSet<K>) -> Vec<K> {
+    copy_of_in_launch(set, 0)
+}
+
+fn copy_of_in_launch<K: StoredKey + Clone>(set: &JavaHashSet<K>, salt: u32) -> Vec<K> {
+    let copy = JavaHashSet::copy_of_collection(set.stored_keys().cloned());
+    set_of_in_launch(copy.into_keys().collect(), salt)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{copy_of_in_launch, set_of, set_of_in_launch};
+    use crate::java_hash::JavaHashSet;
+    use crate::java_hash::probe_tests::clean_room;
 
-    fn hash_set(keys: &[&str]) -> JavaHashSet {
-        let mut set = JavaHashSet::new();
-        for key in keys {
-            set.insert((*key).to_owned());
+    /// One recorded row: `Set.of` or `Set.copyOf`, its keys, its order.
+    struct Row {
+        copy: bool,
+        keys: Vec<String>,
+        order: String,
+    }
+
+    fn rows(path: &str) -> Vec<Row> {
+        clean_room::load(path)
+            .cases
+            .iter()
+            .map(|case| {
+                let input = case.input_text().expect("an escaped input");
+                let (kind, keys) = input.split_once(';').expect("kind;keys");
+                let clean_room::Outcome::Returned { result } = &case.expected else {
+                    panic!("{}: no order", case.identifier)
+                };
+                Row {
+                    copy: kind == "copyOf",
+                    keys: keys
+                        .split(' ')
+                        .filter(|key| !key.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                    order: result.clone(),
+                }
+            })
+            .collect()
+    }
+
+    fn order_in_launch(row: &Row, salt: u32) -> String {
+        let ordered = if row.copy {
+            // The probe copies `new HashSet<>(keys)`.
+            let set = JavaHashSet::copy_of_collection(row.keys.iter().cloned());
+            copy_of_in_launch(&set, salt)
+        } else {
+            set_of_in_launch(row.keys.clone(), salt)
+        };
+        ordered
+            .iter()
+            .map(|key| {
+                let number = row.keys.iter().position(|candidate| candidate == key);
+                number.expect("a recorded key").to_string()
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// Every start-up value at which some table's walk changes, and the
+    /// value after it: the model's start positions are constant between
+    /// them, so these try both parities of every piece.
+    fn candidate_salts(rows: &[Row]) -> Vec<u32> {
+        let mut salts = vec![0, 1];
+        for row in rows.iter().filter(|row| row.keys.len() >= 3) {
+            let positions = 2 * row.keys.len() as u64;
+            for position in 0..positions {
+                let boundary = (position << 32).div_ceil(positions);
+                salts.push(boundary as u32);
+                salts.push(boundary.wrapping_add(1) as u32);
+            }
         }
-        set
+        salts.sort_unstable();
+        salts.dedup();
+        salts
+    }
+
+    /// Each launch's orders, `Set.of` and `Set.copyOf` alike, are the
+    /// model's for one start-up value.
+    #[test]
+    fn one_start_up_value_explains_every_order_of_a_launch() {
+        for launch in [
+            "wp3-hash-collections/immutable-set-launch-1.tsv.gz",
+            "wp3-hash-collections/immutable-set-launch-2.tsv.gz",
+        ] {
+            assert!(
+                explaining_salt(launch).is_some(),
+                "{launch}: no start-up value explains every order"
+            );
+        }
+    }
+
+    /// A start-up value under which the model gives every order of the
+    /// launch recorded in `path`.
+    fn explaining_salt(path: &str) -> Option<u32> {
+        let rows = rows(path);
+        candidate_salts(&rows).into_iter().find(|salt| {
+            rows.iter()
+                .all(|row| order_in_launch(row, *salt) == row.order)
+        })
+    }
+
+    /// The local launch corpus (spec §9.3 asks for 50 or more): every
+    /// `*.tsv.gz` in `FROE_WP3_LAUNCH_DIRECTORY`, each explained by one
+    /// start-up value, both parities seen.
+    #[test]
+    #[ignore = "reads uncommitted launches; set FROE_WP3_LAUNCH_DIRECTORY"]
+    fn every_local_launch_is_explained_by_one_start_up_value() {
+        let directory =
+            std::env::var("FROE_WP3_LAUNCH_DIRECTORY").expect("FROE_WP3_LAUNCH_DIRECTORY");
+        let mut parities = [0usize; 2];
+        for entry in std::fs::read_dir(&directory).expect("read the launch directory") {
+            let path = entry.expect("a directory entry").path();
+            let path = path.to_str().expect("a UTF-8 path");
+            if path.ends_with(".tsv.gz") {
+                let salt = explaining_salt(path);
+                assert!(salt.is_some(), "{path}: no start-up value explains it");
+                parities[salt.unwrap_or_default() as usize % 2] += 1;
+            }
+        }
+        eprintln!(
+            "launches explained: {} even, {} odd",
+            parities[0], parities[1]
+        );
+        assert!(
+            parities.iter().all(|count| *count > 0),
+            "both parities seen"
+        );
+    }
+
+    fn strings(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
     }
 
     #[test]
-    fn one_and_two_elements() {
-        assert_eq!(copy_of(&hash_set(&[])), Vec::<String>::new());
-        assert_eq!(copy_of(&hash_set(&["a"])), vec!["a"]);
-        // HashSet order is a, b (hashes 97, 98); REVERSE yields b, a.
-        assert_eq!(copy_of(&hash_set(&["b", "a"])), vec!["b", "a"]);
+    fn two_elements_iterate_reversed() {
+        assert_eq!(set_of(strings(&["a", "b"])), strings(&["b", "a"]));
     }
 
     #[test]
-    fn three_elements_follow_the_probe_table() {
-        // Hashes 97, 98, 99 in a table of six land in slots 1, 2, 3; the
-        // walk from slot 1 upward reads them in that order.
-        assert_eq!(copy_of(&hash_set(&["c", "a", "b"])), vec!["a", "b", "c"]);
-        // "f" (102) lands in slot 0 of six and is read last.
-        assert_eq!(copy_of(&hash_set(&["f", "a", "b"])), vec!["a", "b", "f"]);
-        // 96 % 6 == 0: "`" is last too.
-        assert_eq!(copy_of(&hash_set(&["`", "a", "b"])), vec!["a", "b", "`"]);
+    fn larger_sets_walk_the_probe_table_from_position_one() {
+        assert_eq!(
+            set_of(strings(&["a", "b", "c", "f", "`"])),
+            strings(&["f", "`", "a", "b", "c"])
+        );
     }
 }

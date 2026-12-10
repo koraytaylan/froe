@@ -456,7 +456,7 @@ impl<Directory: SegmentDirectory> LuceneIndexWriter<Directory> {
         // (and `addIndexes`) has no writers and goes through
         // `SegmentMerger.mergeDocValues`, which walks the merged
         // `FieldInfos` by number.
-        let order = if self.doc_value_writers.len() == 0 {
+        let order = if self.doc_value_writers.is_empty() {
             self.indexes_by_number()
         } else {
             self.doc_value_writers
