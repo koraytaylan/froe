@@ -57,8 +57,8 @@ against every vector.
   Each is kept intact and also corrupted and truncated.
 - **DCT.** Inputs with no JPEG start-of-image marker at the stream's
   start (after one optional LF) or 4096 bytes on. libjpeg fails on these
-  with "Not a JPEG file". Inputs that have one are refused by the port,
-  so they are not vectors.
+  with "Not a JPEG file". Inputs that have one were left out here when
+  these vectors were generated; `../pdf-dct/` covers JPEG streams.
 - **JPX and JBIG2.** The image has no `ImageIO` reader for either, so
   both throw `MissingImageReaderException` before reading.
 

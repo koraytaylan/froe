@@ -278,11 +278,14 @@ Closed since the first port:
   behaves as follows:
   - JPX and JBIG2 fail (there is no ImageIO reader);
   - CCITTFax is ported;
-  - DCT fails with libjpeg's "Not a JPEG file".
+  - DCT is ported: PDFBox's `DCTFilter` over the JDK's `JPEGImageReader`
+    (its Java metadata parser and state machine) and libjpeg 6b.
 
 What PDF still refuses:
 
-- **DCT data that does start a JPEG.** Decoding it needs libjpeg.
+- **DCT data with an embedded ICC profile that passes the JDK's checks.**
+  LittleCMS then decides whether the profile loads, serialises and
+  converts the pixels, and the port does not reproduce LittleCMS.
 - **Limits the JVM decides** (`Undecidable::Heap` or `StackDepth`, through
   `PdfError::Undecidable`):
   - outputs over 256 MiB;
@@ -388,7 +391,8 @@ outcome depends on something froe cannot know.
 
 **froe's gaps** (`ExtractionError::Unsupported`):
 
-- **PDF:** DCT data that starts a JPEG (libjpeg); embedded files and
+- **PDF:** DCT data with an embedded ICC profile that reaches
+  LittleCMS; embedded files and
   file-attachment annotations; XFA;
   `AcroFormDefaultsProcessor` changing shared resources; a field value
   stream's `toTextString`; `Integer.parseInt` of non-ASCII digits (button

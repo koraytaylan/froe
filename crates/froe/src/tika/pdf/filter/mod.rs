@@ -20,9 +20,10 @@
 //! `createInputStream` runs it:
 //! - `JPXDecode` and `JBIG2Decode` throw `MissingImageReaderException`
 //!   before reading: the image has no JPEG 2000 or JBIG2 `ImageIO` reader.
-//! - `DCTDecode` hands the bytes to the JDK's libjpeg reader; the port
-//!   answers its "Not a JPEG file" failure and refuses
-//!   ([`PdfError::Unsupported`]) what libjpeg would parse (see [`dct`]).
+//! - `DCTDecode` hands the bytes to the JDK's `JPEGImageReader` (its Java
+//!   metadata parser and libjpeg 6b), ported in [`dct`]; only an embedded
+//!   ICC profile that would reach `LittleCMS` is refused
+//!   ([`PdfError::Unsupported`]).
 //!
 //! Outputs beyond [`MAXIMUM_DECODED`] (the JVM's heap would decide:
 //! [`Undecidable::Heap`]) and a TIFF predictor over empty rows (`PDFBox`
@@ -36,6 +37,7 @@
 
 mod ascii;
 mod ccitt;
+mod dct;
 mod flate;
 mod lzw;
 mod predictor;
@@ -230,7 +232,7 @@ fn apply(
         Filter::Ascii85 => ascii::ascii_85(encoded),
         Filter::RunLength => ascii::run_length(encoded),
         Filter::Crypt => crypt(encoded, dictionary, objects),
-        Filter::Dct => dct(encoded),
+        Filter::Dct => dct::decode(encoded),
         Filter::CcittFax => ccitt::decode(encoded, dictionary, index, objects),
         // MissingImageReaderException, thrown before the input is read.
         Filter::Jpx => Err(PdfError::Io(
@@ -242,38 +244,6 @@ fn apply(
             "Cannot read JBIG2 image: jbig2-imageio is not installed".to_owned(),
         )),
     }
-}
-
-/// The `ImageInputStream` buffer libjpeg's source manager fills: after a
-/// failed header read the reader's next attempt starts this far on.
-const JPEG_BUFFER: usize = 4096;
-
-/// `DCTFilter.decode` as far as it is reproducible.
-///
-/// The filter skips one leading LF, then the reader parses the header
-/// (for `getNumChannels`, failures swallowed) and reads the image without
-/// rewinding: the first attempt starts at the stream's start, the next at
-/// 4096 bytes on. Without a JPEG start-of-image marker (FF D8) at either
-/// place, every attempt fails with libjpeg's "Not a JPEG file" for the
-/// bytes the last one saw (an exhausted source reads as FF D9). With one,
-/// libjpeg decodes or fails on the data itself: refused.
-fn dct(encoded: &[u8]) -> PdfResult<Vec<u8>> {
-    let start = usize::from(encoded.first() == Some(&0x0a));
-    let starts_image = |at: usize| encoded.get(at..at + 2) == Some(&[0xff, 0xd8][..]);
-    if starts_image(start) || starts_image(start + JPEG_BUFFER) {
-        return Err(PdfError::Unsupported(
-            "a DCTDecode stream with a JPEG header: libjpeg decides".to_owned(),
-        ));
-    }
-    let seen = start + JPEG_BUFFER;
-    let (first, second) = match (encoded.get(seen), encoded.get(seen + 1)) {
-        (Some(&first), Some(&second)) => (first, second),
-        (Some(&first), None) => (first, 0xff),
-        _ => (0xff, 0xd9),
-    };
-    Err(PdfError::Io(format!(
-        "Not a JPEG file: starts with 0x{first:02x} 0x{second:02x}"
-    )))
 }
 
 /// `CryptFilter.decode`: `/Name` is read from the dictionary handed to
