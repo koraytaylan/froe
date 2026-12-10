@@ -22,7 +22,7 @@ wait for the package to land.
 | WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11 (see "WP12 follow-up"); its review is pending |
+| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 
 ## Detail template
 
@@ -1744,7 +1744,23 @@ Copy this section for each work package.
   `uri-fuzz`, `resolve`, `resolve-fuzz`, `url*`, `open*`, `file`,
   `parse-int`) passes unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/net/uri.rs` `ipv6_address`, `pieces`,
+    `ipv6_piece`, `Piece`, `UriScan`, and `java/net/url.rs`
+    `is_protocol_name`.
+  - **Compared against:** the removed region as of `ad9eecb^`, the
+    deleted R35 port as of `7ee875f^`, and the OpenJDK `jdk-21.0.10+7`
+    sources of the classes in the R35 row.
+  - **Result:** no region needs an independent rewrite. The IPv6 reader
+    is a new design (a cut at the first `::`, typed pieces, one byte-count
+    judgement) that follows RFC 2373 and the probe findings;
+    `is_protocol_name` is spec §3 step 3's rule.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the R35b section
+  of `questions/wp12.md` folded into spec-java-net-uri-url §2.4 ("IPv6
+  literal errors"), replacing the rewrite-scope note.
 
 ### WP12 follow-up — supplementary planes and lone surrogates (2026-12-11)
 
@@ -1784,3 +1800,10 @@ Copy this section for each work package.
   two `Write`s of the new file) and no `git show`, `git log -p`,
   `git blame` or `git cat-file`; the only `git diff` runs were `--check`
   and `--cached --stat`. The same holds for the deleted `external.rs`.
+- **`HX/jrt.rs` question closed (dirty-room analyst, 2026-12-11):** the
+  account is consistent with the inputs named. `data/image/jrt/README.md`
+  gives the line format, the front coding, the `!offset:bits` field and
+  both totals the test asserts, and the loader follows that format and
+  the kept `custom/image.rs`. The closeness to the deleted file is that of
+  froe's own recorded format, which has no JDK counterpart. No rewrite
+  needed.
