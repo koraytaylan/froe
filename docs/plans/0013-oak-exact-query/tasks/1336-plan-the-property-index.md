@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::property::plan'
-status: planned
-merged_as: ""
+status: done
+merged_as: "14cc7701"
 ---
 # Plan The Property Index
 
