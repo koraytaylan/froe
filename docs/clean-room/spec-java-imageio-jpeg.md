@@ -71,6 +71,10 @@ Also in scope (ImageIO registry facts, §2.10): `JPXDecode` and
    `B = Y + 1.772·Cb − 226.816`, each clamped to [0,255] and truncated,
    then `C = 255−R`, `M = 255−G`, `Y = 255−B`, K unchanged); any other value
    → `RT(java.lang.IllegalArgumentException: Unknown colorTransform)`.
+   *Amended after WP15 by probe:* when the `FF EE` segment's length is **below 12**, the
+   search goes on from just after the length, finds the same `Adobe` again, and never ends.
+   Eleven `NoResult` inputs ran 1800 s each without finishing; this follows from PDFBox's own
+   source. froe refuses exactly that case as `Undecidable::Hang` (§2.11).
 5. 3 bands: swap bytes 0 and 2 of every pixel.
 6. A `CMMException` anywhere becomes `IO(<CMMException toString()>)`.
 
@@ -97,7 +101,11 @@ larger than the buffer skips the rest via the stream's `skipBytes` (which
 never reports a short skip, so no EOI is inserted for skips). When a
 header read or image read completes normally, unread buffered bytes are
 "pushed back": the Java stream is repositioned to just after the last byte
-libjpeg consumed.
+libjpeg consumed. *Amended after WP15 by probe (`truncate/gray8/325`, `/327`):* only the
+header read **with reset** (locating image 0) pushes back. The header read that starts a
+`read`/`readRaster` does not: decoding continues from the same buffer, so when the SOS
+header was completed from a fake EOI, the fake buffer's remaining `D9` is the first
+entropy-coded byte (§2.11).
 
 Reading a header:
 - If the decoder is idle, it starts a new header: the marker reader is
@@ -289,6 +297,8 @@ what), the first SOF's component count, and the Adobe transform from the
 native tree (which may itself throw). Required behaviour:
 - It reads from image 0's position using its own 4096-byte window over the
   stream. The stream must start `FF D8 FF`, else `IIOException("Image format error")`.
+  *Amended after WP15 by probe (`tiny/ffd8`):* fewer than three bytes also give
+  `Image format error`.
 - It walks markers: skips to the next `FF` (fill bytes `FF` collapsed); at
   the end of data it behaves as if it found EOI; RSTn and `FF 00` are
   stepped over; EOI ends the walk; afterwards the stream is repositioned to
@@ -333,6 +343,15 @@ native tree (which may itself throw). Required behaviour:
   forms); `new byte[n]` with n < 0 → `NegativeArraySizeException: n`.
   A JFIF RGB thumbnail is skipped by width·height·3 bytes; JFXX palette
   (0x11) thumbnails by 768 + w·h, RGB (0x13) by 3·w·h.
+  *Amended after WP15 by probe (`xor/rgbprog/*/128`; `grid/dht/*`, `grid/dqt/*`,
+  `grid/jfif/*`, `steps/*/206`):*
+  - SOF, SOS, DQT and DHT are not loaded at their declared length at once. They are read
+    table by table, or field by field.
+  - A longer declared length is skipped after what was read. A shorter one is still
+    accounted, so the window counts more bytes than it holds.
+  - Of a JFIF, only the thumbnail is skipped, not "the rest of the declared length". The
+    rest of a longer JFIF is walked as markers.
+  - Full detail in §2.11.
 - Adobe transform from the native tree: building the tree validates every
   DHT table (value count 0 or > 256 → `RT(java.lang.IllegalArgumentException: Illegal lengths or values)`)
   in the main sequence and in JFXX JPEG thumbnails, and re-validates a JFIF
@@ -376,6 +395,102 @@ Hence `ImageIO.getImageReadersByFormatName("JPEG2000")`/JPX and the JBIG2
 lookups (by format name or by MIME type `image/x-jbig2`) return no reader:
 PDFBox throws `MissingImageReaderException` before reading, and Tika's
 `ImageParser` reads nothing for `image/x-jbig2`.
+
+### 2.11 Probe findings folded in after WP15
+
+Settled by `wp15-imageio-jpeg/ImageioJpegProbe.java` (public API only); case ids are those
+of the vector files there (`questions/wp15.md`).
+
+**Reader (§2.3)**
+- **Tables-only datastream where image 0 should be** (`prefix/tables/0affd8ffd9`,
+  `suffix/tables/ffd8`, `concat/tables/tables`). `read`/`readRaster` go on as if an image with
+  no components had been read. `read` fails with an `IIOException`, so `DCTFilter` falls back.
+  `readRaster` throws `ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 4`.
+- **Four channels without a profile** (`steps/r/7`, `/122`, `/149`, `/150`). `read` returns
+  every sample inverted (`255 − x`); `readRaster` returns them as decoded.
+- **Band-count failure** (`steps/rR/15`, `steps/rsr/15`). After a `read` fails with the
+  band-count `IllegalArgumentException`, every later `read` or `readRaster` on that reader
+  reads the header again and fails with the same exception.
+
+**Metadata walk (§2.6)**
+- **One byte to start each step.** Each step of the walk needs one byte to start from
+  (`Image Format Error` otherwise). The data may then end quietly while looking for an `FF` or
+  for the code after it. `FF 00` is stepped over everywhere, also before the first SOS
+  (`tiny/*`).
+- **Where the stream stands** (`steps/m/210`, `grid/fill/*`, `grid/fillwin/*`):
+  - After `FF D8 FF` the 4096-byte window is compacted and topped up. The first marker's
+    fill `FF`s are then stepped over without another top-up.
+  - For every later marker, the fill `FF`s are stepped over one by one; then the marker's own
+    `FF` is consumed and the window compacted and topped up before the code byte is read.
+  - A later error or refusal leaves the stream one window past the marker.
+- **Window loads.** A load tops the window up, then asks the stream for the rest past the
+  window's end:
+  - a count above 4096 fails with the stream's
+    `IndexOutOfBoundsException: off < 0 || len < 0 || off+len > b.length || off+len < 0!`;
+  - a shortfall at the end of the data is `Image Format Error`.
+
+  COM, unknown, non-`Adobe` APP14 and ICC data are copied out (`Image format Error` when
+  short) and are not limited by the window.
+- **Overrun tables** (`grid/dht/*`, `grid/dqt/*`; `fuzz-1005` `fuzz/3461`, `fuzz-1017`
+  `fuzz/19982`). A DHT, DQT, SOF or SOS whose contents run past the declared length is still
+  accounted at the declared length, so the window counts `read − declared` more bytes than it
+  holds. The next compaction copies the counted bytes from the read position:
+  - past the array's end: `ArrayIndexOutOfBoundsException: arraycopy: last source index N
+    out of bounds for byte[4096]`;
+  - above 4096 at a full window: the stream's `IndexOutOfBoundsException`;
+  - below 4096 with the stream ended first: `Image Format Error`.
+- **DHT and DQT near the end of the data** (`grid/tail/*`; hold-out `fuzz-2005` `fuzz/42799`):
+  - A DHT table's 17 count bytes are loaded.
+  - Of its values, only those the declared length still covers are loaded. The rest are read
+    straight from the array, without topping the window up: stale bytes past the data, then
+    `ArrayIndexOutOfBoundsException: Index 4096 out of bounds for length 4096` past the array.
+  - A DQT table's 65 bytes are loaded before its precision is checked, so a table cut short
+    is `Image Format Error`, not `Unsupported element precision`.
+- **DRI with a wrong declared length** (`grid/dri/*`; hold-out `fuzz-3002` `fuzz/43187`). The
+  two interval bytes are read whatever the declared length, which is then counted off the
+  window:
+  - declared shorter: the window overcounts, as for overrun tables;
+  - declared longer: the walk goes on right after the interval, and the window counts that
+    many bytes fewer, losing as many at its end;
+  - declared empty: the window is compacted and topped up before the interval is read.
+- **Segment identification and JFIF** (`fuzz/1129`; `grid/jfif/*`):
+  - The identifier (JFIF, JFXX, ICC, `Adobe`) is read whatever the declared length. A JFXX
+    declared three bytes long is still JFXX.
+  - The 14 JFIF field bytes are read whatever the declared length. The RGB thumbnail is
+    skipped by 3·w·h bytes past them, even beyond the declared length. Nothing else is
+    skipped. A skip beyond the data leaves the stream past its end.
+- **JFXX JPEG thumbnail** (`grid/thumb/*`):
+  - The window gives its bytes back, and the thumbnail is parsed straight from the stream
+    with a window of its own. So it runs past the segment's end if the thumbnail's markers go
+    on, and an error inside it leaves the stream where that parse stopped.
+  - The walk then goes on from the segment's declared end with an empty window.
+- **APP14 `Adobe`.** Five bytes `Adobe` identify the segment, and the whole declared length
+  is loaded. The transform is the byte at offset 11 whatever the length; a shorter segment
+  takes it from the bytes that follow.
+- **ICC chunks** (`length/srgb3/4640/16`, `/17`):
+  - `chunk num > num chunks` is checked on the first chunk too, on unsigned bytes.
+  - A later chunk's count must equal the first one's.
+  - When the declared count has arrived, the profile is assembled (`Missing ICC chunk num N`).
+  - A chunk after a complete profile fails `> 1 ICC APP2 Marker Segment not supported`.
+  - Incomplete chunk sets are dropped quietly.
+  - At assembly, a chunk other than the first to arrive with no data bytes throws
+    `ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0`; with one data byte,
+    `arraycopy: length -1 is negative`. The first chunk to arrive may be empty.
+- **Stream metadata** (`segment/tables/*`). `ICC_PROFILE\0` (12 bytes) is refused even
+  without JFIF data after it, and five bytes `Adobe` are refused.
+- **JVM history** (`concat/tables/tables`). An implicit `ArrayIndexOutOfBoundsException` loses
+  its message once HotSpot has compiled the throwing path (`OmitStackTraceInFastThrow`).
+  Either form is right; froe always reports the message.
+
+**Not modelled (reader call sequences `DCTFilter` never makes; `questions/wp15.md`)**
+- **A seek right after a failed call** (527 cases). The image's next call has no single
+  fitting rule.
+- **Metadata asked for twice in a row after a failed native header** (8 cases on two inputs
+  with a JFIF declared 65,535 bytes long).
+- **The stream position after a failed `getImageMetadata`** in
+  `steps/mr/grid/dri/srgb/3/4070` (three bytes apart). Every later reader call sets the
+  stream position itself, and the native buffer is dropped when the stream has moved, so
+  `DCTFilter` cannot see it; the same input's decode conforms.
 
 ## 3. Public references
 - ITU-T T.81 | ISO/IEC 10918-1 (JPEG), Annex B (syntax), F (sequential),
