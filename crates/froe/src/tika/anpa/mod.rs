@@ -28,6 +28,7 @@ mod section;
 use super::metadata::{Metadata, Property};
 use super::oakstream::BlobStream;
 use super::sink::{Document, Halt, Step};
+use super::zip::DataEnd;
 use super::{ExtractionError, Options};
 use body::Fields;
 use section::Sections;
@@ -161,16 +162,16 @@ pub(crate) fn parse_as(
 
 /// The leaf parser's `parse` over a zip entry's `TikaInputStream` (see
 /// [`crate::tika::zip::BufferedEntry`]): the entry's data, where its
-/// inflater ran out of input (`fills`), and whether its end throws. Its
+/// inflater ran out of input (`fills`), and how its data ends. Its
 /// `available()` bounds each section, and a read past a throwing end
 /// leaves that section empty, as `getSection` catches the `IOException`.
 pub(crate) fn parse_entry(
     content: &[u8],
     document: &mut Document<'_>,
     fills: &[u64],
-    throws: bool,
+    end: DataEnd,
 ) -> Step {
-    parse_source(content, document, None, Source::Entry(fills, throws))
+    parse_source(content, document, None, Source::Entry(fills, end))
 }
 
 /// The stream the parser reads.
@@ -178,8 +179,8 @@ pub(crate) fn parse_entry(
 enum Source<'a> {
     /// A blob's or a byte array's.
     Blob(BlobStream),
-    /// A zip entry's, with its inflater's fills and whether it throws.
-    Entry(&'a [u64], bool),
+    /// A zip entry's, with its inflater's fills and how its data ends.
+    Entry(&'a [u64], DataEnd),
 }
 
 /// [`parse_as`] over `source`.
@@ -227,8 +228,8 @@ fn load(content: &[u8], format: WireFormat, source: Source<'_>) -> Step<Fields> 
             blob = section::Stream::new(content, model);
             &mut blob
         }
-        Source::Entry(fills, throws) => {
-            entry = section::EntryStream::new(content, fills, throws);
+        Source::Entry(fills, end) => {
+            entry = section::EntryStream::new(content, fills, end);
             &mut entry
         }
     };

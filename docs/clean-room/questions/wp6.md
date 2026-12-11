@@ -5,7 +5,9 @@ covering [`spec-java-zip.md`](../spec-java-zip.md).
 
 No questions went to the dirty-room analyst. The points the spec left
 open or marked "verify by probe" were settled by black-box probes in the
-pinned image (`wp6-zip/ZipProbe.java`, public API only). They are
+pinned image (`wp6-zip/ZipProbe.java`, and for the follow-up on the
+image's Tika and commons-io callers and entries past 4 GiB
+`wp6-zip/TikaZipProbe.java`; public API only). They are
 recorded below so the analyst can fold them into the spec.
 
 ## Points settled by probe (spec silent or marked "verify by probe")
@@ -24,6 +26,10 @@ recorded below so the analyst can fold them into the spec.
 | §5 | Same-value `setLevel`/`setStrategy` | `deflater.tsv.gz`, `deflater/45`, `deflater/65` | Setting the level or strategy the stream already has does not make the next call a parameter change; a change and back (`l7 l6`) does. |
 | §5 | Message of the error after `finish()` | `deflater/147`–`deflater/150` | `java.lang.InternalError: stream error`, only when the compression function or strategy changes (a 6 → 9 level change after `finish()` is accepted). Once `finish()` has been called and a deflate call made, the change fails at every later call. |
 | §5 | Bad arguments | `deflater/0`–`deflater/44` | Constructor level outside −1..9, `setStrategy` outside 0..2 and a flush other than 0, 2, 3: `IllegalArgumentException` with a null message; `setLevel` outside −1..9: `IllegalArgumentException: invalid compression level`. |
+| §4 | `BufferedInputStream` behaviour under the real `TikaInputStream` stack (follow-up) | `wp6-zip/TikaZipProbe.java`, `callers.tsv.gz` (`a` and `t` runs), callers fuzz | Tika 1.28.5's `TikaInputStream.get` asks the zip stream for 8192, 8192, 16384, 32768 and then 65,536 bytes as its buffer grows. `MimeTypes.detect` marks the stream and resets it in a `finally`, so it resets even when a read throws, and the bytes buffered before the throw stay readable. `TikaInputStream` wraps the zip stream's exception in `TaggedIOException`, with the zip exception as its cause. |
+| §3.4 | What a reader gets when a STORED entry's CRC fails, by request size | `callers.tsv.gz` (`damaged/crc/*/stored`, `damaged/*/*/deflated`, `truncated/*`), callers fuzz | The read that finds the mismatch throws, and the bytes it copied are lost to the caller; how many depends on that read's request size. The entry is then closed: later reads return -1, and `available()` stays 1 until such a -1 read. DEFLATED and truncated entries keep throwing on every read (as §3.4 says). froe's ANPA and picture paths now model both cases. |
+| §3.2, §3.3 | Request sizes of the ODF reader's callers | `callers.tsv.gz` (`m`, `x` and `d` runs) | commons-io 2.21.0 `IOUtils.toString(InputStream, Charset)` (the mimetype entry) reads through a `StreamDecoder` in 8192-byte requests, each followed by the leftover size. `XMLReaderUtils.parseSAX` over a `CloseShieldInputStream` reads 1 byte at a time for the first few bytes, then 28, then about 8192. froe's 8192-byte `read_to_end` returns the same bytes, end, position and past-end point on every vector, so the request pattern does not change what the reader sees. |
+| §3.1, §3.4 | ZIP64 data descriptors on entries past 4 GiB | `large.tsv.gz` (16 streamed archives, 4 GiB + 1000 zero bytes, STORED from a sparse source and DEFLATED at level 1) | The 24-byte descriptor is read once the entry's inflated or compressed count passes 0xFFFFFFFF, with or without its signature. A 16-byte descriptor in that place is read as 24 bytes and fails with `invalid entry size (expected 193340853072 but got 4294968296 bytes)`. Size, compressed-size and CRC damage give the §3.4 messages with the 64-bit values. ZIP64 extras give both sizes to a STORED entry past 4 GiB and to a DEFLATED one. |
 
 ## Corrections (probe contradicts spec)
 
