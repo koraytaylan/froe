@@ -132,7 +132,10 @@ observable facts *(verify by probe)*:
   characters **and** extension, against the reset itself when one comes between: `& a < a`
   fails with `The entries &a and <a …` even though `a` is not defined (no `couldn't find`).
   A reset that names the last entry (same characters and extension) is no entry of its own:
-  `< a < b & b < b` reports `<b and <b`.
+  `< a < b & b < b` reports `<b and <b`. A reset replaced by the next reset still becomes
+  the entry before, so that second reset never names the last entry: `< a < b & c & b < b`
+  fails with `The entries &b and <b …`, not `<b and <b` *(probed, WP9 follow-up, hold-out
+  fuzz seed 3007)*.
 - A character that appears again later is moved to its new position (the last occurrence wins).
 - *Reset lookup (probed, WP9).* A reset's own extension is ignored for placement
   (`& a / b < x` puts `x` after `a` with no expansion). The earlier entry with the new
@@ -245,8 +248,11 @@ oracle that makes the key exact). Observable facts *(verify by probe)*:
 - Primary values can exceed 32767 for large rule sets; overflow wraps as 32-bit `int`
   arithmetic (unreached by vectors).
 - Supplementary code points share mappings modulo `0x40000` *(probed, WP9: with
-  `< a < 𭐀 < b`, U+6D400 collates as U+2D400; U+6D400 is not U+1D400)*. Only matters for
-  custom rules mentioning supplementary characters.
+  `< a < 𭐀 < b`, U+6D400 collates as U+2D400; U+6D400 is not U+1D400)*. The aliasing
+  holds in every plane, and planes 4, 8, 12 and 16 land on the BMP slot of their low 16
+  bits: with `< a < U+101234 < b`, U+1234 sorts as U+101234 *(probed, WP9 follow-up,
+  `collator-planes.tsv.gz`)*. Only matters for custom rules mentioning supplementary
+  characters.
 
 ### 6.2 Key bytes
 
@@ -271,10 +277,20 @@ rows.)* Ignorable secondaries are `s + (number of secondary entries before the f
 + 1`, tertiaries likewise. At TERTIARY and IDENTICAL the end marker -1 ends the key; below
 TERTIARY it is masked into an ordinary element. Counters above 255 carry into the next field.
 
-- **Rewrite scope (inventory R23b).** `filters/collation/collator.rs` `Collator::key`, which
-  builds the key from the elements, is to be rewritten by a session that has not read it,
-  from this section and the WP9 vectors (`collator-hand.tsv.gz` key rows, the `collation.*`
-  fixtures). The rest of `collator.rs` (the struct, constructors, `key_bytes`) stays.
+*Probed in the R23b rewrite (`wp9-collator-keys`: `collator-key-grid.tsv.gz`, 12,096
+cases; `collator-key-fuzz-seed-20261211.tsv.gz`):*
+
+- **French `@`:** the secondary level reads backwards, but each run of consecutive
+  primary-ignorable secondaries keeps its source order and moves as one block
+  (`b ´ A i ´` → `i ´`, `A`, `´`, `b`); a text of ignorables only is not reordered.
+- **16-bit weights:** weights are UTF-16 units, so `primary + 1` for primary `0xffff` (an
+  unmapped U+FFFF, or the end marker masked at PRIMARY/SECONDARY) is `0x0000` in the
+  primary level.
+- **Ignorable elements:** a fully ignorable element (all fields zero after masking) adds
+  nothing; an ignorable with only a tertiary weight adds only to the tertiary level.
+
+(Inventory R23b, the clean-room rewrite of `Collator::key`, is done; see provenance.md,
+"WP9 follow-up — `Collator::key` rewrite".)
 
 ### 6.3 Lucene encoding (not JDK; listed for completeness)
 

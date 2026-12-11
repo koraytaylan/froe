@@ -226,7 +226,7 @@ Extracted from JDK source:
 
 Dirty-room tools (generators that reflect on JDK internals). These must not be handed to implementers; their outputs are data:
 
-* `scripts/GenerateRegexTables.java`
+* `scripts/GenerateRegexTables.java` (deleted after WP7 landed: the clean-room engine reads its own probe-dumped tables in `regex/data/`, and the generator's old `regex/unicode/` outputs are gone)
 * `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
 * `CollationData.java`, `StemmersJudge.java` (its reflective `tables` and `breaks` modes removed after the WP8 review), `ThaiJudge.java`; `ThaiBreakData.java` and `WordBreakData.java` were deleted after the WP8 review (the public-API sigma vectors moved to `SigmaVectors.java`)
 * `TzDump.java`, `ZoneNames.java`

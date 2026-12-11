@@ -1,0 +1,37 @@
+# probe: HexProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+hand/0	0000	0/0	\N	\N
+hand/1	0041	65/41	\N	\N
+hand/2	00e9	233/e9	\N	\N
+hand/3	00E9	233/e9	\N	\N
+hand/4	FFFF	65535/ffff	\N	\N
+hand/5	ffff	65535/ffff	\N	\N
+hand/6	D83D	55357/d83d	\N	\N
+hand/7	dE00	56832/de00	\N	\N
+hand/8	+FFF	4095/fff	\N	\N
+hand/9	-FFF	-4095/f001	\N	\N
+hand/10	-000	0/0	\N	\N
+hand/11	+000	0/0	\N	\N
+hand/12	-001	-1/ffff	\N	\N
+hand/13	+-12	\N	java.lang.NumberFormatException	For input string: "+-12" under radix 16
+hand/14	--12	\N	java.lang.NumberFormatException	For input string: "--12" under radix 16
+hand/15	++12	\N	java.lang.NumberFormatException	For input string: "++12" under radix 16
+hand/16	-+12	\N	java.lang.NumberFormatException	For input string: "-+12" under radix 16
+hand/17	+	\N	java.lang.NumberFormatException	For input string: "+" under radix 16
+hand/18	-	\N	java.lang.NumberFormatException	For input string: "-" under radix 16
+hand/19	12g4	\N	java.lang.NumberFormatException	For input string: "12g4" under radix 16
+hand/20	zzzz	\N	java.lang.NumberFormatException	For input string: "zzzz" under radix 16
+hand/21	    	\N	java.lang.NumberFormatException	For input string: "    " under radix 16
+hand/22	 123	\N	java.lang.NumberFormatException	For input string: " 123" under radix 16
+hand/23	123 	\N	java.lang.NumberFormatException	For input string: "123 " under radix 16
+hand/24	\uFF10\uFF10\uFF14\uFF21	74/4a	\N	\N
+hand/25	\u0660\u0660\u0664\u0661	65/41	\N	\N
+hand/26	\uFF41\uFF42\uFF43\uFF44	43981/abcd	\N	\N
+hand/27	\u0966\u0967\u0968\u0969	291/123	\N	\N
+hand/28	00\uD83D\uDE00	\N	java.lang.NumberFormatException	For input string: "00\uD83D\uDE00" under radix 16
+hand/29	\uD83D\uDE00\uD83D\uDE00	\N	java.lang.NumberFormatException	For input string: "\uD83D\uDE00\uD83D\uDE00" under radix 16
+hand/30	\u00E9\u00E9\u00E9\u00E9	\N	java.lang.NumberFormatException	For input string: "\u00E9\u00E9\u00E9\u00E9" under radix 16
+# end: 31

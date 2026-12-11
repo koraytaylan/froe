@@ -15,13 +15,10 @@
 //! against the current time less 80 years, as the image's do.
 
 use crate::java::java_decimal_digit;
-use crate::tika::javatime::calendar::{
-    DAY_OF_MONTH, DST_OFFSET, Fields, HOUR_OF_DAY, MILLISECOND, MINUTE, MONTH, SECOND, YEAR,
-    ZONE_OFFSET, compute_fields,
-};
-use crate::tika::javatime::format_iso;
-use crate::tika::javatime::simple_date::{self, Element, Parser};
-use crate::tika::javatime::zone::{self, Zone};
+use crate::tika::javatime::date_format::{self, DateFormat, Element};
+use crate::tika::javatime::gregorian::{Calendar as Fields, Field, fields_at};
+use crate::tika::javatime::time_zone::TimeZone as Zone;
+use crate::tika::javatime::{format_in_zone, format_iso};
 use std::sync::OnceLock;
 
 /// Milliseconds in an hour.
@@ -63,11 +60,11 @@ fn compiled() -> &'static (Patterns, Patterns) {
         (
             ALPHA_START_FORMATS
                 .iter()
-                .map(|p| simple_date::compile(p))
+                .map(|p| date_format::compile(p))
                 .collect(),
             DIGIT_START_FORMATS
                 .iter()
-                .map(|p| simple_date::compile(p))
+                .map(|p| date_format::compile(p))
                 .collect(),
         )
     })
@@ -83,7 +80,7 @@ struct Calendar {
 
 /// `newGreg()`'s zone, `SimpleTimeZone(0, "UTC")`.
 fn utc() -> Zone {
-    Zone::Fixed("UTC".to_owned(), 0)
+    Zone::fixed("UTC", 0)
 }
 
 /// `DateConverter.toCalendar(text)` formatted as `DateUtils.formatDate`
@@ -97,22 +94,7 @@ pub(super) fn parse_date(text: &str) -> Option<String> {
 /// `SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.ROOT)` in the
 /// calendar's own time zone.
 pub(super) fn signature_date(text: &str) -> Option<String> {
-    to_calendar(text).map(|calendar| {
-        let fields = compute_fields(calendar.time, &calendar.zone, None, None).values;
-        let offset = (fields[ZONE_OFFSET] + fields[DST_OFFSET]) / 60_000;
-        let sign = if offset < 0 { '-' } else { '+' };
-        let offset = offset.abs();
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{sign}{:04}",
-            fields[YEAR],
-            fields[MONTH] + 1,
-            fields[DAY_OF_MONTH],
-            fields[HOUR_OF_DAY],
-            fields[MINUTE],
-            fields[SECOND],
-            (offset / 60) * 100 + offset % 60
-        )
-    })
+    to_calendar(text).map(|calendar| format_in_zone(calendar.time, &calendar.zone))
 }
 
 /// `String.trim()`'s emptiness.
@@ -254,20 +236,20 @@ fn parse_big_endian_date(text: &[u16], position: &mut usize) -> Option<Calendar>
     if skip_optionals(text, &mut at, ".") == u16::from(b'.') {
         parse_time_field(text, &mut at, 19, 0);
     }
-    let mut fields = Fields::new();
-    fields.set(MILLISECOND, 0);
+    let zone = utc();
+    let mut fields = Fields::new(zone.clone(), false);
+    fields.set(Field::Millisecond, 0);
     for (field, value) in [
-        (YEAR, year),
-        (MONTH, month),
-        (DAY_OF_MONTH, day),
-        (HOUR_OF_DAY, hour),
-        (MINUTE, minute),
-        (SECOND, second),
+        (Field::Year, year),
+        (Field::Month, month),
+        (Field::DayOfMonth, day),
+        (Field::HourOfDay, hour),
+        (Field::Minute, minute),
+        (Field::Second, second),
     ] {
         fields.set(field, value);
     }
-    let zone = utc();
-    let time = fields.compute_time(&zone, false)?;
+    let time = fields.time().ok()?;
     *position = at;
     skip_optionals(text, position, " ");
     Some(Calendar { time, zone })
@@ -280,15 +262,15 @@ fn parse_simple_date(
     formats: &[Vec<Element>],
     position: &mut usize,
 ) -> Option<Calendar> {
-    let century = simple_date::century_start(simple_date::now());
+    let century_start = date_format::default_century_start(date_format::now());
     for elements in formats {
-        let parser = Parser {
+        let parser = DateFormat {
             elements,
             lenient: false,
-            century,
-            default_zone: "Etc/UTC",
+            century_start,
+            zone: utc(),
         };
-        if let Some(parsed) = parser.parse(text, *position, utc()) {
+        if let Ok(parsed) = parser.parse(text, *position) {
             *position = parsed.end;
             skip_optionals(text, position, " ");
             return Some(Calendar {
@@ -332,7 +314,7 @@ fn parse_tz_offset(text: &[u16], calendar: &mut Calendar, position: &mut usize) 
         let offset = restrain_offset(
             hour_sign * (i64::from(hours) * HOUR_MILLIS + i64::from(minutes) * 60_000),
         );
-        Zone::Fixed("offset".to_owned(), i32::try_from(offset).unwrap_or(0))
+        Zone::fixed("unknown", i32::try_from(offset).unwrap_or(0))
     } else if !had_gmt {
         let rest = &text[initial..];
         let first = rest.iter().position(|&unit| unit > 0x20);
@@ -343,18 +325,18 @@ fn parse_tz_offset(text: &[u16], calendar: &mut Calendar, position: &mut usize) 
             }
             None => String::new(),
         };
-        let zone = zone::time_zone(&id);
+        let zone = Zone::get(&id);
         if zone.id() == "GMT" {
             return false;
         }
         at = text.len();
         zone
     } else {
-        Zone::Fixed("GMT".to_owned(), 0)
+        Zone::fixed("GMT", 0)
     };
     // `adjustTimeZoneNicely`: the offset in whole minutes, subtracted.
-    let fields = compute_fields(calendar.time, &zone, None, None).values;
-    let offset = (fields[ZONE_OFFSET] + fields[DST_OFFSET]) / 60_000;
+    let fields = fields_at(calendar.time, &zone);
+    let offset = (fields.zone_offset + fields.dst_offset) / 60_000;
     calendar.time -= i64::from(offset) * 60_000;
     calendar.zone = zone;
     *position = at;
