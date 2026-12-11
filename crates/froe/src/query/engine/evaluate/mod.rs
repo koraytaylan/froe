@@ -541,7 +541,7 @@ impl Evaluator<'_> {
     /// `getFullTextConstraint(selector)` while evaluating: the expression's
     /// STRING (rewritten by `NotFullTextSearchImpl.getRawText`) parsed for
     /// `relativePath/propertyName`.
-    fn full_text_constraint(
+    pub(crate) fn full_text_constraint(
         &self,
         relative_path: Option<&str>,
         property_name: Option<&str>,

@@ -210,7 +210,7 @@ impl QueryIndex for PropertyIndex<'_> {
         };
         let mut plan = IndexPlan::new(name, filter.clone());
         plan.simple_cost = Some(cost);
-        plan.private_data = Some(Box::new(cache));
+        plan.private_data = Some(std::rc::Rc::new(cache));
         Ok(vec![plan])
     }
 
