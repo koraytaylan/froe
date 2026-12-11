@@ -25,6 +25,10 @@ use super::execute;
 mod deep;
 mod names;
 mod offered;
+mod qe;
+mod qe_joins;
+mod qe_results;
+mod ql;
 
 /// What the sink received.
 #[derive(Default)]
