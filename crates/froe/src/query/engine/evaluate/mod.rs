@@ -48,7 +48,7 @@ use crate::query::model::values::conversion::{
     BinaryContent, ILLEGAL_ARGUMENT, NULL_POINTER, OakPathMapper, Origin, ValueError, convert,
 };
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
-use crate::writer::content_edit::{SessionPath, session_oak_path};
+use crate::writer::content_edit::{SessionNamespaces, SessionPath};
 
 use operands::{Current, RowNodes, Walk, is_hidden_path, null_string, path_elements, path_name};
 
@@ -738,31 +738,30 @@ impl BinaryContent for StoreBinaries<'_> {
 /// **Open (1365):** an identifier path `[id]` is resolved by Oak through
 /// `IdentifierManager.getPath`; froe answers `None` (as for an unknown
 /// identifier) without looking the identifier up.
-pub(crate) struct StoreMapper<'a> {
-    /// The content root.
-    root: NodeState<'a>,
+pub(crate) struct StoreMapper {
+    /// The registry, read once (as a session holds it).
+    namespaces: SessionNamespaces,
 }
 
-impl<'a> StoreMapper<'a> {
+impl StoreMapper {
     /// The mapper of the content root `root`.
     ///
     /// # Errors
     ///
-    /// The namespace registry cannot be read. It is read here once so that
-    /// the later reads, of the same records, cannot fail.
-    pub(crate) fn new(root: NodeState<'a>) -> Result<Self, QueryError> {
-        session_oak_path(&root, "/").map_err(|error| unreadable(&error))?;
-        Ok(Self { root })
+    /// The namespace registry cannot be read. It is read here once and
+    /// kept, so that no NAME conversion reads it again.
+    pub(crate) fn new(root: NodeState<'_>) -> Result<Self, QueryError> {
+        let namespaces = SessionNamespaces::read(&root).map_err(|error| unreadable(&error))?;
+        Ok(Self { namespaces })
     }
 }
 
-impl OakPathMapper for StoreMapper<'_> {
+impl OakPathMapper for StoreMapper {
     fn oak_path(&self, jcr_path: &str) -> Option<String> {
-        match session_oak_path(&self.root, jcr_path) {
-            Ok(SessionPath::Oak(path)) => Some(path),
-            // The registry read once in `new`; see the type's docs for the
-            // identifier case.
-            Ok(SessionPath::Identifier(_) | SessionPath::Null) | Err(_) => None,
+        match self.namespaces.oak_path(jcr_path) {
+            SessionPath::Oak(path) => Some(path),
+            // See the type's docs for the identifier case.
+            SessionPath::Identifier(_) | SessionPath::Null => None,
         }
     }
 }

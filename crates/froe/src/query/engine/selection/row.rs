@@ -1,0 +1,449 @@
+//! The row a query evaluates: each selector's current index row, read
+//! through the administrative session's tree over the store
+//! ([`RowNodes`], QE §4.5, §9; QL §12.2).
+//!
+//! The session's `Tree` (`oak-core` `plugins/tree/impl/AbstractTree.java`
+//! of Apache Jackrabbit Oak 1.90.0, read at the tag) hides every item
+//! whose name starts with `:`; its properties are the node state's in
+//! order (`jcr:primaryType`, `jcr:mixinTypes`, then the template's); its
+//! children follow `getChildNames()`: with a `NAMES` `:childOrder`, the
+//! listed names that are children (each once), then the others in the
+//! child map's order (`OrderedChildnameIterator`); otherwise the map's
+//! order (WSS §4.2).
+
+use crate::content::property::PropertyValue as StoredValue;
+use crate::content::{NodeState, PropertyState, PropertyValues};
+use crate::query::QueryError;
+use crate::query::engine::evaluate::Evaluator;
+use crate::query::engine::evaluate::operands::{RowNodes, path_elements};
+use crate::query::indexes::property::unreadable;
+use crate::query::model::index_api::{IndexRow, NodeTypeInfo, RowView};
+use crate::query::model::values::conversion::ValueError;
+use crate::query::model::values::{
+    BinaryReference, JavaBigDecimal, PropertyType, PropertyValue, Value,
+};
+
+/// `:childOrder`.
+const CHILD_ORDER: &str = ":childOrder";
+
+/// One selector's current row: `SelectorImpl.currentRow`, `None` before
+/// the first row, after the last and on an outer join's null side.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SelectorRow {
+    /// The index row.
+    pub(crate) row: Option<IndexRow>,
+    /// Whether the selector's index is a `FulltextQueryIndex` (QI §1).
+    pub(crate) full_text_index: bool,
+}
+
+/// The current rows of a query's selectors over the store: what
+/// constraints, join conditions, columns and orderings read (the
+/// [`RowNodes`] that `evaluate-constraints-per-row` declared).
+pub(crate) struct StoreRow<'r, 'a> {
+    /// The query's evaluator; [`RowView::property`] is its
+    /// `current_oak_property`.
+    pub(crate) evaluator: &'r Evaluator<'r>,
+    /// The content root (the query's `rootState`).
+    pub(crate) root: NodeState<'a>,
+    /// The node-type registry.
+    pub(crate) node_types: &'r dyn NodeTypeInfo,
+    /// Each selector's current row, in `QueryImpl.selectors` order.
+    pub(crate) selectors: &'r [SelectorRow],
+}
+
+impl StoreRow<'_, '_> {
+    /// The selector's current index row.
+    fn current(&self, selector: usize) -> Option<&IndexRow> {
+        self.selectors.get(selector)?.row.as_ref()
+    }
+
+    /// The stored node at the absolute `path`, walked from the root by
+    /// `getChildNode`.
+    fn node(&self, path: &str) -> Result<Option<NodeState<'_>>, QueryError> {
+        let mut node = self.root;
+        for name in path_elements(path) {
+            match node.child_node(name).map_err(|error| unreadable(&error))? {
+                Some(child) => node = child,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(node))
+    }
+
+    /// The existing node at `path`: [`RowNodes`] is only asked about nodes
+    /// it said exist.
+    fn existing(&self, path: &str) -> Result<NodeState<'_>, QueryError> {
+        self.node(path)?
+            .ok_or_else(|| unreadable(&format!("the node {path} is not in the store")))
+    }
+}
+
+impl RowView for StoreRow<'_, '_> {
+    fn selector_path(&self, selector: usize) -> Option<&str> {
+        self.current(selector).map(|row| row.path.as_str())
+    }
+
+    fn property(
+        &self,
+        selector: usize,
+        relative_path: &str,
+    ) -> Result<Option<PropertyValue>, QueryError> {
+        Ok(self
+            .evaluator
+            .current_oak_property(self, selector, relative_path, None)?
+            .map(|current| current.value))
+    }
+
+    fn index_column(&self, selector: usize, column: &str) -> Option<&PropertyValue> {
+        self.current(selector)?
+            .columns
+            .iter()
+            .find(|(name, _)| name == column)
+            .and_then(|(_, value)| value.as_ref())
+    }
+
+    fn uses_full_text_index(&self, selector: usize) -> bool {
+        self.selectors
+            .get(selector)
+            .is_some_and(|row| row.full_text_index)
+    }
+
+    fn node_types(&self) -> &dyn NodeTypeInfo {
+        self.node_types
+    }
+}
+
+impl RowNodes for StoreRow<'_, '_> {
+    fn is_virtual_row(&self, selector: usize) -> bool {
+        self.current(selector).is_some_and(|row| row.is_virtual)
+    }
+
+    fn node_exists(&self, path: &str) -> Result<bool, QueryError> {
+        Ok(self.node(path)?.is_some())
+    }
+
+    fn node_property(&self, path: &str, name: &str) -> Result<Option<PropertyValue>, QueryError> {
+        if is_hidden(name) {
+            return Ok(None);
+        }
+        let node = self.existing(path)?;
+        match node.property(name).map_err(|error| unreadable(&error))? {
+            Some(state) => stored_value(&state).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn node_properties(&self, path: &str) -> Result<Vec<PropertyValue>, QueryError> {
+        let node = self.existing(path)?;
+        node.properties()
+            .map_err(|error| unreadable(&error))?
+            .iter()
+            .filter(|state| !is_hidden(&state.name))
+            .map(stored_value)
+            .collect()
+    }
+
+    fn child_paths(&self, path: &str) -> Result<Vec<String>, QueryError> {
+        let node = self.existing(path)?;
+        let names = child_names(&node)?;
+        Ok(names
+            .into_iter()
+            .filter(|name| !is_hidden(name))
+            .map(|name| {
+                if path == "/" {
+                    format!("/{name}")
+                } else {
+                    format!("{path}/{name}")
+                }
+            })
+            .collect())
+    }
+}
+
+/// `NodeStateUtils.isHidden(name)`.
+fn is_hidden(name: &str) -> bool {
+    name.starts_with(':')
+}
+
+/// `AbstractTree.getChildNames()` over a stored node (module docs).
+fn child_names(node: &NodeState<'_>) -> Result<Vec<String>, QueryError> {
+    let all: Vec<String> = node
+        .child_node_entries()
+        .map_err(|error| unreadable(&error))?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let order = node
+        .property(CHILD_ORDER)
+        .map_err(|error| unreadable(&error))?;
+    // `order.getType() == NAMES`: any other type orders nothing.
+    let Some(PropertyState {
+        property_type: PropertyType::Name,
+        values: PropertyValues::Multiple(listed),
+        ..
+    }) = order
+    else {
+        return Ok(all);
+    };
+    Ok(ordered_child_names(
+        listed.iter().filter_map(|value| match value {
+            StoredValue::Name(name) => Some(name.as_str()),
+            _ => None,
+        }),
+        all,
+    ))
+}
+
+/// `OrderedChildnameIterator(ordered, all)`, drained: each listed name
+/// that is a child, read ahead from `all` as far as needed, then the
+/// children read ahead and not listed, then the rest of `all`.
+fn ordered_child_names<'n>(listed: impl Iterator<Item = &'n str>, all: Vec<String>) -> Vec<String> {
+    let mut all = all.into_iter();
+    let mut read_ahead: Vec<String> = Vec::new();
+    let mut names = Vec::new();
+    for name in listed {
+        while !read_ahead.iter().any(|read| read == name) {
+            match all.next() {
+                Some(next) => read_ahead.push(next),
+                None => break,
+            }
+        }
+        if let Some(position) = read_ahead.iter().position(|read| read == name) {
+            names.push(read_ahead.remove(position));
+        }
+    }
+    names.extend(read_ahead);
+    names.extend(all);
+    names
+}
+
+/// A stored property as a query value (`Origin::Segment`): names, paths,
+/// references and URIs as their text, binaries by reference, decimals
+/// parsed.
+///
+/// # Errors
+///
+/// The `NumberFormatException` of a stored DECIMAL that does not parse
+/// (which Oak raises when the value is read; no store Oak wrote has one).
+pub(crate) fn stored_value(state: &PropertyState) -> Result<PropertyValue, QueryError> {
+    let value = |stored: &StoredValue| -> Result<Value, QueryError> {
+        Ok(match stored {
+            StoredValue::String(text)
+            | StoredValue::Name(text)
+            | StoredValue::Path(text)
+            | StoredValue::Reference(text)
+            | StoredValue::WeakReference(text)
+            | StoredValue::Uri(text) => Value::String(text.clone()),
+            StoredValue::Binary(binary) => Value::Binary(BinaryReference::Stored(binary.clone())),
+            StoredValue::Long(number) => Value::Long(*number),
+            StoredValue::Double(number) => Value::Double(*number),
+            StoredValue::Date(text) => Value::Date(text.clone()),
+            StoredValue::Boolean(truth) => Value::Boolean(*truth),
+            StoredValue::Decimal(text) => Value::Decimal(
+                JavaBigDecimal::parse(text)
+                    .map_err(|error| ValueError::from(error).into_query_error())?,
+            ),
+        })
+    };
+    Ok(match &state.values {
+        PropertyValues::Single(stored) => {
+            PropertyValue::single(state.property_type, value(stored)?)
+        }
+        PropertyValues::Multiple(stored) => PropertyValue::array(
+            state.property_type,
+            stored.iter().map(value).collect::<Result<_, _>>()?,
+        ),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::java_hash::GenericJavaHashSet;
+    use crate::query::engine::evaluate::operands::Current;
+    use crate::query::indexes::property::test_support::with_root;
+    use crate::query::model::settings::Settings;
+    use crate::query::model::values::conversion::{NO_STORE, OakPathMapper};
+    use crate::writer::content_edit::fixture::Node;
+
+    struct NoTypes;
+
+    impl NodeTypeInfo for NoTypes {
+        fn exists(&self, _: &str) -> bool {
+            false
+        }
+        fn is_mixin(&self, _: &str) -> bool {
+            false
+        }
+        fn supertypes(&self, _: &str) -> GenericJavaHashSet<String> {
+            GenericJavaHashSet::new()
+        }
+        fn primary_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
+            GenericJavaHashSet::new()
+        }
+        fn mixin_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
+            GenericJavaHashSet::new()
+        }
+        fn named_single_valued_properties(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    struct Identity;
+
+    impl OakPathMapper for Identity {
+        fn oak_path(&self, jcr_path: &str) -> Option<String> {
+            Some(jcr_path.to_owned())
+        }
+    }
+
+    fn string(text: &str) -> PropertyValue {
+        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+    }
+
+    /// `/t` (ordered: `:childOrder` lists `c`, `x`, `a`, `c`), children
+    /// stored `a`, `b`, `c`, `:hidden`; `/t/a` with properties.
+    fn store() -> Node {
+        let t = Node::typed("nt:unstructured")
+            .child(
+                "a",
+                Node::typed("nt:unstructured")
+                    .mixin("mix:title")
+                    .string("p", "x")
+                    .string(":secret", "s")
+                    .multiple("tags", PropertyType::Long, &["1", "2"])
+                    .prop("d", PropertyType::Decimal, "1.50")
+                    .child("jcr:content", Node::default().string("title", "inner")),
+            )
+            .child("b", Node::default())
+            .child("c", Node::default())
+            .child(":hidden", Node::default())
+            .names(":childOrder", &["c", "x", "a", "c"]);
+        Node::default().child("t", t)
+    }
+
+    fn with_row(selectors: &[SelectorRow], check: impl FnOnce(&StoreRow<'_, '_>)) {
+        with_root(&store(), |root| {
+            let names = vec!["s".to_owned(), "u".to_owned()];
+            let settings = Settings::IMAGE;
+            let evaluator = Evaluator {
+                selectors: &names,
+                bindings: &[],
+                settings: &settings,
+                binaries: NO_STORE,
+                mapper: &Identity,
+            };
+            let row = StoreRow {
+                evaluator: &evaluator,
+                root: *root,
+                node_types: &NoTypes,
+                selectors,
+            };
+            check(&row);
+        });
+    }
+
+    fn at(path: &str) -> SelectorRow {
+        SelectorRow {
+            row: Some(IndexRow {
+                path: path.to_owned(),
+                columns: vec![("jcr:score".to_owned(), Some(string("0.5")))],
+                is_virtual: false,
+            }),
+            full_text_index: true,
+        }
+    }
+
+    #[test]
+    fn children_follow_the_child_order_then_the_map() {
+        let listed = ["c", "x", "a", "c"];
+        let all = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        assert_eq!(
+            ordered_child_names(listed.into_iter(), all.clone()),
+            ["c", "a", "b"]
+        );
+        // Nothing listed: the map's order.
+        assert_eq!(ordered_child_names([].into_iter(), all.clone()), all);
+        with_row(&[at("/t"), SelectorRow::default()], |row| {
+            let children = row.child_paths("/t").expect("children");
+            // `:hidden` never shows; `b` follows the listed ones.
+            assert_eq!(children, ["/t/c", "/t/a", "/t/b"]);
+            assert_eq!(row.child_paths("/").expect("root"), ["/t"]);
+        });
+    }
+
+    #[test]
+    fn the_session_tree_hides_colon_names() {
+        with_row(&[at("/t/a"), SelectorRow::default()], |row| {
+            assert!(row.node_exists("/t/a/jcr:content").expect("read"));
+            assert!(!row.node_exists("/t/zz").expect("read"));
+            assert_eq!(row.node_property("/t/a", ":secret").expect("read"), None);
+            assert_eq!(
+                row.node_property("/t/a", "p").expect("read"),
+                Some(string("x"))
+            );
+            // The node state's order: the type names first, then the
+            // template's (whatever order it keeps), `:secret` left out.
+            let properties = row.node_properties("/t/a").expect("read");
+            assert_eq!(properties.len(), 5);
+            assert_eq!(
+                properties[0],
+                PropertyValue::single(PropertyType::Name, Value::String("nt:unstructured".into()))
+            );
+            assert_eq!(
+                properties[1],
+                PropertyValue::array(PropertyType::Name, vec![Value::String("mix:title".into())])
+            );
+            let of_type = |property_type| {
+                properties[2..]
+                    .iter()
+                    .find(|property| property.property_type == property_type)
+                    .expect("present")
+            };
+            assert_eq!(of_type(PropertyType::String), &string("x"));
+            assert_eq!(
+                of_type(PropertyType::Long),
+                &PropertyValue::array(PropertyType::Long, vec![Value::Long(1), Value::Long(2)])
+            );
+            assert_eq!(
+                of_type(PropertyType::Decimal).values,
+                [Value::Decimal(
+                    JavaBigDecimal::parse("1.50").expect("decimal")
+                )]
+            );
+        });
+    }
+
+    #[test]
+    fn the_row_view_reads_the_current_rows() {
+        with_row(&[at("/t/a"), SelectorRow::default()], |row| {
+            assert_eq!(row.selector_path(0), Some("/t/a"));
+            assert_eq!(row.selector_path(1), None);
+            assert_eq!(row.selector_path(7), None);
+            assert!(row.uses_full_text_index(0));
+            assert!(!row.uses_full_text_index(1));
+            assert!(!row.is_virtual_row(0));
+            assert_eq!(row.index_column(0, "jcr:score"), Some(&string("0.5")));
+            assert_eq!(row.index_column(0, "rep:excerpt"), None);
+            assert_eq!(row.index_column(1, "jcr:score"), None);
+            // `property` is `currentOakProperty`: relative, pseudo and
+            // missing properties.
+            assert_eq!(
+                row.property(0, "jcr:content/title").expect("read"),
+                Some(string("inner"))
+            );
+            assert_eq!(row.property(0, "p").expect("read"), Some(string("x")));
+            assert_eq!(
+                row.property(0, "jcr:path").expect("read"),
+                Some(string("/t/a"))
+            );
+            assert_eq!(row.property(0, "missing").expect("read"), None);
+            assert_eq!(row.property(1, "p").expect("read"), None);
+            let current = row
+                .evaluator
+                .current_oak_property(row, 0, "p", None)
+                .expect("read");
+            assert_eq!(current, Some(Current::segment(string("x"))));
+        });
+    }
+}
