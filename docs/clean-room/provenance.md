@@ -29,6 +29,7 @@ wait for the package to land.
 | WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Pending |
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
 | WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11) |
+| WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Pending |
 
 ## Detail template
 
@@ -2707,3 +2708,103 @@ Copy this section for each work package.
 - **Also:** pure renames requested in review (`Calendar` set-order
   counters; `CenturyPending`, `point_position` in `date_format.rs`).
 - **Contamination incidents:** none.
+
+## WP10 — `java.text.Bidi` as `PDFBox` uses it (R30)
+
+- **Spec:** spec-java-bidi.md; WP1's `unicode-foundation.md` (the WP10
+  note: `Character.getDirectionality` is not `Bidi`'s class).
+- **Implementer session and dates:** one clean-room agent session,
+  2026-12-11, on base `8243456f` (develop).
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK or ICU source (web or local),
+  no froe port of it or its history, no quarantined document, no
+  dirty-room tool (`PdfBidiVectors.java`, `pdf_bidi_vectors.py` were not
+  opened), and no reflection into JDK internals in probes. No recalled
+  knowledge of the ICU or JDK engine was used; every deviation from
+  UAX #9 below was found by probe. `provenance.md` was read in its current
+  form only; no history of the R30 files was viewed.
+- **Cut (R30):** commit `1f0d59fa` (`chore(bidi): cut over R30, deleting
+  the bidi engine and its class tables unread`) removed
+  `tika/pdf/text/bidi/{mod,explicit,implicit,brackets,tables,tests}.rs`
+  and `tika/pdf/font_data/unicode/directionality.rs` (the ICU class table
+  WP1 left) with `git rm`, unopened, 2,407 lines. The API was then learned
+  from the compiler errors and the callers they named, opened by explicit
+  path (in `tika/pdf/text/` and `tika/pdf/font_data/unicode/mod.rs`).
+- **Inputs read besides the spec:** UAX #9 revision 46; the Unicode 15.0
+  UCD files `extracted/DerivedBidiClass.txt`, `BidiBrackets.txt`,
+  `BidiMirroring.txt`, `BidiTest.txt`, `BidiCharacterTest.txt`
+  (unicode.org, sha256-pinned in `make-bidi-tables.sh` where used as
+  data); the Java SE 21 Javadoc of `java.text.Bidi` and
+  `Character.getDirectionality`/`isMirrored`; `PDFBox` 2.0.35
+  `PDFTextStripper.handleDirection`, `TextPosition.getVisuallyOrderedUnicode`
+  and its `BidiMirroring.txt` resource (Apache-2.0,
+  `pdfbox-2.0.35-sources.jar` from Maven Central); the WP0 harness docs;
+  the full `LINE` samples of `tika/pdf-text/bidi-vectors.txt` (image
+  output, as data).
+- **`unicode-bidi` evaluation:** not adopted. Its licence (MIT or
+  Apache-2.0) would do, and a data source could pin the classes, but the
+  image departs from UAX #9 in ways a conformant engine does not offer as
+  options (the overall-direction shortcut that skips resolution, the
+  previous paragraph leaking into the next, brackets under overrides, the
+  NSM-after-bracket rule, the U+2329/U+3008 stay-open rule, X9-removed
+  levels; `questions/wp10.md`); matching them would mean forking it. The
+  crate's source was not read. froe has its own UAX #9 implementation
+  instead: `crates/froe/src/java/bidi/` (`paragraph.rs` P2–X8, `line.rs`
+  X9–X10 and L1, `sequence.rs` W1–I2, `mod.rs` the API and
+  `reorderVisually`), with `PDFBox`'s adapter in
+  `crates/froe/src/tika/pdf/text/bidi.rs`.
+- **Data:** `java/bidi/classes.txt` and `brackets.txt` from the UCD and
+  `tika/pdf/text/bidi-mirroring.txt` from `PDFBox`'s resource, all written
+  by `wp10-bidi/make-bidi-tables.sh`; the `classes` and `brackets` sweeps
+  hold them to the image.
+- **Questions asked:** none; points settled by probe, 8 corrections and one open point (closed by the `fsigrid` follow-up) in
+  `questions/wp10.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp10-bidi/BidiProbe.java`
+  (public API only; modes `hand`, `pairs`, `triples`, `fuzz`, `pdfbox`,
+  `deep`, `reorder`, `classes`, `brackets`, `ucd FILE`, `texts TEXT...`).
+- **Vector files** (`wp10-bidi/vectors.manifest`; text cases carry one of
+  the four paragraph flags):
+  - `bidi-hand.tsv`: 815 cases — hand texts under all four flags
+    (paragraph stitching, X9-removed levels, overflow past depth 125,
+    300-deep brackets, the angle-bracket and override cases);
+  - `bidi-pairs.tsv.gz`: 3,600 — every pair of a 30-class alphabet, four
+    flags;
+  - `bidi-triples.tsv.gz`: 54,000 — every triple, two flags;
+  - `bidi-classes.tsv.gz`: 1,199 — every code point's level signature, as
+    runs;
+  - `bidi-brackets.tsv`: 72 — bracket pairs;
+  - `bidi-fuzz-seed-20261213.tsv.gz`: 10,000 seeded class-mix texts;
+  - `bidi-pdfbox-seed-20261213.tsv.gz`: 10,000 seeded PDF-word-shaped
+    mixed texts;
+  - `bidi-deep-seed-20261213.tsv.gz`: 2,000 seeded deep embeddings,
+    brackets and paragraphs;
+  - `bidi-reorder-seed-20261213.tsv.gz`: 5,000 seeded `reorderVisually`
+    calls;
+  - `bidi-fsigrid-step19.tsv.gz`: 18,040 — every 19th text of the
+    pending-isolate grid (`fsigrid 19`), all four flags.
+  The `reorder` and `deep` files were regenerated after the probe's last
+  edit and are byte-identical.
+- **Local parity corpora (not committed):**
+  - BidiCharacterTest.txt 15.0 through the image (`ucd` mode, file mounted
+    read-only in a manual `podman run` with the harness's flags: pinned
+    digest, `--pull=never`, `--network none`, `--rm`): 91,707 cases, 0
+    divergent after the bracket findings (25 before them);
+  - `fuzz 20261214 1000000`: 80 divergent at first; after the rules it
+    showed (separator parity, number rules and leading marks across
+    paragraphs, pending-FSI parities) 3 were left, all a pending FSI
+    with nothing strong after it; the `fsigrid` follow-up closed them:
+    **0 divergent of 1,000,000**;
+  - `fsigrid` (the full grid, follow-up of the same session): 342,720
+    cases, 2,432 divergent before its two rules, 0 after
+    (`questions/wp10.md`, "Follow-up");
+  - hold-out `fuzz 20261215 1000000`, generated after the last rule was
+    fixed: **0 divergent of 1,000,000**.
+  - The ad-hoc `texts` runs used while bisecting (about 30 files) all match.
+- **Existing vectors:** the 541 full `LINE` samples of `bidi-vectors.txt`
+  (base level, `isMixed`, levels, runs, `handleDirection`,
+  `getVisuallyOrderedUnicode`) all match, checked by
+  `tika::pdf::text::bidi::tests`. Its per-1000-line digests are not
+  checked: redrawing their strings needs the dirty-room generator. The
+  PDF text-extraction fixtures and the font-data tests pass unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.

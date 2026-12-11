@@ -143,7 +143,7 @@ provenance.md.
 | `index/lucene/analysis/custom/jdk_character.rs` | Re-exports the `Character` functions under the names its callers use. `data/jdk/jdk21-character.bin` is gone. |
 | `filters/collation/decomposition.rs` (replaces R24 `collation/normalizer.rs`) | `Decomposition::{None, Canonical, Full}` maps to no normalization, NFD and NFKD; `normalize`, `normalized_code_points`, `combining_class`, `canonical_decomposition` and `composed_characters`. `data/jdk/collation-normalization.bin` is gone. |
 | `regex/normalization.rs` (`(?c)`) | `normalize_code_points(…, Nfc)`. `regex/unicode/{composition,decomposition}.rs` are gone. |
-| `tika/pdf/font_data/unicode/` | `Character.digit(…, 16)`, `getDirectionality`, `getType` (diacritic test) and single-unit NFKC. `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of `directionality.rs` are gone. The `java.text.Bidi` (ICU) class table stays for WP10. |
+| `tika/pdf/font_data/unicode/` | `Character.digit(…, 16)`, `getDirectionality`, `getType` (diacritic test) and single-unit NFKC. `hex_digits.rs`, `presentation_forms.rs`, `diacritics.rs` and the `CHARACTER` table of `directionality.rs` are gone. The `java.text.Bidi` (ICU) class table stayed for WP10, which deleted it unread with the rest of `directionality.rs` and reads `crate::java::bidi::class` (from `DerivedBidiClass.txt`) instead. |
 
 ## 5. Notes for the packages that build on it
 

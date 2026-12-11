@@ -29,8 +29,10 @@ log.
   numbers, separators, NSM, BN, brackets, embeddings, isolates, lone
   surrogates) and every string of one to three code points over a 41-code
   point alphabet. It keeps the pools, a SHA-256 per 1000 lines and a few
-  hundred full lines; `crates/froe/src/tika/pdf/text/bidi/tests.rs`
-  redraws the strings and requires every line.
+  hundred full lines. Since the clean-room bidi rewrite (WP10), the tests
+  in `crates/froe/src/tika/pdf/text/bidi.rs` check the 541 full lines
+  only; the bidi probe corpus is
+  `crates/froe/tests/fixtures/clean-room/wp10-bidi/`.
 
 ## Log format
 
@@ -64,10 +66,9 @@ PDFBox class path (the scratch `run.sh` mounts it):
         ../pdf-text/cases-samples.txt all
     cp <work>/cases/*.pdf ../pdf-text/cases/
 
-The bidi data (`crates/froe/src/tika/pdf/text/bidi/tables.rs`) and vectors:
+The bidi vectors (the bidi data no longer comes from here; see
+`../../clean-room/wp10-bidi/make-bidi-tables.sh`):
 
-    java --add-exports java.base/jdk.internal.icu.impl=ALL-UNNAMED -cp <pdfbox> \
-        PdfBidiVectors.java tables ../../../../src/tika/pdf/text/bidi/tables.rs
     java -cp <pdfbox> PdfBidiVectors.java vectors <work>/bidi-vectors-full.txt
     python3 pdf_bidi_vectors.py <work>/bidi-vectors-full.txt ../pdf-text/bidi-vectors.txt
 
