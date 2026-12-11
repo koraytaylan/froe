@@ -64,9 +64,7 @@ pub(crate) fn compact() {
 
     eprintln!("  booting Sling against the froe-compacted store");
     let volume = PodmanVolume::new("froe-interop-compact");
-    let bootstrap = PodmanContainer::run_detached("froe-compact-bootstrap", 8083, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-compact-bootstrap", 8083, &volume.name);
     store_into_volume(&compact_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-compact-verify", 8083, &volume.name);
     wait_for_sling(8083, "froe-compact-verify");
@@ -118,9 +116,7 @@ pub(crate) fn compact_tail() {
 
     eprintln!("  booting Sling against the tail-compacted store");
     let volume = PodmanVolume::new("froe-interop-compact-tail");
-    let bootstrap = PodmanContainer::run_detached("froe-tail-bootstrap", 8087, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-tail-bootstrap", 8087, &volume.name);
     store_into_volume(&tail_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-tail-verify", 8087, &volume.name);
     wait_for_sling(8087, "froe-tail-verify");
@@ -219,9 +215,7 @@ pub(crate) fn checkpoint_removal() {
 
     eprintln!("  booting Sling against the store with a rewritten checkpoints subtree");
     let volume = PodmanVolume::new("froe-interop-checkpoint-removal");
-    let bootstrap = PodmanContainer::run_detached("froe-cprm-bootstrap", 8088, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-cprm-bootstrap", 8088, &volume.name);
     store_into_volume(&removal_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-cprm-verify", 8088, &volume.name);
     wait_for_sling(8088, "froe-cprm-verify");
@@ -409,9 +403,7 @@ pub(crate) fn cleanup() {
 
     eprintln!("  booting Sling against the froe-cleaned store");
     let volume = PodmanVolume::new("froe-interop-cleanup");
-    let bootstrap = PodmanContainer::run_detached("froe-cleanup-bootstrap", 8082, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-cleanup-bootstrap", 8082, &volume.name);
     store_into_volume(&clean_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-cleanup-verify", 8082, &volume.name);
     wait_for_sling(8082, "froe-cleanup-verify");
@@ -509,9 +501,7 @@ pub(crate) fn journal_retention() {
     // Boot Sling against the store whose history froe destroyed.
     eprintln!("  booting Sling against the history-retired store");
     let volume = PodmanVolume::new("froe-interop-retention");
-    let bootstrap = PodmanContainer::run_detached("froe-retention-bootstrap", 8089, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-retention-bootstrap", 8089, &volume.name);
     store_into_volume(&retention_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-retention-verify", 8089, &volume.name);
     wait_for_sling(8089, "froe-retention-verify");
@@ -580,9 +570,7 @@ pub(crate) fn compact_convergence() {
 
     eprintln!("  booting Sling against the twice-run store");
     let volume = PodmanVolume::new("froe-interop-convergence");
-    let bootstrap = PodmanContainer::run_detached("froe-convergence-bootstrap", 8092, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-convergence-bootstrap", 8092, &volume.name);
     store_into_volume(&convergence_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-convergence-verify", 8092, &volume.name);
     wait_for_sling(8092, "froe-convergence-verify");
@@ -628,9 +616,7 @@ pub(crate) fn version_history_purge() {
 
     eprintln!("  booting Sling to version content");
     let volume = PodmanVolume::new("froe-interop-purge");
-    let bootstrap = PodmanContainer::run_detached("froe-purge-bootstrap", 8090, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-purge-bootstrap", 8090, &volume.name);
     store_into_volume(&purge_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-purge-author", 8090, &volume.name);
     wait_for_sling(8090, "froe-purge-author");
@@ -706,10 +692,11 @@ pub(crate) fn version_history_purge() {
 
     eprintln!("  booting Sling against the purged store");
     let verify_volume = PodmanVolume::new("froe-interop-purge-verify");
-    let verify_bootstrap =
-        PodmanContainer::run_detached("froe-purge-verify-bootstrap", 8091, &verify_volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(verify_bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume(
+        "froe-purge-verify-bootstrap",
+        8091,
+        &verify_volume.name,
+    );
     store_into_volume(&versioned_store, &verify_volume.name);
     let verify = PodmanContainer::run_detached("froe-purge-verify", 8091, &verify_volume.name);
     wait_for_sling(8091, "froe-purge-verify");

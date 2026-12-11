@@ -295,10 +295,11 @@ struct QueryAnswers {
 /// Boots Sling on `store` and runs every sample through the query probe.
 fn query_a_booted_store(store: &Path, container: &str, port: u16) -> QueryAnswers {
     let volume = PodmanVolume::new(&format!("{container}-volume"));
-    let bootstrap =
-        PodmanContainer::run_detached(&format!("{container}-bootstrap"), port, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume(
+        &format!("{container}-bootstrap"),
+        port,
+        &volume.name,
+    );
     store_into_volume(store, &volume.name);
 
     let sling = PodmanContainer::run_detached(container, port, &volume.name);
@@ -394,10 +395,11 @@ fn assert_the_counter_reset_lets_oak_rebuild_from_scratch(work: &Path, oak_rebui
 
     eprintln!("  booting Sling so Oak's own lane rebuilds the counter");
     let volume = PodmanVolume::new("froe-reindex-reset-volume");
-    let bootstrap =
-        PodmanContainer::run_detached("froe-reindex-reset-bootstrap", 8093, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume(
+        "froe-reindex-reset-bootstrap",
+        8093,
+        &volume.name,
+    );
     store_into_volume(&store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-reindex-reset", 8093, &volume.name);
     wait_for_sling(8093, "froe-reindex-reset");
@@ -562,9 +564,7 @@ fn oak_rebuild_with_a_canonical_counter(work: &Path, definitions: &[String]) -> 
 fn oak_rebuild_once(extracted: &Path, definitions: &[String]) {
     let source = oak_store();
     let volume = PodmanVolume::new("froe-interop-reindex");
-    let bootstrap = PodmanContainer::run_detached("froe-reindex-bootstrap", 8091, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-reindex-bootstrap", 8091, &volume.name);
     store_into_volume(&source, &volume.name);
 
     let sling = PodmanContainer::run_detached("froe-reindex-oak", 8091, &volume.name);

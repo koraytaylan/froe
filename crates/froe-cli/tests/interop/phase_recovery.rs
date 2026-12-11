@@ -25,9 +25,7 @@ pub(crate) fn repair() {
 
     // Give Oak the store, let it open an archive, and kill it mid-life.
     let volume = PodmanVolume::new("froe-interop-repair");
-    let bootstrap = PodmanContainer::run_detached("froe-repair-bootstrap", 8086, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-repair-bootstrap", 8086, &volume.name);
     store_into_volume(&store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-repair-kill", 8086, &volume.name);
     wait_for_sling(8086, "froe-repair-kill");
@@ -130,10 +128,11 @@ pub(crate) fn repair() {
     // The claim this phase exists for: Oak opens what froe rebuilt.
     eprintln!("  booting Sling against the froe-repaired store");
     let verify_volume = PodmanVolume::new("froe-interop-repair-verify");
-    let bootstrap =
-        PodmanContainer::run_detached("froe-repair-bootstrap2", 8086, &verify_volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume(
+        "froe-repair-bootstrap2",
+        8086,
+        &verify_volume.name,
+    );
     store_into_volume(&repair_store, &verify_volume.name);
     let verify = PodmanContainer::run_detached("froe-repair-verify", 8086, &verify_volume.name);
     wait_for_sling(8086, "froe-repair-verify");
@@ -256,9 +255,7 @@ pub(crate) fn backup() {
 
     eprintln!("  booting Sling against the froe-restored store");
     let volume = PodmanVolume::new("froe-interop-restore");
-    let bootstrap = PodmanContainer::run_detached("froe-restore-bootstrap", 8085, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-restore-bootstrap", 8085, &volume.name);
     store_into_volume(&restore_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-restore-verify", 8085, &volume.name);
     wait_for_sling(8085, "froe-restore-verify");
@@ -338,9 +335,7 @@ pub(crate) fn recover() {
 
     eprintln!("  booting Sling against the froe-recovered store");
     let volume = PodmanVolume::new("froe-interop-recover");
-    let bootstrap = PodmanContainer::run_detached("froe-recover-bootstrap", 8086, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-recover-bootstrap", 8086, &volume.name);
     store_into_volume(&recover_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-recover-verify", 8086, &volume.name);
     wait_for_sling(8086, "froe-recover-verify");
