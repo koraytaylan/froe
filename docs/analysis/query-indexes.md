@@ -977,7 +977,9 @@ head state (§3.10 lists this as an unknowable).
 `getPlan` returns null when `definition == null`; otherwise
 `getPlanBuilder()`; then, if `definition.isTestMode()` (`testMode` property,
 default false) a null builder throws `IllegalStateException` (unless
-`notSupportedFeature()`), and a non-null builder is overridden to
+`notSupportedFeature()`) — which `FulltextIndex.getPlans` catches and logs,
+so the definition contributes no plan either way — and a non-null builder
+is overridden to
 `estimatedEntryCount 1, costPerExecution 1e-3, costPerEntry 1e-3`.
 
 `getPlanBuilder` gates, in order — the first failing one returns null:
