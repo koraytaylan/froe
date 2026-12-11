@@ -1058,11 +1058,27 @@ image (§2.2):
 `XPathToSQL2Converter.getSyntaxError(expected)` uses the same marker
 algorithm as §5.1 but the prefix `"Query:\n"` (with a newline):
 `"Query:\n" + before + "(*)" + after.trim() + ["; expected: " + list]`. Texts
-specific to XPath: `the query may not be empty` (unreachable after the
-`//jcr:root` substitution), `jcr:root needs to be at the beginning`,
-`too many joins`, `identifier`, `string value`, `[0-9]` (`readNumber`),
-`empty query or missing ')'`, `jcr:deref is not supported`, the function list
-of §7.6, `<end>`.
+specific to XPath: `the query may not be empty` (reachable when the
+statement holds only units the tokenizer skips, such as `#`:
+`Query:\n(*)#; expected: the query may not be empty`),
+`jcr:root needs to be at the beginning`,
+`too many joins` (the 24th selector, `x`, is already refused: `/jcr:root`
+followed by 24 `/*` steps), `identifier`, `string value`, `[0-9]`
+(`readNumber`), `empty query or missing ')'` (marked at the outer
+tokenizer's position, just after the token following the `(`),
+`jcr:deref is not supported`, the function list of §7.6, `<end>`. The
+marker index is clamped to the last unit, so an error at the end of the
+statement shows `(*)` before its last unit (`/jcr:root/a/jcr:roo(*)t`), and
+after a `readIf` miss the no-argument form lists every token tried since
+the last `read()` (`/jcr:root/.(*).; expected: [` for a parent step on the
+first selector). A `readDecimal` failure is not a syntax error but
+`ParseException("Data conversion error converting " + text + " to BigDecimal: " + e)`.
+
+Two `IllegalArgumentException`s also escape `convert` (and become
+`InvalidQueryException` at the JCR layer): `Traversal.valueOf` for an
+unknown `option(traversal x)` value (§4.10's text), and `PathUtils.concat`'s
+`Cannot append absolute path /a` when a step name decodes to a path that
+starts with `/` (`/jcr:root/_x002f_a`).
 
 A `ParseException` raised by `SQL2Parser` on the converted text is re-thrown by
 `QueryEngineImpl.parseQuery` as
