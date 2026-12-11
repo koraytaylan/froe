@@ -406,6 +406,22 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - MEASURE rows come in `query`-then-`HashMap` order;
       - union sums wrap.
     - **UTF-16 model follow-up:** plan text holds `String`.
+  - **From 1357 (`3a20669c`):** `LucenePropertyIndex` and its cursor landed: plan text, `loadDocs` batches 50→100000, `convertToRow`, the hybrid property-index merge and the auxiliary rows. Suggest keeps Oak's exception classes. `cursor/compat.rs` is left for 1358.
+    - **1338/1359:** Oak reads some columns lazily and throws an NPE, but froe leaves them absent:
+      - `oak:scoreExplanation` on hybrid, suggest or unexplained rows;
+      - an excerpt with a null map;
+      - a suggestion on a Lucene row.
+      - Extend `IndexRow` so the column read throws as Oak does.
+    - **1338:** facet errors are raised when the row is pulled; Oak raises them only when the column is read.
+    - **Lucene-exactness follow-up 2 (launched after 1357):**
+      - **Clause limit:** `request/clauses.rs` must enforce it at `BooleanQuery.add`, replacing the cursor's post-build walk.
+      - **`similar`:** map analyzer failures as suggest does (`Error` raised, unsupported refused).
+      - **Planner:**
+        - an analyzer that fails to build means no plan;
+        - `BadIndexTracker`, the FileDataStore and the `segments.gen` fallback go in discovery.
+      - **Hybrid tests:** a hybrid definition with both `:data` and property rows, from an Oak-written image fixture.
+      - **Read limit:** a 110000-row test.
+      - **Fixture:** give `nt:base` its `rep:primarySubtypes`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
