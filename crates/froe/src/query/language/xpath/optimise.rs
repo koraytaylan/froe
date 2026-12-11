@@ -19,8 +19,10 @@
 //! `addToUnionList` and `UnionStatement.optimize` — are iterative here. An
 //! `and` tree this step builds and Oak then recurses over
 //! (`new AndCondition(and.left, or.left)` over `pullOrRight`'s chain), and
-//! the union tree it returns, are refused past [`Limits::tree_depth`] as
-//! `R-query-stack-depth`, as the parser refuses the trees it builds.
+//! the union tree it returns, are refused past [`Limits::tree_depth`]
+//! (`and`/`or` operators, and statements along the deepest union) as
+//! `R-query-stack-depth`, as the parser refuses the trees it builds. A
+//! folded `in(…)` list is flat and never counts against it.
 //! (`containsFullTextCondition` is never called in Oak 1.90.0.)
 
 use std::rc::Rc;
@@ -50,7 +52,8 @@ pub(super) fn optimise(
         convert_or_to_union: !settings.optimize_xpath_union,
     };
     let result = optimiser.statement(statement)?;
-    if result.union_depth > limits.tree_depth {
+    // `union_depth + 1` statements along the deepest union
+    if result.union_depth >= limits.tree_depth {
         return Err(too_deep_tree(&limits));
     }
     Ok(recount(result, optimiser.arena))
@@ -769,6 +772,19 @@ mod tests {
 
     #[test]
     fn past_max_union_members_the_statement_stays_whole() {
+        // `MAX_UNION` lies past the image's tree bound (`TREE_DEPTH_LIMIT`):
+        // these trees are checked under a wider one.
+        let wide = Limits {
+            tree_depth: 2000,
+            ..Limits::image(&Settings::IMAGE)
+        };
+        let selects = |xpath: &str| {
+            let converted = convert_with(xpath, &Settings::IMAGE, wide).expect("converts");
+            String::from_utf16(&converted)
+                .expect("text")
+                .matches("select ")
+                .count()
+        };
         assert_eq!(selects(&or_chain(1001)), 1001);
         assert_eq!(selects(&or_chain(1002)), 1);
         // 2^10 members pass the bound
@@ -780,6 +796,9 @@ mod tests {
             .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
             .collect();
         assert_eq!(selects(&format!("//*[{}]", ors.join(" and "))), 512);
+        // the image refuses the split's union past its tree bound
+        let refused = convert(&or_chain(1001), &Settings::IMAGE).expect_err("refused");
+        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
     }
 
     /// The refusal `convert_with` raises.
