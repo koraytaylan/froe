@@ -9,7 +9,7 @@ use crate::writer::content_edit::fixture::Node;
 use crate::writer::memory_segments::MemorySegments;
 
 use super::lifecycle_lucene_tests::synchronous_lucene;
-use super::lifecycle_tests::{child, commit, node, repository, set_line, titled};
+use super::lifecycle_tests::{child, commit, commit_at, node, repository, set_line, titled};
 
 /// `:data`'s file names, sorted.
 fn data_files(store: &MemorySegments, head: RecordIdentifier) -> Vec<String> {
@@ -27,6 +27,35 @@ fn data_files(store: &MemorySegments, head: RecordIdentifier) -> Vec<String> {
 
 fn status(store: &MemorySegments, head: RecordIdentifier) -> NodeState<'_> {
     child(&node(store, head, "/oak:index/lucene"), ":status").expect(":status")
+}
+
+/// `reindex` set on a definition that already has an index: Oak's
+/// `removeIndexState` drops `:status` before the rebuild, so
+/// `configureUniqueId` draws a new `uid` rather than keeping the first
+/// build's (found by the `content_edit` phase's `LO-reindex`).
+#[test]
+fn a_rebuild_of_a_built_definition_draws_a_new_uid() {
+    let (mut store, head) = repository(
+        vec![("lucene", synchronous_lucene().boolean("reindex", true))],
+        Node::typed("nt:unstructured").child("a", titled("alpha")),
+    );
+    let (head, _) = commit(
+        &mut store,
+        head,
+        &[&set_line("/content", "x", "String", r#""y""#)],
+    )
+    .unwrap();
+    let first = status(&store, head).property("uid").unwrap();
+    let (head, _) = commit_at(
+        &mut store,
+        head,
+        &[&set_line("/oak:index/lucene", "reindex", "Boolean", "true")],
+        "2024-05-06T07:09:09.010Z",
+    )
+    .unwrap();
+    let rebuilt = status(&store, head).property("uid").unwrap();
+    assert!(rebuilt.is_some(), "the rebuild writes a uid");
+    assert_ne!(rebuilt, first, "the rebuild kept the first build's uid");
 }
 
 #[test]

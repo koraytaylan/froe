@@ -143,6 +143,7 @@ mod content_edit_indexes;
 mod content_edit_lucene;
 mod content_edit_lucene_documents;
 mod content_edit_lucene_incremental;
+mod content_edit_lucene_order;
 mod content_edit_registration;
 mod content_edit_session;
 mod content_edit_users;

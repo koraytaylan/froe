@@ -502,6 +502,9 @@ pub(crate) fn assert_every_definition_enumerates_identically(
     comparison: &Comparison<'_>,
 ) -> usize {
     let mut binaries = 0usize;
+    // Definitions whose Oak order a name-sorted pre-order walk would not
+    // have given: where the document-order comparison pins something.
+    let mut ordered = Vec::new();
     let oak = dumped_index_directories(comparison.oak_dump);
     let froe_directories = dumped_index_directories(comparison.froe_dump);
     let by_path: BTreeMap<&str, &Path> = froe_directories
@@ -549,10 +552,13 @@ pub(crate) fn assert_every_definition_enumerates_identically(
         let carrying = binary_bearing_documents(comparison.store, definition).len();
         binaries += carrying;
 
+        if !theirs.is_name_sorted_pre_order() {
+            ordered.push(definition.clone());
+        }
         match lucene_enumeration::compare("oak", &theirs, "froe", &ours) {
             Ok(lines) => eprintln!(
                 "    {definition}: {} documents ({carrying} carrying a binary's text), \
-                 {lines} enumerated lines, identical",
+                 {lines} enumerated lines, identical, in Oak's document order",
                 ours.document_count(),
             ),
             Err(difference) => panic!(
@@ -562,6 +568,22 @@ pub(crate) fn assert_every_definition_enumerates_identically(
         }
         assert_a_wrong_position_increment_is_caught(&theirs, &ours);
     }
+    // Oak's rebuild adds a node's document as its editor leaves the node,
+    // children in `MapRecord` order; the fixture's content must make that
+    // differ from a name-sorted pre-order somewhere, or the order
+    // comparison above pinned nothing.
+    assert!(
+        !ordered.is_empty(),
+        "no definition's Oak rebuild numbers its documents other than in a name-sorted \
+         pre-order, so the document-order comparison pins nothing"
+    );
+    eprintln!(
+        "  document order: {} of {} definitions number their documents other than in a \
+         name-sorted pre-order ({}), and froe's agree",
+        ordered.len(),
+        comparison.definitions.len(),
+        ordered.join(", ")
+    );
     binaries
 }
 

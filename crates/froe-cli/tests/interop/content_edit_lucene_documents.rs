@@ -18,8 +18,6 @@
 //! document by document. The nested directory is also compared file by
 //! file ([`assert_nested_directory_agrees`]).
 
-use std::collections::BTreeMap;
-
 use super::*;
 
 /// The node owning the nested definition.
@@ -319,27 +317,9 @@ pub(crate) fn is_nested_index_data(path: &str) -> bool {
 /// names and lengths, and the same bytes, a `.si`'s `timestamp`
 /// diagnostic aside. Returns how many files were compared.
 pub(crate) fn assert_nested_directory_agrees(froe_store: &Path, oak_store: &Path) -> usize {
-    let path = nested_definition();
-    let theirs = crate::content_edit_lucene_incremental::read_directory(oak_store, &path, ":data");
-    let ours = crate::content_edit_lucene_incremental::read_directory(froe_store, &path, ":data");
-    let shape = |files: &BTreeMap<String, Vec<u8>>| -> Vec<(String, usize)> {
-        files
-            .iter()
-            .map(|(file, bytes)| (file.clone(), bytes.len()))
-            .collect()
-    };
-    assert!(!theirs.is_empty(), "{path}: Oak wrote no :data");
-    assert_eq!(
-        shape(&ours),
-        shape(&theirs),
-        "{path}/:data: froe's files (left) are not Oak's (right)"
-    );
-    let comparable = crate::content_edit_lucene_incremental::comparable;
-    for (file, bytes) in &ours {
-        assert!(
-            comparable(file, bytes) == comparable(file, &theirs[file]),
-            "{path}/:data/{file}: froe's bytes differ from Oak's"
-        );
-    }
-    ours.len()
+    crate::content_edit_lucene_incremental::assert_data_agrees(
+        froe_store,
+        oak_store,
+        &nested_definition(),
+    )
 }
