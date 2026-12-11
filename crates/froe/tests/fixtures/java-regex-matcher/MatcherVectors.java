@@ -60,7 +60,7 @@ public class MatcherVectors {
         "(?<word>\\p{L}+)|(?<num>\\p{N}+)|(?<other>.)", "(?:(?<n>a)|b)+", "\\b\\w", "\\w\\b", "(?=a)|b",
         "(\\.)?([a-z]+)", "[a-z](?=([a-z]))", "\\Q$1\\E", "\\$", "\\\\", "(a(b(c)))", "(a)(?:(b)|c)(d)?",
         "\\b{g}\\X?", "\\Ga*", "(?<=\\G.)",
-        // \b{g} after a lookahead reached the end reads past it (java-regex.md §5.9)
+        // \b{g} after a lookahead reached the end reads past it (spec-java-regex.md §6.9)
         "a(?=b)\\b{g}b", "(?=b)\\b{g}", "(?:a(?=.)|b)\\b{g}.", "a(?=$)\\b{g}", "(?<=a)\\b{g}",
         "\\w*(?=$)\\b{g}", "(?=\\uD83D)\\b{g}", "(a)(?=(\\w))\\b{g}(\\w)?",
     };
@@ -130,8 +130,8 @@ public class MatcherVectors {
         try {
             m.find();
         } catch (RuntimeException e) {
-            // A search that throws leaves the matcher in a state froe does not model (java-regex.md
-            // §12): the row ends with the exception.
+            // A search that throws leaves the matcher in a state froe does not model
+            // (spec-java-regex.md §10.4): the row ends with the exception.
             parts.add(failure(e));
             return String.join(" ", parts);
         }

@@ -1073,7 +1073,7 @@ Asynchronous indexes (`counter`, Lucene) are left to the lane.
 | stored circular aggregation (plan 0012) | `isCircularAggregation`, `resolveAggregates` recurse without end | `StackOverflowError` |
 | **R-privilege-depth** (plan 0012) | a stored aggregation deeper than 1024 | — |
 | namespace mapped to the empty URI (plan 0012) | `buildIndexNode` sets a property named `""` | `IllegalArgumentException` *Invalid name* |
-| **R-hash-order** | a simulated hash bucket reaches 9 entries | — |
+| ~~R-hash-order~~ (removed: reproduced) | a simulated hash bucket reaching 9 entries becomes a tree bin, replayed by `crate::java_hash` ([`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md)) | — |
 | **R-external-blob-store** | new binary ≥ 16 512 bytes, or a Lucene index file of any size, external references present, no `--data-store`; or a cloud data store | — |
 | **R-lucene-active-deletion** | with `--data-store`, a Lucene `:data` file is marked `unsafeForActiveDeletion` | — |
 

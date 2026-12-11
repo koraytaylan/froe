@@ -66,8 +66,8 @@ pub(crate) fn values_satisfy_with(
 }
 
 /// A `STRING` or `URI` constraint: `Pattern.compile(constraint)` with no
-/// flags, tested with `matcher(value).matches()` (`java-regex.md` §1.2,
-/// site A). An invalid pattern leaves `StringConstraint.pattern` null, so
+/// flags, tested with `matcher(value).matches()` (`spec-java-regex.md`
+/// §1). An invalid pattern leaves `StringConstraint.pattern` null, so
 /// testing it throws `NullPointerException` and fails the commit — but only
 /// when the loop reaches it. A pattern or input past froe's regex bounds,
 /// where Java's outcome depends on its stack, is refused.

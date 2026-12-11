@@ -1,4 +1,4 @@
-"""\\b{g} reading past the end (java-regex.md §5.9) in every pattern component and in keywordmarker.
+"""\\b{g} reading past the end (spec-java-regex.md §6.9) in every pattern component and in keywordmarker.
 
 The exception is the matched CharSequence's: the pattern tokenizer and char filter match a
 StringBuilder (StringIndexOutOfBoundsException "Index i out of bounds for length n"), the replace

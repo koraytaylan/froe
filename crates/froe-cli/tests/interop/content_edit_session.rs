@@ -1,5 +1,5 @@
 //! The session layer's interop cases (`write-session-semantics.md` §11,
-//! I-1a … I-10a) and the value constraints `java-regex.md` evaluates.
+//! I-1a … I-10a) and the value constraints `spec-java-regex.md` evaluates.
 
 use super::*;
 

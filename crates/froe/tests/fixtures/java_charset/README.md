@@ -3,7 +3,7 @@
 Everything here comes from the JVM of the pinned image
 `docker.io/apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9`
 (Eclipse Temurin 21.0.10+7, 173 charsets). See
-`docs/analysis/java-charsets.md` for what the port covers.
+`docs/clean-room/spec-java-charsets.md` for what the port covers.
 
 ## Mapping tables (retired)
 

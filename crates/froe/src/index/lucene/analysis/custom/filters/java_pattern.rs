@@ -35,7 +35,7 @@ pub(crate) fn syntax_message(description: &str, index: i64, pattern: &str) -> St
 
 /// A decided refusal (`R-analysis-undecidable`): a pattern past the
 /// port's nesting or depth bound, where Java's outcome depends on the
-/// consumer JVM's thread stack (`docs/analysis/java-regex.md` §9).
+/// consumer JVM's thread stack (`docs/clean-room/spec-java-regex.md` §9).
 fn matching_failure(error: &RegexError) -> AnalysisError {
     AnalysisError::Unsupported(format!(
         "a pattern whose outcome in Java depends on the consumer JVM's thread stack: {error}"
@@ -43,7 +43,7 @@ fn matching_failure(error: &RegexError) -> AnalysisError {
 }
 
 /// What Lucene hands the matcher. A read past its end (`\b{g}` after a
-/// lookahead reached the end, `java-regex.md` §5.9) throws what that
+/// lookahead reached the end, `spec-java-regex.md` §6.9) throws what that
 /// `CharSequence`'s `charAt` throws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MatchedText {
