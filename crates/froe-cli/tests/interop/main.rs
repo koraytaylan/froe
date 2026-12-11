@@ -176,6 +176,7 @@ mod phase_property_reindex;
 mod phase_recovery;
 mod phase_writing;
 mod podman;
+mod query;
 mod sling;
 mod sling_lucene;
 mod store;
