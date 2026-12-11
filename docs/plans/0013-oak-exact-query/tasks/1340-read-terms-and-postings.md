@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::reader::terms'
-status: planned
-merged_as: ""
+status: done
+merged_as: "c4aee936"
 ---
 # Read Terms And Postings
 
