@@ -132,6 +132,27 @@ pub struct PropertyIndexFields {
     pub unique: bool,
     /// The composed value restriction.
     pub value_pattern: ValuePattern,
+    /// The same fields as the property index *planner* reads them.
+    pub planner: PlannerPropertyFields,
+}
+
+/// The property-family fields at the strictness of `PropertyIndexPlan`
+/// (`docs/analysis/query-indexes.md` §2.2.3, §9.1;
+/// `docs/analysis/index-property-storage.md` §6), where it differs from the
+/// editor's. `unique` and `type` are strict for both and are not repeated.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct PlannerPropertyFields {
+    /// `definition.getNames("propertyNames")`: the values of a `NAMES`
+    /// array in stored order, empty for any other stored type.
+    pub property_names: Vec<String>,
+    /// `declaringNodeTypes`: `None` when absent — Oak's `matchesAllTypes`,
+    /// `!definition.hasProperty(...)` — and otherwise its strict `NAMES`
+    /// values, which are empty when the property is present but stored as
+    /// another type: such a definition matches no node type, never all.
+    pub declaring_node_types: Option<Vec<String>>,
+    /// `new ValuePattern(definition)`, read through
+    /// [`ValuePattern::from_definition_for_query`].
+    pub value_pattern: ValuePattern,
 }
 
 /// The Lucene fields of a definition.
@@ -486,11 +507,20 @@ fn read_property_fields(
         });
     }
 
+    let value_pattern = ValuePattern::from_definition(node, path, warnings)?;
+    let planner = PlannerPropertyFields {
+        property_names: strict_names(names_property.as_ref()).unwrap_or_default(),
+        declaring_node_types: declaring_property
+            .as_ref()
+            .map(|property| strict_names(Some(property)).unwrap_or_default()),
+        value_pattern: ValuePattern::from_definition_for_query(node, path)?,
+    };
     Ok(PropertyIndexFields {
         property_names,
         declaring_node_types,
         unique,
-        value_pattern: ValuePattern::from_definition(node, path, warnings)?,
+        value_pattern,
+        planner,
     })
 }
 
@@ -610,6 +640,27 @@ pub fn index_paths(content_root: &NodeState<'_>) -> IndexResult<Vec<String>> {
         return node_type_mirror_paths(content_root, &oak_index);
     }
     root_definition_paths(&oak_index)
+}
+
+/// The children of `/oak:index`, every one, in the raw order
+/// `root.getChildNode("oak:index").getChildNodeEntries()` yields — the map
+/// record's order, not `:childOrder` and not sorted
+/// (`docs/analysis/query-indexes.md` §2.2.2, §2.8). This is the order
+/// `PropertyIndex.createPlan` visits definitions in, and the first in it
+/// wins a tie. Nothing is filtered: the planner tests `type` and `:index`
+/// itself, and never `jcr:primaryType`. An absent `/oak:index` has no
+/// children.
+///
+/// # Errors
+///
+/// A record that cannot be read.
+pub fn planner_definition_entries<'provider>(
+    content_root: &NodeState<'provider>,
+) -> IndexResult<Vec<(String, NodeState<'provider>)>> {
+    match content_root.child_node(INDEX_DEFINITIONS_NAME)? {
+        Some(oak_index) => Ok(oak_index.child_node_entries()?),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// Whether [`index_paths`] takes its second branch — the one that lists
@@ -853,4 +904,93 @@ fn is_array(property: &PropertyState) -> bool {
         property.values,
         crate::content::node::PropertyValues::Multiple(_)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IndexDefinition, planner_definition_entries};
+    use crate::content::node::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::writer::content_edit::fixture::{self, Node};
+
+    fn with_root(root: &Node, check: impl FnOnce(&NodeState<'_>)) {
+        let mut writer = fixture::writer();
+        let record = fixture::write(&mut writer, root);
+        let store = writer.finish().expect("segments");
+        check(&NodeState::new(&store, record));
+    }
+
+    fn property_index(build: impl FnOnce(Node) -> Node) -> Node {
+        build(Node::typed("oak:QueryIndexDefinition").string("type", "property"))
+    }
+
+    fn child<'p>(node: &NodeState<'p>, name: &str) -> NodeState<'p> {
+        node.child_node(name).expect("readable").expect("present")
+    }
+
+    fn read(root: &NodeState<'_>, name: &str) -> IndexDefinition {
+        let node = child(&child(root, "oak:index"), name);
+        IndexDefinition::read(&node, &format!("/oak:index/{name}")).expect("a definition")
+    }
+
+    fn names<T>(entries: Vec<(String, T)>) -> Vec<String> {
+        entries.into_iter().map(|(name, _)| name).collect()
+    }
+
+    #[test]
+    fn the_planner_enumerates_every_oak_index_child_in_stored_order() {
+        let mut oak_index = Node::typed("nt:unstructured");
+        for name in ["zeta", "alpha", "nodetype", "mid", "uuid", "b"] {
+            oak_index = oak_index.child(name, property_index(|node| node));
+        }
+        oak_index = oak_index.child("notADefinition", Node::typed("nt:unstructured"));
+        with_root(&Node::default().child("oak:index", oak_index), |root| {
+            let listed = names(planner_definition_entries(root).expect("readable"));
+            let stored = names(
+                child(root, "oak:index")
+                    .child_node_entries()
+                    .expect("readable"),
+            );
+            assert_eq!(listed, stored);
+            assert_eq!(listed.len(), 7);
+            assert!(listed.iter().any(|name| name == "notADefinition"));
+        });
+        with_root(&Node::default(), |root| {
+            let listed = planner_definition_entries(root).expect("readable");
+            assert!(listed.is_empty());
+        });
+    }
+
+    #[test]
+    fn the_planner_reads_keep_present_but_unreadable_apart_from_absent() {
+        let types = ["nt:unstructured"];
+        let unreadable = property_index(|node| {
+            let node = node.string("propertyNames", "foo");
+            node.multiple("declaringNodeTypes", PropertyType::String, &types)
+        });
+        let declared = property_index(|node| {
+            let node = node.names("propertyNames", &["foo", "bar"]);
+            node.names("declaringNodeTypes", &types)
+        });
+        let absent = property_index(|node| node.names("propertyNames", &["foo"]));
+        let oak_index = Node::typed("nt:unstructured")
+            .child("absent", absent)
+            .child("unreadable", unreadable)
+            .child("declared", declared);
+        with_root(&Node::default().child("oak:index", oak_index), |root| {
+            let absent = read(root, "absent").property.planner;
+            assert_eq!(absent.property_names, ["foo"]);
+            assert_eq!(absent.declaring_node_types, None);
+
+            let unreadable = read(root, "unreadable").property;
+            assert_eq!(unreadable.property_names, ["foo"], "the editor converts");
+            assert_eq!(unreadable.planner.property_names, Vec::<String>::new());
+            assert_eq!(unreadable.planner.declaring_node_types, Some(Vec::new()));
+
+            let declared = read(root, "declared").property.planner;
+            assert_eq!(declared.property_names, ["foo", "bar"]);
+            let expected = vec!["nt:unstructured".to_owned()];
+            assert_eq!(declared.declaring_node_types, Some(expected));
+        });
+    }
 }
