@@ -1,0 +1,157 @@
+query	jcr:title	fox	rep:excerpt(jcr:title)
+row	/content/e/n2
+col	rep:excerpt(jcr:title)	V<strong>fox</strong> <strong>fox</strong>
+row	/content/e/n1
+col	rep:excerpt(jcr:title)	VThe quick brown <strong>fox</strong> &#x2F; jumps over the lazy dog
+row	/content/e/n5
+col	rep:excerpt(jcr:title)	VTom &amp; Jerry&#x27;s &quot;<strong>fox</strong>&quot; &lt;b&gt;bold&lt;&#x2F;b&gt;
+end	3
+query	-	fox	rep:excerpt
+row	/content/e/n1
+col	rep:excerpt	V[The quick brown <b>fox</b> / jumps over the lazy dog]
+oak318	<div><span>[The quick brown <b>fox</b> / jumps over the lazy dog]</span></div>
+row	/content/e/n3
+col	rep:excerpt	Vred <strong>fox</strong>
+oak318	<div><span>red <strong>fox</strong></span></div>
+row	/content/e/n4
+col	rep:excerpt	V[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]
+oak318	<div><span>[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]</span></div>
+row	/content/e/n2
+col	rep:excerpt	V[<b>fox</b> <b>fox</b>]
+oak318	<div><span>[<b>fox</b> <b>fox</b>]</span></div>
+row	/content/e/n5
+col	rep:excerpt	V[Tom & Jerry's "<b>fox</b>" <b>bold</b>]
+oak318	<div><span>[Tom & Jerry's "<b>fox</b>" <b>bold</b>]</span></div>
+end	5
+query	-	fox	rep:excerpt|rep:excerpt(jcr:title)
+row	/content/e/n1
+col	rep:excerpt	V[The quick brown <b>fox</b> / jumps over the lazy dog]
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>[The quick brown <b>fox</b> / jumps over the lazy dog]</span></div>
+row	/content/e/n3
+col	rep:excerpt	Vblue <strong>fox</strong>
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>blue <strong>fox</strong></span></div>
+row	/content/e/n4
+col	rep:excerpt	V[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]</span></div>
+row	/content/e/n2
+col	rep:excerpt	V[<b>fox</b> <b>fox</b>]
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>[<b>fox</b> <b>fox</b>]</span></div>
+row	/content/e/n5
+col	rep:excerpt	V[Tom & Jerry's "<b>fox</b>" <b>bold</b>]
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>[Tom & Jerry's "<b>fox</b>" <b>bold</b>]</span></div>
+end	5
+query	-	fox	rep:excerpt(description)
+row	/content/e/n1
+col	rep:excerpt(description)	VA <strong>fox</strong>. Another sentence about nothing at all.
+row	/content/e/n3
+col	rep:excerpt(description)	N
+row	/content/e/n4
+col	rep:excerpt(description)	V forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere
+row	/content/e/n2
+col	rep:excerpt(description)	N
+row	/content/e/n5
+col	rep:excerpt(description)	N
+end	5
+query	-	fox	rep:excerpt(tags)
+row	/content/e/n1
+col	rep:excerpt(tags)	N
+row	/content/e/n3
+col	rep:excerpt(tags)	Vblue <strong>fox</strong>
+row	/content/e/n4
+col	rep:excerpt(tags)	N
+row	/content/e/n2
+col	rep:excerpt(tags)	N
+row	/content/e/n5
+col	rep:excerpt(tags)	N
+end	5
+query	-	fox	rep:excerpt(jcr:title)|rep:excerpt(description)
+row	/content/e/n1
+col	rep:excerpt(jcr:title)	VThe quick brown <strong>fox</strong> &#x2F; jumps over the lazy dog
+col	rep:excerpt(description)	VA <strong>fox</strong>. Another sentence about nothing at all.
+row	/content/e/n3
+col	rep:excerpt(jcr:title)	N
+col	rep:excerpt(description)	N
+row	/content/e/n4
+col	rep:excerpt(jcr:title)	N
+col	rep:excerpt(description)	V forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere
+row	/content/e/n2
+col	rep:excerpt(jcr:title)	V<strong>fox</strong> <strong>fox</strong>
+col	rep:excerpt(description)	N
+row	/content/e/n5
+col	rep:excerpt(jcr:title)	VTom &amp; Jerry&#x27;s &quot;<strong>fox</strong>&quot; &lt;b&gt;bold&lt;&#x2F;b&gt;
+col	rep:excerpt(description)	N
+end	5
+query	-	fox*	rep:excerpt
+row	/content/e/n1
+col	rep:excerpt	VA <strong>fox</strong>. Another sentence about nothing at all.
+oak318	<div><span>A <strong>fox</strong>. Another sentence about nothing at all.</span></div>
+row	/content/e/n2
+col	rep:excerpt	V<strong>fox</strong> <strong>fox</strong>
+oak318	<div><span><strong>fox</strong> <strong>fox</strong></span></div>
+row	/content/e/n3
+col	rep:excerpt	Vred <strong>fox</strong>
+oak318	<div><span>red <strong>fox</strong></span></div>
+row	/content/e/n4
+col	rep:excerpt	V forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while <strong>foxes</strong> elsewhere
+oak318	<div><span>forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while <strong>foxes</strong> elsewhere</span></div>
+row	/content/e/n5
+col	rep:excerpt	V[Tom & Jerry's "fox" <b>bold</b>]
+oak318	<div><span>[Tom & Jerry's "fox" <b>bold</b>]</span></div>
+end	5
+query	-	fox	rep:excerpt(full:jcr:title)
+row	/content/e/n1
+col	rep:excerpt(full:jcr:title)	V[The quick brown <b>fox</b> / jumps over the lazy dog]
+row	/content/e/n3
+col	rep:excerpt(full:jcr:title)	N
+row	/content/e/n4
+col	rep:excerpt(full:jcr:title)	N
+row	/content/e/n2
+col	rep:excerpt(full:jcr:title)	V[<b>fox</b> <b>fox</b>]
+row	/content/e/n5
+col	rep:excerpt(full:jcr:title)	V[Tom & Jerry's "<b>fox</b>" <b>bold</b>]
+end	5
+query	-	fox	rep:excerpt(.)|rep:excerpt
+row	/content/e/n1
+col	rep:excerpt(.)	V[The quick brown <b>fox</b> / jumps over the lazy dog]
+col	rep:excerpt	V[The quick brown <b>fox</b> / jumps over the lazy dog]
+oak318	<div><span>[The quick brown <b>fox</b> / jumps over the lazy dog]</span></div>
+row	/content/e/n3
+col	rep:excerpt(.)	Vred <strong>fox</strong>
+col	rep:excerpt	Vred <strong>fox</strong>
+oak318	<div><span>red <strong>fox</strong></span></div>
+row	/content/e/n4
+col	rep:excerpt(.)	V[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]
+col	rep:excerpt	V[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]
+oak318	<div><span>[Fishermen say the <b>fox</b> is clever; farmers say the <b>fox</b> is a thief. ]</span></div>
+row	/content/e/n2
+col	rep:excerpt(.)	V[<b>fox</b> <b>fox</b>]
+col	rep:excerpt	V[<b>fox</b> <b>fox</b>]
+oak318	<div><span>[<b>fox</b> <b>fox</b>]</span></div>
+row	/content/e/n5
+col	rep:excerpt(.)	V[Tom & Jerry's "<b>fox</b>" <b>bold</b>]
+col	rep:excerpt	V[Tom & Jerry's "<b>fox</b>" <b>bold</b>]
+oak318	<div><span>[Tom & Jerry's "<b>fox</b>" <b>bold</b>]</span></div>
+end	5
+query	-	quick OR dog OR river	rep:excerpt
+row	/content/e/n1
+col	rep:excerpt	V[The <b>quick</b> brown fox / jumps over the lazy <b>dog</b>]
+oak318	<div><span>[The <b>quick</b> brown fox / jumps over the lazy <b>dog</b>]</span></div>
+row	/content/e/n4
+col	rep:excerpt	V[Both agree that the <b>river</b> decides everything in the end.]
+oak318	<div><span>[Both agree that the <b>river</b> decides everything in the end.]</span></div>
+end	2
+query	-	"red fox"	rep:excerpt|rep:excerpt(tags)
+row	/content/e/n3
+col	rep:excerpt	V<strong>red</strong> <strong>fox</strong>
+col	rep:excerpt(tags)	V<strong>red</strong> <strong>fox</strong>
+oak318	<div><span><strong>red</strong> <strong>fox</strong></span></div>
+row	/content/e/n4
+col	rep:excerpt	V[Near the delta a <b>red</b> <b>fox</b> hunts at dusk while foxes elsewhere sleep in dens dug into the soft banks. ]
+col	rep:excerpt(tags)	N
+oak318	<div><span>[Near the delta a <b>red</b> <b>fox</b> hunts at dusk while foxes elsewhere sleep in dens dug into the soft banks. ]</span></div>
+end	2

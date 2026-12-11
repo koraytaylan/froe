@@ -1,0 +1,84 @@
+query	-	fox	rep:excerpt
+row	/content/e/plain
+col	rep:excerpt	V
+oak318	<div><span></span></div>
+row	/content/e/both
+col	rep:excerpt	V<strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;
+oak318	<div><span><strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;</span></div>
+row	/content/e/long
+col	rep:excerpt	V forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere
+oak318	<div><span>forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere</span></div>
+row	/content/e/bin
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped
+oak318	<div><span>a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dogslipped</span></div>
+end	4
+query	-	fox	rep:excerpt(.)
+row	/content/e/plain
+col	rep:excerpt(.)	V
+row	/content/e/both
+col	rep:excerpt(.)	V<strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;
+row	/content/e/long
+col	rep:excerpt(.)	V forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere
+row	/content/e/bin
+col	rep:excerpt(.)	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped
+end	4
+query	-	fox	rep:excerpt|rep:excerpt(jcr:title)
+row	/content/e/plain
+col	rep:excerpt	V
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span></span></div>
+row	/content/e/both
+col	rep:excerpt	V<strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span><strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;</span></div>
+row	/content/e/long
+col	rep:excerpt	V forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>forests and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while foxes elsewhere</span></div>
+row	/content/e/bin
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped
+col	rep:excerpt(jcr:title)	N
+oak318	<div><span>a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dogslipped</span></div>
+end	4
+query	-	fox	rep:excerpt(jcr:title)
+row	/content/e/plain
+col	rep:excerpt(jcr:title)	N
+row	/content/e/both
+col	rep:excerpt(jcr:title)	N
+row	/content/e/long
+col	rep:excerpt(jcr:title)	N
+row	/content/e/bin
+col	rep:excerpt(jcr:title)	N
+end	4
+query	-	fo*	rep:excerpt
+row	/content/e/plain
+col	rep:excerpt	V
+oak318	<div><span></span></div>
+row	/jcr:system/jcr:nodeTypes/nt:folder
+col	rep:excerpt	V
+oak318	<div><span></span></div>
+row	/content/e/bin
+col	rep:excerpt	VOnce upon a time there was a small village near the <strong>forest</strong>. The villagers kept chickens, geese and
+oak318	<div><span>Once upon a time there was a small village near the <strong>forest</strong>. The villagers kept chickensgeese and</span></div>
+row	/content/e/long
+col	rep:excerpt	V <strong>forests</strong> and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while <strong>foxes</strong> elsewhere
+oak318	<div><span><strong>forests</strong> and give towns their reason to exist. Near the delta a red <strong>fox</strong> hunts at dusk while <strong>foxes</strong> elsewhere</span></div>
+row	/content/e/both
+col	rep:excerpt	V<strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;
+oak318	<div><span><strong>fox</strong> and hound &#x2F; <strong>fox</strong> &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;</span></div>
+end	5
+query	-	"brown fox"	rep:excerpt
+row	/content/e/bin
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick <strong>brown</strong> <strong>fox</strong> crept past the sleeping dog, slipped
+oak318	<div><span>a few goats behind wooden fences. One night the quick <strong>brown</strong> <strong>fox</strong> crept past the sleeping dogslipped</span></div>
+end	1
+query	-	hound OR farmer	rep:excerpt
+row	/content/e/both
+col	rep:excerpt	Vfox and <strong>hound</strong> &#x2F; fox &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;
+oak318	<div><span>fox and <strong>hound</strong> &#x2F; fox &amp; co &lt;x&gt; &#x27;quoted&#x27; &quot;double&quot;</span></div>
+row	/content/e/bin
+col	rep:excerpt	V under the gate and took a hen. In the morning the <strong>farmer</strong> found feathers everywhere &amp; swore he would
+oak318	<div><span>under the gate and took a hen. In the morning the <strong>farmer</strong> found feathers everywhere &amp; swore he would</span></div>
+end	2
+query	-	fox	rep:excerptX
+end	0

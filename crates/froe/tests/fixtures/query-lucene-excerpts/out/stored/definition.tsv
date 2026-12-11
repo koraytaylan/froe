@@ -1,0 +1,57 @@
+N	/
+P	/	jcr:primaryType	7	0	oak:QueryIndexDefinition
+P	/	compatVersion	3	0	2
+P	/	:version	3	0	2
+P	/	seed	3	0	723911404318246425
+P	/	type	1	0	lucene
+P	/	async	1	1	async
+P	/	reindex	6	0	false
+P	/	reindexCount	3	0	1
+N	:status
+P	:status	reindexCompletionTimestamp	5	0	2026-12-11T23:34:01.252Z
+P	:status	uid	1	0	1797032038066
+P	:status	indexedNodes	3	0	1235
+P	:status	lastUpdated	5	0	2026-12-11T23:34:01.252Z
+N	:index-definition
+P	:index-definition	jcr:primaryType	7	0	oak:QueryIndexDefinition
+P	:index-definition	compatVersion	3	0	2
+P	:index-definition	type	1	0	lucene
+P	:index-definition	async	1	1	async
+N	:index-definition/indexRules
+N	:index-definition/indexRules/nt:base
+N	:index-definition/indexRules/nt:base/properties
+N	:index-definition/indexRules/nt:base/properties/tags
+P	:index-definition/indexRules/nt:base/properties/tags	nodeScopeIndex	6	0	true
+P	:index-definition/indexRules/nt:base/properties/tags	analyzed	6	0	true
+P	:index-definition/indexRules/nt:base/properties/tags	useInExcerpt	6	0	true
+P	:index-definition/indexRules/nt:base/properties/tags	name	1	0	tags
+N	:index-definition/indexRules/nt:base/properties/title
+P	:index-definition/indexRules/nt:base/properties/title	nodeScopeIndex	6	0	true
+P	:index-definition/indexRules/nt:base/properties/title	propertyIndex	6	0	true
+P	:index-definition/indexRules/nt:base/properties/title	analyzed	6	0	true
+P	:index-definition/indexRules/nt:base/properties/title	useInExcerpt	6	0	true
+P	:index-definition/indexRules/nt:base/properties/title	name	1	0	jcr:title
+N	:index-definition/indexRules/nt:base/properties/desc
+P	:index-definition/indexRules/nt:base/properties/desc	nodeScopeIndex	6	0	true
+P	:index-definition/indexRules/nt:base/properties/desc	analyzed	6	0	true
+P	:index-definition/indexRules/nt:base/properties/desc	useInExcerpt	6	0	true
+P	:index-definition/indexRules/nt:base/properties/desc	name	1	0	description
+N	indexRules
+N	indexRules/nt:base
+N	indexRules/nt:base/properties
+N	indexRules/nt:base/properties/tags
+P	indexRules/nt:base/properties/tags	nodeScopeIndex	6	0	true
+P	indexRules/nt:base/properties/tags	analyzed	6	0	true
+P	indexRules/nt:base/properties/tags	useInExcerpt	6	0	true
+P	indexRules/nt:base/properties/tags	name	1	0	tags
+N	indexRules/nt:base/properties/title
+P	indexRules/nt:base/properties/title	nodeScopeIndex	6	0	true
+P	indexRules/nt:base/properties/title	propertyIndex	6	0	true
+P	indexRules/nt:base/properties/title	analyzed	6	0	true
+P	indexRules/nt:base/properties/title	useInExcerpt	6	0	true
+P	indexRules/nt:base/properties/title	name	1	0	jcr:title
+N	indexRules/nt:base/properties/desc
+P	indexRules/nt:base/properties/desc	nodeScopeIndex	6	0	true
+P	indexRules/nt:base/properties/desc	analyzed	6	0	true
+P	indexRules/nt:base/properties/desc	useInExcerpt	6	0	true
+P	indexRules/nt:base/properties/desc	name	1	0	description
