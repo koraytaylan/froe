@@ -205,37 +205,44 @@ fn every_code_point_signature_reproduces() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The `p` queries the model still answers differently from the image
-/// (text, then `@` and the offset): see [`super::break_iterator`]'s
-/// open question.
-const KNOWN_PRECEDING: [&str; 12] = [
-    r"\uD803\uDEAD\uD800\uD835\uDC1A\uD83C\uDFFB\uD83C\uDFFB.\u00A0\uD800\uDC0C.'(\uD800\uDD00\u02B0\u3002\u3002\u0903\uD800\uDC00\uD801\uDC00\uD801\uDC28@16",
-    r#"\u000B\uD800\uDD07\u0964(\uFF0E\uD823\uDCD6".\uFEFF(\uDC00+$#\uFF1F!@12"#,
-    r#"\uDC00\uFF1F\u0903\u0903\u3000\uFF0E('\uD801\uDCA0\uFF1F#"\uD800\uDC0C\uD800\uDF76\uDB80\uDC00\uD835\uDC1A\uD800\uDC00@7"#,
-    r#"\uDC00\uFF1F\u0903\u0903\u3000\uFF0E('\uD801\uDCA0\uFF1F#"\uD800\uDC0C\uD800\uDF76\uDB80\uDC00\uD835\uDC1A\uD800\uDC00@8"#,
-    r#"\uDC00\uFF1F\u0903\u0903\u3000\uFF0E('\uD801\uDCA0\uFF1F#"\uD800\uDC0C\uD800\uDF76\uDB80\uDC00\uD835\uDC1A\uD800\uDC00@9"#,
-    r#"\uDC00\uFF1F\u0903\u0903\u3000\uFF0E('\uD801\uDCA0\uFF1F#"\uD800\uDC0C\uD800\uDF76\uDB80\uDC00\uD835\uDC1A\uD800\uDC00@10"#,
-    r#"\uDC00\uFF1F\u0903\u0903\u3000\uFF0E('\uD801\uDCA0\uFF1F#"\uD800\uDC0C\uD800\uDF76\uDB80\uDC00\uD835\uDC1A\uD800\uDC00@11"#,
-    r###"2b\u0301.."##A@7"###,
-    r#".."\u0964\u0301\uD800\uDC0C# "?@4"#,
-    r#".."\u0964\u0301\uD800\uDC0C# "?@5"#,
-    r##")  \u2029).)"#b@9"##,
-    r##"\u2029 ."#bb"@5"##,
-];
-
-/// The `o` texts the model still answers differently from the image.
-const KNOWN_DRIVEN: [&str; 7] = [
-    r"\uD803\uDEAD\uD800\uDD40\uD800\u000C\u0965^\u0488(\uFFFF\u3002\u0085\u000B.\u000B\uD800\uDD40\uD835\uDEC1\u2029\u0009\uD801\uDCA0",
-    r#""A#"\u0301A?\uD800\uDC0CA""2\uFFFF\u0301b\u2029 .?2.\uD800\uDC0C\u2029"\u0964#"#,
-    r#"\uD804\uDC00\u16EE\u000A\uD835\uDEC1\u000BA\uFFFF\uD801\uDCA0\u0000\u000A"\uD804\uDCBD!\uD835\uDC1A\u02B0,\uFF0E-\uD804\uDCBD\u000D\uD800\uDD00\u3002?"#,
-    r#" \u0301\uD800\uDC0C"\u0301\u0964\u2029A\u09642\u2029? \uFFFF\u2029.?bA?.\u0964)\uFFFF\uFFFF\u2029\u0301b"#,
-    r"\u0085\u00A6\uD800\uDD07\uD801\uDF80\uFFFF+\uD804\uDC00\uD800\uDF76\u16EE\uD800\uDC00\u00A6!\u0965\u00ADA\uD80D\uDC30\uD807\uDFDD\uD807\uDFDD\u3002\u0378.\u0903\u3000\uFEFF\u01C5_-\u000B\u0085",
-    r"##? \uFFFF\u03012??2..#) )\u2029#\u0301",
-    r"\uD800\uDD37\u00AD\u0000\u000B \uDC00\u0378\u0965\uD823\uDCD6_(._\u00B2b\u00AB\u0301\u00AB2\u00A0\uD804\uDCBD\uD800\uDD00\u0378\u000C\uFEFF?\uD801\uDF80\u0964\uDB80\uDC00\uE000",
-];
-
-/// The highlight cases those divergences reach.
-const KNOWN_HIGHLIGHTS: [&str; 1] = ["odd_sentences"];
+/// Code points of one class step back alike: in every backward signature
+/// context, the image answers `preceding` the same for all of a class's
+/// code points of one length (which is how [`Class::Open`] was found).
+#[test]
+fn every_class_steps_back_alike() {
+    let lines = vectors();
+    let runs: Vec<(u32, &str)> = lines
+        .iter()
+        .filter(|line| line[0] == "u")
+        .map(|line| {
+            (
+                u32::from_str_radix(&line[1], 16).expect("a code point"),
+                line[2].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(runs.first().map(|run| run.0), Some(0));
+    let mut seen: HashMap<(Class, usize), (u32, &str)> = HashMap::new();
+    let mut failures = Vec::new();
+    for (at, &(first, id)) in runs.iter().enumerate() {
+        let end = runs.get(at + 1).map_or(0x11_0000, |run| run.0);
+        for point in first..end {
+            let class = if (0xD800..0xE000).contains(&point) {
+                Class::Other
+            } else {
+                class_of(point)
+            };
+            let key = (class, point_units(point).len());
+            let (witness, theirs) = *seen.entry(key).or_insert((point, id));
+            if theirs != id && failures.len() < 20 {
+                failures.push(format!(
+                    "U+{point:04X} {class:?}: {id} but U+{witness:04X}: {theirs}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
 
 /// `next()` from the start reproduces every boundary of every text.
 #[test]
@@ -274,7 +281,11 @@ fn every_preceding_reproduces() {
             }
         }
     }
-    assert_eq!(failures, KNOWN_PRECEDING, "the divergences from the image");
+    assert!(
+        failures.is_empty(),
+        "{} failures: {failures:#?}",
+        failures.len()
+    );
 }
 
 /// The iterator driven as `highlightDoc` drives it, over ascending match
@@ -301,7 +312,38 @@ fn the_highlighter_s_call_pattern_reproduces() {
             failures.push(line[1].clone());
         }
     }
-    assert_eq!(failures, KNOWN_DRIVEN, "the divergences from the image");
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Random scripts of `preceding` and `next` on one iterator answer as the
+/// image's did.
+#[test]
+fn every_script_reproduces() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for line in vectors().iter().filter(|line| line[0] == "q") {
+        count += 1;
+        let text = unescape(&line[1]);
+        let mut iterator = SentenceBreakIterator::new(&text);
+        for step in line[2].split(',').filter(|step| !step.is_empty()) {
+            let (operation, expected) = step.split_once('=').expect("an answered step");
+            let ours = if operation == "n" {
+                iterator.next()
+            } else {
+                iterator.preceding(operation[1..].parse().expect("an offset"))
+            };
+            if ours.to_string() != expected {
+                failures.push(format!("{}: {step} answered {ours}", line[1]));
+                break;
+            }
+        }
+    }
+    assert!(count >= 1500, "{count} scripts");
+    assert!(
+        failures.is_empty(),
+        "{} failures: {failures:#?}",
+        failures.len()
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -522,7 +564,6 @@ fn every_highlight_reproduces() {
     }
     assert!(expected.iter().any(|(name, _)| *name == "e3"));
     let mut failures = Vec::new();
-    let mut unexpected = Vec::new();
     for (name, answer_columns) in expected {
         let directory = index(&fields[name]);
         let reader = IndexReaderView::open(&directory)
@@ -555,11 +596,7 @@ fn every_highlight_reproduces() {
                     .collect()
             };
             failures.push(format!("{name}: {:?} != {:?}", show(&ours), show(&theirs)));
-            if !KNOWN_HIGHLIGHTS.contains(&name) {
-                unexpected.push(name);
-            }
         }
     }
-    assert!(unexpected.is_empty(), "{failures:#?}");
-    assert_eq!(failures.len(), KNOWN_HIGHLIGHTS.len(), "{failures:#?}");
+    assert!(failures.is_empty(), "{failures:#?}");
 }

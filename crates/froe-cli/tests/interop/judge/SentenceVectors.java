@@ -31,6 +31,11 @@
  *                         answers for each context of CONTEXTS around the
  *                         code point (`X` in a context stands for it too)
  *   r FIRST ID            from code point FIRST (hex) on, signature ID
+ *   t ID ANSWERS          a backward signature: `preceding(o)` on a fresh
+ *                         iterator for every o of every BACK_CONTEXTS text
+ *                         around the code point
+ *   u FIRST ID            from code point FIRST (hex) on, backward
+ *                         signature ID
  *   f TEXT B,B,...        every boundary `next()` answers from the start
  *   p TEXT O:P:N,...      on a fresh iterator, `preceding(O)` is P, and
  *                         the `next()` after it N, for every O in 1..length
@@ -38,6 +43,10 @@
  *                         `highlightDoc` drives it over ascending match
  *                         starts S: for a start at or past the passage end,
  *                         `preceding(S + 1)` then `next()`
+ *   q TEXT OP=R,...       one iterator after setText(TEXT), driven by a
+ *                         random script: `pK` is `preceding(K)`, `n` is
+ *                         `next()`, R what it answered (the iterator
+ *                         remembers what `preceding` last answered)
  *   hd CASE DOC FIELD HOW VALUE
  *                         a document field: HOW `o` stored and indexed with
  *                         offsets, `p` stored and indexed with positions,
@@ -77,6 +86,46 @@ public final class SentenceVectors {
     {"#.", "#"}, {"#.\"", "#"}, {"A. \"", "#b"}, {"A.", "X#"}, {"A", ".X"},
   };
 
+  /** Texts around a code point X that `preceding` answers differently for an Open (Ps, Pi) code point than for an Other one. */
+  static final String[] BACK_CONTEXTS = {"#?##_.X2", "A. X", "X. b", "#.X#"};
+
+  static String backSignature(BreakIterator bi, String x) {
+    StringBuilder o = new StringBuilder();
+    for (String c : BACK_CONTEXTS) {
+      String t = c.replace("X", x);
+      for (int k = 1; k <= t.length(); k++) { bi.setText(t); o.append(bi.preceding(k)).append(','); }
+      o.append('|');
+    }
+    return o.toString();
+  }
+
+  static void backSignatures() throws Exception {
+    final int max = 0x110000;
+    final String[] sigs = new String[max];
+    final ConcurrentHashMap<String, String> canonical = new ConcurrentHashMap<>();
+    ExecutorService ex = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
+    List<Future<?>> fs = new ArrayList<>();
+    for (int lo = 0; lo < max; lo += 0x4000) {
+      final int from = lo, to = Math.min(max, lo + 0x4000);
+      fs.add(ex.submit(() -> {
+        BreakIterator bi = BreakIterator.getSentenceInstance(Locale.ROOT);
+        for (int c = from; c < to; c++) sigs[c] = canonical.computeIfAbsent(backSignature(bi, cp(c)), k -> k);
+      }));
+    }
+    for (Future<?> f : fs) f.get();
+    ex.shutdown();
+    Map<String, Integer> ids = new LinkedHashMap<>();
+    StringBuilder runs = new StringBuilder();
+    int prev = -1;
+    for (int c = 0; c < max; c++) {
+      Integer id = ids.get(sigs[c]);
+      if (id == null) { id = ids.size(); ids.put(sigs[c], id); }
+      if (id != prev) { runs.append(String.format("u\t%X\t%d%n", c, id)); prev = id; }
+    }
+    for (Map.Entry<String, Integer> e : ids.entrySet()) System.out.println("t\t" + e.getValue() + "\t" + e.getKey());
+    System.out.print(runs);
+  }
+
   /** Code points standing for every class the model tells apart. */
   static final int[] ALPHABET = {
     0x23, 0x20, 0x3f, 0x22, 0x29, 0x62, 0x2e, 0x41, 0x301, 0x964, 0x2029, 0xffff, 0x10000,
@@ -88,10 +137,10 @@ public final class SentenceVectors {
     0x10140, 0x110bd, 0x13430,
   };
 
-  /** The classes around sentence ends, for dense texts. */
+  /** The classes around sentence ends, for dense texts (`(` stands for Ps and Pi, which only `preceding` tells from Other). */
   static final int[] ENDS = {
     0x23, 0x20, 0x3f, 0x22, 0x29, 0x62, 0x2e, 0x41, 0x301, 0x964, 0x2029, 0xffff, 0x32,
-    0x1000c,
+    0x1000c, 0x28,
   };
 
   static String cp(int c) {
@@ -120,6 +169,7 @@ public final class SentenceVectors {
   static void signatures() throws Exception {
     final int max = 0x110000;
     final String[] sigs = new String[max];
+    final ConcurrentHashMap<String, String> canonical = new ConcurrentHashMap<>();
     ExecutorService ex = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
     List<Future<?>> fs = new ArrayList<>();
     for (int lo = 0; lo < max; lo += 0x4000) {
@@ -207,6 +257,21 @@ public final class SentenceVectors {
     }
     if (starts.isEmpty()) return; // nothing to replay
     System.out.println("o\t" + esc(text) + "\t" + s + "\t" + b);
+  }
+
+  static void script(Random r, String text) {
+    BreakIterator bi = BreakIterator.getSentenceInstance(Locale.ROOT);
+    bi.setText(text);
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < 8; i++) {
+      if (r.nextInt(3) == 0) {
+        b.append("n=").append(bi.next()).append(',');
+      } else {
+        int k = 1 + r.nextInt(text.length());
+        b.append('p').append(k).append('=').append(bi.preceding(k)).append(',');
+      }
+    }
+    System.out.println("q\t" + esc(text) + "\t" + b);
   }
 
   // ---------------------------------------------------------------------
@@ -335,6 +400,7 @@ public final class SentenceVectors {
 
   public static void main(String[] a) throws Exception {
     signatures();
+    backSignatures();
     BreakIterator bi = BreakIterator.getSentenceInstance(Locale.ROOT);
     for (String t : TEXTS) boundaries(bi, t);
     Random r = new Random(1352);
@@ -345,6 +411,7 @@ public final class SentenceVectors {
     for (int i = 0; i < 1500; i++) preceding(random(r, ENDS, 16));
     for (String t : TEXTS) driven(r, t);
     for (int i = 0; i < 800; i++) driven(r, random(r, i % 2 == 0 ? ALPHABET : ENDS, 30));
+    for (int i = 0; i < 1500; i++) script(r, random(r, i % 2 == 0 ? ALPHABET : ENDS, 24));
     for (Case c : cases()) highlight(c);
     System.out.println("#\tjava.vm: " + System.getProperty("java.vm.name") + " " + System.getProperty("java.runtime.version") + " " + System.getProperty("os.arch"));
   }
