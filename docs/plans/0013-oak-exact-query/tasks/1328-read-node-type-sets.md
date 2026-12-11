@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::type_registry'
-status: planned
-merged_as: ""
+status: done
+merged_as: "5e8643d8"
 ---
 # Read Node Type Sets
 
