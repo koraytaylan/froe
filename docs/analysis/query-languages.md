@@ -995,7 +995,10 @@ image (§2.2):
 3. §7.8.1 `optimizeSelectorNodeTypes` (`NODETYPE_OPTIMIZATION`): a selector of
    type `nt:base` (or none) takes the node type of the first
    `@jcr:primaryType = 'T'` equality found in the AND-tree of the where
-   clause (with several selectors, only conditions on that selector). The
+   clause (with several selectors, only conditions on that selector). `T` is
+   the literal's raw text, whatever the literal: a string's unescaped value,
+   a number's text, or a bind variable's name without `$`
+   (`[jcr:primaryType] = $t` makes the selector `[t]`). The
    condition itself stays. Because `T` becomes the `FROM` type, a value that
    is not a registered node type makes SQL-2 parsing fail with
    `unknown node type` (§14, case 33).
@@ -1005,13 +1008,17 @@ image (§2.2):
    AND-ed in order on the left) and, if its right side is an OR, contributes
    `left and or.left`, then `left and or.right`, recursively; anything else
    is one union member.
-5. §7.8.3 If the list would exceed `MAX_UNION` (1000) members, the
-   statement is left un-split.
+5. §7.8.3 A member is refused (`TOO_MANY_UNION`) when the list already
+   holds more than `MAX_UNION` (1000) members, so up to 1001 members split;
+   at the 1002nd the statement is left un-split (keeping steps 1–3).
 6. One member → unchanged. Otherwise each member becomes a copy of the
-   statement (same selectors and columns) with that `where`, each is
-   optimised again (which applies 3 per branch), and they are combined
-   left-deep into `UnionStatement`s carrying the `order by`, options,
-   `explain`/`measure` flags and the xpath comment.
+   statement (copied selectors, the same columns, no order, options, flags
+   or comment) with that `where`, and they are combined left-deep:
+   `union = new UnionStatement(union.optimize(), s.optimize())`, so every
+   branch is optimised when added (which applies 3 per branch, from the
+   selector types the whole statement already took in 3) and again each
+   time a later branch is added. The final union carries the `order by`,
+   options, `explain`/`measure` flags and the xpath comment.
 7. §7.8.4 `UnionStatement.optimize` also drops `order by @jcr:score descending`
    unless `oak.xpath.keepUnionOrder`.
 

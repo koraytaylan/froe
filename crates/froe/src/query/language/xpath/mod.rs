@@ -156,7 +156,7 @@ fn convert_here(
     let query: Vec<u16> = statement.encode_utf16().collect();
     let converted =
         parser::Converter::new(settings, limits, &mut arena, 0).convert_to_statement(&query)?;
-    let optimised = optimise::optimise(converted, settings, &mut arena)?;
+    let optimised = optimise::optimise(converted, settings, limits, &mut arena)?;
     if optimised.units > limits.converted_units {
         return Err(too_large(&limits));
     }
@@ -755,9 +755,15 @@ Query: //element(*, my:type)[@my:value >= %(*)]; expected: @, true, false, $, -,
         );
         assert_eq!(w("//*[not(@a)]"), "[a] is null");
         assert_eq!(w("//*[fn:not(@a = 'x')]"), "not([a] = 'x')");
+        // QL §7.8: the `or` is split into a union.
         assert_eq!(
             w("//*[(@a or @b) and @c]"),
-            "([a] is not null or [b] is not null) and [c] is not null"
+            "[c] is not null and [a] is not null union select [jcr:path], [jcr:score], * \
+             from [nt:base] as a where [c] is not null and [b] is not null"
+        );
+        assert_eq!(
+            w("//*[not((@a or @b) and @c)]"),
+            "not(([a] is not null or [b] is not null) and [c] is not null)"
         );
         assert_eq!(w("//*[@a = 1 or @a = 2 or @a = 3]"), "[a] in(1, 2, 3)");
         assert_eq!(w("//*[jcr:like(@a, 'x%')]"), "[a] like 'x%'");
@@ -838,9 +844,10 @@ Query: //element(*, my:type)[@my:value >= %(*)]; expected: @, true, false, $, -,
             illegal_argument("//*[fn:name() = @x]"),
             "Can only compare a name against a string literal, not [x]"
         );
-        // `contains(name, …)` is a name, so an `or` beside it must be a literal.
+        // `contains(name, …)` is a name, so an `or` beside it must be a
+        // literal; under `not(…)` the `or` is not split into a union.
         assert_eq!(
-            illegal_argument("//*[jcr:contains(fn:name(), 'x') or @a]"),
+            illegal_argument("//*[not(jcr:contains(fn:name(), 'x') or @a)]"),
             "Can only compare a name against a string literal, not [a] is not null"
         );
     }
