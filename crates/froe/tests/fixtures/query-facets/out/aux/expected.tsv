@@ -1,0 +1,4 @@
+tags	rep:facet(tags)	all	{"t05":6,"t00":5,"t01":5,"t02":5,"t03":5,"t04":5,"t06":5,"t07":5,"t08":5,"t09":5}
+tags	rep:facet(tags)	term:a=1	{"t01":3,"t04":3,"t06":3,"t09":3,"t00":2,"t03":2,"t07":2,"t10":2}
+tags	rep:facet(tags)	term:b=3	{"t03":3,"t08":3,"t00":2,"t04":2,"t07":2,"t11":2}
+tags	rep:facet(tags)	term:a=9	null

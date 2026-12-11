@@ -1,0 +1,16 @@
+# Statistical mode with a sample size of 3: two
+# hits (fewer than the sample) are counted as in secure mode, which reads
+# the stored :path of each.
+facets secure statistical
+facets sampleSize L:3
+open reindex
+doc /s/1 m:tags=a t:k=1
+doc /s/2 m:tags=a|b t:k=1
+doc /s/3 m:tags=b
+doc /s/4 m:tags=b|c
+doc /s/5 m:tags=c t:k=2 nopath
+doc /s/6 m:tags=d t:k=2
+close 1000
+dump
+query tags rep:facet(tags) term:k=1
+query tags rep:facet(tags) term:k=2
