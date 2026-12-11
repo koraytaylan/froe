@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::engine::driver'
-status: planned
-merged_as: ""
+status: done
+merged_as: "c6015006"
 ---
 # Run The Engine
 
