@@ -16,7 +16,8 @@ use super::*;
 
 /// One definition's bookkeeping, as it must be put back.
 pub(crate) struct BookkeepingReset<'a> {
-    /// The definition's name under `/oak:index`.
+    /// The definition's name under `/oak:index`, or — starting with `/` —
+    /// its full path, for a definition nested under a content node.
     pub(crate) name: &'a str,
     /// The `reindexCount` to store — Oak's value minus one.
     pub(crate) reindex_count: i64,
@@ -74,39 +75,28 @@ pub(crate) fn edit_definitions(
     let mut writer = writable.record_writer(generation);
 
     let repository = froe::Repository::open(store).expect("read the store");
-    let mut index_edits = froe::writer::commit::ChildEdits::new();
+    let mut replacements = std::collections::BTreeMap::new();
     for definition in definitions {
-        let path = format!("/oak:index/{}", definition.name);
+        let path = definition_path(definition.name);
         let node = repository
             .node_at_path(&path)
             .expect("resolve the definition")
             .unwrap_or_else(|| panic!("{path} is not in the store"));
         let record = rewrite_one_definition(&node, &mut writer, definition, edit);
-        index_edits.insert(definition.name.to_owned(), Some(record));
+        replacements.insert(path, record);
     }
 
-    let oak_index = repository
-        .node_at_path("/oak:index")
-        .expect("resolve /oak:index")
-        .expect("/oak:index is in the store");
-    let new_oak_index = rewrite_node_with_child_edits(
-        &writable,
-        &mut writer,
-        Some(oak_index.record_identifier()),
-        &index_edits,
-    )
-    .expect("rewrite /oak:index");
-
+    // Every definition at its own path, the spine above each rewritten
+    // once — through the same public helper the import and the reindex
+    // publish with.
     let root = repository.content_root().expect("content root");
-    let mut root_edits = froe::writer::commit::ChildEdits::new();
-    root_edits.insert("oak:index".to_owned(), Some(new_oak_index));
-    let new_root = rewrite_node_with_child_edits(
+    let new_root = froe::writer::commit::rewrite_descendants(
         &writable,
         &mut writer,
-        Some(root.record_identifier()),
-        &root_edits,
+        root.record_identifier(),
+        &replacements,
     )
-    .expect("rewrite the root");
+    .expect("rewrite the spine");
 
     let mut super_root_edits = froe::writer::commit::ChildEdits::new();
     super_root_edits.insert("root".to_owned(), Some(new_root));
@@ -121,6 +111,15 @@ pub(crate) fn edit_definitions(
         "nothing else is writing to this copy"
     );
     writable.close().expect("close the definition edit");
+}
+
+/// A [`BookkeepingReset::name`] as a path.
+pub(crate) fn definition_path(name: &str) -> String {
+    if name.starts_with('/') {
+        name.to_owned()
+    } else {
+        format!("/oak:index/{name}")
+    }
 }
 
 /// One definition node, rewritten with the bookkeeping Oak would have found.

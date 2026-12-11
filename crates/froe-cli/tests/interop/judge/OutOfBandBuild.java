@@ -97,11 +97,12 @@ public final class OutOfBandBuild {
 
     /** Steps 2 to 4: switch the lane, reindex, switch it back. */
     private static void build(MemoryNodeStore copy, String indexPath) throws Exception {
-        String definitionName = indexPath.substring(indexPath.lastIndexOf('/') + 1);
-
         NodeState before = copy.getRoot();
         NodeBuilder builder = before.builder();
-        NodeBuilder definition = builder.child("oak:index").child(definitionName);
+        // At the definition's own path, nested or not, as oak-run's
+        // `IndexerSupport` addresses it: a nested definition's owner is then
+        // entered by the diff below, and its own `IndexUpdate` rebuilds it.
+        NodeBuilder definition = at(builder, indexPath);
         definition.setProperty("async", OFFLINE_LANE);
         definition.setProperty("reindex", true);
 
@@ -122,10 +123,25 @@ public final class OutOfBandBuild {
         // `switchIndexLanesBack`, which is what leaves `refresh = true` on
         // the definition oak-run then prints.
         NodeBuilder revert = copy.getRoot().builder();
-        NodeBuilder reverted = revert.child("oak:index").child(definitionName);
+        NodeBuilder reverted = at(revert, indexPath);
         reverted.setProperty("async", "async");
         reverted.setProperty("refresh", true);
         copy.merge(revert, EmptyHook.INSTANCE, CommitInfo.EMPTY);
+    }
+
+    /** The existing builder at an absolute path. */
+    private static NodeBuilder at(NodeBuilder root, String path) {
+        NodeBuilder builder = root;
+        for (String name : path.split("/")) {
+            if (name.isEmpty()) {
+                continue;
+            }
+            if (!builder.hasChildNode(name)) {
+                throw new IllegalArgumentException(path + " is not in the checkpoint's state");
+            }
+            builder = builder.getChildNode(name);
+        }
+        return builder;
     }
 
     /** Step 5: the three files and the index directory oak-run leaves. */

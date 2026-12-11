@@ -304,12 +304,38 @@ an asynchronous index is exactly as current as its lane, and indexing the
 head would move it forward silently, past entries Oak's own lane has not
 reached.
 
+**A nested definition** — one under a content node's `oak:index`, such as
+`/content/site/oak:index/search` — is rebuilt as Oak's own cycle rebuilds
+it. Oak creates its editors at the **owner**, the node holding that
+`oak:index`, and every editor's root path is `/`
+([`write-index-lifecycle.md` §4.1](analysis/write-index-lifecycle.md)).
+So froe walks the owner's subtree of the same state (the head or the
+lane's checkpoint), evaluates `includedPaths` and `excludedPaths` on
+owner-relative paths, writes owner-relative paths — `:index/<key>/a` and
+`entry = ["/a"]` for `/content/site/a`, a Lucene document's `:path`,
+`:ancestors` and `:depth` — counts from the owner, and resolves node types
+and the disabler's `supersedes` against the whole repository, as Oak does.
+The lane bookkeeping is the same as for a root definition — `:status`,
+`reindexCount`, `:index-definition`, and nothing on `/:async`, whose state
+is keyed by lane rather than by index path — and the rebuilt definition is
+written at its own path and nowhere else. The interop suite's
+`lucene_reindex` phase holds a nested Lucene rebuild against Oak's own.
+
+Which nested definitions a run considers follows Oak's index path service,
+as `froe index list` does: an unnamed run sees them only when the
+`nodetype` index declares `oak:QueryIndexDefinition` — Sling's and a
+default Oak store's do not. **Name a nested definition with `--index`**
+and it is read at its path whatever the path service would list.
+
 Everything else is refused by name rather than approximated —
 `elasticsearch`, `disabled`, `ordered`, an unknown type, a definition
 carrying a composite mount's index data, a path filter Oak cannot construct,
-a definition nested under a content node, a node that is not an
-`oak:QueryIndexDefinition`, a lane mid-run at `/:async/async-reindex`, and a
-multi-valued `reindexCount`. A `valuePattern`, Lucene `valueRegex` or
+a definition node whose parent is not named `oak:index` (Oak consults
+definitions nowhere else), a nested definition on a lane whose checkpoint
+does not hold its owner (Oak's lane would enter the owner as an addition
+with the retained index, so there is no rebuilt state to match), a node
+that is not an `oak:QueryIndexDefinition`, a lane mid-run at
+`/:async/async-reindex`, and a multi-valued `reindexCount`. A `valuePattern`, Lucene `valueRegex` or
 `isRegexp` property name is evaluated with Java's `java.util.regex`
 semantics; a definition holding one Java cannot compile is refused, naming
 the `PatternSyntaxException`, whether or not any value would reach it —
@@ -884,9 +910,22 @@ drift, and the refusal names the first difference.
   that does not read. Refused before a byte is copied.
 * **A named `--index` path with no directory in the input**, by name.
 
+Nothing is refused for being **nested**. oak-run's importer addresses a
+definition by its index path, and so does froe: a definition under a
+content node's `oak:index` — which `froe index dump --index` dumps — is
+imported at that path, and the import writes nothing anywhere else. The
+reopen check requires each definition's path to resolve to the very record
+the import wrote, so an index installed at any other path cannot pass it.
+The interop suite's `lucene_import` phase imports a nested definition Oak
+built, both from froe's own dump and from an out-of-band build. Note that
+on Oak 1.90.0 as Sling 14 ships it, the lane maintains a nested Lucene
+definition but the query planner never offers it — not even to a statement
+that names it with `OPTION(INDEX NAME …)` — so importing one changes no
+query's answer.
+
 ### 7.5 What it changes, and what it does not
 
-Per imported definition: `:data` (and any other mapped index directory)
+Per imported definition, at its own path: `:data` (and any other mapped index directory)
 replaced, `:status` replaced with a node carrying a fresh `uid`,
 `:index-definition` replaced with a visible clone of the updated
 definition, `:version` written, `reindex` cleared, `reindexCount` set to

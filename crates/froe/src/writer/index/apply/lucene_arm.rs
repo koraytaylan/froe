@@ -31,7 +31,10 @@ pub(super) fn rebuild_lucene_one<Sink: SegmentSink>(
     selected: &crate::writer::index::selection::SelectedIndex,
     definition: &crate::content::node::NodeState<'_>,
     prepared: &PreparedReindex,
-    state_root: &crate::content::node::NodeState<'_>,
+    (state_root, owner): (
+        &crate::content::node::NodeState<'_>,
+        &crate::content::node::NodeState<'_>,
+    ),
     location: &RunLocation,
     budget: &SortBudget,
     run: &RunDirectory,
@@ -79,8 +82,11 @@ pub(super) fn rebuild_lucene_one<Sink: SegmentSink>(
     let policy = &policy
         .for_definition(definition, &selected.definition.path)
         .map_err(index_error_to_store_error)?;
+    // The walk starts at the definition's owner, and every document's path
+    // is relative to it, as Oak's fulltext editor's root path is `/`
+    // whichever node owns the definition (`lucene-oak-documents.md` §7.2).
     let subject = crate::writer::index::lucene_reindex::LuceneRebuildSubject {
-        state_root,
+        state_root: owner,
         definition: &selected.definition,
         rules: &rules,
         policy,

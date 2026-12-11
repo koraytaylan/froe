@@ -203,12 +203,17 @@ fn plan_one(
         });
     };
     let state_root = crate::content::node::NodeState::new(repository, state_record);
+    // The walks start at the definition's owner, as the rebuild's do.
+    let owner = crate::content::node::NodeState::new(
+        repository,
+        selected.owner_root.unwrap_or(state_record),
+    );
 
     if selected.definition.index_type.as_ref() == Some(&crate::index::IndexType::Lucene) {
         return plan_lucene(
             repository,
             selected,
-            &state_root,
+            (&state_root, &owner),
             options,
             data_store,
             observer,
@@ -218,14 +223,13 @@ fn plan_one(
     let (entries, entry_bytes) = match selected.definition.index_type.as_ref() {
         Some(crate::index::IndexType::Counter) => {
             let builder = CounterBuilder::new(&selected.definition);
-            let hits = builder.count_hits(&state_root)?;
+            let hits = builder.count_hits(&owner)?;
             // A counter writes one node per credited path; its "entries" are
             // those nodes, and it spills nothing.
             (hits.credited_nodes as u64, 0)
         }
         Some(crate::index::IndexType::Reference) => {
-            let (collected, _) =
-                ReferenceCollector::collect(&state_root, &EntrySink::Count, observer)?;
+            let (collected, _) = ReferenceCollector::collect(&owner, &EntrySink::Count, observer)?;
             match collected {
                 CollectedReferences::Counted {
                     strong,
@@ -238,8 +242,9 @@ fn plan_one(
             }
         }
         _ => {
-            let (collected, _) = PropertyCollector::collect(
+            let (collected, _) = PropertyCollector::collect_below(
                 &state_root,
+                &owner,
                 &selected.definition,
                 &EntrySink::Count,
                 observer,
@@ -268,7 +273,10 @@ fn plan_one(
 fn plan_lucene(
     repository: &Repository,
     selected: &crate::writer::index::selection::SelectedIndex,
-    state_root: &crate::content::node::NodeState<'_>,
+    (state_root, owner): (
+        &crate::content::node::NodeState<'_>,
+        &crate::content::node::NodeState<'_>,
+    ),
     options: &ReindexOptions,
     data_store: Option<&DataStore>,
     observer: &mut dyn ProgressObserver,
@@ -305,7 +313,7 @@ fn plan_lucene(
     )
     .map_err(index_error_to_store_error)?;
     let estimate = crate::writer::index::lucene_reindex::estimate_lucene_index(
-        state_root,
+        owner,
         &selected.definition,
         &rules,
         observer,

@@ -171,7 +171,7 @@ pub(crate) fn apply_prepared(
     closed?;
 
     probe(BEFORE_APPLIED_VERIFICATION)?;
-    verify_after_reopen(&prepared.directory, written.head_after, &written.indexes)?;
+    verify_after_reopen(&prepared.directory, written.head_after, &written.records)?;
 
     Ok(LuceneImportOutcome {
         indexes: written.indexes,
@@ -184,6 +184,8 @@ pub(crate) fn apply_prepared(
 /// What the mutating half produced.
 struct WrittenImport {
     indexes: Vec<ImportedIndex>,
+    /// Each definition's rewritten record, by its path.
+    records: BTreeMap<String, RecordIdentifier>,
     head_after: RecordIdentifier,
 }
 
@@ -251,6 +253,7 @@ fn write_every_index(
 
     Ok(WrittenImport {
         indexes,
+        records: rewritten,
         head_after,
     })
 }
@@ -534,49 +537,27 @@ fn write_status_node<Sink: SegmentSink>(
     )
 }
 
-/// Rewrites `/oak:index` and the spine above it.
+/// Rewrites the spine above every imported definition, each installed at
+/// its own path — `/oak:index/<name>` or a nested `…/oak:index/<name>`
+/// alike, as oak-run's importer writes the definition at its index path.
 fn rewrite_the_spine<Sink: SegmentSink>(
     store: &WritableRepository,
     writer: &mut RecordWriter<Sink>,
     head: RecordIdentifier,
     rewritten: &BTreeMap<String, RecordIdentifier>,
 ) -> Result<RecordIdentifier> {
-    let super_root = store.head_node();
+    let super_root = crate::content::node::NodeState::new(store, head);
     let content_root = super_root
         .child_node("root")?
         .ok_or_else(|| Error::InvalidFormat {
             details: "the super-root has no \"root\" child node".to_owned(),
         })?;
-    let oak_index = content_root
-        .child_node(crate::index::INDEX_DEFINITIONS_NAME)?
-        .ok_or_else(|| Error::InvalidFormat {
-            details: "the store has no /oak:index".to_owned(),
-        })?;
-
-    let mut definition_edits = crate::writer::commit::ChildEdits::new();
-    for (path, record) in rewritten {
-        let name = path.rsplit('/').next().unwrap_or(path).to_owned();
-        definition_edits.insert(name, Some(*record));
-    }
-    let new_oak_index = crate::writer::commit::rewrite_node_with_child_edits(
+    let new_root = crate::writer::commit::rewrite_descendants(
         store,
         writer,
-        Some(oak_index.record_identifier()),
-        &definition_edits,
+        content_root.record_identifier(),
+        rewritten,
     )?;
-
-    let mut root_edits = crate::writer::commit::ChildEdits::new();
-    root_edits.insert(
-        crate::index::INDEX_DEFINITIONS_NAME.to_owned(),
-        Some(new_oak_index),
-    );
-    let new_root = crate::writer::commit::rewrite_node_with_child_edits(
-        store,
-        writer,
-        Some(content_root.record_identifier()),
-        &root_edits,
-    )?;
-
     let mut super_edits = crate::writer::commit::ChildEdits::new();
     super_edits.insert("root".to_owned(), Some(new_root));
     crate::writer::commit::rewrite_node_with_child_edits(store, writer, Some(head), &super_edits)
@@ -635,11 +616,15 @@ fn verify_before_publication(
     Ok(())
 }
 
-/// The head, the subtrees and the single journal line, after a reopen.
+/// The head and the subtrees, after a reopen.
+///
+/// Each definition's path must reach **the record the import wrote**, not
+/// merely a readable node: a definition installed anywhere but its own
+/// path leaves the original at that path, which reads perfectly well.
 fn verify_after_reopen(
     directory: &Path,
     published: RecordIdentifier,
-    indexes: &[ImportedIndex],
+    records: &BTreeMap<String, RecordIdentifier>,
 ) -> Result<()> {
     let repository = crate::store::Repository::open(directory)?;
     if repository.head_record_identifier() != published {
@@ -650,12 +635,21 @@ fn verify_after_reopen(
             ),
         });
     }
-    for index in indexes {
+    for (path, written) in records {
         let node = repository
-            .node_at_path(&index.path)?
+            .node_at_path(path)?
             .ok_or_else(|| Error::InvalidFormat {
-                details: format!("the published head does not reach {}", index.path),
+                details: format!("the published head does not reach {path}"),
             })?;
+        if node.record_identifier() != *written {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "the published head reaches {} at {path}, not the {written} the import \
+                     wrote",
+                    node.record_identifier()
+                ),
+            });
+        }
         crate::tooling::check::verify_node_tree(&repository, node.record_identifier())?;
     }
     Ok(())
