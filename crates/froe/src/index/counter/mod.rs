@@ -234,23 +234,77 @@ pub fn estimated_node_count(
     path: &str,
     bound: CountBound,
 ) -> IndexResult<NodeCountEstimate> {
+    Ok(match raw_estimate(content_root, path, bound)? {
+        RawEstimate::Count(count) => non_negative(count),
+        RawEstimate::Unknown => NodeCountEstimate::Unknown,
+        RawEstimate::Fallback => NodeCountEstimate::Fallback,
+    })
+}
+
+/// `NodeCounter.getEstimatedNodeCount(root, path, max)` as the `long` Oak
+/// returns, for the query engine's costs (`docs/analysis/query-engine.md`
+/// §5.6, `docs/analysis/query-indexes.md` §2.7).
+///
+/// The rules are [`estimated_node_count`]'s, mapped back to Oak's numbers:
+/// a real count as computed — a negative one included, in Java's wrapping
+/// `long` arithmetic; `-1` where the verdict is
+/// [`NodeCountEstimate::Unknown`], which the caller reads as "no estimate"
+/// and does not scale by; and where it is [`NodeCountEstimate::Fallback`],
+/// `2000` (`COUNT_RESOLUTION * 20`) under [`CountBound::Maximum`] and `0`
+/// under [`CountBound::Expected`]. A missing target node answers `0`.
+///
+/// # Errors
+///
+/// A record that cannot be read.
+pub fn estimated_node_count_as_oak(
+    content_root: &NodeState<'_>,
+    path: &str,
+    bound: CountBound,
+) -> IndexResult<i64> {
+    Ok(match raw_estimate(content_root, path, bound)? {
+        RawEstimate::Count(count) => count,
+        RawEstimate::Unknown => -1,
+        RawEstimate::Fallback => oak_fallback(bound),
+    })
+}
+
+/// The placeholder Oak answers where the sampling counter recorded nothing.
+const fn oak_fallback(bound: CountBound) -> i64 {
+    match bound {
+        CountBound::Maximum => APPROXIMATE_COUNT_RESOLUTION * 20,
+        CountBound::Expected => 0,
+    }
+}
+
+/// The estimate before either caller maps it; a count is Oak's `long`.
+enum RawEstimate {
+    Count(i64),
+    Unknown,
+    Fallback,
+}
+
+fn raw_estimate(
+    content_root: &NodeState<'_>,
+    path: &str,
+    bound: CountBound,
+) -> IndexResult<RawEstimate> {
     let Some(target) = descend(content_root, path)? else {
-        return Ok(NodeCountEstimate::Count(0));
+        return Ok(RawEstimate::Count(0));
     };
     if bound == CountBound::Expected
-        && let Some(approximate) = approximate_count(&target)?
+        && let Some(approximate) = approximate_count_sync(&target)?
     {
-        return Ok(non_negative(approximate));
+        return Ok(RawEstimate::Count(approximate));
     }
     if let Some(combined) = combined_count(&target)? {
-        return Ok(non_negative(combined + bound.addend()));
+        return Ok(RawEstimate::Count(combined.wrapping_add(bound.addend())));
     }
     let counter = content_root
         .child_node(crate::index::INDEX_DEFINITIONS_NAME)?
         .and_then(|index| index.child_node("counter").transpose())
         .transpose()?;
     let Some(counter) = counter else {
-        return Ok(NodeCountEstimate::Unknown);
+        return Ok(RawEstimate::Unknown);
     };
     let data_children: Vec<NodeState<'_>> = counter
         .child_node_entries()?
@@ -259,20 +313,20 @@ pub fn estimated_node_count(
         .map(|(_, node)| node)
         .collect();
     if data_children.is_empty() {
-        return Ok(NodeCountEstimate::Unknown);
+        return Ok(RawEstimate::Unknown);
     }
     let mut sum = 0i64;
     for data_node in data_children {
         if let Some(node) = descend(&data_node, path)?
             && let Some(combined) = combined_count(&node)?
         {
-            sum += combined;
+            sum = sum.wrapping_add(combined);
         }
     }
     if sum == 0 {
-        return Ok(NodeCountEstimate::Fallback);
+        return Ok(RawEstimate::Fallback);
     }
-    Ok(non_negative(sum + bound.addend()))
+    Ok(RawEstimate::Count(sum.wrapping_add(bound.addend())))
 }
 
 fn non_negative(value: i64) -> NodeCountEstimate {
@@ -290,14 +344,21 @@ fn combined_count(node: &NodeState<'_>) -> IndexResult<Option<i64>> {
     let old = converting_long(node.property(COUNT_PROPERTY_NAME)?.as_ref());
     Ok(match (hashed, old) {
         (None, None) => None,
-        (hashed, old) => Some(hashed.unwrap_or(0) + old.unwrap_or(0)),
+        (hashed, old) => Some(hashed.unwrap_or(0).wrapping_add(old.unwrap_or(0))),
     })
 }
 
-/// `ApproximateCounter.getCountSync`: `None` when the node carries no
-/// `:count_*` property at all, and `max(added / 2, added - removed)`
-/// otherwise.
-fn approximate_count(node: &NodeState<'_>) -> IndexResult<Option<i64>> {
+/// `ApproximateCounter.getCountSync`: `None` (Oak's `-1`) when the node
+/// carries no `:count_*` property at all, and `max(added / 2, added -
+/// removed)` otherwise, in Java's wrapping `long` arithmetic — the
+/// approximate count of a property index's `:index` and key nodes
+/// (`docs/analysis/index-property-storage.md` §11,
+/// `docs/analysis/query-indexes.md` §2.7).
+///
+/// # Errors
+///
+/// A record that cannot be read.
+pub fn approximate_count_sync(node: &NodeState<'_>) -> IndexResult<Option<i64>> {
     let mut found = false;
     let mut added = 0i64;
     let mut removed = 0i64;
@@ -312,12 +373,12 @@ fn approximate_count(node: &NodeState<'_>) -> IndexResult<Option<i64>> {
             .and_then(|text| text.parse::<i64>().ok())
             .unwrap_or(0);
         if value > 0 {
-            added += value;
+            added = added.wrapping_add(value);
         } else {
-            removed -= value;
+            removed = removed.wrapping_sub(value);
         }
     }
-    Ok(found.then(|| (added / 2).max(added - removed)))
+    Ok(found.then(|| (added / 2).max(added.wrapping_sub(removed))))
 }
 
 /// `NodeCounter.isDataNodeName`: `:index`, or a hidden name ending in
@@ -353,7 +414,134 @@ const fn highest_one_bit(value: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{highest_one_bit, narrowed_seed};
+    use super::{
+        CountBound, NodeCountEstimate, approximate_count_sync, estimated_node_count,
+        estimated_node_count_as_oak, highest_one_bit, narrowed_seed,
+    };
+    use crate::content::node::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::writer::content_edit::fixture::{self, Node};
+
+    fn with_root(root: &Node, check: impl FnOnce(&NodeState<'_>)) {
+        let mut writer = fixture::writer();
+        let record = fixture::write(&mut writer, root);
+        let store = writer.finish().expect("segments");
+        check(&NodeState::new(&store, record));
+    }
+
+    fn long(node: Node, name: &str, value: i64) -> Node {
+        node.prop(name, PropertyType::Long, &value.to_string())
+    }
+
+    /// A root with `/content/a`, and a counter whose `:index` carries
+    /// `data` under `/content`.
+    fn store_with_counter(data: Node) -> Node {
+        let counter = Node::typed("oak:QueryIndexDefinition")
+            .string("type", "counter")
+            .child(":index", Node::default().child("content", data));
+        Node::default()
+            .child(
+                "content",
+                Node::typed("nt:unstructured").child("a", Node::typed("nt:unstructured")),
+            )
+            .child(
+                "oak:index",
+                Node::typed("nt:unstructured").child("counter", counter),
+            )
+    }
+
+    fn both(root: &NodeState<'_>, path: &str) -> (i64, i64) {
+        (
+            estimated_node_count_as_oak(root, path, CountBound::Maximum).expect("readable"),
+            estimated_node_count_as_oak(root, path, CountBound::Expected).expect("readable"),
+        )
+    }
+
+    #[test]
+    fn a_missing_target_answers_zero() {
+        with_root(&store_with_counter(Node::default()), |root| {
+            assert_eq!(both(root, "/nowhere"), (0, 0));
+        });
+    }
+
+    #[test]
+    fn no_counter_index_answers_minus_one_which_is_unknown() {
+        let root = Node::default().child("content", Node::typed("nt:unstructured"));
+        with_root(&root, |root| {
+            assert_eq!(both(root, "/content"), (-1, -1));
+            assert_eq!(
+                estimated_node_count(root, "/content", CountBound::Maximum).expect("readable"),
+                NodeCountEstimate::Unknown
+            );
+        });
+    }
+
+    #[test]
+    fn nothing_recorded_answers_oak_s_placeholders() {
+        with_root(&store_with_counter(Node::default()), |root| {
+            assert_eq!(both(root, "/content/a"), (2000, 0));
+            assert_eq!(
+                estimated_node_count(root, "/content/a", CountBound::Maximum).expect("readable"),
+                NodeCountEstimate::Fallback
+            );
+        });
+    }
+
+    #[test]
+    fn a_recorded_count_gets_the_resolution_under_the_maximum_bound() {
+        let data = long(Node::default(), ":cnt", 1024);
+        with_root(&store_with_counter(data), |root| {
+            assert_eq!(both(root, "/content"), (1124, 1024));
+            assert_eq!(
+                estimated_node_count(root, "/content", CountBound::Maximum).expect("readable"),
+                NodeCountEstimate::Count(1124)
+            );
+        });
+    }
+
+    #[test]
+    fn a_negative_own_count_is_oak_s_number_but_a_zero_verdict() {
+        let root =
+            Node::default().child("content", long(Node::typed("nt:unstructured"), ":cnt", -5));
+        with_root(&root, |root| {
+            assert_eq!(both(root, "/content"), (95, -5));
+            assert_eq!(
+                estimated_node_count(root, "/content", CountBound::Expected).expect("readable"),
+                NodeCountEstimate::Count(0)
+            );
+        });
+    }
+
+    #[test]
+    fn the_expected_bound_prefers_the_node_s_own_approximate_count() {
+        let content = long(
+            long(Node::typed("nt:unstructured"), ":count_a", 300),
+            ":count_b",
+            -100,
+        );
+        let root = Node::default().child("content", content);
+        with_root(&root, |root| {
+            // max(300 / 2, 300 - 100) = 200; the maximum bound skips it and,
+            // with no counter index, answers -1.
+            assert_eq!(both(root, "/content"), (-1, 200));
+        });
+    }
+
+    #[test]
+    fn the_approximate_count_is_absent_without_count_properties() {
+        with_root(&Node::typed("nt:unstructured"), |node| {
+            assert_eq!(approximate_count_sync(node).expect("readable"), None);
+        });
+        let removed_more = long(
+            long(Node::typed("nt:unstructured"), ":count_a", 200),
+            ":count_b",
+            -400,
+        );
+        with_root(&removed_more, |node| {
+            // max(200 / 2, 200 - 400) = 100.
+            assert_eq!(approximate_count_sync(node).expect("readable"), Some(100));
+        });
+    }
 
     #[test]
     fn the_bit_mask_of_the_default_resolution_is_one_thousand_and_twenty_three() {

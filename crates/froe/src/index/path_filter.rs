@@ -111,6 +111,26 @@ impl PathFilter {
         PathVerdict::Exclude
     }
 
+    /// `PathFilter.areAllDescendantsIncluded(path)`, the property index
+    /// planner's gate (`docs/analysis/query-indexes.md` §2.2.3): false when
+    /// any retained exclude equals `path`, is its ancestor, **or is its
+    /// descendant**; otherwise true when an include equals `path` or is its
+    /// ancestor; otherwise false.
+    ///
+    /// The sets consulted are the unified ones, as Oak's constructor stores
+    /// them, and `path` is taken literally whatever the restriction kind.
+    #[must_use]
+    pub fn are_all_descendants_included(&self, path: &str) -> bool {
+        if self.excluded_paths.iter().any(|excluded| {
+            excluded == path || is_ancestor(excluded, path) || is_ancestor(path, excluded)
+        }) {
+            return false;
+        }
+        self.included_paths
+            .iter()
+            .any(|included| included == path || is_ancestor(included, path))
+    }
+
     /// The unified include set — the paths this filter actually admits,
     /// sorted, which is not necessarily what the definition stored.
     #[must_use]
@@ -302,6 +322,45 @@ mod tests {
             ),
             "{error}"
         );
+    }
+
+    #[test]
+    fn the_default_filter_includes_all_descendants_of_any_path() {
+        let filter = PathFilter::default();
+        assert!(filter.are_all_descendants_included("/"));
+        assert!(filter.are_all_descendants_included("/content/t1"));
+    }
+
+    #[test]
+    fn an_include_other_than_the_root_needs_a_path_inside_it() {
+        // QI §8.1 #7: `includedPaths=['/content/inc']` is unused without a
+        // path restriction (`/`), used under `/content/inc`, unused under
+        // `/content`.
+        let filter = filter(&["/content/inc"], &[]);
+        assert!(!filter.are_all_descendants_included("/"));
+        assert!(filter.are_all_descendants_included("/content/inc"));
+        assert!(filter.are_all_descendants_included("/content/inc/a"));
+        assert!(!filter.are_all_descendants_included("/content"));
+        assert!(!filter.are_all_descendants_included("/content/income"));
+    }
+
+    #[test]
+    fn an_exclude_below_the_path_makes_its_descendants_not_all_included() {
+        // QI §8.1 #7: with `excludedPaths=['/content/inc/ex']` the index is
+        // unused under `/content/inc` — the excluded-descendant clause.
+        let filter = filter(&["/content/inc"], &["/content/inc/ex"]);
+        assert!(!filter.are_all_descendants_included("/content/inc"));
+        assert!(!filter.are_all_descendants_included("/content/inc/ex"));
+        assert!(!filter.are_all_descendants_included("/content/inc/ex/deeper"));
+        assert!(filter.are_all_descendants_included("/content/inc/other"));
+        assert!(filter.are_all_descendants_included("/content/inc/exit"));
+    }
+
+    #[test]
+    fn an_exclude_under_the_root_makes_an_unrestricted_query_unusable() {
+        let filter = filter(&["/"], &["/var"]);
+        assert!(!filter.are_all_descendants_included("/"));
+        assert!(filter.are_all_descendants_included("/content"));
     }
 
     #[test]
