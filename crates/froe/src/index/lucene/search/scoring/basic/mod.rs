@@ -35,7 +35,7 @@ mod constant;
 mod phrase;
 mod term;
 #[cfg(test)]
-mod tests;
+pub(in crate::index::lucene::search::scoring) mod tests;
 
 pub(crate) use conjunction::ConjunctionScorer;
 #[allow(

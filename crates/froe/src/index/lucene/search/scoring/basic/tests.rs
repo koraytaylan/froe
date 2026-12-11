@@ -30,7 +30,7 @@ use crate::index::lucene::search::scoring::similarity::normalization::normalizat
 use crate::index::lucene::search::text::query_text::query_to_string;
 use crate::index::lucene::segment_reader::StoredDocument;
 
-fn fixture(name: &str) -> String {
+pub(in crate::index::lucene::search::scoring) fn fixture(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(name);
@@ -38,7 +38,7 @@ fn fixture(name: &str) -> String {
 }
 
 /// The scoring index, file by file.
-fn scoring_directory() -> MemoryDirectory {
+pub(in crate::index::lucene::search::scoring) fn scoring_directory() -> MemoryDirectory {
     let mut directory = MemoryDirectory::default();
     for line in fixture("lucene-scoring-index.txt").lines() {
         if line.starts_with('#') || line.is_empty() {
@@ -90,7 +90,7 @@ fn boolean(disable_coord: bool, clauses: &[(Occur, &str)]) -> Query {
 }
 
 /// `ScoringVectors.search()`'s queries, in its order.
-fn search_queries() -> Vec<Query> {
+pub(in crate::index::lucene::search::scoring) fn search_queries() -> Vec<Query> {
     use Occur::{Must, MustNot, Should};
     let mut nested = boolean(false, &[(Must, "the"), (Should, "dog")]);
     let Query::Boolean {
