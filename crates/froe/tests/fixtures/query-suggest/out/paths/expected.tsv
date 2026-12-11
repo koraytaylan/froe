@@ -1,0 +1,6 @@
+suggest?term=quick	quick cat=1|quick dog=1|quick fox=1	quick cat=1|quick dog=1|quick fox=1	-
+/content suggest?term=quick	quick cat=1|quick dog=1|quick fox=1	quick dog=1|quick fox=1	-
+/content/a suggest?term=quick	quick cat=1|quick dog=1|quick fox=1	quick fox=1	-
+/other suggest?term=quick	quick cat=1|quick dog=1|quick fox=1	quick cat=1|quick fox=1	-
+/nowhere suggest?term=quick	quick cat=1|quick dog=1|quick fox=1		-
+/ suggest?term=quick	quick cat=1|quick dog=1|quick fox=1	quick cat=1|quick dog=1|quick fox=1	-

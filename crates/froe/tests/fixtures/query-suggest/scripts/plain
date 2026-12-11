@@ -1,0 +1,56 @@
+# suggestAnalyzed false: :suggest holds each whole value (CRTokenizer).
+open reindex
+upd /a quick_brown_fox
+upd /b quick_red_fox
+upd /c quiet_night
+upd /d Quick_Brown_Dog
+upd /e brown_quick
+upd /f query_language
+upd /g fox
+upd /q01 qux_one
+upd /q02 qux_two
+upd /q03 qux_three
+upd /q04 qux_four
+upd /q05 qux_five
+upd /q06 qux_six
+upd /q07 qux_seven
+upd /q08 qux_eight
+upd /q09 qux_nine
+upd /q10 qux_ten
+upd /q11 qux_eleven
+upd /q12 qux_twelve
+upd /h né_café
+close 1000000000000
+# Deleted after the build, before the next one is due: still suggested,
+# dropped by the ACL re-check.
+open update
+del /b
+close 1000000060000
+dump
+lookup suggest?term=qu
+lookup suggest?term=quick_bro
+lookup suggest?term=quick_
+lookup suggest?term=quick__brown
+lookup suggest?term=QUICK
+lookup suggest?term=q
+lookup suggest?term=qux
+lookup suggest?term=qux_t
+lookup suggest?term=fox
+lookup suggest?term=red
+lookup suggest?term=quick_red
+lookup suggest?term=bro_fox
+lookup suggest?term=br
+lookup suggest?term=nothing
+lookup suggest?term=caf
+lookup suggest?term=né
+lookup suggest?term=
+lookup suggest?term=a&b
+lookup suggest?x=1
+lookup suggest?term=x&term=quick
+lookup suggest?term=quick&x=y
+lookup suggest?
+lookup suggest?term=suggest?quick
+lookup suggest?term=a=b
+lookup suggest?&term=quick
+lookup suggest?term=quick&&
+lookup suggest?term=-quick

@@ -1,0 +1,16 @@
+# evaluatePathRestrictions: the ACL re-check gains the :ancestors clause
+# under a descendant restriction.
+set evaluatePathRestrictions true
+open reindex
+upd /content/a/x quick_fox
+upd /content/b quick_dog
+upd /other/y quick_cat
+upd /other/z quick_fox
+close 1000000000000
+dump
+lookup suggest?term=quick
+lookupunder /content suggest?term=quick
+lookupunder /content/a suggest?term=quick
+lookupunder /other suggest?term=quick
+lookupunder /nowhere suggest?term=quick
+lookupunder / suggest?term=quick

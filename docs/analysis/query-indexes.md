@@ -3614,14 +3614,23 @@ are all **1** (`InputIterator.InputIteratorWrapper.weight()`); the suggester
 writes with `Lucene46Codec` (`getIndexWriterConfig`). froe reads the
 persisted state, exactly what a restarted Oak would open.
 
-Request: `SuggestHelper.getSuggestQuery` — same `&`/`=` parsing as
-spellcheck; a missing `term` gives `null` and a later NPE (caught → no rows).
+Request: any function restriction whose value starts with `suggest?` —
+`suggest('t')` and `native('lucene', 'suggest?…')` alike — has every
+`suggest?` removed (`String.replace`) and goes to
+`SuggestHelper.getSuggestQuery`: same `&`/`=` parsing as spellcheck
+(`String.split`, trailing empty strings dropped, so `term=` and a leading
+`&` throw while a trailing `&&` does not); the last `term` wins and other
+keys are ignored. A missing `term` gives `null`, which is an NPE (caught →
+no rows) only when a suggester with documents exists, else simply no rows.
 `SuggestHelper.getSuggestions`: if the lookup exists and `getCount() > 0`
-(`reader.numDocs()`), `suggester.lookup(text, 10, allTermsRequired = true, doHighlight = false)`
+(the suggester's `count` field, `reader.numDocs()` when the index node
+opened it), `suggester.lookup(text, 10, allTermsRequired = true, doHighlight = false)`
 (`L:suggest/…/analyzing/AnalyzingInfixSuggester.lookup`): the query
-analyzer tokenizes the text; every token but the last becomes a MUST
-`TermQuery("text", tok)`; the last token, if it ends at the maximum end
-offset, becomes `TermQuery("textgrams", tok)` when `tok.length() < 3`, else
+analyzer tokenizes the text under the field `""`; every token but the last
+becomes a MUST `TermQuery("text", tok)`; the last token, if the largest
+token end offset equals the stream's final offset after `end()` (the text
+does not end in a separator, e.g. `'quick '` does), becomes
+`TermQuery("textgrams", tok)` when `tok.length() < 3` (UTF-16 units), else
 `PrefixQuery("text", tok)`; otherwise a `TermQuery("text", tok)`. Hits are
 collected by `FirstNDocsCollector(10)` — the first 10 matching doc ids in
 index order (the build sorts by weight descending; with all weights equal the
@@ -3635,9 +3644,18 @@ build order is `LuceneDictionary` term order). Result: `LookupResult(text from b
 ACL re-check: `QueryParser(LUCENE_47, ":suggest", isSuggestAnalyzed() ? definition analyzer : SuggestHelper.analyzer /* CRTokenizer */)`,
 `parse("\"" + escape(key) + "\"")`, descendant clause, top 100, first
 accessible hit → emit `FulltextResultRow(key, (double) weight)`: virtual,
-path `/`, score = weight (1.0), column `rep:suggest()` = key.
+path `/`, score = weight (1.0), columns `rep:suggest()` **and**
+`rep:spellcheck()` = key (`FulltextIndex.IndexResultRow.getValue` answers
+both from the row's suggestion). A suggestion whose documents were deleted
+from `:data` since the suggester was last built is dropped here: the
+dictionary keeps deleted documents' terms until the next build.
 `suggestAnalyzed` comes from `suggestion/suggestAnalyzed` or the
 definition's `suggestAnalyzed`, default false (`IndexDefinition.evaluateSuggestAnalyzed`).
+`loadDocs` catches any exception of this loop, but the rows already queued
+for earlier suggestions stay and are returned.
+
+The oracle `crates/froe/tests/fixtures/query-suggest/` (task 1362) replays
+this branch in the pinned image over indexes Oak's own writer built.
 
 ### 6.6 Similarity: `rep:similar` and `mlt?`
 

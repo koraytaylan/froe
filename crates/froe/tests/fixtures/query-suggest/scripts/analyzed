@@ -1,0 +1,19 @@
+# suggestAnalyzed true: :suggest goes through the definition's analyzer.
+set suggestAnalyzed true
+open reindex
+upd /a quick_brown_fox
+upd /b quick_red_fox
+upd /c quiet_night
+upd /d Quick_Brown_Dog
+upd /f query_language
+close 1000000000000
+open update
+del /c
+close 1000000060000
+dump
+lookup suggest?term=qu
+lookup suggest?term=quick_bro
+lookup suggest?term=qui
+lookup suggest?term=quiet
+lookup suggest?term=fox
+lookup suggest?term=nothing

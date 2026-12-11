@@ -1,0 +1,27 @@
+suggest?term=qu	Quick Brown Dog=1|brown quick=1|query language=1|quick brown fox=1|quick red fox=1|quiet night=1|qux eight=1|qux eleven=1|qux five=1|qux four=1	Quick Brown Dog=1|brown quick=1|query language=1|quick brown fox=1|quiet night=1|qux eight=1|qux eleven=1|qux five=1|qux four=1	-
+suggest?term=quick bro	Quick Brown Dog=1|brown quick=1|quick brown fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=quick 	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=quick  brown	Quick Brown Dog=1|brown quick=1|quick brown fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=QUICK	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=q	Quick Brown Dog=1|brown quick=1|query language=1|quick brown fox=1|quick red fox=1|quiet night=1|qux eight=1|qux eleven=1|qux five=1|qux four=1	Quick Brown Dog=1|brown quick=1|query language=1|quick brown fox=1|quiet night=1|qux eight=1|qux eleven=1|qux five=1|qux four=1	-
+suggest?term=qux	qux eight=1|qux eleven=1|qux five=1|qux four=1|qux nine=1|qux one=1|qux seven=1|qux six=1|qux ten=1|qux three=1	qux eight=1|qux eleven=1|qux five=1|qux four=1|qux nine=1|qux one=1|qux seven=1|qux six=1|qux ten=1|qux three=1	-
+suggest?term=qux t	qux ten=1|qux three=1|qux twelve=1|qux two=1	qux ten=1|qux three=1|qux twelve=1|qux two=1	-
+suggest?term=fox	fox=1|quick brown fox=1|quick red fox=1	fox=1|quick brown fox=1	-
+suggest?term=red	quick red fox=1		-
+suggest?term=quick red	quick red fox=1		-
+suggest?term=bro fox			-
+suggest?term=br	Quick Brown Dog=1|brown quick=1|quick brown fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=nothing			-
+suggest?term=caf	né café=1	né café=1	-
+suggest?term=né	né café=1	né café=1	-
+suggest?term=			java.lang.RuntimeException
+suggest?term=a&b			java.lang.RuntimeException
+suggest?x=1			java.lang.RuntimeException
+suggest?term=x&term=quick	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=quick&x=y	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?			java.lang.RuntimeException
+suggest?term=suggest?quick	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=a=b			java.lang.RuntimeException
+suggest?&term=quick			java.lang.RuntimeException
+suggest?term=quick&&	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-
+suggest?term=-quick	Quick Brown Dog=1|brown quick=1|quick brown fox=1|quick red fox=1	Quick Brown Dog=1|brown quick=1|quick brown fox=1	-

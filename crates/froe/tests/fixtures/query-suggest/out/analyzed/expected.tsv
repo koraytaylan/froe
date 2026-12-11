@@ -1,0 +1,6 @@
+suggest?term=qu	query=1|quick=1|quiet=1	query=1|quick=1	-
+suggest?term=quick bro			-
+suggest?term=qui	quick=1|quiet=1	quick=1	-
+suggest?term=quiet	quiet=1		-
+suggest?term=fox	fox=1	fox=1	-
+suggest?term=nothing			-
