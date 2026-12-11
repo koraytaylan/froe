@@ -393,6 +393,7 @@ mod tests {
             },
             reader,
             binaries: NO_STORE,
+            clause_limit: cx.settings.boolean_clause_limit,
         })
     }
 

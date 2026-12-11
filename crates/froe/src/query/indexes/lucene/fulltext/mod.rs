@@ -418,6 +418,7 @@ mod tests {
             function: &NoFunction,
             reader: None,
             binaries: NO_STORE,
+            clause_limit: Settings::IMAGE.boolean_clause_limit,
         })?;
         Ok(query_to_string(&query))
     }

@@ -63,6 +63,8 @@ mod batches;
 pub(crate) mod compat;
 mod hybrid;
 #[cfg(test)]
+mod oak_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{HashSet, VecDeque};

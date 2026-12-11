@@ -11,7 +11,7 @@
 //! `ISO8601.format`), and the filter does not record which it holds (open
 //! for the engine, task 1338).
 
-use super::{RequestPlan, RequestProperty, RequestReader, boolean};
+use super::{RequestPlan, RequestProperty, RequestReader, add_clause, boolean};
 use crate::index::IndexError;
 use crate::index::lucene::analysis::field_names::ANCESTORS;
 use crate::index::lucene::analysis::numeric::date_to_long;
@@ -65,20 +65,22 @@ const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
 ///
 /// # Errors
 ///
-/// `getPathRestriction`'s `relativize`, and every error of the queries
-/// built.
+/// `getPathRestriction`'s `relativize`, every error of the queries
+/// built, and `TooManyClauses` from any `BooleanQuery.add` past `limit`,
+/// raised where Oak's add throws it.
 pub(crate) fn add_non_full_text_constraints(
     qs: &mut Vec<Query>,
     plan: &IndexPlan,
     plan_result: &dyn RequestPlan,
     reader: Option<RequestReader<'_, '_>>,
     binaries: &dyn BinaryContent,
+    limit: usize,
 ) -> Result<(), QueryError> {
     let filter = &plan.filter;
     if !filter.matches_all_types {
-        add_node_type_constraints(qs, plan, plan_result);
+        add_node_type_constraints(qs, plan, plan_result, limit)?;
     }
-    add_path_constraint(qs, plan, plan_result)?;
+    add_path_constraint(qs, plan, plan_result, limit)?;
 
     for restriction in filter.property_restrictions.values() {
         let name = restriction.property_name.as_str();
@@ -104,7 +106,7 @@ pub(crate) fn add_non_full_text_constraints(
                 qs.push(term_query(new_path_term(&first)));
                 continue;
             } else if name == "*" {
-                qs.push(reference_constraint(&first, reader)?);
+                qs.push(reference_constraint(&first, reader, limit)?);
                 continue;
             }
         }
@@ -116,6 +118,7 @@ pub(crate) fn add_non_full_text_constraints(
             restriction,
             definition,
             binaries,
+            limit,
         )?);
     }
     Ok(())
@@ -125,22 +128,30 @@ pub(crate) fn add_non_full_text_constraints(
 /// rule indexes `jcr:primaryType`, then per mixin when it indexes
 /// `jcr:mixinTypes`, each in the filter's `HashSet` order; nothing when
 /// neither adds a clause.
-fn add_node_type_constraints(qs: &mut Vec<Query>, plan: &IndexPlan, plan_result: &dyn RequestPlan) {
+fn add_node_type_constraints(
+    qs: &mut Vec<Query>,
+    plan: &IndexPlan,
+    plan_result: &dyn RequestPlan,
+    limit: usize,
+) -> Result<(), QueryError> {
     let filter = &plan.filter;
     let mut clauses = Vec::new();
     if plan_result.primary_type_indexed() {
         for name in filter.primary_types.iter() {
-            clauses.push((text_term_query(JCR_PRIMARY_TYPE, name), Occur::Should));
+            let query = text_term_query(JCR_PRIMARY_TYPE, name);
+            add_clause(&mut clauses, query, Occur::Should, limit)?;
         }
     }
     if plan_result.mixin_types_indexed() {
         for name in filter.mixin_types.iter() {
-            clauses.push((text_term_query(JCR_MIXIN_TYPES, name), Occur::Should));
+            let query = text_term_query(JCR_MIXIN_TYPES, name);
+            add_clause(&mut clauses, query, Occur::Should, limit)?;
         }
     }
     if !clauses.is_empty() {
         qs.push(boolean(clauses));
     }
+    Ok(())
 }
 
 /// The path clause of `addNonFullTextConstraints` (QI §3.5.1 step 2).
@@ -148,6 +159,7 @@ fn add_path_constraint(
     qs: &mut Vec<Query>,
     plan: &IndexPlan,
     plan_result: &dyn RequestPlan,
+    limit: usize,
 ) -> Result<(), QueryError> {
     let filter = &plan.filter;
     let path = path_restriction(plan)?;
@@ -163,10 +175,16 @@ fn add_path_constraint(
                 let depth = path_depth(&path)
                     .wrapping_add(plan_result.parent_depth())
                     .wrapping_add(1);
-                qs.push(boolean(vec![
-                    (term_query(new_ancestor_term(&units)), Occur::Must),
-                    (int_range(PATH_DEPTH, depth), Occur::Must),
-                ]));
+                let mut clauses = Vec::with_capacity(2);
+                let ancestor = term_query(new_ancestor_term(&units));
+                add_clause(&mut clauses, ancestor, Occur::Must, limit)?;
+                add_clause(
+                    &mut clauses,
+                    int_range(PATH_DEPTH, depth),
+                    Occur::Must,
+                    limit,
+                )?;
+                qs.push(boolean(clauses));
             }
         }
         PathRestriction::Exact => push_path_term(qs, &path, plan_result),
@@ -446,12 +464,14 @@ struct NumericColumn<T> {
 /// # Errors
 ///
 /// A bound that does not convert to the property's type (QI §8.2 #17), a
-/// stored binary that cannot be read.
+/// stored binary that cannot be read, and `TooManyClauses` from an `IN`
+/// list's add past `limit` (each value is converted before its add).
 pub(crate) fn create_query(
     property_name: &str,
     restriction: &PropertyRestriction,
     definition: &RequestProperty,
     binaries: &dyn BinaryContent,
+    limit: usize,
 ) -> Result<Query, QueryError> {
     let property_type = determine_property_type(definition, restriction);
     if restriction.is_null_restriction() {
@@ -471,6 +491,7 @@ pub(crate) fn create_query(
                 eager_not: true,
             },
             binaries,
+            limit,
         )?,
         Some(PropertyType::Double) => numeric_query(
             property_name,
@@ -484,6 +505,7 @@ pub(crate) fn create_query(
                 eager_not: false,
             },
             binaries,
+            limit,
         )?,
         Some(PropertyType::Long) => numeric_query(
             property_name,
@@ -495,8 +517,9 @@ pub(crate) fn create_query(
                 eager_not: false,
             },
             binaries,
+            limit,
         )?,
-        _ => string_query(property_name, restriction, binaries)?,
+        _ => string_query(property_name, restriction, binaries, limit)?,
     };
     query.ok_or_else(|| not_handled(restriction, definition, binaries))
 }
@@ -509,6 +532,7 @@ fn numeric_query<T: Copy>(
     pr: &PropertyRestriction,
     column: &NumericColumn<T>,
     binaries: &dyn BinaryContent,
+    limit: usize,
 ) -> Result<Option<Query>, QueryError> {
     let convert = |value: &PropertyValue| (column.convert)(value, binaries);
     let first = pr.first.as_ref().map(convert).transpose()?;
@@ -537,7 +561,8 @@ fn numeric_query<T: Copy>(
         let mut clauses = Vec::with_capacity(list.len());
         for value in list {
             let number = Some(convert(value)?);
-            clauses.push((range(field, number, number, true, true), Occur::Should));
+            let query = range(field, number, number, true, true);
+            add_clause(&mut clauses, query, Occur::Should, limit)?;
         }
         Some(boolean(clauses))
     } else if pr.is_not_null_restriction() {
@@ -549,10 +574,10 @@ fn numeric_query<T: Copy>(
             None => convert(not)?,
         };
         let number = Some(number);
-        Some(boolean(vec![(
-            range(field, number, number, true, true),
-            Occur::MustNot,
-        )]))
+        let mut clauses = Vec::with_capacity(1);
+        let query = range(field, number, number, true, true);
+        add_clause(&mut clauses, query, Occur::MustNot, limit)?;
+        Some(boolean(clauses))
     } else {
         None
     })
@@ -564,6 +589,7 @@ fn string_query(
     property_name: &str,
     pr: &PropertyRestriction,
     binaries: &dyn BinaryContent,
+    limit: usize,
 ) -> Result<Option<Query>, QueryError> {
     let units = pr.value_units.as_deref();
     if pr.is_like {
@@ -615,17 +641,18 @@ fn string_query(
         let mut clauses = Vec::with_capacity(list.len());
         for value in list {
             let text = string_units(value, None, binaries)?;
-            clauses.push((term_query(term(property_name, &text)), Occur::Should));
+            let query = term_query(term(property_name, &text));
+            add_clause(&mut clauses, query, Occur::Should, limit)?;
         }
         Some(boolean(clauses))
     } else if pr.is_not_null_restriction() {
         Some(term_range(property_name, None, None, true, true))
     } else if let (true, Some(not)) = (pr.is_not, &pr.not) {
         let text = string_units(not, units, binaries)?;
-        Some(boolean(vec![(
-            term_query(term(property_name, &text)),
-            Occur::MustNot,
-        )]))
+        let mut clauses = Vec::with_capacity(1);
+        let query = term_query(term(property_name, &text));
+        add_clause(&mut clauses, query, Occur::MustNot, limit)?;
+        Some(boolean(clauses))
     } else {
         None
     })
@@ -728,6 +755,7 @@ fn create_node_name_query(
 fn reference_constraint(
     uuid: &[u16],
     reader: Option<RequestReader<'_, '_>>,
+    limit: usize,
 ) -> Result<Query, QueryError> {
     let Some(reader) = reader else {
         return Ok(term_query(term("*", uuid)));
@@ -736,12 +764,16 @@ fn reference_constraint(
         .view
         .indexed_fields()
         .map_err(|error| search_error(&error))?;
-    Ok(boolean(
-        fields
-            .iter()
-            .map(|field| (term_query(term(field, uuid)), Occur::Should))
-            .collect(),
-    ))
+    let mut clauses = Vec::new();
+    for field in fields.iter() {
+        add_clause(
+            &mut clauses,
+            term_query(term(field, uuid)),
+            Occur::Should,
+            limit,
+        )?;
+    }
+    Ok(boolean(clauses))
 }
 
 /// A reader failure as the query error: a refusal stays one (task 1348's

@@ -70,8 +70,10 @@
 mod tests;
 mod vectors;
 
+use super::spellcheck::java_error;
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
+use crate::index::lucene::analysis::custom::{AnalysisError, StreamStage, unsupported_rule};
 use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings, DEFAULT_MAXIMUM_FIELD_LENGTH};
 use crate::index::lucene::documents::rules::{IndexingRules, PropertyDefinition};
 use crate::index::lucene::search::api::{
@@ -108,6 +110,9 @@ enum Thrown {
     Java(&'static str, String),
     /// Reading the index failed, or Lucene threw (`TooManyClauses`).
     Search(SearchError),
+    /// The definition's analyzer threw while `MoreLikeThis` consumed it,
+    /// or froe cannot decide what it does.
+    Analysis(AnalysisError),
 }
 
 impl From<SearchError> for Thrown {
@@ -126,15 +131,27 @@ impl Thrown {
         )
     }
 
-    /// The exception the cursor sees: a refusal stays one; anything else is
-    /// the helper's wrapper `RuntimeException(message)`, which `loadDocs`
-    /// catches.
+    /// The exception the cursor sees: a refusal stays one; a
+    /// `java.lang.Error` of the analyzer passes the helper's `catch
+    /// (Exception e)` unchanged (and `loadDocs`' after it); anything else
+    /// is the helper's wrapper `RuntimeException(message)`, without its
+    /// cause, which `loadDocs` catches.
     fn into_query_error(self, message: String) -> QueryError {
         match &self {
             Self::Search(error) => {
                 refusal(error).unwrap_or_else(|| QueryError::new(RUNTIME_EXCEPTION, message))
             }
             Self::Java(..) => QueryError::new(RUNTIME_EXCEPTION, message),
+            Self::Analysis(AnalysisError::Java(exception)) => {
+                if exception.is_checked_or_runtime() {
+                    QueryError::new(RUNTIME_EXCEPTION, message)
+                } else {
+                    java_error(exception)
+                }
+            }
+            Self::Analysis(
+                AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason),
+            ) => QueryError::refused(unsupported_rule(reason), reason.clone()),
         }
     }
 }
@@ -644,11 +661,25 @@ impl<'a> MoreLikeThis<'a> {
         field: &str,
     ) -> Result<(), Thrown> {
         let stream = self.analyzer.tokens_units(field, text);
+        // What the consuming calls throw: `tokenStream`, `reset()`, the
+        // `incrementToken()` after the last token and `end()` — which runs
+        // after the `break` too; `close()` is
+        // `IOUtils.closeWhileHandlingException`, which swallows it.
+        let thrown = || match (&stream.failure, stream.failure_stage) {
+            (Some(_), StreamStage::Close) | (None, _) => Ok(()),
+            (Some(failure), _) => Err(Thrown::Analysis(failure.clone())),
+        };
         let mut token_count = 0i32;
         for token in &stream.tokens {
             token_count = token_count.wrapping_add(1);
             if token_count > self.max_num_tokens_parsed {
-                return Ok(());
+                // `break`, then `ts.end()`: a failure past this token is
+                // never reached, unless `end()` itself throws.
+                return if stream.failure_stage == StreamStage::End {
+                    thrown()
+                } else {
+                    Ok(())
+                };
             }
             if self.is_noise_word(&token.term_utf16) {
                 continue;
@@ -661,13 +692,8 @@ impl<'a> MoreLikeThis<'a> {
             }
         }
         // The loop calls `incrementToken` once more after the last token,
-        // which is where a failing analyzer throws.
-        if let Some(failure) = &stream.failure {
-            return Err(Thrown::Search(SearchError::Corrupt(format!(
-                "the analyzer threw: {failure:?}"
-            ))));
-        }
-        Ok(())
+        // which is where a failing analyzer throws, then `end()`.
+        thrown()
     }
 
     /// `isNoiseWord`: by `String.length()`, UTF-16 units.

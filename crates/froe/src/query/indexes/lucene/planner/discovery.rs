@@ -26,10 +26,11 @@ use crate::index::lucene::search::api::SearchError;
 use crate::index::lucene::search::reader::segment::index_error;
 use crate::index::lucene::search::reader::view::IndexReaderView;
 use crate::index::lucene::{INDEX_DATA_CHILD_NAME, SUGGEST_DATA_CHILD_NAME};
-use crate::index::{converting_strings, strict_string};
+use crate::index::strict_string;
 use crate::java::equals_ignore_case;
 use crate::java_hash::JavaHashSet;
 use crate::query::QueryError;
+use crate::query::indexes::property::stored::stored_strings;
 use crate::query::indexes::property::unreadable;
 use crate::query::model::index_api::QueryContext;
 use crate::regex::RegexError;
@@ -367,15 +368,31 @@ pub(crate) fn read_definition(
         }
     }
     let fulltext_enabled = rules.rules.iter().any(|rule| rule.fulltext_enabled);
-    let function_name = match reader.string(&state, "functionName")? {
+    // A single `BINARY` is read as `SegmentPropertyState.getValue(STRING)`
+    // reads it (an inline blob's UTF-8 text, an external one's
+    // `IllegalStateException`); anything else through `ConfigUtil`.
+    let string = |name: &str| -> Result<Option<String>, IndexError> {
+        match state.property(name)? {
+            Some(property) if is_single_binary(&property) => stored_strings(&state, &property)
+                .map(|mut values| values.pop())
+                .map_err(|error| constructor_error(path, error)),
+            _ => reader.string(&state, name),
+        }
+    };
+    let function_name = match string("functionName")? {
         Some(name) => Some(format!("{NATIVE_PREFIX}{name}")),
         None if fulltext_enabled => Some(format!("{NATIVE_PREFIX}{DEFAULT_FUNCTION_NAME}")),
         None => None,
     };
+    // `getOptionalValues(defn, name, Type.STRINGS, …)`: every value's
+    // `getValue(STRINGS)`, a `BINARY` one read as its stored text.
     let optional_strings = |name: &str| -> Result<Option<Vec<String>>, IndexError> {
-        Ok(state
+        state
             .property(name)?
-            .map(|property| converting_strings(Some(&property))))
+            .map(|property| {
+                stored_strings(&state, &property).map_err(|error| constructor_error(path, error))
+            })
+            .transpose()
     };
     let entry_count = match state.property("entryCount")? {
         Some(_) => Some(reader.long(&state, "entryCount", 0)?),
@@ -392,7 +409,7 @@ pub(crate) fn read_definition(
     Ok(Some(LuceneDefinition {
         path: path.to_owned(),
         tags: optional_strings("tags")?,
-        selection_policy: reader.string(&state, "selectionPolicy")?,
+        selection_policy: string("selectionPolicy")?,
         test_mode: reader.boolean(&state, "testMode", false)?,
         entry_count,
         // `LuceneIndexDefinition.getDefaultCostPerEntry`: 1.5 for V1.
@@ -406,13 +423,46 @@ pub(crate) fn read_definition(
         suggest_enabled: any_definition(|definition| definition.use_in_suggest),
         spellcheck_enabled: any_definition(|definition| definition.use_in_spellcheck),
         sync_property_definitions,
-        use_if_exists: reader.string(&state, "useIfExists")?,
+        use_if_exists: string("useIfExists")?,
         deprecated: reader.boolean(&state, "deprecated", false)?,
         function_name,
         fulltext_enabled,
         definition,
         rules,
     }))
+}
+
+/// Whether `property` is one `BINARY` value.
+fn is_single_binary(property: &crate::content::PropertyState) -> bool {
+    matches!(
+        property.values,
+        crate::content::node::PropertyValues::Single(
+            crate::content::property::PropertyValue::Binary(_)
+        )
+    )
+}
+
+/// A stored read's failure inside the definition's constructor: froe's
+/// refusal (an unreadable record among them) stays one; Oak's exception
+/// fails the constructor, which marks the index bad.
+fn constructor_error(path: &str, error: QueryError) -> IndexError {
+    match error.refusal {
+        Some(rule) => IndexError::Refused {
+            path: path.to_owned(),
+            rule,
+            reason: error.message,
+        },
+        None => IndexError::DefinitionRejected {
+            definition_path: path.to_owned(),
+            exception: error
+                .java_class
+                .rsplit('.')
+                .next()
+                .unwrap_or(&error.java_class)
+                .to_owned(),
+            details: error.message,
+        },
+    }
 }
 
 /// `FulltextIndexConstants.INDEX_RULES`.
@@ -553,6 +603,9 @@ fn search_failure(error: &SearchError, cx: &QueryContext<'_>) -> Result<(), Quer
         SearchError::NotBuilt(task) => Err(QueryError::not_built(task)),
         SearchError::Io(io) => match index_error(error) {
             Some(inner) => directory_failure(inner, cx),
+            // `OakDirectory.openInput`'s `FileNotFoundException`: a file the
+            // commit or `FindSegmentsFile` names has no node.
+            None if io.kind() == std::io::ErrorKind::NotFound => Ok(()),
             None => Err(unreadable(io)),
         },
         _ => Ok(()),

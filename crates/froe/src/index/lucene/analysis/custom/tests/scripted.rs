@@ -20,7 +20,7 @@
 //! set on a token after the first of its position.
 
 use super::super::chain::{AnalyzerComponents, AnalyzerKind, CustomAnalyzer, StreamStage};
-use super::super::error::{AnalysisResult, JavaException};
+use super::super::error::{AnalysisError, AnalysisResult, JavaException};
 use super::super::reader::CharStream;
 use super::super::stream::{Attributes, TokenStream};
 
@@ -29,9 +29,8 @@ use super::super::stream::{Attributes, TokenStream};
 struct Script {
     /// Where it throws, if anywhere.
     stage: Option<StreamStage>,
-    /// An `IOException("boom")` when true, else an
-    /// `IllegalStateException("boom")`.
-    checked: bool,
+    /// What it throws there.
+    failure: AnalysisError,
     /// The tokens' position increments.
     increments: Vec<i32>,
 }
@@ -41,12 +40,7 @@ impl Script {
         if self.stage != Some(stage) {
             return Ok(());
         }
-        Err(if self.checked {
-            JavaException::io("boom")
-        } else {
-            JavaException::illegal_state("boom")
-        }
-        .into())
+        Err(self.failure.clone())
     }
 }
 
@@ -112,10 +106,25 @@ pub(crate) fn scripted_analyzer(
     checked: bool,
     increments: Vec<i32>,
 ) -> CustomAnalyzer {
+    let failure = if checked {
+        JavaException::io("boom")
+    } else {
+        JavaException::illegal_state("boom")
+    };
+    scripted_failure(stage, failure.into(), increments)
+}
+
+/// [`scripted_analyzer`] throwing `failure` at `stage`: a
+/// `java.lang.Error`, or what froe refuses to decide.
+pub(crate) fn scripted_failure(
+    stage: Option<StreamStage>,
+    failure: AnalysisError,
+    increments: Vec<i32>,
+) -> CustomAnalyzer {
     CustomAnalyzer {
         kind: AnalyzerKind::Class(Box::new(Script {
             stage,
-            checked,
+            failure,
             increments,
         })),
     }

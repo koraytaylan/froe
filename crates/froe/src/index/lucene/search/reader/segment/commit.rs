@@ -7,7 +7,8 @@
 
 use std::io::{Cursor, Read};
 
-use super::{SearchDirectory, from_lucene};
+use super::{SearchDirectory, from_lucene, index_error};
+use crate::index::IndexError;
 use crate::index::lucene::read::{LuceneReadError, Reader};
 use crate::index::lucene::search::api::SearchError;
 use crate::index::lucene::segments::{
@@ -41,23 +42,25 @@ pub(crate) fn commit_file_name(generation: i64) -> String {
 }
 
 /// `FindSegmentsFile`'s `genB`: the generation a coherent `segments.gen`
-/// names, `-1` when the file is unlisted, cut short or its two copies
-/// disagree.
+/// names, `-1` when the file cannot be opened, is cut short or its two
+/// copies disagree.
+///
+/// Lucene opens it with `directory.openInput`, which Oak's `OakDirectory`
+/// answers by child node, listed or not, and ignores the `IOException`
+/// of a file that is absent or does not open (`catch (IOException e)`).
 ///
 /// # Errors
 ///
 /// A format other than `FORMAT_SEGMENTS_GEN_CURRENT`: Lucene raises
 /// `IndexFormatTooNewException`, a `CorruptIndexException` it rethrows
-/// rather than ignores, so the reader does not open. A listed file that
-/// cannot be opened fails as before.
-fn segments_gen_generation(
-    directory: &dyn SearchDirectory,
-    listing: &[String],
-) -> Result<i64, SearchError> {
-    if !listing.iter().any(|name| name == SEGMENTS_GEN_FILE_NAME) {
-        return Ok(-1);
-    }
-    let file = directory.open_file(SEGMENTS_GEN_FILE_NAME)?;
+/// rather than ignores, so the reader does not open. froe's refusal of a
+/// file it cannot read is kept.
+fn segments_gen_generation(directory: &dyn SearchDirectory) -> Result<i64, SearchError> {
+    let file = match directory.open_file(SEGMENTS_GEN_FILE_NAME) {
+        Ok(file) => file,
+        Err(error) if is_refusal(&error) => return Err(error),
+        Err(_) => return Ok(-1),
+    };
     let mut reader = Reader::new(file.reader(), SEGMENTS_GEN_FILE_NAME, file.length());
     // An `EOFException` (or any other plain `IOException`) is ignored.
     let Ok(format) = reader.read_int() else {
@@ -73,6 +76,14 @@ fn segments_gen_generation(
         return Ok(-1);
     };
     Ok(if first == second { first } else { -1 })
+}
+
+/// Whether `error` is froe's refusal rather than a Java `IOException`.
+fn is_refusal(error: &SearchError) -> bool {
+    matches!(
+        error,
+        SearchError::Refused { .. } | SearchError::NotBuilt(_)
+    ) || matches!(index_error(error), Some(IndexError::Refused { .. }))
 }
 
 /// `SegmentInfos.FindSegmentsFile.run(null)` over a directory that does
@@ -116,7 +127,7 @@ pub(crate) fn find_segments_file<T>(
         .filter_map(|name| generation_from_commit_file_name(name))
         .max()
         .unwrap_or(-1);
-    let generation = listed.max(segments_gen_generation(directory, &listing)?);
+    let generation = listed.max(segments_gen_generation(directory)?);
     if generation == -1 {
         return Ok(None);
     }
@@ -203,6 +214,53 @@ mod tests {
         fn open_file(&self, name: &str) -> Result<Box<dyn IndexFile + '_>, SearchError> {
             self.inner.open_file(name)
         }
+    }
+
+    /// A directory whose listing names files it does not hold, which fail
+    /// to open as Oak's `FileNotFoundException`.
+    struct Overlisted<'a> {
+        inner: &'a MemoryDirectory,
+        extra: &'a [&'a str],
+    }
+
+    impl SearchDirectory for Overlisted<'_> {
+        fn file_names(&self) -> Vec<String> {
+            let mut names = self.inner.file_names();
+            names.extend(self.extra.iter().map(|name| (*name).to_owned()));
+            names
+        }
+
+        fn open_file(&self, name: &str) -> Result<Box<dyn IndexFile + '_>, SearchError> {
+            self.inner.open_file(name)
+        }
+    }
+
+    /// `segments.gen` is opened by name whether or not the listing names
+    /// it, and a listed one that does not open is ignored (Lucene's
+    /// `catch (IOException e)` around `openInput`).
+    #[test]
+    fn segments_gen_is_opened_by_name_and_its_open_failure_ignored() {
+        // Unlisted and two ahead of the listing: it is still read, so the
+        // commit it names is tried, nothing falls back, and the open fails.
+        let directory = with_segments_gen(segments_gen(-2, 22, 22));
+        let hidden = [SEGMENTS_GEN_FILE_NAME];
+        let unlisted = Unlisted {
+            inner: &directory,
+            hidden: &hidden,
+        };
+        assert!(matches!(
+            opened_generation(&unlisted),
+            Err(SearchError::Io(_))
+        ));
+        // Listed but absent: ignored, and the listing's commit opens.
+        let mut directory = fixture("lucene-incremental/merge/20");
+        directory.files.remove(SEGMENTS_GEN_FILE_NAME);
+        let extra = [SEGMENTS_GEN_FILE_NAME];
+        let overlisted = Overlisted {
+            inner: &directory,
+            extra: &extra,
+        };
+        assert_eq!(opened_generation(&overlisted).expect("opens"), Some(20));
     }
 
     /// `merge/20` (generation 20, `segments_k`) with its `segments.gen`

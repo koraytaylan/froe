@@ -96,7 +96,20 @@ impl SearchDirectory for OakDirectory<'_> {
         OakDirectory::file_names(self).to_vec()
     }
 
+    /// `OakDirectory.openInput`: a name with no file node is its
+    /// `FileNotFoundException`, an `IOException` (its `[<index>] <name>`
+    /// message is only logged, so the name alone is kept).
     fn open_file(&self, name: &str) -> Result<Box<dyn IndexFile + '_>, SearchError> {
+        match self.has_file_node(name) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(SearchError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    name.to_owned(),
+                )));
+            }
+            Err(error) => return Err(SearchError::Io(std::io::Error::other(error))),
+        }
         match self.file(name) {
             Ok(file) => Ok(Box::new(file)),
             Err(error) => Err(SearchError::Io(std::io::Error::other(error))),
