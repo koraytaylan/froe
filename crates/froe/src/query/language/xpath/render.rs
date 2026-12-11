@@ -16,7 +16,6 @@ use std::rc::Rc;
 
 use super::iso9075;
 use super::tokenizer::{java_trim, message_text, units};
-use crate::java::unicode::character;
 use crate::query::QueryError;
 use crate::query::model::ast::QueryOptions;
 use crate::query::model::ast::Traversal;
@@ -91,12 +90,15 @@ impl Selectors {
 /// A shared `Expression`.
 pub(super) type Expr = Rc<Expression>;
 
-/// An `Expression` and the depth of its tree (the nesting bound).
+/// An `Expression` and the depth of its `and`/`or` tree (the tree bound).
 #[derive(Debug)]
 pub(super) struct Expression {
     /// What it is.
     pub(super) kind: Kind,
-    /// 1 for a leaf, else one more than its deepest child.
+    /// How many `and`/`or` operators lie on the deepest path from here:
+    /// a chain of n terms has n − 1. The other nodes — comparisons,
+    /// `not(…)`, functions and an `in(…)` list, whose items sit side by
+    /// side — add none: the parser's recursion bounds their nesting.
     pub(super) depth: usize,
 }
 
@@ -201,16 +203,18 @@ impl Expression {
             Kind::Function { params, .. } => params.iter().collect(),
             Kind::Cast { expr, .. } => vec![expr],
         };
-        let mut depth = 1 + children.iter().map(|child| child.depth).max().unwrap_or(0);
-        if let Kind::In { list, .. } = &kind {
-            depth = depth.max(
-                1 + list
-                    .borrow()
-                    .iter()
-                    .map(|item| item.depth)
-                    .max()
-                    .unwrap_or(0),
-            );
+        let mut depth = children.iter().map(|child| child.depth).max().unwrap_or(0);
+        match &kind {
+            Kind::Condition {
+                operator: "and" | "or",
+                ..
+            } => depth += 1,
+            Kind::In { list, .. } => {
+                // a flat list: its items side by side, not nested
+                let items = list.borrow().iter().map(|item| item.depth).max();
+                depth = depth.max(items.unwrap_or(0));
+            }
+            _ => {}
         }
         Rc::new(Self { kind, depth })
     }
@@ -648,20 +652,10 @@ fn parenthesised(text: Vec<u16>) -> Vec<u16> {
     out
 }
 
-/// `String.equalsIgnoreCase`, unit by unit: equal, or equal upper-cased,
-/// or equal lower-cased after upper-casing.
+/// `String.equalsIgnoreCase`: froe's shared port, which compares code
+/// point by code point.
 fn equals_ignore_case(a: &[u16], b: &[u16]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(&x, &y)| {
-            if x == y {
-                return true;
-            }
-            let (ux, uy) = (
-                character::to_upper_case(u32::from(x)),
-                character::to_upper_case(u32::from(y)),
-            );
-            ux == uy || character::to_lower_case(ux) == character::to_lower_case(uy)
-        })
+    crate::java::equals_ignore_case_utf16(a, b)
 }
 
 /// `SQL2Parser.escapeStringLiteral`: quoted, `'` doubled.
@@ -718,6 +712,10 @@ pub(super) struct Statement {
     /// than its deeper side. Oak's `UnionStatement.toString` and
     /// `optimize` recurse this deep.
     pub(super) union_depth: usize,
+    /// How many unions the statement holds, all levels together: the
+    /// image overflows its stack converting and parsing a statement of
+    /// 1024 union parts (task 1318, QL §13.5), however they nest.
+    pub(super) unions: usize,
     /// The length of the statement's SQL-2 text in UTF-16 units, kept as
     /// the conversion builds it (a plain statement whose text throws
     /// counts 0: rendering it again throws the same exception).
@@ -762,6 +760,7 @@ impl Statement {
     pub(super) fn union(s1: Self, s2: Self) -> Self {
         Self {
             union_depth: 1 + s1.union_depth.max(s2.union_depth),
+            unions: 1 + s1.unions + s2.unions,
             units: s1.units + UNION.len() + s2.units,
             body: Body::Union(Box::new(s1), Box::new(s2)),
             ..Self::default()

@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::request::native'
-status: planned
-merged_as: ""
+status: done
+merged_as: "8fdfe4d0"
 ---
 # Answer Native Queries
 

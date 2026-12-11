@@ -1,0 +1,38 @@
+# QI 8.5 F1-F3: the facets subtree of qi_auxiliary (fixtures.rs), 30 nodes
+open reindex
+doc /content/aux/facets/in/f00 m:tags=t00|t05|q"uote\u0001 t:a=0 t:b=0
+doc /content/aux/facets/in/f01 m:tags=t01|t06 t:a=1 t:b=1
+doc /content/aux/facets/in/f02 m:tags=t02|t07 t:a=2 t:b=2
+doc /content/aux/facets/in/f03 m:tags=t03|t08 t:a=0 t:b=3
+doc /content/aux/facets/in/f04 m:tags=t04|t09 t:a=1 t:b=0
+doc /content/aux/facets/in/f05 m:tags=t05|t10 t:a=2 t:b=1
+doc /content/aux/facets/in/f06 m:tags=t06|t11 t:a=0 t:b=2
+doc /content/aux/facets/in/f07 m:tags=t07|t00 t:a=1 t:b=3
+doc /content/aux/facets/in/f08 m:tags=t08|t01 t:a=2 t:b=0
+doc /content/aux/facets/in/f09 m:tags=t09|t02 t:a=0 t:b=1
+doc /content/aux/facets/in/f10 m:tags=t10|t03 t:a=1 t:b=2
+doc /content/aux/facets/in/f11 m:tags=t11|t04 t:a=2 t:b=3
+doc /content/aux/facets/in/f12 m:tags=t00|t05 t:a=0 t:b=0
+doc /content/aux/facets/in/f13 m:tags=t01|t06 t:a=1 t:b=1
+doc /content/aux/facets/in/f14 m:tags=t02|t07 t:a=2 t:b=2
+doc /content/aux/facets/in/f15 m:tags=t03|t08 t:a=0 t:b=3
+doc /content/aux/facets/in/f16 m:tags=t04|t09 t:a=1 t:b=0
+doc /content/aux/facets/in/f17 m:tags=t05|t10 t:a=2 t:b=1
+doc /content/aux/facets/in/f18 m:tags=t06|t11 t:a=0 t:b=2
+doc /content/aux/facets/in/f19 m:tags=t07|t00 t:a=1 t:b=3
+doc /content/aux/facets/out/f20 m:tags=t08|t01 t:a=2 t:b=0
+doc /content/aux/facets/out/f21 m:tags=t09|t02 t:a=0 t:b=1
+doc /content/aux/facets/out/f22 m:tags=t10|t03 t:a=1 t:b=2
+doc /content/aux/facets/out/f23 m:tags=t11|t04 t:a=2 t:b=3
+doc /content/aux/facets/out/f24 m:tags=t00|t05 t:a=0 t:b=0
+doc /content/aux/facets/out/f25 m:tags=t01|t06 t:a=1 t:b=1
+doc /content/aux/facets/out/f26 m:tags=t02|t07 t:a=2 t:b=2
+doc /content/aux/facets/out/f27 m:tags=t03|t08 t:a=0 t:b=3
+doc /content/aux/facets/out/f28 m:tags=t04|t09 t:a=1 t:b=0
+doc /content/aux/facets/out/f29 m:tags=t05|t10 t:a=2 t:b=1
+close 1000
+dump
+query tags rep:facet(tags) all
+query tags rep:facet(tags) term:a=1
+query tags rep:facet(tags) term:b=3
+query tags rep:facet(tags) term:a=9

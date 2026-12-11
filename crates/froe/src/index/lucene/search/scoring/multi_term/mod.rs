@@ -128,8 +128,9 @@ impl AcceptedTerms {
     /// [`SearchError::Parse`] with Java's message for what the query's
     /// constructor rejects (a malformed regular expression, a fuzzy
     /// distance outside 0–2, a negative prefix or expansion count, a
-    /// precision step below 1), and for a regular expression past froe's
-    /// nesting or automaton bounds.
+    /// precision step below 1); [`SearchError::Refused`] for a regular
+    /// expression past froe's nesting bound (`R-query-stack-depth`) or
+    /// automaton state bound (`R-query-heap`).
     pub(crate) fn of(query: &Query) -> Result<Option<Self>, SearchError> {
         let (field, acceptance) = match query {
             Query::Prefix { prefix, .. } => {
@@ -379,7 +380,17 @@ fn regexp_acceptance(bytes: &[u8]) -> Result<Acceptance, SearchError> {
     let units: Vec<u16> = term_text(bytes).encode_utf16().collect();
     let automaton = regexp::parse(&units)
         .and_then(|expression| expression.to_automaton())
-        .map_err(|error| SearchError::Parse(error.to_string()))?;
+        .map_err(|error| match error {
+            regexp::RegexpError::TooDeep => SearchError::Refused {
+                rule: "R-query-stack-depth",
+                message: error.to_string(),
+            },
+            regexp::RegexpError::TooComplex => SearchError::Refused {
+                rule: "R-query-heap",
+                message: error.to_string(),
+            },
+            _ => SearchError::Parse(error.to_string()),
+        })?;
     if automaton.is_empty() {
         return Ok(Acceptance::Nothing);
     }

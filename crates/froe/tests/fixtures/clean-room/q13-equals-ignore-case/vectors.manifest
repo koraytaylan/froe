@@ -1,0 +1,6 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE                      OUTPUT                                        ARGS
+EqualsIgnoreCaseProbe.java   equals-ignore-case-hand.tsv                   hand
+EqualsIgnoreCaseProbe.java   equals-ignore-case-classes.tsv.gz             classes
+EqualsIgnoreCaseProbe.java   equals-ignore-case-fuzz-seed-20261211.tsv.gz  fuzz 20261211 20000

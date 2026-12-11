@@ -248,12 +248,22 @@ pub(crate) enum Query {
         /// `getBoost()`.
         boost: f32,
     },
+    /// Java's `null` as a `BooleanClause`'s query, which `BooleanQuery.add`
+    /// accepts and `toString` prints as `null`. Only the classic parser
+    /// builds one: `QueryBuilder.createFieldQuery` over an unquoted text of
+    /// several positions whose first token has position increment 0 adds
+    /// its `currentQuery`, still `null`, to the first synonym group. Every
+    /// search of it throws the `NullPointerException` of rewriting that
+    /// clause ([`SearchError::NullPointer`]), which `loadDocs` swallows.
+    Null,
 }
 
 impl Query {
-    /// `getBoost()`.
+    /// `getBoost()`; [`Query::Null`], which no caller reads it of, answers
+    /// the default `1.0f`.
     pub(crate) fn boost(&self) -> f32 {
         match self {
+            Self::Null => 1.0,
             Self::Term { boost, .. }
             | Self::Boolean { boost, .. }
             | Self::Phrase { boost, .. }
@@ -292,6 +302,19 @@ pub(crate) enum SearchError {
     Parse(String),
     /// Behaviour whose task has not landed yet; names the task.
     NotBuilt(&'static str),
+    /// Input past one of froe's own bounds, refused by name (`R-query-…`)
+    /// where the image's JVM would run out of stack or heap at a point
+    /// froe cannot know (`SCOPE.md`); displays as `<rule>: <message>`.
+    Refused {
+        /// The refusal rule, `R-query-stack-depth` or `R-query-heap`.
+        rule: &'static str,
+        /// What was refused.
+        message: String,
+    },
+    /// A `NullPointerException` Lucene raises on a `null` it was handed;
+    /// the text says where (no message is reproduced: the JVM's helpful one
+    /// is never shown, `loadDocs` swallows it).
+    NullPointer(&'static str),
     /// Reading the index failed.
     Io(std::io::Error),
 }
@@ -305,6 +328,8 @@ impl fmt::Display for SearchError {
                 f.write_str(message)
             }
             Self::NotBuilt(task) => write!(f, "not built yet: {task}"),
+            Self::Refused { rule, message } => write!(f, "{rule}: {message}"),
+            Self::NullPointer(_) => f.write_str("java.lang.NullPointerException"),
             Self::Io(error) => write!(f, "reading the Lucene index failed: {error}"),
         }
     }
@@ -395,6 +420,178 @@ pub(crate) trait LeafReaderView {
     ) -> Result<Option<Box<dyn SortedSetValues + '_>>, SearchError>;
     /// `document(doc)`: every stored field of `doc`, in stored order.
     fn document(&self, doc: i32) -> Result<StoredDocument, SearchError>;
+
+    /// `terms(field).iterator().seekExact(term)` then `docs` or
+    /// `docsAndPositions` with `flags`: the term's postings and its
+    /// `docFreq` in this leaf (deleted documents counted), or `None` when
+    /// the leaf has no terms for the field or lacks the term — Lucene's
+    /// `null` `TermState`.
+    ///
+    /// Unlike [`TermsEnum::postings`], the postings borrow the leaf rather
+    /// than an enum, so a scorer can keep them (added by task 1346, whose
+    /// term and phrase scorers do). The default drains them through
+    /// [`Self::terms`] into memory; a reader overrides it to stream.
+    fn term_postings(
+        &self,
+        field: &str,
+        term: &[u8],
+        flags: PostingsFlags,
+    ) -> Result<Option<TermPostings<'_>>, SearchError> {
+        let Some(mut terms) = self.terms(field)? else {
+            return Ok(None);
+        };
+        if !terms.seek_exact(term)? {
+            return Ok(None);
+        }
+        let doc_freq = terms.doc_freq();
+        let buffered = BufferedPostings::drain(terms.postings(flags)?.as_mut(), flags)?;
+        Ok(Some(TermPostings {
+            doc_freq,
+            postings: Box::new(buffered),
+        }))
+    }
+
+    /// `getFieldInfos().fieldInfo(number)`: the field a
+    /// [`StoredDocument`] entry's number names, as `StoredFieldVisitor`
+    /// hands it on. Added by task 1363, whose `MoreLikeThis` reads a
+    /// document's stored fields by name; the default knows no field, and a
+    /// reader overrides it.
+    fn field_by_number(&self, number: i32) -> Option<&FieldInfo> {
+        let _ = number;
+        None
+    }
+
+    /// `numDocs()`: the live documents. Added by task 1363, for
+    /// `MoreLikeThis`'s `ir.numDocs()`. The default counts
+    /// [`Self::is_live`]; a reader overrides it with Lucene's own
+    /// `maxDoc - delCount`.
+    fn num_docs(&self) -> i32 {
+        let live = (0..self.max_doc()).filter(|&doc| self.is_live(doc)).count();
+        i32::try_from(live).unwrap_or(i32::MAX)
+    }
+}
+
+/// What [`LeafReaderView::term_postings`] answers.
+pub(crate) struct TermPostings<'a> {
+    /// The term's `docFreq` in the leaf, deleted documents included.
+    pub(crate) doc_freq: i32,
+    /// Its postings over the leaf's live documents.
+    pub(crate) postings: Box<dyn Postings + 'a>,
+}
+
+/// Postings read to the end into memory: the default
+/// [`LeafReaderView::term_postings`].
+struct BufferedPostings {
+    /// `(doc, freq, first index into positions)`, ascending.
+    documents: Vec<(i32, i32, usize)>,
+    /// `(position, startOffset, endOffset)` of every document, in order.
+    positions: Vec<(i32, i32, i32)>,
+    cost: i64,
+    /// Index into `documents`; `-1` before the first.
+    at: isize,
+    /// The next position's index into `positions`.
+    next_position: usize,
+    /// The current position's offsets.
+    offsets: (i32, i32),
+}
+
+impl BufferedPostings {
+    fn drain(postings: &mut dyn Postings, flags: PostingsFlags) -> Result<Self, SearchError> {
+        let cost = postings.cost();
+        let with_positions = flags >= PostingsFlags::Positions;
+        let mut documents = Vec::new();
+        let mut positions = Vec::new();
+        loop {
+            let doc = postings.next_doc()?;
+            if doc == NO_MORE_DOCS {
+                break;
+            }
+            let freq = postings.freq();
+            documents.push((doc, freq, positions.len()));
+            if with_positions {
+                for _ in 0..freq {
+                    let position = postings.next_position()?;
+                    positions.push((position, postings.start_offset(), postings.end_offset()));
+                }
+            }
+        }
+        Ok(Self {
+            documents,
+            positions,
+            cost,
+            at: -1,
+            next_position: 0,
+            offsets: (-1, -1),
+        })
+    }
+
+    fn current(&self) -> Option<&(i32, i32, usize)> {
+        usize::try_from(self.at)
+            .ok()
+            .and_then(|at| self.documents.get(at))
+    }
+
+    fn step(&mut self) -> i32 {
+        self.at += 1;
+        match self.current() {
+            Some(&(doc, _, first)) => {
+                self.next_position = first;
+                doc
+            }
+            None => NO_MORE_DOCS,
+        }
+    }
+}
+
+impl DocIdSetIterator for BufferedPostings {
+    fn doc_id(&self) -> i32 {
+        if self.at < 0 {
+            return -1;
+        }
+        self.current().map_or(NO_MORE_DOCS, |entry| entry.0)
+    }
+
+    fn next_doc(&mut self) -> Result<i32, SearchError> {
+        Ok(self.step())
+    }
+
+    fn advance(&mut self, target: i32) -> Result<i32, SearchError> {
+        loop {
+            let doc = self.step();
+            if doc >= target {
+                return Ok(doc);
+            }
+        }
+    }
+
+    fn cost(&self) -> i64 {
+        self.cost
+    }
+}
+
+impl Postings for BufferedPostings {
+    fn freq(&self) -> i32 {
+        self.current().map_or(0, |entry| entry.1)
+    }
+
+    fn next_position(&mut self) -> Result<i32, SearchError> {
+        let Some(&(position, start, end)) = self.positions.get(self.next_position) else {
+            return Err(SearchError::Corrupt(
+                "more positions asked than the postings hold".to_owned(),
+            ));
+        };
+        self.next_position += 1;
+        self.offsets = (start, end);
+        Ok(position)
+    }
+
+    fn start_offset(&self) -> i32 {
+        self.offsets.0
+    }
+
+    fn end_offset(&self) -> i32 {
+        self.offsets.1
+    }
 }
 
 /// `TermsEnum` over one field of one segment, in unsigned byte order.
@@ -508,13 +705,19 @@ pub(crate) trait Weight {
 }
 
 /// `Collector` (QI §5.5, §5.7).
+///
+/// Lucene's `setScorer(scorer)` hands the collector the scorer, which it
+/// keeps and asks for `score()` inside `collect`. A Rust collector cannot
+/// keep the `&mut` scorer the search loop drives, so `collect` receives it
+/// instead (task 1348 settled this): the searcher passes the scorer it has
+/// just moved to `doc`, as Lucene's `Scorer.score(Collector)` does after
+/// `setScorer(this)`.
 pub(crate) trait Collector {
     /// `setNextReader(context)`.
     fn set_next_reader(&mut self, leaf: &dyn LeafReaderView) -> Result<(), SearchError>;
-    /// `setScorer(scorer)`.
-    fn set_scorer(&mut self, scorer: &mut dyn Scorer);
-    /// `collect(doc)` for a segment-local `doc`.
-    fn collect(&mut self, doc: i32) -> Result<(), SearchError>;
+    /// `collect(doc)` for a segment-local `doc`; `scorer` is the scorer
+    /// `setScorer` would have handed over, positioned on `doc`.
+    fn collect(&mut self, doc: i32, scorer: &mut dyn Scorer) -> Result<(), SearchError>;
     /// `acceptsDocsOutOfOrder()`.
     fn accepts_docs_out_of_order(&self) -> bool;
 }

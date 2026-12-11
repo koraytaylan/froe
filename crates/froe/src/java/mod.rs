@@ -46,7 +46,7 @@ pub(crate) mod unicode;
 mod url_encoder;
 
 pub(crate) use break_iterator::BreakIterator;
-pub(crate) use casing::to_lower_case;
+pub(crate) use casing::{equals_ignore_case, equals_ignore_case_utf16, to_lower_case};
 pub(crate) use floating::*;
 pub(crate) use iso8601::*;
 pub(crate) use net::is_valid_java_uri;

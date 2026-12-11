@@ -1,0 +1,335 @@
+fail:none:io:0	classic	x	= 	bool[coord,0]()
+fail:none:io:0	classic	"x"	= 	bool[coord,0]()
+fail:none:io:0	classic	x y	= 	bool[coord,0]()
+fail:none:io:0	classic	+x -y	= 	bool[coord,0]()
+fail:none:io:0	standard	x	= 	bool[coord,0]()
+fail:none:io:0	standard	"x"	= 	bool[coord,0]()
+fail:none:io:0	standard	x y	= 	bool[coord,0]()
+fail:none:io:0	phrase	x	= null
+fail:none:io:0	suggest	x	= 	bool[coord,0]()
+fail:none:io:1	classic	x	= t0	term(|t0)
+fail:none:io:1	classic	"x"	= t0	term(|t0)
+fail:none:io:1	classic	x y	= t0 t0	bool[coord,0](SHOULD term(|t0), SHOULD term(|t0))
+fail:none:io:1	classic	+x -y	= +t0 -t0	bool[coord,0](MUST term(|t0), MUST_NOT term(|t0))
+fail:none:io:1	standard	x	= :fulltext:t0	term(:fulltext|t0)
+fail:none:io:1	standard	"x"	= :fulltext:t0	term(:fulltext|t0)
+fail:none:io:1	standard	x y	= +:fulltext:t0 +:fulltext:t0	bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t0))
+fail:none:io:1	phrase	x	= :fulltext:t0	term(:fulltext|t0)
+fail:none:io:1	suggest	x	= :suggest:t0	term(:suggest|t0)
+fail:none:io:2	classic	x	= t0 t1	bool[coord,0](SHOULD term(|t0), SHOULD term(|t1))
+fail:none:io:2	classic	"x"	= "t0 t1"	phrase[0](|t0@0, |t1@1)
+fail:none:io:2	classic	x y	= (t0 t1) (t0 t1)	bool[coord,0](SHOULD bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)), SHOULD bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)))
+fail:none:io:2	classic	+x -y	= +(t0 t1) -(t0 t1)	bool[coord,0](MUST bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)), MUST_NOT bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)))
+fail:none:io:2	standard	x	= +:fulltext:t0 +:fulltext:t1	bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1))
+fail:none:io:2	standard	"x"	= :fulltext:"t0 t1"	phrase[0](:fulltext|t0@0, :fulltext|t1@1)
+fail:none:io:2	standard	x y	= +(+:fulltext:t0 +:fulltext:t1) +(+:fulltext:t0 +:fulltext:t1)	bool[coord,0](MUST bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1)), MUST bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1)))
+fail:none:io:2	phrase	x	= :fulltext:"t0 t1"	phrase[0](:fulltext|t0@0, :fulltext|t1@1)
+fail:none:io:2	suggest	x	= :suggest:"t0 t1"	phrase[0](:suggest|t0@0, :suggest|t1@1)
+fail:reset:io:0	classic	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:0	classic	"x"	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:0	classic	x y	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:0	classic	+x -y	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:0	standard	x	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:0	standard	"x"	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:0	standard	x y	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:0	phrase	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:0	suggest	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:1	classic	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:1	classic	"x"	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:1	classic	x y	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:1	classic	+x -y	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:1	standard	x	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:1	standard	"x"	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:1	standard	x y	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:1	phrase	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:1	suggest	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:2	classic	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:2	classic	"x"	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:2	classic	x y	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:2	classic	+x -y	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:2	standard	x	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:2	standard	"x"	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:2	standard	x y	! java.lang.RuntimeException: java.io.IOException: boom | java.io.IOException: boom
+fail:reset:io:2	phrase	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:io:2	suggest	x	! java.lang.RuntimeException: Error analyzing query text | java.io.IOException: boom
+fail:reset:runtime:0	classic	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	classic	"x"	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	classic	x y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	standard	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	standard	"x"	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	standard	x y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	phrase	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:0	suggest	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	classic	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	classic	"x"	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	classic	x y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	standard	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	standard	"x"	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	standard	x y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	phrase	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:1	suggest	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	classic	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	classic	"x"	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	classic	x y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	standard	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	standard	"x"	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	standard	x y	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	phrase	x	! java.lang.IllegalStateException: boom
+fail:reset:runtime:2	suggest	x	! java.lang.IllegalStateException: boom
+fail:increment:io:0	classic	x	= 	bool[coord,0]()
+fail:increment:io:0	classic	"x"	= 	bool[coord,0]()
+fail:increment:io:0	classic	x y	= 	bool[coord,0]()
+fail:increment:io:0	classic	+x -y	= 	bool[coord,0]()
+fail:increment:io:0	standard	x	= 	bool[coord,0]()
+fail:increment:io:0	standard	"x"	= 	bool[coord,0]()
+fail:increment:io:0	standard	x y	= 	bool[coord,0]()
+fail:increment:io:0	phrase	x	= null
+fail:increment:io:0	suggest	x	= 	bool[coord,0]()
+fail:increment:io:1	classic	x	= 	bool[coord,0]()
+fail:increment:io:1	classic	"x"	= 	bool[coord,0]()
+fail:increment:io:1	classic	x y	= 	bool[coord,0]()
+fail:increment:io:1	classic	+x -y	= 	bool[coord,0]()
+fail:increment:io:1	standard	x	= 	bool[coord,0]()
+fail:increment:io:1	standard	"x"	= 	bool[coord,0]()
+fail:increment:io:1	standard	x y	= 	bool[coord,0]()
+fail:increment:io:1	phrase	x	= null
+fail:increment:io:1	suggest	x	= 	bool[coord,0]()
+fail:increment:io:2	classic	x	= 	bool[coord,0]()
+fail:increment:io:2	classic	"x"	= 	bool[coord,0]()
+fail:increment:io:2	classic	x y	= 	bool[coord,0]()
+fail:increment:io:2	classic	+x -y	= 	bool[coord,0]()
+fail:increment:io:2	standard	x	= 	bool[coord,0]()
+fail:increment:io:2	standard	"x"	= 	bool[coord,0]()
+fail:increment:io:2	standard	x y	= 	bool[coord,0]()
+fail:increment:io:2	phrase	x	= null
+fail:increment:io:2	suggest	x	= 	bool[coord,0]()
+fail:increment:runtime:0	classic	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	classic	"x"	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	classic	x y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	standard	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	standard	"x"	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	standard	x y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	phrase	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:0	suggest	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	classic	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	classic	"x"	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	classic	x y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	standard	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	standard	"x"	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	standard	x y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	phrase	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:1	suggest	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	classic	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	classic	"x"	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	classic	x y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	standard	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	standard	"x"	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	standard	x y	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	phrase	x	! java.lang.IllegalStateException: boom
+fail:increment:runtime:2	suggest	x	! java.lang.IllegalStateException: boom
+fail:end:io:0	classic	x	= 	bool[coord,0]()
+fail:end:io:0	classic	"x"	= 	bool[coord,0]()
+fail:end:io:0	classic	x y	= 	bool[coord,0]()
+fail:end:io:0	classic	+x -y	= 	bool[coord,0]()
+fail:end:io:0	standard	x	= 	bool[coord,0]()
+fail:end:io:0	standard	"x"	= 	bool[coord,0]()
+fail:end:io:0	standard	x y	= 	bool[coord,0]()
+fail:end:io:0	phrase	x	= null
+fail:end:io:0	suggest	x	= 	bool[coord,0]()
+fail:end:io:1	classic	x	= 	bool[coord,0]()
+fail:end:io:1	classic	"x"	= 	bool[coord,0]()
+fail:end:io:1	classic	x y	= 	bool[coord,0]()
+fail:end:io:1	classic	+x -y	= 	bool[coord,0]()
+fail:end:io:1	standard	x	= 	bool[coord,0]()
+fail:end:io:1	standard	"x"	= 	bool[coord,0]()
+fail:end:io:1	standard	x y	= 	bool[coord,0]()
+fail:end:io:1	phrase	x	= null
+fail:end:io:1	suggest	x	= 	bool[coord,0]()
+fail:end:io:2	classic	x	= 	bool[coord,0]()
+fail:end:io:2	classic	"x"	= 	bool[coord,0]()
+fail:end:io:2	classic	x y	= 	bool[coord,0]()
+fail:end:io:2	classic	+x -y	= 	bool[coord,0]()
+fail:end:io:2	standard	x	= 	bool[coord,0]()
+fail:end:io:2	standard	"x"	= 	bool[coord,0]()
+fail:end:io:2	standard	x y	= 	bool[coord,0]()
+fail:end:io:2	phrase	x	= null
+fail:end:io:2	suggest	x	= 	bool[coord,0]()
+fail:end:runtime:0	classic	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	classic	"x"	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	classic	x y	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	standard	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	standard	"x"	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	standard	x y	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	phrase	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:0	suggest	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	classic	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	classic	"x"	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	classic	x y	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	standard	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	standard	"x"	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	standard	x y	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	phrase	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:1	suggest	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	classic	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	classic	"x"	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	classic	x y	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	standard	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	standard	"x"	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	standard	x y	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	phrase	x	! java.lang.IllegalStateException: boom
+fail:end:runtime:2	suggest	x	! java.lang.IllegalStateException: boom
+fail:close:io:0	classic	x	= 	bool[coord,0]()
+fail:close:io:0	classic	"x"	= 	bool[coord,0]()
+fail:close:io:0	classic	x y	= 	bool[coord,0]()
+fail:close:io:0	classic	+x -y	= 	bool[coord,0]()
+fail:close:io:0	standard	x	= 	bool[coord,0]()
+fail:close:io:0	standard	"x"	= 	bool[coord,0]()
+fail:close:io:0	standard	x y	= 	bool[coord,0]()
+fail:close:io:0	phrase	x	= null
+fail:close:io:0	suggest	x	= 	bool[coord,0]()
+fail:close:io:1	classic	x	= t0	term(|t0)
+fail:close:io:1	classic	"x"	= t0	term(|t0)
+fail:close:io:1	classic	x y	= t0 t0	bool[coord,0](SHOULD term(|t0), SHOULD term(|t0))
+fail:close:io:1	classic	+x -y	= +t0 -t0	bool[coord,0](MUST term(|t0), MUST_NOT term(|t0))
+fail:close:io:1	standard	x	= :fulltext:t0	term(:fulltext|t0)
+fail:close:io:1	standard	"x"	= :fulltext:t0	term(:fulltext|t0)
+fail:close:io:1	standard	x y	= +:fulltext:t0 +:fulltext:t0	bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t0))
+fail:close:io:1	phrase	x	= :fulltext:t0	term(:fulltext|t0)
+fail:close:io:1	suggest	x	= :suggest:t0	term(:suggest|t0)
+fail:close:io:2	classic	x	= t0 t1	bool[coord,0](SHOULD term(|t0), SHOULD term(|t1))
+fail:close:io:2	classic	"x"	= "t0 t1"	phrase[0](|t0@0, |t1@1)
+fail:close:io:2	classic	x y	= (t0 t1) (t0 t1)	bool[coord,0](SHOULD bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)), SHOULD bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)))
+fail:close:io:2	classic	+x -y	= +(t0 t1) -(t0 t1)	bool[coord,0](MUST bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)), MUST_NOT bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)))
+fail:close:io:2	standard	x	= +:fulltext:t0 +:fulltext:t1	bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1))
+fail:close:io:2	standard	"x"	= :fulltext:"t0 t1"	phrase[0](:fulltext|t0@0, :fulltext|t1@1)
+fail:close:io:2	standard	x y	= +(+:fulltext:t0 +:fulltext:t1) +(+:fulltext:t0 +:fulltext:t1)	bool[coord,0](MUST bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1)), MUST bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1)))
+fail:close:io:2	phrase	x	= :fulltext:"t0 t1"	phrase[0](:fulltext|t0@0, :fulltext|t1@1)
+fail:close:io:2	suggest	x	= :suggest:"t0 t1"	phrase[0](:suggest|t0@0, :suggest|t1@1)
+fail:close:runtime:0	classic	x	= 	bool[coord,0]()
+fail:close:runtime:0	classic	"x"	= 	bool[coord,0]()
+fail:close:runtime:0	classic	x y	= 	bool[coord,0]()
+fail:close:runtime:0	classic	+x -y	= 	bool[coord,0]()
+fail:close:runtime:0	standard	x	= 	bool[coord,0]()
+fail:close:runtime:0	standard	"x"	= 	bool[coord,0]()
+fail:close:runtime:0	standard	x y	= 	bool[coord,0]()
+fail:close:runtime:0	phrase	x	= null
+fail:close:runtime:0	suggest	x	= 	bool[coord,0]()
+fail:close:runtime:1	classic	x	= t0	term(|t0)
+fail:close:runtime:1	classic	"x"	= t0	term(|t0)
+fail:close:runtime:1	classic	x y	= t0 t0	bool[coord,0](SHOULD term(|t0), SHOULD term(|t0))
+fail:close:runtime:1	classic	+x -y	= +t0 -t0	bool[coord,0](MUST term(|t0), MUST_NOT term(|t0))
+fail:close:runtime:1	standard	x	= :fulltext:t0	term(:fulltext|t0)
+fail:close:runtime:1	standard	"x"	= :fulltext:t0	term(:fulltext|t0)
+fail:close:runtime:1	standard	x y	= +:fulltext:t0 +:fulltext:t0	bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t0))
+fail:close:runtime:1	phrase	x	= :fulltext:t0	term(:fulltext|t0)
+fail:close:runtime:1	suggest	x	= :suggest:t0	term(:suggest|t0)
+fail:close:runtime:2	classic	x	= t0 t1	bool[coord,0](SHOULD term(|t0), SHOULD term(|t1))
+fail:close:runtime:2	classic	"x"	= "t0 t1"	phrase[0](|t0@0, |t1@1)
+fail:close:runtime:2	classic	x y	= (t0 t1) (t0 t1)	bool[coord,0](SHOULD bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)), SHOULD bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)))
+fail:close:runtime:2	classic	+x -y	= +(t0 t1) -(t0 t1)	bool[coord,0](MUST bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)), MUST_NOT bool[coord,0](SHOULD term(|t0), SHOULD term(|t1)))
+fail:close:runtime:2	standard	x	= +:fulltext:t0 +:fulltext:t1	bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1))
+fail:close:runtime:2	standard	"x"	= :fulltext:"t0 t1"	phrase[0](:fulltext|t0@0, :fulltext|t1@1)
+fail:close:runtime:2	standard	x y	= +(+:fulltext:t0 +:fulltext:t1) +(+:fulltext:t0 +:fulltext:t1)	bool[coord,0](MUST bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1)), MUST bool[coord,0](MUST term(:fulltext|t0), MUST term(:fulltext|t1)))
+fail:close:runtime:2	phrase	x	= :fulltext:"t0 t1"	phrase[0](:fulltext|t0@0, :fulltext|t1@1)
+fail:close:runtime:2	suggest	x	= :suggest:"t0 t1"	phrase[0](:suggest|t0@0, :suggest|t1@1)
+fail:open:runtime:2	classic	x	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	classic	"x"	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	classic	x y	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	classic	+x -y	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	standard	x	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	standard	"x"	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	standard	x y	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	phrase	x	! java.lang.IllegalStateException: boom
+fail:open:runtime:2	suggest	x	! java.lang.IllegalStateException: boom
+incs:0,1	classic	x	= t0 t1	bool[nocoord,0](SHOULD term(|t0), SHOULD term(|t1))
+incs:0,1	classic	"x"	= t0 t1	bool[nocoord,0](SHOULD term(|t0), SHOULD term(|t1))
+incs:0,1	standard	x	= :fulltext:t0 :fulltext:t1	bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1))
+incs:0,1	standard	"x"	= :fulltext:t0 :fulltext:t1	bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1))
+incs:0,1	phrase	x	= :fulltext:t0 :fulltext:t1	bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1))
+incs:0,1	suggest	x	= :suggest:t0 :suggest:t1	bool[nocoord,0](SHOULD term(:suggest|t0), SHOULD term(:suggest|t1))
+incs:0,0	classic	x	= (null t0 t1)	bool[coord,0](SHOULD bool[nocoord,0](SHOULD null, SHOULD term(|t0), SHOULD term(|t1)))
+incs:0,0	classic	"x"	= "(t0 t1)"	multi[0](-1:{|t0, |t1})
+incs:0,0	standard	x	! java.lang.IllegalArgumentException: This node does not support this action.
+incs:0,0	standard	"x"	= :fulltext:"(t0 t1)"	multi[0](-1:{:fulltext|t0, :fulltext|t1})
+incs:0,0	phrase	x	= :fulltext:"(t0 t1)"	multi[0](-1:{:fulltext|t0, :fulltext|t1})
+incs:0,0	suggest	x	= :suggest:"(t0 t1)"	multi[0](-1:{:suggest|t0, :suggest|t1})
+incs:0,2	classic	x	= (null t0) t1	bool[coord,0](SHOULD bool[nocoord,0](SHOULD null, SHOULD term(|t0)), SHOULD term(|t1))
+incs:0,2	classic	"x"	= "t0 ? t1"	multi[0](-1:{|t0}, 1:{|t1})
+incs:0,2	standard	x	! java.lang.IllegalArgumentException: This node does not support this action.
+incs:0,2	standard	"x"	= :fulltext:"t0 ? t1"	multi[0](-1:{:fulltext|t0}, 1:{:fulltext|t1})
+incs:0,2	phrase	x	= :fulltext:"t0 ? t1"	multi[0](-1:{:fulltext|t0}, 1:{:fulltext|t1})
+incs:0,2	suggest	x	= :suggest:"t0 ? t1"	multi[0](-1:{:suggest|t0}, 1:{:suggest|t1})
+incs:0,1,1	classic	x	= (null t0) t1 t2	bool[coord,0](SHOULD bool[nocoord,0](SHOULD null, SHOULD term(|t0)), SHOULD term(|t1), SHOULD term(|t2))
+incs:0,1,1	classic	"x"	= "t0 t1 t2"	multi[0](-1:{|t0}, 0:{|t1}, 1:{|t2})
+incs:0,1,1	standard	x	! java.lang.IllegalArgumentException: This node does not support this action.
+incs:0,1,1	standard	"x"	= :fulltext:"t0 t1 t2"	multi[0](-1:{:fulltext|t0}, 0:{:fulltext|t1}, 1:{:fulltext|t2})
+incs:0,1,1	phrase	x	= :fulltext:"t0 t1 t2"	multi[0](-1:{:fulltext|t0}, 0:{:fulltext|t1}, 1:{:fulltext|t2})
+incs:0,1,1	suggest	x	= :suggest:"t0 t1 t2"	multi[0](-1:{:suggest|t0}, 0:{:suggest|t1}, 1:{:suggest|t2})
+incs:0,1,0	classic	x	= t0 t1 t2	bool[nocoord,0](SHOULD term(|t0), SHOULD term(|t1), SHOULD term(|t2))
+incs:0,1,0	classic	"x"	= t0 t1 t2	bool[nocoord,0](SHOULD term(|t0), SHOULD term(|t1), SHOULD term(|t2))
+incs:0,1,0	standard	x	= :fulltext:t0 :fulltext:t1 :fulltext:t2	bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1), SHOULD term(:fulltext|t2))
+incs:0,1,0	standard	"x"	= :fulltext:t0 :fulltext:t1 :fulltext:t2	bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1), SHOULD term(:fulltext|t2))
+incs:0,1,0	phrase	x	= :fulltext:t0 :fulltext:t1 :fulltext:t2	bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1), SHOULD term(:fulltext|t2))
+incs:0,1,0	suggest	x	= :suggest:t0 :suggest:t1 :suggest:t2	bool[nocoord,0](SHOULD term(:suggest|t0), SHOULD term(:suggest|t1), SHOULD term(:suggest|t2))
+incs:1,0,2	classic	x	= (t0 t1) t2	bool[coord,0](SHOULD bool[nocoord,0](SHOULD term(|t0), SHOULD term(|t1)), SHOULD term(|t2))
+incs:1,0,2	classic	"x"	= "(t0 t1) ? t2"	multi[0](0:{|t0, |t1}, 2:{|t2})
+incs:1,0,2	standard	x	= +(:fulltext:t0 :fulltext:t1) +:fulltext:t2	bool[coord,0](MUST bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1)), MUST term(:fulltext|t2))
+incs:1,0,2	standard	"x"	= :fulltext:"(t0 t1) ? t2"	multi[0](0:{:fulltext|t0, :fulltext|t1}, 2:{:fulltext|t2})
+incs:1,0,2	phrase	x	= :fulltext:"(t0 t1) ? t2"	multi[0](0:{:fulltext|t0, :fulltext|t1}, 2:{:fulltext|t2})
+incs:1,0,2	suggest	x	= :suggest:"(t0 t1) ? t2"	multi[0](0:{:suggest|t0, :suggest|t1}, 2:{:suggest|t2})
+incs:0	classic	x	= t0	term(|t0)
+incs:0	classic	"x"	= t0	term(|t0)
+incs:0	standard	x	= :fulltext:t0	term(:fulltext|t0)
+incs:0	standard	"x"	= :fulltext:t0	term(:fulltext|t0)
+incs:0	phrase	x	= :fulltext:t0	term(:fulltext|t0)
+incs:0	suggest	x	= :suggest:t0	term(:suggest|t0)
+incs:2,0	classic	x	= (t0 t1)	bool[coord,0](SHOULD bool[nocoord,0](SHOULD term(|t0), SHOULD term(|t1)))
+incs:2,0	classic	"x"	= "(t0 t1)"	multi[0](1:{|t0, |t1})
+incs:2,0	standard	x	= +(:fulltext:t0 :fulltext:t1)	bool[coord,0](MUST bool[nocoord,0](SHOULD term(:fulltext|t0), SHOULD term(:fulltext|t1)))
+incs:2,0	standard	"x"	= :fulltext:"(t0 t1)"	multi[0](1:{:fulltext|t0, :fulltext|t1})
+incs:2,0	phrase	x	= :fulltext:"(t0 t1)"	multi[0](1:{:fulltext|t0, :fulltext|t1})
+incs:2,0	suggest	x	= :suggest:"(t0 t1)"	multi[0](1:{:suggest|t0, :suggest|t1})
+syn-ngram	classic	a	= bb	term(|bb)
+syn-ngram	standard	a	= :fulltext:bb	term(:fulltext|bb)
+syn-ngram	classic	a-cc	= bb cc	bool[coord,0](SHOULD term(|bb), SHOULD term(|cc))
+syn-ngram	standard	a-cc	= +:fulltext:bb +:fulltext:cc	bool[coord,0](MUST term(:fulltext|bb), MUST term(:fulltext|cc))
+syn-ngram	classic	a-cc-dd	= bb cc dd	bool[coord,0](SHOULD term(|bb), SHOULD term(|cc), SHOULD term(|dd))
+syn-ngram	standard	a-cc-dd	= +:fulltext:bb +:fulltext:cc +:fulltext:dd	bool[coord,0](MUST term(:fulltext|bb), MUST term(:fulltext|cc), MUST term(:fulltext|dd))
+syn-ngram	classic	cc-dd	= cc dd	bool[coord,0](SHOULD term(|cc), SHOULD term(|dd))
+syn-ngram	standard	cc-dd	= +:fulltext:cc +:fulltext:dd	bool[coord,0](MUST term(:fulltext|cc), MUST term(:fulltext|dd))
+syn-ngram	classic	a-cc-a	= bb cc bb	bool[coord,0](SHOULD term(|bb), SHOULD term(|cc), SHOULD term(|bb))
+syn-ngram	standard	a-cc-a	= +:fulltext:bb +:fulltext:cc +:fulltext:bb	bool[coord,0](MUST term(:fulltext|bb), MUST term(:fulltext|cc), MUST term(:fulltext|bb))
+syn-ngram	classic	"a cc dd"	= "bb cc dd"	phrase[0](|bb@0, |cc@1, |dd@2)
+syn-ngram	standard	"a cc dd"	= :fulltext:"bb cc dd"	phrase[0](:fulltext|bb@0, :fulltext|cc@1, :fulltext|dd@2)
+syn-ngram	classic	"a cc"	= "bb cc"	phrase[0](|bb@0, |cc@1)
+syn-ngram	standard	"a cc"	= :fulltext:"bb cc"	phrase[0](:fulltext|bb@0, :fulltext|cc@1)
+syn-ngram	classic	a cc dd	= bb cc dd	bool[coord,0](SHOULD term(|bb), SHOULD term(|cc), SHOULD term(|dd))
+syn-ngram	standard	a cc dd	= +:fulltext:bb +:fulltext:cc +:fulltext:dd	bool[coord,0](MUST term(:fulltext|bb), MUST term(:fulltext|cc), MUST term(:fulltext|dd))
+syn-ngram	classic	field:a-cc-dd^2	= (field:bb field:cc field:dd)^2.0	bool[coord,0](SHOULD term(field|bb), SHOULD term(field|cc), SHOULD term(field|dd))^2.0
+syn-ngram	standard	field:a-cc-dd^2	= (+field:bb +field:cc +field:dd)^2.0	bool[coord,0](MUST term(field|bb), MUST term(field|cc), MUST term(field|dd))^2.0
+syn-ngram	classic	+a-cc-dd x	= +(bb cc dd)	bool[coord,0](MUST bool[coord,0](SHOULD term(|bb), SHOULD term(|cc), SHOULD term(|dd)))
+syn-ngram	standard	+a-cc-dd x	= +(+:fulltext:bb +:fulltext:cc +:fulltext:dd)	bool[coord,0](MUST bool[coord,0](MUST term(:fulltext|bb), MUST term(:fulltext|cc), MUST term(:fulltext|dd)))
+syn-ngram	phrase	a	= :fulltext:bb	term(:fulltext|bb)
+syn-ngram	suggest	a	= :suggest:bb	term(:suggest|bb)
+syn-ngram	phrase	a cc	= :fulltext:"bb cc"	phrase[0](:fulltext|bb@0, :fulltext|cc@1)
+syn-ngram	suggest	a cc	= :suggest:"bb cc"	phrase[0](:suggest|bb@0, :suggest|cc@1)
+syn-ngram	phrase	a cc dd	= :fulltext:"bb cc dd"	phrase[0](:fulltext|bb@0, :fulltext|cc@1, :fulltext|dd@2)
+syn-ngram	suggest	a cc dd	= :suggest:"bb cc dd"	phrase[0](:suggest|bb@0, :suggest|cc@1, :suggest|dd@2)
+syn-ngram	phrase	a-cc-dd	= :fulltext:"bb cc dd"	phrase[0](:fulltext|bb@0, :fulltext|cc@1, :fulltext|dd@2)
+syn-ngram	suggest	a-cc-dd	= :suggest:"bb cc dd"	phrase[0](:suggest|bb@0, :suggest|cc@1, :suggest|dd@2)
+syn-ngram	phrase	cc dd	= :fulltext:"cc dd"	phrase[0](:fulltext|cc@0, :fulltext|dd@1)
+syn-ngram	suggest	cc dd	= :suggest:"cc dd"	phrase[0](:suggest|cc@0, :suggest|dd@1)
+syn-ngram	tokens	a	~ bb/1
+syn-ngram	tokens	a-cc	~ bb/1 cc/1
+syn-ngram	tokens	cc-a	~ cc/1 bb/1
+syn-ngram	tokens	a-a	~ bb/1 bb/1
+# end

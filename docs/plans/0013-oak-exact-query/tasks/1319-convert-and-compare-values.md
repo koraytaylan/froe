@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::model::values'
-status: planned
-merged_as: ""
+status: done
+merged_as: "25de06fb"
 ---
 # Convert And Compare Values
 

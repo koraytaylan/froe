@@ -17,6 +17,8 @@ use crate::java_hash::GenericJavaHashSet;
 
 use super::values::{PropertyType, PropertyValue};
 
+mod text;
+
 /// A parsed statement: one query, or a union of two (QL §4.1).
 #[expect(
     clippy::large_enum_variant,

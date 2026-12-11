@@ -1,6 +1,8 @@
 //! `String.toLowerCase(Locale)` for the locales froe lower-cases with:
 //! `ROOT`, `de_DE`, `fr_FR`, `nl_NL` and `pt_BR`, which all behave alike
-//! (as does the image's default locale, for `String.toLowerCase()`).
+//! (as does the image's default locale, for `String.toLowerCase()`); and
+//! `String.equalsIgnoreCase` ([`equals_ignore_case`], probe corpus
+//! `tests/fixtures/clean-room/q13-equals-ignore-case/`).
 //!
 //! Spec: `docs/clean-room/spec-java-string-character.md` §3. Public
 //! references: the Java SE 21 Javadoc of `String.toLowerCase(Locale)` and
@@ -101,6 +103,54 @@ const OTHER_CASED: [(u32, u32); 8] = [
     (0x2160, 0x217F),
     (0x24B6, 0x24E9),
 ];
+
+/// `left.equalsIgnoreCase(right)` over UTF-16 units.
+///
+/// The same length in units, and then, code point by code point (an
+/// unpaired surrogate is its own value), each pair identical, or equal
+/// under `Character.toUpperCase(int)`, or equal under
+/// `Character.toLowerCase(int)` of those upper-case forms. A code point and
+/// every point it folds with have the same width (no case class spans the
+/// BMP and the supplementary planes), so both sides stay aligned. Probe
+/// corpus: `tests/fixtures/clean-room/q13-equals-ignore-case/`.
+pub(crate) fn equals_ignore_case_utf16(left: &[u16], right: &[u16]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < left.len() {
+        let (first, width) = point_at(left, at);
+        let (second, other_width) = point_at(right, at);
+        if width != other_width || !points_equal_ignoring_case(first, second) {
+            return false;
+        }
+        at += width;
+    }
+    true
+}
+
+/// `left.equalsIgnoreCase(right)`: [`equals_ignore_case_utf16`] for text
+/// with no unpaired surrogates. With the same length in units and the same
+/// width at every step, both sides run out together.
+pub(crate) fn equals_ignore_case(left: &str, right: &str) -> bool {
+    left.encode_utf16().count() == right.encode_utf16().count()
+        && left.chars().zip(right.chars()).all(|(first, second)| {
+            first.len_utf16() == second.len_utf16()
+                && points_equal_ignoring_case(u32::from(first), u32::from(second))
+        })
+}
+
+/// One code-point step of `equalsIgnoreCase`.
+fn points_equal_ignoring_case(first: u32, second: u32) -> bool {
+    if first == second {
+        return true;
+    }
+    let (first, second) = (
+        character::to_upper_case(first),
+        character::to_upper_case(second),
+    );
+    first == second || character::to_lower_case(first) == character::to_lower_case(second)
+}
 
 /// The code point starting at `at` and its width in units.
 fn point_at(text: &[u16], at: usize) -> (u32, usize) {

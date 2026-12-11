@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::node_type'
-status: planned
-merged_as: ""
+status: done
+merged_as: "d0c45474"
 ---
 # Answer Node Type And Reference Indexes
 

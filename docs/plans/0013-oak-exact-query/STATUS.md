@@ -186,6 +186,273 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1351:** reuse `regexp::parse`, whose `RegexpError` keeps the Java class and message.
   - **From 1325 (`d7bf2477`):** XPath statement optimisation landed; all 203 `xpath2sql` vectors and 17 `invalid:` lines hold. QL §7.8 is corrected: a split happens up to 1001 members, the node type is the literal's raw text, and branch re-optimisation is described.
     - **1318:** measure the `UnionStatement.toString` overflow depth for unions after a split, which `Limits::tree_depth` bounds.
+  - **From 1346 (`cad555ba`):** term, phrase (exact and sloppy), match-all and constant-score weights landed. All 20 `search` vector rows match bit for bit, and 24 phrase-frequency rows from `PhraseFreqVectors.java` match in the image. `ConjunctionScorer` now lives in `basic/conjunction.rs` (single implementation).
+    - **Interface extension:** `LeafReaderView::term_postings` (provided method), so scorers can own postings.
+    - **Identity-hash decision:** repetition-group `HashSet` order uses the order gathered.
+    - **1348:**
+      - build the `create_weight` factory for every query class (template in `basic/tests.rs`), with the phrase rewrites for one term or one array;
+      - wire `multi_term_doc_id_set`'s `next_accepted` to 1345's `AcceptedTerms::visit`.
+    - **1349:** check explain for term, phrase, constant and match-all.
+  - **From 1362 (`a3831e00`):** suggest has landed and matches the image on Oak-written `:data`/`:suggest-data` fixtures (`tests/fixtures/query-suggest/`). QI §6.5 is corrected.
+    - **1354/1357:**
+      - Pass `getFunctionName()` to `Suggest::new`.
+      - Pass a refusal `Err` from `virtual_rows` through unchanged.
+      - Keep partial rows queued before an exception.
+      - Reproduce Oak's handling of an unreadable `:suggest-data`, which fails at index-node open and makes the whole index unusable. froe currently returns no rows.
+      - Make the access re-check read the top-scoring hit's stored fields, as Oak does, now that 1348's scorer exists.
+    - **1321:** merge the local `getPropertyRestriction` in `suggest.rs` with the filter's own.
+    - **1357/1359:** reproduce Oak's null excerpt and explanation on suggest rows.
+    - **1356 (also 1362):** Lucene 4.7's `QueryBuilder` ignores an `IOException` thrown while incrementing tokens. froe's analyzer failure record must distinguish checked from unchecked exceptions so this is reproduced.
+    - **1375:** a UTF-8 sequence cut short at the end of a suggester value. Java reads on into the shared buffer; reproduce that or prove it unreachable.
+  - **From 1348 (`2dd61e8b`):** the `IndexSearcher` landed, with collectors, sorted and paged collection, `searchAfter`, comparators and the multi-term filter. It matches 474 Lucene page rows (`SearchVectors.java`, `lucene-search-vectors.txt`) bit for bit.
+    - **Interface changes:**
+      - `Collector::set_scorer` is replaced by `collect(doc, &mut dyn Scorer)`, which settles the lifetime question. 1375 updates ARCHITECTURE § Interfaces.
+      - New `SearchError::Refused { rule, message }`. Regexp too-deep maps to `R-query-stack-depth`; an automaton too complex maps to `R-query-heap`.
+    - **QI §5.7.1 corrections, for 1318 (which owns QI right now) to fold in:**
+      - NaN order is the heap's exact shape.
+      - `-Infinity` pages can end in `HitQueue` sentinels (doc `Integer.MAX_VALUE`). A `searchAfter` past one throws `IllegalArgumentException: after.doc exceeds the number of documents in the reader: after.doc=2147483647 limit=<maxDoc>`.
+      - `PagingFieldCollector` keeps the lower document on a full tie.
+    - **1357:** reproduce Oak's `convertToRow`/`loadDocs` on a sentinel hit, and the IAE path.
+    - **1360:** use `search_collector`.
+    - **1349:** fill `explanation.rs`.
+    - **1375:** confirm that `FieldCache` un-inversion (sorting on an indexed field without doc values) is unreachable with Oak-written indexes; froe answers `Corrupt`. NaN bit patterns differ by processor but print as `NaN`.
+  - **From 1349 (`48601856`):** `IndexSearcher::explain` landed. All 2304 explanation rows (`ExplanationVectors.java`, `lucene-explanation-vectors.tsv`) match, including the sentinel hits. The image's locale is `en_US` and its time zone `Etc/UTC`; both are recorded in `docs/query.md`, QL §16 (corrected) and QI §6.7/§7/§9.2. QI §5.8 is extended.
+    - **1357/1365:** on a single-leaf sentinel hit, explain can raise `ArrayIndexOutOfBoundsException` (surfaced as `Corrupt("searcher misuse: …")`). In Oak it comes out of `loadDocs` before `convertToRow`. Reproduce what the query reports, and do not treat it as a corrupt index.
+    - **1375:**
+      - Settle the sentinel norms read for the TABLE/DELTA/GCD encodings.
+      - Add `explain`, `explain_weight` and `Display for Explanation` to ARCHITECTURE § Interfaces.
+  - **From 1361 (`09703927`):** spellcheck landed and matches the image on Oak-written `:data` fixtures (`tests/fixtures/query-spellcheck/`). The re-check runs on the real `IndexSearcher` and reads the top hit. QI §6.4 is corrected.
+    - **1357:** `virtual_rows` for spellcheck and suggest opens its own reader and ignores `leaves`; consider passing the `IndexReaderView`.
+    - **1354/1357:** suggest must get the same treatment:
+      - re-check through `IndexSearcher` on the top-scoring hit;
+      - pass `SearchError::Refused` and a refused custom-analyzer build through as `QueryError::refused`, not as no rows.
+    - **1375:** confirm the argued equivalence for the `MaxNonCompetitiveBoostAttribute` feedback, which is not reproduced.
+  - **From 1318 (`a347ce01`):** every open question in QL §17 and QE §16 is settled in the image. The oracle test passes in 261 s.
+    - **Measured bounds** (QL §13.5; cold JVM, 1 MiB stack):
+      - `NESTING_DEPTH_LIMIT` is 500.
+      - XPath `TREE_DEPTH_LIMIT` is 250, plus a nested-union count.
+      - `CONVERTED_UNITS_LIMIT` never binds, because the stack overflows first.
+      - Image facts: Temurin 21.0.10+7, en-US, Etc/UTC, `booleanClauseLimit` 1024, commons-collections4 4.5.0.
+    - **Data-store read error (1304), settled:** a missing index record fails at planning. `BadIndexTracker` marks the index bad, and the query plans on the next candidate and answers.
+      - **1357/1365:** reproduce that fallback. Do not refuse `R-query-external-blob` for a FileDataStore.
+    - **1365:** `QueryError.message` must carry Java's null message, so an `Option` or marker is needed. Affected: ISE on multi-valued properties, `BigDecimal("")`, and similar.
+    - **1356:** reproduce the escaper's SIOOBE texts (QI §4.5.2) in `standard_parser` `substring` instead of refusing.
+    - **1322/1323:**
+      - Bound SQL-2 UNION chains (Oak overflows at 1000; answer up to 500).
+      - **Answer** the super-linear SQL-2 AND/OR chains (`OrImpl.simplify`, `AndImpl.convertToUnion`). Oak is slow there, not failing, so froe must produce the same result.
+    - **1327/1359:** excerpt column values ("" and null when selected; the SIOOBE for a bare `rep:excerpt`).
+    - **1338:** MEASURE and EXPLAIN return the inner query's column names; `a INNER JOIN b LEFT OUTER JOIN c` raises Oak's NPE at execute.
+    - **XPath bounds fix (`73314ae7`):**
+      - A single-property `or` chain already folded and answered at 32000.
+      - Real over-refusals fixed: `not(not(…))` and nested functions are counted by the parser bound (500), not the tree bound. Off-by-one counting is fixed.
+      - `xpath/limits.rs` was split out.
+      - **1322:** the SQL-2 parser must accept a 32000-item `in(…)`.
+      - **1375:** state the counting rules in QL §13.5 (chains in operators along the deepest path, unions in statements, parser nesting in levels).
+  - **From 1360 (`c95f4258`):** facets landed and match the image on Oak-written fixtures (`tests/fixtures/query-facets/`).
+    - **1354:** call `plan_facet_fields` only when `propertyIndexEnabled`; a non-empty result is the `oak.facet.fields` attribute.
+    - **1357:**
+      - build one `Facets` per executed plan;
+      - a column with null facets falls back to the path row;
+      - errors are `java.lang.RuntimeException: <inner class>: <msg>`, read-phase.
+    - **`TOP_N_HEAP_LIMIT` (placeholder, `R-query-heap`):** measured in the follow-up below.
+    - **1375:** STATISTICAL sampling reads no stored fields (differs only for a document without `:path`, which Oak never writes); lenient UTF-8 on corrupt facet terms.
+  - **From 1363 (`a7ccab50`):** MoreLikeThis and feature-vector similarity landed, with the rerank, matching the image on Oak-written fixtures (`tests/fixtures/query-similar/`).
+    - **Extensions:** `LeafReaderView::field_by_number`/`num_docs`, and `IndexingRule::similarity_properties`.
+    - **1354/1357:**
+      - construct the feature with `Similar::new`, reading rules with `read_for_synchronous_editor`, not the reindex refusals;
+      - call `Similar::rerank` on each batch (`Some` ends the cursor).
+    - **1321:** merge the `best_restriction`/`native_value` copies (suggest, similar) with the filter's own.
+    - **1375:**
+      - a future `LeafReaderView` must override `field_by_number`;
+      - confirm the custom-analyzer failure rule under `maxNumTokensParsed`.
+  - **Auxiliary follow-up (`62eda786`):**
+    - QI §6.3.2/§6.3.3/§6.6 are corrected with probe evidence.
+    - The M2 fixture now indexes vectors (`nodeScopeIndex`, six values); `query_fixtures_build` passed in the image (QI §8.5 holds 168 nodes).
+    - **`topChildren`:**
+      - Above oak-lucene's `MAX_ARRAY_LENGTH` (2147483391), Oak catches the IAE and the column is null; froe reproduces this.
+      - Between the heap failure point (516947964 in an empty 2 GiB ergonomic heap, `OutOfMemoryError`) and that limit, the outcome depends on heap, so `R-query-heap` stays at `1 << 26`.
+    - **1373:** confirm the `1 << 26` margin against the live Sling heap.
+  - **From 1327 (`1848566e`):** unselected `rep:excerpt…` columns landed. They match all 82 image probe rows unit for unit. New spec `docs/analysis/query-excerpts.md`; QL §12.2, §12.8 and §17 are corrected (highlight folding is ASCII-only).
+    - **1338:** call `unselected_excerpt` and implement `ExcerptTree` over the session tree. Switch the local literal conversions (`Cast`, stored binary) to 1319's.
+    - **1338/1365:** carry UTF-16 to the output layer so a split-pair highlight keeps Oak's unpaired surrogates (`simple_excerpt` already returns `Vec<u16>`).
+    - **Found and fixed:**
+      - **`equalsIgnoreCase` (`16f1093f`):** Java compares by code point (probed in the image; vectors in `fixtures/clean-room/q13-equals-ignore-case/`). There is now one shared `java::equals_ignore_case`.
+        - **Commit-path divergence fixed:** plan 0012's CND keyword reader did not match `İ` (U+0130) with `i`, as Java does.
+      - The oversized `xpath/mod.rs` was split by `73314ae7`.
+  - **From 1319 (`d56f5096`):** value conversion, comparison, hashing and `CAST` landed, covering every QL §11.2 pair and the image's exception texts.
+    - **Extension:** an `Origin` argument (segment or memory read), because Oak reads differently and the frozen `PropertyValue` cannot record it.
+      - **1321/1329/1333:** pass `Origin::Segment` for row properties, and `Origin::Memory` for literals, binds, converted values and `*`.
+    - **1329/1365:** implement `BinaryContent` (`SegmentReader.readString` semantics) and `OakPathMapper` (`Not a valid JCR path: …`). The external-blob `readString` case is still open.
+    - **1329:** only `IllegalArgumentException` is caught in `convertValueToType`/`convertToType`; ISE/NPE propagate.
+    - **1365:** `ValueError::into_query_error` carries the null-message marker.
+    - **1375:** record `Origin` in § Interfaces.
+  - **From 1351 (`fa4392a7`):** the classic (native Lucene) parser landed, agreeing with the image on 542 of 543 oracle vectors (`tests/fixtures/lucene-classic-query-parser/`). QI §6.7 is corrected: dates are never converted; regexp, slop and `*` errors escape unwrapped.
+    - **1364:** call `parse_units` with `nesting_depth_limit` and `boolean_clause_limit`, and map `ClassicParseError`. Execute gives no rows; EXPLAIN propagates.
+    - **Open gaps, owned by the follow-ups below (not to be pinned):**
+      - **`Term.field` follow-up:** the one mismatching vector is a field name with an unpaired surrogate. The frozen `Term.field: String` cannot hold it; 1350's parser has the same limit. Change `Term.field` to carry exact UTF-16, which shows in EXPLAIN's query text. This touches every Lucene query module, so it runs when no Lucene task is active.
+      - **Analyzer-failure follow-up:** reproduce instead of refusing:
+        - an analyzer `IOException` before the first token (1350, 1351). Record whether `reset` or `incrementToken` threw.
+        - checked vs unchecked exceptions in `QueryBuilder` (1356, 1362).
+        - a custom analyzer whose first token has position increment 0 (1351).
+        - This runs after the `equalsIgnoreCase` fix lands (shared `analysis/custom`).
+  - **From 1320 (`a8b90647`):** AST `Display` text (every `toString` of QL §9) and `JavaHashed` for `Constraint`/`DynamicOperand` landed, including Oak's asymmetric equality. QL §9 is corrected: selectors print `jcr:nodeTypeName`; a one-child AND prints bare; `similar` prints its property unquoted.
+    - **1322:** a named `SIMILAR(a.b, …)` builds a `fullTextSearch` in Oak's parser.
+    - **1321:** the `cast('10' as string)` in `sql2_explain` filter text is `FilterImpl`'s own rendering.
+    - **1375:** record in § Interfaces that `Display` is the AST text.
+  - **From 1321 (`0b7376eb`):** the selector filter landed (restrictions, the full QE §4.3 path-intersection table, lookups, `createFilter` steps 2/5, `copy_of`, Java string forms). Oak 1.90.0 has no range intersection; the task text was out of date.
+    - **Interface extension:** `PropertyRestriction.value_units` keeps lone-surrogate bounds exactly. Restrict methods take `&dyn BinaryContent` and are fallible; `Filter`/`PropertyRestriction` have a fallible `java_text` instead of `Display`.
+    - **1329 (`ComparisonImpl.restrict`):** pass `LikePattern` bounds through `restrict_property_units`.
+    - **1334/1365:** keep `Filter::java_text` as UTF-16 in plan text.
+    - **1357/1364:** reproduce Oak's NPE for `native_value` with a missing `first` (a join `EQUAL null` on a `native*` property).
+    - **1365:** `filter::type_sets` currently refuses registry read errors as `R-query-store-unreadable`; map them to Oak's error, as for 1335.
+  - **From 1333 (`24ce6a76`):** sorting, distinct, paging, union merging and facet merging landed on a pull model matching Oak's iterator pulls, with the 500000 memory limit. QE §7.4 now states the exact row hash.
+    - **1338:**
+      - Use `ResultRow` (columns and `Origin` per row).
+      - Build the left union side first.
+      - Force a sorted query's first pull (`Peeked::has_next`).
+      - Use `side_limit`.
+    - **1334/1338:** EXPLAIN/MEASURE of unions.
+    - **TimSort follow-up (owner: a fix after 1338):** froe sorts with its own stable merge sort. It agrees with the JDK's TimSort for total orders, but the comparison order differs, which shows when a comparison throws (short or non-ISO DATE texts, unreadable binaries). Port TimSort's comparison sequence from the public algorithm description (`listsort.txt`) under the clean-room rule, or prove these inputs unreachable. The same applies to HashMap tree-bin `equals` order.
+  - **From 1329 (`a0f5aced`):** per-row evaluation of every operand, constraint and join condition landed, including join restrictions (QE §8.2) and push-down. QL §11.4 is corrected: missing intermediates make inexistence true. QL §11.3 is corrected: LENGTH counts UTF-8 bytes for stored values and UTF-16 units for in-memory ones.
+    - **Interface extension:** the new `operands::RowNodes: RowView` trait. 1332 implements it, and its `RowView::property` delegates to `Evaluator::current_oak_property`. 1375 records it.
+    - **Engine wiring:** apply `joins::JoinRestriction` in order through 1321's `restrict_property`/`restrict_path`.
+    - **1332:** cache `StoreMapper`'s namespace read instead of re-reading it per NAME conversion.
+    - **1365, close by probing in the image (not pins):**
+      - what `readString` gives for an external binary record (now `R-query-external-blob`; a FileDataStore read via `--data-store` must answer);
+      - identifier paths `[id]` in NAME conversions (now `None`; look the id up as Oak does);
+      - the null message of the `SIMILAR` IAE;
+      - the helpful-NPE texts for null outer-join sides, which assume Oak was compiled with local variable tables.
+  - **From 1331 (`cef1589c`):** `TraversingIndex` and `TraversingCursor` landed. QE §6.1 is corrected: the read limit gives 100998 rows, then the exception (the row before the failing read is lost, as in 1335).
+    - **1332/1365:** use `read_count()` (rows) for scanCount; `entries_read()` is Oak's own read count.
+    - **1332:** call `TraversingIndex::cost` and `is_potentially_slow` for the traversal-last and slow-traversal rules.
+    - **1365:**
+      - surface the `rep:facet` IAE in the phase Oak does (the first `SelectorImpl.execute`).
+      - Map the interim refusals to Oak's outcome rather than refusing: unreadable records, and an empty child name, where Oak's `isHidden` throws `StringIndexOutOfBoundsException`.
+  - **From 1355 (`404af566`):** the Lucene request builder landed (`getLuceneRequest`, the property, path, node-type and reference clauses, `LIKE`, `getSort`).
+    - **Interface:** `RequestPlan`, `RequestProperty`, `RequestReader`, `FunctionQuery` and `RequestInput`.
+      - **1354/1357:** implement `RequestPlan` for the planner's result.
+      - **1356:** build `RequestInput.full_text` before the call.
+      - **1357:** use `sort::sort`; `spellcheck?`/`suggest?` with a reader go through `virtual_rows`.
+    - **Origin gap (1338, or 1365 if not done earlier):** restriction values are read as `Origin::Memory`. A join's row value is a segment state in Oak, and the two differ for a DATE read of a non-DATE value. Make the filter carry the value's origin, from 1329's join restrictions, and read with it.
+    - **1357/1364:** the NPE on a function restriction with no `first` (with 1321's note).
+  - **From 1337 (`8c04a3ab`):** the node-type and reference indexes landed. Each returns one plan carrying +∞ when not applicable. The raw stored order is confirmed for `getIndexNode`. No spec corrections.
+  - **From 1336 (`c24662ef`):** property-index planning landed (`PropertyIndexPlan`, the plan cache keyed on `filter.java_text`, `AncestorCursor`, and the planner's UTF-16 `ValuePattern`). QI §2.2.3 is corrected: the planner's exception texts are listed, and two-sided ranges stay two restrictions. The lazy prefix NPE text was probed in the image.
+    - **1338:** pass a segment `BinaryContent` to `PropertyIndex::new`.
+    - **1365:** errors from `query()` surface while iterating on a join's right side.
+  - **Probe-and-exact follow-up (owner: a fix agent after 1354 lands; not pinned).** Gaps from 1336/1337:
+    1. `index/counter` `combined_count` reads `:cnt`/`:count` with a lossy conversion, while Oak's `getValue(Type.LONG)` throws. Used by the mirror, traversal and Lucene scaling.
+    2. Node type `isIndexed` recursion is refused past a placeholder of 1000 levels. Measure Oak's overflow depth in the image (fixed bound below it).
+    3. Value-pattern match-time failures are refused as `R-query-stack-depth` because `IndexError::ValuePatternFailed` keeps only text. Reproduce Oak's exception. Also handle the node-type index's single non-STRING prefix (Oak's NPE).
+    4. BINARY `type`/`propertyNames`/`declaringNodeTypes`/tags: Oak's `readString` on an inline blob, and an external blob's message. Probe them.
+    5. Helpful-NPE texts (the reference `pr.first`, 1329's outer-join ones): confirm in the image.
+  - **Analyzer-failure follow-up (`12bb0240`):** the query-side analyzer failures from 1350/1351/1361/1362 now reproduce Lucene, stage by stage and checked vs unchecked, against 335 image vectors (`fixtures/lucene-query-analyzer-failures/`); no refusals remain. QI §4.5.7 and §4.7 are updated.
+    - **New types:** `Query::Null`, `SearchError::NullPointer`, `custom::StreamStage` and `QueryAnalysisFailure`.
+    - **1357:**
+      - reproduce a `java.lang.Error` escaping `loadDocs`' `catch (Exception)`;
+      - suggest's re-check maps an analyzer exception to `SearchError::Corrupt`, which must become Oak's exception class.
+  - **From 1354 (`ecc91508`):** Lucene planning landed (discovery, gates, `PlanResult`, statistics, cost, description head). QI §3.2 is corrected: testMode's IllegalStateException is caught, so there is no plan.
+    - **1357:**
+      - owns `luceneQuery:` onward, the cursor and `QueryIndex`;
+      - uses `plans()`, `plan_result()`, `PlanResult` and `text::description_head`;
+      - reopens the reader.
+    - **Error mapping:** Oak exceptions give no plan from that definition. Record errors give `R-query-store-unreadable`; bounds give `R-query-stack-depth`.
+    - **Planner-exactness follow-up (launched after 1354):**
+      - plan old-format definitions at V2+ instead of `not-built`;
+      - make `hasSyncPropertyDefinitions` and the `ensureNodeTypeIndexingIsConsistent` detection exact;
+      - handle `persistence=file`;
+      - give a value pattern or `:indexName` that reads a stored binary its real `getValue(STRING)` instead of `NO_STORE`;
+      - add a real strict-path-restriction test.
+  - **From 1322 (`2e95e952`):** the SQL-2 parser landed. It matches 545 Oak `SQL2Parser` vectors from the image (`fixtures/query/sql2-parse-vectors.txt`, generator `Sql2ParseVectors.java`) and all of `sql2.txt`.
+    - **Nesting and chains:** parentheses, functions and casts cost one level of 500; leading `NOT`s cost none. Chains are built left-deep in a loop, capped at 3999 operators. Unions are capped at 499.
+    - **1323:** the SQL-1 branches are already inline. Verify them against `sql1.txt`.
+    - **1330/1338:** the init-time `Two selectors with the same name` error.
+    - **1325/1338:** downstream recursion over a 3999-deep tree needs enough stack.
+    - **Open, owned:**
+      - **Chain bound (probe follow-up):** measure Oak's real overflow for SQL-2 AND/OR and join chains. If Oak answers past 4000, raise froe's cap to a fixed bound below the measured failure.
+      - **UTF-16 model follow-up (after 1338, with the `Term.field` one):** lone surrogates in names, literals and messages become U+FFFD because the frozen model holds `String`. Carry exact UTF-16 through the model to output.
+  - **From 1332 (`fa6c441a`):** plan selection (QE §5.1–§5.5) and join ordering landed: the greedy `prepare`, outer-join swap, nested loops, and `StoreRow`/`SelectorRow` over the store. QE §3.2 is corrected (trials share state; an unlinked source gives the §8.4 NPE), and so is QE §5.5 (the slow flag is the last-planned selector's).
+    - **1338:** implement the `Selectors` trait. It keeps plan, push-down, join conditions, `isParent` and outer-join flags, plus the query-level `potentiallySlowTraversalQuery`.
+    - **1334:** use the `JoinTree` accessors; `selection/explain.rs` is yours.
+    - **1330/1338:** AST property names must be in normalised Oak form after `init`.
+    - **1365:** a stored DECIMAL that does not parse throws when the row is read, but Oak throws only on a DECIMAL read. Make the read lazy.
+  - **From 1364 (`abc200be`):** native Lucene queries landed, with the classic parser at the image's limits and the 3-link error chain. QI §8.5 #16 and §6.7 are corrected.
+    - **1357:**
+      - construct `Native` with the definition's analyzer (share `similar`'s `definition_analyzer`);
+      - register it in `Features`;
+      - Java errors give no rows; refusals propagate.
+    - **1365, EXPLAIN of `native('lucene', $binaryBind)`:** now `not_built`. Oak prints a fresh random segment record id. Per the thread-race policy (one real Oak outcome), print a record id that Oak could have produced for that write rather than refusing.
+    - **UTF-16 model follow-up:** `QueryError.message` must carry Java's null message and lone surrogates.
+  - **From 1356 (`159d92b5`):** full-text Lucene queries landed (outer tree, `tokenToQuery`, node-scope expansion, `dynamicBoostLite`, field names). The escaper's `substring` now throws the image's `StringIndexOutOfBoundsException`. QI §4.5.4 is corrected: `ANDROID` becomes `andROID`.
+    - **1357:**
+      - implement `FullTextPlan`;
+      - call `request_full_text` before `lucene_request`;
+      - run full-text parsing on the engine's sized thread (500-deep recursion).
+    - **1375:** ARCHITECTURE § Safety case names "task 1356" for guard neutralization, a stale number.
+    - **Closed:** the 1362/1350/1351 analyzer notes, by `12bb0240`.
+  - **From 1323 (`c4d188e2`):** SQL-1 parsing is verified against 137 Oak-generated vectors (`fixtures/query/sql1-parse-vectors.txt`), including all of `sql1.txt`. The ESCAPE error text is fixed to Oak's real `only ESCAPE '' is supported` (QL §6 and §9 corrected). The generator gained `nt:resource` and a `sql1nolit` mode.
+  - **Planner-exactness follow-up (`bfa64356`):** closes 1354's five gaps and 1364's native NPE (no plan; `getPlans` catches it).
+    - Old-format definitions synthesize their rules as Oak's constructor does.
+    - `IndexingRule.sync_properties` is Oak's `syncProps`.
+    - Binary restriction values are read as segment text.
+    - **New refusal `R-query-file-persistence`:** a deployment fact, recorded in SCOPE Decisions. 1375 confirms the name.
+  - **From 1334 (`4fa62819`):** EXPLAIN and MEASURE landed, covering all 12 `sql2_explain.txt` plan columns and all 11 `sql2_measure.txt` cases over the real parser and `JoinTree`.
+    - **1338:**
+      - implement `PlannedSelectors` (with `create_filter` exactly Oak's `createFilter(true)`) beside `Selectors`;
+      - feed `Measure::query` with each selector's cumulative `read_count()` and the `RowIterator` count;
+      - compose `union_plan` and `Measure::union` recursively.
+    - **QE §10.1 additions (owner 1338, when it wires them):**
+      - a simple index is re-planned and costed with the fresh `createFilter(true)` at EXPLAIN time;
+      - the advanced cost is formatted by the engine;
+      - MEASURE rows come in `query`-then-`HashMap` order;
+      - union sums wrap.
+    - **UTF-16 model follow-up:** plan text holds `String`.
+  - **From 1357 (`3a20669c`):** `LucenePropertyIndex` and its cursor landed: plan text, `loadDocs` batches 50→100000, `convertToRow`, the hybrid property-index merge and the auxiliary rows. Suggest keeps Oak's exception classes. `cursor/compat.rs` is left for 1358.
+    - **1338/1359:** Oak reads some columns lazily and throws an NPE, but froe leaves them absent:
+      - `oak:scoreExplanation` on hybrid, suggest or unexplained rows;
+      - an excerpt with a null map;
+      - a suggestion on a Lucene row.
+      - Extend `IndexRow` so the column read throws as Oak does.
+    - **1338:** facet errors are raised when the row is pulled; Oak raises them only when the column is read.
+    - **Lucene-exactness follow-up 2 (launched after 1357):**
+      - **Clause limit:** `request/clauses.rs` must enforce it at `BooleanQuery.add`, replacing the cursor's post-build walk.
+      - **`similar`:** map analyzer failures as suggest does (`Error` raised, unsupported refused).
+      - **Planner:**
+        - an analyzer that fails to build means no plan;
+        - `BadIndexTracker`, the FileDataStore and the `segments.gen` fallback go in discovery.
+      - **Hybrid tests:** a hybrid definition with both `:data` and property rows, from an Oak-written image fixture.
+      - **Read limit:** a 110000-row test.
+      - **Fixture:** give `nt:base` its `rep:primarySubtypes`.
+  - **From 1330 (`07dcb066`):** normalisation (`init`, `simplify`) and the OR→UNION alternative landed, matching 699 Oak vectors (`fixtures/query/sql2-normalise-vectors.txt`, generator `Sql2NormaliseVectors.java`) plus `SQL2OptimiseQueryTest` and `sql2_explain.txt`'s statements.
+    - **Fixed 1320's hashing:** the existence/inexistence `hashCode` uses the raw name, not the text.
+    - **Spec corrections:** QL §10.1/10.2/10.4 and QE §2.2.
+    - **Super-linear chains** answer at 3999 operators. An alternative over 4000 members is refused as `R-query-stack-depth` (the measured bound).
+    - **1338:**
+      - implement `OakNames` (expose `JcrPathParser.validate`);
+      - call `normalise::alternative` and `normalise::init`;
+      - raise `invalid_names` where Oak raises them (restrict or row evaluation);
+      - cover the `orToUnions` row expectations.
+    - **1338, must fix (not pinned):** froe normalises names in place, so a post-init `toString` would show Oak names where Oak shows the raw `{uri}` names. Keep the raw names in the AST text and normalise where Oak does, lazily. Also check existence hashes when an alternative's `init` shares nodes with the original.
+  - **Probe-and-exact follow-up (`2ce3af42`):** the five gaps from 1329/1336/1337 are closed against image probes (`fixtures/query-exact/`).
+    - Counters are read strictly (`property::counting::estimated_node_count`). 1332's `scale_entry_count` was switched to it in a follow-up commit.
+    - `isIndexed` is replayed exactly and bounded at 2000. Oak first overflowed at 5000 and answered at up to 4000 (QL §13.5).
+    - Value-pattern failures throw Oak's exceptions.
+    - BINARY definition properties are read as Oak reads them (`property::stored`).
+    - The helpful-NPE texts are confirmed. QI §2.7 is extended.
+    - **1338:**
+      - the reference `pr.first` NPE and the join-condition NPEs surface while iterating, in EXPLAIN rows too, not at execute;
+      - an INNER JOIN after an outer join referencing the outer side throws `Cannot invoke "org.apache.jackrabbit.oak.query.ast.SourceImpl.prepare(org.apache.jackrabbit.oak.query.plan.ExecutionPlan)" because "best" is null` at execute (check 1332's QE §8.4 NPE text).
+    - **Lucene follow-up 2:** read BINARY/external definition strings in `lucene/planner` through `property::stored`.
+    - **Open, owner 1375:** move `index::value_pattern`'s string `reason` to the structured `PlannerPattern` on the index-writer side.
+  - **From 1358 (`3e4bdf9c`):** compatVersion 1 definitions are answered through `AggregateLuceneIndex` (LuceneIndex, AggregateIndex plans, the `nt:file` aggregation, intersection and concatenation). QI §3.9/§3.10 are corrected. A V1 definition with no `:index-definition` is answered as a fresh JVM sees it (JVM history).
+    - **1338:**
+      - register `AggregateLuceneIndex`;
+      - Oak's LuceneIndex plan name is `null`, so an exact cost tie with another advanced plan NPEs in `QueryImpl`'s tie-break. Reproduce that; froe carries `""`.
+    - **V1 follow-up (launched after 1358):** reproduce instead of `not-built`:
+      - LuceneIndex excerpts (its own highlighter, 2 fragments);
+      - `mlt?`/`spellcheck?`/`suggest?` native queries against a live reader;
+      - a binary or multi-valued native value;
+      - an analyzer offset past the end of the text;
+      - definition-constructor failures.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.

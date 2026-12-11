@@ -1,0 +1,31 @@
+spellcheck?term=appel	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?term=apple				-
+spellcheck?term=app				-
+spellcheck?term=appl	apple=3f400000=5|apply=3f400000=1|ample=3f000000=1|appeal=3f000000=1|apples=3f000000=1	:fulltext:apple|:fulltext:apply|:fulltext:ample|:fulltext:appeal|:fulltext:apples	apple|apply|ample|appeal|apples	-
+spellcheck?term=APPEL	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?term=Appel	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?term=appel pie	apple pie=3f638e39=1	:fulltext:"apple pie"	apple pie	-
+spellcheck?term=pie appel	pie apple=3f638e39=1	:fulltext:"pie apple"	pie apple	-
+spellcheck?term=apple tre	apple tree=3f638e39=1|apple pie=3f471c72=1	:fulltext:"apple tree"|:fulltext:"apple pie"	apple tree|apple pie	-
+spellcheck?term=bananna	banana=3f555555=1|bananas=3f36db6e=1|bandana=3f36db6e=1	:fulltext:banana|:fulltext:bananas|:fulltext:bandana	banana|bananas	-
+spellcheck?term=bandanas	bananas=3f5b6db7=1|bandana=3f5b6db7=1|banana=3f2aaaaa=1	:fulltext:bananas|:fulltext:bandana|:fulltext:banana	bananas|banana	-
+spellcheck?term=bandana				-
+spellcheck?term=cafe				-
+spellcheck?term=cafè	cafe=3f400000=1|café=3f400000=1	:fulltext:cafe|:fulltext:café	cafe|café	-
+spellcheck?term=crem	crème=3f000000=1	:fulltext:crème	crème	-
+spellcheck?term=crème				-
+spellcheck?term=𝔸ppl	𝔸pple=3f400000=1	:fulltext:𝔸pple	𝔸pple	-
+spellcheck?term=𝔸pplx	𝔸pple=3f4ccccd=1	:fulltext:𝔸pple	𝔸pple	-
+spellcheck?term=orangee	orange=3f555555=1	:fulltext:orange		-
+spellcheck?term=zzzzzz				-
+spellcheck?term=				java.lang.RuntimeException
+spellcheck?				java.lang.RuntimeException
+spellcheck?x=1				java.lang.NullPointerException
+spellcheck?term=a=b				java.lang.RuntimeException
+spellcheck?term=x&term=appel	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?term=appel&x=y	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?term=appel&&	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?&term=appel				java.lang.RuntimeException
+spellcheck?&&				java.lang.NullPointerException
+spellcheck?term=spellcheck?appel	apple=3f4ccccd=5|appeal=3f4ccccd=1|ample=3f19999a=1|apples=3f19999a=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:ample|:fulltext:apples|:fulltext:apply	apple|appeal|ample|apples|apply	-
+spellcheck?term=-appel				-

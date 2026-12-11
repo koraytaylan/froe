@@ -192,7 +192,7 @@ impl BuiltNode {
 /// # Errors
 ///
 /// Propagates the reads of the copied property nodes and the writes.
-pub(super) fn write_index_rules<Sink: SegmentSink>(
+pub(crate) fn write_index_rules<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
     rules: &OldFormatRules<'_>,
 ) -> Result<RecordIdentifier> {

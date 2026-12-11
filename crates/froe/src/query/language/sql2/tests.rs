@@ -1,0 +1,536 @@
+//! The parser against Oak's own: the known-answer vectors Oak 1.90.0's
+//! `SQL2Parser` produced in the pinned image
+//! (`tests/fixtures/query/sql2-parse-vectors.txt`, every statement of
+//! `sql2.txt` among them), the error vectors of `sql2.txt` itself, and the
+//! bounds of QL §13.5.
+
+use super::parser::{CHAIN_DEPTH_LIMIT, STACK_DEPTH, UNION_LIMIT};
+use super::*;
+use crate::content::property::PropertyType;
+use crate::query::model::ast::{Constraint, Query, Traversal};
+use crate::segment::record::RecordIdentifier;
+use crate::writer::content_edit::fixture::{Node, write, writer};
+use crate::writer::memory_segments::MemorySegments;
+
+/// Oak's vectors.
+const VECTORS: &str = include_str!("../../../../tests/fixtures/query/sql2-parse-vectors.txt");
+
+/// Oak's `sql2.txt` (`oak-core` test resources, 1.90.0).
+const SQL2_TXT: &str = include_str!("../../../../tests/fixtures/query/sql2.txt");
+
+/// The oracle's node types: name, mixin, named single-valued properties
+/// (`Sql2ParseVectors.java` `TYPES`).
+const TYPES: [(&str, bool, &[&str]); 7] = [
+    ("nt:base", false, &["jcr:primaryType"]),
+    ("nt:unstructured", false, &["jcr:primaryType"]),
+    (
+        "nt:file",
+        false,
+        &["jcr:primaryType", "jcr:created", "jcr:createdBy"],
+    ),
+    (
+        "nt:folder",
+        false,
+        &["jcr:primaryType", "jcr:created", "jcr:createdBy"],
+    ),
+    ("mix:referenceable", true, &["jcr:uuid"]),
+    (
+        "nt:resource",
+        false,
+        &[
+            "jcr:primaryType",
+            "jcr:data",
+            "jcr:encoding",
+            "jcr:mimeType",
+            "jcr:lastModified",
+            "jcr:lastModifiedBy",
+        ],
+    ),
+    ("test:empty", false, &[]),
+];
+
+/// The oracle's namespaces: prefix and URI (`NAMESPACES`).
+const NAMESPACES: [(&str, &str); 4] = [
+    ("jcr", "http://www.jcp.org/jcr/1.0"),
+    ("nt", "http://www.jcp.org/jcr/nt/1.0"),
+    ("mix", "http://www.jcp.org/jcr/mix/1.0"),
+    ("test", "http://example.org/test"),
+];
+
+/// A repository with the oracle's types and namespaces.
+fn store() -> (MemorySegments, RecordIdentifier) {
+    let mut types = Node::typed("rep:NodeTypes");
+    for (name, mixin, properties) in TYPES {
+        types = types.child(
+            name,
+            Node::typed("rep:NodeType")
+                .prop("jcr:nodeTypeName", PropertyType::Name, name)
+                .boolean("jcr:isMixin", mixin)
+                .names("rep:namedSingleValuedProperties", properties),
+        );
+    }
+    let mut data = Node::typed("rep:Unstructured");
+    for (prefix, uri) in NAMESPACES {
+        data = data.string(&encode_uri(uri), prefix);
+    }
+    let root = Node::typed("rep:root").child(
+        "jcr:system",
+        Node::typed("rep:system")
+            .child("jcr:nodeTypes", types)
+            .child(
+                "rep:namespaces",
+                Node::typed("rep:Unstructured").child("rep:nsdata", data),
+            ),
+    );
+    let mut writer = writer();
+    let head = write(&mut writer, &root);
+    (writer.finish().unwrap(), head)
+}
+
+/// Parses `statement` in `mode` (`sql2`, `nolit`, `xpath`, `sql1` or
+/// `sql1nolit`).
+pub(super) fn parse_in(mode: &str, statement: &[u16]) -> Result<Statement, QueryError> {
+    let (dialect, allow_literals) = match mode {
+        "sql2" => (Dialect::Sql2, true),
+        "nolit" => (Dialect::Sql2, false),
+        "xpath" => (Dialect::XPath, true),
+        "sql1" => (Dialect::Sql1, true),
+        "sql1nolit" => (Dialect::Sql1, false),
+        _ => panic!("unknown mode {mode}"),
+    };
+    let (segments, head) = store();
+    let root = NodeState::new(&segments, head);
+    let options = ParseOptions {
+        dialect,
+        allow_literals,
+    };
+    parse(statement, options, &root, &Settings::IMAGE)
+}
+
+/// A SQL-2 statement's parse.
+fn sql2(statement: &str) -> Result<Statement, QueryError> {
+    parse_in("sql2", &statement.encode_utf16().collect::<Vec<_>>())
+}
+
+/// `Throwable.toString()` of an error Oak raises; a refusal fails.
+pub(super) fn exception_text(error: &QueryError) -> String {
+    assert!(error.refusal.is_none(), "refused: {error}");
+    format!("{}: {}", error.java_class, error.message)
+}
+
+/// The generator's escapes undone, as UTF-16.
+fn unescape(text: &str) -> Vec<u16> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut out = Vec::with_capacity(units.len());
+    let mut at = 0;
+    while at < units.len() {
+        let unit = units[at];
+        at += 1;
+        if unit != u16::from(b'\\') {
+            out.push(unit);
+            continue;
+        }
+        let next = units[at];
+        at += 1;
+        match u8::try_from(next).unwrap_or(0) {
+            b'n' => out.push(u16::from(b'\n')),
+            b't' => out.push(u16::from(b'\t')),
+            b'r' => out.push(u16::from(b'\r')),
+            b'u' => {
+                let hex = String::from_utf16(&units[at..at + 4]).unwrap();
+                out.push(u16::from_str_radix(&hex, 16).unwrap());
+                at += 4;
+            }
+            _ => out.push(next),
+        }
+    }
+    out
+}
+
+/// The flags `Sql2ParseVectors.describe` prints.
+pub(super) fn describe(statement: &Statement, input: &str) -> String {
+    let optional = |value: Option<i64>| value.map_or_else(|| "-".to_owned(), |v| v.to_string());
+    match statement {
+        Statement::Union(union) => format!(
+            "union(all={} explain={} measure={} internal={} limit={} offset={} ordered={} {} {})",
+            union.all,
+            union.explain,
+            union.measure,
+            union.internal,
+            optional(union.limit),
+            optional(union.offset),
+            !union.orderings.is_empty(),
+            describe(&union.left, input),
+            describe(&union.right, input),
+        ),
+        Statement::Query(query) => describe_query(query, input),
+    }
+}
+
+/// [`describe`] of one query.
+fn describe_query(query: &Query, input: &str) -> String {
+    let optional = |value: Option<i64>| value.map_or_else(|| "-".to_owned(), |v| v.to_string());
+    let options = &query.options;
+    let traversal = match options.traversal {
+        Traversal::Ok => "OK",
+        Traversal::Warn => "WARN",
+        Traversal::Fail => "FAIL",
+        Traversal::Default => "DEFAULT",
+    };
+    format!(
+        "query(distinct={} explain={} measure={} internal={} limit={} offset={} traversal={traversal} \
+         index-name={} index-tag={} prefetches={} prefetch=[{}] same-statement={})",
+        query.distinct,
+        query.explain,
+        query.measure,
+        query.internal,
+        optional(query.limit),
+        optional(query.offset),
+        options.index_name.as_deref().unwrap_or("null"),
+        options.index_tag.as_deref().unwrap_or("null"),
+        optional(options.prefetch_count.map(i64::from)),
+        options.prefetch.join(", "),
+        query.statement == input,
+    )
+}
+
+/// One vector: mode, statement, Oak's text and flags.
+pub(super) struct Vector {
+    pub(super) mode: String,
+    pub(super) statement: Vec<u16>,
+    pub(super) outcome: String,
+    pub(super) flags: Option<String>,
+}
+
+/// The records of the vector fixture.
+fn vectors() -> Vec<Vector> {
+    records(VECTORS)
+}
+
+/// The records of a vector fixture (`Sql2ParseVectors.java`'s output).
+pub(super) fn records(text: &str) -> Vec<Vector> {
+    let mut vectors: Vec<Vector> = Vec::new();
+    for line in text.lines() {
+        if let Some(outcome) = line.strip_prefix("=> ") {
+            let last = vectors.last_mut().expect("a statement first");
+            last.outcome = String::from_utf16_lossy(&unescape(outcome));
+        } else if let Some(flags) = line.strip_prefix("== ") {
+            let last = vectors.last_mut().expect("a statement first");
+            last.flags = Some(String::from_utf16_lossy(&unescape(flags)));
+        } else if let Some((mode, statement)) = line.split_once(' ').or(Some((line, "")))
+            && ["sql2", "nolit", "xpath", "sql1", "sql1nolit"].contains(&mode)
+        {
+            vectors.push(Vector {
+                mode: mode.to_owned(),
+                statement: unescape(statement),
+                outcome: String::new(),
+                flags: None,
+            });
+        } else if !line.is_empty() && !line.starts_with('#') {
+            panic!("unexpected line {line}");
+        }
+    }
+    vectors
+}
+
+/// Every vector: Oak's statement text and flags, or Oak's exception text.
+/// Lone surrogates, which froe's model `String`s cannot hold, compare as
+/// U+FFFD on both sides.
+#[test]
+fn every_oak_vector_parses_to_oak_s_text() {
+    let vectors = vectors();
+    assert!(vectors.len() > 500, "{} vectors", vectors.len());
+    let mut failures = Vec::new();
+    for vector in &vectors {
+        let input = String::from_utf16_lossy(&vector.statement);
+        let (outcome, flags) = match parse_in(&vector.mode, &vector.statement) {
+            Ok(statement) => (statement.to_string(), Some(describe(&statement, &input))),
+            Err(error) if error.refusal.is_some() => (format!("refused: {error}"), None),
+            Err(error) => (exception_text(&error), None),
+        };
+        if outcome != vector.outcome || flags != vector.flags {
+            failures.push(format!(
+                "{} {input:?}\n  oak:  {}\n  froe: {outcome}\n  oak:  {:?}\n  froe: {flags:?}",
+                vector.mode, vector.outcome, vector.flags
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} vectors differ:\n{}",
+        failures.len(),
+        vectors.len(),
+        failures
+            .iter()
+            .take(25)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// `sql2.txt`'s statements, read as Oak's `ContinueLineReader` reads them
+/// (a line starting with a space continues the previous one), each with
+/// the lines that follow it up to an empty line.
+fn sql2_txt() -> Vec<(String, Vec<String>)> {
+    let mut lines: Vec<String> = Vec::new();
+    for line in SQL2_TXT.lines() {
+        match lines.last_mut() {
+            Some(last) if line.starts_with(' ') => {
+                *last = format!("{}\n{line}", last.trim()).trim().to_owned();
+            }
+            _ => lines.push(line.to_owned()),
+        }
+    }
+    let mut statements: Vec<(String, Vec<String>)> = Vec::new();
+    let mut current: Option<(String, Vec<String>)> = None;
+    for line in lines {
+        if line.is_empty() {
+            statements.extend(current.take());
+        } else if let Some((_, expected)) = &mut current {
+            expected.push(line);
+        } else if line.starts_with("select") || line.starts_with("xpath") {
+            current = Some((line, Vec::new()));
+        }
+    }
+    statements.extend(current);
+    statements
+}
+
+/// Every statement of `sql2.txt` is a vector above, and its two parse
+/// errors are Oak's texts here too. Its other expectations are rows and
+/// init errors (`Two selectors with the same name`), which the engine
+/// tasks check; its one `xpath` line converts and parses.
+#[test]
+fn every_sql2_txt_statement_is_an_oak_vector() {
+    let statements = sql2_txt();
+    let selects: Vec<&(String, Vec<String>)> = statements
+        .iter()
+        .filter(|(statement, _)| statement.starts_with("select"))
+        .collect();
+    assert_eq!(selects.len(), 64);
+    let vectors = vectors();
+    let mut errors = 0;
+    for (statement, expected) in &selects {
+        let units: Vec<u16> = statement.encode_utf16().collect();
+        assert!(
+            vectors
+                .iter()
+                .any(|vector| vector.mode == "sql2" && vector.statement == units),
+            "{statement} is not a vector"
+        );
+        let Some(first) = expected.first() else {
+            continue;
+        };
+        if first.starts_with("java.text.ParseException: Query: ") {
+            errors += 1;
+            let error = sql2(statement).expect_err(statement);
+            assert_eq!(&exception_text(&error), first);
+        } else if first.starts_with("java.text.ParseException: ") {
+            // `QueryEngineImpl` step 5's init error, past the parse.
+            assert!(first.ends_with("Two selectors with the same name: p"));
+            sql2(statement).expect("parses; init rejects it");
+        }
+    }
+    assert_eq!(errors, 2);
+    let xpaths: Vec<&(String, Vec<String>)> = statements
+        .iter()
+        .filter(|(statement, _)| statement.starts_with("xpath"))
+        .collect();
+    assert_eq!(xpaths.len(), 1);
+    let xpath = xpaths[0].0.strip_prefix("xpath ").unwrap();
+    let converted = crate::query::language::xpath::convert(xpath, &Settings::IMAGE).unwrap();
+    // Its conversion is a vector of its own, checked above.
+    assert!(
+        vectors
+            .iter()
+            .any(|vector| vector.mode == "xpath" && vector.statement == converted),
+        "xpath {} is not a vector",
+        String::from_utf16_lossy(&converted)
+    );
+}
+
+/// Asserts `statement` is refused as `R-query-stack-depth`.
+fn assert_too_deep(statement: &str) {
+    let error = sql2(statement).expect_err("refused");
+    assert_eq!(error.refusal, Some(STACK_DEPTH), "{error}");
+}
+
+#[test]
+fn deep_nesting_is_refused_by_name() {
+    let limit = Settings::IMAGE.nesting_depth_limit;
+    let nested = |depth: usize| {
+        format!(
+            "select * from [nt:base] where {}[x] = 1{}",
+            "(".repeat(depth),
+            ")".repeat(depth)
+        )
+    };
+    sql2(&nested(limit)).unwrap();
+    assert_too_deep(&nested(limit + 1));
+    // `NOT`s cost no nesting level (Oak answered 8000, QL §13.5); their
+    // tree depth is bounded as the chains' is.
+    let not = |depth: usize| {
+        format!(
+            "select * from [nt:base] where {}[x] = 1",
+            "not ".repeat(depth)
+        )
+    };
+    sql2(&not(CHAIN_DEPTH_LIMIT)).unwrap();
+    assert_too_deep(&not(CHAIN_DEPTH_LIMIT + 1));
+    let lower = |depth: usize| {
+        format!(
+            "select * from [nt:base] where {}name(){} = 'a'",
+            "lower(".repeat(depth - 1),
+            ")".repeat(depth - 1)
+        )
+    };
+    sql2(&lower(limit)).unwrap();
+    assert_too_deep(&lower(limit + 1));
+    let cast = |depth: usize| {
+        format!(
+            "select * from [nt:base] where [x] = {}'1'{}",
+            "cast(".repeat(depth),
+            " as long)".repeat(depth)
+        )
+    };
+    sql2(&cast(limit)).unwrap();
+    assert_too_deep(&cast(limit + 1));
+}
+
+#[test]
+fn union_chains_are_bounded() {
+    let chain = |selects: usize| vec!["select * from [nt:base]"; selects].join(" union ");
+    let parsed = sql2(&chain(UNION_LIMIT + 1)).unwrap();
+    let mut unions = 0;
+    let mut statement = &parsed;
+    while let Statement::Union(union) = statement {
+        unions += 1;
+        assert!(matches!(union.right, Statement::Query(_)));
+        statement = &union.left;
+    }
+    assert_eq!(unions, UNION_LIMIT);
+    let refused = sql2(&chain(UNION_LIMIT + 2)).unwrap_err();
+    assert_eq!(refused.refusal, Some(STACK_DEPTH));
+    // The statement is still read to its end: a syntax error wins.
+    let broken = sql2(&format!("{} x", chain(UNION_LIMIT + 2))).unwrap_err();
+    assert_eq!(broken.java_class, PARSE_EXCEPTION);
+}
+
+/// Oak answered a 4000-term `OR` chain (QL §13.5); froe builds Oak's
+/// left-deep binary tree for it and refuses longer ones.
+#[test]
+fn long_and_or_chains_are_answered_to_the_measured_length() {
+    let chain = |terms: usize, operator: &str| {
+        let terms: Vec<String> = (0..terms).map(|i| format!("[p{i}] = 1")).collect();
+        format!("select * from [nt:base] where {}", terms.join(operator))
+    };
+    let check = move || {
+        for operator in [" or ", " and "] {
+            let parsed = sql2(&chain(CHAIN_DEPTH_LIMIT + 1, operator)).unwrap();
+            let Statement::Query(query) = &parsed else {
+                panic!("a query");
+            };
+            let mut depth = 0;
+            let mut constraint = query.constraint.as_ref().unwrap();
+            while let Constraint::Or(children) | Constraint::And(children) = constraint {
+                assert_eq!(children.len(), 2);
+                assert!(matches!(children[1], Constraint::Comparison { .. }));
+                depth += 1;
+                constraint = &children[0];
+            }
+            assert_eq!(depth, CHAIN_DEPTH_LIMIT);
+            let refused = sql2(&chain(CHAIN_DEPTH_LIMIT + 2, operator)).unwrap_err();
+            assert_eq!(refused.refusal, Some(STACK_DEPTH));
+        }
+        let parsed =
+            sql2("select * from [nt:base] where [a] = 1 or [b] = 2 and [c] = 3 or [d] = 4")
+                .unwrap();
+        assert_eq!(
+            parsed.to_string(),
+            "select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] \
+             where (([nt:base].[a] = 1) or (([nt:base].[b] = 2) and ([nt:base].[c] = 3))) or ([nt:base].[d] = 4)"
+        );
+    };
+    // The deep tree is dropped by recursion: a thread with room for it.
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn a_32000_item_in_list_parses() {
+    let values: Vec<String> = (0..32_000).map(|i| i.to_string()).collect();
+    let parsed = sql2(&format!(
+        "select * from [nt:base] where [x] in({})",
+        values.join(", ")
+    ))
+    .unwrap();
+    let Statement::Query(query) = parsed else {
+        panic!("a query");
+    };
+    let Some(Constraint::In { operand2, .. }) = query.constraint else {
+        panic!("an in list");
+    };
+    assert_eq!(operand2.len(), 32_000);
+}
+
+/// The `XPath` converter's output at its own bounds parses within the
+/// SQL-2 bounds.
+#[test]
+fn xpath_output_at_its_bounds_parses() {
+    let limit = Settings::IMAGE.nesting_depth_limit;
+    let converted = |xpath: &str| crate::query::language::xpath::convert(xpath, &Settings::IMAGE);
+    let values: Vec<String> = (0..32_000).map(|i| format!("@x = {i}")).collect();
+    let shapes = [
+        format!("//*[{}@a{}]", "(".repeat(limit), ")".repeat(limit)),
+        format!(
+            "//*[{}@a{}]",
+            "not(".repeat(limit - 1),
+            ")".repeat(limit - 1)
+        ),
+        format!(
+            "//*[{}@a{} = 'x']",
+            "fn:lower-case(".repeat(limit - 1),
+            ")".repeat(limit - 1)
+        ),
+        format!("//*[{}]", values.join(" or ")),
+        format!(
+            "//*[{}]",
+            (0..248)
+                .map(|i| format!("@p{i}"))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        ),
+        format!(
+            "//*[{}]",
+            (0..248)
+                .map(|i| format!("@p{i}"))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        ),
+    ];
+    for xpath in &shapes {
+        let sql = converted(xpath).unwrap_or_else(|error| panic!("{xpath:.80}…: {error}"));
+        if let Err(error) = parse_in("xpath", &sql) {
+            panic!("{:.120}…: {error}", String::from_utf16_lossy(&sql));
+        }
+    }
+}
+
+#[test]
+fn the_query_length_is_checked_first() {
+    let settings = Settings {
+        query_length_error_limit: 10,
+        ..Settings::IMAGE
+    };
+    check_query_length(&[0; 10], &settings).unwrap();
+    let error = check_query_length(&[0; 11], &settings).unwrap_err();
+    assert_eq!(
+        exception_text(&error),
+        "java.text.ParseException: Query length 11 is larger than max supported query length: 10"
+    );
+}

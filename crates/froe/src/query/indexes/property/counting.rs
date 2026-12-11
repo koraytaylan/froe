@@ -11,12 +11,12 @@ use std::collections::HashSet;
 
 use crate::content::node::PropertyValues;
 use crate::content::property::PropertyValue;
-use crate::content::{BinaryValue, NodeState, PropertyState};
+use crate::content::{NodeState, PropertyState};
 use crate::query::QueryError;
 
 use super::{
     ILLEGAL_STATE_EXCEPTION, NULL_POINTER_EXCEPTION, NUMBER_FORMAT_EXCEPTION,
-    STORE_UNREADABLE_RULE, unreadable,
+    STORE_UNREADABLE_RULE, stored, unreadable,
 };
 
 /// `ApproximateCounter.COUNT_PROPERTY_PREFIX`.
@@ -25,16 +25,25 @@ const COUNT_PROPERTY_PREFIX: &str = ":count_";
 /// `java.lang.ArithmeticException`.
 const ARITHMETIC_EXCEPTION: &str = "java.lang.ArithmeticException";
 
+/// The helpful `NullPointerException` text of `getValue(Type.LONG)` on a
+/// `DATE` that `ISO8601.parse` rejects, observed in the pinned image
+/// (task 1318, `oracle.rs` `property_conversions`; QI §2.3.3).
+const UNPARSABLE_DATE: &str = "Cannot invoke \"java.util.Calendar.getTimeInMillis()\" because the \
+     return value of \"org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()\" is null";
+
 /// `property.getValue(Type.LONG)` of a segment-store property (the
 /// conversions of `SegmentPropertyState.getValue` and `Conversions`, as
 /// froe's Lucene document maker reads them): a `LONG` as stored, the
 /// `(long)` cast of a `DOUBLE`, `BigDecimal.longValue` of a `DECIMAL`,
 /// the epoch milliseconds of a `DATE` (`NullPointerException` where
 /// `ISO8601.parse` answers `null`), and `Long.parseLong` of every other
-/// value's text (`NumberFormatException`, `For input string: "…"`). A
-/// multi-valued property fails `Validate.checkState` with an
-/// `IllegalStateException` that has no message, as does an external
-/// binary read as text.
+/// value's `readString` text (`NumberFormatException`,
+/// `For input string: "…"`): an inline binary's bytes decoded as UTF-8
+/// with replacement, and an external binary's `IllegalStateException`
+/// ([`stored::stored_text`]). A multi-valued property, even of one value
+/// or none, fails `Validate.checkState` with an `IllegalStateException`
+/// that has no message. Each case was observed in the pinned image
+/// (`tests/fixtures/query-exact/out/cases.tsv`, `counter/content/*`).
 pub(crate) fn long_value(
     node: &NodeState<'_>,
     property: &PropertyState,
@@ -49,19 +58,8 @@ pub(crate) fn long_value(
         PropertyValue::Decimal(text) => crate::java::big_decimal_long_value(text)
             .ok_or_else(|| QueryError::new(NUMBER_FORMAT_EXCEPTION, String::new())),
         PropertyValue::Date(text) => crate::java::parse_epoch_milliseconds(text)
-            .ok_or_else(|| QueryError::new(NULL_POINTER_EXCEPTION, String::new())),
-        PropertyValue::Binary(BinaryValue::Inline {
-            record_identifier, ..
-        }) => {
-            let bytes =
-                crate::content::value::read_binary_content(node.provider(), *record_identifier)
-                    .map_err(|error| unreadable(&error))?;
-            parse_long(&String::from_utf8_lossy(&bytes))
-        }
-        PropertyValue::Binary(BinaryValue::External { .. }) => {
-            Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, String::new()))
-        }
-        other => parse_long(&other.as_text().unwrap_or_default()),
+            .ok_or_else(|| QueryError::new(NULL_POINTER_EXCEPTION, UNPARSABLE_DATE)),
+        other => parse_long(&stored::stored_text(node, other)?),
     }
 }
 
@@ -104,6 +102,107 @@ pub(crate) fn count_sync(node: Option<&NodeState<'_>>) -> Result<i64, QueryError
     } else {
         -1
     })
+}
+
+/// `NodeCounterEditor.COUNT_HASH_PROPERTY_NAME`.
+const COUNT_HASH_PROPERTY_NAME: &str = ":cnt";
+
+/// `NodeCounterEditor.COUNT_PROPERTY_NAME`, the old counter's.
+const COUNT_PROPERTY_NAME: &str = ":count";
+
+/// `ApproximateCounter.COUNT_RESOLUTION`.
+const COUNT_RESOLUTION: i64 = 100;
+
+/// `NodeCounter.getEstimatedNodeCount(root, path, true)`, the maximum
+/// bound every query caller asks for: the property index's `ALL_CHILDREN`
+/// scaling, the traversal cost and `QueryImpl.scaleEntryCount` (QE §5.6,
+/// QI §2.7). The steps are `index-property-storage.md` §10's, which
+/// [`crate::index::counter::estimated_node_count`] reports, but each count
+/// is read as Oak reads it: `getCombinedCountIfAvailable` takes `:cnt` and
+/// then `:count` through `getValue(Type.LONG)`, so a value that does not
+/// convert throws ([`long_value`]) where the report reads it loosely
+/// (`tests/fixtures/query-exact/out/cases.tsv`, `counter/*`).
+///
+/// `0` when the node at `path` does not exist; its own combined count
+/// plus 100 when it has one; `-1` without a `counter` definition with a
+/// data node; else the data nodes' counts for `path` summed in stored
+/// order (Java's wrapping `long`): `2000` for a sum of `0`, the sum plus
+/// 100 otherwise.
+///
+/// # Errors
+///
+/// What a count's `getValue(Type.LONG)` throws, at the first count Oak
+/// reads, or a record that cannot be read.
+pub(crate) fn estimated_node_count(root: &NodeState<'_>, path: &str) -> Result<i64, QueryError> {
+    let Some(target) = descend(root, path)? else {
+        return Ok(0);
+    };
+    if let Some(count) = combined_count(&target)? {
+        return Ok(count.wrapping_add(COUNT_RESOLUTION));
+    }
+    let Some(counter) = descend(root, "/oak:index/counter")? else {
+        return Ok(-1);
+    };
+    let data_nodes: Vec<NodeState<'_>> = counter
+        .child_node_entries()
+        .map_err(|error| unreadable(&error))?
+        .into_iter()
+        .filter(|(name, _)| is_data_node_name(name))
+        .map(|(_, node)| node)
+        .collect();
+    if data_nodes.is_empty() {
+        return Ok(-1);
+    }
+    let mut sum = 0i64;
+    for data_node in &data_nodes {
+        if let Some(node) = descend(data_node, path)?
+            && let Some(count) = combined_count(&node)?
+        {
+            sum = sum.wrapping_add(count);
+        }
+    }
+    Ok(if sum == 0 {
+        COUNT_RESOLUTION * 20
+    } else {
+        sum.wrapping_add(COUNT_RESOLUTION)
+    })
+}
+
+/// `NodeCounter.getCombinedCountIfAvailable`: `:cnt`, then `:count` added
+/// to it, each through `getValue(Type.LONG)`; `None` (Oak's `null`) when
+/// the node has neither.
+fn combined_count(node: &NodeState<'_>) -> Result<Option<i64>, QueryError> {
+    let mut found = false;
+    let mut count = 0i64;
+    for name in [COUNT_HASH_PROPERTY_NAME, COUNT_PROPERTY_NAME] {
+        if let Some(property) = node.property(name).map_err(|error| unreadable(&error))? {
+            found = true;
+            count = count.wrapping_add(long_value(node, &property)?);
+        }
+    }
+    Ok(found.then_some(count))
+}
+
+/// `NodeCounter.isDataNodeName`: `:index`, or a hidden name ending in
+/// `-index` (a mount's data node).
+fn is_data_node_name(name: &str) -> bool {
+    name == super::INDEX_CONTENT_NODE_NAME || (name.starts_with(':') && name.ends_with("-index"))
+}
+
+/// `NodeCounter.child(n, PathUtils.elements(path))`: `getChildNode` for
+/// each element, `None` once a node does not exist.
+fn descend<'p>(node: &NodeState<'p>, path: &str) -> Result<Option<NodeState<'p>>, QueryError> {
+    let mut current = *node;
+    for element in path.split('/').filter(|element| !element.is_empty()) {
+        match current
+            .child_node(element)
+            .map_err(|error| unreadable(&error))?
+        {
+            Some(child) => current = child,
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(current))
 }
 
 /// `ContentMirrorStoreStrategy.CountingNodeVisitor(maxCount)`: counts the
@@ -372,10 +471,12 @@ impl ExactPower {
 #[cfg(test)]
 mod tests {
     use super::{
-        CountingNodeVisitor, ExactPower, MATH_POW_1_1_EXCEPTIONS, count_sync, math_pow_1_1,
+        CountingNodeVisitor, ExactPower, MATH_POW_1_1_EXCEPTIONS, UNPARSABLE_DATE, count_sync,
+        estimated_node_count, math_pow_1_1,
     };
     use crate::content::node::NodeState;
     use crate::content::property::PropertyType;
+    use crate::query::indexes::property::test_support::{ImageOutcome, as_outcome, image_outcome};
     use crate::writer::content_edit::fixture::{self, Node};
 
     fn with_root(root: &Node, check: impl FnOnce(&NodeState<'_>)) {
@@ -513,6 +614,187 @@ mod tests {
             let error = count_sync(Some(node)).expect_err("not a long");
             assert_eq!(error.java_class, "java.lang.NumberFormatException");
             assert_eq!(error.message, "For input string: \"x\"");
+        });
+        // The image's helpful text for a DATE `ISO8601.parse` rejects.
+        let date = Node::default().prop(":count_1", PropertyType::Date, "not-a-date");
+        with_root(&date, |node| {
+            let error = count_sync(Some(node)).expect_err("not a date");
+            assert_eq!(error.java_class, "java.lang.NullPointerException");
+            assert_eq!(error.message, UNPARSABLE_DATE);
+        });
+    }
+
+    /// A store whose counter records 5000 below `/` and `data` below
+    /// `/content`, `content` being the node itself: the image probe's
+    /// (`counter/*`).
+    fn counted(data: Node, content: Node) -> Node {
+        let counter = Node::typed("oak:QueryIndexDefinition")
+            .string("type", "counter")
+            .child(
+                ":index",
+                Node::default()
+                    .prop(":cnt", PropertyType::Long, "5000")
+                    .child("content", data),
+            );
+        Node::default().child("content", content).child(
+            "oak:index",
+            Node::typed("nt:unstructured").child("counter", counter),
+        )
+    }
+
+    /// The image's traversal estimate (`estimatedEntries` of the
+    /// `EXPLAIN`), or its exception, for the case `id`.
+    fn image_estimate(id: &str) -> ImageOutcome {
+        match image_outcome(id) {
+            ImageOutcome::Rows(plan) => {
+                let entries = plan
+                    .split("estimatedEntries: ")
+                    .nth(1)
+                    .and_then(|rest| rest.lines().next())
+                    .expect("an estimate");
+                ImageOutcome::Rows(entries.to_owned())
+            }
+            thrown @ ImageOutcome::Thrown(..) => thrown,
+        }
+    }
+
+    /// froe's estimate as the traversal prints it.
+    fn froe_estimate(root: &NodeState<'_>, path: &str) -> ImageOutcome {
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "Java's long-to-double widening rounds the same way"
+        )]
+        as_outcome(&estimated_node_count(root, path), |count| {
+            crate::java_number::double_to_string(*count as f64)
+        })
+    }
+
+    /// `NodeCounter.getCombinedCountIfAvailable` reads `:cnt` and `:count`
+    /// with `getValue(Type.LONG)`: each stored type the image probe wrote
+    /// converts or throws as Oak's did.
+    #[test]
+    fn the_estimate_reads_counts_as_oaks_node_counter_does() {
+        let external =
+            "0100a09c0120cc17faaad36649c4603dda4d8ff97cb149722af0bcac0746305a2134ad2d0b97";
+        let cases: Vec<(&str, Node)> = vec![
+            ("string-abc", Node::default().string(":cnt", "abc")),
+            ("string-space", Node::default().string(":cnt", " 5")),
+            ("string-12", Node::default().string(":cnt", "12")),
+            ("string-empty", Node::default().string(":cnt", "")),
+            (
+                "longs",
+                Node::default().multiple(":cnt", PropertyType::Long, &["1", "2"]),
+            ),
+            (
+                "longs-one",
+                Node::default().multiple(":cnt", PropertyType::Long, &["7"]),
+            ),
+            (
+                "longs-none",
+                Node::default().multiple(":cnt", PropertyType::Long, &[]),
+            ),
+            (
+                "double",
+                Node::default().prop(":cnt", PropertyType::Double, "2.7"),
+            ),
+            (
+                "decimal",
+                Node::default().prop(":cnt", PropertyType::Decimal, "3.9"),
+            ),
+            (
+                "date",
+                Node::default().prop(":cnt", PropertyType::Date, "2020-01-01T00:00:00.000Z"),
+            ),
+            (
+                "date-bad",
+                Node::default().prop(":cnt", PropertyType::Date, "nope"),
+            ),
+            ("boolean", Node::default().boolean(":cnt", true)),
+            (
+                "name",
+                Node::default().prop(":cnt", PropertyType::Name, "n"),
+            ),
+            (
+                "binary-7",
+                Node::default().prop(":cnt", PropertyType::Binary, "7"),
+            ),
+            (
+                "binary-zz",
+                Node::default().prop(":cnt", PropertyType::Binary, "z\u{e9}"),
+            ),
+            (
+                "binary-external",
+                Node::default().external(":cnt", &[external], false),
+            ),
+        ];
+        for (name, data) in cases {
+            with_root(&counted(data, Node::typed("nt:unstructured")), |root| {
+                let id = format!("counter/content/{name}/0");
+                assert_eq!(froe_estimate(root, "/content"), image_estimate(&id), "{id}");
+            });
+        }
+    }
+
+    /// `:count` (the old counter's) is read after `:cnt` and added; the
+    /// target's own count before the counter's; the placeholders of an
+    /// unknown and an unrecorded path.
+    #[test]
+    fn the_estimate_reads_in_oaks_order_with_oaks_placeholders() {
+        // `:count` (the old counter's) read after `:cnt` and added.
+        let old = Node::default()
+            .prop(":cnt", PropertyType::Long, "1000")
+            .string(":count", "old");
+        with_root(&counted(old, Node::typed("nt:unstructured")), |root| {
+            assert_eq!(
+                froe_estimate(root, "/content"),
+                image_estimate("counter/content/old-count")
+            );
+        });
+        // The baseline: 1000 and 5000 recorded, each plus 100.
+        let baseline = || Node::default().prop(":cnt", PropertyType::Long, "1000");
+        with_root(
+            &counted(baseline(), Node::typed("nt:unstructured")),
+            |root| {
+                assert_eq!(
+                    froe_estimate(root, "/content"),
+                    image_estimate("counter/baseline/traverse")
+                );
+                assert_eq!(
+                    froe_estimate(root, "/"),
+                    image_estimate("counter/baseline/whole")
+                );
+                assert_eq!(estimated_node_count(root, "/nowhere").expect("estimate"), 0);
+            },
+        );
+        // The target's own `:cnt` is read before the counter's.
+        let own = Node::typed("nt:unstructured").string(":cnt", "own");
+        with_root(&counted(baseline(), own), |root| {
+            assert_eq!(
+                froe_estimate(root, "/content"),
+                image_estimate("counter/target/string-abc")
+            );
+        });
+        // No counter definition, or one without data: unknown. Nothing
+        // recorded for the path: 2000.
+        with_root(&Node::default().child("content", Node::default()), |root| {
+            assert_eq!(
+                estimated_node_count(root, "/content").expect("estimate"),
+                -1
+            );
+        });
+        let unindexed = Node::default().child(
+            "oak:index",
+            Node::default().child("counter", Node::default()),
+        );
+        with_root(&unindexed, |root| {
+            assert_eq!(estimated_node_count(root, "/").expect("estimate"), -1);
+        });
+        let empty = Node::default().child(
+            "oak:index",
+            Node::default().child("counter", Node::default().child(":index", Node::default())),
+        );
+        with_root(&empty, |root| {
+            assert_eq!(estimated_node_count(root, "/").expect("estimate"), 2000);
         });
     }
 }

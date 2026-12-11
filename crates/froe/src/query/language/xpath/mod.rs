@@ -27,6 +27,7 @@
 )]
 
 pub(crate) mod iso9075;
+mod limits;
 mod optimise;
 mod parser;
 mod render;
@@ -34,64 +35,9 @@ mod tokenizer;
 
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
+use limits::HEAP;
+pub(crate) use limits::{Limits, too_large};
 use render::Selectors;
-
-/// The refusal past the heap the image's JVM would need.
-const HEAP: &str = "R-query-heap";
-
-/// The bounds the converter refuses past.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Limits {
-    /// Recursion of Oak's parser: parentheses, `not(…)`, function
-    /// arguments, `+n` and nested path unions (`Settings`'
-    /// `nesting_depth_limit`).
-    pub(crate) parse_depth: usize,
-    /// Depth of the trees Oak builds without parser recursion — left-deep
-    /// `and`/`or` chains and `|` lists — which its `optimize`, `toString`
-    /// and `getCommonLeftPart` then recurse over, one frame per level.
-    pub(crate) tree_depth: usize,
-    /// UTF-16 units of the converted SQL-2 text, all union parts together.
-    pub(crate) converted_units: usize,
-}
-
-/// The tree-depth bound of [`Limits::tree_depth`].
-///
-/// A **placeholder**, for `settle-the-open-questions-against-oak` (1318) to
-/// measure: the chain length at which the image's JVM overflows in
-/// `OrCondition.optimize` / `Condition.toString`. It must not lie below
-/// that overflow; it starts deliberately high (a 1–8 MiB thread stack at
-/// 80 or more bytes per frame overflows well before it).
-pub(crate) const TREE_DEPTH_LIMIT: usize = 100_000;
-
-/// The converted-text bound of [`Limits::converted_units`].
-///
-/// A **placeholder**, for 1318 to measure: the size at which the image's
-/// JVM fails the conversion (`OutOfMemoryError`). It starts at Java's
-/// practical array limit, `Integer.MAX_VALUE - 8` chars, which no
-/// `String` can exceed.
-pub(crate) const CONVERTED_UNITS_LIMIT: usize = 0x7FFF_FFF7;
-
-impl Limits {
-    /// The image's bounds.
-    pub(super) fn image(settings: &Settings) -> Self {
-        Self {
-            parse_depth: settings.nesting_depth_limit,
-            tree_depth: TREE_DEPTH_LIMIT,
-            converted_units: CONVERTED_UNITS_LIMIT,
-        }
-    }
-}
-
-/// The refusal past [`Limits::converted_units`].
-pub(super) fn too_large(limits: &Limits) -> QueryError {
-    QueryError::refused(
-        HEAP,
-        format!(
-            "the XPath statement converts to more than {} units of SQL-2",
-            limits.converted_units
-        ),
-    )
-}
 
 /// The stack per level of [`Limits::parse_depth`]: the descent
 /// spends several frames per level, and unoptimised builds spend up to
@@ -902,88 +848,6 @@ Query: //element(*, my:type)[@my:value >= %(*)]; expected: @, true, false, $, -,
             illegal_argument("/jcr:root/_x002f_a"),
             "Cannot append absolute path /a"
         );
-    }
-
-    #[test]
-    fn deep_nesting_is_refused_by_name() {
-        // Parser recursion: parentheses and nested path unions.
-        let limit = Settings::IMAGE.nesting_depth_limit;
-        let nested = format!("//*[{}@a{}]", "(".repeat(limit), ")".repeat(limit));
-        let refused = error(&nested);
-        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
-        let shallow = format!("//*[{}@a{}]", "(".repeat(limit - 2), ")".repeat(limit - 2));
-        assert!(sql(&shallow).contains("where [a] is not null"));
-        let unions = "/(a|b)".repeat(limit + 1);
-        assert_eq!(
-            error(&format!("/jcr:root{unions}")).refusal,
-            Some("R-query-stack-depth")
-        );
-        // Tree depth: flat chains and `|` lists, past their own bound.
-        let tight = Limits {
-            tree_depth: 50,
-            ..Limits::image(&Settings::IMAGE)
-        };
-        let chain = |n: usize, op: &str| {
-            let terms: Vec<String> = (0..n).map(|i| format!("@p{i}")).collect();
-            format!("//*[{}]", terms.join(op))
-        };
-        let refused = convert_with(&chain(50, " and "), &Settings::IMAGE, tight).unwrap_err();
-        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
-        assert!(convert_with(&chain(48, " or "), &Settings::IMAGE, tight).is_ok());
-        let parts: Vec<String> = (0..60).map(|i| format!("a{i}")).collect();
-        let list = format!("/jcr:root/({})", parts.join("|"));
-        let refused = convert_with(&list, &Settings::IMAGE, tight).unwrap_err();
-        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
-    }
-
-    #[test]
-    fn long_chains_and_lists_convert_without_overflowing() {
-        // Oak recurses once per term over these; froe's stack is sized for
-        // the tree-depth bound.
-        let terms: Vec<String> = (0..20_000).map(|i| format!("@p{i}")).collect();
-        let text = sql(&format!("//*[{}]", terms.join(" and ")));
-        assert!(text.contains("[p0] is not null and [p1] is not null"));
-        assert!(text.contains("and [p19999] is not null /* xpath"));
-        let terms: Vec<String> = (0..2_000).map(|i| format!("@p{i}")).collect();
-        assert!(sql(&format!("//*[{}]", terms.join(" or "))).contains(" or [p1999] is not null"));
-        let parts: Vec<String> = (0..20_000).map(|i| format!("a{i}")).collect();
-        let text = sql(&format!("/jcr:root/({})", parts.join("|")));
-        assert_eq!(text.matches(" union ").count(), 19_999);
-        assert!(text.ends_with("where issamenode(a, '/a19999') /* xpath: /jcr:root/a19999 */"));
-    }
-
-    #[test]
-    fn path_unions_are_not_capped_by_count() {
-        // Twelve unions in a row convert 4096 statements.
-        let text = sql(&format!("/jcr:root{}", "/(a|b)".repeat(12)));
-        assert_eq!(text.matches(" union ").count(), 4095);
-        assert!(text.starts_with(
-            "select [jcr:path], [jcr:score], * from [nt:base] as a where issamenode(a, '/a/a/a/a/a/a/a/a/a/a/a/a')"
-        ));
-    }
-
-    #[test]
-    fn the_converted_text_is_bounded_by_size() {
-        let statement = format!("/jcr:root{}", "/(a|b)".repeat(6));
-        let full = sql(&statement).encode_utf16().count();
-        let at = |units: usize| Limits {
-            converted_units: units,
-            ..Limits::image(&Settings::IMAGE)
-        };
-        let converted = convert_with(&statement, &Settings::IMAGE, at(full)).unwrap();
-        assert_eq!(converted.len(), full);
-        let refused = convert_with(&statement, &Settings::IMAGE, at(full - 1)).unwrap_err();
-        assert_eq!(refused.refusal, Some("R-query-heap"));
-        assert_eq!(
-            refused.message,
-            format!(
-                "the XPath statement converts to more than {} units of SQL-2",
-                full - 1
-            )
-        );
-        // A plain statement is bounded too.
-        let refused = convert_with("//*[@a]", &Settings::IMAGE, at(10)).unwrap_err();
-        assert_eq!(refused.refusal, Some("R-query-heap"));
     }
 
     #[test]

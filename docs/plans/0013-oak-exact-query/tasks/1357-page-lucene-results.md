@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::cursor'
-status: planned
-merged_as: ""
+status: done
+merged_as: "c78aa85a"
 ---
 # Page Lucene Results
 

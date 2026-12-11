@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::language::sql2'
-status: planned
-merged_as: ""
+status: done
+merged_as: "d7b77eff"
 ---
 # Parse SQL-1
 

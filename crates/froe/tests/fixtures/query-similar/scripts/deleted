@@ -1,0 +1,17 @@
+# MoreLikeThis over a reader with a deleted document (docFreq still counts
+# it, numDocs does not) and two segments.
+prop text analyzed useInExcerpt nodeScopeIndex
+open reindex
+node /a text=red_apples_and_green_pears_red_apples_and_green_pears
+node /b text=green_pears_and_yellow_bananas
+node /c text=red_apples,_red_cherries
+close 1000
+open update
+node /d text=red_red_pears_pears
+del /b
+close 2000
+dump
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/a
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/d
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/b
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxdfp=50&stream.body=/a

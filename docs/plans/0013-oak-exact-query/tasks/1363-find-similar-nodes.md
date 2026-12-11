@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::auxiliary::similar'
-status: planned
-merged_as: ""
+status: done
+merged_as: "634b7f0c"
 ---
 # Find Similar Nodes
 

@@ -58,6 +58,7 @@ pub(crate) mod tests;
 pub(crate) use arguments::equals_ignore_case;
 pub use chain::{
     AnalysisFailure, AnalyzedToken, AnalyzedValue, AnalyzerSession, ComponentCache, CustomAnalyzer,
+    StreamStage,
 };
 pub use definition::{AnalyzerNode, PropertyValue, build_default_analyzer, create_instance};
 pub use error::{AnalysisError, JavaException};

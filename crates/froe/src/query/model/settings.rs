@@ -69,9 +69,9 @@ pub(crate) struct Settings {
     /// for the SQL-2, SQL, `XPath`, full-text and Lucene query parsers.
     ///
     /// Oak has no such limit: past the JVM's thread stack it throws
-    /// `StackOverflowError`, at a depth froe cannot know. The bound must
-    /// stay below the shallowest overflow the image shows for any of those
-    /// parsers (`settle-the-open-questions-against-oak`, 1318, confirms it).
+    /// `StackOverflowError`, at a depth froe cannot know. The bound stays
+    /// below the shallowest overflow the image shows for any of those
+    /// parsers ([`NESTING_DEPTH_LIMIT`], measured by 1318).
     pub(crate) nesting_depth_limit: usize,
     /// `getPrefetchCount()`: `oak.prefetchCount` is `-1`, which
     /// `FT_OAK-10490` (off) maps to 0 — no prefetch cursor (QE §1.3).
@@ -162,15 +162,17 @@ impl Default for Settings {
 /// The frozen nesting bound of `R-query-stack-depth`
 /// ([`Settings::nesting_depth_limit`]).
 ///
-/// Each SQL-2 parenthesis costs Oak's parser three frames
-/// (`parseConstraint`, `parseAnd`, `parseCondition`), and the `JavaCC`
-/// Lucene parsers and the `XPath` converter several more. The value is
-/// chosen conservatively: no realistic statement nests this deep, and the
-/// image's overflow is expected well past it with the JVM's default thread
-/// stack — an estimate, not an observation, until
-/// `settle-the-open-questions-against-oak` (task 1318) measures the
-/// shallowest overflow of every parser and confirms it lies above.
-pub(crate) const NESTING_DEPTH_LIMIT: usize = 256;
+/// Measured in the pinned image (`settle-the-open-questions-against-oak`,
+/// task 1318; QL §13.5; `crates/froe-cli/tests/interop/query/oracle.rs`
+/// `nesting_bounds`): on a request thread of the JVM's default 1 MiB
+/// stack, the shallowest parser overflow is `XPath` function nesting
+/// (`fn:lower-case(` repeated), which answered at 700 on a cold JVM and
+/// threw `StackOverflowError` at 1000; SQL-2 functions overflowed at 1500,
+/// SQL-2 and `XPath` parentheses at 2000–2250, Lucene native parentheses at
+/// 2250 and full-text parentheses at 5000 (each first reached in an
+/// ascending scan; a JIT-warmed JVM reaches several times deeper). 500
+/// stays safely below every one.
+pub(crate) const NESTING_DEPTH_LIMIT: usize = 500;
 
 #[cfg(test)]
 mod tests {

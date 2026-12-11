@@ -17,14 +17,13 @@
 use std::collections::HashSet;
 
 use crate::content::NodeState;
-use crate::index::counter::{CountBound, estimated_node_count_as_oak};
 use crate::index::strict_boolean;
 use crate::query::QueryError;
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::settings::Settings;
 use crate::segment::record::RecordIdentifier;
 
-use super::counting::{CountingNodeVisitor, count_sync, cycle, long_value};
+use super::counting::{CountingNodeVisitor, count_sync, cycle, estimated_node_count, long_value};
 use super::{
     ENTRY_COUNT_PROPERTY_NAME, IndexPaths, KEY_COUNT_PROPERTY_NAME, PathIterable, check_read_limit,
     concat, first_element, is_ancestor, parent_path, relativize, unreadable,
@@ -457,14 +456,11 @@ fn scale_by_path(
     filter_root_path: &str,
     count: i64,
 ) -> Result<i64, QueryError> {
-    let total = estimated_node_count_as_oak(root, "/", CountBound::Maximum)
-        .map_err(|error| unreadable(&error))?;
+    let total = estimated_node_count(root, "/")?;
     if total == -1 {
         return Ok(count);
     }
-    let filter_path_count =
-        estimated_node_count_as_oak(root, filter_root_path, CountBound::Maximum)
-            .map_err(|error| unreadable(&error))?;
+    let filter_path_count = estimated_node_count(root, filter_root_path)?;
     if filter_path_count == -1 {
         return Ok(count);
     }

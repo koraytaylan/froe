@@ -275,6 +275,22 @@ Fields read from the definition:
 - `valuePattern = new ValuePattern(definition)` (strict reads; §4.1 and §6 of
   the storage document).
 
+**Exceptions while planning.** These reads run for every definition that
+passes `wrongIndex`, `type` and `:index`, so a definition Oak cannot plan
+fails the whole query before any row:
+
+- `PathFilter.from` throws `IllegalStateException`:
+  `Invalid path in included paths list: <p>. Paths must be absolute.`
+  (`excluded` likewise), or, when unification empties the includes,
+  `No valid include provided. Includes [<a, b>], Excludes [<c>]`.
+- `Pattern.compile(valuePattern)` throws its `PatternSyntaxException`.
+- A `valueIncludedPrefixes`/`valueExcludedPrefixes` stored as a **single**
+  non-`STRING` value reads as `singleton(null)`. Nothing fails until a value
+  or a prefix reaches it, then `String.startsWith(null)` throws
+  `NullPointerException: Cannot invoke "String.length()" because "prefix" is
+  null` (probed in the image's JDK, Temurin 21.0.10+7). `matchesPrefix(null)`
+  answers false before reaching it.
+
 Then, only if `matchesNodeTypes && pathFilter.areAllDescendantsIncluded(filter.getPath())`:
 
 `PathFilter.areAllDescendantsIncluded(path)`
@@ -319,7 +335,8 @@ For each `property` in `properties` (**HashSet iteration order**):
      in list order (`IN`);
    - else **`null`** — meaning "every value in the index". This covers
      `is not null`, every range (`>`, `>=`, `<`, `<=`, and a two-sided range,
-     which `FilterImpl` merges into one restriction with both bounds), `LIKE`
+     whose bounds Oak 1.90.0's `FilterImpl` keeps as two restrictions; step 1
+     chooses one), `LIKE`
      (`restrictProperty` sets `isLike = true; first = v` with
      `firstIncluding == false`), and `<>` (`isNot = true; not = v`).
 6. Value-pattern admission:
@@ -833,6 +850,35 @@ The same `getEstimatedNodeCount` feeds `TraversingIndex`'s cost
 (`query/index/TraversingIndex.java`) and `QueryImpl`'s path-restriction
 scaling; those belong to the query-engine document.
 
+`NodeCounter.getCombinedCountIfAvailable` reads `:cnt` and then `:count`
+with `getValue(Type.LONG)`, which **throws** for a value that does not
+convert; every caller propagates it, so the `EXPLAIN` and the query fail
+at execute (plan 0013 follow-up, `crates/froe/tests/fixtures/query-exact/`
+`counter/*`). In the image: a multi-valued count, even of one or no
+values: `IllegalStateException` (null message); `STRING` `abc`, `" 5"` or
+`""`, `NAME`, `BOOLEAN`: `NumberFormatException: For input string: "…"`
+(through JCR: `InvalidQueryException` wrapping it); `STRING` `12` → 12;
+`DOUBLE` 2.7 → 2, `DECIMAL` 3.9 → 3, a `DATE` → its milliseconds; an
+unparsable `DATE`: the `Conversions$5.toCalendar()` `NullPointerException`;
+a `BINARY` inline → `Long.parseLong` of its UTF-8 text (`7` → 7, `zé` →
+`NumberFormatException`); a `BINARY` in an external blob store →
+`IllegalStateException: String is too long: N; possibly trying to read a
+BLOB using getString; can not convert BLOB to String`, `N` being
+`readString`'s length decoded from the blob-id record's first eight bytes.
+The target node's own count is read before the counter's, the mirror reads
+`/` before the filter path, and `QueryImpl.scaleEntryCount` the filter path
+before `/`. froe: `query::indexes::property::counting::estimated_node_count`;
+`index::counter::estimated_node_count` is the inventory's lossy report.
+
+Definition properties are read the same way (`SegmentPropertyState`): the
+node-type lookup's `type` (`getValue(Type.STRING)`), `propertyNames` and
+`declaringNodeTypes` (`getNames`, falling back to `getValue(Type.STRINGS)`)
+and the property index's `tags` (`getValue(Type.STRINGS)`) read a `BINARY`
+value as its UTF-8 text inline and throw the `String is too long`
+`IllegalStateException` for an external one; the property index's own
+`getString("type")` is null for a `BINARY`, so that definition is skipped
+(`binary/*`).
+
 **Cost values the engine compares, for reference:** reference `1.0`; a
 unique hit or miss `2.0`; a mirror `=` with `entryCount` absent and no
 approximate counters, `2.0 + Σ matches under the key` (capped by the
@@ -932,7 +978,11 @@ The tie rule compares Java `String.compareTo` (UTF-16 code units).
 `new LuceneIndexDefinition(root, defnNodeState, indexPath)` — whose constructor
 reads `IndexDefinition.getIndexDefinitionState(defn)`, i.e. the stored
 `:index-definition` snapshot when present (see
-[`index-definitions.md`](index-definitions.md) §6.2) — then
+[`index-definitions.md`](index-definitions.md) §6.2); a state without
+`indexRules` (the old format) has its rules synthesized in memory by
+`createIndexRules(defn)` and read as stored ones, the state unchanged; the
+rule and property order follows `Set.copyOf`, salted per JVM, which froe
+takes at salt 0 as the synchronous editor does — then
 `readerFactory.createReaders(...)`. With no non-default mounts
 (`DefaultIndexReaderFactory.createReaders`) that is **at most one** reader, over
 the `:data` directory (and `:suggest-data` for the suggester). It returns a
@@ -960,7 +1010,9 @@ head state (§3.10 lists this as an unknowable).
 `getPlan` returns null when `definition == null`; otherwise
 `getPlanBuilder()`; then, if `definition.isTestMode()` (`testMode` property,
 default false) a null builder throws `IllegalStateException` (unless
-`notSupportedFeature()`), and a non-null builder is overridden to
+`notSupportedFeature()`) — which `FulltextIndex.getPlans` catches and logs,
+so the definition contributes no plan either way — and a non-null builder
+is overridden to
 `estimatedEntryCount 1, costPerExecution 1e-3, costPerEntry 1e-3`.
 
 `getPlanBuilder` gates, in order — the first failing one returns null:
@@ -1006,7 +1058,13 @@ After the gates, `result = new PlanResult(indexPath, definition, indexingRule)`.
    `indexingRule.getBaseNodeType().equals(filter.getNodeType())` and disables
    unique paths; likewise `spellcheck?term=` with `isSpellcheckEnabled()`;
    anything else (including `mlt?`) is accepted. The plan is `defaultPlan()`
-   with `estimatedEntryCount 1`. Nothing else below applies.
+   with `estimatedEntryCount 1`. Nothing else below applies. The query text
+   is `filter.getPropertyRestriction(funcName).first.getValue(STRING)`: a
+   restriction without `first` (the "is not null" one
+   `restrictProperty(funcName, NOT_EQUAL, null)` leaves while a join's other
+   selector is unprepared) throws a `NullPointerException`, and an array an
+   `IllegalStateException`; `getPlans` catches and logs both, so that
+   definition gives no plan and no text reaches the caller.
 
 ### 3.3 `getPlanBuilder`: what the plan can evaluate
 
@@ -1414,7 +1472,12 @@ transformed path already seen (`seenPaths`, a `HashSet` per cursor) is skipped
 #### 3.6.3 Synchronous property indexes merged in front
 
 `planForSyncIndexes(rule)` (only when sort order is empty and `ft == null`):
-requires `definition.hasSyncPropertyDefinitions()` and either some
+requires `definition.hasSyncPropertyDefinitions()` — some defined rule's
+`syncProps` is non-empty: a synchronous `nodeTypeIndex` rule's two
+definitions, every non-function definition created with `sync` (one a later
+same-named child replaced included), and the `jcr:mixinTypes` definition
+`ensureNodeTypeIndexingIsConsistent` adds beside a property-indexed
+`jcr:primaryType`, whatever its `sync` — and either some
 `propDefns` or node-type evaluation. Iterating `filter.getPropertyRestrictions()`
 (HashMap order again), restrictions with a definition are split into unique
 (`pd.unique`) and non-unique; `propertyIndexResult` is the first unique one,
@@ -1547,11 +1610,30 @@ finds an old-format full-text Lucene definition, and the constraint has at
 most one relative parent; estimate `defn.getFulltextEntryCount(numDocs)`,
 `costPerEntry` default 1.5. Its plan description is
 `<luceneQuery> ft:(<ft>)[ parent:<rel>]`, and it is wrapped by
-`AggregateIndex`. froe's document model already refuses compatVersion 1
-definitions for rebuild ([`lucene-oak-documents.md`](lucene-oak-documents.md) §1.2);
-for querying, froe should detect such a definition and report the query as
-unsupported rather than approximate it — the Sling image's `/oak:index/lucene`
-is compatVersion 2 (see [`../interop.md`](../interop.md)).
+`AggregateIndex`. froe answers it (task 1358 of plan 0013,
+`query/indexes/lucene/cursor/compat.rs`): `AggregateIndex`'s split of a
+composite condition into one `LuceneIndex` plan per term (plan text
+`aggregate ` + each term's description and a space, in the `HashMap` order
+of the term paths ` and(i)`/` or(i)`), Sling's `nt:file` → `jcr:content`
+aggregator, and the intersection/concatenation cursors. Notes:
+
+* `getOldFullTextIndexPath` reads the tracker's definition, which a tracker
+  that has not opened the index builds only from a stored
+  `:index-definition`. froe answers as a freshly started JVM's first query
+  (thread-race policy): a V1 definition without `:index-definition` is
+  skipped.
+* A V1 definition's default `costPerEntry` is 1.5
+  (`LuceneIndexDefinition.getDefaultCostPerEntry`).
+* Oak's plans of this index have a `null` plan name; froe carries `""` (an
+  aggregate plan's name is the base names joined, `null,null`).
+* `loadDocs` catches only `IOException`; any other exception escapes.
+* Refused as not built: excerpts (`LuceneIndex`'s own highlighter
+  configuration), spellcheck, suggest and `mlt` against a live reader, a
+  binary or multi-valued native value, and an analyzer offset past the end
+  of the text `tokenize` reads.
+
+The Sling image's `/oak:index/lucene` is compatVersion 2 (see
+[`../interop.md`](../interop.md)).
 
 ### 3.10 Lucene inputs froe cannot know
 
@@ -1865,6 +1947,18 @@ the image's `en_US` (verified in the image, task 1350 of plan 0013,
   an escaped text that grows (§4.5.6 step 8) throws
   `java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 5 out of bounds for boolean[4]`
   (for `İst*`), and a custom analyzer's runtime exception propagates as it is.
+* the `TOO_MANY_BOOLEAN_CLAUSES` text quotes the node's `toQueryString`,
+  whose `EscapeQuerySyntaxImpl.escape` finds special characters in the
+  text lower-cased with the default locale and cuts the **original** text
+  at those indices (`replaceIgnoreCase`). A text that lower-casing
+  lengthens (U+0130 → `i` U+0307) shifts the indices: observed in the image
+  (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `escape_texts`), `escape("aİİ\"b")`
+  (`STRING` and `NORMAL`) throws
+  `java.lang.StringIndexOutOfBoundsException: Range [5, 6) out of bounds for length 5`,
+  `escape("İİİ:x", NORMAL)` throws `… Range [0, 6) out of bounds for length 5`,
+  and `escape("İ İ*", NORMAL)` answers `İ \İ*` (the escape lands before the
+  wrong character). The exception is not a `QueryNodeException`, so it
+  escapes unwrapped like the one above.
 
 #### 4.5.3 Which analyzer
 
@@ -1894,7 +1988,7 @@ writer-only second wrapper for `:spellcheck`/`:suggest` does not apply here.
 
 1. `textsearch.replaceAll("AND", "and")`, then `replaceAll("NOT", "not")` —
    regex replace of the literal substrings **anywhere**, including inside
-   words and quoted phrases (`ANDROID` → `androID`, `NOTE` → `notE`). Effect:
+   words and quoted phrases (`ANDROID` → `andROID`, `NOTE` → `notE`). Effect:
    the Lucene `AND`/`NOT` keywords can never occur; the words become plain
    terms. With `OakAnalyzer` (lower-cases, no stop filter) the in-word
    rewrite is invisible; with a custom analyzer that does **not** lower-case
@@ -2042,6 +2136,22 @@ plain `FieldQueryNode`s and `QuotedFieldQueryNode`s. Runs
 | ≥2 tokens, **unquoted**, `positionCount > 1` | `GroupQueryNode(StandardBooleanQueryNode(disableCoord=false))`; each position's token(s) added as `ModifierQueryNode(.., MOD_REQ)` (default operator AND); tokens with increment 0 join the previous one in a nested `StandardBooleanQueryNode(disableCoord=true)` | `BooleanQuery(coord on)` of `MUST` clauses, each a `TermQuery` or a `BooleanQuery(disableCoord=true)` of `SHOULD` terms |
 | ≥2 tokens, quoted, no increment 0 | `TokenizedPhraseQueryNode`; position of token i = running sum of increments starting at −1 (`positionIncrementsEnabled = true`) | `PhraseQuery`, `add(term, position)`, slop 0 |
 | ≥2 tokens, quoted, some increment 0, `positionCount > 1` | `MultiPhraseQueryNode`; tokens grouped by position | `MultiPhraseQuery`, one `Term[]` per position, ascending (`TreeMap`) |
+
+**An analyzer that throws.** The rule depends on where the exception is
+raised:
+
+* An `IOException` from `tokenStream` or `reset()` is rethrown as
+  `new RuntimeException(e)`. The classic parser and `QueryBuilder` use
+  `"Error analyzing query text"` as the message instead.
+* An `IOException` from `incrementToken()` or `end()` is caught and
+  ignored. The `CachingTokenFilter` has cached nothing, so this counts as 0
+  tokens.
+* Any unchecked exception propagates.
+* `close()` failures are swallowed by `IOUtils.closeWhileHandlingException`.
+
+Oak's factories raise only unchecked exceptions at stream time. The
+checked cases are therefore probed with a scripted analyzer, in
+`crates/froe/tests/fixtures/lucene-query-analyzer-failures/`.
 
 There is no `autoGeneratePhraseQueries` in the flexible parser: an unquoted
 term that analyzes to several positions is a conjunction, **never** a phrase
@@ -2193,10 +2303,33 @@ query, but no Oak 1.90.0 path that EXPLAIN or a search reaches adds one
 * The classic `QueryParser` (native queries) drops a `null` term query in
   `QueryParserBase.addClause` and answers an empty `BooleanQuery` for a
   `null` top-level query.
-* `LuceneIndex` (compatVersion 1, §3.9) is refused, not queried.
+* `LuceneIndex` (compatVersion 1, §3.9) adds no `null` clause either: its
+  `getFullTextQuery` visitors add what its own `tokenToQuery` returns, which
+  is never `null` (no token answers an empty `BooleanQuery`), and a `null`
+  token list from `tokenize`'s caught `IOException` throws a
+  `NullPointerException` before any clause is added (re-checked by task 1358
+  of plan 0013).
 
-froe's `Query::Boolean` therefore holds `(Query, Occur)` clauses and has no
-`null` form.
+One gap is left, and no real analyzer reaches it. The classic parser's
+`createFieldQuery` builds an unquoted text whose first token has position
+increment 0 and that spans several positions with `currentQuery = null`.
+It adds that `null` as a `SHOULD` clause of the first position's nested
+`BooleanQuery(disableCoord=true)`. `toString` prints it as `null`
+(`(null t0) t1`), and a search throws `NullPointerException` in
+`BooleanQuery.rewrite`.
+
+Every Lucene 4.7.2 class that drops a token carries its increment:
+`FilteringTokenFilter`, the `CodepointCountFilter` inside
+`NGramTokenFilter`, and `EdgeNGramTokenFilter`. Other filters turn a leading
+0 into 1. So no factory chain starts at 0. The probe in
+`crates/froe/tests/fixtures/lucene-query-analyzer-failures/` shows this:
+Synonym "a, bb" followed by NGram 2–2 gives `bb/1`. froe nonetheless
+carries the form as `Query::Null`, which only the classic parser builds,
+and replays the probe's scripted analyzer.
+
+The standard parser instead throws `IllegalArgumentException` ("This node
+does not support this action."), and a quoted text builds a phrase from
+position −1.
 
 `Float.toString` for boosts: `2.0`, `0.5`, `1.0E-4` (the dynamic-boost
 weight), shortest repr that round-trips the float (Java's algorithm, not
@@ -2762,6 +2895,9 @@ from the OSGi property `booleanClauseLimit`
 (`LuceneIndexProviderService`, default
 `PROP_BOOLEAN_CLAUSE_LIMIT_DEFAULT = 1024`). Exceeding it while building
 (`BooleanQuery.add` → `TooManyClauses`) fails the query → empty (§5.2).
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `image_facts`): the limit
+reads 1024, a full-text `OR` of 1024 terms answers, and one of 1025 answers
+no rows and no exception (the log shows `maxClauseCount is set to 1024`).
 
 #### 5.6.2 Which terms each accepts
 
@@ -2965,6 +3101,24 @@ fieldNorm`, value `queryWeight * fieldWeight`; collapses to `fieldExpl` when
 `ScoreDoc.score` in the last bit; `BooleanWeight.explain` sums in clause
 order and wraps a `coord(i/n)` node only when the factor ≠ 1. Reproducing
 this column means porting every `explain` of every weight in the tree.
+
+`IndexSearcher.explain(query, doc)` builds a fresh normalized weight and
+picks the leaf with `ReaderUtil.subIndex`, the last leaf whose `docBase` is
+at most `doc`; nothing bounds `doc` above. Oak explains every hit of a batch
+before `convertToRow`, so a `HitQueue` sentinel (doc `Integer.MAX_VALUE`,
+§5.7.1) is explained too, against the last leaf with a local id past its
+`maxDoc`. Over several leaves no scorer reaches that id: term, phrase and
+constant-score weights answer their non-match texts, while match-all (which
+never consults its scorer) answers a match. Over **one** leaf the local id
+is the scorer's own `NO_MORE_DOCS`, so a fresh scorer advanced there reports
+it as reached: a term or phrase on a field without norms explains a match
+with frequency `0.0` (`termFreq=0.0`, `phraseFreq=0.0`), and one on a field
+with norms throws `ArrayIndexOutOfBoundsException: Index 2147483647 out of
+bounds for length <maxDoc>` from the uncompressed norms array; a constant
+score over a query or filter explains a match. Deleted documents are
+explained like live ones: postings skip them, match-all does not. Task 1349
+of plan 0013 confirmed all of this against the image
+(`lucene-explanation-vectors.tsv`).
 
 ---
 
@@ -3490,6 +3644,18 @@ a sorted-set doc-values field whose terms are
 ([`lucene-oak-documents.md`](lucene-oak-documents.md) §5.2). Only STRING
 properties produce facet values (§5.1 there).
 
+#### 6.3.1a The definition's `facets` nodes
+
+Indexing a facet property writes into the **definition**, visibly:
+`NodeStateFacetsConfig` (`oak-lucene` `util/NodeStateFacetsConfig`) creates a
+`facets` child (`jcr:primaryType` `nt:unstructured`) of the index
+definition, and `LuceneDocumentMaker` calls `setMultiValued(dim, true)` for
+a multi-valued facet property, which creates `facets/<dim>` (`jcr:primaryType`
+`nt:unstructured`, `multivalued` = `true`; a relative dimension `a/b` makes
+nested nodes) in the same indexing commit. A store read after Oak indexed a
+multi-valued facet property therefore carries those nodes (seen in task
+1316's fixtures); a query only reads the store, so froe never writes them.
+
 #### 6.3.2 Counting (`lucene/util/FacetHelper.getFacets`)
 
 Lazily, on the first `getValue("rep:facet(…)")` of any row
@@ -3505,7 +3671,7 @@ Per facet property:
 1. `state = new DefaultSortedSetDocValuesReaderState(reader, prop + "_facet")`
    — throws `IllegalArgumentException` if no segment has that doc-values
    field; caught, warned "facets for … not yet indexed", that property simply
-   has no facets.
+   has no facets (its column is `null`, §6.3.3).
 2. `FacetsCollector.search(searcher, query, null, 1, Sort.INDEXORDER, fc)` —
    collects the **set of all documents matching the Lucene query** (live docs
    only). It is *not* the set of rows the query engine finally returns: path
@@ -3522,12 +3688,43 @@ Per facet property:
      `filter.isAccessible(storedPath + "/" + dim)` is false, decrements each
      label of that doc's ords that is in the top-N; zeroed labels are removed;
      the result's total is re-summed.
-   * STATISTICAL: if total hits `< sampleSize` behaves as SECURE; else samples
+   * SECURE reads the stored `:path` of **every** matching document
+     (`reader.document(doc).getField(":path").stringValue()`), whatever the
+     session. A matching document without a stored `:path` (Oak never writes
+     one, but a damaged or foreign index can hold one) makes the count throw
+     a `NullPointerException`, which `FulltextIndex.IndexResultRow.getValue`
+     wraps (`catch (IOException | RuntimeException e) { throw new RuntimeException(e); }`),
+     so reading the column throws
+     `java.lang.RuntimeException: java.lang.NullPointerException: Cannot invoke "org.apache.lucene.index.IndexableField.stringValue()" because the return value of "org.apache.lucene.document.Document.getField(String)" is null`
+     (probes `query-facets/scripts/nopath`, and `modes` for INSECURE, which
+     reads no stored field).
+   * STATISTICAL: if total hits `< sampleSize` behaves as SECURE (including
+     the stored `:path` read above, probe `sampled`); else samples
      `sampleSize` docs with `TapeSampling(new Random(seed), …)` and scales
      each count by `accessible / sampleSize` (integer `long` arithmetic,
      zeros dropped). `sampleSize`: definition `facets/sampleSize` if > 0, else
      JVM `oak.facet.statistical.sampleSize`, default **1000**.
 4. `MultiFacets(facetsMap, NULL_FACETS)`; `getTopChildren(numberOfFacets, prop)`.
+   `topN <= 0` (`facets/topChildren` 0 or negative) and a dimension that was
+   not indexed (`NULL_FACETS`) throw `IllegalArgumentException`, which
+   `DelayedLuceneFacetProvider.getFacetsUncached` catches (returning
+   `null`): the column is `null` (probes
+   `topzero`, and `edges` for `rep:facet(none)`). When nothing is counted
+   (no matching document carries the dimension), `getDim` returns `null`,
+   so the column is `null` too (probes `aux` `term:a=9`, `edges` `term:k=9`).
+   Each count is an `int` (`LabelAndValue.value.intValue()` into
+   `FulltextIndex.Facet(String, int)`).
+   Once a label is counted, `getDim` creates its `TopOrdAndIntQueue(topN)`
+   lazily: oak-lucene's `PriorityQueue` throws `IllegalArgumentException`
+   (`maxSize must be <= 2147483391; got: …`, caught: column `null`) for
+   `topN > ArrayUtil.MAX_ARRAY_LENGTH` = `Integer.MAX_VALUE - 256`, and
+   otherwise allocates `new Object[topN + 1]`. That allocation fails with
+   `java.lang.OutOfMemoryError: Java heap space` — an `Error`, which
+   `IndexResultRow.getValue` does not catch — at a point set by the JVM's
+   ergonomic heap (probe `query-facets/heap`: `MaxHeapSize` 2 074 083 328
+   on an 8 GiB podman machine; `topN` 516 947 963 allocates in an empty
+   heap, 516 947 964 does not; the VM's array-size limit is never reached).
+   froe refuses `topN` above 2^26 as `R-query-heap`.
 
 `numberOfFacets = IndexDefinition.getNumberOfTopFacets()` = `facets/topChildren`,
 default `DEFAULT_FACET_COUNT = 10`.
@@ -3558,8 +3755,11 @@ value): `null` if the provider returns `null`; else
 `JSON_NEWLINES = false`) emits no whitespace: `{"a":3,"b":1}`. Key encoding
 (`encode`/`escape`): `"`→`\"`, `\`→`\\`, `\b \f \n \r \t` as such, other
 chars `< 0x20` as `\u%04x` (lowercase hex), an unpaired surrogate as
-`\u%04x`, everything else (including non-ASCII) verbatim. An empty facet list
-yields `{}`.
+`\u%04x`, everything else (including non-ASCII) verbatim. For an
+administrative session the facet list is never empty: when nothing is
+counted the provider returns `null` (§6.3.2 step 4), so the column never
+reads `{}`; `IndexResultRow.getValue` then falls back to the row's own
+value for that column, which for `rep:facet(…)` is `null`.
 
 **Union queries** merge facets across branches
 (`query/UnionQueryImpl.FacetMerger`, `oak-query-spi/…/query/facet/FacetResult`):
@@ -3578,20 +3778,29 @@ after `"spellcheck?"` (removed with `String.replace`, i.e. every occurrence)
 split on `&`, each part on `=`; a part not splitting into exactly 2 throws
 (`"Unparsable native Lucene Spellcheck query"`) — a term containing `=` or
 `&` therefore fails, the exception is caught in `loadDocs` and the query
-returns **no rows**. Result: `SpellcheckQuery(new Term(":spellcheck", text), 10, reader)`.
+returns **no rows**. The last `term` wins; without one, `new Term(":spellcheck", null)`
+throws a `NullPointerException`, also caught (no rows). Result:
+`SpellcheckQuery(new Term(":spellcheck", text), 10, reader)`.
 
 `DirectSpellChecker.suggestSimilar(term, 10, reader)` with all defaults
 (`L:suggest/…/spell/DirectSpellChecker.java`): mode
 `SUGGEST_WHEN_NOT_IN_INDEX`; `minQueryLength = 4` code points (shorter → no
 suggestions); the term is lowercased with `Locale.ROOT`; if its
-`docFreq > 0` in `:spellcheck` → **no suggestions**; `maxQueryFrequency = 0.01f`;
+`docFreq > 0` in `:spellcheck` → **no suggestions** (`docFreq` counts deleted
+documents until a merge drops them, so a word whose only document was
+deleted still suppresses suggestions, and is still suggested itself); `maxQueryFrequency = 0.01f`;
 `thresholdFrequency = 0`; `inspections = 10 * maxInspections(5) = 50`;
 first a `FuzzyTermsEnum` at edit distance 1, then (if fewer than 50) at
 `maxEdits = 2`, prefix length `max(minPrefix=1, ed-1)`, transpositions on;
 candidates with `df <= 0` or equal to the query are skipped; score
 `= boost / scaleFactor + minSimilarity` (internal Levenshtein); `score < accuracy (0.5f)`
 skipped. The union is sorted by `reverseOrder(SuggestWordQueue.DEFAULT_COMPARATOR)`
-(score desc, then freq desc, then string) with `ArrayUtil.timSort`, trimmed to 10.
+(score desc, then freq desc, then string ascending by `String.compareTo`,
+UTF-16 units) with `ArrayUtil.timSort`, trimmed to 10. The per-pass queue
+keeps the best 50 by boost, ties to the smaller term bytes; a candidate
+whose boost is not above a full queue's least is skipped. The
+`MaxNonCompetitiveBoostAttribute` feedback that lowers the enumeration's
+edit distance only prunes terms that the skip would drop anyway.
 
 ACL/existence re-check (`LucenePropertyIndex.query`, spellcheck branch): for
 each suggestion in order, `aclCheckField = ":fulltext"` if the definition is
@@ -3602,12 +3811,22 @@ non-root `ALL_CHILDREN` path restriction when path restrictions are
 evaluated); `searcher.search(q, 100)`; the suggestion is emitted if any of the
 top 100 hits' `filter.isAccessible(prefix + storedPath)` (`prefix` = filter
 path, `""` for `/`). A suggestion whose phrase query finds nothing in
-`aclCheckField` is **dropped** even for admin (e.g. when the index analyzer
-of `:fulltext` stems differently from `:spellcheck`).
+`aclCheckField` is **dropped** even for admin: a word of a deleted document,
+or text only `:spellcheck` holds. A stemming default analyzer does not drop
+a word, since it analyzes the suggestion too. `createPhraseQuery` is
+`QueryBuilder`'s, so it analyzes the **escaped** text as is (the backslashes
+reach the analyzer), and `definition.getAnalyzer()` takes `:spellcheck`
+through its default chain, not the writer's shingles. An analysis with no
+token (a stop word of a custom analyzer) gives a `null` query; the search
+throws, `loadDocs` catches it, and the rows queued for earlier suggestions
+are returned.
 
 Rows: `FulltextResultRow(suggestion)` — virtual, path `"/"`, score `1.0`,
-column `rep:spellcheck()` = the suggestion; unique-path filtering is off
+columns `rep:spellcheck()` and `rep:suggest()` = the suggestion; unique-path filtering is off
 (`disableUniquePaths`). Order = suggestion order. `noDocs = true`, so one batch.
+
+The oracle `crates/froe/tests/fixtures/query-spellcheck/` (task 1361) replays
+this branch in the pinned image over indexes Oak's own writer built.
 
 ### 6.5 Suggest
 
@@ -3625,14 +3844,23 @@ are all **1** (`InputIterator.InputIteratorWrapper.weight()`); the suggester
 writes with `Lucene46Codec` (`getIndexWriterConfig`). froe reads the
 persisted state, exactly what a restarted Oak would open.
 
-Request: `SuggestHelper.getSuggestQuery` — same `&`/`=` parsing as
-spellcheck; a missing `term` gives `null` and a later NPE (caught → no rows).
+Request: any function restriction whose value starts with `suggest?` —
+`suggest('t')` and `native('lucene', 'suggest?…')` alike — has every
+`suggest?` removed (`String.replace`) and goes to
+`SuggestHelper.getSuggestQuery`: same `&`/`=` parsing as spellcheck
+(`String.split`, trailing empty strings dropped, so `term=` and a leading
+`&` throw while a trailing `&&` does not); the last `term` wins and other
+keys are ignored. A missing `term` gives `null`, which is an NPE (caught →
+no rows) only when a suggester with documents exists, else simply no rows.
 `SuggestHelper.getSuggestions`: if the lookup exists and `getCount() > 0`
-(`reader.numDocs()`), `suggester.lookup(text, 10, allTermsRequired = true, doHighlight = false)`
+(the suggester's `count` field, `reader.numDocs()` when the index node
+opened it), `suggester.lookup(text, 10, allTermsRequired = true, doHighlight = false)`
 (`L:suggest/…/analyzing/AnalyzingInfixSuggester.lookup`): the query
-analyzer tokenizes the text; every token but the last becomes a MUST
-`TermQuery("text", tok)`; the last token, if it ends at the maximum end
-offset, becomes `TermQuery("textgrams", tok)` when `tok.length() < 3`, else
+analyzer tokenizes the text under the field `""`; every token but the last
+becomes a MUST `TermQuery("text", tok)`; the last token, if the largest
+token end offset equals the stream's final offset after `end()` (the text
+does not end in a separator, e.g. `'quick '` does), becomes
+`TermQuery("textgrams", tok)` when `tok.length() < 3` (UTF-16 units), else
 `PrefixQuery("text", tok)`; otherwise a `TermQuery("text", tok)`. Hits are
 collected by `FirstNDocsCollector(10)` — the first 10 matching doc ids in
 index order (the build sorts by weight descending; with all weights equal the
@@ -3646,9 +3874,18 @@ build order is `LuceneDictionary` term order). Result: `LookupResult(text from b
 ACL re-check: `QueryParser(LUCENE_47, ":suggest", isSuggestAnalyzed() ? definition analyzer : SuggestHelper.analyzer /* CRTokenizer */)`,
 `parse("\"" + escape(key) + "\"")`, descendant clause, top 100, first
 accessible hit → emit `FulltextResultRow(key, (double) weight)`: virtual,
-path `/`, score = weight (1.0), column `rep:suggest()` = key.
+path `/`, score = weight (1.0), columns `rep:suggest()` **and**
+`rep:spellcheck()` = key (`FulltextIndex.IndexResultRow.getValue` answers
+both from the row's suggestion). A suggestion whose documents were deleted
+from `:data` since the suggester was last built is dropped here: the
+dictionary keeps deleted documents' terms until the next build.
 `suggestAnalyzed` comes from `suggestion/suggestAnalyzed` or the
 definition's `suggestAnalyzed`, default false (`IndexDefinition.evaluateSuggestAnalyzed`).
+`loadDocs` catches any exception of this loop, but the rows already queued
+for earlier suggestions stay and are returned.
+
+The oracle `crates/froe/tests/fixtures/query-suggest/` (task 1362) replays
+this branch in the pinned image over indexes Oak's own writer built.
 
 ### 6.6 Similarity: `rep:similar` and `mlt?`
 
@@ -3659,14 +3896,25 @@ used; otherwise MoreLikeThis.
 
 **Parameters** (`search/MoreLikeThisHelperUtil.getParamMapFromMltQuery`):
 split on `&` then `=`; not exactly two parts → `RuntimeException` (a path
-containing `&` or `=` makes the query fail → no rows). Keys: `mlt.fl`,
+containing `&` or `=` makes the query fail → no rows).
+
+**Errors.** Each helper catches every exception it meets and throws a new
+`RuntimeException` with its own message and **no cause**:
+`could not handle MLT query <q>` (`MoreLikeThisHelper`) and
+`could not handle similarity query <q>` (`SimSearchUtils`), `<q>` being the
+string after `mlt?` was removed (probes `query-similar/out/text`,
+`out/vectors`: e.g. `mlt?` alone gives `could not handle similarity query `
+with a trailing space). No inner exception text reaches the caller. Keys: `mlt.fl`,
 `mlt.mindf`, `mlt.maxdf`, `mlt.mintf`, `mlt.boost`, `mlt.qf`, `mlt.maxdfp`,
 `mlt.maxntp`, `mlt.maxqt`, `mlt.maxwl`, `mlt.minwl`, `stream.body`.
 `rep:similar` always sends `mlt.fl=:path&mlt.mindf=0&stream.body=<path>`.
 
 #### 6.6.1 MoreLikeThis (`lucene/util/MoreLikeThisHelper.getMoreLikeThis`)
 
-`new MoreLikeThis(reader)` (DefaultSimilarity) with `setAnalyzer(definition analyzer)`;
+`new MoreLikeThis(reader)` (DefaultSimilarity) with `setAnalyzer(analyzer)`,
+`analyzer` being `getLuceneRequest`'s `defn.getAnalyzer()` — the
+definition's analyzer as queries use it, **without** the writer's routing
+of `:suggest` to the suggest analyzer;
 defaults (`L:queries/…/mlt/MoreLikeThis.java`): `minTermFreq = 2`,
 `minDocFreq = 5`, `maxDocFreq = Integer.MAX_VALUE`, `boost = false`,
 `boostFactor = 1`, `maxQueryTerms = 25`, `maxNumTokensParsed = 5000`,
@@ -3675,12 +3923,15 @@ defaults (`L:queries/…/mlt/MoreLikeThis.java`): `minTermFreq = 2`,
 
 If `fields[0]` is `:path`: `TermQuery(:path, text)` top 1. Not found → `like(new StringReader(text), ":path")`
 (analyzes the path string as text). Found → field names = the names of the
-document's **stored** fields except `:path`, one entry per stored value
+document's **stored** fields except `:path` (`doc.getFields()`, binary stored
+fields such as `simbin:*` included), one entry per stored value
 (duplicates kept), then `like(docNum)`:
 
 * `retrieveTerms(docNum)`: for each field name (duplicates repeat the work):
   term vectors are absent in Oak documents, so the stored values of that field
-  are analyzed with the definition analyzer (`addTermFrequencies(Reader…)`:
+  are analyzed with the definition analyzer — each value's
+  `Field.stringValue()`: a string, a stored number's `toString`, while a
+  binary value has none and adds nothing — (`addTermFrequencies(Reader…)`:
   first occurrence counts 1, later `++`, stop after `maxNumTokensParsed`
   tokens per value) into one `HashMap<String,Int>` shared across fields.
 * `createQueue`: for each word **in `HashMap` key iteration order**: skip if
@@ -3708,15 +3959,24 @@ does not exclude it).
 
 #### 6.6.2 Feature-vector similarity (`lucene/util/fv/SimSearchUtils`)
 
-`getSimilarityQuery(sp, reader, mltQueryString)`: takes `stream.body` only;
+`getSimilarityQuery(sp, reader, mltQueryString)`: splits on `&` and `=` like
+`MoreLikeThisHelperUtil`, but **stops at the first `stream.body`**: a
+malformed part before it throws, one after it is never read (probe
+`vectors`: `mlt?stream.body=/s&broken` builds the query,
+`mlt?broken&stream.body=/s` fails). It takes that `stream.body` only;
 finds the doc by `TermQuery(:path, text)`; for each similarity property
-definition `pd` in rule order, reads the stored `sim:<pd.name>` string
-(space-separated `Double.toString` values) and builds
+definition `pd` in rule order, reads `doc.get("sim:" + pd.name)` — the
+field's **first string value**; for a string vector that is the original
+property text (`FieldFactory.newSimilarityField` stores the value as given,
+commas included), for a binary vector the space-separated
+`Double.toString` values — and, if it is not blank after `trim()`, builds
 `createLSHQuery(field, minhashTokens(LSHAnalyzer, value), 1f, 1f)`:
 `bandSize = 1`, so a `BooleanQuery` of `SHOULD ConstantScoreQuery(TermQuery(sim:<p>, minhash))`
 per token (no `minimumNumberShouldMatch`, since `similarity < 1` is false).
 If the doc has stored `simtags` values, a `BooleanQuery` of `SHOULD TermQuery(simtags, tag)`
-with boost `0.5f` is added too. The outer query is `new BooleanQuery(true)`
+over the **raw** stored tag strings (`doc.getValues`, not analyzed) with
+boost `0.5f` is added too — inside the per-property loop, so once **per
+vector property** that produced a clause. The outer query is `new BooleanQuery(true)`
 (**coord disabled**). No source doc, or no non-empty vector → `null` → no
 query added → if nothing else, `getLuceneRequest` throws `IllegalStateException`
 ("No query created") → caught → no rows.
@@ -3736,7 +3996,10 @@ the first hit is taken as the input vector (from stored `simbin:<p>`, decoded
 as big-endian doubles); each hit with a vector gets
 `distance = sqrt(Σ (y_i - x_i)^2) + 1e-10` (Java `Math.pow(·,2)`, `Math.sqrt`,
 double), NaN/∞ hits discarded, `score = (float)(1d / distance)`; hits with
-`distance >= 10 * distSum / counter` (or no distance) are dropped;
+`distance >= 10 * distSum / counter` (or no distance) are dropped — with no
+distance at all, `0d / 0d` makes the threshold NaN and **every** hit is
+dropped (probes `vectors` `/n20`, a NaN source vector, and `two` `/c`,
+whose first hit has no rerank vector: empty rerank, no rows);
 `Arrays.parallelSort` by score descending (stable for ≤ 8192 elements, which
 delegates to TimSort); top `k = 15` kept. The rows are emitted in that order
 and the cursor ends.
@@ -3760,7 +4023,37 @@ and property conditions of a native query are left to the query engine.
 `timeZone = TimeZone.getDefault()` are used when a range query's endpoints
 parse as dates (`getRangeQuery` → `DateFormat.getDateInstance(SHORT, locale)`).
 froe cannot know the image JVM's default locale/time zone from the store;
-treat the image's values (to be recorded by an interop probe) as constants.
+it treats the image's values as constants: `Locale.getDefault()` is `en_US`
+and `TimeZone.getDefault()` is `Etc/UTC` (offset 0, no daylight saving),
+probed in the pinned image as the `sling` user, with its `LANG`/`LC_ALL=
+en_US.UTF-8`, unset `TZ` and `/etc/timezone` of `Etc/UTC` (task 1349 of
+plan 0013; `lucene-explanation-vectors.tsv` records them in its header).
+Oak sets no date resolution, so `DateTools.dateToString(date, null)` throws
+a `NullPointerException` that `getRangeQuery` swallows: an endpoint that
+parses as a date (`[1/1/2000 TO 12/31/2000]`) is never converted and stays
+its lower-cased text. The locale therefore decides only lower-casing
+(task 1351, `lucene-classic-query-parser/vectors.tsv`).
+
+What escapes `parse` (task 1351, probed in the image): a `ParseException`
+(syntax, lexical, `'*' or '?' not allowed as first character in
+WildcardQuery`, `Fractional edit distances are not allowed!`, a bad
+`\uXXXX` escape, and too many boolean clauses) arrives as
+`RuntimeException(ParseException("Cannot parse '<q>': <message>", cause))`.
+`RegexpQuery`'s constructor parses and compiles `/…/` (lower-cased) and its
+`IllegalArgumentException`/`NumberFormatException` escapes unwrapped, as
+does `setSlop`'s `IllegalArgumentException: slop value cannot be negative`
+for a phrase `"a b"~-1`. A bare `*` fails (no leading wildcard); `*:*` is
+`MatchAllDocsQuery`.
+
+The text is `String.valueOf(pr.first.getValue(pr.first.getType()))`,
+read before any prefix test (task 1364). A restriction with no `first`
+throws `NullPointerException` there; only a join's `EQUAL null` makes
+one, at execution (prepare time sees `KNOWN_VALUE`), where `loadDocs`
+catches it: no rows for that join row. A BINARY value's text is the
+blob's `toString()`, a segment record id (`<uuid>.<offset>`), parsed on
+the default field `""`, which no Oak document has, so it matches nothing.
+For a bound binary that id names a fresh segment, so its EXPLAIN text
+cannot be reproduced.
 
 ### 6.8 `oak:scoreExplanation`
 
@@ -3777,7 +4070,11 @@ the Lucene-search specification section.
 
 **Readers** (`reader/DefaultIndexReaderFactory.createReaders`): without
 non-default mounts, one `DefaultIndexReader` over `OakDirectory(defn, ":data", readOnly)`
-(or an FS directory for `persistence = file`), opened with
+(or, when there is no `:data` and `persistence` — a single `STRING` —
+`equalsIgnoreCase("file")`, `FSDirectory.open(new File(path))` if `path`, a
+single `STRING`, names a file that exists on the Oak JVM's file system;
+froe refuses a non-empty `path` as `R-query-file-persistence`, since the
+store does not hold that file system), opened with
 `DirectoryReader.open(directory)` — the latest commit, live docs from the
 `.del` files of that commit. No `:data` child → no reader. With mounts (not
 the case in the reference image), default-mount reader first, then non-default
@@ -3849,10 +4146,25 @@ assumption froe makes and how the interop suite pins it:
 | Feature toggle `FT_OAK-10532` (improved IS NULL cost) | §3.4 | disabled (registered with `new AtomicBoolean()`) | `estimatedEntries` of an `IS NULL` query in EXPLAIN |
 | System properties (`oak.fulltext.useActualEntryCount`, `oak.fulltext.defaultPropertyWeight`, `oak.lucene.*`, `oak.traversing.warning`) | §3, §6 | the defaults in the code | record the image's JVM arguments once |
 | Query limits (`limitReads`, `limitInMemory`, strict path restriction) | §2, §3.7.2 | `QueryEngineSettings` defaults | engine specification pins the image's OSGi values |
-| JVM default locale (lower-casing of wildcard/fuzzy/range terms; native-query date parsing) and time zone | §4, §6.7 | a non-Turkish locale, the image's zone | record `user.language`/`user.timezone` once |
+| JVM default locale (lower-casing of wildcard/fuzzy/range terms; native-query date parsing) and time zone | §4, §6.7 | `en_US` and `Etc/UTC`, the image's (probed, task 1349 of plan 0013) | recorded in the header of `lucene-explanation-vectors.tsv` |
 | `Math.log` (idf) and `Math.pow` (counter cost) results on the image's JVM | §5.4.2, §2.3.3 | the correctly rounded results | idf and cost test cases in §8 |
 | A registered `FulltextQueryTermsProvider` / `IndexAugmentorFactory` | §4 | none in the stock image | EXPLAIN `luceneQuery` of a full-text query |
 | JDK sentence `BreakIterator` rules (postings highlighter) | §6.2 | a port of the JDK 21 rules | excerpt test cases |
+
+Observed in the pinned image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `image_facts`;
+the full list is QE §1.4):
+
+| Input | In the image |
+| --- | --- |
+| JVM arguments | no `-D` for any `oak.*` or `oak.lucene.*` property, no `-Xss`/`-Xmx`: every property above has its code default |
+| `user.language` / `user.country` / `user.timezone` | `en` / `US` / `Etc/UTC` (`Locale.getDefault()` = `en-US`) |
+| `booleanClauseLimit` | 1024 (§5.6.1) |
+| `Math.log`, `Math.pow(1.1, k)` | correctly rounded at every sampled point (QE §1.4 lists them) |
+| JDK | Temurin `21.0.10+7-LTS`: the `BreakIterator` rules froe ports are JDK 21's |
+| `getValue(Type.LONG)` of an index property (§2.3.3) | a multi-valued or empty multi-valued property: `IllegalStateException` with a **null** message; `STRING` `x` / `""`, `NAME` `a:b`, `BOOLEAN` `true`: `NumberFormatException: For input string: "<text>"`; `DOUBLE` NaN: 0; `DECIMAL` 12.7: 12, 1e400: 0; a `DATE` `ISO8601.parse` rejects: `NullPointerException: Cannot invoke "java.util.Calendar.getTimeInMillis()" because the return value of "org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()" is null` (`property_conversions`) |
+| a unique key without `entry` (§2.4) | `= 'v'`: `NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyState.count()" because the return value of "org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)" is null`; `IN (…)`: `… because "s" is null` (`unique_key_without_entry`) |
+| Jackrabbit `XMLChar.isNameStart`/`isName` (jcr-commons 2.22.3) | agree with froe's `xml-chars.txt` on all 65536 BMP units (`xml_chars`) |
+| commons-collections4 | 4.5.0, wired to oak-core |
 
 Nothing else read here depends on wall-clock time or randomness: facet
 sampling is randomized only in a mode an admin session never reaches (§6.3),
@@ -4046,7 +4358,7 @@ case runs the query and `EXPLAIN` and compares rows (paths, order,
     index — pins the vacuous match-all wrap and the engine's post-filtering.
 13. `contains(*, '[a TO c]')` and `contains(*, 'x<5')`.
 14. A custom-analyzer index (`analyzers/default` without a lower-case
-    filter) with `contains(*, 'ANDROID')` — the `androID` rewrite.
+    filter) with `contains(*, 'ANDROID')` — the `andROID` rewrite.
 15. XPath `//*[jcr:contains(jcr:content, 'x')]` against an index with an
     aggregate on `jcr:content` (field `fullnode:jcr:content`) and one
     without (path-transformed to `:fulltext`).
@@ -4135,8 +4447,10 @@ image and the async lane awaited before comparing.
     `similarityRerank`; compare the ≤ 15 rows.
 15. **N1 native**: `native('lucene', 'full\\:jcr\\:title:fox')` and a
     malformed one (expect zero rows, explain error).
-16. **X1 explain**: `explain select … where native('lucene', …)`,
-    `similar(…)`, `spellcheck(…)` → `luceneQuery: *:*`.
+16. **X1 explain**: `explain select … where similar(…)`,
+    `spellcheck(…)`, `suggest(…)` → `luceneQuery: *:*`; a
+    `native('lucene', q)` plan shows the parsed `q` instead (§6.1), and a
+    malformed `q` fails the `EXPLAIN` (§6.7).
 17. **X2 oak:scoreExplanation** for a two-term full-text query.
 18. **H1 hybrid**: an `async = [async, nrt]` index; add content, query
     before and after the async cycle; froe must match the "after" state.
@@ -4252,8 +4566,8 @@ validation, `isNot` and the EXPLAIN text) and `Query::to_string` with Java
 come from the JVM and not from the store: `Locale.getDefault()` (lower-casing
 of wildcard/fuzzy/range terms, §4.5.6 step 8) and the set of bound
 `FulltextQueryTermsProvider` services (§4.5.1); froe should fix both to the
-pinned image's observed values (expected: a non-Turkish default locale, no
-providers) and record the assumption.
+pinned image's observed values (the default locale is `en_US`, probed by
+task 1349 of plan 0013; no providers) and record the assumption.
 
 ### 9.3 Auxiliary features
 

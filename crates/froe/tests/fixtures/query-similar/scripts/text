@@ -1,0 +1,49 @@
+# QI §8.5 #13 (M1): auxSimilar's text property, analyzed, stored for
+# excerpts, node-scope indexed; MoreLikeThis over the source's stored fields.
+prop text analyzed useInExcerpt nodeScopeIndex
+open reindex
+node /a text=red_apples_and_green_pears_red_apples_and_green_pears
+node /b text=green_pears_and_yellow_bananas
+node /c text=red_apples,_red_cherries
+node /d text=blue_whales_in_deep_water
+node /e text=apples_apples_pears_pears_figs_figs_kiwis_kiwis_limes_limes_plums_plums_dates_dates_grapes_grapes_melons_melons_lemons_lemons_mangos_mangos_olives_olives_nuts_nuts_beans_beans_peas_peas_corn_corn_rice_rice_oats_oats_rye_rye_wheat_wheat_barley_barley_millet_millet_hops_hops_sage_sage_mint_mint_dill_dill
+node /f text=apples_pears_figs_kiwis_limes_plums_dates_grapes_melons_lemons_mangos_olives_nuts_beans_peas_corn_rice_oats_rye_wheat
+node /g text=sage_mint_dill_hops_millet_barley|red_red_red_apples
+node /h text=green_green_pears|pears_and_figs
+node /i text=deep_deep_water_blue_blue_sky
+close 1000
+dump
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/a
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/g
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/h
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/i
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/b
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.mintf=1&stream.body=/b
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxqt=3&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxqt=0&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.boost=true&mlt.qf=2.5&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.boost=TRUE&stream.body=/a
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxdf=2&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxdfp=30&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxdf=1&mlt.maxdfp=100&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.minwl=5&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxwl=4&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.maxntp=6&stream.body=/e
+mlt mlt?mlt.fl=:path&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=3&stream.body=/e
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/missing
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.mintf=1&stream.body=/content/red/red
+mlt mlt?mlt.fl=full:text,:fulltext&mlt.mindf=0&mlt.mintf=1&stream.body=red_apples_and_green_pears
+mlt mlt?mlt.fl=:fulltext&mlt.mindf=0&stream.body=red_red_apples_apples
+mlt mlt?mlt.fl=:path&mlt.mindf=0
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/a&stream.body=/d
+mlt mlt?stream.body=/a
+mlt mlt?mlt.fl=,&stream.body=/a
+mlt mlt?mlt.fl=:path&mlt.mindf=x&stream.body=/a
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.qf=nope&stream.body=/a
+mlt mlt?mlt.fl=:path&a=b=c&stream.body=/a
+mlt mlt?mlt.fl=:path&novalue&stream.body=/a
+mlt mlt?
+mlt mlt?&&
+mlt mlt?mlt.fl=:path&mlt.mindf=0&mlt.unknown=1&stream.body=/a

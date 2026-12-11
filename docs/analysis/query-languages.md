@@ -158,6 +158,24 @@ wrap an `IllegalArgumentException` as `RepositoryException(e)` (message
 `IllegalArgumentException("Limit may not be negative, is: " + n)` /
 `("Offset may not be negative, is: " + n)`.
 
+Which `IllegalArgumentException` subclasses reach this mapping is settled
+against the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `exception_texts`):
+only `IllegalArgumentException` itself and `NumberFormatException` are
+thrown on the query paths, and both are wrapped, with the cause chained, at
+the **execute** stage — `CAST('x' AS LONG)` and `AS DOUBLE` give
+`javax.jcr.query.InvalidQueryException: java.lang.NumberFormatException: For input string: "x"`,
+`AS DECIMAL` the `BigDecimal` text
+`Character x is neither a decimal digit number, decimal point, nor "e" notation exponential mark.`,
+`AS DATE` `java.lang.IllegalArgumentException: Not a date string: x`, and
+`OPTION(TRAVERSAL foo)` (SQL-2 and XPath alike)
+`java.lang.IllegalArgumentException: No enum constant org.apache.jackrabbit.oak.query.QueryOptions.Traversal.FOO`.
+Native Lucene query syntax errors never get here: the cursor swallows them
+and answers no rows.
+
+Also observed by the probe (task 1315): a statement's `ParseException`
+surfaces from `execute()`, never from `createQuery` (which only records the
+statement), so the probe's stage for every syntax error is **execute**.
+
 For froe the JCR caller is the CLI; §14 fixes which of these texts froe
 prints.
 
@@ -548,7 +566,7 @@ be bracketed.
 | Predicate | AST |
 | --- | --- |
 | `=` `<>` `<` `>` `<=` `>=` | `ComparisonImpl(left, op, static)` |
-| `LIKE x` | `ComparisonImpl(left, LIKE, x)`; SQL-1 `ESCAPE e` must be the literal `'\'`, else `getSyntaxError("only ESCAPE '\' is supported")` |
+| `LIKE x` | `ComparisonImpl(left, LIKE, x)`; SQL-1 `ESCAPE e` must be the literal `'\'`, else `getSyntaxError("only ESCAPE '\' is supported")`: in the Java literal `\'` is a quote, so the message reads `only ESCAPE '' is supported` |
 | `IN (x, …)` | `InImpl(left, list)` |
 | `IS NULL` | `PropertyInexistenceImpl(sel, prop)`; `left` must be a `PropertyValueImpl`, else `getSyntaxError("propertyName (NOT NULL is only supported for properties)")` |
 | `IS NOT NULL` | `PropertyExistenceImpl(sel, prop)`; same check and message |
@@ -738,7 +756,7 @@ Every `ParseException` the SQL-2/SQL-1 parser raises (all prefixed
 | `a-z, A-Z, 0-9, _` | `readLabel` |
 | `ISSAMENODE, ISCHILDNODE, or ISDESCENDANTNODE` | `parseJoinCondition` |
 | `propertyName (NOT NULL is only supported for properties)` | `IS [NOT] NULL` on a non-property |
-| `only ESCAPE '\' is supported` | SQL-1 `ESCAPE` |
+| `only ESCAPE '' is supported` | SQL-1 `ESCAPE` (Oak's source writes `'\'`, a Java quote escape) |
 | `selector name, property name, or *` | SQL-2 `CONTAINS(.` |
 | `absolute path` | `ISSAMENODE/ISCHILDNODE/ISDESCENDANTNODE(s, relative)` |
 | `string value` | `readString` (NATIVE language, PREFETCH element, PROPERTY type) |
@@ -1222,13 +1240,13 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 | AST | Text |
 | --- | --- |
 | `ColumnImpl` | `[sel].[prop] as [col]` (`quote` doubles `]`) |
-| `SelectorImpl` | `[nodeType] as [sel]` |
+| `SelectorImpl` | `[nodeTypeName] as [sel]`, the type node's `jcr:nodeTypeName` (`NodeTypeInfo.getNodeTypeName()`), not the name as written |
 | `JoinImpl` | `<left> <joinType> <right> on <cond>`; join types `inner join`, `left outer join`, `right outer join` |
 | `EquiJoinConditionImpl` | `[s1].[p1] = [s2].[p2]` |
 | `SameNodeJoinConditionImpl` | `issamenode([s1], [s2], [path])` — the parser always supplies a path (`.` by default), so the third argument is always printed |
 | `ChildNodeJoinConditionImpl` | `ischildnode([child], [parent])` |
 | `DescendantNodeJoinConditionImpl` | `isdescendantnode([desc], [anc])` |
-| `AndImpl` / `OrImpl` | children joined by ` and ` / ` or `, each `protect`ed: wrapped in `( )` if its text contains a space |
+| `AndImpl` / `OrImpl` | children joined by ` and ` / ` or `, each `protect`ed: wrapped in `( )` if its text contains a space; an `AndImpl` of one child prints that child unprotected (`OrImpl` has no such case) |
 | `NotImpl` | `not <protect(c)>` |
 | `ComparisonImpl` | `<op1> <operator> <op2>`; operators `=`, `<>`, `>`, `>=`, `<`, `<=`, `like` |
 | `InImpl` | `<op1> in(<v1>, <v2>…)` |
@@ -1236,7 +1254,7 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 | `FullTextSearchImpl` | `contains([sel].[relPath/prop or *], <expr>)` |
 | `NotFullTextSearchImpl` | `not contains(…)` |
 | `SameNodeImpl` / `ChildNodeImpl` / `DescendantNodeImpl` | `issamenode([sel], [path])` / `ischildnode(…)` / `isdescendantnode(…)` |
-| `SimilarImpl`, `SpellcheckImpl`, `SuggestImpl`, `NativeFunctionImpl` | `similar([sel][.[prop]], <path>)`, `spellcheck([sel], <e>)`, `suggest([sel], <e>)`, `native([sel], [lang], <e>)` |
+| `SimilarImpl`, `SpellcheckImpl`, `SuggestImpl`, `NativeFunctionImpl` | `similar([sel][.prop], <path>)` (the property name is not quoted; the parser never sets it), `spellcheck([sel], <e>)`, `suggest([sel], <e>)`, `native([sel], [lang], <e>)` |
 | `PropertyValueImpl` | `[sel].[prop]`; typed: `property([sel].[prop], '<typename lower>')` |
 | `LengthImpl` etc. | `length(<op>)`, `lower(<op>)`, `upper(<op>)`, `first(<op>)`, `coalesce(<a>, <b>)`, `name([sel])`, `localname([sel])`, `path([sel])`, `score([sel])` |
 | `LiteralImpl` | `STRING` → `'…'` with `'` doubled; `LONG` → digits; any other type → `cast('<string form>' as <type name lower-case>)` (e.g. `cast('1.5' as decimal)`, `cast('true' as boolean)`) |
@@ -1263,9 +1281,15 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 3. `distinctColumns`: every column except `jcr:score` and those whose
    property name starts with `rep:facet(`; used by `DISTINCT` and by `UNION`
    distinctness.
-4. Name normalisation: property names in columns and operands are mapped to
-   their Oak form when bound (§11.1); an invalid name throws
-   `IllegalArgumentException` → step 5 of §1.2.
+4. Name normalisation is **not** part of `init`: the tree keeps the names
+   as written (so `toString()` prints them so), and each use maps them
+   (`AstElement.normalizePropertyName`, `normalizePath` → `getOakPath`,
+   §11.1) — `restrict` while preparing, `currentProperty` while reading a
+   row, a column on every row. An invalid name throws its
+   `IllegalArgumentException` there, not as step 5 of §1.2.
+   `normalizePropertyName` maps a relative property's parent path as a
+   whole (element by element, `*` kept, when it holds a `*`) and its last
+   element alone; the split is at the last `/`, inside a `{uri}` too.
 
 `init` runs once; `copyOf()` refuses an initialised query
 (`IllegalStateException`).
@@ -1276,20 +1300,26 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 
 * **`AndImpl`**: flatten nested ANDs, simplify children, drop duplicates
   (`LinkedHashSet` on `equals` = `toString` equality); one child → that child.
-* **`OrImpl`**: flatten and de-duplicate likewise; then merge every
-  `x = v` and `x in(…)` sharing the same dynamic operand (by `equals`) into
-  one `InImpl(x, LinkedHashSet of values)` placed at the first occurrence; a
-  merged set of one value becomes `x = v`; one child → that child.
-* **`NotImpl`**: `simplify` of `not()` of the child — `AndImpl.not()` =
-  OR of NOTs, `OrImpl.not()` = AND of NOTs (De Morgan),
-  `NotImpl.not()` = the child, `FullTextSearchImpl.not()` =
-  `NotFullTextSearchImpl` (each term becomes `-term`, `OR` kept),
-  `PropertyExistenceImpl.not()` = `PropertyInexistenceImpl` and vice versa;
-  anything else stays `not(c)`.
-* **`InImpl`**: a single value → `ComparisonImpl(=)`; otherwise values
-  de-duplicated through a Java **`HashSet`** and rebuilt as a list — **the
-  order of the `IN` list after simplification is `HashSet` iteration order of
-  the `StaticOperandImpl`s**, whose `hashCode` is (§15):
+* **`OrImpl`**: flatten and de-duplicate likewise; then **every** `x = v`
+  and `x in(…)` leaves the set, their values gathering per dynamic operand
+  `x` (by `equals`) in a `LinkedHashMap` of `LinkedHashSet`s, and each
+  operand is re-added **after** the remaining constraints, in the order
+  operands were first seen — one value as `x = v`, more as
+  `InImpl(x, values)` (not simplified again). So `x = 1 or y is null`
+  becomes `[y] is null or x = 1`. One child → that child.
+* **`NotImpl`**: the child simplified, then `not()` of it, simplified —
+  `AndImpl.not()` = `new OrImpl(NOTs).simplify()`, `OrImpl.not()` =
+  `new AndImpl(NOTs).simplify()` (De Morgan), `NotImpl.not()` = the child,
+  `FullTextSearchImpl.not()` = `NotFullTextSearchImpl` and back (its
+  evaluation turns each term into `-term`, `OR` kept). No other class
+  overrides `not()` (`PropertyExistenceImpl` included): anything else stays
+  `not(c)`.
+* **`InImpl`**: a single value → `ComparisonImpl(=)`; otherwise the values
+  go through a Java **`HashSet`** (`new HashSet<>(list)`): one left →
+  `x = v` (the first added), fewer than the list → rebuilt in that set's
+  iteration order, else unchanged — **so a list with a duplicate takes the
+  `HashSet` iteration order of the `StaticOperandImpl`s**, whose
+  `hashCode` is (§15):
   `LiteralImpl` → `PropertyValue.hashCode()` =
   `getType().tag() ^ <values joined with ",">.hashCode()`;
   `BindVariableValueImpl` → `name.hashCode()`. This order is visible in
@@ -1313,32 +1343,58 @@ again on each row, §12.1).
 un-simplified** parse result (§1.2 step 4):
 
 1. `constraint.convertToUnion()`:
-   * `OrImpl.convertToUnion`: the children are converted recursively and
-     collected into a **`HashSet<ConstraintImpl>`** (flattening nested
-     results); a set of one element is no union.
-   * `AndImpl.convertToUnion` (with `SQL2_OPTIMIZATION_2`): if exactly one
-     child converts to a union `U = {u1…un}`, the result is
-     `{ AndImpl(ui, <other children>) }`; with several OR children, the
-     XPath-like `addToUnionList`/`pullOrRight` expansion (first OR moved
-     right, cartesian product) is used, bounded by `MAX_UNION`; beyond it no
-     union.
+   * `OrImpl.convertToUnion`: each child's conversion, or the child itself
+     where that is empty, collected into a **`HashSet<ConstraintImpl>`**
+     (built anew at every level of a left-deep chain); never empty, and a
+     set of one element is no union at the top (step 2).
+   * `AndImpl.convertToUnion`: the children's non-empty conversions are
+     added to a `LinkedHashSet` `union` — past `MAX_UNION` (1000) elements
+     `TOO_MANY_UNION` is thrown, and `buildAlternativeQuery` returns the
+     query itself — the other children to a `HashSet` `nonUnion`. With
+     `union` not empty and `nonUnion` of exactly one element `r`, the result
+     is `{ AndImpl(u, r) | u ∈ union }` (`u` first). Otherwise, with
+     `SQL2_OPTIMIZATION_2`, the XPath-like expansion `addToUnionList`:
+     `pullOrRight()` moves the first `OR` among all but the last of the
+     flattened children (`getAllAndConditions`) last, unless the last child
+     already is one; for each child `c` of that last `OR`, in list order,
+     `AndImpl(<the others>, c).addToUnionList(…)`; an `AND` with no `OR` to
+     pull adds **itself** (unflattened) to a `LinkedHashSet`. A result of
+     one element is no union. This expansion has no bound of its own.
    * every other constraint: no union (empty set).
-2. If the result has more than one member and at most `MAX_UNION` (1000):
-   build `QueryImpl` copies (same columns, source, orderings, options), one
-   per member, iterating the set and folding as
-   `union = new UnionQueryImpl(false, copy(member), union)` — the resulting
-   union lists the members in the **reverse** of the set's iteration order
-   (two members `m1, m2` in iteration order give `UNION(Q(m2), Q(m1))`).
-   Each copy's statement is re-composed by `recomposeStatement`, which cuts
-   the original statement at the first ` WHERE ` and ` ORDER BY `
-   (upper-case search) and inserts the member's text; the union is a
+2. If the result has more than one member (no upper bound here): copies of
+   the query (`copyOf()`: columns, source, `distinct`, `explain`,
+   `measure`, `isInternal`, options — no orderings, limit or offset), one
+   per member in set order `c1…cn`, folded right to left into
+   `union(qn, union(qn-1, … union(q2, q1)))` — the **reverse** of the
+   set's iteration order (two members `m1, m2` give `UNION(Q(m2), Q(m1))`).
+   Each copy's statement is re-composed by `recomposeStatement`:
+   `original.substring(0, upper.indexOf(" WHERE ") + 7)` + the member's
+   text, then `original.substring(upper.indexOf(" ORDER BY "))` when the
+   upper-case form holds one; `upper` is `toUpperCase(Locale.ENGLISH)`,
+   whose indices apply to the original even where upper-casing changed
+   its length (`ß` → `SS`) — a cut past its end throws the JDK 21
+   `StringIndexOutOfBoundsException("Range [b, e) out of bounds for length
+   n")` out of `parseQuery`. Without ` WHERE ` (e.g. a newline before
+   `WHERE`) the prefix is the first six characters. The union is a
    `UNION`, not `UNION ALL` (rows are de-duplicated).
-3. The union gets the query's `limit`, `offset`, `orderings`, `explain`,
-   `measure`, options.
+3. Each union gets the query's `orderings` (`setOrderings`, which gives
+   every side its own copy), `explain`, `measure`, `isInternal` and
+   options; limit and offset come later, from `QueryEngineImpl` (§1.2
+   step 6).
+
+froe builds at most 4000 members — the image answered the 4000-member
+alternative of a 3999-operator `OR` chain (§13.5) — and refuses a larger
+alternative by `R-query-stack-depth`; equal children of one `OR` are
+expanded once (Oak repeats them to the same set, exponentially for
+`(x OR x) AND (y OR y) …`).
 
 Because the member order depends on Java `HashSet` iteration of
 `ConstraintImpl.hashCode()` = `toString().hashCode()` for most constraints,
-`AndImpl`/`OrImpl` = `List.hashCode()` of their children, the union order —
+`AndImpl`/`OrImpl` = `List.hashCode()` of their children, `InImpl` = its
+operand's hash, `PropertyExistenceImpl`/`PropertyInexistenceImpl` =
+`selectorName.hashCode() * 31 + normalizePropertyName(propertyName)
+.hashCode()` (the name itself before `init`; equal for `x is null` and
+`x is not null`, which still differ), the union order —
 and therefore the row order when no `ORDER BY` is given (§12.4) and the
 `EXPLAIN` plan text — must be reproduced with Java hashing (§15, §16).
 `SQL2OptimiseQueryTest.optimiseAndOrAnd` pins three cases, e.g.
@@ -1401,8 +1457,12 @@ property matches if **any** value matches (`PropertyValues.match`/`notMatch`;
 neither starts with `+`/`-` and their zone suffixes (`substring(23)`) are
 equal, otherwise as `Calendar` instants; `DECIMAL` by `BigDecimal.compareTo`;
 `DOUBLE` by `Double.compare`; strings by `String.compareTo` (UTF-16).
-`LIKE` uses §8.4 on the `STRING` form. `LENGTH` of a binary is its byte
-length, of other values the string length; on a multi-valued property
+`LIKE` uses §8.4 on the `STRING` form. `LENGTH` is `PropertyValue.size()`:
+a binary's byte length; a stored (segment) value's record length, the
+**UTF-8 byte count** of its stored string (`SegmentPropertyState.size` →
+`Segment.readLength`); an in-memory value's `getValue(STRING).length()`, in
+UTF-16 units (so `LENGTH([p])` of a stored `é` is 2, `LENGTH(LOWER([p]))`
+is 1); on a multi-valued property
 `LengthImpl.currentProperty` throws
 `IllegalArgumentException("LENGTH(x) on multi-valued property is not supported")`.
 `LengthImpl.restrict` with a non-numeric constant:
@@ -1418,9 +1478,12 @@ A property name with `/` (`[jcr:content/title]`) reads the property of the
 descendant node (`SelectorImpl.currentOakProperty(path)`); `*` segments
 aggregate over every child (values of mixed types become `STRING`).
 `PropertyInexistenceImpl.evaluate` (new check, `USE_OLD_INEXISTENCE_CHECK`
-off): for a relative path, true only if the parent node of the property
-**exists** and lacks the property; a missing intermediate node is *not* a
-match.
+off): for a relative path, true when the node holding the property is
+missing — a missing intermediate node returns `!USE_OLD_INEXISTENCE_CHECK`,
+i.e. **true** — or exists and lacks the property; a selector without a
+current row is true. Only the old check (`oak.useOldInexistenceCheck=true`)
+requires the parent node to exist. (Corrected by task 1329 from the 1.90.0
+source; this section previously stated the old check's rule.)
 
 ---
 
@@ -1448,7 +1511,7 @@ selector's current row:
 | --- | --- |
 | `jcr:path` | `PATH` of the node's path (also answered for any column named `jcr:path` without a matching column, `getValue` fallback) |
 | `jcr:score` | the index row's `jcr:score` value as `DOUBLE`, else **null** (traversal and property-index rows have no score) |
-| `rep:excerpt` / `rep:excerpt(prop)` | the index row's excerpt; if absent, `SimpleExcerptProvider` builds one (§12.8) |
+| `rep:excerpt` / `rep:excerpt(prop)` | the index row's value of that name, null if the index sets none; `SimpleExcerptProvider` only answers `Row.getValue` of an excerpt column the statement did not select (§12.8) |
 | `rep:spellcheck()`, `rep:suggest()` | the index row's value |
 | `rep:facet(p)` | the index row's facet JSON |
 | `oak:scoreExplanation` | the index row's value |
@@ -1475,7 +1538,13 @@ keep the input order.
 offset `0`. Without `ORDER BY` (and with `sortUnionByScore` off) the rows are
 **left side first, then right side**; with `ORDER BY`,
 `IteratorUtils.mergeSorted(left, right, comparator)` — a priority queue of
-the two iterators; on equal heads the order follows the queue's tie-breaking.
+the two iterators. On equal heads the side that did **not** supply the
+previous row goes next; at the start (nothing supplied yet) the left side
+goes first. Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `union_ties`), sides
+`l` = a4 (k 0), a2, a3, a1 (k 1) and `r` = b2, b3, b1 (k 1), b4 (k 2), each in
+its own order: `ORDER BY [k]` gives a4, b2, a2, b3, a3, b1, a1, b4; with
+only the k = 1 rows, a2, b2, a3, b3, a1, b1; `ORDER BY [k] DESC` gives b4,
+a2, b2, a3, b3, a1, b1, a4.
 Unless `UNION ALL`, a `DistinctIterator` over the union removes rows whose
 paths and distinct columns (§10.1) were already returned. Then offset and
 limit. Facet columns are merged (`FacetMerger`). Cost:
@@ -1508,6 +1577,20 @@ columns `selector` and `scanCount`: first `query` with the total read count,
 then one row per selector from a `HashMap<String, Long>` (so **Java HashMap
 order** of selector names).
 
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `measure_counts`; and, for
+`EXPLAIN`, task 1315's probe):
+
+* JCR `getColumnNames()` of an `EXPLAIN` or `MEASURE` statement returns the
+  **explained or measured query's** columns, not `plan`/`statement` or
+  `selector`/`scanCount`; `Row.getValue("plan")`, `("statement")`,
+  `("selector")` and `("scanCount")` still answer by name.
+* `query` counts the rows that passed the constraint, and each selector's
+  count is every `cursor.next()` of that selector (`SelectorImpl.nextInternal`,
+  before the constraint is evaluated): children of `/content/o/u/l` give
+  `query` 4, `s` 4; adding `[k] = 1` gives `query` 3, `s` 4.
+* `EXPLAIN MEASURE` appends the index cost of each selector, e.g.
+  ` cost: { "s": { perEntry: 1.0, perExecution: 1.0, count: 67 } }`.
+
 ### 12.6 What an index row contributes
 
 An `IndexRow` supplies the path and optionally `jcr:score`, `rep:excerpt…`,
@@ -1524,12 +1607,33 @@ emits a left row with a null right side when no right row matched.
 
 ### 12.8 `SimpleExcerptProvider`
 
-When a column `rep:excerpt` has no index-provided value
-(`ResultRowImpl.getValue`), `SimpleExcerptProvider.getExcerpt(path, column, query, highlight=true)`
+When `Row.getValue` asks for a `rep:excerpt…` column the statement did not
+select (`ResultRowImpl.getValue`, OAK-318), `SimpleExcerptProvider.getExcerpt(path, column, query, highlight=true)`
 returns `<div><span>…</span></div>` built from the node's string properties
-(or the named property), cut to fragments of 150 units with ` ...`, and with
-the query's full-text terms highlighted as `<strong>term</strong>` (case
-insensitive unless `oak.query.caseSensitiveHighlight`).
+(or the named property), **whole** (its 150-unit `noHighlight` cut is
+unreachable), escaped, with the query's full-text literals' tokens
+highlighted as `<strong>term</strong>` (ASCII-only case folding unless
+`oak.query.caseSensitiveHighlight`). [`query-excerpts.md`](query-excerpts.md)
+specifies it byte for byte, with the fallbacks and the probe.
+
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `excerpts`), through
+`Row.getValue` of a column the statement did not select, for a node with
+`text` = `alpha`, `html` = `x <b>Alpha</b> & 'alphas' "q" alpha-beta ALPHA`
+and `CONTAINS(s.*, 'alpha')`:
+
+* `rep:excerpt(.)`: every `STRING` property in the node's property order,
+  joined with `" "`, escaped `&lt;` `&gt;` `&amp;` `&apos;` `&quot;`, each
+  whole-word occurrence wrapped case-insensitively: `alpha-beta` is marked
+  (`<strong>alpha</strong>-beta`), `alphas` is not.
+* `rep:excerpt(html)` matches the property name case-insensitively
+  (`rep:excerpt(HTML)` answers the same).
+* `rep:excerpt(<missing property>)` answers the row's path.
+* Bare `rep:excerpt` throws
+  `java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 11`
+  (`"rep:excerpt".length()` is 11: the column has no `(`).
+* Selected in the statement and answered by a Lucene index whose properties
+  are not `useInExcerpt`, `[rep:excerpt]` is the empty string and
+  `[rep:excerpt(text)]` is null (QI §6.2).
 
 ### 12.9 JCR rows
 
@@ -1549,6 +1653,10 @@ insensitive unless `oak.query.caseSensitiveHighlight`).
 * `getNodes()` with more than one selector:
   `RepositoryException("Query contains more than one selector: " + list)`.
 * Paths and names are returned in JCR form (`NamePathMapper.getJcrPath`).
+* `jcr:path` reaches `Row.getValues()` as a `STRING` value (observed,
+  task 1315), not a `PATH`.
+* A fixture or probe posting through Sling must send `_charset_=UTF-8`, or
+  Sling decodes non-ASCII parameter values as ISO-8859-1 (observed, 1315).
 
 ---
 
@@ -1606,6 +1714,58 @@ loaded the same ones depends on when they were written (§16).
 | `The query read or traversed more than N nodes. …` / `The query read more than N nodes in memory. …` | §13.1 |
 | `Query is blacklisted: statement=… pattern=…` | §13.3 |
 | `Query length N is larger than max supported query length: L` | §1.2 |
+
+### 13.5 Recursion depth in the image (`R-query-stack-depth`)
+
+Oak has no nesting limit: past the request thread's stack it throws
+`StackOverflowError` (an `Error`, not wrapped by §1.3). froe refuses
+deeper statements by name instead, with bounds set safely below the
+shallowest overflow observed in the pinned image (task 1318). The image's
+request threads have the JVM's default 1 MiB stack (`ThreadStackSize`
+1024, no `-Xss`; QE §1.4). Each shape was run at ascending depths on a
+freshly started JVM until the first failure; a JIT-warmed JVM reaches
+several times deeper (SQL-2 parentheses answered at 14551 after warm-up),
+so the cold figures are the binding ones:
+
+| Shape | Answered at | `StackOverflowError` at |
+| --- | --- | --- |
+| SQL-2 parentheses `((…s.[x] = 1…))` | 2000 | 2250 |
+| SQL-2 `NOT NOT …` | 8000 | — |
+| SQL-2 nested functions `LOWER(LOWER(…NAME(s)…))` | 1250 | 1500 |
+| SQL-1 parentheses | 8000 | — |
+| XPath parentheses | 1750 | 2000 |
+| XPath `not(not(…))` | 1750 | 2000 |
+| XPath nested functions `fn:lower-case(…)` | 750 (700 as a cold JVM's first query) | 1000 |
+| full-text parentheses in `CONTAINS` | 4000 | 5000 |
+| full-text `OR` chain, implicit `AND` chain | 4000 | — |
+| native Lucene parentheses (with and without `+`) | 2000 | 2250 |
+| inference configuration JSON nesting `?{"a":[[…]]}?` | 8000 | — |
+| XPath `and` chain over one property | 1000 | 2000 |
+| XPath `or` chain over distinct properties | 500 | 1000 |
+| XPath `or` chain over one property (folded into `in(…)`) | 32000 | — |
+| XPath path list `(a0\|a1\|…)` | 500 | 1000 |
+| XPath nested path unions `/(a\|b)` × n | n = 8 (256 statements) | n = 10 (1024) |
+| SQL-2 `UNION` chain | 500 | 1000 |
+| SQL-2 `OR` chain over distinct properties | 4000 (285 s: `OrImpl.simplify` is super-linear) | — |
+| SQL-2 `AND` chain | not measured: `AndImpl.convertToUnion`/`getAllAndConditions` is super-linear and held a request thread for over ten minutes at a few hundred terms | — |
+| node-type index `NodeTypeIndexLookup.isIndexed` over an `ISDESCENDANTNODE` path of n elements no node-type index covers (`[nt:unstructured]`, plan 0013 follow-up) | 4000 (cold), 4750 (`-Xint`), 8000 (warmed) | 5000 |
+
+froe's bounds, from these: `Settings::nesting_depth_limit` = **500** for
+parser recursion (below the XPath functions' 700), and the XPath
+converter's `TREE_DEPTH_LIMIT` = **250** for chains, `|` lists and the
+number of union statements (below 500). The image never exhausted its
+heap on the converter's one exponential shape, nested path unions: it
+overflows the stack at 1024 statements first, so `CONVERTED_UNITS_LIMIT`
+(`R-query-heap`) keeps Java's array limit and never binds under the tree
+bound. The SQL-2 `UNION` chain and the super-linear SQL-2 `AND`/`OR`
+chains belong to the SQL-2 parser's and the normaliser's own bounds
+(tasks 1322 and 1325). The node-type index's `isIndexed` recursion is
+bounded by `IS_INDEXED_DEPTH_LIMIT` = **2000** levels (under half the
+5000 that overflowed, for a Sling request thread's own frames), measured
+through a JCR query by `crates/froe/tests/fixtures/query-exact/`
+(`ExactProbe depth`, `out/depth-*.tsv`), which runs on the `main` thread
+with the same default stack. `crates/froe-cli/tests/interop/query/oracle.rs` `nesting_bounds`
+re-checks every other shape at froe's bounds in the image.
 
 ---
 
@@ -1696,14 +1856,19 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
 
 * **JVM default locale** — `toLowerCase()`/`toUpperCase()` in `LOWER`/`UPPER`
   evaluation and `FullTextTerm` filtering (Turkish dotless `i` is the classic
-  divergence). The image runs the Docker default (`en`/POSIX); froe assumes a
-  root locale.
+  divergence). The pinned image's JVM reports `en_US` (`LANG`/`LC_ALL=
+  en_US.UTF-8`; probed as the `sling` user, task 1349 of plan 0013; also QE §1.4), whose
+  case mappings are the locale-independent ones `Locale.ROOT` uses (the JDK
+  documents locale-specific mappings only for Turkish, Azeri and
+  Lithuanian); froe assumes it. The default time zone is `Etc/UTC`.
 * **Runtime toggles** — the five `FT_OAK-*` features (§2.1) can be flipped at
   runtime through the `FeatureToggle` service, and `QueryEngineSettingsMBean`
   (JMX) can change `limitReads`, `limitInMemory`, `failTraversal`,
   `fastQuerySize` and the automatic option mapping; froe assumes the defaults.
 * **System properties** — every `oak.*` property of §2.2; none is set in the
-  image, but a differently launched instance may.
+  image (its JVM arguments carry no `-Doak.*`; the only `oak.*` system
+  property at run time is `oak.fastQuerySize=false`, QE §1.4), but a
+  differently launched instance may.
 * **Query validator state** — Oak loads `/oak:index/queryValidator` once at
   start (§13.3); froe reads the store's current patterns.
 * **Session state** — session-local namespace remappings and non-admin access
@@ -1715,21 +1880,41 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
   of queries answered by an async index depend on the last indexing cycle.
 * **JDK texts** — messages of `NumberFormatException`, `BigDecimal` and enum
   `valueOf` exceptions come from the image's JDK and can change between JDK
-  versions; froe must copy the image JDK's texts (open question 4).
+  versions; froe copies the image JDK's texts. The image runs Temurin
+  `21.0.10+7-LTS` (QE §1.4); the texts observed there (task 1318):
+  `Long.parseLong`, `Integer.parseInt`, `Double.parseDouble` →
+  `For input string: "<s>"` (`Double.parseDouble("")` → `empty String`);
+  `new BigDecimal(s)` → `Character <c> is neither a decimal digit number, decimal point, nor "e" notation exponential mark.`,
+  `No digits found.` (`"-"`, `"."`),
+  `Character array contains more than one decimal point.` (`"1.2.3"`), and a
+  **null** message for `""` and `"1e"`; `String.substring` →
+  `StringIndexOutOfBoundsException: Range [b, e) out of bounds for length n`
+  (the one-argument form reports `e` = length, e.g. `Range [4, 3) …`);
+  enum `valueOf` → `No enum constant <class>.<NAME>`.
 
 ---
 
 ## 17. Open questions
 
-1. `SimpleExcerptProvider` details (exact fragment selection, HTML escaping)
-   were summarised, not specified byte-for-byte; a dedicated pass is needed
-   before excerpts can be compared (§12.8).
-2. The exact `IteratorUtils.mergeSorted` tie-breaking (which side wins on equal
-   sort keys) needs a test (§12.4, case 5/6 variants with equal keys).
-3. Whether the interop probe should be extended for **(L)**, **(C)**, **(E)**
-   (§14) — that changes `sling.rs`, which is outside this document's remit.
-4. The JDK version in the image and its exact `NumberFormatException` /
-   `BigDecimal` texts were not pinned here (§16).
-5. `MEASURE` read counts depend on how many entries each cursor touches; they
-   are reproducible only if froe's cursors read in Oak's order and batch
-   sizes.
+All five are settled against the pinned image (task 1318; the observations
+are asserted by `crates/froe-cli/tests/interop/query/oracle.rs` `open_questions_settle_against_oak`):
+
+1. **Settled.** `SimpleExcerptProvider`'s output for unselected excerpt
+   columns is pinned by the cases of §12.8 (property order, escaping,
+   whole-word case-insensitive highlighting, the path for a missing
+   property, the `StringIndexOutOfBoundsException` of a bare
+   `rep:excerpt`); no fragment is cut, and the rest is specified in
+   [`query-excerpts.md`](query-excerpts.md) (task 1327). Index-answered
+   excerpts belong to QI §6.2.
+2. **Settled.** `mergeSorted` ties alternate sides, starting with the left
+   (§12.4, `union_ties`).
+3. **Settled.** The probe was extended by task 1315 (`query/mod.rs`,
+   `probe/query_probe.jsp`) to every language **(L)**, every column with an
+   explicit null **(C)** and the exception chain **(E)**; task 1318 adds the
+   oracle probe (`probe/oracle_probe.jsp`) for what only Oak's own objects
+   reach.
+4. **Settled.** The image runs Temurin `21.0.10+7-LTS`; its texts are listed
+   in §16 and asserted by `exception_texts`.
+5. **Settled.** `MEASURE` counts every cursor `next()` per selector and the
+   rows passing the constraint for `query` (§12.5, `measure_counts`); froe
+   reproduces them only by reading in Oak's cursor order, as §12.5 says.

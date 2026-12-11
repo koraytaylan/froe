@@ -128,6 +128,10 @@ pub(crate) fn rewrite_once(
             ..
         }
         | Query::MoreLikeThis { .. } => Ok(None),
+        // `c.getQuery().rewrite(reader)` of a `null` clause query.
+        Query::Null => Err(SearchError::NullPointer(
+            "BooleanQuery.rewrite of a null clause query",
+        )),
     }
 }
 
@@ -157,6 +161,8 @@ fn set_boost(query: &mut Query, value: f32) {
         | Query::MatchAll { boost }
         | Query::ConstantScore { boost, .. }
         | Query::MoreLikeThis { boost, .. } => *boost = value,
+        // Never reached: rewriting one throws first.
+        Query::Null => {}
     }
 }
 

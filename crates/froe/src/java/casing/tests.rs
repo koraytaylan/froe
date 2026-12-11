@@ -1,10 +1,13 @@
-//! `String.toLowerCase(Locale)` against the pinned JDK: every vector
-//! `CasingProbe.java` recorded (`tests/fixtures/clean-room/wp8-break-casing/`).
+//! `String.toLowerCase(Locale)` and `String.equalsIgnoreCase` against the
+//! pinned JDK: every vector `CasingProbe.java`
+//! (`tests/fixtures/clean-room/wp8-break-casing/`) and
+//! `EqualsIgnoreCaseProbe.java`
+//! (`tests/fixtures/clean-room/q13-equals-ignore-case/`) recorded.
 //!
 //! Spec: `docs/clean-room/spec-java-string-character.md` §3. Written
 //! clean-room; no JDK or prior-port source consulted.
 
-use super::to_lower_case;
+use super::{equals_ignore_case, equals_ignore_case_utf16, to_lower_case};
 
 use crate::clean_room;
 
@@ -147,4 +150,47 @@ fn the_lucene_sigma_vectors_lower_case_as_the_image_does() {
         checked += 1;
     }
     assert_eq!(checked, 4931);
+}
+
+/// Both entry points on an `equalsIgnoreCase` vector (`LEFT|RIGHT`): the
+/// unit one always, the text one too when neither side has an unpaired
+/// surrogate, and they must agree.
+fn equal_ignoring_case(case: &Case) -> Outcome {
+    let units = case.input_utf16().expect("an escaped input");
+    let bar = units
+        .iter()
+        .position(|&unit| unit == u16::from(b'|'))
+        .expect("LEFT|RIGHT");
+    let (left, right) = (&units[..bar], &units[bar + 1..]);
+    let answer = equals_ignore_case_utf16(left, right);
+    if let (Ok(left), Ok(right)) = (String::from_utf16(left), String::from_utf16(right)) {
+        assert_eq!(
+            equals_ignore_case(&left, &right),
+            answer,
+            "line {}: the text entry point disagrees",
+            case.line
+        );
+    }
+    Outcome::returned(if answer { "true" } else { "false" })
+}
+
+#[test]
+fn hand_picked_pairs_compare_ignoring_case_as_the_image_does() {
+    clean_room::load("q13-equals-ignore-case/equals-ignore-case-hand.tsv")
+        .compare(equal_ignoring_case)
+        .assert_conforms();
+}
+
+#[test]
+fn every_case_class_pair_compares_ignoring_case_as_the_image_does() {
+    clean_room::load("q13-equals-ignore-case/equals-ignore-case-classes.tsv.gz")
+        .compare(equal_ignoring_case)
+        .assert_conforms();
+}
+
+#[test]
+fn random_pairs_compare_ignoring_case_as_the_image_does() {
+    clean_room::load("q13-equals-ignore-case/equals-ignore-case-fuzz-seed-20261211.tsv.gz")
+        .compare(equal_ignoring_case)
+        .assert_conforms();
 }

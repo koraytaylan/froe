@@ -7,3 +7,439 @@
 //! QL §12.5 the plan text. Task 1332 `select-plans-and-order-joins` of
 //! plan 0013 fills this module; task 1334 `explain-and-measure` fills
 //! `explain`.
+//!
+//! The code ports `oak-core` `query/QueryImpl.java`
+//! (`getBestSelectorExecutionPlan`, `scaleEntryCount`, `getSortOrder`,
+//! `canSortByIndex`, `verifyNotPotentiallySlow`) and the operands'
+//! `getFunction`/`getOrderEntry` (`query/ast/*Impl.java`) of Apache
+//! Jackrabbit Oak 1.90.0, read at the tag, each cited at its site.
+//!
+//! * [`best_plan`] — one selector's plan over the offered indexes, then
+//!   traversal (QE §5.1–§5.5);
+//! * [`join`] — the source tree, the greedy inner-join order (QE §3.2) and
+//!   nested-loop execution with outer joins (QE §8.1);
+//! * [`row`] — the row view evaluation reads: each selector's current
+//!   index row over the store's session tree (QE §4.5, §9);
+//! * `explain` — the plan texts and measure rows (task 1334).
+//!
+//! **Deviation (SCOPE):** the traversal failure text names `froe query`
+//! as its caller where Oak names a Java stack frame (QL §16).
+
+#![allow(
+    dead_code,
+    reason = "run-the-engine (task 1338) prepares, selects and executes through this module"
+)]
+
+pub(crate) mod explain;
+pub(crate) mod join;
+pub(crate) mod row;
+
+use crate::query::QueryError;
+use crate::query::indexes::traversal::TraversingIndex;
+use crate::query::model::ast::{DynamicOperand, Ordering, Traversal};
+use crate::query::model::filter::{Filter, PathRestriction};
+use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext, QueryIndex};
+use crate::query::model::settings::Settings;
+use crate::query::model::values::PropertyType;
+use crate::query::model::values::conversion::ILLEGAL_ARGUMENT;
+
+/// `QueryConstants.FUNCTION_RESTRICTION_PREFIX`.
+pub(crate) const FUNCTION_RESTRICTION_PREFIX: &str = "function*";
+
+/// `JoinConditionImpl.SPECIAL_PATH_PREFIX`: a join's placeholder path.
+const SPECIAL_PATH_PREFIX: &str = "//";
+
+/// How close two minimum costs must be for the skip rule to keep looking
+/// (QE §5.1).
+const SAME_MINIMUM_COST: f64 = 0.00001;
+
+/// The caller the traversal failure names (SCOPE § Decisions).
+const CALLER: &str = "froe query";
+
+/// The index a selector's plan runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChosenIndex {
+    /// The offered index at this position of the list given to
+    /// [`best_plan`] (the provider's order, before sorting).
+    Offered(usize),
+    /// `TraversingIndex`.
+    Traversal,
+}
+
+/// `SelectorExecutionPlan`: the index a selector runs, its plan and the
+/// cost that chose it.
+pub(crate) struct SelectorExecutionPlan {
+    /// The selector, numbered in `QueryImpl.selectors` order.
+    pub(crate) selector: usize,
+    /// `getIndex()`.
+    pub(crate) index: ChosenIndex,
+    /// The plan: an advanced index's `IndexPlan`, or the one plan of a
+    /// simple index (its `getCost` in [`IndexPlan::simple_cost`]) that
+    /// carries the preparing filter.
+    pub(crate) plan: IndexPlan,
+    /// `getEstimatedCost()`.
+    pub(crate) cost: f64,
+}
+
+impl SelectorExecutionPlan {
+    /// `getIndexPlan() != null`: the plan came from an
+    /// `AdvancedQueryIndex` (QE §3.4, §10.1).
+    pub(crate) fn is_advanced(&self) -> bool {
+        self.plan.simple_cost.is_none()
+    }
+}
+
+/// What [`best_plan`] answers: the plan, and the value
+/// `getBestSelectorExecutionPlan` leaves in the query's
+/// `potentiallySlowTraversalQuery` (QE §5.5).
+pub(crate) struct Selection {
+    /// The plan.
+    pub(crate) plan: SelectorExecutionPlan,
+    /// No index answered, and traversal of this filter is potentially slow.
+    pub(crate) potentially_slow: bool,
+}
+
+/// `saturatedAdd(offset.orElse(0), limit.orElse(Long.MAX_VALUE))`: the most
+/// entries a plan needs to read (QE §5.1).
+pub(crate) fn max_entry_count(offset: Option<i64>, limit: Option<i64>) -> i64 {
+    offset
+        .unwrap_or(0)
+        .saturating_add(limit.unwrap_or(i64::MAX))
+}
+
+/// `getBestSelectorExecutionPlan(rootState, filter, indexProvider, true)`
+/// (QE §5.1–§5.5): the offered `indexes` (in the provider's order) are
+/// stably sorted by minimum cost and asked in turn, stopping once a
+/// minimum cost exceeds the best cost; then traversal, taken when it is
+/// cheaper or when nothing else had a finite cost.
+///
+/// `selector` is the filter's selector, numbered in `QueryImpl.selectors`
+/// order; `sort_order` is [`sort_order`] of the query's orderings for it
+/// (passed to the indexes as an empty list when `None`); `max_entry_count`
+/// is [`max_entry_count`].
+///
+/// # Errors
+///
+/// What an index raises while planning, or a counter that cannot be read.
+pub(crate) fn best_plan(
+    selector: usize,
+    indexes: &[&dyn QueryIndex],
+    filter: &Filter,
+    sort_order: Option<&[OrderEntry]>,
+    max_entry_count: i64,
+    cx: &QueryContext<'_>,
+) -> Result<Selection, QueryError> {
+    // `sorted(MINIMAL_COST_ORDERING)`: a stable sort.
+    let mut order: Vec<usize> = (0..indexes.len()).collect();
+    order.sort_by(|&a, &b| {
+        indexes[a]
+            .minimum_cost()
+            .total_cmp(&indexes[b].minimum_cost())
+    });
+    let mut best_cost = f64::INFINITY;
+    // The best index (its position) and its plan; Oak's `bestPlan` is the
+    // plan only when it is advanced.
+    let mut best: Option<(usize, IndexPlan)> = None;
+    for position in order {
+        let index = indexes[position];
+        let minimum_cost = index.minimum_cost();
+        if minimum_cost > best_cost {
+            // `bestIndex` is set whenever `bestCost` is finite.
+            let best_minimum = best
+                .as_ref()
+                .map_or(f64::NAN, |(at, _)| indexes[*at].minimum_cost());
+            if (minimum_cost - best_minimum).abs() >= SAME_MINIMUM_COST {
+                break;
+            }
+        }
+        let plans = index.plans(filter, sort_order.unwrap_or(&[]), cx)?;
+        for plan in plans {
+            if let Some(cost) = plan.simple_cost {
+                // `index.getCost(filter, rootState)`.
+                if cost < best_cost {
+                    best_cost = cost;
+                    best = Some((position, plan));
+                }
+                continue;
+            }
+            let cost = advanced_cost(&plan, filter, sort_order, max_entry_count, cx)?;
+            #[expect(clippy::float_cmp, reason = "Java's `c == bestCost`")]
+            let wins = cost < best_cost
+                || (cost == best_cost
+                    && best.as_ref().is_some_and(|(_, best_plan)| {
+                        best_plan.simple_cost.is_none()
+                            && compare_utf16(&plan.plan_name, &best_plan.plan_name).is_lt()
+                    }));
+            if wins {
+                best_cost = cost;
+                best = Some((position, plan));
+            }
+        }
+    }
+    let mut potentially_slow = best.is_none();
+    // Traversal last (QE §5.3): `cost < bestCost || bestCost == +∞`.
+    let traversal_cost = TraversingIndex::cost(filter, &cx.root)?;
+    if traversal_cost < best_cost || best_cost == f64::INFINITY {
+        best_cost = traversal_cost;
+        if potentially_slow {
+            potentially_slow = TraversingIndex::is_potentially_slow(filter);
+        }
+        let mut plan = IndexPlan::new("traverse".to_owned(), filter.clone());
+        plan.simple_cost = Some(traversal_cost);
+        return Ok(Selection {
+            plan: SelectorExecutionPlan {
+                selector,
+                index: ChosenIndex::Traversal,
+                plan,
+                cost: best_cost,
+            },
+            potentially_slow,
+        });
+    }
+    let (position, plan) = best.unwrap_or_else(|| unreachable!("a finite cost has an index"));
+    Ok(Selection {
+        plan: SelectorExecutionPlan {
+            selector,
+            index: ChosenIndex::Offered(position),
+            plan,
+            cost: best_cost,
+        },
+        potentially_slow,
+    })
+}
+
+/// An advanced plan's cost (QE §5.2): `costPerExecution + entryCount ×
+/// costPerEntry`, the entry count scaled by the path's share of the tree
+/// and capped by `offset + limit` unless the plan cannot serve the
+/// ordering it was asked for.
+fn advanced_cost(
+    plan: &IndexPlan,
+    filter: &Filter,
+    sort_order: Option<&[OrderEntry]>,
+    max_entry_count: i64,
+    cx: &QueryContext<'_>,
+) -> Result<f64, QueryError> {
+    let mut entry_count = plan.estimated_entry_count;
+    if plan.supports_path_restriction {
+        entry_count = scale_entry_count(&cx.root, filter, entry_count)?;
+    }
+    if sort_order.is_none() || plan.sort_order.is_some() {
+        entry_count = entry_count.min(max_entry_count);
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Java widens the `long` to `double` the same way"
+    )]
+    let entries = entry_count as f64;
+    Ok(plan.cost_per_execution + entries * plan.cost_per_entry)
+}
+
+/// `String.compareTo`: UTF-16 code unit order.
+fn compare_utf16(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+/// `QueryImpl.scaleEntryCount` (QE §5.2): an `ALL_CHILDREN` filter on a
+/// real path scales the count by the path's share of the repository, at
+/// most 80 % of the path's node count.
+///
+/// # Errors
+///
+/// What Oak's `NodeCounter` throws reading a counter (`getValue(LONG)`),
+/// or a counter record that cannot be read.
+pub(crate) fn scale_entry_count(
+    root: &crate::content::NodeState<'_>,
+    filter: &Filter,
+    count: i64,
+) -> Result<i64, QueryError> {
+    if filter.path_restriction != PathRestriction::AllChildren
+        || filter.path.starts_with(SPECIAL_PATH_PREFIX)
+    {
+        return Ok(count);
+    }
+    let estimate =
+        |path: &str| crate::query::indexes::property::counting::estimated_node_count(root, path);
+    let filter_path_count = estimate(&filter.path)?;
+    if filter_path_count < 0 {
+        return Ok(count);
+    }
+    let mut total = estimate("/")?;
+    if total <= 0 {
+        total = 1;
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "Java's `(double)` widening and `(long)` narrowing, which saturate as `as` does"
+    )]
+    let (scaled_down, most_from_subtree) = (
+        (count as f64 / total as f64 * filter_path_count as f64) as i64,
+        (filter_path_count as f64 * 0.8) as i64,
+    );
+    Ok(count.min(most_from_subtree).max(scaled_down))
+}
+
+/// `DynamicOperandImpl.getFunction(selector)`: the function text an index
+/// can be asked about (`@name`, `lower*@name`, `coalesce*@a*@b`, …), or
+/// `None` when the operand is not on `selector` or has no such text
+/// (`score()`).
+///
+/// The property names are the operand's after `init` (Oak's
+/// `normalizePropertyName`, QL §10.1).
+pub(crate) fn operand_function(operand: &DynamicOperand, selector: &str) -> Option<String> {
+    let on = |name: &str| name == selector;
+    match operand {
+        DynamicOperand::PropertyValue {
+            selector_name,
+            property_name,
+            ..
+        } => on(selector_name).then(|| format!("@{property_name}")),
+        DynamicOperand::NodeName(name) => on(name).then(|| "@:name".to_owned()),
+        DynamicOperand::NodeLocalName(name) => on(name).then(|| "@:localname".to_owned()),
+        DynamicOperand::Path(name) => on(name).then(|| "@:path".to_owned()),
+        DynamicOperand::Score(_) => None,
+        DynamicOperand::Length(inner) => {
+            operand_function(inner, selector).map(|f| format!("length*{f}"))
+        }
+        DynamicOperand::LowerCase(inner) => {
+            operand_function(inner, selector).map(|f| format!("lower*{f}"))
+        }
+        DynamicOperand::UpperCase(inner) => {
+            operand_function(inner, selector).map(|f| format!("upper*{f}"))
+        }
+        DynamicOperand::First(inner) => {
+            operand_function(inner, selector).map(|f| format!("first*{f}"))
+        }
+        DynamicOperand::Coalesce(first, second) => {
+            let first = operand_function(first, selector)?;
+            let second = operand_function(second, selector)?;
+            Some(format!("coalesce*{first}*{second}"))
+        }
+    }
+}
+
+/// `DynamicOperandImpl.getOrderEntry(selector, ordering)` (QE §5.1): a
+/// property gives its name with type `UNDEFINED`, a function
+/// `function*…` with `LONG` (`LENGTH`) or `STRING`; `score()` and an
+/// operand of another selector give none.
+pub(crate) fn order_entry(ordering: &Ordering, selector: &str) -> Option<OrderEntry> {
+    let (property_name, property_type) = match &ordering.operand {
+        DynamicOperand::PropertyValue {
+            selector_name,
+            property_name,
+            ..
+        } => {
+            if selector_name != selector {
+                return None;
+            }
+            (property_name.clone(), None)
+        }
+        DynamicOperand::Score(_) => return None,
+        operand => {
+            let function = operand_function(operand, selector)?;
+            let property_type = if matches!(operand, DynamicOperand::Length(_)) {
+                PropertyType::Long
+            } else {
+                PropertyType::String
+            };
+            (
+                format!("{FUNCTION_RESTRICTION_PREFIX}{function}"),
+                Some(property_type),
+            )
+        }
+    };
+    Some(OrderEntry {
+        property_name,
+        property_type,
+        descending: ordering.descending,
+    })
+}
+
+/// `QueryImpl.getSortOrder(filter)` (QE §5.1): each ordering's
+/// [`order_entry`] for the selector, `None` when there is none.
+pub(crate) fn sort_order(orderings: &[Ordering], selector: &str) -> Option<Vec<OrderEntry>> {
+    let entries: Vec<OrderEntry> = orderings
+        .iter()
+        .filter_map(|ordering| order_entry(ordering, selector))
+        .collect();
+    (!entries.is_empty()).then_some(entries)
+}
+
+/// `DynamicOperandImpl.getOrderEntryPropertyName(selector)` (QE §3.4): a
+/// property's name, a function's `function*…`, none for `score()`.
+pub(crate) fn order_entry_property_name(
+    operand: &DynamicOperand,
+    selector: &str,
+) -> Option<String> {
+    match operand {
+        DynamicOperand::PropertyValue {
+            selector_name,
+            property_name,
+            ..
+        } => (selector_name == selector).then(|| property_name.clone()),
+        DynamicOperand::Score(_) => None,
+        operand => operand_function(operand, selector)
+            .map(|function| format!("{FUNCTION_RESTRICTION_PREFIX}{function}")),
+    }
+}
+
+/// `QueryImpl.canSortByIndex()` (QE §3.4): orderings, exactly one
+/// selector, an advanced plan whose sort order has as many entries as
+/// there are orderings, each the ordering's property and direction.
+pub(crate) fn can_sort_by_index(
+    orderings: &[Ordering],
+    selectors: &[String],
+    plan: &SelectorExecutionPlan,
+) -> bool {
+    // `orderings != null`: the parser leaves them null without ORDER BY.
+    if orderings.is_empty() || selectors.len() != 1 || !plan.is_advanced() {
+        return false;
+    }
+    let Some(entries) = &plan.plan.sort_order else {
+        return false;
+    };
+    entries.len() == orderings.len()
+        && entries.iter().zip(orderings).all(|(entry, ordering)| {
+            order_entry_property_name(&ordering.operand, &selectors[0])
+                .is_some_and(|name| name == entry.property_name)
+                && ordering.descending == entry.descending
+        })
+}
+
+/// `QueryImpl.verifyNotPotentiallySlow()` (QE §5.5, QL §13.2): a
+/// potentially slow traversal fails under `OPTION(TRAVERSAL FAIL)` (or
+/// `DEFAULT` with `failTraversal`) and is otherwise allowed — Oak only
+/// logs the warning.
+///
+/// # Errors
+///
+/// `IllegalArgumentException("Traversal query (query without index): …")`
+/// with the caller [`CALLER`].
+pub(crate) fn verify_not_potentially_slow(
+    potentially_slow: bool,
+    traversal: Traversal,
+    settings: &Settings,
+    statement: &str,
+) -> Result<(), QueryError> {
+    if !potentially_slow {
+        return Ok(());
+    }
+    let traversal = match traversal {
+        Traversal::Default if settings.fail_traversal => Traversal::Fail,
+        Traversal::Default => Traversal::Warn,
+        explicit => explicit,
+    };
+    if traversal == Traversal::Fail {
+        return Err(QueryError::new(
+            ILLEGAL_ARGUMENT,
+            format!(
+                "Traversal query (query without index): {statement}; called by {CALLER}; \
+                 consider creating an index"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

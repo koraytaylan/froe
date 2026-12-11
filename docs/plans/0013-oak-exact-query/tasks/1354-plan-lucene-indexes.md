@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::planner'
-status: planned
-merged_as: ""
+status: done
+merged_as: "0807a05a"
 ---
 # Plan Lucene Indexes
 

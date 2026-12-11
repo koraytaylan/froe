@@ -1,0 +1,334 @@
+fail:none:io:0	classic	x
+fail:none:io:0	classic	"x"
+fail:none:io:0	classic	x y
+fail:none:io:0	classic	+x -y
+fail:none:io:0	standard	x
+fail:none:io:0	standard	"x"
+fail:none:io:0	standard	x y
+fail:none:io:0	phrase	x
+fail:none:io:0	suggest	x
+fail:none:io:1	classic	x
+fail:none:io:1	classic	"x"
+fail:none:io:1	classic	x y
+fail:none:io:1	classic	+x -y
+fail:none:io:1	standard	x
+fail:none:io:1	standard	"x"
+fail:none:io:1	standard	x y
+fail:none:io:1	phrase	x
+fail:none:io:1	suggest	x
+fail:none:io:2	classic	x
+fail:none:io:2	classic	"x"
+fail:none:io:2	classic	x y
+fail:none:io:2	classic	+x -y
+fail:none:io:2	standard	x
+fail:none:io:2	standard	"x"
+fail:none:io:2	standard	x y
+fail:none:io:2	phrase	x
+fail:none:io:2	suggest	x
+fail:reset:io:0	classic	x
+fail:reset:io:0	classic	"x"
+fail:reset:io:0	classic	x y
+fail:reset:io:0	classic	+x -y
+fail:reset:io:0	standard	x
+fail:reset:io:0	standard	"x"
+fail:reset:io:0	standard	x y
+fail:reset:io:0	phrase	x
+fail:reset:io:0	suggest	x
+fail:reset:io:1	classic	x
+fail:reset:io:1	classic	"x"
+fail:reset:io:1	classic	x y
+fail:reset:io:1	classic	+x -y
+fail:reset:io:1	standard	x
+fail:reset:io:1	standard	"x"
+fail:reset:io:1	standard	x y
+fail:reset:io:1	phrase	x
+fail:reset:io:1	suggest	x
+fail:reset:io:2	classic	x
+fail:reset:io:2	classic	"x"
+fail:reset:io:2	classic	x y
+fail:reset:io:2	classic	+x -y
+fail:reset:io:2	standard	x
+fail:reset:io:2	standard	"x"
+fail:reset:io:2	standard	x y
+fail:reset:io:2	phrase	x
+fail:reset:io:2	suggest	x
+fail:reset:runtime:0	classic	x
+fail:reset:runtime:0	classic	"x"
+fail:reset:runtime:0	classic	x y
+fail:reset:runtime:0	classic	+x -y
+fail:reset:runtime:0	standard	x
+fail:reset:runtime:0	standard	"x"
+fail:reset:runtime:0	standard	x y
+fail:reset:runtime:0	phrase	x
+fail:reset:runtime:0	suggest	x
+fail:reset:runtime:1	classic	x
+fail:reset:runtime:1	classic	"x"
+fail:reset:runtime:1	classic	x y
+fail:reset:runtime:1	classic	+x -y
+fail:reset:runtime:1	standard	x
+fail:reset:runtime:1	standard	"x"
+fail:reset:runtime:1	standard	x y
+fail:reset:runtime:1	phrase	x
+fail:reset:runtime:1	suggest	x
+fail:reset:runtime:2	classic	x
+fail:reset:runtime:2	classic	"x"
+fail:reset:runtime:2	classic	x y
+fail:reset:runtime:2	classic	+x -y
+fail:reset:runtime:2	standard	x
+fail:reset:runtime:2	standard	"x"
+fail:reset:runtime:2	standard	x y
+fail:reset:runtime:2	phrase	x
+fail:reset:runtime:2	suggest	x
+fail:increment:io:0	classic	x
+fail:increment:io:0	classic	"x"
+fail:increment:io:0	classic	x y
+fail:increment:io:0	classic	+x -y
+fail:increment:io:0	standard	x
+fail:increment:io:0	standard	"x"
+fail:increment:io:0	standard	x y
+fail:increment:io:0	phrase	x
+fail:increment:io:0	suggest	x
+fail:increment:io:1	classic	x
+fail:increment:io:1	classic	"x"
+fail:increment:io:1	classic	x y
+fail:increment:io:1	classic	+x -y
+fail:increment:io:1	standard	x
+fail:increment:io:1	standard	"x"
+fail:increment:io:1	standard	x y
+fail:increment:io:1	phrase	x
+fail:increment:io:1	suggest	x
+fail:increment:io:2	classic	x
+fail:increment:io:2	classic	"x"
+fail:increment:io:2	classic	x y
+fail:increment:io:2	classic	+x -y
+fail:increment:io:2	standard	x
+fail:increment:io:2	standard	"x"
+fail:increment:io:2	standard	x y
+fail:increment:io:2	phrase	x
+fail:increment:io:2	suggest	x
+fail:increment:runtime:0	classic	x
+fail:increment:runtime:0	classic	"x"
+fail:increment:runtime:0	classic	x y
+fail:increment:runtime:0	classic	+x -y
+fail:increment:runtime:0	standard	x
+fail:increment:runtime:0	standard	"x"
+fail:increment:runtime:0	standard	x y
+fail:increment:runtime:0	phrase	x
+fail:increment:runtime:0	suggest	x
+fail:increment:runtime:1	classic	x
+fail:increment:runtime:1	classic	"x"
+fail:increment:runtime:1	classic	x y
+fail:increment:runtime:1	classic	+x -y
+fail:increment:runtime:1	standard	x
+fail:increment:runtime:1	standard	"x"
+fail:increment:runtime:1	standard	x y
+fail:increment:runtime:1	phrase	x
+fail:increment:runtime:1	suggest	x
+fail:increment:runtime:2	classic	x
+fail:increment:runtime:2	classic	"x"
+fail:increment:runtime:2	classic	x y
+fail:increment:runtime:2	classic	+x -y
+fail:increment:runtime:2	standard	x
+fail:increment:runtime:2	standard	"x"
+fail:increment:runtime:2	standard	x y
+fail:increment:runtime:2	phrase	x
+fail:increment:runtime:2	suggest	x
+fail:end:io:0	classic	x
+fail:end:io:0	classic	"x"
+fail:end:io:0	classic	x y
+fail:end:io:0	classic	+x -y
+fail:end:io:0	standard	x
+fail:end:io:0	standard	"x"
+fail:end:io:0	standard	x y
+fail:end:io:0	phrase	x
+fail:end:io:0	suggest	x
+fail:end:io:1	classic	x
+fail:end:io:1	classic	"x"
+fail:end:io:1	classic	x y
+fail:end:io:1	classic	+x -y
+fail:end:io:1	standard	x
+fail:end:io:1	standard	"x"
+fail:end:io:1	standard	x y
+fail:end:io:1	phrase	x
+fail:end:io:1	suggest	x
+fail:end:io:2	classic	x
+fail:end:io:2	classic	"x"
+fail:end:io:2	classic	x y
+fail:end:io:2	classic	+x -y
+fail:end:io:2	standard	x
+fail:end:io:2	standard	"x"
+fail:end:io:2	standard	x y
+fail:end:io:2	phrase	x
+fail:end:io:2	suggest	x
+fail:end:runtime:0	classic	x
+fail:end:runtime:0	classic	"x"
+fail:end:runtime:0	classic	x y
+fail:end:runtime:0	classic	+x -y
+fail:end:runtime:0	standard	x
+fail:end:runtime:0	standard	"x"
+fail:end:runtime:0	standard	x y
+fail:end:runtime:0	phrase	x
+fail:end:runtime:0	suggest	x
+fail:end:runtime:1	classic	x
+fail:end:runtime:1	classic	"x"
+fail:end:runtime:1	classic	x y
+fail:end:runtime:1	classic	+x -y
+fail:end:runtime:1	standard	x
+fail:end:runtime:1	standard	"x"
+fail:end:runtime:1	standard	x y
+fail:end:runtime:1	phrase	x
+fail:end:runtime:1	suggest	x
+fail:end:runtime:2	classic	x
+fail:end:runtime:2	classic	"x"
+fail:end:runtime:2	classic	x y
+fail:end:runtime:2	classic	+x -y
+fail:end:runtime:2	standard	x
+fail:end:runtime:2	standard	"x"
+fail:end:runtime:2	standard	x y
+fail:end:runtime:2	phrase	x
+fail:end:runtime:2	suggest	x
+fail:close:io:0	classic	x
+fail:close:io:0	classic	"x"
+fail:close:io:0	classic	x y
+fail:close:io:0	classic	+x -y
+fail:close:io:0	standard	x
+fail:close:io:0	standard	"x"
+fail:close:io:0	standard	x y
+fail:close:io:0	phrase	x
+fail:close:io:0	suggest	x
+fail:close:io:1	classic	x
+fail:close:io:1	classic	"x"
+fail:close:io:1	classic	x y
+fail:close:io:1	classic	+x -y
+fail:close:io:1	standard	x
+fail:close:io:1	standard	"x"
+fail:close:io:1	standard	x y
+fail:close:io:1	phrase	x
+fail:close:io:1	suggest	x
+fail:close:io:2	classic	x
+fail:close:io:2	classic	"x"
+fail:close:io:2	classic	x y
+fail:close:io:2	classic	+x -y
+fail:close:io:2	standard	x
+fail:close:io:2	standard	"x"
+fail:close:io:2	standard	x y
+fail:close:io:2	phrase	x
+fail:close:io:2	suggest	x
+fail:close:runtime:0	classic	x
+fail:close:runtime:0	classic	"x"
+fail:close:runtime:0	classic	x y
+fail:close:runtime:0	classic	+x -y
+fail:close:runtime:0	standard	x
+fail:close:runtime:0	standard	"x"
+fail:close:runtime:0	standard	x y
+fail:close:runtime:0	phrase	x
+fail:close:runtime:0	suggest	x
+fail:close:runtime:1	classic	x
+fail:close:runtime:1	classic	"x"
+fail:close:runtime:1	classic	x y
+fail:close:runtime:1	classic	+x -y
+fail:close:runtime:1	standard	x
+fail:close:runtime:1	standard	"x"
+fail:close:runtime:1	standard	x y
+fail:close:runtime:1	phrase	x
+fail:close:runtime:1	suggest	x
+fail:close:runtime:2	classic	x
+fail:close:runtime:2	classic	"x"
+fail:close:runtime:2	classic	x y
+fail:close:runtime:2	classic	+x -y
+fail:close:runtime:2	standard	x
+fail:close:runtime:2	standard	"x"
+fail:close:runtime:2	standard	x y
+fail:close:runtime:2	phrase	x
+fail:close:runtime:2	suggest	x
+fail:open:runtime:2	classic	x
+fail:open:runtime:2	classic	"x"
+fail:open:runtime:2	classic	x y
+fail:open:runtime:2	classic	+x -y
+fail:open:runtime:2	standard	x
+fail:open:runtime:2	standard	"x"
+fail:open:runtime:2	standard	x y
+fail:open:runtime:2	phrase	x
+fail:open:runtime:2	suggest	x
+incs:0,1	classic	x
+incs:0,1	classic	"x"
+incs:0,1	standard	x
+incs:0,1	standard	"x"
+incs:0,1	phrase	x
+incs:0,1	suggest	x
+incs:0,0	classic	x
+incs:0,0	classic	"x"
+incs:0,0	standard	x
+incs:0,0	standard	"x"
+incs:0,0	phrase	x
+incs:0,0	suggest	x
+incs:0,2	classic	x
+incs:0,2	classic	"x"
+incs:0,2	standard	x
+incs:0,2	standard	"x"
+incs:0,2	phrase	x
+incs:0,2	suggest	x
+incs:0,1,1	classic	x
+incs:0,1,1	classic	"x"
+incs:0,1,1	standard	x
+incs:0,1,1	standard	"x"
+incs:0,1,1	phrase	x
+incs:0,1,1	suggest	x
+incs:0,1,0	classic	x
+incs:0,1,0	classic	"x"
+incs:0,1,0	standard	x
+incs:0,1,0	standard	"x"
+incs:0,1,0	phrase	x
+incs:0,1,0	suggest	x
+incs:1,0,2	classic	x
+incs:1,0,2	classic	"x"
+incs:1,0,2	standard	x
+incs:1,0,2	standard	"x"
+incs:1,0,2	phrase	x
+incs:1,0,2	suggest	x
+incs:0	classic	x
+incs:0	classic	"x"
+incs:0	standard	x
+incs:0	standard	"x"
+incs:0	phrase	x
+incs:0	suggest	x
+incs:2,0	classic	x
+incs:2,0	classic	"x"
+incs:2,0	standard	x
+incs:2,0	standard	"x"
+incs:2,0	phrase	x
+incs:2,0	suggest	x
+syn-ngram	classic	a
+syn-ngram	standard	a
+syn-ngram	classic	a-cc
+syn-ngram	standard	a-cc
+syn-ngram	classic	a-cc-dd
+syn-ngram	standard	a-cc-dd
+syn-ngram	classic	cc-dd
+syn-ngram	standard	cc-dd
+syn-ngram	classic	a-cc-a
+syn-ngram	standard	a-cc-a
+syn-ngram	classic	"a cc dd"
+syn-ngram	standard	"a cc dd"
+syn-ngram	classic	"a cc"
+syn-ngram	standard	"a cc"
+syn-ngram	classic	a cc dd
+syn-ngram	standard	a cc dd
+syn-ngram	classic	field:a-cc-dd^2
+syn-ngram	standard	field:a-cc-dd^2
+syn-ngram	classic	+a-cc-dd x
+syn-ngram	standard	+a-cc-dd x
+syn-ngram	phrase	a
+syn-ngram	suggest	a
+syn-ngram	phrase	a cc
+syn-ngram	suggest	a cc
+syn-ngram	phrase	a cc dd
+syn-ngram	suggest	a cc dd
+syn-ngram	phrase	a-cc-dd
+syn-ngram	suggest	a-cc-dd
+syn-ngram	phrase	cc dd
+syn-ngram	suggest	cc dd
+syn-ngram	tokens	a
+syn-ngram	tokens	a-cc
+syn-ngram	tokens	cc-a
+syn-ngram	tokens	a-a

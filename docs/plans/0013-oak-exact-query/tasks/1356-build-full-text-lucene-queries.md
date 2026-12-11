@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::fulltext'
-status: planned
-merged_as: ""
+status: done
+merged_as: "6c7c5221"
 ---
 # Build Full Text Lucene Queries
 

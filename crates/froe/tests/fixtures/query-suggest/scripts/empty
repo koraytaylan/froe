@@ -1,0 +1,6 @@
+# No document carries :suggest: no :suggest-data is built.
+open reindex
+upd /a
+close 1000000000000
+dump
+lookup suggest?term=qu

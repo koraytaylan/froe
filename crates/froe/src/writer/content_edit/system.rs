@@ -75,6 +75,24 @@ pub(crate) fn session_oak_path(root: &NodeState<'_>, path: &str) -> Result<Sessi
     ))
 }
 
+/// A session's namespace registry, read once, for many
+/// `NamePathMapperImpl.getOakPath` calls over one content root (the query
+/// engine maps every NAME conversion of a query through it).
+pub(crate) struct SessionNamespaces(names::NamespaceMappings);
+
+impl SessionNamespaces {
+    /// The registry stored under the content root `root`.
+    pub(crate) fn read(root: &NodeState<'_>) -> Result<Self> {
+        Ok(Self(names::NamespaceMappings::read(root)?))
+    }
+
+    /// `NamePathMapperImpl.getOakPath(path)`, as [`session_oak_path`]
+    /// answers it, without reading the registry again.
+    pub(crate) fn oak_path(&self, path: &str) -> SessionPath {
+        jcr_path::session_path(path, &self.0)
+    }
+}
+
 /// The child `name` of `/jcr:system` below the content root `root`.
 pub(crate) fn system_node<'provider>(
     root: &NodeState<'provider>,

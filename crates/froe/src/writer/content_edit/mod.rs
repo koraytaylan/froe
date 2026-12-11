@@ -25,7 +25,7 @@ mod format;
 #[cfg(test)]
 mod generated_replay_tests;
 mod hooks;
-mod index_maintenance;
+pub(crate) mod index_maintenance;
 mod index_selection;
 mod model;
 mod node_types;
@@ -39,6 +39,9 @@ mod session;
 mod session_tests;
 mod snapshot;
 mod system;
+/// The session's `getOakPath`, which the query's NAME conversions map
+/// through.
+pub(crate) use system::{SessionNamespaces, SessionPath};
 mod tree;
 pub(crate) use tree::{
     DataStore, ExternalBlobProblem, ExternalSource, external_content, external_source,

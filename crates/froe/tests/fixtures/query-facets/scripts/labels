@@ -1,0 +1,12 @@
+# Every label JsopBuilder escapes, the default ten-entry cut over
+# twelve labels, insecure mode.
+facets secure insecure
+open reindex
+doc /l/1 m:tags=a|b|c|d|e|f|g|h|i|j|k|l
+doc /l/2 m:tags=\|"|\u0008|\u000c|\u000a|\u000d|\u0009|\u0001|\u001f|ÿ|퟿
+doc /l/3 m:tags=l|k|j|i
+doc /l/4 m:tags=\|"|\u0001|\ud800x
+close 1000
+dump
+query tags rep:facet(tags) all
+query tags rep:facet(tags) term::path=/l/2

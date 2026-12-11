@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::engine::results'
-status: planned
-merged_as: ""
+status: done
+merged_as: "18a744a9"
 ---
 # Sort Distinct Page And Merge Unions
 

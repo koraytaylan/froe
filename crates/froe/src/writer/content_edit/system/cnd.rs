@@ -12,6 +12,7 @@
 //! does; names and default values are resolved after those commits.
 
 use crate::content::property::{PropertyType, double_to_text};
+use crate::java::equals_ignore_case;
 use crate::writer::content_edit::model::{
     ChildDefinitionTemplate, NodeTypeTemplate, OnParentVersion, PropertyDefinitionTemplate,
     TypedValue, canonical_decimal,
@@ -47,30 +48,6 @@ fn parse_error(message: impl std::fmt::Display) -> EditError {
         "/jcr:system/jcr:nodeTypes",
         format!("ParseException: {message}"),
     )
-}
-
-/// `String.equalsIgnoreCase` against an ASCII keyword, unit by unit with
-/// Java's simple case mappings.
-fn equals_ignore_case(token: &str, keyword: &str) -> bool {
-    let simple = |character: char, upper: bool| {
-        let mut mapped = if upper {
-            character.to_uppercase().collect::<Vec<_>>()
-        } else {
-            character.to_lowercase().collect::<Vec<_>>()
-        };
-        if mapped.len() == 1 {
-            mapped.remove(0)
-        } else {
-            character
-        }
-    };
-    token.encode_utf16().count() == keyword.len()
-        && token.chars().zip(keyword.chars()).all(|(left, right)| {
-            let (left_upper, right_upper) = (simple(left, true), simple(right, true));
-            left == right
-                || left_upper == right_upper
-                || simple(left_upper, false) == simple(right_upper, false)
-        })
 }
 
 /// The reader: the current token and the tokenizer.
@@ -662,6 +639,18 @@ mod tests {
         assert!(
             child.auto_created && child.mandatory && child.protected && child.same_name_siblings
         );
+    }
+
+    /// Keywords compare as the image's `String.equalsIgnoreCase` does
+    /// (`q13-equals-ignore-case` vectors): U+0130 matches `i` through the
+    /// lower case of its upper case, which a comparison with Rust's full
+    /// case mappings missed.
+    #[test]
+    fn keywords_fold_as_the_image_compares_them() {
+        for text in ["[ex:a] M\u{130}X", "[ex:a] m\u{131}xin", "[ex:a] MIX"] {
+            let parsed = parse(text).unwrap();
+            assert!(parsed.types[0].template.mixin, "{text}");
+        }
     }
 
     #[test]

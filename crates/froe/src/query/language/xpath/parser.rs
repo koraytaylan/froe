@@ -6,21 +6,21 @@
 //! below where Oak itself fails:
 //!
 //! - **Parser recursion** (`R-query-stack-depth`, ARCHITECTURE invariant
-//!   5): every entry into `parseConstraint` and `parseExpression` (the
-//!   descent through `not(…)`, `(…)`, `+n` and function arguments) and
-//!   every nested path union (each part is a full conversion run inside
-//!   the one that split it). Oak's parser recurses here.
-//! - **Tree depth** (`R-query-stack-depth`): the depth of the trees Oak
-//!   builds in loops, without parser recursion — a left-deep `And`/`Or`
-//!   per `and`/`or` chain, a left-deep `UnionStatement` per `|` list. Oak
-//!   recurses over them, one frame per level, in `Condition.toString`,
-//!   `AndCondition.optimize`, `OrCondition.optimize` (called by the parser
-//!   at each chain's end and every 100 `or` terms),
-//!   `OrCondition.getCommonLeftPart` and `UnionStatement.toString`; 1325's
-//!   `getAllAndConditions`, `getMostSpecificNodeType` and
-//!   `containsFullTextCondition` walk the same trees. froe walks a union's
-//!   left spine iteratively and the condition chains on a stack sized for
-//!   the bound (`super::convert`).
+//!   5): one level per nested `(…)` or `not(…)` constraint, function
+//!   argument or `+n`, and per nested path union (each part is a full
+//!   conversion run inside the one that split it). Oak's parser recurses
+//!   here; `n` levels answer at a bound of `n`.
+//! - **Tree depth** (`R-query-stack-depth`): the `and`/`or` operators on
+//!   a condition's deepest path and the statements of a union — the
+//!   left-deep trees Oak builds in loops, without parser recursion, per
+//!   `and`/`or` chain, `|` list or OR → UNION split. Oak recurses over them
+//!   in `Condition.toString`, `AndCondition.optimize`, `OrCondition.optimize`
+//!   (called at each chain's end and every 100 `or` terms),
+//!   `getCommonLeftPart` and `UnionStatement.toString`. A same-operand `=`
+//!   chain is folded into one flat `in(…)` at each optimisation (QL §7.8),
+//!   so it is answered at any length, as Oak answers it (QL §13.5). froe
+//!   walks a union's left spine iteratively and the condition chains on a
+//!   stack sized for the bound (`super::convert`).
 //! - **Converted size** (`R-query-heap`): the UTF-16 units of the SQL-2
 //!   text, all union parts together. `n` path unions in a row convert 2ⁿ
 //!   statements; Oak's outcome past its heap is an `OutOfMemoryError`.
@@ -121,6 +121,18 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// `parse` one nesting level down: `(…)` or `not(…)`, a function
+    /// argument or the number after `+`.
+    fn nested(
+        &mut self,
+        parse: fn(&mut Self) -> Result<Expr, QueryError>,
+    ) -> Result<Expr, QueryError> {
+        self.enter()?;
+        let result = parse(self)?;
+        self.depth -= 1;
+        Ok(result)
+    }
+
     /// The refusal past [`Limits::tree_depth`].
     fn too_deep_tree(&self) -> QueryError {
         QueryError::refused(
@@ -140,9 +152,10 @@ impl<'a> Converter<'a> {
         Ok(expr)
     }
 
-    /// `statement`, refused past the union-depth or size bound.
+    /// `statement`, refused past the size bound or past the tree bound in
+    /// statements, all together or along the deepest union.
     fn checked_statement(&self, statement: Statement) -> Result<Statement, QueryError> {
-        if statement.union_depth > self.limits.tree_depth {
+        if statement.union_depth.max(statement.unions) >= self.limits.tree_depth {
             return Err(self.too_deep_tree());
         }
         if statement.units > self.limits.converted_units {
@@ -631,7 +644,6 @@ impl<'a> Converter<'a> {
     /// `parseConstraint()`: `or` chains, optimised every 100 terms and at
     /// the end.
     pub(super) fn parse_constraint(&mut self) -> Result<Expr, QueryError> {
-        self.enter()?;
         let mut a = self.parse_and()?;
         let mut count = 0_usize;
         while self.read_if("or")? {
@@ -642,9 +654,7 @@ impl<'a> Converter<'a> {
                 a = self.optimize(&a)?;
             }
         }
-        let result = self.optimize(&a)?;
-        self.depth -= 1;
-        Ok(result)
+        self.optimize(&a)
     }
 
     /// `parseAnd()`.
@@ -667,7 +677,7 @@ impl<'a> Converter<'a> {
     fn parse_condition(&mut self) -> Result<Expr, QueryError> {
         let a = if self.read_if("fn:not")? || self.read_if("not")? {
             self.read_expected("(")?;
-            let inner = self.parse_constraint()?;
+            let inner = self.nested(Self::parse_constraint)?;
             let a = match &inner.kind {
                 Kind::Condition {
                     left: Some(left),
@@ -679,7 +689,7 @@ impl<'a> Converter<'a> {
             self.read_expected(")")?;
             a
         } else if self.read_if("(")? {
-            let a = self.parse_constraint()?;
+            let a = self.nested(Self::parse_constraint)?;
             self.read_expected(")")?;
             a
         } else {
@@ -715,13 +725,6 @@ impl<'a> Converter<'a> {
 
     /// `parseExpression()`.
     fn parse_expression(&mut self) -> Result<Expr, QueryError> {
-        self.enter()?;
-        let result = self.parse_expression_inner()?;
-        self.depth -= 1;
-        Ok(result)
-    }
-
-    fn parse_expression_inner(&mut self) -> Result<Expr, QueryError> {
         if self.read_if("@")? {
             return self.read_property();
         }
@@ -763,7 +766,7 @@ impl<'a> Converter<'a> {
             if self.tok.token_type != TokenType::Number {
                 return Err(self.syntax_error());
             }
-            return self.parse_expression();
+            return self.nested(Self::parse_expression);
         }
         self.parse_property_or_function()
     }
@@ -819,16 +822,16 @@ impl<'a> Converter<'a> {
         let current = self.current;
         let expr = match name.as_str() {
             "jcr:like" => {
-                let left = self.parse_expression()?;
+                let left = self.nested(Self::parse_expression)?;
                 self.read_expected(",")?;
-                let right = self.parse_expression()?;
+                let right = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::condition(left, "like", Some(right))
             }
             "jcr:contains" | "rep:similar" => {
-                let left = self.parse_expression()?;
+                let left = self.nested(Self::parse_expression)?;
                 self.read_expected(",")?;
-                let right = self.parse_expression()?;
+                let right = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 if name == "jcr:contains" {
                     Expression::new(Kind::Contains { left, right })
@@ -844,14 +847,14 @@ impl<'a> Converter<'a> {
                 Expression::function("score", vec![Expression::new(Kind::SelectorExpr(current))])
             }
             "xs:dateTime" => {
-                let expr = self.parse_expression()?;
+                let expr = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::new(Kind::Cast { expr, to: "date" })
             }
             "fn:coalesce" => {
-                let first = self.parse_expression()?;
+                let first = self.nested(Self::parse_expression)?;
                 self.read_expected(",")?;
-                let second = self.parse_expression()?;
+                let second = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::function("coalesce", vec![first, second])
             }
@@ -862,7 +865,7 @@ impl<'a> Converter<'a> {
                     "fn:upper-case" => "upper",
                     _ => "length",
                 };
-                let param = self.parse_expression()?;
+                let param = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::function(function, vec![param])
             }
@@ -881,9 +884,9 @@ impl<'a> Converter<'a> {
             "jcr:deref" => return Err(self.tok.syntax_error(Some("jcr:deref is not supported"))),
             "rep:native" => {
                 let selector = self.arena.get(current).name;
-                let language = self.parse_expression()?;
+                let language = self.nested(Self::parse_expression)?;
                 self.read_expected(",")?;
-                let expression = self.parse_expression()?;
+                let expression = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::new(Kind::Native {
                     selector,
@@ -892,7 +895,7 @@ impl<'a> Converter<'a> {
                 })
             }
             "rep:spellcheck" | "rep:suggest" => {
-                let term = self.parse_expression()?;
+                let term = self.nested(Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::new(if name == "rep:spellcheck" {
                     Kind::Spellcheck(term)

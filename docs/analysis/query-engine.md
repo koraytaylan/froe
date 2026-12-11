@@ -161,6 +161,25 @@ toggle, so each is **non-null and disabled**. The getters then answer:
 Note the asymmetry: the first three default to *enabled* when Oak runs without
 a whiteboard (tests, oak-run), but are *disabled* in the image.
 
+### 1.4 The image's JVM (observed)
+
+Read from the running Sling JVM by the oracle probe
+(`crates/froe-cli/tests/interop/query/oracle.rs`, `image_facts`; task 1318):
+
+| Fact | Value in the image | Consequence |
+| --- | --- | --- |
+| JDK | Temurin `21.0.10+7-LTS` (Eclipse Adoptium), `linux/amd64` | the JDK texts froe copies (QL §16) are this build's |
+| `user.language` / `user.country` | `en` / `US` (`LANG=en_US.UTF-8`); `Locale.getDefault()` = `en-US` | locale-sensitive lower- and upper-casing is the non-Turkish one |
+| `user.timezone` | `Etc/UTC` (`TimeZone.getDefault()`, offset 0) | default-zone date formatting and parsing is UTC |
+| `file.encoding` | `UTF-8` | — |
+| JVM arguments | `--add-opens=java.base/java.lang=ALL-UNNAMED` and the launcher's own `-Dproject.*`, `-Dapp.*`, `-Dbasedir`, `-Dfile.encoding=UTF-8`: **no** `-Xss`, `-Xmx` or `-Doak.*` | every `oak.*` property has its code default; one system property `oak.fastQuerySize=false` is set at run time (by Sling's repository manager), which only `getSize()` reads |
+| `ThreadStackSize` | 1024 KiB (`DEFAULT`) | the stack every request thread recurses on (QL §13.5) |
+| `MaxHeapSize` | `ERGONOMIC`: a quarter of the container's memory (2 074 083 328 bytes on an 8 GiB podman machine) | the heap depends on the host, so froe bounds nothing by it (QL §13.5) |
+| `ShowCodeDetailsInExceptionMessages` | true (`DEFAULT`) | `NullPointerException`s carry the helpful text (QI §2.3.3, §2.4.1; §8.4 below) |
+| `BooleanQuery.getMaxClauseCount()` | **1024** (QI §5) | a full-text expression of 1025 `OR` terms throws `TooManyClauses` inside the cursor, which swallows it: **no rows, no exception**; 1024 terms answer |
+| commons-collections4 | bundle `4.5.0`; oak-core's `ArrayListValuedHashMap` is wired to it (`new HashMap<>(16)` of `ArrayList`s created on a key's first `put`, verified from its bytecode) | froe's `JavaListValuedHashMap` |
+| `Math.log`, `Math.pow(1.1, k)` | correctly rounded at every sampled point (`log(2)` = `0x1.62e42fefa39efp-1`, `log(1.1)` = `0x1.8663f793c46ccp-4`, `pow(1.1, 10)` = `0x1.4bffc0c03023ep1`, `pow(1.1, 200)` = `0x1.6a372f8ebc20ep27`) | QI §5.4.2, §2.3.3 |
+
 ---
 
 ## 2. `QueryEngineImpl`: candidates and selection
@@ -195,7 +214,8 @@ union is built. The constraint conversion (`oak-core` `query/ast/`):
   own conversion if non-empty, else the operand itself. Iteration order is
   therefore Java `HashSet` order over `ConstraintImpl.hashCode() =
   toString().hashCode()` (equality is `toString()` equality, so textually equal
-  operands collapse).
+  operands collapse); `AndImpl`/`OrImpl`, `InImpl` and
+  `PropertyExistenceImpl`/`PropertyInexistenceImpl` hash otherwise (QL §10.4).
 * `AndImpl.convertToUnion()` — operands with a non-empty conversion are
   collected into a `LinkedHashSet` `union` (throwing past `MAX_UNION`), the
   rest into a `HashSet` `nonUnion`. If `union` is non-empty and `nonUnion` has
@@ -291,6 +311,17 @@ source.getInnerJoinConditions()`.
   is the greedy one, not the statement's.
 
 `JoinImpl.prepare()` cost = `left + 2 × right`.
+
+The trials share state, so a trial's cost depends on what earlier calls left
+behind: a trial join reuses the partial result's kept plan when it has one,
+and `unprepare()` of a trial clears the plans, pushed-down constraints and
+join conditions of **every** selector in it, the partial result's included.
+So the first trial of a step costs the partial result's selectors with their
+kept plans, and later trials re-plan them — now with the trial's join
+condition added, whose push-down (`[p] IS NOT NULL` for an equi-join, §4.4)
+can change their filter and plan. A source that no remaining condition links
+to the partial result is not tried; when no source can be, `best` is null and
+`best.prepare(bestPlan)` throws the `NullPointerException` of §8.4.
 
 ### 3.3 `getRows`
 
@@ -595,6 +626,12 @@ called by <caller>; consider creating an index")` (JCR:
 `InvalidQueryException`); `WARN` logs; `OK` nothing. In the image only
 `OPTION(TRAVERSAL FAIL)` fails a query.
 
+`potentiallySlowTraversalQuery` is one field of the query, overwritten by every
+selector's `getBestSelectorExecutionPlan`. With one inner source it keeps what
+the **last** selector planned left in it — for `a LEFT OUTER JOIN b`, `b`'s
+(`JoinImpl.prepare` plans the left side, then the right). With several, §3.2
+reads it after each trial and the query is slow only if every trial was.
+
 ### 5.6 Node counts
 
 Every count estimate goes through `NodeCounter.getEstimatedNodeCount(root, path,
@@ -645,7 +682,9 @@ scaling §6.2.3). A missing target path answers **0**.
   `:childOrder`.
 * Read limit: when `readCount % 1000 == 0` and `readCount != 20000`,
   `checkReadLimit(readCount)` — the first failure is at **101000** entries
-  read (§7.1).
+  read (§7.1). `next()` returns the row fetched before and then fetches the
+  next one, so the failing read loses the row before it: with no hidden
+  entries, **100998** rows are returned before the exception.
 
 `EXACT` therefore yields the node itself, `PARENT` the parent, and
 `ALL_CHILDREN` the start node **plus** its descendants (the start node is
@@ -1059,8 +1098,24 @@ sort compares the `SortedDocValues` ords — unsigned UTF-8 byte order — and a
 document **without** the field (ord −1) sorts **first** ascending, last
 descending; `LONG`/`DATE` compare the `NumericDocValues` (a `DATE` as epoch
 milliseconds) and `DOUBLE` the decoded doubles, a missing value reading as
-**0**; ties by doc id ascending in both directions; a multi-valued property
-sorts by the value its document carries in `:dv` (LOD §3.5).
+**0**; ties by doc id ascending in both directions. A multi-valued property
+writes no doc value at all (`FulltextDocumentMaker.addTypedOrderedFields`
+ignores an array, with a warning), so its documents sort as **missing**: first ascending and last
+descending for `STRING`, as 0 for `LONG`/`DOUBLE`.
+
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs`
+`lucene_sort_missing_values`), over a definition with ordered `s`
+(`String`), `n` (`Long`) and `f` (`Double`) and documents with single,
+missing and multi-valued values:
+
+* the rules above, each confirmed;
+* the rows of a query the index sorts carry `jcr:score` **NaN**: Lucene's
+  `TopFieldCollector` does not track scores when sorting by a field;
+* the plan's `sortOrder` line names the property with
+  `propertyType : UNDEFINED`, e.g.
+  `sortOrder: [{ propertyName : num, propertyType : UNDEFINED, order : ASCENDING }]`;
+* `ORDER BY [jcr:score]` (ascending) is planned as `DESCENDING` by the index
+  and then re-sorted ascending in memory (§7.2, stable).
 
 ### 7.4 Distinct
 
@@ -1070,10 +1125,18 @@ values for every column whose flag is true — `PropertyStateValue.equals` is
 `compareTo == 0` (so `1` (LONG) and `'1'` (STRING) differ, `1.0` and `1.00`
 DECIMAL are equal). `jcr:score` and `rep:facet(…)` columns are ignored. The
 first occurrence is kept. `hashCode` = `31 × (31 + Arrays.hashCode(paths)) +
-Σ… (type tag XOR the comma-joined strings' hash)`, consistent with that
-equality except for cases where `compareTo == 0` but strings differ (dates in
-different zones, decimals of different scale); then two equal rows can land in
-different buckets and **both** be kept — reproduce by hashing exactly.
+hashCodeOfValues()`, where `hashCodeOfValues` folds `h = 31 × h + v` from
+`h = 1` over the columns whose flag is true (`v` the value's `hashCode`, the
+type tag XOR the comma-joined strings' `String.hashCode`; 0 for null), all in
+wrapping `int` arithmetic. `HashSet.add` treats a row as present only when an
+earlier row has the same `hashCode` **and** is `equals`, which is consistent
+with that equality except where `compareTo == 0` but the strings differ (dates
+in different zones, decimals of different scale); then the two equal rows hash
+apart and **both** are kept — reproduce by hashing exactly.
+Observed (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `compare_equal_values`): on one
+node, `[d]` = `2020-01-01T00:00:00.000Z` `UNION` `[e]` =
+`2020-01-01T01:00:00.000+01:00` keeps **both** rows, as does `DECIMAL` `1.0`
+`UNION` `1.00`; the same column twice collapses to one row.
 
 ### 7.5 Explicit `UNION`
 
@@ -1153,6 +1216,20 @@ explained.
 type `inner join` / `left outer join` / `right outer join` (only before the
 rewrite), conditions `[a].[x] = [b].[y]`, `ischildnode([c], [p])`,
 `isdescendantnode([d], [a])`, `issamenode([a], [b][, [path]])`.
+
+### 8.4 Outer and inner joins mixed (observed)
+
+Settled in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `mixed_joins`):
+
+* `a LEFT OUTER JOIN b ON ischildnode(b, a) INNER JOIN c ON issamenode(c, a)`
+  — the greedy of §3.2 sees the inner selectors `a` and `c` only and builds
+  `a INNER JOIN c`: **`b` is dropped from the tree**. The plan is
+  `[nt:unstructured] as [a] /* … */ inner join [nt:unstructured] as [c] /* … */ on issamenode([c], [a], [.])`,
+  the selector names are `[c, b, a]`, every row has `b` null, and the rows
+  are those of `a INNER JOIN c`.
+* `a INNER JOIN b … LEFT OUTER JOIN c …` — preparing fails: `EXPLAIN` and
+  execution both throw, at the execute stage,
+  `java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.query.ast.SourceImpl.prepare(org.apache.jackrabbit.oak.query.plan.ExecutionPlan)" because "best" is null`.
 
 ---
 
@@ -1454,17 +1531,13 @@ facets, spellcheck and suggest.
 
 ## 16. Open questions
 
-1. **Lucene query translation and scoring** need their own specification
-   (`getLuceneRequest`, `getFullTextQuery`, `DefaultSimilarity`, the two
-   highlighters): this document only fixes where they plug in.
-2. **Lucene 4.7 sort details** of §7.3 (missing values in `STRING` and numeric
-   sorts, multi-valued `:dv` content) are stated from Lucene's documented
-   behaviour and LOD §3.5, not re-read from Lucene 4.7.2 source here; cases 29
-   and 30 must confirm them.
-3. **Mixed outer and inner joins** (`a LEFT OUTER JOIN b INNER JOIN c`): the
-   greedy reordering of §3.2 only sees inner selectors; the resulting tree for
-   such statements was not traced and needs an interop case before froe
-   supports them.
-4. **`ResultRowImpl.hashCode` inconsistencies** (§7.4) are inferred from the
-   code; whether a store can produce two `compareTo`-equal values with different
-   strings in one column (dates in two zones) should be confirmed by a case.
+All four are settled (task 1318):
+
+1. **Settled.** Lucene query translation and scoring have their own
+   specification, [`query-indexes.md`](query-indexes.md) §3–§5.
+2. **Settled.** The Lucene 4.7 sort of §7.3 is confirmed in the image,
+   with one correction: a multi-valued property has no `:dv` and sorts as
+   missing; index-sorted rows score NaN (`lucene_sort_missing_values`).
+3. **Settled.** Mixed outer and inner joins: §8.4 (`mixed_joins`).
+4. **Settled.** `compareTo`-equal values with different strings are both
+   kept (§7.4, `compare_equal_values`).

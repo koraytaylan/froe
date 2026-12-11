@@ -1,0 +1,20 @@
+# The QI §8.5 #14 fixture (M2) of `qi_auxiliary` (auxVectors in
+# crates/froe-cli/tests/interop/query/fixtures.rs): `fv; useInSimilarity;
+# similarityRerank; nodeScopeIndex` — Oak sends a string vector to
+# indexSimilarityStrings only under nodeScopeIndex — and five
+# comma-separated vectors of six doubles (LSHAnalyzer needs five values for
+# one shingle). Four share min-hashes (their first three chars agree) and
+# tie; /n4 shares none. The rerank's input is the first hit, not the
+# source, so /n5's query reranks around /n1.
+prop fv useInSimilarity similarityRerank nodeScopeIndex
+open reindex
+node /n1 fv=0.11,0.21,0.31,0.41,0.51,0.61
+node /n2 fv=0.12,0.22,0.32,0.42,0.52,0.62
+node /n3 fv=0.13,0.21,0.31,0.41,0.51,0.61
+node /n4 fv=0.91,0.81,0.71,0.61,0.51,0.41
+node /n5 fv=0.11,0.21,0.31,0.41,0.51,0.69
+close 1000
+dump
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/n1
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/n4
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/n5

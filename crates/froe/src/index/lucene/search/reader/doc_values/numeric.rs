@@ -463,10 +463,18 @@ impl LongValues {
                     })
             }
             Self::Bytes { start, count } => {
+                // `bytes[docID]`: past the array, the JVM's exception. A
+                // sentinel hit's `Integer.MAX_VALUE` reaches it through
+                // `explain` on a single-leaf index (task 1349).
                 let index = u64::try_from(index)
                     .ok()
                     .filter(|index| index < count)
-                    .ok_or_else(|| data.corrupt(format!("norm {index} of {count} asked for")))?;
+                    .ok_or_else(|| {
+                        SearchError::Corrupt(format!(
+                            "searcher misuse: ArrayIndexOutOfBoundsException: \
+                             Index {index} out of bounds for length {count}"
+                        ))
+                    })?;
                 Ok(i64::from(data.slice(start + index, 1)?[0] as i8))
             }
         }

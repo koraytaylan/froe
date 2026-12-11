@@ -1,0 +1,18 @@
+# evaluatePathRestrictions: the re-check gains the :ancestors clause under
+# a descendant restriction.
+set evaluatePathRestrictions true
+prop analyzed true
+prop useInSpellcheck true
+open reindex
+upd /content/a/x apple
+upd /content/b apply
+upd /other/y appeal
+upd /other/z apple
+close 1000000000000
+dump
+lookup spellcheck?term=appel
+lookupunder /content spellcheck?term=appel
+lookupunder /content/a spellcheck?term=appel
+lookupunder /other spellcheck?term=appel
+lookupunder /nowhere spellcheck?term=appel
+lookupunder / spellcheck?term=appel

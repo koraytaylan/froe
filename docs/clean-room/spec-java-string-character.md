@@ -11,7 +11,7 @@ Behavioural only; *(verify by probe)* marks dirty-room knowledge.
 | `Character.isLetter(char)`, `isUpperCase(char)` (per UTF-16 unit) | legacy stemmers (`language/stemmers/jdk_text.rs`, `custom/analyzers/legacy/{dutch,french}.rs`) |
 | `Character.digit(char,16)`, `getDirectionality`, `isMirrored`, `getType(char)` | PDF text (`tika/pdf/font_data/unicode/`, `tika/pdf/text/unicode.rs`) |
 | `String.toLowerCase(Locale)` for `Locale.ROOT`, `de_DE`, `fr_FR`, `nl_NL`, `pt_BR` | `java/casing.rs` (`crate::java::to_lower_case`), for the stemmers (`stemmers/jdk_text.rs`), legacy analyzers and Hunspell (`hunspell/text.rs`), SPI name lookup (`custom/registry.rs`, `toLowerCase(Locale.ROOT)`) |
-| `String.equalsIgnoreCase` | factory argument names (`custom/arguments.rs`, collation strength names) |
+| `String.equalsIgnoreCase` | `java/casing.rs` (`crate::java::equals_ignore_case`, `equals_ignore_case_utf16`), for factory argument names (`custom/arguments.rs`, collation strength names), CND keywords (`writer/content_edit/system/cnd.rs`), XPath-to-SQL-2 rendering and excerpt column names (`query/language/`) |
 | `String.trim`, `String.split("\\s+")`, `split(",")`, `BufferedReader.readLine` | factories (`custom/java.rs`), Hunspell (`hunspell/text.rs`) |
 | `Integer.parseInt(String)`, `Float.parseFloat(String)`, `Boolean.parseBoolean(String)` | factory argument parsing (`custom/java.rs`) |
 | Exception class names and messages, `Throwable.toString()` chains | `custom/error.rs` and every thrower |
@@ -81,9 +81,24 @@ Probe results (ROOT): `ΑΣ`→`ας`, `ΑΣ.`→`ας.`, `ΑΣΑ`→`ασα`, `
 `ΑΣ́`→`ας́`, `ΑΣ1`→`ας1`, `1Σ`→`1σ`, `ΑΣ-Β`→`ασ-β`, `ΑΣ_Β`→`ασ_β`, `ΑΣ.Β`→`ασ.β`,
 `ΑΣ:Β`→`ας:β`, `ΑΣ𝐀`→`ασ𝐀`, `IΣ`→`iς`, `İ`→`i̇`.
 
-`String.equalsIgnoreCase`: equal length in UTF-16 units and, per unit pair: equal, or
-`toUpperCase` equal, or `toLowerCase(toUpperCase(...))` equal (Javadoc). So `ſ` matches `s`/`S`,
-`İ` matches `i`, `K` (U+212A) matches `k`.
+`String.equalsIgnoreCase` (probed; corrected after plan 0013 task 1327, which found
+`"𐐀".equalsIgnoreCase("𐐨")` true): equal length in UTF-16 units, then the two strings are
+walked **code point by code point** in step (a surrogate pair is one code point; an unpaired
+surrogate is its own value), and each pair must be identical, or equal under
+`Character.toUpperCase(int)`, or equal under `Character.toLowerCase(int)` of those upper-case
+forms. It is not per UTF-16 unit: Deseret, Osage, Old Hungarian, Adlam and the other
+supplementary cased letters fold. No case class (closure of `c ~ toUpperCase(c) ~ toLowerCase(c)
+~ toTitleCase(c)`) spans the BMP and the supplementary planes, so a folded pair always has the
+same width and the walks stay aligned; where the widths differ the answer is false. Unpaired
+surrogates compare only to themselves (`"a\uDC00"` vs `"a\uDC28"` false), and a lone surrogate
+never matches half of a pair (`"\uD801\uDC00\uDC00"` vs `"\uD801\uDC28\uDC28"` false, with
+`…\uDC00` vs `…\uDC00` true). Full (multi-character) mappings play no part: `ß` does not match
+`ss`, `İ` does not match `i̇`. So `ſ` matches `s`/`S`, `İ` and `ı` match `i`/`I`, `K` (U+212A)
+matches `k`, `ς` matches `σ`/`Σ`, `ͅ` (U+0345) matches `ι`, `ǅ` matches `Ǆ`/`ǆ`, Georgian
+Mtavruli matches Mkhedruli (U+1C90/U+10D0) and Cherokee upper matches lower (U+13A0/U+AB70).
+Probe corpus: `tests/fixtures/clean-room/q13-equals-ignore-case/` (`EqualsIgnoreCaseProbe.java`:
+hand-picked pairs, every ordered pair within each of the 1,424 case classes over all of
+0..10FFFF, and 20,000 seeded random pairs).
 
 ## 4. Text utilities
 
@@ -152,7 +167,9 @@ UAX #44.
   `gen_sigma_inputs.py` inputs.
 - **S3** `Float.parseFloat`: decimal halfway cases, subnormals, overflow to Infinity, hex
   forms, suffixes, whitespace/controls around; `Integer.parseInt` over all Nd digits and limits.
-- **S4** `equalsIgnoreCase` of every BMP unit against ASCII letters.
+- **S4** `equalsIgnoreCase`: every pair within each case class over all code points, surrogate
+  alignment cases, and seeded random pairs (done by `EqualsIgnoreCaseProbe.java`). *(Amended in
+  plan 0013.)*
 - **S5** exception message forms by forcing each situation in §6.
 
 ## 9. Existing froe tests/fixtures

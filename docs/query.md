@@ -242,7 +242,7 @@ could otherwise drive the terminal.
 | 1 | froe failed: the store could not be read, or standard output could not be written. |
 | 2 | The command line is wrong: an unknown option or language, a malformed `--bind`. |
 | 3 | Oak, or the JCR caller, raised an exception. It is on standard error, after any rows already printed. |
-| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, or `not-built` while the plan is incomplete. |
+| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, or `not-built` while the plan is incomplete. |
 
 ## What is assumed about the JVM
 
@@ -268,7 +268,13 @@ it is **restarted on the store** with its defaults (QE §13, QI §7, QL §16):
   `/oak:index/queryValidator` once, when the repository starts.
 * **The image's default locale and time zone.** They affect lower-casing
   (`LOWER`, `UPPER`, wildcard, fuzzy and range terms) and the parsing of
-  dates in native queries. The image runs a non-Turkish locale.
+  dates in native queries. froe assumes what the pinned image's JVM
+  reports: locale **`en_US`** (`user.language=en`, `user.country=US`, from
+  the image's `LANG`/`LC_ALL=en_US.UTF-8`) and time zone **`Etc/UTC`**
+  (offset 0, no daylight saving, from `/etc/timezone`; `TZ` is unset).
+  Neither the launch script nor any feature file overrides them. A JVM
+  started with another locale, a Turkish one above all, or another zone
+  can answer differently.
 * **The JDK's arithmetic and texts.** Java hash orders, `float` and `double`
   scoring, `Math.log` and `Math.pow`, and the JDK's exception texts are
   reproduced as the image's JDK produces them.
@@ -289,7 +295,7 @@ Oak's depends on its running JVM rather than the store:
 
 ## Refusals
 
-Every input is answered, except two, refused by name with exit code 4,
+Every input is answered, except three, refused by name with exit code 4,
 because Oak's own outcome would depend on its JVM rather than the store:
 
 * **`R-query-stack-depth`**: a statement, full-text expression or Lucene
@@ -298,6 +304,9 @@ because Oak's own outcome would depend on its JVM rather than the store:
   stack's size.
 * **`R-query-external-blob`**: index files or values held in an S3 or Azure
   blob store. A FileDataStore is read through `--data-store`.
+* **`R-query-file-persistence`**: a Lucene definition without `:data` whose
+  `persistence = file` names a `path`. Oak opens that path from its own file
+  system, which the store does not hold.
 
 A query never writes, so nothing is ever left half-done by a refusal: rows
 before it, if any, are on standard output, and the refusal is on standard
