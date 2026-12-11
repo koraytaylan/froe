@@ -14,3 +14,4 @@ BidiProbe.java      bidi-fuzz-seed-20261213.tsv.gz          fuzz 20261213 10000
 BidiProbe.java      bidi-pdfbox-seed-20261213.tsv.gz        pdfbox 20261213 10000
 BidiProbe.java      bidi-deep-seed-20261213.tsv.gz          deep 20261213 2000
 BidiProbe.java      bidi-reorder-seed-20261213.tsv.gz       reorder 20261213 5000
+BidiProbe.java      bidi-fsigrid-step19.tsv.gz              fsigrid 19

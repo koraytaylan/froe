@@ -22,7 +22,9 @@
 //!   paragraph's first sequence ([`line`]), and an FSI left open before a
 //!   later paragraph lends the overall direction the class, and the
 //!   levels, it would have from the strong character after it anywhere in
-//!   the text ([`paragraph`]); paragraph separators lend no level parity.
+//!   the text ([`paragraph`]); after it, every later paragraph at an even
+//!   level lends L, and any LRE or LRO in the text lends its class.
+//!   Paragraph separators lend no level parity.
 //! - **Nonspacing marks opening a sequence** take their type only after
 //!   W7, so W2–W7 do not see them.
 //! - **Isolate controls ignore overrides**: an isolate initiator or PDI
@@ -233,10 +235,21 @@ fn explicit_pass(
         levels,
         matching_pdi: vec![None; classes.len()],
     };
+    // After a paragraph that left an FSI pending, every later paragraph at
+    // an even level lends L (an odd one lends nothing).
+    let mut after_pending = false;
+    let mut any_pending = false;
     for &(start, limit, level) in paragraphs {
+        if after_pending && level % 2 == 0 {
+            present[class_index(Class::L)] = true;
+        }
         let explicit = paragraph::explicit(&classes[start..limit], level, &classes[limit..]);
+        after_pending |= explicit.pending;
         out.types[start..limit].copy_from_slice(&explicit.types);
         out.levels[start..limit].copy_from_slice(&explicit.levels);
+        if explicit.pending {
+            any_pending = true;
+        }
         for (offset, pdi) in explicit.matching_pdi.iter().enumerate() {
             out.matching_pdi[start + offset] = pdi.map(|pdi| start + pdi);
         }
@@ -256,6 +269,15 @@ fn explicit_pass(
                 present[class_index(parity_class(own))] = true;
             }
             previous_level = own;
+        }
+    }
+    // A pending FSI anywhere lets LRE and LRO lend their own classes (RLE
+    // and RLO do not).
+    if any_pending {
+        for &class in classes {
+            if matches!(class, Class::LRE | Class::LRO) {
+                present[class_index(class)] = true;
+            }
         }
     }
     out

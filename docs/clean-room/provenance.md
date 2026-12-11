@@ -26,7 +26,7 @@ wait for the package to land.
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11 (see WP9 follow-up) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
-| WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point (3 of 10^6 fuzz cases) in `questions/wp10.md` | `wp10-bidi/` | Pending |
+| WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Pending |
 
 ## Detail template
 
@@ -2354,7 +2354,7 @@ Copy this section for each work package.
   `tika/pdf/text/bidi-mirroring.txt` from `PDFBox`'s resource, all written
   by `wp10-bidi/make-bidi-tables.sh`; the `classes` and `brackets` sweeps
   hold them to the image.
-- **Questions asked:** none; points settled by probe, 8 corrections and one open point in
+- **Questions asked:** none; points settled by probe, 8 corrections and one open point (closed by the `fsigrid` follow-up) in
   `questions/wp10.md`.
 - **Probe program:** `crates/froe/tests/fixtures/clean-room/wp10-bidi/BidiProbe.java`
   (public API only; modes `hand`, `pairs`, `triples`, `fuzz`, `pdfbox`,
@@ -2376,7 +2376,9 @@ Copy this section for each work package.
   - `bidi-deep-seed-20261213.tsv.gz`: 2,000 seeded deep embeddings,
     brackets and paragraphs;
   - `bidi-reorder-seed-20261213.tsv.gz`: 5,000 seeded `reorderVisually`
-    calls.
+    calls;
+  - `bidi-fsigrid-step19.tsv.gz`: 18,040 — every 19th text of the
+    pending-isolate grid (`fsigrid 19`), all four flags.
   The `reorder` and `deep` files were regenerated after the probe's last
   edit and are byte-identical.
 - **Local parity corpora (not committed):**
@@ -2386,9 +2388,14 @@ Copy this section for each work package.
     divergent after the bracket findings (25 before them);
   - `fuzz 20261214 1000000`: 80 divergent at first; after the rules it
     showed (separator parity, number rules and leading marks across
-    paragraphs, pending-FSI parities), **3 divergent of 1,000,000**, the
-    open cases in `questions/wp10.md` (all a pending FSI with nothing
-    strong after it, before a paragraph without strong text).
+    paragraphs, pending-FSI parities) 3 were left, all a pending FSI
+    with nothing strong after it; the `fsigrid` follow-up closed them:
+    **0 divergent of 1,000,000**;
+  - `fsigrid` (the full grid, follow-up of the same session): 342,720
+    cases, 2,432 divergent before its two rules, 0 after
+    (`questions/wp10.md`, "Follow-up");
+  - hold-out `fuzz 20261215 1000000`, generated after the last rule was
+    fixed: **0 divergent of 1,000,000**.
   - The ad-hoc `texts` runs used while bisecting (about 30 files) all match.
 - **Existing vectors:** the 541 full `LINE` samples of `bidi-vectors.txt`
   (base level, `isMixed`, levels, runs, `handleDirection`,

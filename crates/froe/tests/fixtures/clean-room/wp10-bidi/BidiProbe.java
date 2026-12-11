@@ -17,6 +17,7 @@
 //   java BidiProbe.java brackets               every opening/closing pair within 3 code points
 //   java BidiProbe.java ucd FILE               BidiCharacterTest.txt-format lines
 //   java BidiProbe.java texts TEXT...          ad-hoc strings (backslash-u escapes), four flags
+//   java BidiProbe.java fsigrid [STEP]         isolates left open by a paragraph separator (grid)
 //
 // A text case's id ends with its flag: dltr (DIRECTION_DEFAULT_LEFT_TO_RIGHT),
 // drtl (DIRECTION_DEFAULT_RIGHT_TO_LEFT), ltr or rtl. Its result is
@@ -103,12 +104,13 @@ public class BidiProbe {
                         allFlags(vectors, "texts/" + index, unescape(arguments[index]));
                     }
                 }
+                case "fsigrid" -> fsiGrid(vectors, arguments.length > 1 ? Integer.parseInt(arguments[1]) : 1);
                 case "classes" -> classes(vectors);
                 case "brackets" -> brackets(vectors);
                 case "ucd" -> ucd(vectors, Path.of(arguments[1]));
                 default -> throw new IllegalArgumentException(
                     "usage: hand | pairs | triples | fuzz|pdfbox|deep|reorder SEED COUNT"
-                        + " | classes | brackets | ucd FILE");
+                        + " | classes | brackets | ucd FILE | texts TEXT... | fsigrid [STEP]");
             }
         }
     }
@@ -163,6 +165,40 @@ public class BidiProbe {
     static void allFlags(Vectors vectors, String id, String text) {
         for (int flag = 0; flag < FLAGS.length; flag++) {
             text(vectors, id, text, flag);
+        }
+    }
+
+    /**
+     * An isolate initiator left open by a paragraph separator: prefix x
+     * initiator x what follows it in its paragraph x the next paragraph x
+     * an optional third paragraph, under all four flags; only every
+     * {@code step}-th text (ids keep the full grid index).
+     */
+    static void fsiGrid(Vectors vectors, int step) {
+        String[] prefixes = {"", "a", "א", "1", "١", "!", "‮א", "‭a", "aא"};
+        String[] initiators = {"⁨", "⁦", "⁧", "⁨⁨", "⁨⁦", "⁧⁨",
+            "⁨⁩⁨", "‫⁨"};
+        String[] inners = {"", "!", "a", "א", "1", "١", "̀", "­", "‫", "‪",
+            "ࣿ", " ", "‫!", "⁩"};
+        String[] nexts = {"", "!", " ", "1", "١", "̀", "­", "a", "א", "1!", "+1", ",",
+            "€", "‫", "‪", "⁨", "\u007F̀"};
+        String[] thirds = {null, "", "!", "a", "א"};
+        int index = 0;
+        for (String prefix : prefixes) {
+            for (String initiator : initiators) {
+                for (String inner : inners) {
+                    for (String next : nexts) {
+                        for (String third : thirds) {
+                            String text = prefix + initiator + inner + " " + next
+                                + (third == null ? "" : " " + third);
+                            if (index % step == 0) {
+                                allFlags(vectors, "fsigrid/" + index, text);
+                            }
+                            index++;
+                        }
+                    }
+                }
+            }
         }
     }
 

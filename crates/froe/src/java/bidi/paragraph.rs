@@ -57,6 +57,8 @@ pub(super) struct Explicit {
     pub(super) direction_classes: Vec<Class>,
     /// The levels whose parities the overall direction sees.
     pub(super) flag_levels: Vec<u8>,
+    /// Whether an FSI is left pending (see [`pending_fsi`]).
+    pub(super) pending: bool,
 }
 
 /// BD9: for each isolate initiator, the index of its matching PDI.
@@ -272,5 +274,6 @@ pub(super) fn explicit(original: &[Class], paragraph_level: u8, after: &[Class])
         matching_pdi,
         direction_classes,
         flag_levels,
+        pending: has_pending,
     }
 }

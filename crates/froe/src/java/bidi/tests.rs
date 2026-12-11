@@ -133,6 +133,13 @@ fn deep_embeddings_brackets_and_paragraphs_resolve_as_the_image_does() {
     conforms("wp10-bidi/bidi-deep-seed-20261213.tsv.gz");
 }
 
+/// Every 19th text of the grid around an isolate a paragraph separator
+/// leaves open (the full grid was run locally; see `provenance.md`).
+#[test]
+fn isolates_left_open_across_paragraphs_match_the_image() {
+    conforms("wp10-bidi/bidi-fsigrid-step19.tsv.gz");
+}
+
 #[test]
 fn reordering_matches_the_image() {
     conforms("wp10-bidi/bidi-reorder-seed-20261213.tsv.gz");
@@ -311,6 +318,16 @@ fn large_local_runs_conform() {
         let vectors = VectorFile::parse(path, &text).expect("a vector file");
         let comparison = vectors.compare(answer);
         eprintln!("{path}: {} cases", comparison.compared);
+        // Every divergence, one per line, for analysis.
+        for divergence in &comparison.divergences {
+            eprintln!(
+                "DIVERGE {}\t{}\t{}\t{}",
+                divergence.case.identifier,
+                divergence.case.input,
+                divergence.expected,
+                divergence.actual
+            );
+        }
         comparison.assert_conforms();
     }
 }
