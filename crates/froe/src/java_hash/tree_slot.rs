@@ -9,8 +9,8 @@
 
 use std::cmp::Ordering;
 
+use super::keys::{JavaHashed, TableKey};
 use super::red_black::{NIL, RedBlackTree};
-use super::{JavaKey, StoredKey};
 
 /// One key of a slot with its mixed hash and its value.
 #[derive(Clone, Debug)]
@@ -21,10 +21,14 @@ pub(super) struct Entry<K, V> {
 }
 
 /// Orders a key against a stored entry: by mixed hash as a signed integer,
-/// then by the key type's `compareTo`.
-fn order<K: StoredKey, V>(hash: i32, key: &K::View, entry: &Entry<K, V>) -> Ordering {
-    hash.cmp(&entry.hash)
-        .then_with(|| key.compare_to(entry.key.view()))
+/// then by the key type's `compareTo`. Keys of equal hash that `compareTo`
+/// cannot tell apart order `Equal` (spec §4.6: the image's order between
+/// them is not specified).
+fn order<K: TableKey, V>(hash: i32, key: &K::View, entry: &Entry<K, V>) -> Ordering {
+    hash.cmp(&entry.hash).then_with(|| {
+        key.java_compare_to(entry.key.table_view())
+            .unwrap_or(Ordering::Equal)
+    })
 }
 
 /// A tree slot.
@@ -36,6 +40,8 @@ pub(super) struct TreeSlot<K, V> {
     tree: RedBlackTree,
     /// Node numbers in iteration order.
     sequence: Vec<u32>,
+    /// Whether two keys of the slot have ever ordered `Equal` (spec §4.6).
+    tied: bool,
 }
 
 impl<K, V> TreeSlot<K, V> {
@@ -52,7 +58,7 @@ impl<K, V> TreeSlot<K, V> {
     }
 }
 
-impl<K: StoredKey, V> TreeSlot<K, V> {
+impl<K: TableKey, V> TreeSlot<K, V> {
     /// A tree over `entries`, inserted into the search tree in their order,
     /// which becomes the slot's iteration order.
     pub(super) fn build(entries: Vec<Entry<K, V>>) -> Self {
@@ -61,6 +67,7 @@ impl<K: StoredKey, V> TreeSlot<K, V> {
             free: Vec::new(),
             tree: RedBlackTree::new(),
             sequence: Vec::with_capacity(entries.len()),
+            tied: false,
         };
         for entry in entries {
             let node = slot.attach(entry);
@@ -69,9 +76,25 @@ impl<K: StoredKey, V> TreeSlot<K, V> {
         slot
     }
 
-    /// The node holding `key`.
+    /// The node holding `key`. Between keys that order `Equal` the search
+    /// tree cannot steer, so a node it finds that is not `key` sends the
+    /// search through the slot's keys.
     pub(super) fn find(&self, hash: i32, key: &K::View) -> Option<u32> {
-        self.tree.find(|node| order(hash, key, self.entry(node)))
+        let node = self.tree.find(|node| order(hash, key, self.entry(node)))?;
+        let matches = |node: u32| {
+            let entry = self.entry(node);
+            entry.hash == hash && entry.key.table_view().java_equals(key)
+        };
+        if matches(node) {
+            return Some(node);
+        }
+        self.sequence.iter().copied().find(|node| matches(*node))
+    }
+
+    /// Whether two keys of the slot have ever ordered `Equal`: its order
+    /// is then not the image's (spec §4.6).
+    pub(super) fn tied(&self) -> bool {
+        self.tied
     }
 
     pub(super) fn entry(&self, node: u32) -> &Entry<K, V> {
@@ -98,14 +121,18 @@ impl<K: StoredKey, V> TreeSlot<K, V> {
             .as_ref()
             .expect("a live node")
             .key
-            .view();
+            .table_view();
+        let mut tied = false;
         let parent = self.tree.insert(node, |existing| {
-            order(
+            let ordering = order(
                 hash,
                 key,
                 entries[existing as usize].as_ref().expect("a live node"),
-            )
+            );
+            tied |= ordering == Ordering::Equal;
+            ordering
         });
+        self.tied |= tied;
         (node, parent)
     }
 

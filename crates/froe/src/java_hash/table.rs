@@ -7,8 +7,8 @@
 //! Probe corpus: tests/fixtures/clean-room/wp3-hash-collections/.
 //! Written clean-room; no JDK or prior-port source consulted.
 
+use super::keys::{JavaHashed, TableKey};
 use super::tree_slot::{Entry, TreeSlot, TreeUpdate};
-use super::{JavaKey, StoredKey};
 
 /// A slot holding this many keys or more turns a new key into a reason to
 /// grow or to build a tree (§3.4).
@@ -68,6 +68,9 @@ pub(crate) struct Table<K, V> {
     slots: Vec<Slot<K, V>>,
     len: usize,
     first_capacity: FirstCapacity,
+    /// Whether a tree slot has ever held keys its search tree could not
+    /// order (spec §4.6).
+    tied: bool,
     /// Whether a slot has ever become a tree slot.
     #[cfg(test)]
     treeified: bool,
@@ -86,6 +89,7 @@ impl<K, V> Table<K, V> {
             slots: Vec::new(),
             len: 0,
             first_capacity: FirstCapacity::Default,
+            tied: false,
             #[cfg(test)]
             treeified: false,
         }
@@ -97,6 +101,7 @@ impl<K, V> Table<K, V> {
             slots: Vec::new(),
             len: 0,
             first_capacity: FirstCapacity::Presized(power_of_two_at_least(initial_capacity)),
+            tied: false,
             #[cfg(test)]
             treeified: false,
         }
@@ -111,6 +116,14 @@ impl<K, V> Table<K, V> {
     #[cfg(test)]
     pub(crate) fn was_treeified(&self) -> bool {
         self.treeified
+    }
+
+    /// Whether the iteration order is the image's: false once a tree slot
+    /// has held two keys of equal hash that `compareTo` cannot order, whose
+    /// order the image takes from identity hashes (spec §4.6). It stays
+    /// false: every later order descends from that one.
+    pub(crate) fn order_is_determined(&self) -> bool {
+        !self.tied
     }
 
     /// The table's capacity; 0 before the first insertion.
@@ -144,7 +157,7 @@ impl<K, V> Table<K, V> {
     /// The entries in iteration order, consuming the table.
     pub(crate) fn into_entries(self) -> impl Iterator<Item = (K, V)>
     where
-        K: StoredKey,
+        K: TableKey,
     {
         self.slots.into_iter().flat_map(|slot| {
             match slot {
@@ -157,14 +170,14 @@ impl<K, V> Table<K, V> {
     }
 }
 
-impl<K: StoredKey, V> Table<K, V> {
+impl<K: TableKey, V> Table<K, V> {
     /// The value of `key`.
     pub(crate) fn get(&self, key: &K::View) -> Option<&V> {
-        let hash = spread(key.hash_code());
+        let hash = spread(key.java_hash_code());
         match self.slots.get(self.index(hash))? {
             Slot::Plain(entries) => entries
                 .iter()
-                .find(|entry| entry.hash == hash && entry.key.view() == key)
+                .find(|entry| entry.hash == hash && entry.key.table_view().java_equals(key))
                 .map(|entry| &entry.value),
             Slot::Tree(tree) => tree.find(hash, key).map(|node| &tree.entry(node).value),
         }
@@ -172,12 +185,12 @@ impl<K: StoredKey, V> Table<K, V> {
 
     /// The value of `key`, mutably.
     pub(crate) fn get_mut(&mut self, key: &K::View) -> Option<&mut V> {
-        let hash = spread(key.hash_code());
+        let hash = spread(key.java_hash_code());
         let index = self.index(hash);
         match self.slots.get_mut(index)? {
             Slot::Plain(entries) => entries
                 .iter_mut()
-                .find(|entry| entry.hash == hash && entry.key.view() == key)
+                .find(|entry| entry.hash == hash && entry.key.table_view().java_equals(key))
                 .map(|entry| &mut entry.value),
             Slot::Tree(tree) => {
                 let node = tree.find(hash, key)?;
@@ -195,24 +208,24 @@ impl<K: StoredKey, V> Table<K, V> {
             };
             self.slots.resize_with(capacity, Slot::default);
         }
-        let hash = spread(key.view().hash_code());
+        let hash = spread(key.table_view().java_hash_code());
         let index = self.index(hash);
         let crowded = match &mut self.slots[index] {
             Slot::Plain(entries) => {
-                if let Some(entry) = entries
-                    .iter_mut()
-                    .find(|entry| entry.hash == hash && entry.key.view() == key.view())
-                {
+                if let Some(entry) = entries.iter_mut().find(|entry| {
+                    entry.hash == hash && entry.key.table_view().java_equals(key.table_view())
+                }) {
                     return Some(std::mem::replace(&mut entry.value, value));
                 }
                 entries.push(Entry { hash, key, value });
                 entries.len() > CROWDED
             }
             Slot::Tree(tree) => {
-                if let Some(node) = tree.find(hash, key.view()) {
+                if let Some(node) = tree.find(hash, key.table_view()) {
                     return Some(std::mem::replace(&mut tree.entry_mut(node).value, value));
                 }
                 tree.insert_after_parent(Entry { hash, key, value });
+                self.tied |= tree.tied();
                 false
             }
         };
@@ -232,14 +245,14 @@ impl<K: StoredKey, V> Table<K, V> {
 
     /// `remove(key)`: the removed key and value.
     pub(crate) fn remove(&mut self, key: &K::View) -> Option<(K, V)> {
-        let hash = spread(key.hash_code());
+        let hash = spread(key.java_hash_code());
         let index = self.index(hash);
         let slot = self.slots.get_mut(index)?;
         let removed = match slot {
             Slot::Plain(entries) => {
-                let position = entries
-                    .iter()
-                    .position(|entry| entry.hash == hash && entry.key.view() == key)?;
+                let position = entries.iter().position(|entry| {
+                    entry.hash == hash && entry.key.table_view().java_equals(key)
+                })?;
                 entries.remove(position)
             }
             Slot::Tree(tree) => {
@@ -293,6 +306,7 @@ impl<K: StoredKey, V> Table<K, V> {
         if let Slot::Plain(entries) = std::mem::take(&mut self.slots[index]) {
             let mut tree = TreeSlot::build(entries);
             tree.move_root_to_front();
+            self.tied |= tree.tied();
             self.slots[index] = Slot::Tree(tree);
             #[cfg(test)]
             {
@@ -320,7 +334,7 @@ impl<K: StoredKey, V> Table<K, V> {
 }
 
 /// Splits one slot by the bit `old_capacity` of each key's hash.
-fn split<K: StoredKey, V>(slot: Slot<K, V>, old_capacity: usize) -> (Slot<K, V>, Slot<K, V>) {
+fn split<K: TableKey, V>(slot: Slot<K, V>, old_capacity: usize) -> (Slot<K, V>, Slot<K, V>) {
     let goes_high = |entry: &Entry<K, V>| (entry.hash as u32 as usize) & old_capacity != 0;
     match slot {
         Slot::Plain(entries) => {
@@ -346,7 +360,7 @@ fn split<K: StoredKey, V>(slot: Slot<K, V>, old_capacity: usize) -> (Slot<K, V>,
 }
 
 /// A half of a split tree slot whose other half is not empty (§4.5).
-fn half<K: StoredKey, V>(entries: Vec<Entry<K, V>>) -> Slot<K, V> {
+fn half<K: TableKey, V>(entries: Vec<Entry<K, V>>) -> Slot<K, V> {
     if entries.len() <= PLAIN_AFTER_SPLIT {
         Slot::Plain(entries)
     } else {

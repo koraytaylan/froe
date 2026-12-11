@@ -3,6 +3,10 @@
 # PROBE                 OUTPUT                                      ARGS
 HashOrderProbe.java     hash-order.tsv.gz
 HashOrderProbe.java     hash-order-fuzz-seed-20261210.tsv.gz        fuzz 20261210 5000
+# Keys that are not strings (plan 0013 task 1302): C, a Comparable key with
+# a chosen hashCode; N, a key with a chosen hashCode that is not Comparable.
+HashOrderProbe.java     hash-order-generic.tsv.gz                   generic
+HashOrderProbe.java     hash-order-generic-fuzz-seed-20261211.tsv.gz generic 20261211 3000
 ConcurrentSetProbe.java concurrent-set.tsv.gz
 ConcurrentSetProbe.java concurrent-set-fuzz-seed-20261210.tsv.gz    fuzz 20261210 5000
 # Each launch of ImmutableSetProbe draws its own start-up value, so a rerun

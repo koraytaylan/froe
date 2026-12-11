@@ -15,15 +15,15 @@ use crate::tika::pdf::cos::ObjectKey;
 
 use crate::clean_room::{self, Case, Outcome, VectorFile};
 
-const HAND_PICKED: &str = "wp3-hash-collections/hash-order.tsv.gz";
-const FUZZ: &str = "wp3-hash-collections/hash-order-fuzz-seed-20261210.tsv.gz";
+pub(super) const HAND_PICKED: &str = "wp3-hash-collections/hash-order.tsv.gz";
+pub(super) const FUZZ: &str = "wp3-hash-collections/hash-order-fuzz-seed-20261210.tsv.gz";
 
 /// A probe script: key type, container, keys, operations.
-struct Script {
-    key_type: u16,
-    is_map: bool,
-    keys: Vec<Vec<u16>>,
-    operations: Vec<String>,
+pub(super) struct Script {
+    pub(super) key_type: u16,
+    pub(super) is_map: bool,
+    pub(super) keys: Vec<Vec<u16>>,
+    pub(super) operations: Vec<String>,
 }
 
 fn split_units(units: &[u16], separator: u8) -> Vec<&[u16]> {
@@ -34,7 +34,7 @@ fn ascii(units: &[u16]) -> String {
     String::from_utf16(units).expect("ASCII operations")
 }
 
-fn parse_script(case: &Case) -> Script {
+pub(super) fn parse_script(case: &Case) -> Script {
     let units = case.input_utf16().expect("an escaped script");
     let parts = split_units(&units, b';');
     assert_eq!(parts.len(), 3, "{}: three script parts", case.identifier);
@@ -180,7 +180,7 @@ fn replay<K: StoredKey + Clone + Hash + Eq>(
     prints.join("|")
 }
 
-fn decimal(units: &[u16]) -> String {
+pub(super) fn decimal(units: &[u16]) -> String {
     String::from_utf16(units).expect("a decimal key")
 }
 
