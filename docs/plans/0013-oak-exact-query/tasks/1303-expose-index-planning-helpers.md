@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::'
-status: planned
-merged_as: ""
+status: done
+merged_as: "10c13700"
 ---
 # Expose Index Planning Helpers
 
