@@ -279,6 +279,15 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1329:** only `IllegalArgumentException` is caught in `convertValueToType`/`convertToType`; ISE/NPE propagate.
     - **1365:** `ValueError::into_query_error` carries the null-message marker.
     - **1375:** record `Origin` in § Interfaces.
+  - **From 1351 (`fa4392a7`):** the classic (native Lucene) parser landed, agreeing with the image on 542 of 543 oracle vectors (`tests/fixtures/lucene-classic-query-parser/`). QI §6.7 is corrected: dates are never converted; regexp, slop and `*` errors escape unwrapped.
+    - **1364:** call `parse_units` with `nesting_depth_limit` and `boolean_clause_limit`, and map `ClassicParseError`. Execute gives no rows; EXPLAIN propagates.
+    - **Open gaps, owned by the follow-ups below (not to be pinned):**
+      - **`Term.field` follow-up:** the one mismatching vector is a field name with an unpaired surrogate. The frozen `Term.field: String` cannot hold it; 1350's parser has the same limit. Change `Term.field` to carry exact UTF-16, which shows in EXPLAIN's query text. This touches every Lucene query module, so it runs when no Lucene task is active.
+      - **Analyzer-failure follow-up:** reproduce instead of refusing:
+        - an analyzer `IOException` before the first token (1350, 1351). Record whether `reset` or `incrementToken` threw.
+        - checked vs unchecked exceptions in `QueryBuilder` (1356, 1362).
+        - a custom analyzer whose first token has position increment 0 (1351).
+        - This runs after the `equalsIgnoreCase` fix lands (shared `analysis/custom`).
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
