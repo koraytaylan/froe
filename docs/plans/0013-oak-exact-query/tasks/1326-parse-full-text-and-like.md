@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::language::fulltext'
-status: planned
-merged_as: ""
+status: done
+merged_as: "7f71be3b"
 ---
 # Parse Full Text And LIKE
 
