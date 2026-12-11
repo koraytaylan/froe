@@ -78,6 +78,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - The query phases compare through `froe query --format text`, with binds as `NAME=TYPE:VALUE` (JCR `PropertyType` names). An Oak exception is one stderr line with a non-zero exit code.
     - Values are compared as Oak's `getString()` text. 1368–1372 should add a typed comparison through the JSON output once 1366 fixes its shape.
     - Paths are compared by selecting `[jcr:path]`.
+  - **From 1339 (`8f0e7cef`):**
+    - **Landed:** `SegmentReader`, `CompositeSegments`, `SegmentFiles` and the random-access stored fields are in `search::reader::segment`, and `term_lookup` now runs on them.
+    - **Fixed in passing:** a pre-existing bug that refused a final compressed chunk of documents that store nothing.
+    - **Refused** (states Oak never writes): field-infos generations, deletion generation below −1, and an oversized `.del`.
+    - **Open for 1342/1357:** when `segments.gen` names a commit the directory listing lacks, froe errors, while Lucene's `FindSegmentsFile` falls back. Settle what Oak does.
+    - **1340:** update QI §5.13's "what exists" table.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
