@@ -135,6 +135,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1318:** probe the helpful-NPE texts for a unique key without `entry`, and the message-less ISE/NPE/NFE texts of `getValue(LONG)` on bad types.
     - **1336:** count errors come before any row and walk errors during iteration; pass `MAX_COST = 100`.
     - **1366/1365:** confirm `PathCursor::read_count` fits `MEASURE`.
+  - **From 1340 (`4793db7d`):** the block-tree terms and Lucene41 postings readers for search have landed. Postings skip deleted documents and walk without the skip list.
+    - **1342:** sum the statistics across leaves in the view. An enum not positioned on a term answers postings with `Corrupt`. Only postings version 1 and block-tree version 2 are accepted (what 4.7 writes).
+    - **1346:** a positions request on a field without positions returns `SearchError::NoPositions` with `PhraseWeight`'s text.
+    - **Pre-existing bug, fixed separately:** `segment_reader/postings.rs::read_block` ignored `PACKED_SINGLE_BLOCK`. That affected incremental merge, the suggester and delete resolution.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
