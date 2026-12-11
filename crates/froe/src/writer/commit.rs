@@ -29,6 +29,9 @@ use crate::writer::store_writer::WritableRepository;
 /// child with the given node record, `None` removes it.
 pub type ChildEdits = BTreeMap<String, Option<RecordIdentifier>>;
 
+mod descendants;
+pub use descendants::rewrite_descendants;
+
 /// The reusable parts of an existing node.
 struct NodeParts {
     primary_type: Option<String>,
