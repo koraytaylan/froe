@@ -204,6 +204,18 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1357/1359:** reproduce Oak's null excerpt and explanation on suggest rows.
     - **1356 (also 1362):** Lucene 4.7's `QueryBuilder` ignores an `IOException` thrown while incrementing tokens. froe's analyzer failure record must distinguish checked from unchecked exceptions so this is reproduced.
     - **1375:** a UTF-8 sequence cut short at the end of a suggester value. Java reads on into the shared buffer; reproduce that or prove it unreachable.
+  - **From 1348 (`2dd61e8b`):** the `IndexSearcher` landed, with collectors, sorted and paged collection, `searchAfter`, comparators and the multi-term filter. It matches 474 Lucene page rows (`SearchVectors.java`, `lucene-search-vectors.txt`) bit for bit.
+    - **Interface changes:**
+      - `Collector::set_scorer` is replaced by `collect(doc, &mut dyn Scorer)`, which settles the lifetime question. 1375 updates ARCHITECTURE § Interfaces.
+      - New `SearchError::Refused { rule, message }`. Regexp too-deep maps to `R-query-stack-depth`; an automaton too complex maps to `R-query-heap`.
+    - **QI §5.7.1 corrections, for 1318 (which owns QI right now) to fold in:**
+      - NaN order is the heap's exact shape.
+      - `-Infinity` pages can end in `HitQueue` sentinels (doc `Integer.MAX_VALUE`). A `searchAfter` past one throws `IllegalArgumentException: after.doc exceeds the number of documents in the reader: after.doc=2147483647 limit=<maxDoc>`.
+      - `PagingFieldCollector` keeps the lower document on a full tie.
+    - **1357:** reproduce Oak's `convertToRow`/`loadDocs` on a sentinel hit, and the IAE path.
+    - **1360:** use `search_collector`.
+    - **1349:** fill `explanation.rs`.
+    - **1375:** confirm that `FieldCache` un-inversion (sorting on an indexed field without doc values) is unreachable with Oak-written indexes; froe answers `Corrupt`. NaN bit patterns differ by processor but print as `NaN`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
