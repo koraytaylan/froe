@@ -322,6 +322,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - identifier paths `[id]` in NAME conversions (now `None`; look the id up as Oak does);
       - the null message of the `SIMILAR` IAE;
       - the helpful-NPE texts for null outer-join sides, which assume Oak was compiled with local variable tables.
+  - **From 1331 (`cef1589c`):** `TraversingIndex` and `TraversingCursor` landed. QE §6.1 is corrected: the read limit gives 100998 rows, then the exception (the row before the failing read is lost, as in 1335).
+    - **1332/1365:** use `read_count()` (rows) for scanCount; `entries_read()` is Oak's own read count.
+    - **1332:** call `TraversingIndex::cost` and `is_potentially_slow` for the traversal-last and slow-traversal rules.
+    - **1365:**
+      - surface the `rep:facet` IAE in the phase Oak does (the first `SelectorImpl.execute`).
+      - Map the interim refusals to Oak's outcome rather than refusing: unreadable records, and an empty child name, where Oak's `isHidden` throws `StringIndexOutOfBoundsException`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
