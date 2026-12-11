@@ -2,8 +2,10 @@
 //! Oak, Lucene, `PDFBox` and Tika persist or print: `HashMap` / `HashSet`
 //! ([`JavaHashMap`], [`JavaHashSet`]), a single-threaded
 //! `ConcurrentHashMap.newKeySet()` ([`concurrent_set`]), `Set.of` /
-//! `Set.copyOf` ([`immutable_set`]) and the `toString` of maps and
-//! collections ([`to_string`]).
+//! `Set.copyOf` ([`immutable_set`]), the `toString` of maps and
+//! collections ([`to_string`]), and the same `HashMap` model over any
+//! [`JavaHashed`] key with `LinkedHashSet` and commons-collections'
+//! `ArrayListValuedHashMap` ([`GenericJavaHashMap`] and its siblings).
 //!
 //! The Javadoc guarantees no order, but the order is a deterministic
 //! function of the operation history, keyed by each key's `hashCode` and,
@@ -19,6 +21,7 @@
 //! Written clean-room; no JDK or prior-port source consulted.
 
 pub(crate) mod concurrent_set;
+mod generic;
 pub(crate) mod immutable_set;
 mod keys;
 mod red_black;
@@ -27,10 +30,24 @@ pub(crate) mod to_string;
 mod tree_slot;
 
 #[cfg(test)]
+mod generic_tests;
+#[cfg(test)]
 mod long_tests;
 #[cfg(test)]
 mod probe_tests;
 
+#[allow(
+    unused_imports,
+    reason = "the collection API plan 0013's query engine builds on"
+)]
+pub(crate) use generic::{
+    GenericJavaHashMap, GenericJavaHashSet, JavaLinkedHashSet, JavaListValuedHashMap,
+};
+#[allow(
+    unused_imports,
+    reason = "the key trait plan 0013's query engine implements"
+)]
+pub(crate) use keys::JavaHashed;
 pub(crate) use keys::{JavaKey, StoredKey};
 use table::Table;
 #[cfg(test)]

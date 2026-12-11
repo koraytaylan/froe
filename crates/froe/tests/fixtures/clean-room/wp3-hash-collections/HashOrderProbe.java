@@ -9,9 +9,14 @@
 //
 //   java HashOrderProbe.java                    hand-picked scenarios
 //   java HashOrderProbe.java fuzz SEED COUNT    seeded random scenarios
+//   java HashOrderProbe.java generic            hand-picked C and N scenarios
+//   java HashOrderProbe.java generic SEED COUNT seeded random C and N scenarios
 //
 // Input column: "TYPE CONTAINER;KEY KEY ...;OP OP ..." where
-//   TYPE      S (String), L (Long), I (Integer), K (number.generation key)
+//   TYPE      S (String), L (Long), I (Integer), K (number.generation key),
+//             C (HASH.ID: a Comparable probe key with that hashCode, ordered
+//               by ID), N (HASH: a probe key that is not Comparable, with
+//               that hashCode, equal when the hashes are)
 //   CONTAINER map or set
 //   KEY       the script's keys, numbered from 0 in this list
 //   OP        +i put/add key i     -i remove key i
@@ -59,8 +64,24 @@ public class HashOrderProbe {
                     run(vectors, "fuzz/" + seed + "/" + index, script);
                 }
             }
+        } else if (arguments.length == 1 && arguments[0].equals("generic")) {
+            try (Vectors vectors = new Vectors("HashOrderProbe")) {
+                HandPicked.generic(vectors);
+            }
+        } else if (arguments.length == 3 && arguments[0].equals("generic")) {
+            long seed = Long.parseLong(arguments[1]);
+            int count = Integer.parseInt(arguments[2]);
+            try (Vectors vectors = new Vectors("HashOrderProbe")) {
+                vectors.metadata("seed", Long.toString(seed));
+                vectors.metadata("generator", "hash-order-generic-scripts/SplittableRandom");
+                Fuzz fuzz = new Fuzz(new SplittableRandom(seed));
+                for (int index = 0; index < count; index++) {
+                    String script = fuzz.scriptFor(fuzz.random.nextBoolean() ? 'C' : 'N');
+                    run(vectors, "generic-fuzz/" + seed + "/" + index, script);
+                }
+            }
         } else {
-            throw new IllegalArgumentException("usage: [fuzz SEED COUNT]");
+            throw new IllegalArgumentException("usage: [fuzz SEED COUNT | generic [SEED COUNT]]");
         }
     }
 
@@ -84,11 +105,50 @@ public class HashOrderProbe {
         }
     }
 
+    /** A key with a chosen hashCode, ordered by its ID. */
+    record ComparableKey(int hash, int id) implements Comparable<ComparableKey> {
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public int compareTo(ComparableKey other) {
+            int byId = Integer.compare(id, other.id);
+            return byId != 0 ? byId : Integer.compare(hash, other.hash);
+        }
+    }
+
+    /** A key with a chosen hashCode that is not Comparable. */
+    static final class PlainKey {
+        final int hash;
+
+        PlainKey(int hash) {
+            this.hash = hash;
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof PlainKey plain && plain.hash == hash;
+        }
+    }
+
     static Object parseKey(char type, String token) {
         switch (type) {
             case 'S': return token;
             case 'L': return Long.parseLong(token);
             case 'I': return Integer.parseInt(token);
+            case 'N': return new PlainKey(Integer.parseInt(token));
+            case 'C': {
+                int dot = token.indexOf('.');
+                return new ComparableKey(Integer.parseInt(token.substring(0, dot)),
+                    Integer.parseInt(token.substring(dot + 1)));
+            }
             case 'K': {
                 int dot = token.indexOf('.');
                 return new ObjectKey(Long.parseLong(token.substring(0, dot)),
@@ -245,6 +305,67 @@ public class HashOrderProbe {
             surrogateStrings(vectors);
         }
 
+        /**
+         * The tree scenarios over N keys (no compareTo, distinct hashes) and
+         * C keys (compareTo deciding between equal hashes).
+         */
+        static void generic(Vectors vectors) {
+            trees(vectors, 'N', "generic/N/");
+            treeRemovals(vectors, 'N', "generic/N/");
+            treeSplits(vectors, 'N', "generic/N/");
+            crowdedSmallTables(vectors, 'N', "generic/N/");
+            for (int fold : new int[] {0, 1, 2}) {
+                String prefix = "generic/C" + fold + "/";
+                trees(vectors, 'C', prefix);
+                treeRemovals(vectors, 'C', prefix);
+                treeSplits(vectors, 'C', prefix);
+                crowdedSmallTables(vectors, 'C', prefix);
+            }
+            plainTies(vectors);
+        }
+
+        /** Equal hashes in plain slots, fewer than nine keys a slot. */
+        static void plainTies(Vectors vectors) {
+            for (boolean map : new boolean[] {true, false}) {
+                List<String> keys = new ArrayList<>();
+                for (int index = 0; index < 24; index++) {
+                    keys.add((index % 3) * 16 + "." + (23 - index));
+                }
+                List<String> ops = new ArrayList<>();
+                for (int index = 0; index < keys.size(); index++) {
+                    ops.add("+" + index);
+                    ops.add("=");
+                }
+                for (int index = 0; index < keys.size(); index += 4) {
+                    ops.add("-" + index);
+                    ops.add("=");
+                }
+                ops.add("C");
+                ops.add("=");
+                run(vectors, "generic/plain-ties/" + (map ? "map" : "set"), compose('C', map, keys, ops));
+            }
+        }
+
+        /**
+         * Re-expresses integer tokens as keys of `type` with related hashes:
+         * I and N as they are; C as HASH.ID, where the prefix "generic/C1/"
+         * or "generic/C2/" folds the bits above the low eight so that 2 or 4
+         * keys share each hash ("generic/C0/" keeps the hashes).
+         */
+        static List<String> typed(char type, String prefix, List<String> tokens) {
+            if (type != 'C') {
+                return tokens;
+            }
+            int fold = prefix.endsWith("C0/") ? 1 : prefix.endsWith("C1/") ? 2 : 4;
+            List<String> keys = new ArrayList<>();
+            for (int index = 0; index < tokens.size(); index++) {
+                int hash = Integer.parseInt(tokens.get(index));
+                int folded = (hash & ~255) / fold & ~255 | (hash & 255);
+                keys.add(folded + "." + ((index * 37) % 101));
+            }
+            return keys;
+        }
+
         static List<String> range(String prefix, int count) {
             List<String> keys = new ArrayList<>();
             for (int index = 0; index < count; index++) {
@@ -358,6 +479,10 @@ public class HashOrderProbe {
 
         /** Nine or more keys in one slot of tables smaller than 64. */
         static void crowdedSmallTables(Vectors vectors) {
+            crowdedSmallTables(vectors, 'I', "");
+        }
+
+        static void crowdedSmallTables(Vectors vectors, char type, String prefix) {
             for (int capacity : new int[] {1, 2, 4, 8, 16, 32}) {
                 List<String> keys = new ArrayList<>();
                 for (int index = 0; index < 40; index++) {
@@ -369,7 +494,8 @@ public class HashOrderProbe {
                     ops.add("+" + index);
                     ops.add("=");
                 }
-                run(vectors, "crowded/one-slot/" + capacity, compose('I', true, keys, ops));
+                run(vectors, prefix + "crowded/one-slot/" + capacity,
+                    compose(type, true, typed(type, prefix, keys), ops));
             }
         }
 
@@ -383,6 +509,10 @@ public class HashOrderProbe {
         }
 
         static void trees(Vectors vectors) {
+            trees(vectors, 'I', "");
+        }
+
+        static void trees(Vectors vectors, char type, String prefix) {
             for (int count : new int[] {9, 10, 12, 16, 25, 40, 70}) {
                 for (String order : new String[] {"ascending", "descending", "shuffled"}) {
                     List<String> keys = colliding(3, 8, count);
@@ -402,13 +532,18 @@ public class HashOrderProbe {
                             ops.add("+" + index);
                             ops.add("=");
                         }
-                        run(vectors, "tree/" + order + "/" + count + "/" + capacity, compose('I', true, keys, ops));
+                        run(vectors, prefix + "tree/" + order + "/" + count + "/" + capacity,
+                            compose(type, true, typed(type, prefix, keys), ops));
                     }
                 }
             }
         }
 
         static void treeRemovals(Vectors vectors) {
+            treeRemovals(vectors, 'I', "");
+        }
+
+        static void treeRemovals(Vectors vectors, char type, String prefix) {
             for (int count : new int[] {9, 10, 11, 14, 20, 33}) {
                 List<String> keys = colliding(7, 8, count);
                 for (int victim = 0; victim < count; victim++) {
@@ -425,13 +560,18 @@ public class HashOrderProbe {
                         ops.add("-" + other);
                         ops.add("=");
                     }
-                    run(vectors, "tree-remove/" + count + "/" + victim, compose('I', true, keys, ops));
+                    run(vectors, prefix + "tree-remove/" + count + "/" + victim,
+                        compose(type, true, typed(type, prefix, keys), ops));
                 }
             }
         }
 
         /** Doublings that split a tree slot into halves of every size. */
         static void treeSplits(Vectors vectors) {
+            treeSplits(vectors, 'I', "");
+        }
+
+        static void treeSplits(Vectors vectors, char type, String prefix) {
             for (int high = 0; high <= 12; high++) {
                 for (int low : new int[] {0, 3, 6, 7, 9}) {
                     if (low + high < 9) {
@@ -463,7 +603,8 @@ public class HashOrderProbe {
                         }
                     }
                     ops.add("=");
-                    run(vectors, "tree-split/" + low + "/" + high, compose('I', true, all, ops));
+                    run(vectors, prefix + "tree-split/" + low + "/" + high,
+                        compose(type, true, typed(type, prefix, all), ops));
                 }
             }
         }
@@ -580,12 +721,18 @@ public class HashOrderProbe {
                     }
                     return Long.toString(random.nextInt(shape == 3 ? 300 : 200_000));
                 }
+                case 'N':
                 case 'I': {
                     int shape = random.nextInt(4);
                     if (shape == 0) {
                         return Integer.toString(random.nextInt());
                     }
                     return Integer.toString(random.nextInt(shape == 1 ? 400 : 1 << 20) - (shape == 2 ? 1000 : 0));
+                }
+                case 'C': {
+                    int shape = random.nextInt(4);
+                    int hash = shape == 0 ? random.nextInt() : random.nextInt(48) << random.nextInt(14);
+                    return hash + "." + random.nextInt(shape == 1 ? 4 : 1000);
                 }
                 default: {
                     long number = random.nextInt(random.nextBoolean() ? 400 : 100_000);
@@ -654,6 +801,10 @@ public class HashOrderProbe {
         String script() {
             int typeChoice = random.nextInt(20);
             char type = typeChoice < 8 ? 'S' : typeChoice < 13 ? 'L' : typeChoice < 16 ? 'I' : 'K';
+            return scriptFor(type);
+        }
+
+        String scriptFor(char type) {
             boolean map = random.nextInt(5) < 3;
             List<String> keys = pool(type);
             int size = keys.size();

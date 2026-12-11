@@ -42,6 +42,74 @@ impl JavaKey for str {
     }
 }
 
+/// A key as a Java hash collection sees it: `hashCode`, `equals`, and
+/// `compareTo` when its class is `Comparable` to itself (spec §2, §4).
+///
+/// Every [`JavaKey`] is one; other keys (Oak's constraints, static
+/// operands, property values) implement it themselves.
+pub(crate) trait JavaHashed {
+    /// `hashCode()`.
+    fn java_hash_code(&self) -> i32;
+    /// `equals(other)`.
+    fn java_equals(&self, other: &Self) -> bool;
+    /// `compareTo(other)`, or `None` when the key's class is not
+    /// `Comparable` to itself. A tree slot orders two keys of equal hash by
+    /// it; without it (or when it returns `Equal` for unequal keys) the
+    /// image's order is not specified (spec §4.6) and the collection
+    /// reports it ([`super::GenericJavaHashMap::order_is_determined`]).
+    fn java_compare_to(&self, _other: &Self) -> Option<Ordering> {
+        None
+    }
+}
+
+impl<T: JavaKey + ?Sized> JavaHashed for T {
+    fn java_hash_code(&self) -> i32 {
+        self.hash_code()
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self == other
+    }
+
+    fn java_compare_to(&self, other: &Self) -> Option<Ordering> {
+        Some(self.compare_to(other))
+    }
+}
+
+/// `String`: as [`str`].
+impl JavaHashed for String {
+    fn java_hash_code(&self) -> i32 {
+        self.as_str().hash_code()
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self == other
+    }
+
+    fn java_compare_to(&self, other: &Self) -> Option<Ordering> {
+        Some(self.as_str().compare_to(other))
+    }
+}
+
+/// What the `HashMap` model stores: a key and the [`JavaHashed`] view it is
+/// looked up and ordered by. Every [`StoredKey`] is one; the generic
+/// collections wrap their keys.
+pub(crate) trait TableKey {
+    /// What lookups take.
+    type View: JavaHashed + ?Sized;
+
+    /// The key's view.
+    fn table_view(&self) -> &Self::View;
+}
+
+impl<K: StoredKey> TableKey for K {
+    type View = K::View;
+
+    fn table_view(&self) -> &K::View {
+        self.view()
+    }
+}
+
 impl StoredKey for String {
     type View = str;
 }
