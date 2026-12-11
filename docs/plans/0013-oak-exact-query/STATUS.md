@@ -242,7 +242,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - **Answer** the super-linear SQL-2 AND/OR chains (`OrImpl.simplify`, `AndImpl.convertToUnion`). Oak is slow there, not failing, so froe must produce the same result.
     - **1327/1359:** excerpt column values ("" and null when selected; the SIOOBE for a bare `rep:excerpt`).
     - **1338:** MEASURE and EXPLAIN return the inner query's column names; `a INNER JOIN b LEFT OUTER JOIN c` raises Oak's NPE at execute.
-    - **Over-refusal, fixed separately:** an XPath `or` chain over one property is folded into `in(…)`; Oak answers it at 32000 terms. The 250 tree bound must not apply to it.
+    - **XPath bounds fix (`73314ae7`):**
+      - A single-property `or` chain already folded and answered at 32000.
+      - Real over-refusals fixed: `not(not(…))` and nested functions are counted by the parser bound (500), not the tree bound. Off-by-one counting is fixed.
+      - `xpath/limits.rs` was split out.
+      - **1322:** the SQL-2 parser must accept a 32000-item `in(…)`.
+      - **1375:** state the counting rules in QL §13.5 (chains in operators along the deepest path, unions in statements, parser nesting in levels).
   - **From 1360 (`c95f4258`):** facets landed and match the image on Oak-written fixtures (`tests/fixtures/query-facets/`).
     - **1354:** call `plan_facet_fields` only when `propertyIndexEnabled`; a non-empty result is the `oak.facet.fields` attribute.
     - **1357:**
