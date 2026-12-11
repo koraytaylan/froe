@@ -81,12 +81,17 @@ Warnings go to standard error, never to standard output. A definition froe
 cannot model at all is *listed* with the reason rather than ending the run:
 one malformed definition must never kill a listing.
 
-`list` works on a store whose `/oak:index/nodetype` index is disabled or
-missing, reporting a warning that the non-root definitions could not be
-enumerated: Oak's index path service refuses such a store outright, but the
-root definitions are still readable from `/oak:index` directly, and an
-operator whose nodetype index is broken is exactly the one who needs to see
-what the store holds.
+`list` lists every definition Oak's indexer maintains. Where Oak's index
+path service lists the nested ones — its `nodetype` index declares
+`oak:QueryIndexDefinition` — `list` takes its answer. Where it does not
+(the default Oak store's case, and Sling's) or cannot (a `nodetype` index
+disabled or missing, which the path service refuses outright), `list`
+finds them by walking the visible tree as Oak's `IndexUpdate` does — under
+every node's `oak:index` child, never inside a hidden node — lists them
+after the path service's own, and says so on standard error. The walk
+holds one level's pending children per open ancestor, like the reindex's
+own walks, and costs a pass over the visible content, so a `list` on a
+large default store takes as long as reading it.
 
 `definitions` and `check` refuse it **unnarrowed**, because they reproduce an
 Oak printer and an Oak checker, both of which walk that path service: falling
@@ -321,11 +326,17 @@ is keyed by lane rather than by index path — and the rebuilt definition is
 written at its own path and nowhere else. The interop suite's
 `lucene_reindex` phase holds a nested Lucene rebuild against Oak's own.
 
-Which nested definitions a run considers follows Oak's index path service,
-as `froe index list` does: an unnamed run sees them only when the
-`nodetype` index declares `oak:QueryIndexDefinition` — Sling's and a
-default Oak store's do not. **Name a nested definition with `--index`**
-and it is read at its path whatever the path service would list.
+An unnamed run finds the flagged definitions the way Oak's cycle does.
+`IndexUpdate` never asks the index path service: it consults the
+`oak:index` child of every visible node its diff enters, so a nested
+definition flagged `reindex = true` is rebuilt whatever the `nodetype`
+index declares. froe walks the head's visible tree the same way — every
+`oak:index` child, hidden nodes never entered, one level's pending children
+held per open ancestor — and selects what it finds flagged; the walk is one
+pass over the visible content, and a run that names its definitions with
+`--index` never makes it. The `lucene_reindex` interop phase holds an
+unnamed run against Oak's own lane on Sling's store, whose path service
+lists no nested definition.
 
 Everything else is refused by name rather than approximated —
 `elasticsearch`, `disabled`, `ordered`, an unknown type, a definition
@@ -725,12 +736,16 @@ store before and after, `repo.lock` included, and a second test runs a dump
 while another process holds the lock.
 
 **Which definitions.** Unnarrowed, the dump takes every `lucene`
-definition Oak's index path service lists — the same enumeration
-`froe index list` makes, nested definitions such as
+definition Oak's index path service lists, as oak-run's `--index-dump`
+does (`IndexHelper.getIndexPaths` falls back to that service when no
+`--index-paths` is given): nested definitions such as
 `/content/site/oak:index/search` included when the nodetype index declares
-`oak:QueryIndexDefinition`. When it does not, or cannot answer, only
-`/oak:index`'s children are dumped and the dump warns, on standard error,
-that the non-root definitions were not enumerated, exactly as `list` does.
+`oak:QueryIndexDefinition`. When it does not — the default store's case,
+and Sling's — only `/oak:index`'s children are dumped, as oak-run dumps
+them; when it cannot answer, the dump also warns on standard error that the
+non-root definitions were not enumerated. This is the one place froe keeps
+the path service's set where `froe index list` walks: the dump reproduces
+oak-run's, and `list` shows the nested definitions to name.
 `--index` takes a definition's **full path**, nested or not, and resolves
 it directly without consulting the path service, as oak-run's
 `--index-paths` does. A nested definition's folder is named the way
