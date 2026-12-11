@@ -148,22 +148,8 @@ Ported: `MIFParser`, `MIFExtractor`, `MIFContentHandler`, the parts of
   sees the U+FEFF again. The mark survives only if `readLine` found the
   line's end inside `BufferedReader`'s first fill: an input that is one
   unterminated line throws `IOException: Mark invalid`.
-- **First fill.** `AutoDetectReader` adds no `BufferedInputStream` (Oak's
-  blob stream supports `mark`), so `InputStreamReader`'s `StreamDecoder`
-  reads the blob stream directly, 8192 bytes at a time, and every Oak blob
-  stream returns `min(8192, remaining)` (`tika-misc.md`, "The stream Oak
-  hands Tika"). `StreamDecoder.implRead` into the reader's 8192 chars reads
-  on only while chars fit and `available()` is positive. Over a stream
-  answering what remains (a segment binary under 16512 bytes, a data-store
-  binary, a `ByteArrayInputStream`) the first fill is the first 8192 chars
-  (8191 when a surrogate pair straddles the end, which no terminator can
-  be at) or the whole input: the line must end before char 8192. Over a
-  block-list segment binary (16512 bytes or more, `available()` 0) it is
-  what the first 8192 bytes decode to, an incomplete trailing sequence
-  held back: the terminator must be among those chars. froe runs the
-  reader itself over the stream's `available()`, so the first fill is
-  exact for every charset. `parse_mif` assumes the segment store without a
-  data store (`BlobStream::segment`), `parse_mif_from` takes the stream.
+- **First fill**: see [`spec-java-charsets.md`](../clean-room/spec-java-charsets.md) §2.4, §2.5. `parse_mif` assumes the
+  segment store without a data store (`BlobStream::segment`), `parse_mif_from` takes the stream.
 - **Metadata.** `Content-Encoding` becomes the charset; `Content-Type`
   becomes `application/x-mif` (the `HashSet`'s first element), which does
   not change the count.

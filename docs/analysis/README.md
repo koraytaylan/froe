@@ -104,7 +104,7 @@ Index specifications:
 | [`lucene-language-thai.md`](lucene-language-thai.md) | `ThaiWordFilter` and the JDK break iterator it segments Thai with |
 | [`lucene-custom-analysis.md`](lucene-custom-analysis.md) | Custom analyzers from a definition's `analyzers` node: `NodeStateAnalyzerFactory`'s construction and failures, per-field reuse, and every Lucene 4.7.2 tokenizer, char filter and non-stemming filter |
 | [`lucene-thai-word-filter.md`](lucene-thai-word-filter.md) | `ThaiWordFilter` over the JDK 21 Thai `DictionaryBasedBreakIterator` and its data |
-| [`lucene-collation.md`](lucene-collation.md) | `CollationKeyFilterFactory` and the JDK 21 `RuleBasedCollator` it calls: locale resolution, rule parsing, tables, keys |
+| [`lucene-collation.md`](lucene-collation.md) | Withdrawn in the clean-room close-out; see [`spec-java-collator.md`](../clean-room/spec-java-collator.md) |
 
 Write-path specifications:
 
@@ -124,7 +124,7 @@ Write-path specifications:
 | [`write-user-management.md`](write-user-management.md) | Users, groups and system users as the image's `UserManager` writes them, membership, passwords, and the user validators |
 | [`write-index-lifecycle.md`](write-index-lifecycle.md) | Index definitions changed inside a synchronous commit: reindex, nested definitions, the disabler, hybrid `:property-index`, counters and mounts |
 | [`write-session-semantics.md`](write-session-semantics.md) | The session layer: save boundaries, autocreated values, mixin removal, primary-type changes, child order, locks, atomic counters and value constraints |
-| [`java-regex.md`](java-regex.md) | `java.util.regex` syntax and matching, exact, with a 524-case corpus verified in the pinned image's JVM |
+| [`java-regex.md`](java-regex.md) | Withdrawn in the clean-room close-out; see [`spec-java-regex.md`](../clean-room/spec-java-regex.md) |
 | [`tika-parsers.md`](tika-parsers.md) | The text Oak indexes for a binary: Tika 1.28.5 under `OSGi` in the pinned image, every leaf parser it dispatches to, and what froe reproduces (RTF and PDF exactly) |
 | [`tika-xml.md`](tika-xml.md) | The image's Xerces as Tika's `parseSAX` runs it, and the DcXML, FictionBook, DIF, WordML, SpreadsheetML and XLIFF 1.2 parsers |
 | [`tika-zipdocs.md`](tika-zipdocs.md) | `java.util.zip.ZipInputStream` over zlib 1.3.1's inflate, and the ODF, flat ODF, IDML and XLZ parsers |
@@ -133,7 +133,7 @@ Write-path specifications:
 | [`tika-docs.md`](tika-docs.md) | Tika's WordPerfect, CHM, MIF and ISA-Tab parsers as the image runs them |
 | [`tika-onenote.md`](tika-onenote.md) | Tika's OneNoteParser: the MS-ONESTORE tree, walker, metadata, FSSHTTPB linkage under `OSGi`, string dump |
 | [`write-registration-and-blobs.md`](write-registration-and-blobs.md) | `/jcr:system` edits, namespace, node-type and privilege registration, and new binaries in a file data store |
-| [`java-charsets.md`](java-charsets.md) | The decoders of all 173 charsets of the image's JVM, with their exact malformed and unmappable replacement, from tables dumped from the live decoders |
+| [`java-charsets.md`](java-charsets.md) | Withdrawn in the clean-room close-out; see [`spec-java-charsets.md`](../clean-room/spec-java-charsets.md) |
 | [`tika-text.md`](tika-text.md) | The text Oak's Tika extraction indexes for `text/plain`, `text/csv` and `text/tsv` binaries: charset detection, sniffing, filtering, write limits, verified on 2574 cases |
 
 Facts in these documents cite the Java file and constant they came from.

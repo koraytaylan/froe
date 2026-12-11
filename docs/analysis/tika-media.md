@@ -35,32 +35,7 @@ exact count and order of metadata values *is* the text.
 
 ## 1. `AudioParser`
 
-`AudioSystem.getAudioFileFormat(new SkipFullyInputStream(stream))` asks the
-providers in `JDK13Services` order, which is the reverse of `module-info`.
-The image adds none, so the order is:
-
-1. `WaveExtensibleFileReader`
-2. `WaveFloatFileReader`
-3. `WaveFileReader`
-4. `SoftMidiAudioFileReader`
-5. `AuFileReader`
-6. `AiffFileReader`
-
-How the readers behave:
-
-- Each `SunFileReader` marks 200 bytes and resets after an attempt.
-  `UnsupportedAudioFileException`, or an `EOFException` that the reader
-  turns into one, passes to the next reader.
-- `SkipFullyInputStream` skips with commons-io 2.21 `IOUtils.skipFully`. A
-  negative count throws `IllegalArgumentException`; a short skip consumes
-  the rest and throws `EOFException`.
-- The two RIFF readers walk chunks with `RIFFReader`. A `LIST` chunk whose
-  body is shorter than 4 bytes runs out of input, so that reader gives up.
-- `WAVE_FORMAT_EXTENSIBLE` with a frame size of 0 throws
-  `ArithmeticException`. It is checked after the sub-format test, and the
-  parse fails.
-- `SoftMidiAudioFileReader` reads a standard MIDI file (§2) as 44100 Hz,
-  16-bit stereo `PCM_SIGNED`.
+`AudioSystem.getAudioFileFormat(new SkipFullyInputStream(stream))`: see [`spec-java-sound.md`](../clean-room/spec-java-sound.md).
 
 If no reader accepts the input, it throws `UnsupportedAudioFileException`,
 which the parser swallows: the output is the head with `Content-Type`
@@ -83,24 +58,7 @@ The parser writes no body.
 
 ## 2. `MidiParser`
 
-`MidiSystem.getSequence` goes through `StandardMidiFileReader` (`SMFParser`):
-
-- **Header.** The reader takes the `MThd` magic and the length as an `int`.
-  It then skips `length - 6` bytes (wrapping), so a length below 6 is a
-  negative skip: `IllegalArgumentException`, and the parse fails.
-- **File type.** Read as a signed short and checked after the skip; only 0
-  and 1 are valid.
-- **Division.** A timing above 0 means PPQ. Otherwise the frame code
-  `-(timing >> 8)` must be 24, 25, 29 or 30.
-- **`nextTrack`.** It skips to the next `MTrk`. A short skip, a negative
-  length or a short read ends the track list.
-- **Large tracks.** A track allocation over 64 MiB past the end of the input
-  depends on the heap, so froe refuses it (`Undecidable::Heap`).
-- **`readTrack`.** Handles running status and the sysex and meta lengths. A
-  meta type of 128 or more is invalid data.
-- **Reading past the track** throws `EOFException`, and the parse fails.
-- **Events.** `Track.add` keeps events in tick order. A zero-length end of
-  track only moves the end tick.
+`MidiSystem.getSequence`: see [`spec-java-sound.md`](../clean-room/spec-java-sound.md).
 
 `InvalidMidiDataException` is swallowed: the output is the head with
 `Content-Type` set to `audio/midi`. On success:

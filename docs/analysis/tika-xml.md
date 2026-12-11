@@ -75,28 +75,14 @@ validator, SAX adapter).
   first direct read capped at 28 bytes, single bytes until the XML
   declaration is scanned, `available()` 0 meanwhile), `UTF8Reader`,
   `UTF16Reader`, `UCSReader`, `ASCIIReader`, `StringReader` for internal
-  entities. Every other encoding goes through `InputStreamReader`
-  (`decoder.rs`): `StreamDecoder` (8192-byte buffer, `read0`'s two-char
-  read for single characters, blocking at most once, `decoder.reset()` at
-  the end of input) over a `CharsetDecoder` with `REPLACE` semantics
-  (U+FFFD per malformed or unmappable sequence; an incomplete sequence at
-  the end is malformed). EBCDIC detection (`4C 6F A7 94`) reads through a
-  `BufferedReader` (8192 chars, `read1`/`fill`) over a CP037
-  `InputStreamReader`; an encoding from the declaration gets a plain
-  `InputStreamReader`. The decoder is `crate::java_charset`'s
-  `CharsetDecoder` for the name (`decoder::jdk_decoder`, `Charset.forName`
-  over every charset of the image's JDK), single-byte and multi-byte
-  alike.
+  entities. Every other encoding goes through `InputStreamReader`: see [`spec-java-charsets.md`](../clean-room/spec-java-charsets.md).
   Encoding detection: BOMs, UCS-4 (BE/LE; the unusual octet orders are
   fatal), UTF-16 without BOM, else UTF-8.
 - **`UCSReader`**: its byte buffer is per reader and persists across
   reads; an odd UCS-2 byte count makes the last character read a stale
   byte, which froe reproduces when this reader wrote it and refuses
   otherwise (the buffer then comes from an earlier parse).
-- **Buffers**: the document entity's 8192 characters and each internal
-  entity's 1024 come from a `ThreadLocal` pool in the image, so a read
-  past what this parse wrote would see an earlier parse's characters. froe
-  tracks a high-water mark per buffer and refuses such a read.
+- **Buffers**: see [`spec-jdk-xml.md`](../clean-room/spec-jdk-xml.md).
 - **Scanning** (`scanner.rs`, `markup.rs`, `document.rs`, `element.rs`):
   `XMLEntityScanner` (newline normalization at buffer boundaries,
   `scanContent`, `scanLiteral`, `scanData`, `skipString`, name limits),

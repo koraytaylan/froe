@@ -614,35 +614,10 @@ time and has no storage.
    keys, target = a new overflow node, builder = empty, count = 0.
 
 **Java hash-order emulation** (the order of values is content, so froe must
-reproduce it): `HashMap`/`HashSet` of `String` keys, Java 8+ semantics.
-
-* `hash(k) = h ^ (h >>> 16)`, `h = String.hashCode()` over UTF-16 code units
-  (`h = 31*h + c`, 32-bit wrapping).
-* Table size `n` is a power of two: `new HashMap<>(c)` allocates
-  `tableSizeFor(c)` (smallest power of two ≥ c, min 1) on the first put;
-  `new HashSet<>()` allocates 16. After an insertion makes `size >
-  0.75·n`, the table doubles. Inserting into a bucket that already holds 8
-  entries (so it would hold 9) triggers `treeifyBin`: if `n < 64` the table
-  doubles instead; otherwise the bucket becomes a red-black tree.
-* Iteration: buckets in ascending index `hash & (n-1)`; within a bucket,
-  insertion order of the surviving entries (appends at the tail; resizing
-  splits a bucket preserving relative order; removal unlinks; re-putting an
-  existing key keeps its position).
-* **Tree bins** (*correction, plan 0012*: formerly refused as
-  R-um-hash-order): a bucket that would hold a ninth entry in a table of
-  at least 64 becomes a red-black tree bin. Its iteration still follows
-  the entries' `next` links, with the balanced root moved to the front
-  (`moveRootToFront`) and each later insertion linked directly after its
-  tree parent (`putTreeVal`); the tree orders by spread hash, then by
-  `String.compareTo`. Two distinct strings never compare equal, so
-  `tieBreakOrder` (and with it `System.identityHashCode`) never decides an
-  order: the result is deterministic, and `crate::java_hash` replays it.
-  `MembershipWriter`'s first loop removes with `HashMap.remove` (which may
-  untreeify a shrunken bin or move its root); the chunk loop removes
-  through the iterator (`movable = false`, so the remaining keys keep
-  their link order). Pinned by the image's JDK 21.0.10 for a 60-ID map, a
-  150-ID map with an overflow chunk, and a 30-name impersonator set
-  (`users::tests::membership`, `users::tests::calls`).
+reproduce it): `crate::java_hash`, see [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md).
+Pinned by the image's JDK 21.0.10 for a 60-ID map, a 150-ID map with an
+overflow chunk, and a 30-name impersonator set (`users::tests::membership`,
+`users::tests::calls`).
 
 For an unchanged `rep:membersList`, `Tree.getChildren()` yields the stored
 child map's order (the segment `MapRecord` iteration order froe's reader

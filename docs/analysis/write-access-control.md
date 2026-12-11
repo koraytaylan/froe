@@ -357,14 +357,8 @@ per-session provider over the session root:
    written is that `HashSet`'s iteration order (the cached `LinkedHashSet`
    copy preserves it).
 
-Java's `HashSet` iteration order, which froe must reproduce: table size starts
-at 16 and doubles when an insertion makes the size exceed `0.75 × size` (13th
-element → 32, 25th → 64); a name lands in bucket `(h ^ (h >>> 16)) & (n − 1)`
-with `h = String.hashCode()` (UTF-16, 32-bit wrapping); iteration is by
-ascending bucket, and within a bucket by **insertion order** (resizing splits
-buckets preserving relative order; `removeAll` never shrinks the table).
-Treeification needs eight names in one bucket of a 64-bucket table and does
-not arise. Insertion order — the child enumeration order of
+Java's `HashSet` iteration order, which froe must reproduce: see [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md).
+Insertion order — the child enumeration order of
 `/jcr:system/rep:privileges` (no `:childOrder`: `rep:Privileges` is not
 orderable, so it is the segment child-map enumeration order) — matters only
 for names sharing a bucket.

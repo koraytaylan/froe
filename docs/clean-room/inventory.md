@@ -1,6 +1,11 @@
 # Clean-room inventory: OpenJDK-derived code in froe
 
 Status: dirty-room analysis of `develop` at `d9e31da` (2026-12-10).
+**Programme complete** (close-out audit of `develop` at `2f6157fc`,
+2026-12-11; §7). Every R-row is closed: its code is deleted or replaced by
+its package's reviewed clean-room rewrite. The quarantined `docs/analysis`
+sections (§4) are withdrawn. The whole-programme interop run is pending; the
+coordinator records its result.
 Audience: the project owner and the clean-room coordinator. **Implementers
 must not read this file's "JDK origin" column as a design hint. They work only
 from the `spec-*.md` files, `process.md`, public documentation and black-box
@@ -29,6 +34,10 @@ Unless a path starts with `crates/` or `tests/`, it is relative to
 * `HX` = `index/lucene/analysis/custom/filters/compound/hyphenation/xml`
 
 ## 1. GPL-derived entries (rewrite)
+
+**Closed (2026-12-11).** All rows below, R23b, R29b, R35b, R41b, R57 and
+R58 included, were cut over and rewritten (§7.1). The paths are kept as a
+record; several were deleted and later re-added by the clean-room rewrite.
 
 Line counts are approximate. "Crate?" asks whether a permissively licensed
 crate reproduces the exact Java behaviour.
@@ -195,6 +204,10 @@ through the public API when the consuming module is rewritten.
 
 ## 4. Quarantine: documents implementers must not read
 
+**Withdrawn at close-out (2026-12-11, process.md §5 step 4).** The whole-file
+entries below are now one-line pointers to their spec, and each listed section
+is deleted or replaced by a one-line pointer. The list is kept as a record.
+
 Extracted from JDK source:
 
 * `docs/analysis/java-regex.md`: whole file (pseudo-code with JDK internal names; §10 prescribes a "structural port").
@@ -314,3 +327,76 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
      Felix code, public standards, the Javadoc or probe data. The `Integer.parseInt`
      copies in `tika/javanum/mod.rs` and `tika/odf/support.rs` are independent in
      structure, so they are not R-entries.
+
+## 7. Close-out audit (2026-12-11)
+
+Dirty-room analyst, on `develop` at `2f6157fc`.
+
+### 7.1 R-rows
+
+* **Paths.** Every R-row path that is gone has a deletion commit. Every R-row path that exists was either deleted by its cut-over and re-added by the rewrite, or rewritten in place by its package. The in-place rewrites are `java_hash.rs`, `java_hash/concurrent_set.rs` and `java_hash/immutable_set.rs` (WP3), and `java_charset/mod.rs` and `java_charset/stream.rs` (WP4a).
+* **Partial-function rows.** R27, R28/R29, R41/R41b/R42, R44, R53, R23b, R29b, R35b, R57 and R58: the cut functions are gone or replaced by the reviewed rewrites.
+* **Removed lines that survive.** For each cut-over or rewrite commit, every removed line of 40 or more characters that still appears verbatim in the tree was checked. Every survivor falls into one of these groups:
+  * public API signatures rebuilt from callers;
+  * observable Java, zlib, libjpeg or LittleCMS messages;
+  * constants fixed by a standard or a spec (Unicode general categories, the UTF-16 surrogate formula, civil-date arithmetic, JPEG limits);
+  * the generated-file headers of permissive data;
+  * test-harness code;
+  * generic Rust idiom.
+
+  None is a leftover of an old port.
+
+### 7.2 Recursive leftover check
+
+The check covered `crates/`, `docs/` and `scripts/`. It looked for:
+
+* the JDK-private identifiers that the similarity reviews listed, in both their Java and snake-case forms;
+* the module paths that the cut-overs deleted;
+* comments citing JDK source files, `jdk21u` paths or line numbers.
+
+**No region needs an independent rewrite.**
+
+Hits outside `docs/clean-room/` and the withdrawn analysis sections, all benign:
+
+* **Data and fixtures.** JDK class names appear in recorded image data (`osgi-classes.txt`, `jrt/listing.txt`) and in Unicode character names.
+* **Ordinary words.** Some clean-room names coincide with ordinary words, for example `last_strong` in `java/bidi/sequence.rs`, a UAX #9 term, and `default_century_start` in `tika/javatime/date_format.rs`.
+* **Build facts.** `tika/pdf/filter/dct/lcms/number.rs` names the LittleCMS compile flags from the JDK's makefile (a build fact, not code).
+* **Test inputs.** `GenPdfDct.java` and `pdf-dct/README.md` name a test ICC profile from the JDK's test tree as a probe input.
+
+Follow-ups for the coordinator (none is port code):
+
+1. **Comments that cite the withdrawn whole-file documents.** These comments name `docs/analysis/java-regex.md` or `java-charsets.md`, which are now pointer stubs. Each should cite `spec-java-regex.md` or `spec-java-charsets.md` instead. The sections map as follows:
+   * java-regex §1.2 and "site B" → spec §1;
+   * §5.9 → spec §6.9;
+   * §9 → spec §9;
+   * §12 → spec §10.
+
+   The comments are in:
+   * `writer/content_edit/session/constraints.rs`;
+   * `LA/custom/filters/java_pattern.rs` (two);
+   * `index/lucene/documents/name_pattern.rs`;
+   * `index/value_pattern.rs`;
+   * `crates/froe-cli/tests/interop/content_edit_session.rs`;
+   * fixtures `lucene-custom-analysis/families_pattern_bounds.py`, `java-regex-matcher/README.md` and `MatcherVectors.java` (two), `java_charset/README.md`, and `tika/xml/README.md`.
+2. **Dirty-room generators not listed in §4.** These reflect on `jdk.internal.icu.impl.UBiDiProps` to dump bidi classes (data: kept):
+   * `tests/fixtures/tika/generator/PdfBidiVectors.java` (its `tables` mode);
+   * `PdfFontDataTables.java`;
+   * `PdfFontDataVectors.java`.
+
+   `PdfBidiVectors.java`'s header still describes "froe's port of `java.text.Bidi`", and its `tables` mode writes tables for the deleted R30 port; only its `vectors` mode still feeds `pdf-text/bidi-vectors.txt`. Treat all three as dirty-room tools. Drop or annotate the stale `tables` mode.
+3. **Unused export flags.** `tests/fixtures/lucene-custom-analysis/run.sh` still passes `--add-exports`/`--add-opens` for `jdk.internal.icu.*`, `sun.text` and `sun.util.locale.provider`. No source in that directory uses them any more, so they can be dropped.
+4. **Historical plan.** `docs/plans/0012-complete-content-edits/tasks/1201-implement-java-regex.md` and `SCOPE.md` still name `regex/parser.rs` and `java-regex.md`. Left as they are.
+
+### 7.3 Quarantined documents
+
+Every §4 entry is handled:
+
+* **Whole files.** `java-regex.md`, `java-charsets.md` and `lucene-collation.md` are now one-line pointer stubs, and the links to them in `docs/` point to the specs.
+* **Partial sections** are replaced by pointers in these files:
+  * `zlib-deflate.md`, `tika-zipdocs.md`, `lucene-thai-word-filter.md` and `lucene-language-thai.md`;
+  * `lucene-language-stemmers.md`, `lucene-language-hunspell.md` and `lucene-custom-analysis.md`;
+  * `tika-xml.md`, `tika-docs.md`, `tika-media.md` and `tika-parsers.md`;
+  * the HashMap paragraphs of `write-session-semantics.md`, `write-registration-and-blobs.md`, `write-user-management.md`, `write-index-lifecycle.md`, `write-access-control.md` and `lucene-4-7-codec.md`.
+* **Already rewritten by their packages:** `index-lucene-storage.md` ~l.118–130, the `HashMap` line of `tika-media.md`, and the hash-set and DCT-gap lines of `tika-parsers.md`.
+
+`docs/` has no dangling relative links or anchors.

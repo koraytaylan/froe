@@ -2046,11 +2046,8 @@ statistics.
 **The table's order is the iteration order of a `HashSet<Long>`**:
 `uniqueValues.toArray()`, where `uniqueValues` was filled by `add(v)` in
 document order, a missing value added as 0. The API leaves that order
-unspecified, but JDK 21's `HashMap` fixes it: by bucket of
-`spread(Long.hashCode(v))`, where `Long.hashCode` is `(int)(v ^ (v >>> 32))`;
-within a bucket by insertion as every resize reshaped it; and a bucket of
-nine or more values in a table of 64 or more buckets becomes a tree bin
-ordered by hash, then `Long.compareTo`. A value's ordinal is its position in
+unspecified, but JDK 21's `HashMap` fixes it ([`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md)).
+A value's ordinal is its position in
 that array. froe replays the set (`crate::java_hash::JavaHashSet<i64>`) and
 writes Lucene's table and ordinals byte for byte;
 `fixtures/lucene-4-7-table-compressed` is Lucene's own output for a field of

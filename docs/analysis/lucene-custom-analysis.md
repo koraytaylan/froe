@@ -187,7 +187,7 @@ Core and lists: `lowercase`, `stop` (`words`, `format` `wordset`/`snowball`,
 `commongrams`, `commongramsquery`, `synonym`, `worddelimiter`,
 `dictionarycompoundword`, `hyphenationcompoundword`, `thaiword`
 ([`lucene-thai-word-filter.md`](lucene-thai-word-filter.md)),
-`collationkey` ([`lucene-collation.md`](lucene-collation.md)), `stemmeroverride` (§8), `patternreplace` and `patterncapturegroup`.
+`collationkey` ([`spec-java-collator.md`](../clean-room/spec-java-collator.md)), `stemmeroverride` (§8), `patternreplace` and `patterncapturegroup`.
 
 Behaviours worth knowing:
 
@@ -207,12 +207,12 @@ Behaviours worth knowing:
   inner `CodepointCountFilter(minGram, MAX)` drops short tokens first.
 * `keywordmarker`'s `pattern` is `Pattern.compile(p)`, or with
   `CASE_INSENSITIVE | UNICODE_CASE` under `ignoreCase`, through froe's
-  `java.util.regex` port ([`java-regex.md`](java-regex.md)); a syntax error
+  `java.util.regex` port ([`spec-java-regex.md`](../clean-room/spec-java-regex.md)); a syntax error
   surfaces as the raw `PatternSyntaxException` (not wrapped: it is not an
   `IOException`). The term is matched as UTF-16, unpaired surrogates
   included.
 * The pattern components run a reused `java.util.regex.Matcher` exactly as
-  Lucene does ([`java-regex.md`](java-regex.md) §12): `patternreplace`
+  Lucene does ([`spec-java-regex.md`](../clean-room/spec-java-regex.md) §10): `patternreplace`
   (`replace` `all` or `first`, a missing `replacement` is empty) rewrites a
   term only when it has a match; `patterncapturegroup` stacks every
   non-empty group capture of every match on the token (increment 0, in
@@ -223,7 +223,7 @@ Behaviours worth knowing:
   trailing `\`) throws Java's `IllegalArgumentException` or
   `IndexOutOfBoundsException` from the first value with a match.
 * `\b{g}` after a lookahead reached the end reads past the matched text
-  ([`java-regex.md`](java-regex.md) §5.9), and the text's own `charAt`
+  ([`spec-java-regex.md`](../clean-room/spec-java-regex.md) §6.9), and the text's own `charAt`
   throws: `pattern` (tokenizer) and `patternreplace` (char filter) match a
   `StringBuilder`, so `StringIndexOutOfBoundsException: Index n out of
   bounds for length n` (`n` the text's length); `patternreplace` (filter)
@@ -270,31 +270,10 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   with U+FFFD. The port reaches those through the `JavaCharsets` trait
   (`custom/charsets/`), implemented by `crate::java_charset::JdkCharsets`:
   every one of the image's 173 charsets, decoded as `InputStreamReader`
-  decodes ([`java-charsets.md`](java-charsets.md)). A whole-stream decode
+  decodes ([`spec-java-charsets.md`](../clean-room/spec-java-charsets.md)). A whole-stream decode
   is what Xerces' reads give for every decoder that keeps its state across
   reads, which is all of them but `x-JISAutoDetect`.
-* **The JDK's reader's reads** (`xml/java_reads.rs`). `StreamDecoder`
-  is followed over Xerces' `RewindableInputStream`, one
-  `read(ch, offset, length)` per load: its 8192-byte buffer refills when
-  the decoder underflows and either nothing was decoded yet or
-  `available()` says more is ready (the sniffed bytes left; then nothing
-  until the declaration is read; then the bytes left), and a one-character
-  read reads two and keeps one. An encoding the input source names makes
-  the entity read in chunks from the start (`ScannedEntity.mayReadChunks`),
-  the stream's first read still 28 bytes, so the first load already fills
-  the buffer. Where the loads end shows in the name limit's length.
-  `x-JISAutoDetect` copies leading ASCII, then trial-decodes what the
-  read meeting the first non-ASCII byte (or ESC) holds as ISO-2022-JP,
-  EUC-JP and `Shift_JIS`, preferring the one that reads further, then
-  `looksLikeJapanese`: a cut after the first byte of a pair can turn
-  EUC-JP into `Shift_JIS`. The port parses with the whole-stream decode;
-  when a reader's reads give other characters, it parses again with what
-  they gave (`hyphenation::load`), keyed by the reader's occurrence (the
-  how-manieth cut-dependent reader the parse opened), not by its bytes:
-  two readers of one stream can decide differently. The runs settle: up
-  to the first reader whose reads diverge a run is Java's parse, so the
-  next one reads that reader as Java does and diverges, if at all, at a
-  later one; a parse opens finitely many readers. Nothing is refused.
+* **The JDK's reader's reads**: see [`spec-java-charsets.md`](../clean-room/spec-java-charsets.md) §2.4.
 * **Where a reader error surfaces.** `RewindableInputStream` first returns
   the sniffed bytes (4 minus any byte order mark; 3 for UTF-8, 4 for UTF-16
   and UCS with an argument, otherwise 0), then reads 28 bytes, then one
@@ -423,86 +402,8 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
   declarations and after `]` it has no location. An undeclared parameter
   entity reference between declarations is skipped; one in an entity
   value is `PEReferenceWithinMarkup`.
-* **System identifiers** (`xml/system_id.rs`, `xerces_uri.rs`,
-  `java_uri.rs`). `setupCurrentEntity` opens what
-  `expandSystemId(id, base, false)` gives, which tries in turn:
-  * Xerces' `URI` (`new URI(id, true)`, the base made absolute against
-    `user.dir`, `absolutize` with its `.`/`..` removal); an identifier with
-    a scheme of two or more letters stays as it is;
-  * when Xerces rejects the identifier (or the base), `java.net.URI`:
-    non-ASCII characters other than space separators and controls are
-    taken, `resolve` normalizes the path (redundant `/` dropped), and the
-    empty authority disappears (`file:/opt/sling/é.dtd`). A base Xerces
-    rejects there escapes as `URI$MalformedURIException`;
-  * when `java.net.URI` rejects it too, `fixURI` (spaces as `%20`, `C:x` as
-    `/C:x`, `//x` as `file://x`) and Xerces' `new URI(base, id.trim())`;
-  * otherwise the identifier unchanged.
-
-  The resolver of `PatternParser` sees the expanded identifier: the
-  DOCTYPE's as above, a declared entity's as the DTD scanner expanded it
-  (`XMLEntityStorage.expandSystemId(id, base)`: an identifier Xerces
-  parses alone stays, else its `fixURI`, which keeps spaces, against the
-  base, `user.dir` as the path `/opt/sling/` and a base Xerces rejects
-  taken as a `file` URI's path; else unchanged). `new URL` then fails
-  with `MalformedURLException: no protocol: …` for an identifier left
-  without a valid protocol.
-
-  The expanded identifier is opened as `new URL(id).openConnection()`
-  opens it (`xml/url.rs`): the spec trimmed, an optional `url:`, the
-  protocol, the reference after `#`, then the handler's `parseURL` with
-  its exceptions as `new URL` wraps them (`Invalid authority field`,
-  `Invalid host`, a port's `NumberFormatException` (`Error at index …`),
-  `Invalid port number`). A `file:` URL's query starts at its first `?`;
-  its path is decoded by `ParseUtil.decode` (`Malformed escape pair: …`,
-  `Error decoding percent encoded characters`, a sign accepted in an
-  escape), a NUL in it is `FileNotFoundException: Invalid file path`, and
-  an empty path ` (No such file or directory)`. `mailto:` fails with
-  `No email address` (blank address) or `UnknownServiceException: protocol
-  doesn't support input`; `jmod:` with `no !/ found in url spec:…` or
-  `Can't connect to jmod URL`; `jar:` parses as `jar.Handler` does
-  (`Nested JAR URLs are not supported`, `no !/ in spec`, `invalid url: …`
-  around the inner URL's exception; a relative `url:jar:…` spec meets the
-  missing context's `null` file, an NPE).
-  * `jrt:` (`xml/jrt.rs`) reads the image JDK's module image as
-    `JavaRuntimeURLConnection` does: a path not starting with `/` is
-    `MalformedURLException: <url> missing path or /`, a path without a
-    resource name `IOException: cannot connect to jrt:/<module>`, the name
-    is `ParseUtil.decode`d, and a name the image lacks (looked up exactly)
-    is `IOException: <module>/<name> not found`. `data/image/jrt/` lists
-    the 28,446 resources and carries each as `data/image/files/` carries a
-    file (4.18 MB; 222 whole).
-  * `jar:` (`xml/jar.rs`) splits its spec at the first `!/` into the jar
-    file's URL and the decoded entry name, then opens the jar file. A
-    local `file:` one is `new JarFile(new File(decoded getFile()))` on the
-    image's file system: a missing path is
-    `NoSuchFileException: <path>`, a file on the way
-    `FileSystemException: <path>: Not a directory`, a directory
-    `FileNotFoundException: <path> (Is a directory)`, and a file the zip
-    check rejects (`zip END header not found`) as `data/image/jar/opens.txt`
-    records for each of the 712 file paths the image ships (310 open as
-    zip files). An archive that opens, without an entry name, is
-    `IOException: no entry name specified`. A jar file over the network,
-    or copied from another URL into a temporary file, is decided.
-
-  The grammar's own identifier expands against
-  `user.dir`, fixed to `/opt/sling`, the Sling process's working directory
-  in the pinned image, so the grammar is read as Oak reads it there,
-  wherever froe runs.
-* **The image's files.** The external subset (unless Lucene's resolver
-  maps it to the bundled DTD) and external entities are opened as a
-  `file:` URL (or the jar file of a `jar:` URL) opens in the Sling
-  process (uid 999, gid 999, no further groups). `custom/image.rs` answers from the image's file system, shipped
-  as data (`custom/data/image/`, see its README); the same model answers
-  `mapping`'s `File.exists`:
-  * the walk is the kernel's: search permission on each directory,
-    symbolic links followed (at most 40), and `..` taken physically;
-  * a file gives its bytes;
-  * a directory gives `FileURLConnection`'s listing: its names sorted by
-    the `en_US` collator, each followed by `\n`, as UTF-8;
-  * a failure throws `FileNotFoundException: <path> (No such file or
-    directory | Permission denied | Not a directory)`, unwrapped by
-    `PatternParser`. The path is `java.io.File`'s normalized path, decoded
-    from the URL's path without its query and reference.
+* **System identifiers** and the URLs that open them: see [`spec-java-net-uri-url.md`](../clean-room/spec-java-net-uri-url.md).
+* **The image's files**: see [`spec-java-net-uri-url.md`](../clean-room/spec-java-net-uri-url.md).
 * **External entities.** An external entity is set up as the document is
   (sniffing and its reader); a UCS-4 byte order `createReader` does not
   support is reported at the referring entity's position, the new entity
@@ -557,18 +458,10 @@ uses the image's JDK 21 JAXP (`com.sun.org.apache.xerces.internal`);
     serves them from the `URLStreamHandlerService`s the running
     framework's bundles register, which the deployment installs (a plain
     JVM reports `unknown protocol`).
-  * An odd-length UCS-2 stream whose pairing byte this reader never
-    wrote (its odd byte in the reader's first full read). Its buffer comes
-    from the thread-local `BufferAllocator`, which hands back the
-    8192-byte buffer the previous reader on the thread returned (zeros
-    only for a thread's first). Which parse ran last on the thread is the
-    Sling process's history, not the grammar's.
+  * An odd-length UCS-2 stream whose pairing byte this reader never wrote: see [`spec-jdk-xml.md`](../clean-room/spec-jdk-xml.md).
   * Directory listings with names of equal collation key, whose order the
     file system decides.
-  * A `jar:` URL whose jar file is not a local `file:` one:
-    `URLJarFile.retrieve` copies its stream into a temporary file
-    (`java.io.tmpdir`, the deployment's file system) and opens that. An
-    exception opening the stream is reproduced.
+  * A `jar:` URL whose jar file is not a local `file:` one: see [`spec-java-net-uri-url.md`](../clean-room/spec-java-net-uri-url.md).
   * The bundled DTD as a general entity in content, or any error inside
     it. Felix 7.0.5 gives it the system identifier
     `bundle://<uuid>_115.0:1/org/apache/lucene/analysis/compound/hyphenation/hyphenation.dtd`
@@ -750,15 +643,8 @@ filter, or the Dutch stemmer with `DEFAULT_STEM_DICT` (the only constructor
 Oak calls, since `DutchAnalyzer` is not a `StopwordAnalyzerBase` and its
 `stopwords` child is ignored) and no lower-case filter. Both stemmers skip
 keyword tokens and lower-case with `String.toLowerCase` (`İ` to `i̇`; `Σ`
-to `ς` when final in its word). Final sigma follows
-`ConditionalSpecialCasing.isFinalCased`, whose word boundaries come from
-`BreakIterator.getWordInstance(locale)`: for `fr_FR` and `nl_NL` the
-image's JDK returns a `RuleBasedBreakIterator` over `java.base`'s
-`WordBreakIteratorData`, which the Thai filter's rule engine runs without
-a dictionary (the bytes were in `custom/data/jdk/` until WP8, which
-replaced both with `crate::java::break_iterator` and `java/casing.rs`). `String.toLowerCase`
-and the word boundaries are checked against the image over 4931
-capital-sigma contexts (`lower-case-sigma.vectors.txt`). The Dutch
+to `ς` when final in its word; see
+[`spec-java-string-character.md`](../clean-room/spec-java-string-character.md)). The Dutch
 stemmer throws `java.lang.StringIndexOutOfBoundsException: Index 0 out of
 bounds for length 0`, without a cause, on an empty term (`storeYandI`'s
 `sb.charAt(0)`), and `DutchStemFilter` lets it through, as the port does;
@@ -794,7 +680,7 @@ Hunspell affix condition alike. What is refused:
   that happens depends on the thread's stack size (`-Xss`; 1024 KiB in the
   image), the stack the caller already used, and whether the JIT has
   compiled the frames, so no port can know it
-  ([`java-regex.md`](java-regex.md) §9: thresholds differ up to sixfold
+  ([`spec-java-regex.md`](../clean-room/spec-java-regex.md) §9: thresholds differ up to sixfold
   between two JVMs of one version). `crate::regex` counts the JDK's
   recursion and refuses beyond `Limit::MAX_DEPTH` (1 000 active node calls)
   or `Limit::MAX_NESTING` (100 nested groups or classes), conservatively
@@ -804,7 +690,7 @@ Hunspell affix condition alike. What is refused:
   backtracking however long it takes, as the image does (`.*a.*a.*a.*b`
   on 600 `a`s: `false` after 129 s), since a slow match is a finite
   computation Java finishes, not a decided case
-  ([`java-regex.md`](java-regex.md) §9). Reading `\b{g}` past the end is
+  ([`spec-java-regex.md`](../clean-room/spec-java-regex.md) §9). Reading `\b{g}` past the end is
   not refused (§3). A Hunspell affix condition past the same bounds is
   refused alike (`an_affix_condition_past_the_bound_is_refused_as_undecidable`).
 * **Classes whose static initialiser fails in the image** (§7): 52 JDK
@@ -927,13 +813,7 @@ part-A reader fails on the second byte, so later bytes never matter.
 
 **Classes** (`Class.forName(name, true, loader)`). These steps run in order:
 
-1. The JVM rejects the name before any loader sees it:
-   - a name holding `/`;
-   - a name that is not a valid binary name once dots become slashes (an
-     empty segment, `;`, `[` or a `.` at the start, a malformed array
-     descriptor, more than 255 dimensions);
-   - a name longer than 65,535 bytes in modified UTF-8. The message is cut
-     to HotSpot's 1,023-byte buffer.
+1. The JVM rejects some names before any loader sees them: see [`spec-jdk-classloading.md`](../clean-room/spec-jdk-classloading.md).
 2. An array of primitives loads. An array of `L…;` loads its element without
    initialising it.
 3. The loader checks the following, in order:

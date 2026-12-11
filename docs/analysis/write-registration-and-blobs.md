@@ -90,25 +90,7 @@ computes `M` from the map it writes for the `after` state.
 
 ### 0.3 Hash-set and hash-map order `H(cap, insertion)`
 
-`java.util.HashMap`/`HashSet` iterate buckets in ascending index
-`(h ^ (h >>> 16)) & (cap − 1)` with `h = String.hashCode()`; within a bucket,
-in insertion order. Resizes split buckets preserving relative order, and the
-copy constructor inserts in source iteration order, so the in-bucket order is
-always first-insertion order. The one exception is a *treeified* bin (a bucket
-reaching 9 entries in a table of at least 64): `TreeNode.putTreeVal` links a
-new node after its tree parent, not at the end. froe must refuse, naming
-**R-hash-order**, if any bucket of a set or map it simulates would reach 9
-entries (never observed with real names, but not excluded by source).
-
-Capacities: `new HashMap<>()`/`new HashSet<>()` start at 16 and double while
-`size > 0.75·cap`; `SetUtils.toSet(T...)` (`oak-commons`
-`commons/collections/SetUtils.java`) presizes with
-`CollectionUtils.ensureCapacity(n) = 1 + (int)(n / 0.75f)`, i.e. table size
-`tableSizeFor(that)`, threshold `(int)(cap·0.75)`; the copy constructor
-`new HashMap<>(m)` sizes `tableSizeFor((int)(m.size()/0.75f + 1.0f))`. The
-final capacity is the smallest power of two ≥ the initial one with
-`size ≤ threshold(cap)` (`threshold(2) = 1`, `threshold(4) = 3`,
-`threshold(8) = 6`, then `0.75·cap`).
+`H(cap, insertion)` is the iteration order of a `java.util.HashMap`/`HashSet` of initial capacity `cap` filled in `insertion` order (`SetUtils.toSet(T...)` presizes with `CollectionUtils.ensureCapacity(n) = 1 + (int)(n / 0.75f)`): see [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md).
 
 ### 0.4 Empirical check
 
@@ -500,7 +482,7 @@ definition, `n = d/jcr:name`:
 
 **Loop 2** — iterate the type names again. The builder's names are now all in
 the modified map, so `ModifiedNodeState.getChildNodeNames` yields the
-`HashMap` copy's order: **`H`** with `cap = tableSizeFor((int)(N/0.75f + 1))`,
+`HashMap` copy's order: **`H`** of a `new HashMap<>(m)` copy,
 `N` the number of types, in-bucket order = loop-1 (`M`) order. For each:
 `mergeSupertypes(type)` then `ensureNtBase(type)`.
 

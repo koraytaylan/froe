@@ -301,14 +301,7 @@ Closed since the first port:
   behaves as follows:
   - JPX and JBIG2 fail (there is no ImageIO reader);
   - CCITTFax is ported;
-  - DCT is ported: PDFBox's `DCTFilter` over the JDK's `JPEGImageReader`
-    (its Java metadata parser and state machine) and libjpeg 6b, with an
-    embedded ICC profile through `LittleCMS` and the image's glibc 2.39
-    `exp`/`log`/`pow`/`log10` (both the FMA and the SSE2 builds). A
-    transform the two builds disagree on is the CPU's decision
-    (`Undecidable::Deployment`), and a corrupt profile that drives C past
-    a table reads earlier native allocations (`Undecidable::JvmHistory`);
-    no vector reaches either.
+  - DCT is ported: PDFBox's `DCTFilter` over the JDK's JPEG reader, see [`spec-java-imageio-jpeg.md`](../clean-room/spec-java-imageio-jpeg.md).
 
 What PDF still refuses:
 
@@ -660,17 +653,7 @@ every registered type (`mime` tests); the two stay separate.
 `crate::java_charset` is froe's one implementation of the image's JDK
 charsets (all 173), and every parser reaches it:
 
-- `JavaCharsets::decode` decodes a whole input; its production
-  implementation is `crate::java_charset::JdkCharsets`
-  (`CharsetDecoder.decode(ByteBuffer)` with `REPLACE`: one
-  `decode(in, out, true)`, `flush`, the output grown to `2n + 1` on
-  overflow). The PDF port uses it; the other parsers decode their fixed
-  names with `charsets::decode_fixed` or, the Xerces port, incrementally.
-- Xerces reads through `InputStreamReader`, so its chunking and error
-  positions depend on an incremental decoder: `xml::decoder`'s
-  `StreamDecoder` drives `java_charset`'s `CharsetDecoder` for whatever
-  charset the name resolves to (`Charset::for_name`), multi-byte ones
-  included.
+- `JavaCharsets::decode` and the Xerces port's incremental reads: see [`spec-java-charsets.md`](../clean-room/spec-java-charsets.md).
 
 The tests use `JdkCharsets` throughout. `fixtures/tika/charsets.txt` and
 `charset-decodes.txt` stay as cross-checks of it (the RTF tests), the
