@@ -152,6 +152,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1306/1318:** the real `nesting_depth`.
     - **1345:** automaton term enumeration for `Query::Regexp`.
     - **1351:** RegExp syntax validation, and building `Query::Regexp`.
+  - **From 1324 (`a09a4f7e`, `1b395206`):** XPath→SQL-2 conversion landed, passing Oak's 144 pre-optimisation vectors and 17 invalid vectors. It outputs `Vec<u16>`, which 1322 and 1338 must accept, and runs on a sized scoped thread. QL §7.10 is corrected.
+    - **Bounds, all placeholders for 1318 to measure in the image:**
+      - `CONVERTED_UNITS_LIMIT`, refused as `R-query-heap`. froe needs about 11 bytes per unit. 1318 measures the image heap's failure point for path-union blow-up, and sets the bound below it.
+      - `Settings::nesting_depth_limit`, for parser recursion.
+      - `TREE_DEPTH_LIMIT` = 100000, for left-deep `and`/`or` chains and `|` lists. Oak recurses over these in `Condition.toString`, `And/OrCondition.optimize`, `getCommonLeftPart` and `UnionStatement.toString`.
+    - **1318** also probes the `XMLChar` table assumption and the `No enum constant …Traversal` text.
+    - **1325:** call `Statement::recount` after rewriting. It owns depth checks on the trees it builds, including `getAllAndConditions`, `getMostSpecificNodeType` and `containsFullTextCondition`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
