@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::scoring::boolean'
-status: planned
-merged_as: ""
+status: done
+merged_as: "f351f5c2"
 ---
 # Score Boolean Queries
 
