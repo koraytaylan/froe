@@ -81,6 +81,15 @@ asynchronous one — and exits 0, 3 or 4 so a runbook can gate on it, a
 contract oak-run's `--index-consistency-check` never had. All three are
 read-only and take no lock. See the [index guide](docs/index.md).
 
+**Query a store as Oak would answer it (in progress).** `froe query` takes
+a JCR-SQL2, SQL or XPath statement and is built to return exactly what Oak
+1.90.0 returns to an admin session of the pinned Sling image — rows, order,
+columns, scores, excerpts, `EXPLAIN` text and exceptions — from the store's
+own indexes, read-only and without a lock. The command line, its text and
+JSON output and its exit codes are in place; until plan 0013 wires the
+engine, every statement is refused with `not-built` (exit code 4). See the
+[query guide](docs/query.md).
+
 **Read and fix one property without booting the instance.** `froe get`
 prints any node or property by path in a typed JSON form; `froe set`,
 `remove`, `move`, `copy` and `froe apply` (a batch of edits) change a
@@ -456,6 +465,10 @@ fn main() -> froe::Result<()> {
 * [`docs/index.md`](docs/index.md)
   — what an Oak index is in `froe`'s terms, the read-only index commands,
   and what `froe index check` proves, does not prove, and exits with.
+* [`docs/query.md`](docs/query.md)
+  — `froe query`: languages, options, the text and JSON output, exit codes,
+  what is assumed about Oak's JVM, deviations and refusals, and what is not
+  built yet.
 * [`docs/content-edits.md`](docs/content-edits.md)
   — reading by path with `froe get`, the edit commands and their batch
   format, what happens to indexes, and what is refused.
