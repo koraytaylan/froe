@@ -47,6 +47,22 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **`jcr:path` type:** `jcr:path` reaches JCR `Row.getValues()` as a `String`.
     - **When parse errors surface:** they surface at `execute()`, not `createQuery`.
     - **Fixture builders (1316):** must post `_charset_=UTF-8`, or non-ASCII values are stored as ISO-8859-1.
+  - **From 1306 (`b4a1a1c9`):** the model is frozen in `query/model/`.
+    - **Beyond § Interfaces:**
+      - `Option<PropertyType>`, where `None` means UNDEFINED, in `OrderEntry`, `PropertyRestriction`, `PROPERTY()` and `Cast`;
+      - `PropertyType` re-exported from `content::property`;
+      - `JavaBigDecimal` = `java_number::BigDecimal`;
+      - `BinaryReference`;
+      - the extra fields from QE §4.3 and Oak, listed in the commit;
+      - `Union.all`;
+      - `Settings::IMAGE`.
+    - **`JavaHashed` deferred to the owners of the behaviour it needs:**
+      - 1319 implements it for `PropertyValue` and `StaticOperand` (literal and bind variable).
+      - 1320 implements it for `Constraint` **and** `DynamicOperand`/`StaticOperand`'s text-hashed forms, as `InImpl` and the `IN`-list `HashSet` need.
+      - The exact Oak contracts are in the type docs.
+    - **Nesting:** `nesting_depth_limit` is a placeholder 256. 1318 measures each parser's real overflow depth in the image, and the parsers (1322, 1324, 1326, 1350, 1351) define what counts as nesting.
+    - **1321:** Oak's `sortOrder` gives 10 when `first == last` by reference.
+    - **1329/1330:** Oak's identity-hashed `HashSet<SelectorImpl>` and `HashSet<PropertyExistenceImpl>` may decide the order of `restrictPushDown`. Apply the identity-hash decision above.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
