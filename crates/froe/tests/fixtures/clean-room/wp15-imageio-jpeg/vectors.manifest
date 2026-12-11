@@ -1,0 +1,6 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE                OUTPUT                         ARGS
+ImageioJpegProbe.java  cases.tsv.gz
+ImageioJpegProbe.java  steps.tsv.gz                   steps
+ImageioJpegProbe.java  fuzz-seed-20261210.tsv.gz      fuzz 20261210 10000
