@@ -299,6 +299,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1322:** a named `SIMILAR(a.b, …)` builds a `fullTextSearch` in Oak's parser.
     - **1321:** the `cast('10' as string)` in `sql2_explain` filter text is `FilterImpl`'s own rendering.
     - **1375:** record in § Interfaces that `Display` is the AST text.
+  - **From 1321 (`0b7376eb`):** the selector filter landed (restrictions, the full QE §4.3 path-intersection table, lookups, `createFilter` steps 2/5, `copy_of`, Java string forms). Oak 1.90.0 has no range intersection; the task text was out of date.
+    - **Interface extension:** `PropertyRestriction.value_units` keeps lone-surrogate bounds exactly. Restrict methods take `&dyn BinaryContent` and are fallible; `Filter`/`PropertyRestriction` have a fallible `java_text` instead of `Display`.
+    - **1329 (`ComparisonImpl.restrict`):** pass `LikePattern` bounds through `restrict_property_units`.
+    - **1334/1365:** keep `Filter::java_text` as UTF-16 in plan text.
+    - **1357/1364:** reproduce Oak's NPE for `native_value` with a missing `first` (a join `EQUAL null` on a `native*` property).
+    - **1365:** `filter::type_sets` currently refuses registry read errors as `R-query-store-unreadable`; map them to Oak's error, as for 1335.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
