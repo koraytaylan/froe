@@ -216,6 +216,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1360:** use `search_collector`.
     - **1349:** fill `explanation.rs`.
     - **1375:** confirm that `FieldCache` un-inversion (sorting on an indexed field without doc values) is unreachable with Oak-written indexes; froe answers `Corrupt`. NaN bit patterns differ by processor but print as `NaN`.
+  - **From 1349 (`48601856`):** `IndexSearcher::explain` landed. All 2304 explanation rows (`ExplanationVectors.java`, `lucene-explanation-vectors.tsv`) match, including the sentinel hits. The image's locale is `en_US` and its time zone `Etc/UTC`; both are recorded in `docs/query.md`, QL §16 (corrected) and QI §6.7/§7/§9.2. QI §5.8 is extended.
+    - **1357/1365:** on a single-leaf sentinel hit, explain can raise `ArrayIndexOutOfBoundsException` (surfaced as `Corrupt("searcher misuse: …")`). In Oak it comes out of `loadDocs` before `convertToRow`. Reproduce what the query reports, and do not treat it as a corrupt index.
+    - **1375:**
+      - Settle the sentinel norms read for the TABLE/DELTA/GCD encodings.
+      - Add `explain`, `explain_weight` and `Display for Explanation` to ARCHITECTURE § Interfaces.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
