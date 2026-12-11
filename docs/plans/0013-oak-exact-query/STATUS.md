@@ -422,6 +422,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - **Hybrid tests:** a hybrid definition with both `:data` and property rows, from an Oak-written image fixture.
       - **Read limit:** a 110000-row test.
       - **Fixture:** give `nt:base` its `rep:primarySubtypes`.
+  - **From 1330 (`07dcb066`):** normalisation (`init`, `simplify`) and the OR→UNION alternative landed, matching 699 Oak vectors (`fixtures/query/sql2-normalise-vectors.txt`, generator `Sql2NormaliseVectors.java`) plus `SQL2OptimiseQueryTest` and `sql2_explain.txt`'s statements.
+    - **Fixed 1320's hashing:** the existence/inexistence `hashCode` uses the raw name, not the text.
+    - **Spec corrections:** QL §10.1/10.2/10.4 and QE §2.2.
+    - **Super-linear chains** answer at 3999 operators. An alternative over 4000 members is refused as `R-query-stack-depth` (the measured bound).
+    - **1338:**
+      - implement `OakNames` (expose `JcrPathParser.validate`);
+      - call `normalise::alternative` and `normalise::init`;
+      - raise `invalid_names` where Oak raises them (restrict or row evaluation);
+      - cover the `orToUnions` row expectations.
+    - **1338, must fix (not pinned):** froe normalises names in place, so a post-init `toString` would show Oak names where Oak shows the raw `{uri}` names. Keep the raw names in the AST text and normalise where Oak does, lazily. Also check existence hashes when an alternative's `init` shares nodes with the original.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
