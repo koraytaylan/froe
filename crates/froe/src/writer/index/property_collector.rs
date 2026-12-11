@@ -132,6 +132,21 @@ impl PropertyCollector {
         sink: &EntrySink,
         observer: &mut dyn ProgressObserver,
     ) -> Result<(CollectedEntries, WalkAccounting)> {
+        Self::collect_below(state_root, state_root, definition, sink, observer)
+    }
+
+    /// [`Self::collect`] over `owner`'s subtree of `state_root`, with every
+    /// path relative to `owner`: a nested definition's editor starts at
+    /// its owner with the path `/`, while its node-type predicate still
+    /// reads the node types of the whole state
+    /// (`write-index-lifecycle.md` §4.1).
+    pub fn collect_below(
+        state_root: &NodeState<'_>,
+        owner: &NodeState<'_>,
+        definition: &IndexDefinition,
+        sink: &EntrySink,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<(CollectedEntries, WalkAccounting)> {
         // Oak's own cycle builds the predicate from the state it indexes.
         let predicate = TypePredicate::new(state_root, &definition.property.declaring_node_types)
             .map_err(index_error_to_store_error)?;
@@ -149,7 +164,7 @@ impl PropertyCollector {
 
         let step = Step::new(COLLECT_STEP, WorkUnit::Nodes);
         observe(observer, &step, |observer| {
-            walk_visible(state_root, |node, path| {
+            walk_visible(owner, |node, path| {
                 accounting.nodes_visited += 1;
                 observer.step_advanced(count(accounting.nodes_visited as usize));
 

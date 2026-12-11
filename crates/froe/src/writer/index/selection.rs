@@ -27,6 +27,8 @@
 //!   right move is to leave Oak a definition with no hidden child, which its
 //!   own rule rebuilds from scratch.
 
+mod refusal;
+
 use crate::content::SegmentProvider;
 use crate::content::node::NodeState;
 use crate::index::definition::{IndexDefinition, IndexType};
@@ -72,299 +74,22 @@ pub struct SelectedIndex {
     pub definition: IndexDefinition,
     /// The definition node's record, read under the lock.
     pub definition_record: RecordIdentifier,
-    /// The state root's record, absent for a reset.
+    /// The state root's record, absent for a reset. The rules' node types
+    /// and the node-type predicate resolve against it.
     pub state_root: Option<RecordIdentifier>,
+    /// The definition's **owner** within that state — the node whose
+    /// `oak:index` holds it — absent for a reset. The state root itself
+    /// for a definition under `/oak:index`.
+    ///
+    /// Oak's editors for a definition start at its owner with the path
+    /// `/`, so every path a rebuild walks, filters and writes is relative
+    /// to this node (`write-index-lifecycle.md` §4.1).
+    pub owner_root: Option<RecordIdentifier>,
     /// Which state, and why.
     pub state: IndexingState,
 }
 
-/// Why a definition was not selected.
-///
-/// Every variant carries the path, because a refusal an operator cannot
-/// attribute is a refusal they will work around.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum SelectionRefusal {
-    /// A `lucene` definition selected with no binary-text policy. froe
-    /// extracts no binary text, so what a binary property contributes is
-    /// an operator's decision; the gate refuses rather than skipping,
-    /// because a rebuild that quietly left every binary out would be a
-    /// fulltext index that answers fewer queries than Oak's.
-    LuceneWithoutBinaryTextPolicy {
-        /// The definition.
-        path: String,
-    },
-    /// A `lucene` definition declaring something this plan does not
-    /// reproduce: a definition-level `valueRegex` Java cannot compile, a
-    /// property definition using
-    /// `function`, `dynamicBoost`, `useInSimilarity` or `similarityTags`,
-    /// a `compatVersion` of 1, a `maxFieldLength` of zero, a
-    /// consumer-registered analyzer, or one of the other constructs
-    /// `documents::rules` names.
-    LuceneDefinitionUnsupported {
-        /// The definition.
-        path: String,
-        /// What it declares, as the rules reader named it.
-        reason: String,
-    },
-    /// A `lucene` definition with no `async` property. Oak documents
-    /// `async` as required for a Lucene index and provides no oracle for
-    /// the synchronous case, so froe refuses rather than guessing which
-    /// state to build from.
-    LuceneSynchronous {
-        /// The definition.
-        path: String,
-    },
-    /// An `elasticsearch` definition: its data lives outside the repository.
-    ExternalIndex {
-        /// The definition.
-        path: String,
-        /// Its stored `type`.
-        index_type: String,
-    },
-    /// A `disabled` or `ordered` definition, which has no editor at all.
-    NoEditor {
-        /// The definition.
-        path: String,
-        /// Its stored `type`.
-        index_type: String,
-    },
-    /// A definition froe could not model.
-    Unmodellable {
-        /// The definition.
-        path: String,
-        /// What went wrong reading it.
-        reason: String,
-    },
-    /// A definition whose `PathFilter` Oak cannot construct. Oak's own cycle
-    /// skips such a definition when the filter throws, so Oak leaves its
-    /// `reindex` flag set and froe must not quietly succeed where Oak fails.
-    PathFilterUnconstructable {
-        /// The definition.
-        path: String,
-        /// Why the filter could not be constructed.
-        reason: String,
-    },
-    /// A regular expression of the definition that `java.util.regex` does
-    /// not compile — a property definition's `valuePattern`, a Lucene
-    /// definition's `valueRegex` or an `isRegexp` property name. Oak
-    /// compiles each while building the definition's editor
-    /// (`ValuePattern`'s constructor, `IndexDefinition`'s), unguarded, so
-    /// the `PatternSyntaxException` fails the cycle that would reindex it:
-    /// Oak cannot rebuild the definition, and neither does froe.
-    PatternSyntax {
-        /// The definition.
-        path: String,
-        /// The pattern and Java's exception, as the engine reported them.
-        reason: String,
-    },
-    /// A `lucene` definition Oak's own `LuceneIndexDefinition` throws on
-    /// while it is built — a setting it cannot convert
-    /// (`documents::definition_settings`), or a check its constructors
-    /// make. Oak's cycle builds that definition in `getIndexEditor`: an
-    /// `IllegalStateException` is caught by `IndexUpdate`, which skips the
-    /// definition and leaves its `reindex` flag set; anything else fails
-    /// the cycle. Either way Oak rebuilds nothing, and neither does froe.
-    OakCannotBuild {
-        /// The definition.
-        path: String,
-        /// The Java exception's simple name.
-        exception: String,
-        /// Its message.
-        details: String,
-    },
-    /// A counter that is also maintained synchronously. Its lane's replay
-    /// adds to what is there, so a counter rebuilt from the head and then
-    /// replayed would be doubled.
-    HybridCounter {
-        /// The definition.
-        path: String,
-        /// The lane it also names.
-        lane: String,
-    },
-    /// A definition carrying a composite-store mount's index data. A
-    /// rebuild replaces the hidden children it produces, so rebuilding one
-    /// of these would remove another mount's index — data froe did not
-    /// write and cannot rebuild.
-    MountFragmentPresent {
-        /// The definition.
-        path: String,
-        /// The mount-decorated hidden child that was found.
-        child_name: String,
-    },
-    /// A nested definition — one whose parent is not `/oak:index`. Oak
-    /// scopes it to the node holding its `oak:index` and runs a child cycle
-    /// whose paths are relative to that node. Refused, never approximated.
-    NestedDefinition {
-        /// The definition.
-        path: String,
-    },
-    /// A node that is not an `oak:QueryIndexDefinition`.
-    NotADefinition {
-        /// The node.
-        path: String,
-    },
-    /// The lane's checkpoint no longer exists, and `--from-head` was not
-    /// given.
-    DanglingLaneCheckpoint {
-        /// The definition.
-        path: String,
-        /// The lane it indexes on.
-        lane: String,
-        /// The checkpoint the lane names.
-        checkpoint: String,
-    },
-    /// The lane has no entry on `/:async` at all. Oak's first cycle treats
-    /// this like a lost checkpoint and diffs from the missing state, so it
-    /// is the same hazard under a different shape — and its own variant, so
-    /// an operator can tell them apart.
-    LaneAbsent {
-        /// The definition.
-        path: String,
-        /// The lane with no state.
-        lane: String,
-    },
-    /// A Lucene definition is parked on `async-reindex`, the lane an
-    /// out-of-band reindex moves a definition onto.
-    LuceneParkedOnTheReindexLane {
-        /// The definition.
-        path: String,
-    },
-    /// A lane is mid-run: `/:async/async-reindex` carries a checkpoint.
-    ReindexLaneInProgress {
-        /// The definition.
-        path: String,
-    },
-}
-
-impl SelectionRefusal {
-    /// The definition this refusal is about.
-    #[must_use]
-    pub fn path(&self) -> &str {
-        match self {
-            Self::LuceneWithoutBinaryTextPolicy { path }
-            | Self::LuceneDefinitionUnsupported { path, .. }
-            | Self::LuceneSynchronous { path }
-            | Self::ExternalIndex { path, .. }
-            | Self::NoEditor { path, .. }
-            | Self::Unmodellable { path, .. }
-            | Self::MountFragmentPresent { path, .. }
-            | Self::HybridCounter { path, .. }
-            | Self::PathFilterUnconstructable { path, .. }
-            | Self::PatternSyntax { path, .. }
-            | Self::OakCannotBuild { path, .. }
-            | Self::NestedDefinition { path }
-            | Self::NotADefinition { path }
-            | Self::DanglingLaneCheckpoint { path, .. }
-            | Self::LaneAbsent { path, .. }
-            | Self::LuceneParkedOnTheReindexLane { path }
-            | Self::ReindexLaneInProgress { path } => path,
-        }
-    }
-}
-
-impl std::fmt::Display for SelectionRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::LuceneWithoutBinaryTextPolicy { path } => write!(
-                formatter,
-                "{path} is a lucene definition and no binary-text policy was given; froe \
-                 extracts no binary text, so the run needs one before it can rebuild it"
-            ),
-            Self::LuceneDefinitionUnsupported { path, reason } => {
-                write!(formatter, "{path} cannot be rebuilt natively: {reason}")
-            }
-            Self::LuceneSynchronous { path } => write!(
-                formatter,
-                "{path} is a lucene definition with no async property, which Oak documents as \
-                 required and provides no oracle for"
-            ),
-            Self::ExternalIndex { path, index_type } => write!(
-                formatter,
-                "{path} is of type {index_type}, whose data lives outside the repository"
-            ),
-            Self::NoEditor { path, index_type } => write!(
-                formatter,
-                "{path} is of type {index_type}, which Oak has no editor for"
-            ),
-            Self::Unmodellable { path, reason } => {
-                write!(formatter, "{path} could not be read: {reason}")
-            }
-            Self::PathFilterUnconstructable { path, reason } => write!(
-                formatter,
-                "{path} has a path filter Oak cannot construct ({reason}), so Oak's own \
-                 cycle skips it and leaves its reindex flag set"
-            ),
-            Self::PatternSyntax { path, reason } => write!(
-                formatter,
-                "{path} cannot be rebuilt: {reason}; Oak's editor raises that \
-                 PatternSyntaxException while it is built, so Oak's own cycle fails on it too"
-            ),
-            Self::OakCannotBuild {
-                path,
-                exception,
-                details,
-            } if exception == "IllegalStateException" => write!(
-                formatter,
-                "{path} cannot be rebuilt: Oak's LuceneIndexDefinition throws {exception} \
-                 ({details}) while it is built, which IndexUpdate catches, so Oak's own cycle \
-                 skips it and leaves its reindex flag set"
-            ),
-            Self::OakCannotBuild {
-                path,
-                exception,
-                details,
-            } => write!(
-                formatter,
-                "{path} cannot be rebuilt: Oak's LuceneIndexDefinition throws {exception} \
-                 ({details}) while it is built, so Oak's own reindex fails on it too"
-            ),
-            Self::HybridCounter { path, lane } => write!(
-                formatter,
-                "{path} is a counter maintained both synchronously and on lane {lane}; \
-                 rebuilding it from either state and letting the other replay would \
-                 double every count"
-            ),
-            Self::MountFragmentPresent { path, child_name } => write!(
-                formatter,
-                "{path} carries {child_name}, a composite-store mount's index data that \
-                 a rebuild would remove and cannot reproduce"
-            ),
-            Self::NestedDefinition { path } => write!(
-                formatter,
-                "{path} is nested under a content node rather than /oak:index; Oak runs \
-                 a child cycle whose paths are relative to that node"
-            ),
-            Self::NotADefinition { path } => {
-                write!(formatter, "{path} is not an oak:QueryIndexDefinition")
-            }
-            Self::DanglingLaneCheckpoint {
-                path,
-                lane,
-                checkpoint,
-            } => write!(
-                formatter,
-                "{path} indexes on lane {lane}, whose checkpoint {checkpoint} no longer \
-                 exists; rerun with --from-head to authorize a rebuild from the head"
-            ),
-            Self::LaneAbsent { path, lane } => write!(
-                formatter,
-                "{path} indexes on lane {lane}, which has no state on /:async; rerun \
-                 with --from-head to authorize a rebuild from the head"
-            ),
-            Self::LuceneParkedOnTheReindexLane { path } => write!(
-                formatter,
-                "{path} is a lucene definition parked on the async-reindex lane, which no \
-                 ordinary indexing cycle maintains; restore the lane it belongs on before \
-                 rebuilding it"
-            ),
-            Self::ReindexLaneInProgress { path } => write!(
-                formatter,
-                "{path} is parked on the async-reindex lane and that lane has a \
-                 checkpoint, so a reindex is already in progress"
-            ),
-        }
-    }
-}
+pub use refusal::SelectionRefusal;
 
 /// What a selection produced.
 pub struct Selection {
@@ -410,7 +135,21 @@ pub fn select(
         selected: Vec::new(),
         refused: Vec::new(),
     };
-    for info in &inventory.indexes {
+    // A named definition the enumeration did not list is read at its path,
+    // as `froe index definitions --index` reads one: Oak's index path
+    // service lists nested definitions only when the `nodetype` index
+    // declares `oak:QueryIndexDefinition`, and Sling's does not — while
+    // Oak's own cycle rebuilds a flagged nested definition whatever that
+    // service would list.
+    let unlisted = unlisted_named_definitions(&head_root, inventory, options)?;
+    let named_extra = crate::index::inventory::IndexInventory::collect_selected(
+        provider,
+        super_root,
+        &unlisted,
+        &mut crate::progress::DiscardedProgress,
+    )
+    .map_err(index_error_to_store_error)?;
+    for info in inventory.indexes.iter().chain(&named_extra.indexes) {
         // An explicitly named definition is always answered — with a
         // selection or with a refusal naming it. An unnamed run considers
         // only what Oak's own cycle would: the flagged definitions.
@@ -466,6 +205,13 @@ pub fn select(
             options,
         )? {
             Ok((state, state_root)) => {
+                let owner_root = match owner_in_state(provider, &definition, &state, state_root)? {
+                    Ok(owner_root) => owner_root,
+                    Err(refusal) => {
+                        selection.refused.push(refusal);
+                        continue;
+                    }
+                };
                 let Some(node) = descend(&head_root, &definition.path)? else {
                     selection.refused.push(SelectionRefusal::Unmodellable {
                         path: definition.path.clone(),
@@ -479,14 +225,99 @@ pub fn select(
                     definition_record: node.record_identifier(),
                     definition,
                     state_root,
+                    owner_root,
                     state,
                 });
             }
             Err(refusal) => selection.refused.push(refusal),
         }
     }
-    answer_every_named_path(&head_root, inventory, options, &mut selection)?;
+    answer_every_named_path(&head_root, inventory, &named_extra, options, &mut selection)?;
     Ok(selection)
+}
+
+/// The owner path of a definition: the node whose `oak:index` child holds
+/// it, `""` for the content root. `None` when its parent is not named
+/// `oak:index`.
+fn owner_path(definition_path: &str) -> Option<&str> {
+    let (parent, _) = definition_path.rsplit_once('/')?;
+    let (owner, container) = parent.rsplit_once('/')?;
+    (container == crate::index::INDEX_DEFINITIONS_NAME).then_some(owner)
+}
+
+/// The definition's owner within the state it is rebuilt from.
+///
+/// Oak's editors for a definition at `<owner>/oak:index/<name>` are
+/// created at the owner's `IndexUpdate` and start with the path `/`, so a
+/// rebuild walks the owner's subtree of the state and every path it
+/// filters and writes is relative to the owner. A reset walks nothing.
+fn owner_in_state(
+    provider: &dyn SegmentProvider,
+    definition: &IndexDefinition,
+    state: &IndexingState,
+    state_root: Option<RecordIdentifier>,
+) -> crate::Result<std::result::Result<Option<RecordIdentifier>, SelectionRefusal>> {
+    let Some(state_root) = state_root else {
+        return Ok(Ok(None));
+    };
+    let Some(owner) = owner_path(&definition.path) else {
+        return Ok(Err(SelectionRefusal::OutsideAnIndexContainer {
+            path: definition.path.clone(),
+        }));
+    };
+    let root = NodeState::new(provider, state_root);
+    match descend(&root, owner)? {
+        Some(node) => Ok(Ok(Some(node.record_identifier()))),
+        None => Ok(Err(match state {
+            IndexingState::LaneCheckpoint { checkpoint, .. } => {
+                SelectionRefusal::OwnerAbsentFromState {
+                    path: definition.path.clone(),
+                    owner: owner.to_owned(),
+                    checkpoint: checkpoint.clone(),
+                }
+            }
+            _ => SelectionRefusal::Unmodellable {
+                path: definition.path.clone(),
+                reason: format!("its owner {owner} is not in the head"),
+            },
+        })),
+    }
+}
+
+/// The named paths the enumeration did not list that hold a definition
+/// node, in the order they were named.
+fn unlisted_named_definitions(
+    head_root: &NodeState<'_>,
+    inventory: &IndexInventory,
+    options: &SelectionOptions,
+) -> crate::Result<Vec<String>> {
+    let mut unlisted = Vec::new();
+    for requested in &options.requested_paths {
+        if inventory.indexes.iter().any(|info| &info.path == requested)
+            || unlisted.contains(requested)
+        {
+            continue;
+        }
+        let Some(node) = descend(head_root, requested)? else {
+            continue;
+        };
+        if is_query_index_definition(&node)? {
+            unlisted.push(requested.clone());
+        }
+    }
+    Ok(unlisted)
+}
+
+/// Whether a node's primary type is `oak:QueryIndexDefinition`, which is
+/// what Oak's index path service enumerates.
+fn is_query_index_definition(node: &NodeState<'_>) -> crate::Result<bool> {
+    Ok(node
+        .property("jcr:primaryType")?
+        .and_then(|property| match property.values {
+            crate::content::node::PropertyValues::Single(value) => value.as_text(),
+            crate::content::node::PropertyValues::Multiple(_) => None,
+        })
+        .is_some_and(|name| name == "oak:QueryIndexDefinition"))
 }
 
 /// Answers a requested path the inventory never listed.
@@ -500,11 +331,17 @@ pub fn select(
 fn answer_every_named_path(
     head_root: &NodeState<'_>,
     inventory: &IndexInventory,
+    named_extra: &IndexInventory,
     options: &SelectionOptions,
     selection: &mut Selection,
 ) -> crate::Result<()> {
     for requested in &options.requested_paths {
-        if inventory.indexes.iter().any(|info| &info.path == requested) {
+        if inventory
+            .indexes
+            .iter()
+            .chain(&named_extra.indexes)
+            .any(|info| &info.path == requested)
+        {
             continue;
         }
         let Some(node) = descend(head_root, requested)? else {
@@ -514,10 +351,10 @@ fn answer_every_named_path(
             });
             continue;
         };
-        // The node is there but the enumeration passed over it. Why decides
-        // the answer, and the shape rules already know: a nested definition
-        // is nested, a `lucene` one is Lucene, and a node that is not a
-        // definition at all is that.
+        // The node is there but is not an `oak:QueryIndexDefinition`, or
+        // the enumeration passed over it. Why decides the answer, and the
+        // shape rules already know: a node outside an `oak:index` is that,
+        // and a node that is not a definition at all is that.
         let refusal = match IndexDefinition::read(&node, requested) {
             Ok(definition) => {
                 refuse_by_shape(&definition).unwrap_or(SelectionRefusal::Unmodellable {
@@ -644,11 +481,11 @@ fn refuse_lucene(
 fn refuse_by_shape(definition: &IndexDefinition) -> Option<SelectionRefusal> {
     let path = definition.path.clone();
 
-    // Oak scopes a nested definition to the node holding its `oak:index` and
-    // runs a child cycle whose editor root is that node, so its paths are
-    // relative to it. Refused rather than approximated.
-    if !path.starts_with("/oak:index/") || path.matches('/').count() != 2 {
-        return Some(SelectionRefusal::NestedDefinition { path });
+    // Oak consults a definition only as a child of an `oak:index` node.
+    // A nested one — `<owner>/oak:index/<name>` — is rebuilt over its
+    // owner's subtree with owner-relative paths (`owner_in_state`).
+    if owner_path(&path).is_none() {
+        return Some(SelectionRefusal::OutsideAnIndexContainer { path });
     }
 
     // A rebuild replaces the definition's hidden children, and a mount

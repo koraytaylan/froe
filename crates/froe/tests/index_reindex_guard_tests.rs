@@ -639,11 +639,12 @@ fn a_reindex_lane_mid_run_is_refused() {
 }
 
 #[test]
-fn a_nested_definition_is_refused_rather_than_approximated() {
-    // Oak scopes a definition under a content node to that node and runs a
-    // child cycle whose paths are relative to it. froe indexes absolute
-    // paths, so approximating would write an index that answers wrongly.
-    let directory = TestDirectory::new("guard-nested");
+fn a_definition_outside_an_oak_index_node_is_refused() {
+    // Oak's `IndexUpdate` consults only the children of a node named
+    // `oak:index`, so a definition node anywhere else is one no cycle of
+    // Oak's rebuilds. A nested definition — one under `<owner>/oak:index`
+    // — is rebuilt over its owner instead (`index_reindex_nested_tests`).
+    let directory = TestDirectory::new("guard-outside-oak-index");
     let store = directory.store();
     write_repository_with_tree(
         &store,
@@ -651,9 +652,9 @@ fn a_nested_definition_is_refused_rather_than_approximated() {
             .with_child(
                 "content",
                 Node::new().with_child(
-                    "oak:index",
+                    "definitions",
                     Node::new().with_child(
-                        "nested",
+                        "stray",
                         flagged(
                             "property",
                             vec![(
@@ -671,7 +672,7 @@ fn a_nested_definition_is_refused_rather_than_approximated() {
     );
     let plan = plan_reindex(
         &store,
-        &options(&directory).with_indexes(["/content/oak:index/nested".to_owned()]),
+        &options(&directory).with_indexes(["/content/definitions/stray".to_owned()]),
     )
     .expect("planning answers a named definition");
     let refusals: Vec<String> = plan
@@ -685,7 +686,7 @@ fn a_nested_definition_is_refused_rather_than_approximated() {
     assert!(
         refusals
             .iter()
-            .any(|refusal| refusal.contains("nested under a content node")),
+            .any(|refusal| refusal.contains("not a child of an oak:index node")),
         "{refusals:?}"
     );
     assert!(plan.is_empty(), "{:?}", plan.actions);

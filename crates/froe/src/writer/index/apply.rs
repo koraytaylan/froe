@@ -576,6 +576,12 @@ fn rebuild_one<Sink: SegmentSink>(
         });
     };
     let state_root = crate::content::node::NodeState::new(store, state_record);
+    // The definition's owner in that state: the state root itself under
+    // `/oak:index`, and the node holding a nested `oak:index` otherwise.
+    // Every walk below starts there with owner-relative paths, as Oak's
+    // editors do; the node types still come from the whole state.
+    let owner_record = selected.owner_root.unwrap_or(state_record);
+    let owner = crate::content::node::NodeState::new(store, owner_record);
     let budget = SortBudget::of_bytes(prepared.options.sort_budget_bytes());
     let location = RunLocation::new(&run.path, sanitized_prefix(&selected.definition.path));
 
@@ -584,7 +590,7 @@ fn rebuild_one<Sink: SegmentSink>(
     let (hidden_children, report, verification) = match selected.definition.index_type.as_ref() {
         Some(crate::index::IndexType::Counter) => {
             let builder = CounterBuilder::new(&selected.definition);
-            let built = builder.build(&state_root, writer)?;
+            let built = builder.build(&owner, writer)?;
             created_seed = built.created_seed;
             let children = built
                 .index_record
@@ -599,7 +605,7 @@ fn rebuild_one<Sink: SegmentSink>(
                     nodes_written: nodes,
                 },
                 Verification::Counter {
-                    state_root: state_record,
+                    state_root: owner_record,
                     credited_by_path: built.credited_by_path,
                 },
             )
@@ -610,7 +616,7 @@ fn rebuild_one<Sink: SegmentSink>(
                 selected,
                 definition,
                 prepared,
-                &state_root,
+                (&state_root, &owner),
                 &location,
                 &budget,
                 run,
@@ -621,20 +627,20 @@ fn rebuild_one<Sink: SegmentSink>(
         }
         Some(crate::index::IndexType::Reference) => {
             let (children, report) =
-                build_reference_index(&state_root, writer, &location, &budget, observer)?;
-            let verification = entry_verification(state_record, &report);
+                build_reference_index(&owner, writer, &location, &budget, observer)?;
+            let verification = entry_verification(owner_record, &report);
             (children, report, verification)
         }
         _ => {
             let (children, report) = build_property_index(
-                &state_root,
+                (&state_root, &owner),
                 &selected.definition,
                 writer,
                 &location,
                 &budget,
                 observer,
             )?;
-            let verification = entry_verification(state_record, &report);
+            let verification = entry_verification(owner_record, &report);
             (children, report, verification)
         }
     };
@@ -721,15 +727,19 @@ fn entry_verification(state_root: RecordIdentifier, report: &DefinitionReport) -
 
 /// The mirror or unique `:index`, from the sorted entries.
 fn build_property_index<Sink: SegmentSink>(
-    state_root: &crate::content::node::NodeState<'_>,
+    (state_root, owner): (
+        &crate::content::node::NodeState<'_>,
+        &crate::content::node::NodeState<'_>,
+    ),
     definition: &crate::index::IndexDefinition,
     writer: &mut RecordWriter<Sink>,
     location: &RunLocation,
     budget: &SortBudget,
     observer: &mut dyn ProgressObserver,
 ) -> Result<(Vec<(String, RecordIdentifier)>, DefinitionReport)> {
-    let (collected, _) = PropertyCollector::collect(
+    let (collected, _) = PropertyCollector::collect_below(
         state_root,
+        owner,
         definition,
         &EntrySink::Runs {
             location: location.clone(),
@@ -845,7 +855,9 @@ fn feed(sorted: SortedEntries, mut push: impl FnMut(&str, &str) -> Result<()>) -
     Ok(distinct_keys)
 }
 
-/// Rewrites `/oak:index` and the root up to a new super-root.
+/// Rewrites the spine above every rebuilt definition, each at its own
+/// path — `/oak:index/<name>` and a nested `…/oak:index/<name>` alike — up
+/// to a new super-root.
 fn rewrite_the_spine<Sink: SegmentSink>(
     store: &WritableRepository,
     writer: &mut RecordWriter<Sink>,
@@ -858,41 +870,16 @@ fn rewrite_the_spine<Sink: SegmentSink>(
         .ok_or_else(|| Error::InvalidFormat {
             details: "the super-root has no \"root\" child node".to_owned(),
         })?;
-    let oak_index = content_root
-        .child_node(crate::index::INDEX_DEFINITIONS_NAME)?
-        .ok_or_else(|| Error::InvalidFormat {
-            details: "the content root has no /oak:index".to_owned(),
-        })?;
-
-    let mut definition_edits = crate::writer::commit::ChildEdits::new();
-    for definition in rebuilt {
-        let name = definition
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&definition.path)
-            .to_owned();
-        definition_edits.insert(name, Some(definition.rebuilt_record));
-    }
-    let new_oak_index = crate::writer::commit::rewrite_node_with_child_edits(
+    let replacements: std::collections::BTreeMap<String, RecordIdentifier> = rebuilt
+        .iter()
+        .map(|definition| (definition.path.clone(), definition.rebuilt_record))
+        .collect();
+    let new_root = crate::writer::commit::rewrite_descendants(
         store,
         writer,
-        Some(oak_index.record_identifier()),
-        &definition_edits,
+        content_root.record_identifier(),
+        &replacements,
     )?;
-
-    let mut root_edits = crate::writer::commit::ChildEdits::new();
-    root_edits.insert(
-        crate::index::INDEX_DEFINITIONS_NAME.to_owned(),
-        Some(new_oak_index),
-    );
-    let new_root = crate::writer::commit::rewrite_node_with_child_edits(
-        store,
-        writer,
-        Some(content_root.record_identifier()),
-        &root_edits,
-    )?;
-
     let mut super_edits = crate::writer::commit::ChildEdits::new();
     super_edits.insert("root".to_owned(), Some(new_root));
     crate::writer::commit::rewrite_node_with_child_edits(store, writer, Some(head), &super_edits)
