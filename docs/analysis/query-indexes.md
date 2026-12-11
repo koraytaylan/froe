@@ -2618,7 +2618,11 @@ left preferred unless right is strictly smaller than left).
   counting conjunction; else the required part (`SingleMatchScorer` for
   one, counting conjunction otherwise) and, for `minNrShouldMatch == 0`,
   `ReqOptSumScorer(addProhibited(req), opt)` where `opt` is a
-  `SingleMatchScorer` or a counting disjunction;
+  `SingleMatchScorer` or a counting disjunction; for
+  `minNrShouldMatch > 0`, `addProhibited` of a *non-counting*
+  `ConjunctionScorer(req, countingDisjunction(optional, minNrShouldMatch))`
+  (`dualConjunctionSumScorer`, coord `1f`, its two parts summed in cost
+  order);
 * `addProhibitedScorers`: `ReqExclScorer(req, single prohibited or
   MinShouldMatchSumScorer(prohibited))`.
 
