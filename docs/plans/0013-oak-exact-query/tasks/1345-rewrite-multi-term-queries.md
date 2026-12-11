@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::scoring::multi_term'
-status: planned
-merged_as: ""
+status: done
+merged_as: "7c843982"
 ---
 # Rewrite Multi-Term Queries
 
