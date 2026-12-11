@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe-cli --test query_cli_tests'
-status: planned
-merged_as: ""
+status: done
+merged_as: "e497b45b"
 ---
 # Expose The Query Command
 
