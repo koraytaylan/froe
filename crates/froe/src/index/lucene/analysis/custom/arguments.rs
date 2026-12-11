@@ -198,22 +198,8 @@ pub(crate) const fn is_regex_space(character: char) -> bool {
     matches!(character, ' ' | '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r')
 }
 
-/// `String.equalsIgnoreCase`: per UTF-16 unit, equal, or equal upper-cased,
-/// or equal lower-cased.
-pub(crate) fn equals_ignore_case(left: &str, right: &str) -> bool {
-    use super::jdk_character::{to_lower_case, to_upper_case};
-    let left: Vec<u16> = left.encode_utf16().collect();
-    let right: Vec<u16> = right.encode_utf16().collect();
-    left.len() == right.len()
-        && left.iter().zip(&right).all(|(&first, &second)| {
-            let (first, second) = (u32::from(first), u32::from(second));
-            if first == second {
-                return true;
-            }
-            let (upper_first, upper_second) = (to_upper_case(first), to_upper_case(second));
-            upper_first == upper_second || to_lower_case(upper_first) == to_lower_case(upper_second)
-        })
-}
+/// `String.equalsIgnoreCase`.
+pub(crate) use crate::java::equals_ignore_case;
 
 /// `String.hashCode()`.
 pub(crate) fn java_string_hash(text: &str) -> i32 {
