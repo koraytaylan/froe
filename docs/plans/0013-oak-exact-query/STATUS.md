@@ -84,6 +84,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **Refused** (states Oak never writes): field-infos generations, deletion generation below −1, and an oversized `.del`.
     - **Open for 1342/1357:** when `segments.gen` names a commit the directory listing lacks, froe errors, while Lucene's `FindSegmentsFile` falls back. Settle what Oak does.
     - **1340:** update QI §5.13's "what exists" table.
+  - **From 1353 (`9d7fc46c`, `c86d4ee0`):** the fallback highlighter landed. Its oracle is `HighlightVectors.java`, which reproduces identically in the pinned image. QI §6.2.2 has been extended.
+    - **1345:** supplies the `ScoringRewrite` hook.
+    - **1359:**
+      - wires that hook in;
+      - resolves `mlt?` before highlighting;
+      - settles how `TooManyClauses` propagates.
+    - **Lossy tokens:** `analysis::Token.term` drops unpaired surrogates to U+FFFD (`units_to_string`, `custom_tokens`, `word_delimiter`, `similarity`). A separate fix keeps the UTF-16 units for comparisons.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
