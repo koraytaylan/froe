@@ -1,72 +1,62 @@
-//! `ICC_Profile.getInstance(byte[])` up to the point where `LittleCMS` takes
-//! over: `ProfileDataVerifier.verify` and `verifyHeader`.
+//! `ICC_Profile.getInstance(byte[])` as the JPEG reader uses it on an
+//! embedded profile: the header and tag-table checks (ICC.1 §7.2–§7.3)
+//! with the JDK's exception texts, then the profile loaded into
+//! `LittleCMS`; and the component count `ICC_ColorSpace` derives from the
+//! colour space signature.
 //!
-//! A profile that passes both goes to `LittleCMS` (`loadProfile`), the
-//! port of which lives in [`super::lcms`]. A profile that fails them never
-//! reaches `LittleCMS`.
+//! Written clean-room from `docs/clean-room/spec-java-imageio-jpeg.md`
+//! §2.5, the `java.awt.color.ICC_Profile` and `ColorSpace` Javadoc,
+//! ICC.1:2022 and black-box probes (`tests/fixtures/clean-room/
+//! wp15-imageio-jpeg/`); no JDK or prior-port source consulted.
 
-use super::lcms::Profile;
-use crate::tika::pdf::cos::{PdfError, PdfResult};
+use super::lcms::{self, Profile};
 
-/// `HEADER_SIZE`.
-const HEADER_SIZE: usize = 128;
-/// `TOC_OFFSET`.
-const TABLE_OFFSET: usize = HEADER_SIZE + 4;
-/// `TOC_RECORD_SIZE`.
-const TABLE_RECORD: usize = 12;
-/// `MAX_TAG_COUNT`.
+/// The header size.
+const HEADER: usize = 128;
+/// The most tags a profile may declare.
 const MAXIMUM_TAGS: i32 = 100;
-/// `PROFILE_FILE_SIGNATURE` (`acsp`).
-const SIGNATURE: i32 = 0x6163_7370;
-
-/// `icSigInputClass` .. `icSigNamedColorClass`.
-const CLASSES: [i32; 7] = [
-    0x7363_6E72,
-    0x6D6E_7472,
-    0x7072_7472,
-    0x6C69_6E6B,
-    0x7370_6163,
-    0x6162_7374,
-    0x6e6d_636c,
+/// `acsp`.
+const MAGIC: u32 = 0x6163_7370;
+/// The profile classes `ICC_Profile` knows.
+const CLASSES: [&[u8; 4]; 7] = [
+    b"scnr", b"mntr", b"prtr", b"link", b"spac", b"abst", b"nmcl",
 ];
-/// `icSigLinkClass`.
-const LINK_CLASS: i32 = 0x6C69_6E6B;
-/// `icSigXYZData`.
-const XYZ: i32 = 0x5859_5A20;
-/// `icSigLabData`.
-const LAB: i32 = 0x4C61_6220;
-
-/// The colour spaces `iccCStoJCS` knows.
-const SPACES: [i32; 25] = [
-    XYZ,
-    LAB,
-    0x4C75_7620,
-    0x5943_6272,
-    0x5978_7920,
-    0x5247_4220,
-    0x4752_4159,
-    0x4853_5620,
-    0x484C_5320,
-    0x434D_594B,
-    0x434D_5920,
-    0x3243_4C52,
-    0x3343_4C52,
-    0x3443_4C52,
-    0x3543_4C52,
-    0x3643_4C52,
-    0x3743_4C52,
-    0x3843_4C52,
-    0x3943_4C52,
-    0x4143_4C52,
-    0x4243_4C52,
-    0x4343_4C52,
-    0x4443_4C52,
-    0x4543_4C52,
-    0x4643_4C52,
+/// `link`.
+const LINK: &[u8; 4] = b"link";
+/// The colour spaces `ICC_Profile` knows, with their component counts.
+const SPACES: [(&[u8; 4], usize); 25] = [
+    (b"XYZ ", 3),
+    (b"Lab ", 3),
+    (b"Luv ", 3),
+    (b"YCbr", 3),
+    (b"Yxy ", 3),
+    (b"RGB ", 3),
+    (b"GRAY", 1),
+    (b"HSV ", 3),
+    (b"HLS ", 3),
+    (b"CMYK", 4),
+    (b"CMY ", 3),
+    (b"2CLR", 2),
+    (b"3CLR", 3),
+    (b"4CLR", 4),
+    (b"5CLR", 5),
+    (b"6CLR", 6),
+    (b"7CLR", 7),
+    (b"8CLR", 8),
+    (b"9CLR", 9),
+    (b"ACLR", 10),
+    (b"BCLR", 11),
+    (b"CCLR", 12),
+    (b"DCLR", 13),
+    (b"ECLR", 14),
+    (b"FCLR", 15),
 ];
 
-/// A big-endian `int` at `offset` (`readInt32`, `intFromBigEndian`).
-fn integer(data: &[u8], offset: usize) -> i32 {
+/// The `IllegalArgumentException` message for a malformed profile.
+const INVALID: &str = "Invalid ICC Profile Data";
+
+/// A big-endian `int` of the data.
+fn int_at(data: &[u8], offset: usize) -> i32 {
     i32::from_be_bytes([
         data[offset],
         data[offset + 1],
@@ -75,90 +65,86 @@ fn integer(data: &[u8], offset: usize) -> i32 {
     ])
 }
 
-/// `IllegalArgumentException(message)`.
-fn illegal(message: &str) -> PdfError {
-    PdfError::Runtime(format!("java.lang.IllegalArgumentException: {message}"))
+/// The four bytes at `offset`.
+fn signature_at(data: &[u8], offset: usize) -> [u8; 4] {
+    [
+        data[offset],
+        data[offset + 1],
+        data[offset + 2],
+        data[offset + 3],
+    ]
 }
 
-/// `ProfileDataVerifier.verify(data)`.
-fn verify(data: &[u8]) -> PdfResult<()> {
-    let invalid = || illegal("Invalid ICC Profile Data");
-    if data.len() < TABLE_OFFSET {
-        return Err(invalid());
+/// The size and tag-table checks: whether the data is a well-formed
+/// profile.
+fn well_formed(data: &[u8]) -> bool {
+    if data.len() < HEADER + 4 {
+        return false;
     }
-    let size = integer(data, 0);
-    let tag_count = integer(data, HEADER_SIZE);
-    if !(0..=MAXIMUM_TAGS).contains(&tag_count) {
-        return Err(invalid());
+    let count = int_at(data, HEADER);
+    if !(0..=MAXIMUM_TAGS).contains(&count) {
+        return false;
     }
-    if i64::from(size) < (TABLE_OFFSET + tag_count as usize * TABLE_RECORD) as i64
-        || size as usize > data.len()
-    {
-        return Err(invalid());
+    let size = i64::from(int_at(data, 0));
+    let table_end = (HEADER + 4) as i64 + 12 * i64::from(count);
+    if size < table_end || size > data.len() as i64 {
+        return false;
     }
-    if integer(data, 36) != SIGNATURE {
-        return Err(invalid());
+    if int_at(data, 36) as u32 != MAGIC {
+        return false;
     }
-    for index in 0..tag_count as usize {
-        let record = TABLE_OFFSET + index * TABLE_RECORD;
-        let offset = integer(data, record + 4);
-        let length = integer(data, record + 8);
-        if offset < TABLE_OFFSET as i32 || offset > size {
-            return Err(invalid());
-        }
-        if length < 0 || length > i32::MAX - offset || length + offset > size {
-            return Err(invalid());
-        }
-    }
-    Ok(())
+    (0..count as usize).all(|index| {
+        let entry = HEADER + 4 + 12 * index;
+        let offset = i64::from(int_at(data, entry + 4));
+        let length = i64::from(int_at(data, entry + 8));
+        offset >= (HEADER + 4) as i64
+            && offset <= size
+            && length >= 0
+            && offset + length <= i64::from(i32::MAX)
+            && offset + length <= size
+    })
 }
 
-/// `verifyHeader(header)`: the class, the colour space, the PCS, the
-/// rendering intent.
-fn verify_header(data: &[u8]) -> PdfResult<()> {
-    let class = integer(data, 12);
-    if !CLASSES.contains(&class) {
-        return Err(illegal("Unknown profile class"));
-    }
-    if !SPACES.contains(&integer(data, 16)) {
-        return Err(illegal("Unknown color space"));
-    }
-    let connection = integer(data, 20);
-    if class == LINK_CLASS {
-        if !SPACES.contains(&connection) {
-            return Err(illegal("Unknown color space"));
-        }
-    } else if connection != XYZ && connection != LAB {
-        return Err(illegal("Unexpected PCS type"));
-    }
-    let intent = u16::from_be_bytes([data[66], data[67]]);
-    if intent > 3 {
-        return Err(illegal("Unknown Rendering Intent"));
-    }
-    Ok(())
+/// The component count of a colour space signature known to
+/// `ICC_Profile`.
+fn components_of(space: [u8; 4]) -> Option<usize> {
+    SPACES
+        .iter()
+        .find(|(known, _)| **known == space)
+        .map(|&(_, count)| count)
 }
 
-/// `ICC_Profile.getInstance(data)`: the Java checks' exception, or the
-/// profile `LittleCMS` opened (`IllegalArgumentException("Invalid profile
-/// data")` when it cannot).
-pub(super) fn get_instance(data: &[u8]) -> PdfResult<Profile> {
-    verify(data)?;
-    verify_header(data)?;
-    Profile::load(data).ok_or_else(|| illegal("Invalid profile data"))
+/// `ICC_Profile.getInstance(data)`: the loaded profile, or the
+/// `IllegalArgumentException` message.
+pub(super) fn get_instance(data: &[u8]) -> Result<Profile, &'static str> {
+    if !well_formed(data) {
+        return Err(INVALID);
+    }
+    let class = signature_at(data, 12);
+    if !CLASSES.contains(&&class) {
+        return Err("Unknown profile class");
+    }
+    let space = signature_at(data, 16);
+    if components_of(space).is_none() {
+        return Err("Unknown color space");
+    }
+    let pcs = signature_at(data, 20);
+    let pcs_known = if &class == LINK {
+        components_of(pcs).is_some()
+    } else {
+        &pcs == b"XYZ " || &pcs == b"Lab "
+    };
+    if !pcs_known {
+        return Err("Unexpected PCS type");
+    }
+    if u16::from_be_bytes([data[66], data[67]]) > 3 {
+        return Err("Unknown Rendering Intent");
+    }
+    lcms::open(data).ok_or("Invalid profile data")
 }
 
-/// `ICC_Profile.getNumComponents()` of a profile [`get_instance`] took.
-pub(super) fn components(data: &[u8]) -> usize {
-    match integer(data, 16) {
-        0x4752_4159 => 1,
-        0x3243_4C52 => 2,
-        0x434D_594B | 0x3443_4C52 => 4,
-        // `5CLR` to `9CLR`, `ACLR` to `FCLR`.
-        space if space & 0x00FF_FFFF == 0x0043_4C52 => match space >> 24 {
-            digit @ 0x35..=0x39 => digit as usize - 0x30,
-            letter @ 0x41..=0x46 => letter as usize - 0x41 + 10,
-            _ => 3,
-        },
-        _ => 3,
-    }
+/// The number of components `ICC_ColorSpace` gives a profile: from its
+/// colour space signature, 3 for one it does not know.
+pub(super) fn component_count(profile: &Profile) -> usize {
+    components_of(lcms::color_space_of(profile).to_be_bytes()).unwrap_or(3)
 }

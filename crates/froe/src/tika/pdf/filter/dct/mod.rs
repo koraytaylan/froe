@@ -1,156 +1,198 @@
-//! `PDFBox` 2.0.35's `DCTFilter` over the JDK 21 `JPEGImageReader` (its
-//! Java state machine, `JPEGMetadata`, and the bundled libjpeg 6b).
+//! `DCTDecode`: `PDFBox` 2.0.35's `DCTFilter` over the image's JDK JPEG
+//! reader (`javax.imageio`), libjpeg 6b and `LittleCMS` 2.17.
 //!
-//! `DCTFilter.decode`:
-//! 1. One leading `0x0A` is skipped (`iis.read() != 0x0A` seeks back to 0).
-//! 2. `getNumChannels`: the image metadata's `NumChannels` — `""` when
-//!    reading it throws an `IOException` or a `NegativeArraySizeException`.
-//! 3. For `"3"` or `""`, `reader.read(0)` (a `CMYK` result or any
-//!    `IIOException` falls back), else `reader.readRaster(0)`.
-//! 4. Four bands: the Adobe transform from the native metadata tree (by
-//!    brute force over the bytes if that throws an `IIOException` or a
-//!    `NegativeArraySizeException`); transforms 1 and 2 convert YCCK to
-//!    CMYK in `float`. Three bands: bands 0 and 2 swapped.
+//! - [`decode`]: `DCTFilter.decode`, ported from the `PDFBox` source
+//!   (Apache-2.0): image 0's channel count from its metadata, `read(0)` or
+//!   `readRaster(0)` with the fallback between them, the Adobe transform
+//!   (from the metadata, or found by brute force) and its YCCK to CMYK
+//!   conversion, the BGR to RGB swap, and `CMMException` as an
+//!   `IOException`.
+//! - [`reader`]: the `JPEGImageReader` it drives; [`metadata`] its Java
+//!   metadata parser; [`stream`] the `ImageInputStream`; [`native`] and
+//!   [`scan`] the decompressor the reader keeps; [`icc`] and [`lcms`] the
+//!   embedded profile's acceptance and colour conversion.
+//! - libjpeg 6b's core ([`markers`], [`entropy`], [`output`]) is ported
+//!   from the Independent JPEG Group's release 6b; `LittleCMS`'s engine
+//!   from lcms2 2.17 (see `THIRD-PARTY.md`).
 //!
-//! One reader serves all three reads, and its state carries over: libjpeg
-//! keeps its tables, a failed header leaves the marker reader mid-stream
-//! with its buffer, and every attempt after a failed one starts wherever
-//! the stream was left (`checkTablesOnly` records that position as the
-//! image's). The port keeps the same state.
+//! The reader, metadata parser, stream, native glue, ICC acceptance and
+//! `LittleCMS` glue were written clean-room from
+//! `docs/clean-room/spec-java-imageio-jpeg.md`, public documentation (the
+//! Java SE 21 Javadoc and its JPEG metadata format notes, ITU T.81, JFIF
+//! 1.02, Adobe TN 5116, ICC.1) and black-box probes of the pinned image
+//! (`tests/fixtures/clean-room/wp15-imageio-jpeg/`); no JDK or prior-port
+//! source consulted.
 //!
-//! An embedded ICC profile that passes the JDK's own checks reaches
-//! `LittleCMS` ([`lcms`]): `setImageData` loads it with every header,
-//! serialises the previous one (`getData`) and checks a new one with
-//! `fromRGB`; `read` converts 8-bit RGB through it to sRGB
-//! (`ColorConvertOp`, built at the first scan line); the 4-band path's
-//! native tree loads the Java parser's copy.
-//!
-//! Not reproduced: a raster beyond [`MAXIMUM_DECODED`] is the JVM heap's
-//! decision ([`Undecidable::Heap`]).
+//! A decode is pure. Outcomes the image cannot pin down are refused: a
+//! raster beyond the heap froe allows ([`Undecidable::Heap`]), output that
+//! differs between glibc's CPU builds ([`Undecidable::Deployment`]), and a
+//! corrupt profile that makes `LittleCMS` read past a table
+//! ([`Undecidable::JvmHistory`]).
 
 mod entropy;
 mod icc;
-mod lcms;
+pub(super) mod lcms;
 mod markers;
 mod metadata;
 mod native;
 mod output;
+#[cfg(test)]
+mod probe_tests;
+mod reader;
 mod scan;
 mod stream;
 #[cfg(test)]
 mod tests;
 
-use super::{MAXIMUM_DECODED, heap};
 use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
-use metadata::{Kind, Metadata};
-use native::{
-    COLOR_CMYK, COLOR_GRAYSCALE, COLOR_RGB, COLOR_YCBCR, COLOR_YCCK, Decompress, Header, ImageData,
-};
-use stream::Stream;
+use metadata::Metadata;
+use reader::{Decoded, Reader};
+use stream::ImageStream;
 
-/// `Integer.MAX_VALUE`.
-const MAXIMUM_INTEGER: i64 = i32::MAX as i64;
+/// A Java throwable the decode can end with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Thrown {
+    /// `javax.imageio.IIOException` with its message.
+    Iio(String),
+    /// Another `IOException` (`EOFException`), with its message if any.
+    Io(Option<String>),
+    /// `java.awt.color.CMMException`, with its message if any.
+    Cmm(Option<String>),
+    /// `NegativeArraySizeException` with its size as message.
+    NegativeArraySize(i32),
+    /// Any other throwable, as its `toString()`.
+    Runtime(String),
+    /// An outcome the image cannot pin down, refused.
+    Refused(Undecidable, String),
+}
 
-/// `DCTFilter.decode`: the decoded samples, or what `PDFBox` throws (a
-/// `CMMException` wrapped in an `IOException`, PDFBOX-5732).
-///
-/// `LittleCMS` calls glibc's `exp`, `log`, `pow` and `log10`, whose ifuncs
-/// pick an FMA or an SSE2 build by the CPU; a decode that reaches them runs
-/// with both ([`lcms::evaluate`]), and when the two disagree the
-/// deployment's CPU decides ([`Undecidable::Deployment`]). A corrupt
-/// profile that drives C's reads beyond a table reads whatever earlier
-/// allocations left in the native heap ([`Undecidable::JvmHistory`]).
+impl From<PdfError> for Thrown {
+    fn from(error: PdfError) -> Self {
+        match error {
+            PdfError::Io(message) => Self::Iio(message),
+            PdfError::Runtime(message) => Self::Runtime(message),
+            PdfError::Undecidable(cause, reason) => Self::Refused(cause, reason),
+            PdfError::Handler(halt) => Self::Runtime(format!("{halt:?}")),
+        }
+    }
+}
+
+impl Thrown {
+    /// What `PDFBox` makes of it.
+    fn into_pdf(self) -> PdfError {
+        match self {
+            Self::Iio(message) => PdfError::Io(message),
+            Self::Io(message) => PdfError::Io(message.unwrap_or_else(|| "null".to_owned())),
+            Self::Cmm(message) => PdfError::Io(match message {
+                Some(text) => format!("java.awt.color.CMMException: {text}"),
+                None => "java.awt.color.CMMException".to_owned(),
+            }),
+            Self::NegativeArraySize(size) => {
+                PdfError::Runtime(format!("java.lang.NegativeArraySizeException: {size}"))
+            }
+            Self::Runtime(text) => PdfError::Runtime(text),
+            Self::Refused(cause, reason) => PdfError::Undecidable(cause, reason),
+        }
+    }
+}
+
+/// `DCTFilter.decode` of a whole stream, with glibc's two maths builds
+/// compared when the decode reaches them.
 pub(super) fn decode(encoded: &[u8]) -> PdfResult<Vec<u8>> {
-    let (result, run) = lcms::evaluate(true, || decode_raster(encoded));
-    let mut beyond = run.beyond;
-    if run.libm && !beyond {
-        let (rounded, rounded_run) = lcms::evaluate(false, || decode_raster(encoded));
-        beyond = rounded_run.beyond;
-        if !beyond && rounded != result {
-            return Err(PdfError::Undecidable(
+    decode_thrown(encoded).map_err(Thrown::into_pdf)
+}
+
+/// [`decode`], with the throwable as Java has it.
+fn decode_thrown(encoded: &[u8]) -> Result<Vec<u8>, Thrown> {
+    let (first, run) = lcms::evaluate(true, || filter(encoded));
+    if run.beyond {
+        return Err(beyond());
+    }
+    if run.libm {
+        let (second, run) = lcms::evaluate(false, || filter(encoded));
+        if run.beyond {
+            return Err(beyond());
+        }
+        if second != first {
+            return Err(Thrown::Refused(
                 Undecidable::Deployment,
-                "an ICC transform whose glibc exp/log/pow results differ between the FMA and \
-                 SSE2 builds the CPU selects"
-                    .to_owned(),
+                "an ICC transform whose output depends on glibc's CPU build".to_owned(),
             ));
         }
     }
-    if beyond {
-        return Err(PdfError::Undecidable(
-            Undecidable::JvmHistory,
-            "an ICC profile that makes LittleCMS read native memory beyond a table".to_owned(),
-        ));
-    }
-    result.map_err(|error| match error {
-        PdfError::Runtime(message) if message.starts_with(CMM_EXCEPTION) => PdfError::Io(message),
-        error => error,
-    })
+    first
 }
 
-/// The class name a `CMMException`'s `toString()` starts with.
-const CMM_EXCEPTION: &str = "java.awt.color.CMMException";
+/// The refusal for a profile that drives `LittleCMS` beyond a table.
+fn beyond() -> Thrown {
+    Thrown::Refused(
+        Undecidable::JvmHistory,
+        "an ICC profile that makes LittleCMS read beyond a table".to_owned(),
+    )
+}
 
-/// `DCTFilter.decode` inside its `catch (CMMException)`.
-fn decode_raster(encoded: &[u8]) -> PdfResult<Vec<u8>> {
-    let mut stream = Stream::new(encoded);
-    if stream.read() != 0x0a {
+/// `DCTFilter.decode`.
+fn filter(encoded: &[u8]) -> Result<Vec<u8>, Thrown> {
+    let mut stream = ImageStream::new(encoded);
+    if stream.read_byte() != 0x0a {
         stream.seek(0)?;
     }
     let mut reader = Reader::new(stream);
-    let mut raster = reader.read_image_raster()?;
-    if raster.bands == 4 {
-        let transform = match reader.adobe_transform() {
-            Ok(transform) => transform,
-            Err(error) if is_caught(&error) => {
-                brute_force_transform(&mut reader.decompress.stream)?
-            }
-            Err(error) => return Err(error),
-        };
-        match transform {
-            0 => {}
-            1 | 2 => ycck_to_cmyk(&mut raster.samples),
-            _ => {
-                return Err(PdfError::Runtime(
+    let raster = read_image_raster(&mut reader)?;
+    match raster.bands {
+        4 => {
+            let transform = match reader.image_metadata().and_then(Metadata::adobe_transform) {
+                Ok(transform) => transform,
+                Err(Thrown::Iio(_) | Thrown::NegativeArraySize(_)) => {
+                    brute_force_transform(reader.stream())?
+                }
+                Err(other) => return Err(other),
+            };
+            match transform {
+                0 => Ok(raster.samples),
+                1 | 2 => Ok(ycck_to_cmyk(&raster.samples)),
+                _ => Err(Thrown::Runtime(
                     "java.lang.IllegalArgumentException: Unknown colorTransform".to_owned(),
-                ));
+                )),
             }
         }
-    } else if raster.bands == 3 {
-        for pixel in raster.samples.chunks_exact_mut(3) {
-            pixel.swap(0, 2);
+        3 => Ok(swap_first_and_third(raster.samples)),
+        _ => Ok(raster.samples),
+    }
+}
+
+/// `getNumChannels`: the count, or `None` ("") when the metadata cannot
+/// be had.
+fn channels(reader: &mut Reader<'_>) -> Result<Option<usize>, Thrown> {
+    match reader.image_metadata() {
+        Ok(metadata) => Ok(metadata.channels()),
+        Err(Thrown::Iio(_) | Thrown::Io(_) | Thrown::NegativeArraySize(_)) => Ok(None),
+        Err(other) => Err(other),
+    }
+}
+
+/// `readImageRaster`.
+fn read_image_raster(reader: &mut Reader<'_>) -> Result<Decoded, Thrown> {
+    let count = channels(reader)?;
+    if count.is_none() || count == Some(3) {
+        match reader.read() {
+            Ok(image) if image.color_components != 4 => return Ok(image),
+            Ok(_) | Err(Thrown::Iio(_)) => {}
+            Err(other) => return Err(other),
         }
     }
-    Ok(raster.samples)
+    reader.read_raster()
 }
 
-/// `catch (IIOException | NegativeArraySizeException e)`.
-fn is_caught(error: &PdfError) -> bool {
-    match error {
-        PdfError::Io(_) => true,
-        PdfError::Runtime(message) => message.starts_with("java.lang.NegativeArraySizeException"),
-        _ => false,
-    }
-}
-
-/// A raster's bytes, as `getDataBuffer().getData()` hands them out.
-#[derive(Debug)]
-struct Raster {
-    /// The bytes, pixel-interleaved.
-    samples: Vec<u8>,
-    /// `getNumBands()`.
-    bands: usize,
-}
-
-/// `getAdobeTransformByBruteForce`: the byte after `Adobe` in an `FF EE`
-/// segment of at least 12 bytes, as a signed byte; 0 when none is found.
-fn brute_force_transform(stream: &mut Stream<'_>) -> PdfResult<i32> {
+/// `getAdobeTransformByBruteForce`.
+fn brute_force_transform(stream: &mut ImageStream<'_>) -> Result<i32, Thrown> {
     const ADOBE: &[u8; 5] = b"Adobe";
     let mut matched = 0;
     stream.seek(0)?;
     loop {
-        let byte = stream.read();
-        if byte == -1 {
+        let byte = stream.read_byte();
+        if byte < 0 {
             return Ok(0);
         }
         if i32::from(ADOBE[matched]) != byte {
@@ -162,425 +204,59 @@ fn brute_force_transform(stream: &mut Stream<'_>) -> PdfResult<i32> {
             continue;
         }
         matched = 0;
-        let after = stream.position();
+        let after = stream.position() as i64;
         stream.seek(after - 9)?;
         if stream.read_unsigned_short()? != 0xffee {
             stream.seek(after)?;
             continue;
         }
-        let length = stream.read_unsigned_short()?;
-        if length >= 12 {
-            let mut segment = vec![0u8; length as usize];
-            if stream.read_into(&mut segment, 0, length)? >= 12 {
-                return Ok(i32::from(segment[11] as i8));
-            }
+        let length = usize::from(stream.read_unsigned_short()?);
+        if length < 12 {
+            // `DCTFilter` goes on reading from just after the length: the
+            // same "Adobe" again, then this segment again, for ever (probe
+            // `hang` runs, questions/wp15.md).
+            return Err(Thrown::Refused(
+                Undecidable::Hang,
+                format!("DCTFilter's Adobe search loops on an APP14 segment of length {length}"),
+            ));
+        }
+        let mut segment = vec![0u8; length];
+        if stream.read_into(&mut segment) >= 12 {
+            return Ok(i32::from(segment[11] as i8));
         }
     }
 }
 
-/// `fromYCCKtoCMYK`, in Java's `float` arithmetic.
-fn ycck_to_cmyk(samples: &mut [u8]) {
-    let clamp = |value: f32| {
+/// `fromBGRtoRGB`: bytes 0 and 2 of every pixel swapped.
+fn swap_first_and_third(mut samples: Vec<u8>) -> Vec<u8> {
+    for pixel in samples.chunks_exact_mut(3) {
+        pixel.swap(0, 2);
+    }
+    samples
+}
+
+/// `fromYCCKtoCMYK`, in `float` as `PDFBox` computes it.
+fn ycck_to_cmyk(samples: &[u8]) -> Vec<u8> {
+    let clamp = |value: f32| -> u8 {
         if value < 0.0 {
             0
         } else if value > 255.0 {
             255
         } else {
-            value as i32
+            value as u8
         }
     };
-    for pixel in samples.chunks_exact_mut(4) {
+    let mut output = Vec::with_capacity(samples.len());
+    for pixel in samples.chunks_exact(4) {
         let (y, cb, cr) = (
             f32::from(pixel[0]),
             f32::from(pixel[1]),
             f32::from(pixel[2]),
         );
         let red = clamp(y + 1.402f32 * cr - 179.456f32);
-        let green = clamp(y - 0.34414f32 * cb - 0.71414f32 * cr + 135.45984f32);
+        let green = clamp(y - 0.34414f32 * cb - 0.71414f32 * cr + 135.459_84_f32);
         let blue = clamp(y + 1.772f32 * cb - 226.816f32);
-        pixel[0] = (255 - red) as u8;
-        pixel[1] = (255 - green) as u8;
-        pixel[2] = (255 - blue) as u8;
+        output.extend([255 - red, 255 - green, 255 - blue, pixel[3]]);
     }
-}
-
-/// The fields `setImageData` sets (Java's `int` defaults until then).
-#[derive(Clone, Copy, Debug, Default)]
-struct Fields {
-    /// `width`.
-    width: i64,
-    /// `height`.
-    height: i64,
-    /// `colorSpaceCode`.
-    color_space: i32,
-    /// `outColorSpaceCode`.
-    out_color_space: i32,
-    /// `numComponents`.
-    components: i32,
-}
-
-/// `JPEGImageReader` after `setInput`.
-struct Reader<'a> {
-    /// The native decompressor and the stream it reads.
-    decompress: Decompress<'a>,
-    /// `tablesOnlyChecked`.
-    tables_only_checked: bool,
-    /// `imagePositions`.
-    image_positions: Vec<i64>,
-    /// `haveSeeked`.
-    have_seeked: bool,
-    /// `imageMetadata` (index 0).
-    metadata: Option<Metadata>,
-    /// `setImageData`'s fields.
-    fields: Fields,
-    /// `iccCS`.
-    icc: IccSpace,
-}
-
-/// `iccCS`: none, the embedded profile's `ICC_ColorSpace`, or the
-/// `SimpleCMYKColorSpace` a CMYK `getImageTypes` falls back to.
-enum IccSpace {
-    /// `null`.
-    None,
-    /// An `ICC_ColorSpace` over the profile `LittleCMS` holds, and its
-    /// `getNumComponents()`.
-    Profile(Box<lcms::Profile>, usize),
-    /// `SimpleCMYKColorSpace.getInstance()`.
-    SimpleCmyk,
-}
-
-impl<'a> Reader<'a> {
-    /// `setInput(iis)` on a fresh reader.
-    fn new(stream: Stream<'a>) -> Self {
-        Self {
-            decompress: Decompress::new(stream),
-            tables_only_checked: false,
-            image_positions: Vec::new(),
-            have_seeked: false,
-            metadata: None,
-            fields: Fields::default(),
-            icc: IccSpace::None,
-        }
-    }
-
-    /// `readNativeHeader(reset)`: whether the stream held only tables.
-    fn read_native_header(&mut self, reset: bool) -> PdfResult<bool> {
-        let header = self.decompress.read_image_header(self.have_seeked, reset)?;
-        self.have_seeked = false;
-        match header {
-            Header::TablesOnly => Ok(true),
-            Header::Image(data) => {
-                self.set_image_data(&data)?;
-                Ok(false)
-            }
-        }
-    }
-
-    /// `setImageData`: a profile `getInstance` refuses is ignored; the
-    /// previous `ICC_ColorSpace`'s `getData` may throw its `CMMException`;
-    /// a profile replacing none is kept only when `fromRGB` succeeds.
-    ///
-    /// The header is reread from the same bytes, so a profile is only ever
-    /// replaced by one from the same data. Java keeps the previous one when
-    /// the serialisations match and otherwise checks a fresh copy with
-    /// `fromRGB`, which succeeded on the same data before: either way the
-    /// profile reads its tags with the same outcomes, so the port keeps the
-    /// previous one.
-    fn set_image_data(&mut self, data: &ImageData) -> PdfResult<()> {
-        self.fields = Fields {
-            width: i64::from(data.width),
-            height: i64::from(data.height),
-            color_space: data.color_space,
-            out_color_space: data.out_color_space,
-            components: data.component_count,
-        };
-        let Some(bytes) = &data.icc_profile else {
-            self.icc = IccSpace::None;
-            return Ok(());
-        };
-        let mut profile = match icc::get_instance(bytes) {
-            Ok(profile) => profile,
-            Err(PdfError::Runtime(_)) => {
-                self.icc = IccSpace::None;
-                return Ok(());
-            }
-            Err(error) => return Err(error),
-        };
-        if let IccSpace::Profile(old, _) = &self.icc {
-            if let Some(message) = old.data_error() {
-                return Err(cmm_exception(&message));
-            }
-            return Ok(());
-        }
-        let components = icc::components(bytes);
-        self.icc = if profile.builds_from_rgb(components) {
-            IccSpace::Profile(Box::new(profile), components)
-        } else {
-            IccSpace::None
-        };
-        Ok(())
-    }
-
-    /// `checkTablesOnly()`.
-    fn check_tables_only(&mut self) -> PdfResult<()> {
-        let saved = self.decompress.stream.position();
-        if self.read_native_header(true)? {
-            self.decompress.stream.seek(saved)?;
-            self.have_seeked = true;
-            metadata::parse(&mut self.decompress.stream, Kind::Stream)?;
-            if self.has_next_image() {
-                self.image_positions.push(self.decompress.stream.position());
-            }
-        } else {
-            self.image_positions.push(saved);
-        }
-        self.tables_only_checked = true;
-        Ok(())
-    }
-
-    /// `hasNextImage()`: an `FF D8` ahead (the stream is left in place).
-    fn has_next_image(&mut self) -> bool {
-        let stream = &mut self.decompress.stream;
-        stream.mark();
-        let mut after_ff = false;
-        loop {
-            let byte = stream.read();
-            if byte == -1 {
-                break;
-            }
-            if after_ff && byte == 0xd8 {
-                stream.reset();
-                return true;
-            }
-            after_ff = byte == 0xff;
-        }
-        stream.reset();
-        false
-    }
-
-    /// `gotoImage(0)`.
-    fn goto_image(&mut self) -> PdfResult<()> {
-        if !self.tables_only_checked {
-            self.check_tables_only()?;
-        }
-        let Some(&position) = self.image_positions.first() else {
-            return Err(PdfError::Io("No image data present to read".to_owned()));
-        };
-        self.decompress.stream.seek(position)?;
-        self.have_seeked = true;
-        Ok(())
-    }
-
-    /// `getImageMetadata(0)` (cached once read).
-    fn image_metadata(&mut self) -> PdfResult<&Metadata> {
-        if self.metadata.is_none() {
-            self.goto_image()?;
-            let metadata = metadata::parse(&mut self.decompress.stream, Kind::Image)?;
-            self.metadata = Some(metadata);
-        }
-        Ok(self.metadata.as_ref().expect("just read"))
-    }
-
-    /// `DCTFilter.getNumChannels(reader)`.
-    fn channel_count(&mut self) -> PdfResult<Option<usize>> {
-        match self.image_metadata() {
-            Ok(metadata) => Ok(metadata.channel_count()),
-            Err(error) if is_caught(&error) => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// `getAdobeTransform(reader.getImageMetadata(0))`.
-    fn adobe_transform(&mut self) -> PdfResult<i32> {
-        self.image_metadata()?.adobe_transform()
-    }
-
-    /// `DCTFilter.readImageRaster`.
-    fn read_image_raster(&mut self) -> PdfResult<Raster> {
-        let channels = self.channel_count()?;
-        if !matches!(channels, None | Some(3)) {
-            return self.read(Mode::Raster);
-        }
-        match self.read(Mode::Image) {
-            Ok(raster) if raster.bands != 4 => Ok(raster),
-            Ok(_) | Err(PdfError::Io(_)) => self.read(Mode::Raster),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// `read(0)` or `readRaster(0)`: any failure resets libjpeg
-    /// (`resetLibraryState`) before it is thrown.
-    fn read(&mut self, mode: Mode) -> PdfResult<Raster> {
-        let result = self.read_internal(mode);
-        if result.is_err() {
-            self.decompress.abort();
-        }
-        result
-    }
-
-    /// `readInternal(0, param, wantRaster)`.
-    fn read_internal(&mut self, mode: Mode) -> PdfResult<Raster> {
-        self.goto_image()?;
-        self.read_native_header(false)?;
-        let fields = self.fields;
-        let bands = match mode {
-            Mode::Image => self.destination_bands()?,
-            Mode::Raster => {
-                self.decompress.frame.out_color_space = fields.color_space;
-                0
-            }
-        };
-        let band_offsets = [1, 2, 3, 4];
-        let Some(&components) = usize::try_from(fields.components - 1)
-            .ok()
-            .and_then(|index| band_offsets.get(index))
-        else {
-            return Err(metadata::index_error(i64::from(fields.components - 1), 4));
-        };
-        let bands = if mode == Mode::Raster {
-            components
-        } else {
-            bands
-        };
-        if mode == Mode::Raster {
-            raster_buffer(fields, bands)?;
-        }
-        // `checkColorConversion`: RGB output with a profile in the file
-        // converts through `ColorConvertOp(iccCS, sRGB)` at every scan line.
-        let convert = mode == Mode::Image
-            && bands == 3
-            && fields.out_color_space == COLOR_RGB
-            && fields.components == 3;
-        let mut transform = None;
-        let icc = &mut self.icc;
-        let mut first_line = || -> PdfResult<()> {
-            if let (true, IccSpace::Profile(profile, components)) = (convert, &mut *icc) {
-                if *components != 3 {
-                    return Err(PdfError::Runtime(
-                        "java.lang.IllegalArgumentException: Numbers of source Raster bands and source color space components do not match"
-                            .to_owned(),
-                    ));
-                }
-                let built =
-                    lcms::Transform::to_srgb(profile).map_err(|message| cmm_exception(&message))?;
-                transform = Some(built);
-            }
-            Ok(())
-        };
-        let mut samples = scan::read_image(&mut self.decompress, bands, &mut first_line)?;
-        if let Some(transform) = &transform {
-            transform.apply(&mut samples);
-        }
-        if mode == Mode::Image && bands == 3 {
-            // The `TYPE_3BYTE_BGR`-like destination stores band 0 (red) at
-            // offset 2 (`JPEG.bOffsRGB`).
-            for pixel in samples.chunks_exact_mut(3) {
-                pixel.swap(0, 2);
-            }
-        }
-        Ok(Raster { samples, bands })
-    }
-}
-
-/// `read` or `readRaster`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    /// `read(0, param)`: a `BufferedImage` of the first image type.
-    Image,
-    /// `readRaster(0, param)`: the components as they are.
-    Raster,
-}
-
-/// A `CMMException` with `LittleCMS`'s message.
-fn cmm_exception(message: &str) -> PdfError {
-    PdfError::Runtime(format!("{CMM_EXCEPTION}: {message}"))
-}
-
-impl Reader<'_> {
-    /// `read`'s destination: the first of `getImageTypes`, its size checks
-    /// and allocation, `checkColorConversion`; the image's band count.
-    ///
-    /// A CMYK image's only type is interleaved over `iccCS` (set to
-    /// `SimpleCMYKColorSpace` when there is none), which a profile of other
-    /// than four components cannot make.
-    fn destination_bands(&mut self) -> PdfResult<usize> {
-        let fields = self.fields;
-        if matches!(fields.color_space, COLOR_CMYK | COLOR_YCCK) {
-            match self.icc {
-                IccSpace::None => self.icc = IccSpace::SimpleCmyk,
-                IccSpace::Profile(_, components) if components != 4 => {
-                    return Err(PdfError::Io("Unsupported Image Type".to_owned()));
-                }
-                _ => {}
-            }
-        }
-        destination_bands(fields)
-    }
-}
-
-/// The rest of [`Reader::destination_bands`].
-fn destination_bands(fields: Fields) -> PdfResult<usize> {
-    let bands = match fields.color_space {
-        COLOR_GRAYSCALE => 1,
-        COLOR_RGB | COLOR_YCBCR => 3,
-        COLOR_CMYK | COLOR_YCCK => 4,
-        _ => return Err(PdfError::Io("Unsupported Image Type".to_owned())),
-    };
-    let (width, height) = (fields.width, fields.height);
-    if width * height > MAXIMUM_INTEGER - 2 {
-        return Err(PdfError::Io(format!(
-            "Can not read image of the size {width} by {height}"
-        )));
-    }
-    let stride = bands as i64 * width;
-    if stride > MAXIMUM_INTEGER / height {
-        return Err(PdfError::Runtime(
-            "java.lang.IllegalArgumentException: Invalid scanline stride".to_owned(),
-        ));
-    }
-    check_allocation(stride * height)?;
-    let compatible = match fields.out_color_space {
-        COLOR_CMYK => true,
-        COLOR_GRAYSCALE => bands == 1,
-        COLOR_RGB => bands == 3,
-        _ => false,
-    };
-    if !compatible {
-        return Err(PdfError::Io("Incompatible color conversion".to_owned()));
-    }
-    Ok(bands)
-}
-
-/// `readRaster`'s target: `Raster.createInterleavedRaster(TYPE_BYTE, w, h,
-/// w * b, b, offsets)` — the buffer size wraps like Java's `int`, the
-/// allocation comes before the sample model's checks.
-fn raster_buffer(fields: Fields, bands: usize) -> PdfResult<()> {
-    let (width, height) = (fields.width, fields.height);
-    if width * height > MAXIMUM_INTEGER {
-        return Err(PdfError::Runtime(format!(
-            "java.lang.IllegalArgumentException: Dimensions (width={width} height={height}) are too large"
-        )));
-    }
-    let bands = bands as i64;
-    let stride = width * bands;
-    let size = (stride * (height - 1) + bands * width) as i32;
-    if size < 0 {
-        return Err(metadata::negative_size(size));
-    }
-    check_allocation(i64::from(size))?;
-    if stride > MAXIMUM_INTEGER / height {
-        return Err(PdfError::Runtime(
-            "java.lang.IllegalArgumentException: Invalid scanline stride".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-/// A raster allocation of `size` bytes: beyond [`MAXIMUM_DECODED`] the JVM
-/// heap decides.
-fn check_allocation(size: i64) -> PdfResult<()> {
-    if size > MAXIMUM_DECODED as i64 {
-        return Err(heap(&format!("a JPEG raster of {size} bytes")));
-    }
-    Ok(())
+    output
 }

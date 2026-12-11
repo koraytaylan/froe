@@ -1,14 +1,21 @@
-//! `cmsxform.c`: `cmsCreateExtendedTransform` over the chains the JDK
-//! builds, and applying an 8-bit RGB transform to samples.
+//! `cmsxform.c` (lcms2 2.17, MIT): `cmsCreateExtendedTransform` with the
+//! checks it makes before and after linking the profiles, the optimised
+//! evaluator `AllocEmptyTransform` installs, and `cmsDoTransform` over
+//! 8-bit pixels through the 16-bit formatters of `cmspack.c`.
+//!
+//! Ported from upstream lcms2 2.17 for the formats the JPEG reader's glue
+//! asks for (`PT_ANY` 8- and 16-bit chunky pixels) and for the 16-bit to
+//! `Lab` double transform black point detection builds. Written
+//! clean-room; no JDK or prior-port source consulted.
 
 use super::link::{Link, chain_spaces, link};
 use super::number::{from_8_to_16, from_16_to_8, space};
 use super::optimize::{Evaluator, optimize};
-use super::profile::{LINK_CLASS, Profile};
-use super::{begin, finish, signal};
+use super::pipeline::Pipeline;
+use super::signal;
 
 /// `cmsSigMediaWhitePointTag`.
-const WHITE_POINT: u32 = 0x7774_7074;
+const MEDIA_WHITE_POINT: u32 = 0x7774_7074;
 /// `cmsSigColorantTableTag`.
 const COLORANT_TABLE: u32 = 0x636C_7274;
 /// `cmsSigColorantTableOutTag`.
@@ -17,65 +24,81 @@ const COLORANT_TABLE_OUT: u32 = 0x636C_6F74;
 const PT_LAB: u32 = 10;
 /// `PT_LabV2`.
 const PT_LAB_V2: u32 = 30;
+/// lcms2's `cmsSigLinkClass`.
+const LINK_CLASS: u32 = 0x6C69_6E6B;
 
-/// The parts of a pixel format word the transforms look at.
-#[derive(Clone, Copy)]
+/// The parts of a `cmsUInt32Number` pixel format the transforms read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Format {
     /// `T_CHANNELS`.
     pub(super) channels: usize,
-    /// `T_BYTES`.
-    pub(super) bytes: u32,
-    /// `T_COLORSPACE`: 0 for `PT_ANY`.
+    /// `T_BYTES`: 1 or 2, or 0 for `double`.
+    pub(super) bytes: usize,
+    /// `T_COLORSPACE` (`PT_ANY` is 0).
     pub(super) pixel_type: u32,
 }
 
-/// What a transform is built for, which decides whether its pipeline
-/// is optimised and evaluated.
-#[derive(Clone, Copy, PartialEq, Eq)]
+impl Format {
+    /// `_cmsFormatterIsFloat` for the formats used here (`double` only).
+    fn is_float(self) -> bool {
+        self.bytes == 0
+    }
+}
+
+/// Who builds the transform, which fixes its `dwFlags`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Purpose {
-    /// `ColorSpace.fromRGB`: only whether it can be built matters.
-    FromRgb,
-    /// `ColorConvertOp` on 8-bit samples.
-    Pixels,
-    /// `BlackPointAsDarkerColorant` (`cmsFLAGS_NOOPTIMIZE`).
+    /// The JDK's transforms: no flags.
+    Convert,
+    /// `BlackPointAsDarkerColorant`: `cmsFLAGS_NOOPTIMIZE |
+    /// cmsFLAGS_NOCACHE`, then `cmsDoTransform` of the space's black.
     BlackPoint,
 }
 
-/// `IsProperColorSpace`.
-fn proper(signature: u32, format: Format) -> bool {
-    let wanted = format.pixel_type;
-    let actual = space::pixel_type(signature);
-    if wanted == 0 {
-        return format.channels == space::channels_of(signature) as usize;
-    }
-    wanted == actual
-        || (wanted == PT_LAB_V2 && actual == PT_LAB)
-        || (wanted == PT_LAB && actual == PT_LAB_V2)
+/// A built transform (`_cmsTRANSFORM`) over integer formats.
+pub(in super::super) struct Transform {
+    /// `Lut ->Eval16Fn` after optimisation.
+    evaluator: Evaluator,
+    /// `InputFormat`.
+    input: Format,
+    /// `OutputFormat`.
+    output: Format,
 }
 
-/// `cmsCreateExtendedTransform` with one intent across the chain and no
-/// flags beyond the purpose's: `None` when it cannot be built, else the
-/// evaluator for [`Purpose::Pixels`].
-#[expect(
-    clippy::option_option,
-    reason = "failing to build differs from building what nothing evaluates"
-)]
+/// `IsProperColorSpace`.
+fn proper_color_space(check: u32, format: Format) -> bool {
+    let pixel = space::pixel_type(check);
+    match format.pixel_type {
+        0 => format.channels as u32 == space::channels_of(check),
+        wanted => {
+            wanted == pixel
+                || (wanted == PT_LAB_V2 && pixel == PT_LAB)
+                || (wanted == PT_LAB && pixel == PT_LAB_V2)
+        }
+    }
+}
+
+/// `cmsCreateExtendedTransform` for one intent across `chain`.
 pub(super) fn create(
     chain: &mut [Link<'_>],
     intent: u32,
     input: Format,
     output: Format,
     purpose: Purpose,
-) -> Option<Option<Evaluator>> {
+) -> Option<Transform> {
+    let no_cache = purpose == Purpose::BlackPoint || input.is_float() || output.is_float();
     let (entry, exit) = chain_spaces(chain);
-    if !proper(entry, input) {
+    if !proper_color_space(entry, input) {
         signal(9, "Wrong input color space on transform");
         return None;
     }
-    if !proper(exit, output) {
+    if !proper_color_space(exit, output) {
         signal(9, "Wrong output color space on transform");
         return None;
     }
+    // `cmsDetectRGBProfileGamma` only ever sees the built-in sRGB here
+    // (16-bit RGB input is the `fromRGB` transform), whose gamma keeps
+    // the optimisations on.
     let Some(lut) = link(chain, intent) else {
         signal(13, "Couldn't link the profiles");
         return None;
@@ -86,125 +109,85 @@ pub(super) fn create(
         signal(13, "Channel count doesn't match. Profile is corrupted");
         return None;
     }
-    let evaluator = (purpose == Purpose::Pixels).then(|| optimize(lut, input, output));
+    if purpose == Purpose::BlackPoint {
+        // `PreOptimize` alone changes nothing a float evaluation shows.
+        touch_tags(chain);
+        black_point(&lut, entry);
+        return None;
+    }
+    let evaluator = optimize(lut, input, output);
+    touch_tags(chain);
+    let transform = Transform {
+        evaluator,
+        input,
+        output,
+    };
+    if !no_cache {
+        let zero = [0u16; 16];
+        let mut cached = [0u16; 16];
+        transform.evaluator.evaluate(&zero, &mut cached);
+    }
+    Some(transform)
+}
+
+/// The tags `cmsCreateExtendedTransform` reads once the pipeline exists:
+/// the white points of both ends and the colorant tables.
+fn touch_tags(chain: &mut [Link<'_>]) {
     let last = chain.len() - 1;
-    chain[0].touch_tag(WHITE_POINT);
-    chain[last].touch_tag(WHITE_POINT);
+    chain[0].touch_tag(MEDIA_WHITE_POINT);
+    chain[last].touch_tag(MEDIA_WHITE_POINT);
     if chain[0].has_tag(COLORANT_TABLE) {
         chain[0].touch_tag(COLORANT_TABLE);
     }
-    let out_table = if chain[last].class() == LINK_CLASS {
+    let out_tag = if chain[last].class() == LINK_CLASS {
         COLORANT_TABLE_OUT
     } else {
         COLORANT_TABLE
     };
-    if chain[last].has_tag(out_table) {
-        chain[last].touch_tag(out_table);
-    }
-    Some(evaluator)
-}
-
-/// The built-in sRGB profile (`sRGB.pf` of the JDK).
-fn srgb() -> Profile {
-    Profile::open(include_bytes!("sRGB.pf")).expect("the JDK's sRGB profile opens")
-}
-
-/// The `LCMS error ..` message a native call left, if any.
-fn outcome<T>(value: Option<T>) -> Result<T, String> {
-    match (finish(), value) {
-        (Some(message), _) => Err(message),
-        (None, Some(value)) => Ok(value),
-        (None, None) => Err(String::from("Cannot get color transform")),
+    if chain[last].has_tag(out_tag) {
+        chain[last].touch_tag(out_tag);
     }
 }
 
-/// The transform `ColorConvertOp` builds from a profile to sRGB for
-/// 8-bit RGB samples.
-pub(crate) struct Transform {
-    /// The optimised pipeline.
-    evaluator: Evaluator,
+/// `cmsDoTransform` of the black of `entry` through a float transform
+/// (`Unroll16ToFloat`, `_LUTevalFloat`); the `Lab` it yields is unused.
+fn black_point(lut: &Pipeline, entry: u32) {
+    let Some((black, _)) = super::pcs::black_point_by_space(entry) else {
+        return;
+    };
+    let mut values = [0f32; 16];
+    for (value, &sample) in values.iter_mut().zip(black) {
+        *value = f32::from(sample) / 65535.0f32;
+    }
+    let mut result = [0f32; 128];
+    lut.evaluate_float(&values, &mut result);
 }
 
 impl Transform {
-    /// `LCMS.createNativeTransform([profile, sRGB], intent)` with
-    /// 3-channel 8-bit formats: the intent is relative colorimetric for an
-    /// output (`prtr`) profile and perceptual otherwise. The error is the
-    /// `CMMException` message.
-    pub(crate) fn to_srgb(profile: &mut Profile) -> Result<Self, String> {
-        begin();
-        let intent = u32::from(profile.class == super::profile::OUTPUT_CLASS);
-        let mut srgb = srgb();
-        let format = Format {
-            channels: 3,
-            bytes: 1,
-            pixel_type: 0,
-        };
-        let mut chain = [Link::Profile(profile), Link::Profile(&mut srgb)];
-        let evaluator = create(&mut chain, intent, format, format, Purpose::Pixels).flatten();
-        outcome(evaluator).map(|evaluator| Self { evaluator })
-    }
-
-    /// `cmsDoTransform` over interleaved 8-bit triples.
-    pub(crate) fn apply(&self, samples: &mut [u8]) {
-        for pixel in samples.chunks_exact_mut(3) {
-            let input = [
-                from_8_to_16(pixel[0]),
-                from_8_to_16(pixel[1]),
-                from_8_to_16(pixel[2]),
-            ];
-            let mut output = [0u16; 16];
-            self.evaluator.evaluate(&input, &mut output);
-            for (sample, value) in pixel.iter_mut().zip(output) {
+    /// `CachedXFORM` over chunky 8-bit pixels: each pixel's samples
+    /// expanded to 16 bits (`FROM_8_TO_16`), evaluated, and reduced
+    /// (`FROM_16_TO_8`) in place.
+    pub(in super::super) fn apply8(&self, pixels: &mut [u8]) {
+        let (inputs, outputs) = (self.input.channels, self.output.channels);
+        debug_assert_eq!(inputs, outputs);
+        let mut previous: Option<([u16; 16], [u16; 16])> = None;
+        for pixel in pixels.chunks_exact_mut(inputs) {
+            let mut wide = [0u16; 16];
+            for (slot, &sample) in wide.iter_mut().zip(pixel.iter()) {
+                *slot = from_8_to_16(sample);
+            }
+            let result = match previous {
+                Some((input, output)) if input == wide => output,
+                _ => {
+                    let mut output = [0u16; 16];
+                    self.evaluator.evaluate(&wide, &mut output);
+                    previous = Some((wide, output));
+                    output
+                }
+            };
+            for (sample, &value) in pixel.iter_mut().zip(&result[..outputs]) {
                 *sample = from_16_to_8(value);
             }
-        }
-    }
-}
-
-impl Profile {
-    /// `LCMS.loadProfileNative`: `None` when `LittleCMS` cannot open it
-    /// (Java then throws `IllegalArgumentException("Invalid profile
-    /// data")`). Errors signalled on a successful open are dropped, as
-    /// `loadProfileNative` throws only for a null handle.
-    pub(crate) fn load(data: &[u8]) -> Option<Self> {
-        begin();
-        let profile = Self::open(data);
-        finish();
-        profile
-    }
-
-    /// `ICC_ColorSpace.fromRGB` reaching `LCMS.createNativeTransform([sRGB,
-    /// profile], perceptual)` with 16-bit formats, the output of
-    /// `components` channels: whether the transform could be built
-    /// without an error.
-    pub(crate) fn builds_from_rgb(&mut self, components: usize) -> bool {
-        begin();
-        let mut srgb = srgb();
-        let input = Format {
-            channels: 3,
-            bytes: 2,
-            pixel_type: 0,
-        };
-        let output = Format {
-            channels: components,
-            bytes: 2,
-            pixel_type: 0,
-        };
-        let mut chain = [Link::Profile(&mut srgb), Link::Profile(self)];
-        let built = create(&mut chain, 0, input, output, Purpose::FromRgb).is_some();
-        finish().is_none() && built
-    }
-
-    /// `ICC_Profile.getData` (`LCMS.getProfileDataNative`): the
-    /// `CMMException` message when `LittleCMS` cannot serialise the
-    /// profile.
-    pub(crate) fn data_error(&self) -> Option<String> {
-        begin();
-        let saved = self.save();
-        match finish() {
-            Some(message) => Some(message),
-            None if !saved => Some(String::from("Can not access specified profile.")),
-            None => None,
         }
     }
 }
