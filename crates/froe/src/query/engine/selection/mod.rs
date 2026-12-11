@@ -34,9 +34,7 @@ pub(crate) mod explain;
 pub(crate) mod join;
 pub(crate) mod row;
 
-use crate::index::counter::{CountBound, estimated_node_count_as_oak};
 use crate::query::QueryError;
-use crate::query::indexes::property::unreadable;
 use crate::query::indexes::traversal::TraversingIndex;
 use crate::query::model::ast::{DynamicOperand, Ordering, Traversal};
 use crate::query::model::filter::{Filter, PathRestriction};
@@ -247,7 +245,8 @@ fn compare_utf16(a: &str, b: &str) -> std::cmp::Ordering {
 ///
 /// # Errors
 ///
-/// A counter record that cannot be read.
+/// What Oak's `NodeCounter` throws reading a counter (`getValue(LONG)`),
+/// or a counter record that cannot be read.
 pub(crate) fn scale_entry_count(
     root: &crate::content::NodeState<'_>,
     filter: &Filter,
@@ -259,8 +258,7 @@ pub(crate) fn scale_entry_count(
         return Ok(count);
     }
     let estimate = |path: &str| {
-        estimated_node_count_as_oak(root, path, CountBound::Maximum)
-            .map_err(|error| unreadable(&error))
+        crate::query::indexes::property::counting::estimated_node_count(root, path)
     };
     let filter_path_count = estimate(&filter.path)?;
     if filter_path_count < 0 {
