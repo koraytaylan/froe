@@ -443,6 +443,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - an INNER JOIN after an outer join referencing the outer side throws `Cannot invoke "org.apache.jackrabbit.oak.query.ast.SourceImpl.prepare(org.apache.jackrabbit.oak.query.plan.ExecutionPlan)" because "best" is null` at execute (check 1332's QE §8.4 NPE text).
     - **Lucene follow-up 2:** read BINARY/external definition strings in `lucene/planner` through `property::stored`.
     - **Open, owner 1375:** move `index::value_pattern`'s string `reason` to the structured `PlannerPattern` on the index-writer side.
+  - **From 1358 (`3e4bdf9c`):** compatVersion 1 definitions are answered through `AggregateLuceneIndex` (LuceneIndex, AggregateIndex plans, the `nt:file` aggregation, intersection and concatenation). QI §3.9/§3.10 are corrected. A V1 definition with no `:index-definition` is answered as a fresh JVM sees it (JVM history).
+    - **1338:**
+      - register `AggregateLuceneIndex`;
+      - Oak's LuceneIndex plan name is `null`, so an exact cost tie with another advanced plan NPEs in `QueryImpl`'s tie-break. Reproduce that; froe carries `""`.
+    - **V1 follow-up (launched after 1358):** reproduce instead of `not-built`:
+      - LuceneIndex excerpts (its own highlighter, 2 fragments);
+      - `mlt?`/`spellcheck?`/`suggest?` native queries against a live reader;
+      - a binary or multi-valued native value;
+      - an analyzer offset past the end of the text;
+      - definition-constructor failures.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
