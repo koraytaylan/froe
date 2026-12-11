@@ -718,6 +718,10 @@ pub(super) struct Statement {
     /// than its deeper side. Oak's `UnionStatement.toString` and
     /// `optimize` recurse this deep.
     pub(super) union_depth: usize,
+    /// How many unions the statement holds, all levels together: the
+    /// image overflows its stack converting and parsing a statement of
+    /// 1024 union parts (task 1318, QL §13.5), however they nest.
+    pub(super) unions: usize,
     /// The length of the statement's SQL-2 text in UTF-16 units, kept as
     /// the conversion builds it (a plain statement whose text throws
     /// counts 0: rendering it again throws the same exception).
@@ -762,6 +766,7 @@ impl Statement {
     pub(super) fn union(s1: Self, s2: Self) -> Self {
         Self {
             union_depth: 1 + s1.union_depth.max(s2.union_depth),
+            unions: 1 + s1.unions + s2.unions,
             units: s1.units + UNION.len() + s2.units,
             body: Body::Union(Box::new(s1), Box::new(s2)),
             ..Self::default()

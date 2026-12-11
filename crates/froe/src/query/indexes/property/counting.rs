@@ -25,6 +25,12 @@ const COUNT_PROPERTY_PREFIX: &str = ":count_";
 /// `java.lang.ArithmeticException`.
 const ARITHMETIC_EXCEPTION: &str = "java.lang.ArithmeticException";
 
+/// The helpful `NullPointerException` text of `getValue(Type.LONG)` on a
+/// `DATE` that `ISO8601.parse` rejects, observed in the pinned image
+/// (task 1318, `oracle.rs` `property_conversions`; QI §2.3.3).
+const UNPARSABLE_DATE: &str = "Cannot invoke \"java.util.Calendar.getTimeInMillis()\" because the \
+     return value of \"org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()\" is null";
+
 /// `property.getValue(Type.LONG)` of a segment-store property (the
 /// conversions of `SegmentPropertyState.getValue` and `Conversions`, as
 /// froe's Lucene document maker reads them): a `LONG` as stored, the
@@ -49,7 +55,7 @@ pub(crate) fn long_value(
         PropertyValue::Decimal(text) => crate::java::big_decimal_long_value(text)
             .ok_or_else(|| QueryError::new(NUMBER_FORMAT_EXCEPTION, String::new())),
         PropertyValue::Date(text) => crate::java::parse_epoch_milliseconds(text)
-            .ok_or_else(|| QueryError::new(NULL_POINTER_EXCEPTION, String::new())),
+            .ok_or_else(|| QueryError::new(NULL_POINTER_EXCEPTION, UNPARSABLE_DATE)),
         PropertyValue::Binary(BinaryValue::Inline {
             record_identifier, ..
         }) => {
@@ -372,7 +378,8 @@ impl ExactPower {
 #[cfg(test)]
 mod tests {
     use super::{
-        CountingNodeVisitor, ExactPower, MATH_POW_1_1_EXCEPTIONS, count_sync, math_pow_1_1,
+        CountingNodeVisitor, ExactPower, MATH_POW_1_1_EXCEPTIONS, UNPARSABLE_DATE, count_sync,
+        math_pow_1_1,
     };
     use crate::content::node::NodeState;
     use crate::content::property::PropertyType;
@@ -513,6 +520,13 @@ mod tests {
             let error = count_sync(Some(node)).expect_err("not a long");
             assert_eq!(error.java_class, "java.lang.NumberFormatException");
             assert_eq!(error.message, "For input string: \"x\"");
+        });
+        // The image's helpful text for a DATE `ISO8601.parse` rejects.
+        let date = Node::default().prop(":count_1", PropertyType::Date, "not-a-date");
+        with_root(&date, |node| {
+            let error = count_sync(Some(node)).expect_err("not a date");
+            assert_eq!(error.java_class, "java.lang.NullPointerException");
+            assert_eq!(error.message, UNPARSABLE_DATE);
         });
     }
 }
