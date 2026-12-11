@@ -29,6 +29,7 @@ wait for the package to land.
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Pending |
 | WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Pending |
+| WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 3 corrections and known divergences in `questions/wp15.md` | `wp15-imageio-jpeg/` | Pending |
 
 ## Detail template
 
@@ -2563,5 +2564,106 @@ Copy this section for each work package.
   and the FLV AMF date tests pass unchanged; the deleted modules' own unit
   tests could not be moved (deleted unopened) and are replaced by the
   vector comparisons.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP15 — JPEG via `javax.imageio` (R45–R51)
+
+- **Spec:** spec-java-imageio-jpeg.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10 to 2026-12-11, on base `fe6abab`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `inventory.md` was read only
+  for the R45–R51 rows (paths, names, callers) and its section headings.
+  The cut-over commit `b41f312` (`refactor: delete the JPEG reader,
+  metadata, stream, ICC and LCMS glue ports (WP15 cut-over)`) removed
+  `tika/pdf/filter/dct/mod.rs` (R45), `native.rs` (R46), `metadata.rs`
+  (R47), `stream.rs` (R48), `icc.rs` (R49), `scan.rs` (R50),
+  `lcms/mod.rs` and `lcms/transform.rs` (R51) with `git rm`, unopened. The
+  API was rebuilt from the compiler's errors and from the kept modules
+  that use it, opened by explicit path: the libjpeg core (`markers.rs`,
+  `entropy.rs`, `output.rs`), the lcms2 engine modules under `lcms/`,
+  `dct/tests.rs` and the PDF filter dispatch.
+- **Inputs read besides the spec:** PDFBox 2.0.35 `DCTFilter.java`
+  (Apache-2.0); the kept IJG jpeg-6b and lcms2 2.17 ports in the tree and
+  their upstream sources (IJG licence; MIT); the Java SE `javax.imageio`
+  and `java.awt.color` Javadoc and the "JPEG Metadata Format
+  Specification and Usage Notes" page. Each read in its current form
+  only, never its history.
+- **Questions asked:** none; the points settled by probe, three
+  corrections to the spec and the known divergences are in
+  `questions/wp15.md`.
+- **New modules** (all under `crates/froe/src/tika/pdf/filter/dct/`):
+  `mod.rs` (`DCTFilter.decode`, the Java throwables, the `LittleCMS`
+  history check), `reader.rs` (`JPEGImageReader` state: locating image 0,
+  the tables-only check, metadata caching, `read`/`readRaster`),
+  `native.rs` (the decompression object and the JDK glue around a header:
+  data source, colour-space adjustments, ICC assembly), `scan.rs` (scan
+  driving), `stream.rs` (`ImageInputStream`), `icc.rs` (`ICC_Profile`
+  acceptance), `metadata.rs` with `metadata/window.rs` and
+  `metadata/segments.rs` (the Java metadata parser), `lcms/mod.rs` and
+  `lcms/transform.rs` (the `LittleCMS` boundary; `cmsxform.c` ported from
+  upstream), and `probe_tests.rs`.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp15-imageio-jpeg/ImageioJpegProbe.java`.
+  It is public API only: `ImageIO`, `ImageReader`, `ImageReadParam`,
+  `MemoryCacheImageInputStream`, `IIOMetadata`/`IIOMetadataNode`,
+  `BufferedImage`, `Raster`, `ICC_Profile`, `ColorConvertOp`, and the
+  `DCTFilter` call sequence rewritten over them. It builds its inputs
+  from 18 base JPEGs it encodes itself (baseline, progressive, restart
+  intervals, CMYK, two- and three-channel rasters, embedded sRGB, linear,
+  grey and CMYK profiles, a tables-only and an abbreviated stream) and an
+  edit language (truncate, XOR, insert, delete, append, prefix).
+- **Vector files** (all in `wp15-imageio-jpeg/vectors.manifest`):
+  - `cases.tsv.gz`: 22,505 hand-built cases through `DCTFilter.decode`:
+    the 18 bases; every truncation of seven bases and every fifth of six
+    more (6,576); XOR of every header byte with 0xFF, 0x80, 0x01 and 0x10
+    and of every entropy-coded byte with 0x80 in five bases (9,798); 16
+    absolute lengths and five relative ones for every segment of seven
+    bases (1,155); 64 crafted segments (APPn, COM, DQT/DHT/SOF/SOS/DRI
+    variants, JFIF/JFXX with thumbnails, Adobe, ICC chunk sets with bad
+    numbers, counts and sizes) inserted at three places, doubled, and in
+    pairs, in six bases (3,648); 68 crafted ICC profiles (header fields,
+    tag tables, classes, colour spaces, PCS, intents) after the first
+    segment and first of all in six bases (816); prefixes, suffixes and
+    concatenations (468); and 26 tiny streams;
+  - `steps.tsv.gz`: 6,984 reader call sequences (46 sequences of
+    metadata, channels, Adobe transform, `read`, `readRaster`, seek and
+    the brute-force line-feed check, each with the stream position after
+    every call) over 152 inputs;
+  - `fuzz-seed-20261210.tsv.gz`: 10,018 cases (the 18 bases and 10,000
+    seeded draws of one to three edits on a base), seed 20261210. One
+    decode never finished in the image (`fuzz/3526`; the probe records
+    `NoResult` after 30 s) and is counted as refused.
+- **Full local parity corpus (not committed):** `fuzz SEED 60000` for
+  seeds 1001–1017: 1,020,306 cases (each file also holds the 18 bases).
+  1,020,303 conform; 10 decodes the image never finished (`NoResult`)
+  and the libm/JVM-history `LittleCMS` cases are refused and not
+  compared. **Three cases diverge** and are not fixed (listed in
+  `questions/wp15.md`, "Known divergences"): `fuzz-1005` `fuzz/3461`,
+  `fuzz-1014` `fuzz/22280` and `fuzz-1017` `fuzz/19982`, all in where
+  the metadata parser's window stands around long ICC chunks and
+  out-of-place segments. Rerun with the ignored test
+  `probe_tests::full_parity_corpus_matches_the_image` and
+  `FROE_WP15_FUZZ_DIRECTORY`; it checks every file and fails listing
+  these three. The probe's fuzz mode abandons a decode after 30 s; the
+  podman VM has 8 GiB, so at most three probes ran at once.
+- **Divergences handled in the tests, not the code:**
+  - The `LittleCMS` evaluation of a few profiles depends on the image's
+    libm or on JVM history; froe refuses those as undecidable (as before
+    the rewrite) and the tests count them.
+  - `ArrayIndexOutOfBoundsException` loses its message once HotSpot has
+    compiled the throwing path (`OmitStackTraceInFastThrow`); froe always
+    reports the message, and the tests accept either.
+  - 554 reader call sequences outside `DCTFilter`'s use are known
+    divergences (`questions/wp15.md`, "Known divergences"): 531 seeks
+    right after a failed call, and 23 sequences on three edited inputs
+    whose metadata the image parses differently. The test counts them
+    exactly; no `DCTFilter.decode` case is excused.
+- **Tests:** `dct/tests.rs` `image_vectors` (4,340 existing Tika/PDFBox
+  DCT vectors) and every other existing image and PDF fixture pass
+  unchanged.
 - **Contamination incidents:** none.
 - **Similarity review:** pending.

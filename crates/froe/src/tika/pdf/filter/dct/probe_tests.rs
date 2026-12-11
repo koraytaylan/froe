@@ -314,13 +314,19 @@ fn full_parity_corpus_matches_the_image() {
         .collect();
     files.sort();
     assert!(!files.is_empty(), "no corpus files in {directory}");
-    let (mut cases, mut refused) = (0, 0);
+    let (mut cases, mut refused, mut failed) = (0, 0, 0);
     for path in files {
         let file = clean_room::load(path.to_str().expect("a UTF-8 path"));
         cases += file.cases.len();
-        let (file_refused, file_known) = check(&file);
-        assert_eq!(file_known, 0, "fuzz cases are never excused");
-        refused += file_refused;
+        // Every file is checked, whatever an earlier one gave.
+        match std::panic::catch_unwind(|| check(&file)) {
+            Ok((file_refused, file_known)) => {
+                assert_eq!(file_known, 0, "fuzz cases are never excused");
+                refused += file_refused;
+            }
+            Err(_) => failed += 1,
+        }
     }
+    assert_eq!(failed, 0, "{failed} corpus files diverge (listed above)");
     eprintln!("{cases} cases conform ({refused} refused)");
 }
