@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe-cli --features interop --no-run'
-status: planned
-merged_as: ""
+status: done
+merged_as: "80205967"
 ---
 # Build The Query Fixtures
 
