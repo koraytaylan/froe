@@ -355,6 +355,12 @@ compute them. The `HashSet` iteration order (insertion of the stored names in
 their stored order, then the type) is what `NodeTypeIndex`'s plan string and
 query order expose (§6.3).
 
+The reads are strict (`getNames`, `getName`, `getBoolean` of
+`SegmentNodeState`): a property whose stored type is not exactly `NAMES`,
+`NAME` or `BOOLEAN` reads as absent, without throwing and without its
+values being read; only a failed record read of a property the query
+actually reads throws (QL §4.4, "Strict reads").
+
 Row matching (`evaluateTypeMatch`, §4.5): the row's tree's `jcr:primaryType` is
 in `primaryTypes`, **or** one of its `jcr:mixinTypes` is in `mixinTypes`.
 
