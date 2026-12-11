@@ -3896,6 +3896,22 @@ and `TimeZone.getDefault()` is `Etc/UTC` (offset 0, no daylight saving),
 probed in the pinned image as the `sling` user, with its `LANG`/`LC_ALL=
 en_US.UTF-8`, unset `TZ` and `/etc/timezone` of `Etc/UTC` (task 1349 of
 plan 0013; `lucene-explanation-vectors.tsv` records them in its header).
+Oak sets no date resolution, so `DateTools.dateToString(date, null)` throws
+a `NullPointerException` that `getRangeQuery` swallows: an endpoint that
+parses as a date (`[1/1/2000 TO 12/31/2000]`) is never converted and stays
+its lower-cased text. The locale therefore decides only lower-casing
+(task 1351, `lucene-classic-query-parser/vectors.tsv`).
+
+What escapes `parse` (task 1351, probed in the image): a `ParseException`
+(syntax, lexical, `'*' or '?' not allowed as first character in
+WildcardQuery`, `Fractional edit distances are not allowed!`, a bad
+`\uXXXX` escape, and too many boolean clauses) arrives as
+`RuntimeException(ParseException("Cannot parse '<q>': <message>", cause))`.
+`RegexpQuery`'s constructor parses and compiles `/…/` (lower-cased) and its
+`IllegalArgumentException`/`NumberFormatException` escapes unwrapped, as
+does `setSlop`'s `IllegalArgumentException: slop value cannot be negative`
+for a phrase `"a b"~-1`. A bare `*` fails (no leading wildcard); `*:*` is
+`MatchAllDocsQuery`.
 
 ### 6.8 `oak:scoreExplanation`
 
