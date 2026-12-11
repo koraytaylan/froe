@@ -61,6 +61,18 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install stable --profile minimal
 
+      # The suite starts every Sling container with --pull=never, so a
+      # missing image fails rather than being fetched mid-run. The image this
+      # run verifies is fetched here, deliberately: the pinned digest, or the
+      # floating tag on the canary. Both must equal the constants in
+      # crates/froe-cli/tests/interop/environment.rs, which a test there holds.
+      - name: Pull the Sling image
+        run: >-
+          timeout 900 podman pull
+          ${{ github.event_name == 'schedule'
+          && 'docker.io/apache/sling:14'
+          || 'docker.io/apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9' }}
+
       - name: Run the interop suite
         run: scripts/interop-fixture.sh
         env:

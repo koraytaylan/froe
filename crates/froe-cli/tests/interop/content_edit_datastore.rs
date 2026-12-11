@@ -213,6 +213,7 @@ fn run_with_data_store(name: &str, port: u16, volume: &str, feature: &Path) -> P
         .output();
     podman(&[
         "run",
+        PULL_NEVER,
         "-d",
         "--name",
         name,

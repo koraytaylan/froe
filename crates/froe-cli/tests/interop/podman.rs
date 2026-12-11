@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// The pull policy of every container started from the Sling image.
+///
+/// Podman's default pulls an image that is not present, so a store without
+/// the pinned image would fetch it mid-run — and a digest that no longer
+/// resolves, or a registry answering with something else under a tag, would
+/// surface as a slow or confusing boot rather than as the missing
+/// prerequisite it is. With `never`, a missing image fails the command at
+/// once, naming the image; fetching it is a deliberate step taken before
+/// the suite runs (`docs/interop.md`, and the workflow's own pull step).
+pub(crate) const PULL_NEVER: &str = "--pull=never";
+
 // ---------------------------------------------------------------------------
 // Podman orchestration
 // ---------------------------------------------------------------------------
@@ -150,6 +161,10 @@ impl PodmanContainer {
         let image = sling_image();
         let mut arguments: Vec<String> = [
             "run",
+            // A missing image fails instead of pulling: the run proves the
+            // image the suite names, never whatever a registry hands out
+            // (`PULL_NEVER`).
+            PULL_NEVER,
             "-d",
             "--name",
             name,
@@ -451,7 +466,15 @@ pub(crate) fn run_one_off(container: &OneOffContainer, arguments: &[&str]) -> st
     // leaving this process blocked on a pipe that never closes.
     let deadline = froe_timeout().as_secs().to_string();
     let mut command = Command::new("podman");
-    command.args(["run", "--rm", "--user", "0", "--timeout", &deadline]);
+    command.args([
+        "run",
+        PULL_NEVER,
+        "--rm",
+        "--user",
+        "0",
+        "--timeout",
+        &deadline,
+    ]);
     command.args(["--entrypoint", container.entrypoint]);
     for mount in &container.mounts {
         assert!(
