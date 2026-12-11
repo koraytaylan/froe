@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::text::query_text'
-status: planned
-merged_as: ""
+status: done
+merged_as: "a0f278d0"
 ---
 # Render And Rewrite Lucene Queries
 
