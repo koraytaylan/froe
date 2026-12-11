@@ -1,551 +1,422 @@
-//! JDK 21's `java.util.zip.ZipInputStream` (with the `InflaterInputStream`
-//! and `PushbackInputStream` it is built on) over a byte array, as Tika's
-//! container parsers open it: `new ZipInputStream(stream)`, UTF-8 names,
-//! a 512-byte inflater buffer and a 512-byte pushback buffer.
+//! `ZipInputStream` over a byte array: local headers, STORED and DEFLATED
+//! entry data, data descriptors and the checks at the end of an entry.
 //!
-//! Every exception point is kept: a truncated local header ends the
-//! entries silently (`readLOC` answers `null` on `EOFException`), an
-//! encrypted entry, a malformed name, a data descriptor on a STORED entry,
-//! an unknown method, a truncated or corrupt deflate stream, a wrong size
-//! or CRC — each throws where `ZipInputStream` throws, and the data the
-//! reads delivered before is known (see [`EntryEnd`]).
+//! Written clean-room from `docs/clean-room/spec-java-zip.md` §3, the Java
+//! SE 21 Javadoc, PKWARE APPNOTE.TXT and the `wp6-zip` probes; no JDK or
+//! prior-port source consulted.
 
-use crate::checksum::Crc32;
-use crate::zlib::{Inflater, Wrapper};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// An exception `ZipInputStream` throws.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ZipError {
-    /// The Java exception class.
-    pub(crate) class: &'static str,
-    /// Its message.
-    pub(crate) message: String,
-}
+use super::source::{Pushback, Source};
+use super::{EOF_EXCEPTION, ZipEntry, ZipError, name};
+use crate::checksum::Crc32;
+use crate::zlib::{Inflater, Wrapper};
 
-impl ZipError {
-    fn zip(message: impl Into<String>) -> Self {
-        Self {
-            class: "java.util.zip.ZipException",
-            message: message.into(),
-        }
-    }
+/// `PK\3\4`.
+const LOCAL_HEADER: u32 = 0x0403_4b50;
+/// `PK\7\8`.
+const DESCRIPTOR: u32 = 0x0807_4b50;
+/// The local header's fixed part.
+const HEADER_LENGTH: usize = 30;
+/// What one fill of the inflater asks of the source.
+const FILL: usize = 512;
+/// The buffer `closeEntry` reads the rest of an entry through.
+const SKIP_BUFFER: usize = 512;
 
-    fn eof(message: &str) -> Self {
-        Self {
-            class: "java.io.EOFException",
-            message: message.to_owned(),
-        }
-    }
-}
-
-impl std::fmt::Display for ZipError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.class, self.message)
-    }
-}
-
-/// `ZipEntry`, as `readLOC` fills it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ZipEntry {
-    /// The decoded name.
-    pub(crate) name: String,
-    /// The compression method (0 STORED, 8 DEFLATED, anything else throws
-    /// on the first read).
-    pub(crate) method: u16,
-    crc: i64,
-    size: i64,
-    csize: i64,
-}
-
-/// `ZipEntry.STORED`.
 const STORED: u16 = 0;
-/// `ZipEntry.DEFLATED`.
 const DEFLATED: u16 = 8;
-/// `LOCSIG`, `EXTSIG`.
-const LOCSIG: u32 = 0x0403_4b50;
-const EXTSIG: u32 = 0x0807_4b50;
-/// `ZIP64_MAGICVAL`.
-const ZIP64_MAGICVAL: i64 = 0xFFFF_FFFF;
-/// The buffer sizes: `InflaterInputStream`'s `buf`, `PushbackInputStream`'s.
-const BUFFER: usize = 512;
+/// General purpose flag bit 0: encrypted.
+const ENCRYPTED: u16 = 1;
+/// General purpose flag bit 3: sizes and CRC follow the data.
+const DATA_DESCRIPTOR: u16 = 8;
 
-fn get16(bytes: &[u8], offset: usize) -> u16 {
+fn u16_at(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
-fn get32(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        bytes[offset],
-        bytes[offset + 1],
-        bytes[offset + 2],
-        bytes[offset + 3],
-    ])
+fn u32_at(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("four bytes"))
 }
 
-fn get64(bytes: &[u8], offset: usize) -> i64 {
-    let mut word = [0u8; 8];
-    word.copy_from_slice(&bytes[offset..offset + 8]);
-    i64::from_le_bytes(word)
+fn u64_at(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(bytes[offset..offset + 8].try_into().expect("eight bytes"))
 }
 
-/// `PushbackInputStream(in, 512)` over a `ByteArrayInputStream`, which
-/// answers every read as fully as it can.
-struct Source<'a> {
-    data: &'a [u8],
-    pos: usize,
-    pushback: [u8; BUFFER],
-    pushback_pos: usize,
-    /// Raised by a read of the data beneath that asks past its end.
-    past_end: Option<Rc<Cell<bool>>>,
+/// The entry being read.
+struct Current {
+    entry: ZipEntry,
+    flags: u16,
+    /// STORED: data bytes not yet read.
+    remaining: u64,
 }
 
-impl Source<'_> {
-    /// `read(b, 0, b.length)` with `b` non-empty: `None` for `-1`.
-    fn read(&mut self, b: &mut [u8]) -> Option<usize> {
-        let available = (BUFFER - self.pushback_pos).min(b.len());
-        b[..available]
-            .copy_from_slice(&self.pushback[self.pushback_pos..self.pushback_pos + available]);
-        self.pushback_pos += available;
-        let wanted = b.len() - available;
-        if wanted == 0 {
-            return Some(available);
-        }
-        if wanted > self.data.len() - self.pos
-            && let Some(past_end) = &self.past_end
-        {
-            past_end.set(true);
-        }
-        if self.pos >= self.data.len() {
-            return (available != 0).then_some(available);
-        }
-        let taken = wanted.min(self.data.len() - self.pos);
-        b[available..available + taken].copy_from_slice(&self.data[self.pos..self.pos + taken]);
-        self.pos += taken;
-        Some(available + taken)
-    }
-
-    /// `unread(b, off, len)`.
-    fn unread(&mut self, bytes: &[u8]) -> Result<(), ZipError> {
-        if bytes.len() > self.pushback_pos {
-            return Err(ZipError {
-                class: "java.io.IOException",
-                message: "Push back buffer is full".to_owned(),
-            });
-        }
-        self.pushback_pos -= bytes.len();
-        self.pushback[self.pushback_pos..self.pushback_pos + bytes.len()].copy_from_slice(bytes);
-        Ok(())
-    }
-
-    /// `readFully`: `EOFException` (no message) when the data ends first.
-    fn read_fully(&mut self, b: &mut [u8]) -> Result<(), ZipError> {
-        let mut offset = 0;
-        while offset < b.len() {
-            match self.read(&mut b[offset..]) {
-                Some(count) => offset += count,
-                None => return Err(ZipError::eof("")),
-            }
-        }
-        Ok(())
-    }
+/// A `ZipInputStream` over the bytes of a container.
+pub(crate) struct ZipInputStream<'a> {
+    input: Pushback<'a>,
+    inflater: Inflater,
+    current: Option<Current>,
+    crc: Crc32,
+    /// A read returned -1 for the current entry (`available()` is 0).
+    entry_end: bool,
+    /// The current entry's output so far at each fill of the inflater.
+    fills: Vec<u64>,
 }
 
-/// How the data of an entry ended when read to its end.
+/// How reading an entry to its end ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum EntryEnd {
-    /// The reads delivered everything and then `-1`.
+    /// The read that returned -1.
     Complete,
-    /// The reads delivered every byte read, then the next read threw —
-    /// however large the caller's reads were.
-    ThrowsAfter(ZipError),
-    /// The read that threw would have delivered some of the bytes: which
-    /// of them a caller saw first depends on its read sizes.
-    ThrowsWithin(ZipError),
+    /// A read threw.
+    Throws(ZipError),
 }
 
-/// An entry's data read to its end, and how it ended.
-#[derive(Clone, Debug)]
+/// The rest of an entry, as [`ZipInputStream::read_to_end`] reads it.
 pub(crate) struct EntryData {
-    /// The bytes the reads delivered (for [`EntryEnd::ThrowsWithin`]:
-    /// those the reads delivered with reads of 64 KiB), or only their
-    /// first ones where the caller let the rest go.
+    /// The bytes delivered, up to the limit asked for.
     pub(crate) bytes: Vec<u8>,
-    /// How many bytes the reads delivered.
+    /// How many bytes were delivered in all.
     pub(crate) length: u64,
     /// How the reads ended.
     pub(crate) end: EntryEnd,
 }
 
-/// `java.util.zip.ZipInputStream`.
-pub(crate) struct ZipInputStream<'a> {
-    source: Source<'a>,
-    inf: Inflater,
-    buf: [u8; BUFFER],
-    len: usize,
-    entry: Option<ZipEntry>,
-    flag: u16,
-    crc: Crc32,
-    remaining: i64,
-    /// Output the last `DataFormatException` discarded, if one was thrown.
-    data_error: Option<usize>,
-    /// The current entry's output so far at each fill of the inflater's
-    /// input: where a read of it stops short of its request.
-    fills: Vec<u64>,
-}
-
 impl<'a> ZipInputStream<'a> {
-    /// `new ZipInputStream(new ByteArrayInputStream(data))`.
+    /// `new ZipInputStream(new ByteArrayInputStream(data))`, names in
+    /// UTF-8.
     pub(crate) fn new(data: &'a [u8]) -> Self {
         Self {
-            source: Source {
-                data,
-                pos: 0,
-                pushback: [0; BUFFER],
-                pushback_pos: BUFFER,
-                past_end: None,
-            },
-            inf: Inflater::new(Wrapper::Raw),
-            buf: [0; BUFFER],
-            len: 0,
-            entry: None,
-            flag: 0,
+            input: Pushback::new(Source::new(data)),
+            inflater: Inflater::new(Wrapper::Raw),
+            current: None,
             crc: Crc32::new(),
-            remaining: 0,
-            data_error: None,
+            entry_end: false,
             fills: Vec::new(),
         }
     }
 
-    /// The bytes read from the underlying stream so far — the position of
-    /// the `TikaInputStream` beneath the zip stream.
+    /// Raises `flag` once a read of the data beneath asks for more bytes
+    /// than are left.
+    pub(crate) fn watch_end(&mut self, flag: Rc<Cell<bool>>) {
+        self.input.source.watch_end(flag);
+    }
+
+    /// Logs every read of the data beneath, as the probes do.
+    #[cfg(test)]
+    pub(super) fn record_source(&mut self) {
+        self.input.source.log = Some(String::new());
+    }
+
+    /// The reads of the data beneath logged since the last call.
+    #[cfg(test)]
+    pub(super) fn take_source_log(&mut self) -> String {
+        self.input
+            .source
+            .log
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// How many bytes the zip stream has taken from the data beneath.
     pub(crate) fn position(&self) -> u64 {
-        self.source.pos as u64
+        self.input.source.position() as u64
     }
 
-    /// Raises `past_end` at each read of the data beneath that asks past
-    /// its end: where the data is a zip entry's, the read a throwing end
-    /// fails.
-    pub(crate) fn watch_end(&mut self, past_end: Rc<Cell<bool>>) {
-        self.source.past_end = Some(past_end);
-    }
-
-    /// The current entry's output so far at each fill of the inflater's
-    /// input (none for a stored entry).
+    /// The current entry's output so far at each fill of its inflater's
+    /// input: where a read of a DEFLATED entry can stop short.
     pub(crate) fn fills(&self) -> &[u64] {
         &self.fills
     }
 
-    /// `getNextEntry()`: closes the current entry (reading it to its end),
-    /// then reads the next local header; `None` at the end of the entries.
+    /// `available()`: 0 once a read of the current entry returned -1,
+    /// else 1.
+    pub(crate) fn available(&self) -> usize {
+        usize::from(!self.entry_end)
+    }
+
+    /// `getNextEntry()`: closes the current entry (reading the rest of it),
+    /// then reads the next local header. `None` at the end of the entries.
+    ///
+    /// # Errors
+    ///
+    /// What closing the current entry throws, `EOFException` for a header
+    /// cut short in its name or extra field, `IllegalArgumentException` for
+    /// a name that is not UTF-8, and `ZipException` for an encrypted entry
+    /// or a descriptor on an entry that is not DEFLATED.
     pub(crate) fn next_entry(&mut self) -> Result<Option<ZipEntry>, ZipError> {
-        if self.entry.is_some() {
+        if self.current.is_some() {
             self.close_entry()?;
         }
         self.crc = Crc32::new();
-        self.inf.reset();
+        self.inflater.reset();
         self.fills.clear();
-        self.entry = self.read_loc()?;
-        if let Some(entry) = &self.entry
-            && entry.method == STORED
-        {
-            self.remaining = entry.size;
+        let entry = self.read_local_header()?;
+        if entry.is_some() {
+            self.entry_end = false;
         }
-        Ok(self.entry.clone())
+        Ok(entry)
     }
 
-    /// `closeEntry()`.
+    /// `closeEntry()`: reads the rest of the current entry.
     fn close_entry(&mut self) -> Result<(), ZipError> {
-        let mut tmpbuf = [0u8; BUFFER];
-        while self.read(&mut tmpbuf)?.is_some() {}
+        let mut buffer = [0u8; SKIP_BUFFER];
+        while self.read(&mut buffer)?.is_some() {}
         Ok(())
     }
 
-    /// `available()`: 1 until the entry's data reached its end (or before
-    /// any entry), then 0.
-    pub(crate) fn available(&self) -> usize {
-        usize::from(self.entry.is_some())
-    }
-
-    /// `read(b, 0, b.length)` with `b` non-empty: `None` for `-1`.
-    pub(crate) fn read(&mut self, b: &mut [u8]) -> Result<Option<usize>, ZipError> {
-        let Some(method) = self.entry.as_ref().map(|entry| entry.method) else {
-            return Ok(None);
-        };
-        match method {
-            DEFLATED => match self.inflater_read(b)? {
-                None => {
-                    self.read_end()?;
-                    self.entry = None;
-                    Ok(None)
-                }
-                Some(count) => {
-                    self.crc.update(&b[..count]);
-                    Ok(Some(count))
-                }
-            },
-            STORED => self.read_stored(b),
-            _ => Err(ZipError::zip("invalid compression method")),
-        }
-    }
-
-    fn read_stored(&mut self, b: &mut [u8]) -> Result<Option<usize>, ZipError> {
-        if self.remaining <= 0 {
-            self.entry = None;
+    fn read_local_header(&mut self) -> Result<Option<ZipEntry>, ZipError> {
+        let mut header = [0u8; HEADER_LENGTH];
+        if !self.input.read_fully(&mut header) || u32_at(&header, 0) != LOCAL_HEADER {
             return Ok(None);
         }
-        let wanted = (b.len() as i64).min(self.remaining) as usize;
-        let Some(count) = self.source.read(&mut b[..wanted]) else {
-            return Err(ZipError::zip("unexpected EOF"));
-        };
-        self.crc.update(&b[..count]);
-        self.remaining -= count as i64;
-        let expected = self.entry.as_ref().map_or(0, |entry| entry.crc);
-        if self.remaining == 0 && expected != i64::from(self.crc.finish()) {
-            return Err(ZipError::zip(format!(
-                "invalid entry CRC (expected 0x{expected:x} but got 0x{:x})",
-                self.crc.finish()
-            )));
+        let flags = u16_at(&header, 6);
+        let method = u16_at(&header, 8);
+        let mut name_bytes = vec![0u8; usize::from(u16_at(&header, 26))];
+        if !self.input.read_fully(&mut name_bytes) {
+            return Err(ZipError::eof());
         }
-        Ok(Some(count))
-    }
-
-    /// `InflaterInputStream.read`.
-    fn inflater_read(&mut self, b: &mut [u8]) -> Result<Option<usize>, ZipError> {
-        loop {
-            if self.inf.finished() || self.inf.needs_dictionary() {
-                return Ok(None);
-            }
-            if self.inf.needs_input() && !self.inf.has_pending_output() {
-                self.fill()?;
-            }
-            let written_before = self.inf.bytes_written();
-            let count = self.inf.inflate(b).map_err(|error| {
-                // Java counts the output the throwing call discarded.
-                let discarded = self.inf.bytes_written() - written_before;
-                self.data_error = Some(usize::try_from(discarded).unwrap_or(usize::MAX));
-                ZipError::zip(error.zlib_message())
-            })?;
-            if count != 0 {
-                return Ok(Some(count));
-            }
-        }
-    }
-
-    /// `InflaterInputStream.fill`.
-    fn fill(&mut self) -> Result<(), ZipError> {
-        self.fills.push(self.inf.bytes_written());
-        let Some(count) = self.source.read(&mut self.buf) else {
-            return Err(ZipError::eof("Unexpected end of ZLIB input stream"));
-        };
-        self.len = count;
-        self.inf.set_input(&self.buf[..count]);
-        Ok(())
-    }
-
-    /// `readLOC()`.
-    fn read_loc(&mut self) -> Result<Option<ZipEntry>, ZipError> {
-        let mut header = [0u8; 30];
-        if self.source.read_fully(&mut header).is_err() {
-            return Ok(None);
-        }
-        if get32(&header, 0) != LOCSIG {
-            return Ok(None);
-        }
-        self.flag = get16(&header, 6);
-        let mut name = vec![0u8; usize::from(get16(&header, 26))];
-        self.source.read_fully(&mut name)?;
-        // `ZipCoder.toStringUTF8` and the UTF-8 `ZipCoder` alike decode
-        // with `newStringUTF8NoRepl`, which throws on malformed input.
-        let name = String::from_utf8(name).map_err(|_| ZipError {
-            class: "java.lang.IllegalArgumentException",
-            message: "java.nio.charset.MalformedInputException".to_owned(),
-        })?;
-        if self.flag & 1 == 1 {
+        let name = name::decode(&name_bytes)?;
+        if flags & ENCRYPTED != 0 {
             return Err(ZipError::zip("encrypted ZIP entry not supported"));
         }
         let mut entry = ZipEntry {
             name,
-            method: get16(&header, 8),
-            crc: -1,
+            method,
             size: -1,
-            csize: -1,
+            compressed_size: -1,
+            crc: -1,
         };
-        if self.flag & 8 == 8 {
-            if entry.method != DEFLATED {
+        if flags & DATA_DESCRIPTOR != 0 {
+            if method != DEFLATED {
                 return Err(ZipError::zip(
                     "only DEFLATED entries can have EXT descriptor",
                 ));
             }
         } else {
-            entry.crc = i64::from(get32(&header, 14));
-            entry.csize = i64::from(get32(&header, 18));
-            entry.size = i64::from(get32(&header, 22));
+            entry.crc = i64::from(u32_at(&header, 14));
+            entry.compressed_size = i64::from(u32_at(&header, 18));
+            entry.size = i64::from(u32_at(&header, 22));
         }
-        let extra_length = usize::from(get16(&header, 28));
-        if extra_length > 0 {
-            let mut extra = vec![0u8; extra_length];
-            self.source.read_fully(&mut extra)?;
-            if entry.csize == ZIP64_MAGICVAL || entry.size == ZIP64_MAGICVAL {
-                zip64_extra(&mut entry, &extra);
-            }
+        let mut extra = vec![0u8; usize::from(u16_at(&header, 28))];
+        if !self.input.read_fully(&mut extra) {
+            return Err(ZipError::eof());
         }
+        if entry.size == 0xFFFF_FFFF || entry.compressed_size == 0xFFFF_FFFF {
+            apply_zip64_extra(&mut entry, &extra);
+        }
+        let remaining = if method == STORED {
+            u64::try_from(entry.size).unwrap_or(0)
+        } else {
+            0
+        };
+        self.current = Some(Current {
+            entry: entry.clone(),
+            flags,
+            remaining,
+        });
         Ok(Some(entry))
     }
 
-    /// `readEnd(e)`: gives back the input past the deflate data, reads the
-    /// data descriptor, and checks sizes and CRC.
-    fn read_end(&mut self) -> Result<(), ZipError> {
-        let unused = self.inf.remaining();
-        if unused > 0 {
-            let start = self.len - unused;
-            let rest = self.buf;
-            self.source.unread(&rest[start..self.len])?;
-        }
-        let Some(mut entry) = self.entry.clone() else {
-            return Ok(());
+    /// `read(buffer, 0, buffer.len())` on the current entry: `None` at its
+    /// end (and when there is none).
+    ///
+    /// # Errors
+    ///
+    /// `ZipException` for damaged data, an unknown method, a short STORED
+    /// entry or a failed check at the end of the entry; `EOFException`
+    /// when the data beneath ends inside a DEFLATED entry or its
+    /// descriptor; `IOException` when the push-back buffer overflows.
+    pub(crate) fn read(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        let Some(current) = &self.current else {
+            return Ok(None);
         };
-        if self.flag & 8 == 8 {
-            if self.inf.bytes_written() > ZIP64_MAGICVAL as u64
-                || self.inf.bytes_read() > ZIP64_MAGICVAL as u64
-            {
-                let mut descriptor = [0u8; 24];
-                self.source.read_fully(&mut descriptor)?;
-                let signature = get32(&descriptor, 0);
-                if signature == EXTSIG {
-                    entry.crc = i64::from(get32(&descriptor, 4));
-                    entry.csize = get64(&descriptor, 8);
-                    entry.size = get64(&descriptor, 16);
-                } else {
-                    entry.crc = i64::from(signature);
-                    entry.csize = get64(&descriptor, 4);
-                    entry.size = get64(&descriptor, 12);
-                    self.source.unread(&descriptor[20..24])?;
-                }
-            } else {
-                let mut descriptor = [0u8; 16];
-                self.source.read_fully(&mut descriptor)?;
-                let signature = get32(&descriptor, 0);
-                if signature == EXTSIG {
-                    entry.crc = i64::from(get32(&descriptor, 4));
-                    entry.csize = i64::from(get32(&descriptor, 8));
-                    entry.size = i64::from(get32(&descriptor, 12));
-                } else {
-                    entry.crc = i64::from(signature);
-                    entry.csize = i64::from(get32(&descriptor, 4));
-                    entry.size = i64::from(get32(&descriptor, 8));
-                    self.source.unread(&descriptor[12..16])?;
-                }
-            }
-            self.entry = Some(entry.clone());
+        if buffer.is_empty() {
+            return Ok(Some(0));
         }
-        let written = self.inf.bytes_written() as i64;
-        if entry.size != written {
+        match current.entry.method {
+            STORED => self.read_stored(buffer),
+            DEFLATED => {
+                if let Some(count) = self.inflate(buffer)? {
+                    self.crc.update(&buffer[..count]);
+                    return Ok(Some(count));
+                }
+                self.end_deflated_entry()?;
+                self.finish_entry();
+                Ok(None)
+            }
+            _ => Err(ZipError::zip("invalid compression method")),
+        }
+    }
+
+    /// A read of a STORED entry: at most what is left of it, the CRC
+    /// checked by the read that takes the last byte.
+    fn read_stored(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        let remaining = self.current.as_ref().map_or(0, |current| current.remaining);
+        if remaining == 0 {
+            self.finish_entry();
+            return Ok(None);
+        }
+        let length = buffer
+            .len()
+            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
+        let Some(count) = self.input.read(&mut buffer[..length]) else {
+            return Err(ZipError::zip("unexpected EOF"));
+        };
+        self.crc.update(&buffer[..count]);
+        let current = self.current.as_mut().expect("an open entry");
+        current.remaining -= count as u64;
+        if current.remaining == 0 {
+            let expected = current.entry.crc as u32;
+            let actual = self.crc.finish();
+            if actual != expected {
+                return Err(crc_mismatch(expected, actual));
+            }
+        }
+        Ok(Some(count))
+    }
+
+    fn finish_entry(&mut self) {
+        self.current = None;
+        self.entry_end = true;
+    }
+
+    /// `InflaterInputStream.read` as `ZipInputStream` configures it.
+    fn inflate(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        loop {
+            if self.inflater.finished() || self.inflater.needs_dictionary() {
+                return Ok(None);
+            }
+            if self.inflater.needs_input() && !self.inflater.output_pending() {
+                self.fill()?;
+            }
+            let count = self
+                .inflater
+                .inflate(buffer)
+                .map_err(|error| ZipError::zip(error.zlib_message()))?;
+            if count > 0 {
+                return Ok(Some(count));
+            }
+        }
+    }
+
+    /// Gives the inflater one read's worth of the data beneath.
+    fn fill(&mut self) -> Result<(), ZipError> {
+        self.fills.push(self.inflater.bytes_written());
+        let mut chunk = [0u8; FILL];
+        let Some(count) = self.input.read(&mut chunk) else {
+            return Err(ZipError::new(
+                EOF_EXCEPTION,
+                "Unexpected end of ZLIB input stream",
+            ));
+        };
+        self.inflater.set_input(&chunk[..count]);
+        Ok(())
+    }
+
+    /// The end of a DEFLATED entry: push back what the inflater did not
+    /// use, read the data descriptor if there is one, then check sizes and
+    /// CRC.
+    fn end_deflated_entry(&mut self) -> Result<(), ZipError> {
+        let remaining = self.inflater.remaining_input().to_vec();
+        if !remaining.is_empty() {
+            self.input.unread(&remaining)?;
+        }
+        let written = self.inflater.bytes_written();
+        let read = self.inflater.bytes_read();
+        let current = self.current.as_mut().expect("an open entry");
+        if current.flags & DATA_DESCRIPTOR != 0 {
+            let wide = written > 0xFFFF_FFFF || read > 0xFFFF_FFFF;
+            let mut descriptor = vec![0u8; if wide { 24 } else { 16 }];
+            if !self.input.read_fully(&mut descriptor) {
+                return Err(ZipError::eof());
+            }
+            let signed = u32_at(&descriptor, 0) == DESCRIPTOR;
+            let at = if signed { 4 } else { 0 };
+            let entry = &mut current.entry;
+            entry.crc = i64::from(u32_at(&descriptor, at));
+            if wide {
+                entry.compressed_size = u64_at(&descriptor, at + 4) as i64;
+                entry.size = u64_at(&descriptor, at + 12) as i64;
+            } else {
+                entry.compressed_size = i64::from(u32_at(&descriptor, at + 4));
+                entry.size = i64::from(u32_at(&descriptor, at + 8));
+            }
+            if !signed {
+                let tail = descriptor[descriptor.len() - 4..].to_vec();
+                self.input.unread(&tail)?;
+            }
+        }
+        let entry = &current.entry;
+        if entry.size as u64 != written {
             return Err(ZipError::zip(format!(
                 "invalid entry size (expected {} but got {written} bytes)",
                 entry.size
             )));
         }
-        let read = self.inf.bytes_read() as i64;
-        if entry.csize != read {
+        if entry.compressed_size as u64 != read {
             return Err(ZipError::zip(format!(
                 "invalid entry compressed size (expected {} but got {read} bytes)",
-                entry.csize
+                entry.compressed_size
             )));
         }
-        let crc = i64::from(self.crc.finish());
-        if entry.crc != crc {
-            return Err(ZipError::zip(format!(
-                "invalid entry CRC (expected 0x{:x} but got 0x{crc:x})",
-                entry.crc
-            )));
+        let actual = self.crc.finish();
+        if entry.crc as u32 != actual {
+            return Err(crc_mismatch(entry.crc as u32, actual));
         }
         Ok(())
     }
 
-    /// Reads the current entry to its end, as a caller reading until `-1`
-    /// would, and says how it ended.
-    pub(crate) fn read_entry(&mut self) -> EntryData {
-        self.read_entry_keeping(usize::MAX, &mut |_| true)
-    }
-
-    /// [`ZipInputStream::read_entry`], holding the bytes past the first
-    /// `decide_at` only where `keep`, shown those first bytes once they
-    /// are read, answers true: the rest is still inflated and checked, as
-    /// `closeEntry` does, without being held.
-    pub(crate) fn read_entry_keeping(
-        &mut self,
-        decide_at: usize,
-        keep: &mut dyn FnMut(&[u8]) -> bool,
-    ) -> EntryData {
-        let mut bytes = Vec::new();
-        let mut length: u64 = 0;
-        let mut keeping = None;
-        let mut chunk = vec![0u8; 1 << 16];
-        let stored = self
-            .entry
-            .as_ref()
-            .is_some_and(|entry| entry.method == STORED);
-        self.data_error = None;
+    /// The rest of the current entry, read 8,192 bytes at a time, holding
+    /// at most `limit` bytes of it.
+    pub(crate) fn read_to_end(&mut self, limit: usize) -> EntryData {
+        let mut data = EntryData {
+            bytes: Vec::new(),
+            length: 0,
+            end: EntryEnd::Complete,
+        };
+        let mut buffer = vec![0u8; 8192];
         loop {
-            match self.read(&mut chunk) {
+            match self.read(&mut buffer) {
                 Ok(Some(count)) => {
-                    length += count as u64;
-                    if keeping != Some(false) {
-                        bytes.extend_from_slice(&chunk[..count]);
-                    }
-                    if keeping.is_none() && bytes.len() >= decide_at {
-                        keeping = Some(keep(&bytes));
-                    }
+                    let keep = count.min(limit.saturating_sub(data.bytes.len()));
+                    data.bytes.extend_from_slice(&buffer[..keep]);
+                    data.length += count as u64;
                 }
-                Ok(None) => {
-                    return EntryData {
-                        bytes,
-                        length,
-                        end: EntryEnd::Complete,
-                    };
-                }
+                Ok(None) => return data,
                 Err(error) => {
-                    let within = if stored {
-                        // The CRC check throws on the read that delivers
-                        // the last bytes; a short entry throws on a read
-                        // after them.
-                        error.message.starts_with("invalid entry CRC")
-                    } else {
-                        // A corrupt deflate stream throws on the read that
-                        // meets the error, discarding what that read had
-                        // decoded: unless nothing at all came before it.
-                        self.data_error
-                            .is_some_and(|discarded| length != 0 || discarded != 0)
-                    };
-                    let end = if within {
-                        EntryEnd::ThrowsWithin(error)
-                    } else {
-                        EntryEnd::ThrowsAfter(error)
-                    };
-                    return EntryData { bytes, length, end };
+                    data.end = EntryEnd::Throws(error);
+                    return data;
                 }
             }
         }
     }
 }
 
-/// `ZipEntry.setExtra0(extra, true, true)` for a local header: a ZIP64
-/// field of 16 bytes or more gives both sizes.
-fn zip64_extra(entry: &mut ZipEntry, extra: &[u8]) {
+fn crc_mismatch(expected: u32, actual: u32) -> ZipError {
+    ZipError::zip(format!(
+        "invalid entry CRC (expected 0x{expected:x} but got 0x{actual:x})"
+    ))
+}
+
+/// Sizes from the ZIP64 extended information records (tag 1) of at least
+/// 16 bytes: the uncompressed size, then the compressed size; a later such
+/// record overrides an earlier one. The walk stops at a record that runs
+/// past the field.
+fn apply_zip64_extra(entry: &mut ZipEntry, extra: &[u8]) {
     let mut offset = 0;
-    while offset + 4 < extra.len() {
-        let tag = get16(extra, offset);
-        let size = usize::from(get16(extra, offset + 2));
+    while offset + 4 <= extra.len() {
+        let tag = u16_at(extra, offset);
+        let length = usize::from(u16_at(extra, offset + 2));
         offset += 4;
-        if offset + size > extra.len() {
-            break;
+        if offset + length > extra.len() {
+            return;
         }
-        if tag == 0x0001 && size >= 16 {
-            entry.size = get64(extra, offset);
-            entry.csize = get64(extra, offset + 8);
+        if tag == 1 && length >= 16 {
+            entry.size = u64_at(extra, offset) as i64;
+            entry.compressed_size = u64_at(extra, offset + 8) as i64;
         }
-        offset += size;
+        offset += length;
     }
 }

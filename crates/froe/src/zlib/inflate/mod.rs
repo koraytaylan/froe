@@ -16,9 +16,9 @@
 mod fast;
 mod tables;
 
+use super::Wrapper;
 use super::adler32::adler32;
-use super::java_deflater::Wrapper;
-use super::java_inflater::InflateError;
+use super::inflater::InflateError;
 use tables::{Code, CodeType, ENOUGH, fixed_tables, inflate_table};
 
 /// What one [`ZStream::inflate`] call returns.
