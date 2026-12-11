@@ -1105,10 +1105,14 @@ values for every column whose flag is true — `PropertyStateValue.equals` is
 `compareTo == 0` (so `1` (LONG) and `'1'` (STRING) differ, `1.0` and `1.00`
 DECIMAL are equal). `jcr:score` and `rep:facet(…)` columns are ignored. The
 first occurrence is kept. `hashCode` = `31 × (31 + Arrays.hashCode(paths)) +
-Σ… (type tag XOR the comma-joined strings' hash)`, consistent with that
-equality except for cases where `compareTo == 0` but strings differ (dates in
-different zones, decimals of different scale); then two equal rows can land in
-different buckets and **both** be kept — reproduce by hashing exactly.
+hashCodeOfValues()`, where `hashCodeOfValues` folds `h = 31 × h + v` from
+`h = 1` over the columns whose flag is true (`v` the value's `hashCode`, the
+type tag XOR the comma-joined strings' `String.hashCode`; 0 for null), all in
+wrapping `int` arithmetic. `HashSet.add` treats a row as present only when an
+earlier row has the same `hashCode` **and** is `equals`, which is consistent
+with that equality except where `compareTo == 0` but the strings differ (dates
+in different zones, decimals of different scale); then the two equal rows hash
+apart and **both** are kept — reproduce by hashing exactly.
 Observed (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `compare_equal_values`): on one
 node, `[d]` = `2020-01-01T00:00:00.000Z` `UNION` `[e]` =
 `2020-01-01T01:00:00.000+01:00` keeps **both** rows, as does `DECIMAL` `1.0`
