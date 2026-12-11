@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::reader::doc_values'
-status: planned
-merged_as: ""
+status: done
+merged_as: "f05af861"
 ---
 # Read Norms And Doc Values
 
