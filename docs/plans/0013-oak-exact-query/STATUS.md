@@ -432,6 +432,17 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - raise `invalid_names` where Oak raises them (restrict or row evaluation);
       - cover the `orToUnions` row expectations.
     - **1338, must fix (not pinned):** froe normalises names in place, so a post-init `toString` would show Oak names where Oak shows the raw `{uri}` names. Keep the raw names in the AST text and normalise where Oak does, lazily. Also check existence hashes when an alternative's `init` shares nodes with the original.
+  - **Probe-and-exact follow-up (`2ce3af42`):** the five gaps from 1329/1336/1337 are closed against image probes (`fixtures/query-exact/`).
+    - Counters are read strictly (`property::counting::estimated_node_count`). 1332's `scale_entry_count` was switched to it in a follow-up commit.
+    - `isIndexed` is replayed exactly and bounded at 2000. Oak first overflowed at 5000 and answered at up to 4000 (QL §13.5).
+    - Value-pattern failures throw Oak's exceptions.
+    - BINARY definition properties are read as Oak reads them (`property::stored`).
+    - The helpful-NPE texts are confirmed. QI §2.7 is extended.
+    - **1338:**
+      - the reference `pr.first` NPE and the join-condition NPEs surface while iterating, in EXPLAIN rows too, not at execute;
+      - an INNER JOIN after an outer join referencing the outer side throws `Cannot invoke "org.apache.jackrabbit.oak.query.ast.SourceImpl.prepare(org.apache.jackrabbit.oak.query.plan.ExecutionPlan)" because "best" is null` at execute (check 1332's QE §8.4 NPE text).
+    - **Lucene follow-up 2:** read BINARY/external definition strings in `lucene/planner` through `property::stored`.
+    - **Open, owner 1375:** move `index::value_pattern`'s string `reason` to the structured `PlannerPattern` on the index-writer side.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
