@@ -1363,8 +1363,12 @@ into `=` on the unescaped lower bound (`LikePattern.getLowerBound`).
 `addReferenceConstraint(uuid, qs, reader)`: when planning (`reader == null`)
 `TermQuery(new Term("*", uuid))` (only for EXPLAIN); when executing, a
 `BooleanQuery` with one `SHOULD TermQuery(f, uuid)` for **every indexed field**
-`f` of `MultiFields.getIndexedFields(reader)` — a `Collection` from
-`FieldInfos` (name order of the merged field infos; see the reader notes). The
+`f` of `MultiFields.getIndexedFields(reader)` — a `java.util.HashSet<String>`
+filled from `getMergedFieldInfos(reader)` (every leaf's `FieldInfos` in
+field-number order added to a fresh `FieldInfos.Builder`, which renumbers
+them; the merged fields in merged-number order, kept when any leaf indexes
+them), so the clauses come in **that `HashSet`'s iteration order**, not name
+order (`search/reader/view.rs`, `IndexReaderView::indexed_fields`). The
 planner only gets here if some definition matched `*`, which in practice
 means a name-pattern definition `.*` with `propertyIndex`.
 
@@ -3029,8 +3033,7 @@ keeps 15, and stops further batches (`earlyStop`).
 
 froe's Lucene code under `crates/froe/src/index/lucene/` is overwhelmingly
 **write-side** (`codec/*`, `writer/*`). The read side is below; paths under
-`search/reader/` are the search reader plan 0013 builds (tasks 1339 and
-1340 so far).
+`search/reader/` are the search reader plan 0013 builds (tasks 1339–1342).
 
 | Capability | Exists | Where |
 | --- | --- | --- |
@@ -3046,11 +3049,14 @@ froe's Lucene code under `crates/froe/src/index/lucene/` is overwhelmingly
 | Terms dictionary: `.tim` directory, per-field statistics | yes | `search/reader/terms/mod.rs` — `SegmentTerms::open` (every `.tim` of the segment, the `.doc`/`.pos`/`.pay` headers and `ForUtil` table, `BlockTreeTermsReader`'s directory checks), `FieldTerms::statistics` → `FieldStatistics { size, sum_total_term_freq, sum_doc_freq, doc_count }` |
 | Term enumeration: seek-exact, seek-ceil, ordered `next` | yes | `search/reader/terms/block_tree.rs` — `BlockTreeTermsEnum` (`TermsEnum`; blocks walked from the root without the `.tip` FST, across floor blocks and sub-blocks; `docFreq`, `totalTermFreq`, the decoded `TermState`) |
 | Postings: documents, frequencies, positions, offsets | yes | `search/reader/terms/postings.rs` — `SegmentPostings` (`Postings`; deleted documents skipped; both `ForUtil` formats, `PACKED` and `PACKED_SINGLE_BLOCK`; payload lengths and bytes skipped; `advance` steps linearly, the skip list unread) |
+| Norms and doc values | yes | `search/reader/doc_values/` — `NormsReader` (`Lucene42`), `DocValuesReader` (`Lucene45`, flat or per-field `_Lucene45_0`; `getDVField` semantics) |
+| Leaf view and composite statistics | yes | `search/reader/view.rs` — `IndexReaderView` (`DirectoryReader.open` over `FindSegmentsFile`'s commit, every leaf's terms, norms and doc-values producers opened with it; `term_statistics`, `doc_freq`, `collection_statistics` summed over the leaves, deleted documents included; `indexed_fields`), `LeafView` (`LeafReaderView`), `open_index_directory` |
+| `FindSegmentsFile` generation choice and fallback | yes | `search/reader/segment/mod.rs` — `find_segments_file`: the larger of the listing's and a coherent `segments.gen`'s generation; on failure the listed `segments_(G-1)` when `G > 1`, then the ten-generation look-ahead by name, else the first failure; a `segments.gen` of another format fails the open |
 | One `TermQuery`'s stored `:path`s | yes | `term_lookup.rs` — `stored_paths_for_term` over `search::reader::segment` (the hybrid uniqueness check) |
 | A segment decoded whole (merges, deletes, suggester) | yes | `segment_reader/` — `SegmentFiles::{terms, fields_with_terms, stored_documents, …}`. **Its `read_block` decodes every packed block as `PACKED`**, so a block `ForUtil` wrote as `PACKED_SINGLE_BLOCK` (1, 2 or 4 bits per value, §6.1 of `lucene-4-7-codec.md`) reads wrongly there — found by task 1340, outside its files |
 
-What was missing, in the order a query engine needs it (items 1–4 and 7
-have landed, as the table shows):
+What was missing, in the order a query engine needs it (items 1–8 have
+landed, as the table shows):
 
 1. **A reusable segment-reader type.** Everything above is private to
    `term_lookup.rs` and re-opens files per call. Needed: an `AtomicReader`
