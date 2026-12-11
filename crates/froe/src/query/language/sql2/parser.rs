@@ -873,7 +873,9 @@ impl<'a> Parser<'a> {
         if accepted {
             Ok(())
         } else {
-            Err(self.syntax_error("only ESCAPE '\\' is supported"))
+            // Oak's Java literal is `"only ESCAPE '\' is supported"`, where
+            // `\'` is a quote: the text has no backslash.
+            Err(self.syntax_error("only ESCAPE '' is supported"))
         }
     }
 }

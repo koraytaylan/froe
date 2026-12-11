@@ -11,10 +11,12 @@
  * `GlobalNameMapper` over the namespaces of `NAMESPACES`.
  *
  * Hand-run generator: its output is the fixture
- * `crates/froe/tests/fixtures/query/sql2-parse-vectors.txt`. Run it inside
+ * `crates/froe/tests/fixtures/query/sql2-parse-vectors.txt` (and, for SQL-1,
+ * `sql1-parse-vectors.txt`). Run it inside
  * the pinned image, against that image's jars and JVM, with the input list
  * (`<mode> <escaped statement>` lines, modes `sql2`, `nolit` for
- * `JCR-SQL2-noLiterals`, `xpath` for converted text and `sql1`) on stdin:
+ * `JCR-SQL2-noLiterals`, `xpath` for converted text, `sql1` and `sql1nolit`
+ * for `sql-noLiterals`) on stdin:
  *
  *   timeout 300 podman run --rm --pull=never --network none --platform linux/amd64 -i \
  *     --entrypoint /bin/sh -v crates/froe-cli/tests/interop/judge:/judge:ro \
@@ -57,6 +59,8 @@ public final class Sql2ParseVectors {
     {"nt:file", "false", "jcr:primaryType", "jcr:created", "jcr:createdBy"},
     {"nt:folder", "false", "jcr:primaryType", "jcr:created", "jcr:createdBy"},
     {"mix:referenceable", "true", "jcr:uuid"},
+    {"nt:resource", "false", "jcr:primaryType", "jcr:data", "jcr:encoding", "jcr:mimeType",
+        "jcr:lastModified", "jcr:lastModifiedBy"},
     {"test:empty", "false"},
   };
 
@@ -111,6 +115,8 @@ public final class Sql2ParseVectors {
         case "nolit": parser.setAllowNumberLiterals(false); parser.setAllowTextLiterals(false); break;
         case "xpath": parser.setIncludeSelectorNameInWildcardColumns(false); break;
         case "sql1": parser.setSupportSQL1(true); break;
+        case "sql1nolit":
+          parser.setSupportSQL1(true); parser.setAllowNumberLiterals(false); parser.setAllowTextLiterals(false); break;
         default: throw new IllegalArgumentException(mode);
       }
       out.println(mode + " " + escape(statement));

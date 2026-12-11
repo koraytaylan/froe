@@ -566,7 +566,7 @@ be bracketed.
 | Predicate | AST |
 | --- | --- |
 | `=` `<>` `<` `>` `<=` `>=` | `ComparisonImpl(left, op, static)` |
-| `LIKE x` | `ComparisonImpl(left, LIKE, x)`; SQL-1 `ESCAPE e` must be the literal `'\'`, else `getSyntaxError("only ESCAPE '\' is supported")` |
+| `LIKE x` | `ComparisonImpl(left, LIKE, x)`; SQL-1 `ESCAPE e` must be the literal `'\'`, else `getSyntaxError("only ESCAPE '\' is supported")`: in the Java literal `\'` is a quote, so the message reads `only ESCAPE '' is supported` |
 | `IN (x, …)` | `InImpl(left, list)` |
 | `IS NULL` | `PropertyInexistenceImpl(sel, prop)`; `left` must be a `PropertyValueImpl`, else `getSyntaxError("propertyName (NOT NULL is only supported for properties)")` |
 | `IS NOT NULL` | `PropertyExistenceImpl(sel, prop)`; same check and message |
@@ -756,7 +756,7 @@ Every `ParseException` the SQL-2/SQL-1 parser raises (all prefixed
 | `a-z, A-Z, 0-9, _` | `readLabel` |
 | `ISSAMENODE, ISCHILDNODE, or ISDESCENDANTNODE` | `parseJoinCondition` |
 | `propertyName (NOT NULL is only supported for properties)` | `IS [NOT] NULL` on a non-property |
-| `only ESCAPE '\' is supported` | SQL-1 `ESCAPE` |
+| `only ESCAPE '' is supported` | SQL-1 `ESCAPE` (Oak's source writes `'\'`, a Java quote escape) |
 | `selector name, property name, or *` | SQL-2 `CONTAINS(.` |
 | `absolute path` | `ISSAMENODE/ISCHILDNODE/ISDESCENDANTNODE(s, relative)` |
 | `string value` | `readString` (NATIVE language, PREFETCH element, PROPERTY type) |
