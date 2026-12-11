@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib java_hash'
-status: planned
-merged_as: ""
+status: done
+merged_as: "f2ee207b"
 ---
 # Hash Any Key In Java Order
 
