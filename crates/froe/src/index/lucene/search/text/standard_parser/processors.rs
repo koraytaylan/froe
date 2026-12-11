@@ -17,7 +17,7 @@
 
 use super::{Kind, Modifier, NODE_ACTION_NOT_SUPPORTED, NodeId, StandardParseError, Text, Tree};
 use crate::index::lucene::analysis::Analyzer;
-use crate::index::lucene::analysis::custom::{AnalysisError, JavaException};
+use crate::index::lucene::analysis::custom::JavaException;
 
 /// One processor's hooks over `processIteration`.
 trait Processor {
@@ -268,29 +268,17 @@ impl Processor for AnalyzerProcessor<'_> {
         let stream = self
             .analyzer
             .tokens_units(&field_name, &tree.get(node).text.units);
-        if let Some(failure) = stream.failure {
-            match failure {
-                // `CachingTokenFilter` swallows an `IOException` from its
-                // fill, which leaves no token counted; one from `reset`
-                // would be rethrown wrapped. Which one it was is unknown
-                // when no token came first.
-                AnalysisError::Java(exception) if exception.is_io_exception() => {
-                    if stream.tokens.is_empty() {
-                        return Err(StandardParseError::Refused(AnalysisError::Unsupported(
-                            format!(
-                                "a query analyzer whose stream throws {exception} before its first \
-                             token, which Lucene's parser answers differently from reset and \
-                             from the first token"
-                            ),
-                        )));
-                    }
-                    return Ok(tree.new_node(Kind::NoTokenFound, Vec::new(), Text::default()));
-                }
-                AnalysisError::Java(exception) => return Err(StandardParseError::Java(exception)),
-                refusal => return Err(StandardParseError::Refused(refusal)),
-            }
-        }
-        let tokens = stream.tokens;
+        // An `IOException` filling the `CachingTokenFilter` leaves no token
+        // (a `NoTokenFoundQueryNode`); one from `tokenStream` or `reset` is
+        // rethrown as `new RuntimeException(e)`; `close` is swallowed
+        // (`TokenStreamResult::query_tokens`).
+        let tokens =
+            stream
+                .query_tokens()
+                .map_err(|failure| match failure.flexible_parser_exception() {
+                    Ok(exception) => StandardParseError::Java(exception),
+                    Err(refusal) => StandardParseError::Refused(refusal),
+                })?;
         let terms: Vec<Vec<u16>> = tokens
             .iter()
             .map(|token| token.term.encode_utf16().collect())

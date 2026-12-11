@@ -303,5 +303,7 @@ fn set_boost(query: &mut Query, value: f32) {
         | Query::MatchAll { boost }
         | Query::ConstantScore { boost, .. }
         | Query::MoreLikeThis { boost, .. } => *boost = value,
+        // This parser never builds one (`add(null)` throws first).
+        Query::Null => {}
     }
 }

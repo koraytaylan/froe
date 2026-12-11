@@ -2072,6 +2072,22 @@ plain `FieldQueryNode`s and `QuotedFieldQueryNode`s. Runs
 | ≥2 tokens, quoted, no increment 0 | `TokenizedPhraseQueryNode`; position of token i = running sum of increments starting at −1 (`positionIncrementsEnabled = true`) | `PhraseQuery`, `add(term, position)`, slop 0 |
 | ≥2 tokens, quoted, some increment 0, `positionCount > 1` | `MultiPhraseQueryNode`; tokens grouped by position | `MultiPhraseQuery`, one `Term[]` per position, ascending (`TreeMap`) |
 
+**An analyzer that throws.** The rule depends on where the exception is
+raised:
+
+* An `IOException` from `tokenStream` or `reset()` is rethrown as
+  `new RuntimeException(e)`. The classic parser and `QueryBuilder` use
+  `"Error analyzing query text"` as the message instead.
+* An `IOException` from `incrementToken()` or `end()` is caught and
+  ignored. The `CachingTokenFilter` has cached nothing, so this counts as 0
+  tokens.
+* Any unchecked exception propagates.
+* `close()` failures are swallowed by `IOUtils.closeWhileHandlingException`.
+
+Oak's factories raise only unchecked exceptions at stream time. The
+checked cases are therefore probed with a scripted analyzer, in
+`crates/froe/tests/fixtures/lucene-query-analyzer-failures/`.
+
 There is no `autoGeneratePhraseQueries` in the flexible parser: an unquoted
 term that analyzes to several positions is a conjunction, **never** a phrase
 (`foo-bar` → `+foo +bar`). A single-token quoted string is a `TermQuery`.
@@ -2224,8 +2240,26 @@ query, but no Oak 1.90.0 path that EXPLAIN or a search reaches adds one
   `null` top-level query.
 * `LuceneIndex` (compatVersion 1, §3.9) is refused, not queried.
 
-froe's `Query::Boolean` therefore holds `(Query, Occur)` clauses and has no
-`null` form.
+One gap is left, and no real analyzer reaches it. The classic parser's
+`createFieldQuery` builds an unquoted text whose first token has position
+increment 0 and that spans several positions with `currentQuery = null`.
+It adds that `null` as a `SHOULD` clause of the first position's nested
+`BooleanQuery(disableCoord=true)`. `toString` prints it as `null`
+(`(null t0) t1`), and a search throws `NullPointerException` in
+`BooleanQuery.rewrite`.
+
+Every Lucene 4.7.2 class that drops a token carries its increment:
+`FilteringTokenFilter`, the `CodepointCountFilter` inside
+`NGramTokenFilter`, and `EdgeNGramTokenFilter`. Other filters turn a leading
+0 into 1. So no factory chain starts at 0. The probe in
+`crates/froe/tests/fixtures/lucene-query-analyzer-failures/` shows this:
+Synonym "a, bb" followed by NGram 2–2 gives `bb/1`. froe nonetheless
+carries the form as `Query::Null`, which only the classic parser builds,
+and replays the probe's scripted analyzer.
+
+The standard parser instead throws `IllegalArgumentException` ("This node
+does not support this action."), and a quoted text builds a phrase from
+position −1.
 
 `Float.toString` for boosts: `2.0`, `0.5`, `1.0E-4` (the dynamic-boost
 weight), shortest repr that round-trips the float (Java's algorithm, not

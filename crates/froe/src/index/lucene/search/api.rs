@@ -248,12 +248,22 @@ pub(crate) enum Query {
         /// `getBoost()`.
         boost: f32,
     },
+    /// Java's `null` as a `BooleanClause`'s query, which `BooleanQuery.add`
+    /// accepts and `toString` prints as `null`. Only the classic parser
+    /// builds one: `QueryBuilder.createFieldQuery` over an unquoted text of
+    /// several positions whose first token has position increment 0 adds
+    /// its `currentQuery`, still `null`, to the first synonym group. Every
+    /// search of it throws the `NullPointerException` of rewriting that
+    /// clause ([`SearchError::NullPointer`]), which `loadDocs` swallows.
+    Null,
 }
 
 impl Query {
-    /// `getBoost()`.
+    /// `getBoost()`; [`Query::Null`], which no caller reads it of, answers
+    /// the default `1.0f`.
     pub(crate) fn boost(&self) -> f32 {
         match self {
+            Self::Null => 1.0,
             Self::Term { boost, .. }
             | Self::Boolean { boost, .. }
             | Self::Phrase { boost, .. }
@@ -301,6 +311,10 @@ pub(crate) enum SearchError {
         /// What was refused.
         message: String,
     },
+    /// A `NullPointerException` Lucene raises on a `null` it was handed;
+    /// the text says where (no message is reproduced: the JVM's helpful one
+    /// is never shown, `loadDocs` swallows it).
+    NullPointer(&'static str),
     /// Reading the index failed.
     Io(std::io::Error),
 }
@@ -315,6 +329,7 @@ impl fmt::Display for SearchError {
             }
             Self::NotBuilt(task) => write!(f, "not built yet: {task}"),
             Self::Refused { rule, message } => write!(f, "{rule}: {message}"),
+            Self::NullPointer(_) => f.write_str("java.lang.NullPointerException"),
             Self::Io(error) => write!(f, "reading the Lucene index failed: {error}"),
         }
     }

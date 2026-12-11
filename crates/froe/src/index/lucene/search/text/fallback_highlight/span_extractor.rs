@@ -7,7 +7,7 @@
 //! `util/PriorityQueue.java` (in `memory_index`).
 //!
 //! The scorer has no field, so every term of the query counts whatever its
-//! field, keyed by its text. Prohibited clauses are skipped. A term query
+//! field, keyed by its text. Prohibited and `null` clauses are skipped. A term query
 //! weighs its boost; a phrase becomes a `SpanNearQuery` whose matches in
 //! the one-document [`MemoryIndex`] make its terms position-sensitive; a
 //! multi-term query is rewritten against that index with
@@ -220,8 +220,7 @@ impl Extractor<'_, '_, '_> {
                 self.extract(&rewritten, terms)?;
             }
             Query::MatchAll { .. } => {
-                // `rewrite` returns the query itself, so nothing is
-                // extracted; asking for the reader still builds the index.
+                // `rewrite` returns itself: nothing extracted, but the index is built.
                 leaf(&mut self.index, self.tokens, self.failure)?;
             }
             Query::MoreLikeThis { .. } => {
@@ -229,6 +228,7 @@ impl Extractor<'_, '_, '_> {
                     "the mlt? query resolved before highlighting (tasks 1355, 1359)",
                 )));
             }
+            Query::Null => {}
         }
         Ok(())
     }

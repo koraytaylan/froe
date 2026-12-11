@@ -219,6 +219,12 @@ impl<'r, 'd> IndexSearcher<'r, 'd> {
             Query::MoreLikeThis { .. } => {
                 return Err(misuse("a mlt? query reached createWeight unresolved"));
             }
+            // `c.getQuery().createWeight(searcher)` of a `null` clause.
+            Query::Null => {
+                return Err(SearchError::NullPointer(
+                    "BooleanWeight over a null clause query",
+                ));
+            }
         })
     }
 
