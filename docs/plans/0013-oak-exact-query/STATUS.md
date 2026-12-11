@@ -345,6 +345,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     3. Value-pattern match-time failures are refused as `R-query-stack-depth` because `IndexError::ValuePatternFailed` keeps only text. Reproduce Oak's exception. Also handle the node-type index's single non-STRING prefix (Oak's NPE).
     4. BINARY `type`/`propertyNames`/`declaringNodeTypes`/tags: Oak's `readString` on an inline blob, and an external blob's message. Probe them.
     5. Helpful-NPE texts (the reference `pr.first`, 1329's outer-join ones): confirm in the image.
+  - **Analyzer-failure follow-up (`12bb0240`):** the query-side analyzer failures from 1350/1351/1361/1362 now reproduce Lucene, stage by stage and checked vs unchecked, against 335 image vectors (`fixtures/lucene-query-analyzer-failures/`); no refusals remain. QI §4.5.7 and §4.7 are updated.
+    - **New types:** `Query::Null`, `SearchError::NullPointer`, `custom::StreamStage` and `QueryAnalysisFailure`.
+    - **1357:**
+      - reproduce a `java.lang.Error` escaping `loadDocs`' `catch (Exception)`;
+      - suggest's re-check maps an analyzer exception to `SearchError::Corrupt`, which must become Oak's exception class.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
