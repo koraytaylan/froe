@@ -618,6 +618,19 @@ impl LeafReaderView for LeafView<'_> {
         self.segment.document(doc)
     }
 
+    fn field_by_number(&self, number: i32) -> Option<&FieldInfo> {
+        self.segment
+            .field_infos()
+            .by_number(number)
+            .map(|read| &read.info)
+    }
+
+    /// `SegmentReader.numDocs()`: `maxDoc` less the commit's deletion
+    /// count.
+    fn num_docs(&self) -> i32 {
+        self.segment.num_docs()
+    }
+
     /// Streams the postings straight from the segment, which they borrow
     /// rather than the enum that found them.
     fn term_postings(

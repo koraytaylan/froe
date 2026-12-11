@@ -1,0 +1,13 @@
+# The QI §8.5 #14 fixture of task 1316 (auxVectors): `fv; useInSimilarity;
+# similarityRerank`, four comma-separated vectors of four doubles. Without
+# nodeScopeIndex no string reaches indexSimilarityStrings, so no document
+# carries a vector and no query is built.
+prop fv useInSimilarity similarityRerank
+open reindex
+node /n1 fv=0.1,0.2,0.3,0.4
+node /n2 fv=0.1,0.2,0.3,0.5
+node /n3 fv=0.9,0.1,0.0,0.2
+node /n4 fv=0.4,0.3,0.2,0.1
+close 1000
+dump
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/n1
