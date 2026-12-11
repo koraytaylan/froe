@@ -119,6 +119,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1365:** update the status callout, the "Until the plan closes" section, the README paragraph and both feature-map rows; reproduce the unknown-bind and unset-bind texts quoted from QL §1.3/§13.4.
     - **1349:** name the image's exact default locale and time zone in `docs/query.md` § "What is assumed about the JVM".
     - SCOPE's text-escaping list is narrower than the code's (`\r`, `\uXXXX`); the docs follow the code.
+  - **From 1347 (`41b29ecd`):** Boolean scoring (BS1, BS2, the disjunction and min-should-match scorers, the required scorers, `explain`) landed. It reproduces all 1200 `boolean` and 300 `boolean-norm` vector rows bit for bit. QI §5.5.5 now covers the dual conjunction.
+    - **1348:** drive BS1 through `next_doc`, which hands out documents in BS1's collection order, not ascending: `set_scorer`, then `next_doc`/`collect` until `NO_MORE_DOCS`, with `scorer(leaf, !collector.accepts_docs_out_of_order(), true)`.
+    - **1346:** `ConjunctionScorer` already exists at `scoring::boolean::required`; keep a single implementation.
+    - **1349:** check `BooleanWeight.explain` against the explanation vectors.
+    - Unreachable Java misuse exceptions map to `SearchError::Corrupt("scorer misuse: …")`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
