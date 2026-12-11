@@ -3585,20 +3585,29 @@ after `"spellcheck?"` (removed with `String.replace`, i.e. every occurrence)
 split on `&`, each part on `=`; a part not splitting into exactly 2 throws
 (`"Unparsable native Lucene Spellcheck query"`) — a term containing `=` or
 `&` therefore fails, the exception is caught in `loadDocs` and the query
-returns **no rows**. Result: `SpellcheckQuery(new Term(":spellcheck", text), 10, reader)`.
+returns **no rows**. The last `term` wins; without one, `new Term(":spellcheck", null)`
+throws a `NullPointerException`, also caught (no rows). Result:
+`SpellcheckQuery(new Term(":spellcheck", text), 10, reader)`.
 
 `DirectSpellChecker.suggestSimilar(term, 10, reader)` with all defaults
 (`L:suggest/…/spell/DirectSpellChecker.java`): mode
 `SUGGEST_WHEN_NOT_IN_INDEX`; `minQueryLength = 4` code points (shorter → no
 suggestions); the term is lowercased with `Locale.ROOT`; if its
-`docFreq > 0` in `:spellcheck` → **no suggestions**; `maxQueryFrequency = 0.01f`;
+`docFreq > 0` in `:spellcheck` → **no suggestions** (`docFreq` counts deleted
+documents until a merge drops them, so a word whose only document was
+deleted still suppresses suggestions, and is still suggested itself); `maxQueryFrequency = 0.01f`;
 `thresholdFrequency = 0`; `inspections = 10 * maxInspections(5) = 50`;
 first a `FuzzyTermsEnum` at edit distance 1, then (if fewer than 50) at
 `maxEdits = 2`, prefix length `max(minPrefix=1, ed-1)`, transpositions on;
 candidates with `df <= 0` or equal to the query are skipped; score
 `= boost / scaleFactor + minSimilarity` (internal Levenshtein); `score < accuracy (0.5f)`
 skipped. The union is sorted by `reverseOrder(SuggestWordQueue.DEFAULT_COMPARATOR)`
-(score desc, then freq desc, then string) with `ArrayUtil.timSort`, trimmed to 10.
+(score desc, then freq desc, then string ascending by `String.compareTo`,
+UTF-16 units) with `ArrayUtil.timSort`, trimmed to 10. The per-pass queue
+keeps the best 50 by boost, ties to the smaller term bytes; a candidate
+whose boost is not above a full queue's least is skipped. The
+`MaxNonCompetitiveBoostAttribute` feedback that lowers the enumeration's
+edit distance only prunes terms that the skip would drop anyway.
 
 ACL/existence re-check (`LucenePropertyIndex.query`, spellcheck branch): for
 each suggestion in order, `aclCheckField = ":fulltext"` if the definition is
@@ -3609,12 +3618,22 @@ non-root `ALL_CHILDREN` path restriction when path restrictions are
 evaluated); `searcher.search(q, 100)`; the suggestion is emitted if any of the
 top 100 hits' `filter.isAccessible(prefix + storedPath)` (`prefix` = filter
 path, `""` for `/`). A suggestion whose phrase query finds nothing in
-`aclCheckField` is **dropped** even for admin (e.g. when the index analyzer
-of `:fulltext` stems differently from `:spellcheck`).
+`aclCheckField` is **dropped** even for admin: a word of a deleted document,
+or text only `:spellcheck` holds. A stemming default analyzer does not drop
+a word, since it analyzes the suggestion too. `createPhraseQuery` is
+`QueryBuilder`'s, so it analyzes the **escaped** text as is (the backslashes
+reach the analyzer), and `definition.getAnalyzer()` takes `:spellcheck`
+through its default chain, not the writer's shingles. An analysis with no
+token (a stop word of a custom analyzer) gives a `null` query; the search
+throws, `loadDocs` catches it, and the rows queued for earlier suggestions
+are returned.
 
 Rows: `FulltextResultRow(suggestion)` — virtual, path `"/"`, score `1.0`,
-column `rep:spellcheck()` = the suggestion; unique-path filtering is off
+columns `rep:spellcheck()` and `rep:suggest()` = the suggestion; unique-path filtering is off
 (`disableUniquePaths`). Order = suggestion order. `noDocs = true`, so one batch.
+
+The oracle `crates/froe/tests/fixtures/query-spellcheck/` (task 1361) replays
+this branch in the pinned image over indexes Oak's own writer built.
 
 ### 6.5 Suggest
 

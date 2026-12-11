@@ -1,0 +1,67 @@
+# Fifty-one candidates one edit from 'test': the second pass is skipped,
+# the queue of fifty drops one, and the answer is cut to ten.
+prop analyzed true
+prop useInSpellcheck true
+open reindex
+upd /x1 testa
+upd /x2 testb
+upd /x3 testc
+upd /x4 testd
+upd /x5 teste
+upd /x6 testf
+upd /x7 testg
+upd /x8 testh
+upd /x9 testi
+upd /x10 testj
+upd /x11 testk
+upd /x12 testl
+upd /x13 testm
+upd /x14 testn
+upd /x15 testo
+upd /x16 testp
+upd /x17 testq
+upd /x18 testr
+upd /x19 tests
+upd /x20 testt
+upd /x21 testu
+upd /x22 testv
+upd /x23 testw
+upd /x24 testx
+upd /x25 testy
+upd /x26 testz
+upd /y27 tesa
+upd /y28 tesb
+upd /y29 tesc
+upd /y30 tesd
+upd /y31 tese
+upd /y32 tesf
+upd /y33 tesg
+upd /y34 tesh
+upd /y35 tesi
+upd /y36 tesj
+upd /y37 tesk
+upd /y38 tesl
+upd /y39 tesm
+upd /y40 tesn
+upd /y41 teso
+upd /y42 tesp
+upd /y43 tesq
+upd /y44 tesr
+upd /y45 tess
+upd /y46 tesu
+upd /y47 tesv
+upd /y48 tesw
+upd /y49 tesx
+upd /y50 tesy
+upd /y51 tesz
+upd /z1 testq
+upd /z2 testq
+upd /z3 tesb
+upd /z4 rest
+close 1000000000000
+dump
+lookup spellcheck?term=test
+lookup spellcheck?term=tset
+lookup spellcheck?term=testqq
+lookup spellcheck?term=tesst
+lookup spellcheck?term=txst
