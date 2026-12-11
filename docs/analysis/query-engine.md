@@ -311,6 +311,17 @@ source.getInnerJoinConditions()`.
 
 `JoinImpl.prepare()` cost = `left + 2 × right`.
 
+The trials share state, so a trial's cost depends on what earlier calls left
+behind: a trial join reuses the partial result's kept plan when it has one,
+and `unprepare()` of a trial clears the plans, pushed-down constraints and
+join conditions of **every** selector in it, the partial result's included.
+So the first trial of a step costs the partial result's selectors with their
+kept plans, and later trials re-plan them — now with the trial's join
+condition added, whose push-down (`[p] IS NOT NULL` for an equi-join, §4.4)
+can change their filter and plan. A source that no remaining condition links
+to the partial result is not tried; when no source can be, `best` is null and
+`best.prepare(bestPlan)` throws the `NullPointerException` of §8.4.
+
 ### 3.3 `getRows`
 
 1. `prepare()`; log-only path-filter warnings.
@@ -613,6 +624,12 @@ query option `traversal` (`OPTION(TRAVERSAL OK|WARN|FAIL|DEFAULT)`), `DEFAULT` �
 called by <caller>; consider creating an index")` (JCR:
 `InvalidQueryException`); `WARN` logs; `OK` nothing. In the image only
 `OPTION(TRAVERSAL FAIL)` fails a query.
+
+`potentiallySlowTraversalQuery` is one field of the query, overwritten by every
+selector's `getBestSelectorExecutionPlan`. With one inner source it keeps what
+the **last** selector planned left in it — for `a LEFT OUTER JOIN b`, `b`'s
+(`JoinImpl.prepare` plans the left side, then the right). With several, §3.2
+reads it after each trial and the query is slow only if every trial was.
 
 ### 5.6 Node counts
 

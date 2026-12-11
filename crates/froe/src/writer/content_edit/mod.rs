@@ -41,7 +41,7 @@ mod snapshot;
 mod system;
 /// The session's `getOakPath`, which the query's NAME conversions map
 /// through.
-pub(crate) use system::{SessionPath, session_oak_path};
+pub(crate) use system::{SessionNamespaces, SessionPath};
 mod tree;
 pub(crate) use tree::{
     DataStore, ExternalBlobProblem, ExternalSource, external_content, external_source,
