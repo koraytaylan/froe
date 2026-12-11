@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::scoring::basic'
-status: planned
-merged_as: ""
+status: done
+merged_as: "8999fca1"
 ---
 # Score Terms Phrases And Conjunctions
 
