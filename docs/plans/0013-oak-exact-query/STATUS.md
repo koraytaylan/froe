@@ -169,6 +169,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - every `SearchError` inside `doBody` triggers fallback, where a Java RuntimeException would not;
       - `segments.gen` is read only when listed;
       - per-leaf file open order differs from Lucene's, which changes only logged error text.
+  - **From 1316 (`9fb10e60`):** every query fixture builder landed and was verified in the image; node counts agree three ways. Choices where the specs were silent are listed in the `fixtures.rs` module docs.
+    - **1318/1372:** a multi-valued facet property makes Oak write visible `facets/<dimension> {multivalued=true}` nodes into the definition (`NodeStateFacetsConfig`); the specs should say so.
+    - **For phases 1368–1372:** these variants still need building:
+      - definition edits and restarts: QI §8.1 #12/#15, §8.2 #3/#4, §8.3 #14/#15;
+      - QL #37's validator;
+      - stores over 100000 nodes, with `build_wide`.
+    - **Note:** `froe index` selection (plan 0010's reindex/import, not the commit path) still refuses `useInSimilarity`/`similarityTags`/`function`/`dynamicBoost` definitions (`writer/index/selection/refusal.rs`). Plan 0012 builds them on the commit path. Queries read whatever Oak wrote, so this does not limit 1363; recorded for the roll-up.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
