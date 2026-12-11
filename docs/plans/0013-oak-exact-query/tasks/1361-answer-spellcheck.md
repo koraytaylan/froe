@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::auxiliary::spellcheck'
-status: planned
-merged_as: ""
+status: done
+merged_as: "6eb5cb98"
 ---
 # Answer Spellcheck
 
