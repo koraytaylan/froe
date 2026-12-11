@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/version/frozen.rs
   - crates/froe/src/writer/content_edit/version/tests.rs
   - crates/froe/src/writer/content_edit/model.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "2ac3d72"
 ---
 # Version Changed Content
 

@@ -9,7 +9,7 @@ touches:
   - docs/plans/0011-surgical-content-edits/ARCHITECTURE.md
   - docs/plans/0012-complete-content-edits/ARCHITECTURE.md
 status: done
-merged_as: ""
+merged_as: "2dfc315"
 ---
 # Neutralize Every Guard
 

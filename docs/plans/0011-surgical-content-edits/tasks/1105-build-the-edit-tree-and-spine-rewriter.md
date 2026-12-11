@@ -9,8 +9,8 @@ touches:
   - crates/froe/src/writer/content_edit/tree.rs
   - crates/froe/src/writer/content_edit/mod.rs
   - crates/froe/src/writer/commit.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "006c547"
 ---
 # Build The Edit Tree And Spine Rewriter
 

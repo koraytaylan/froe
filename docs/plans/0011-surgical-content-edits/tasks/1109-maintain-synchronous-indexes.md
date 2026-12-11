@@ -9,8 +9,8 @@ touches:
   - crates/froe/src/writer/content_edit/index_maintenance.rs
   - crates/froe/src/writer/index/property_collector.rs
   - crates/froe/src/writer/index/approximate_counter.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "9b63593"
 ---
 # Maintain Synchronous Property-Family Indexes Incrementally
 

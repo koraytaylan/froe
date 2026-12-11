@@ -10,8 +10,8 @@ touches:
   - crates/froe-cli/src
   - crates/froe-cli/tests/command_line_tests
   - docs/content-edits.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "bc06ae9"
 ---
 # Add The Get Command For Surgical Reads
 

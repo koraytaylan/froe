@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/format
   - crates/froe/src/writer/mod.rs
   - docs/content-edits.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "bc06ae9"
 ---
 # Define The Edit Model And JSON-Lines Format
 

@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/tests.rs
   - crates/froe/src/writer/fault_injection/mod.rs
   - docs/plans/0011-surgical-content-edits/ARCHITECTURE.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "2dfc315"
 ---
 # Prepare And Apply The Edit Under The Lock
 

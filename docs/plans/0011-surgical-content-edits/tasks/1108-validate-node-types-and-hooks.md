@@ -8,8 +8,8 @@ gated: false
 touches:
   - crates/froe/src/writer/content_edit/node_types.rs
   - crates/froe/src/writer/content_edit/hooks.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "9b63593"
 ---
 # Validate Node Types And Refuse Unreproducible Hooks
 

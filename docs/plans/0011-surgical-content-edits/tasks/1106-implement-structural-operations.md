@@ -8,8 +8,8 @@ gated: false
 touches:
   - crates/froe/src/writer/content_edit/structure.rs
   - crates/froe/src/writer/content_edit/tree.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "9b63593"
 ---
 # Implement Move, Copy, Rename And Reorder
 

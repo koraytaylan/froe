@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/pipeline.rs
   - crates/froe/src/writer/content_edit/tree.rs
   - crates/froe/src/writer/content_edit/tree/structure.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "70a91d0"
 ---
 # Complete The Session Layer
 
