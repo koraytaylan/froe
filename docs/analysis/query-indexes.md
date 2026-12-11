@@ -275,6 +275,22 @@ Fields read from the definition:
 - `valuePattern = new ValuePattern(definition)` (strict reads; §4.1 and §6 of
   the storage document).
 
+**Exceptions while planning.** These reads run for every definition that
+passes `wrongIndex`, `type` and `:index`, so a definition Oak cannot plan
+fails the whole query before any row:
+
+- `PathFilter.from` throws `IllegalStateException`:
+  `Invalid path in included paths list: <p>. Paths must be absolute.`
+  (`excluded` likewise), or, when unification empties the includes,
+  `No valid include provided. Includes [<a, b>], Excludes [<c>]`.
+- `Pattern.compile(valuePattern)` throws its `PatternSyntaxException`.
+- A `valueIncludedPrefixes`/`valueExcludedPrefixes` stored as a **single**
+  non-`STRING` value reads as `singleton(null)`. Nothing fails until a value
+  or a prefix reaches it, then `String.startsWith(null)` throws
+  `NullPointerException: Cannot invoke "String.length()" because "prefix" is
+  null` (probed in the image's JDK, Temurin 21.0.10+7). `matchesPrefix(null)`
+  answers false before reaching it.
+
 Then, only if `matchesNodeTypes && pathFilter.areAllDescendantsIncluded(filter.getPath())`:
 
 `PathFilter.areAllDescendantsIncluded(path)`
@@ -319,7 +335,8 @@ For each `property` in `properties` (**HashSet iteration order**):
      in list order (`IN`);
    - else **`null`** — meaning "every value in the index". This covers
      `is not null`, every range (`>`, `>=`, `<`, `<=`, and a two-sided range,
-     which `FilterImpl` merges into one restriction with both bounds), `LIKE`
+     whose bounds Oak 1.90.0's `FilterImpl` keeps as two restrictions; step 1
+     chooses one), `LIKE`
      (`restrictProperty` sets `isLike = true; first = v` with
      `firstIncluding == false`), and `<>` (`isNot = true; not = v`).
 6. Value-pattern admission:
