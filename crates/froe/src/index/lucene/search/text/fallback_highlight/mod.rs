@@ -56,7 +56,7 @@ const POST_TAG: &str = "</strong>";
 /// `setRewriteMethod(MultiTermQuery.SCORING_BOOLEAN_QUERY_REWRITE)`, then
 /// `rewrite(reader)` against the extractor's one-document reader.
 ///
-/// The query is a `Prefix`, `Wildcard`, `TermRange`, `NumericRange` or
+/// The query is a `Prefix`, `Wildcard`, `TermRange`, `NumericRange`, `Regexp` or
 /// `Fuzzy`; the answer is the `BooleanQuery(disableCoord = true)` of one
 /// `SHOULD` `TermQuery` per accepted term, in term order, each boosted by
 /// the query's boost times the term's `BoostAttribute` (a fuzzy query's
