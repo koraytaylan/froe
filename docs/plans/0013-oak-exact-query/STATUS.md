@@ -328,6 +328,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1365:**
       - surface the `rep:facet` IAE in the phase Oak does (the first `SelectorImpl.execute`).
       - Map the interim refusals to Oak's outcome rather than refusing: unreadable records, and an empty child name, where Oak's `isHidden` throws `StringIndexOutOfBoundsException`.
+  - **From 1355 (`404af566`):** the Lucene request builder landed (`getLuceneRequest`, the property, path, node-type and reference clauses, `LIKE`, `getSort`).
+    - **Interface:** `RequestPlan`, `RequestProperty`, `RequestReader`, `FunctionQuery` and `RequestInput`.
+      - **1354/1357:** implement `RequestPlan` for the planner's result.
+      - **1356:** build `RequestInput.full_text` before the call.
+      - **1357:** use `sort::sort`; `spellcheck?`/`suggest?` with a reader go through `virtual_rows`.
+    - **Origin gap (1338, or 1365 if not done earlier):** restriction values are read as `Origin::Memory`. A join's row value is a segment state in Oak, and the two differ for a DATE read of a non-DATE value. Make the filter carry the value's origin, from 1329's join restrictions, and read with it.
+    - **1357/1364:** the NPE on a function restriction with no `first` (with 1321's note).
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
