@@ -1,0 +1,39 @@
+query	a	-
+row	/content/q/n12	0.0
+row	/content/q/n18	0.0
+row	/content/q/n10	0.0
+row	/content/q/n16	0.0
+row	/content/q/n1	0.0
+row	/content/q/n14	0.0
+row	/content/q/n0	1.5108256340026855
+row	/content/q/n2	1.5108256340026855
+row	/content/q/n4	1.5108256340026855
+row	/content/q/n6	1.5108256340026855
+row	/content/q/n8	1.5108256340026855
+end	11
+query	b	-
+row	/content/q/n17	0.0
+row	/content/q/n15	0.0
+row	/content/q/n2	0.0
+row	/content/q/n13	0.0
+row	/content/q/n19	0.0
+row	/content/q/n11	0.0
+row	/content/q/n1	1.5108256340026855
+row	/content/q/n3	1.5108256340026855
+row	/content/q/n5	1.5108256340026855
+row	/content/q/n7	1.5108256340026855
+row	/content/q/n9	1.5108256340026855
+end	11
+query	a	/content/q
+row	/content/q/n12	0.0
+row	/content/q/n18	0.0
+row	/content/q/n10	0.0
+row	/content/q/n16	0.0
+row	/content/q/n1	0.0
+row	/content/q/n14	0.0
+row	/content/q/n0	1.5108256340026855
+row	/content/q/n2	1.5108256340026855
+row	/content/q/n4	1.5108256340026855
+row	/content/q/n6	1.5108256340026855
+row	/content/q/n8	1.5108256340026855
+end	11

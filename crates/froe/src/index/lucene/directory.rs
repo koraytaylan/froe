@@ -242,6 +242,17 @@ impl<'provider> OakDirectory<'provider> {
         Ok((only_children, only_listed))
     }
 
+    /// Whether the directory holds a file node named `name`, listed or
+    /// not: what Oak's `openInput` tests before it throws
+    /// `FileNotFoundException`.
+    ///
+    /// # Errors
+    ///
+    /// A read of the store.
+    pub fn has_file_node(&self, name: &str) -> IndexResult<bool> {
+        Ok(self.directory_node.child_node(name)?.is_some())
+    }
+
     /// Opens one file by name.
     pub fn file(&self, name: &str) -> IndexResult<OakIndexFile<'provider>> {
         let Some(file_node) = self.directory_node.child_node(name)? else {

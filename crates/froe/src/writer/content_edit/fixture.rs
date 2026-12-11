@@ -427,8 +427,56 @@ impl TypeDef {
     }
 }
 
-/// The registry most tests use.
+/// The registry most tests use, each type's `rep:primarySubtypes` filled
+/// in as Oak's `TypeRegistration.apply` fills it ([`with_primary_subtypes`]).
 pub(crate) fn standard_types() -> Vec<TypeDef> {
+    with_primary_subtypes(standard_type_list())
+}
+
+/// `TypeRegistration.apply`'s `rep:primarySubtypes`: every primary type is
+/// added to the list of each of its supertypes, which `mergeSupertypes`
+/// has made transitive, in registry order.
+pub(crate) fn with_primary_subtypes(mut types: Vec<TypeDef>) -> Vec<TypeDef> {
+    let direct: Vec<(&'static str, Vec<&'static str>)> = types
+        .iter()
+        .map(|definition| (definition.name, definition.supertypes.clone()))
+        .collect();
+    let closure = |name: &'static str| {
+        let mut found: Vec<&'static str> = Vec::new();
+        let mut pending = vec![name];
+        while let Some(next) = pending.pop() {
+            for (_, supertypes) in direct.iter().filter(|(type_name, _)| *type_name == next) {
+                for supertype in supertypes {
+                    if !found.contains(supertype) {
+                        found.push(supertype);
+                        pending.push(supertype);
+                    }
+                }
+            }
+        }
+        found
+    };
+    let subtypes: Vec<(&'static str, &'static str)> = types
+        .iter()
+        .filter(|definition| !definition.mixin)
+        .flat_map(|definition| {
+            closure(definition.name)
+                .into_iter()
+                .map(move |supertype| (supertype, definition.name))
+        })
+        .collect();
+    for definition in &mut types {
+        for (supertype, subtype) in &subtypes {
+            if *supertype == definition.name && !definition.primary_subtypes.contains(subtype) {
+                definition.primary_subtypes.push(subtype);
+            }
+        }
+    }
+    types
+}
+
+/// [`standard_types`] before its subtype lists are filled in.
+fn standard_type_list() -> Vec<TypeDef> {
     vec![
         TypeDef {
             is_abstract: true,
@@ -740,4 +788,29 @@ pub(crate) fn node<'store>(
         .unwrap()
         .unwrap();
     node_at(root, &path(at)).unwrap()
+}
+
+/// `rep:primarySubtypes` as Oak's registry holds it: `nt:base` lists every
+/// other primary type (each has it among its merged supertypes), and an
+/// abstract supertype lists the types built on it.
+#[test]
+fn the_standard_registry_lists_primary_subtypes() {
+    let types = standard_types();
+    let subtypes = |name: &str| {
+        types
+            .iter()
+            .find(|definition| definition.name == name)
+            .map(|definition| definition.primary_subtypes.clone())
+            .expect("the type")
+    };
+    let primaries: Vec<&str> = types
+        .iter()
+        .filter(|definition| !definition.mixin && definition.name != "nt:base")
+        .map(|definition| definition.name)
+        .collect();
+    assert_eq!(subtypes("nt:base"), primaries);
+    assert_eq!(subtypes("rep:Policy"), vec!["rep:ACL"]);
+    assert_eq!(subtypes("rep:Authorizable"), vec!["rep:User"]);
+    assert!(subtypes("nt:unstructured").is_empty());
+    assert!(subtypes("mix:referenceable").is_empty());
 }

@@ -1,0 +1,31 @@
+N	
+P		jcr:primaryType	7	0	oak:QueryIndexDefinition
+P		compatVersion	3	0	2
+P		:version	3	0	2
+P		seed	3	0	-8108306564706775216
+P		type	1	0	lucene
+P		async	1	1	async
+P		reindex	6	0	false
+P		reindexCount	3	0	1
+N	:status
+P	:status	reindexCompletionTimestamp	5	0	2026-12-11T22:55:09.034Z
+P	:status	uid	1	0	1797029698079
+P	:status	indexedNodes	3	0	110000
+P	:status	lastUpdated	5	0	2026-12-11T22:55:09.034Z
+N	:index-definition
+P	:index-definition	jcr:primaryType	7	0	oak:QueryIndexDefinition
+P	:index-definition	compatVersion	3	0	2
+P	:index-definition	type	1	0	lucene
+P	:index-definition	async	1	1	async
+N	:index-definition/indexRules
+N	:index-definition/indexRules/nt:base
+N	:index-definition/indexRules/nt:base/properties
+N	:index-definition/indexRules/nt:base/properties/status
+P	:index-definition/indexRules/nt:base/properties/status	propertyIndex	6	0	true
+P	:index-definition/indexRules/nt:base/properties/status	name	1	0	status
+N	indexRules
+N	indexRules/nt:base
+N	indexRules/nt:base/properties
+N	indexRules/nt:base/properties/status
+P	indexRules/nt:base/properties/status	propertyIndex	6	0	true
+P	indexRules/nt:base/properties/status	name	1	0	status

@@ -1,0 +1,69 @@
+N	
+P		jcr:primaryType	7	0	oak:QueryIndexDefinition
+P		compatVersion	3	0	2
+P		:version	3	0	2
+P		seed	3	0	-5042965621782918755
+P		type	1	0	lucene
+P		async	1	1	async	sync
+P		reindex	6	0	false
+P		reindexCount	3	0	1
+N	:property-index
+P	:property-index	retainNodeInReindex	6	0	true
+N	:property-index/status
+P	:property-index/status	storageType	1	0	contentMirror
+P	:property-index/status	head	1	0	1
+N	:property-index/status/1
+N	:property-index/status/1/a
+N	:property-index/status/1/a/content
+N	:property-index/status/1/a/content/q
+N	:property-index/status/1/a/content/q/n12
+P	:property-index/status/1/a/content/q/n12	match	6	0	true
+N	:property-index/status/1/a/content/q/n18
+P	:property-index/status/1/a/content/q/n18	match	6	0	true
+N	:property-index/status/1/a/content/q/n10
+P	:property-index/status/1/a/content/q/n10	match	6	0	true
+N	:property-index/status/1/a/content/q/n16
+P	:property-index/status/1/a/content/q/n16	match	6	0	true
+N	:property-index/status/1/a/content/q/n1
+P	:property-index/status/1/a/content/q/n1	match	6	0	true
+N	:property-index/status/1/a/content/q/n14
+P	:property-index/status/1/a/content/q/n14	match	6	0	true
+N	:property-index/status/1/b
+N	:property-index/status/1/b/content
+N	:property-index/status/1/b/content/q
+N	:property-index/status/1/b/content/q/n17
+P	:property-index/status/1/b/content/q/n17	match	6	0	true
+N	:property-index/status/1/b/content/q/n15
+P	:property-index/status/1/b/content/q/n15	match	6	0	true
+N	:property-index/status/1/b/content/q/n2
+P	:property-index/status/1/b/content/q/n2	match	6	0	true
+N	:property-index/status/1/b/content/q/n13
+P	:property-index/status/1/b/content/q/n13	match	6	0	true
+N	:property-index/status/1/b/content/q/n19
+P	:property-index/status/1/b/content/q/n19	match	6	0	true
+N	:property-index/status/1/b/content/q/n11
+P	:property-index/status/1/b/content/q/n11	match	6	0	true
+N	:status
+P	:status	reindexCompletionTimestamp	5	0	2026-12-11T22:54:15.192Z
+P	:status	uid	1	0	1797029648321
+P	:status	indexedNodes	3	0	10
+P	:status	lastUpdated	5	0	2026-12-11T22:54:15.192Z
+N	:index-definition
+P	:index-definition	jcr:primaryType	7	0	oak:QueryIndexDefinition
+P	:index-definition	compatVersion	3	0	2
+P	:index-definition	type	1	0	lucene
+P	:index-definition	async	1	1	async	sync
+N	:index-definition/indexRules
+N	:index-definition/indexRules/nt:base
+N	:index-definition/indexRules/nt:base/properties
+N	:index-definition/indexRules/nt:base/properties/status
+P	:index-definition/indexRules/nt:base/properties/status	propertyIndex	6	0	true
+P	:index-definition/indexRules/nt:base/properties/status	name	1	0	status
+P	:index-definition/indexRules/nt:base/properties/status	sync	6	0	true
+N	indexRules
+N	indexRules/nt:base
+N	indexRules/nt:base/properties
+N	indexRules/nt:base/properties/status
+P	indexRules/nt:base/properties/status	propertyIndex	6	0	true
+P	indexRules/nt:base/properties/status	name	1	0	status
+P	indexRules/nt:base/properties/status	sync	6	0	true

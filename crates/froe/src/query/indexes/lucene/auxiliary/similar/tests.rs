@@ -491,3 +491,90 @@ fn parameters_parse_as_oak_parses_them() {
     assert!(parameter_map("a=b=c").is_err());
     assert_eq!(java_split(",", ','), Vec::<&str>::new());
 }
+
+/// `MoreLikeThisHelper.getMoreLikeThis` over an analyzer that throws at
+/// one stage: its `catch (Exception e)` rethrows
+/// `RuntimeException("could not handle MLT query …")` without the cause; a
+/// `java.lang.Error` passes it unchanged (and `loadDocs`' after it); what
+/// froe cannot decide is refused. `close()` is swallowed, and a failure
+/// past `maxNumTokensParsed` is never reached unless `end()` throws.
+#[test]
+fn analyzer_failures_keep_oaks_exception_class() {
+    use crate::index::lucene::analysis::custom::tests::scripted::scripted_failure;
+    use crate::index::lucene::analysis::custom::{
+        ANALYSIS_UNDECIDABLE, AnalysisError, JavaException, StreamStage,
+    };
+    use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings};
+    use crate::query::QueryError;
+    let run =
+        |stage: StreamStage, failure: AnalysisError, parsed: &str| -> Result<(), QueryError> {
+            let analyzer = Analyzer::new(AnalyzerSettings::default())
+                .with_custom_default(scripted_failure(Some(stage), failure, vec![1; 2]));
+            let leaves: [&dyn LeafReaderView; 0] = [];
+            let parameters = format!("mlt.fl=text&mlt.mintf=1&mlt.mindf=0{parsed}&stream.body=x");
+            super::more_like_this(&leaves, &analyzer, &parameters, 1024)
+                .map(|_| ())
+                .map_err(|thrown| {
+                    thrown.into_query_error(format!("could not handle MLT query {parameters}"))
+                })
+        };
+    let java = |class: &str| AnalysisError::Java(JavaException::new(class, "boom"));
+    let message = "could not handle MLT query mlt.fl=text&mlt.mintf=1&mlt.mindf=0&stream.body=x";
+    for (stage, class) in [
+        (StreamStage::Open, "java.io.IOException"),
+        (StreamStage::Reset, "java.io.IOException"),
+        (
+            StreamStage::IncrementToken,
+            "java.lang.IllegalStateException",
+        ),
+        (StreamStage::End, "java.lang.IllegalArgumentException"),
+    ] {
+        let error = run(stage, java(class), "").expect_err("thrown");
+        assert_eq!(
+            (error.java_class.as_str(), error.message.as_str()),
+            ("java.lang.RuntimeException", message),
+            "{stage:?}"
+        );
+        assert!(error.cause.is_none(), "{stage:?}");
+    }
+    let error = run(
+        StreamStage::IncrementToken,
+        java("java.lang.StackOverflowError"),
+        "",
+    )
+    .expect_err("an error");
+    assert_eq!(
+        (error.java_class.as_str(), error.message.as_str()),
+        ("java.lang.StackOverflowError", "boom")
+    );
+    assert!(error.refusal.is_none());
+    let error = run(
+        StreamStage::IncrementToken,
+        AnalysisError::Unsupported("an undecidable chain".to_owned()),
+        "",
+    )
+    .expect_err("refused");
+    assert_eq!(error.refusal, Some(ANALYSIS_UNDECIDABLE));
+    // `close()` goes through `closeWhileHandlingException`.
+    run(
+        StreamStage::Close,
+        java("java.lang.IllegalStateException"),
+        "",
+    )
+    .expect("swallowed");
+    // `break` past `maxNumTokensParsed` skips the failing `incrementToken`,
+    // but not `end()`.
+    run(
+        StreamStage::IncrementToken,
+        java("java.lang.IllegalStateException"),
+        "&mlt.maxntp=1",
+    )
+    .expect("never reached");
+    let error = run(
+        StreamStage::End,
+        java("java.lang.IllegalStateException"),
+        "&mlt.maxntp=1",
+    )
+    .expect_err("end throws");
+    assert_eq!(error.java_class, "java.lang.RuntimeException");
+}

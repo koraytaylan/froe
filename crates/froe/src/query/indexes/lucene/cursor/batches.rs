@@ -28,7 +28,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use crate::index::lucene::directory::OakDirectory;
-use crate::index::lucene::search::api::{ConstantScoreInner, LeafReaderView, Query, SearchError};
+use crate::index::lucene::search::api::{LeafReaderView, Query, SearchError};
 use crate::index::lucene::search::reader::view::IndexReaderView;
 use crate::index::lucene::search::scoring::searcher::{
     FieldDoc, IndexSearcher, ScoreDoc, SortField,
@@ -582,7 +582,7 @@ fn build(
     cx: &QueryContext<'_>,
 ) -> Result<Query, QueryError> {
     let queries = features.queries();
-    let request = lucene_request(RequestInput {
+    lucene_request(RequestInput {
         plan,
         plan_result: &definition.facts,
         full_text,
@@ -592,46 +592,8 @@ fn build(
         },
         reader,
         binaries,
-    })?;
-    let limit = cx.settings.boolean_clause_limit;
-    if oversized(&request, limit) {
-        return Err(QueryError::new(
-            TOO_MANY_CLAUSES,
-            format!("maxClauseCount is set to {limit}"),
-        ));
-    }
-    Ok(request)
-}
-
-/// `BooleanQuery.TooManyClauses`.
-const TOO_MANY_CLAUSES: &str = "org.apache.lucene.search.BooleanQuery$TooManyClauses";
-
-/// Whether a `BooleanQuery` of `query` holds more than `limit` clauses:
-/// the `TooManyClauses` that `BooleanQuery.add` throws while Oak builds the
-/// request (an `IN` list of more values than the limit, QI §8.4 #14). The
-/// request builders add the clauses without the check; the full-text and
-/// native parsers check it themselves, so an oversized clause list here
-/// is one `createQuery` and its siblings added, whose exception is the
-/// bare `TooManyClauses`. The walk keeps its own stack: a full-text tree
-/// nests as deep as the parser's bound.
-fn oversized(query: &Query, limit: usize) -> bool {
-    let mut pending = vec![query];
-    while let Some(query) = pending.pop() {
-        match query {
-            Query::Boolean { clauses, .. } => {
-                if clauses.len() > limit {
-                    return true;
-                }
-                pending.extend(clauses.iter().map(|(clause, _)| clause));
-            }
-            Query::ConstantScore {
-                inner: ConstantScoreInner::Query(inner) | ConstantScoreInner::MultiTermFilter(inner),
-                ..
-            } => pending.push(inner),
-            _ => {}
-        }
-    }
-    false
+        clause_limit: cx.settings.boolean_clause_limit,
+    })
 }
 
 /// `getLuceneRequest(plan, augmentor, null)`: the request the plan text

@@ -318,3 +318,112 @@ fn a_strict_path_restriction_refuses_a_definition_not_covering_the_path() {
         );
     }
 }
+
+/// Definitions whose opening fails inside `IndexTracker.findIndexNode`'s
+/// `catch (Throwable e)` (marked bad, no index node), beside ones that
+/// open: under `/oak:index`, every one hybrid so that it opens without
+/// `:data` unless it holds one.
+fn discovery_gaps() -> Scratch {
+    let scratch = Scratch::new("lucene-planner-discovery");
+    let tokenizer_without_name =
+        || Node::default().child("tokenizer", Node::default().string("pattern", "x"));
+    let index = Node::typed("nt:unstructured")
+        .child("plain", hybrid(qtest()))
+        .child(
+            "badanalyzer",
+            hybrid(qtest()).child(
+                "analyzers",
+                Node::default().child("default", tokenizer_without_name()),
+            ),
+        )
+        .child(
+            "badother",
+            hybrid(qtest()).child(
+                "analyzers",
+                Node::default().child("other", tokenizer_without_name()),
+            ),
+        )
+        .child(
+            "missingfile",
+            hybrid(qtest()).child(
+                ":data",
+                Node::default().multiple("dirListing", ContentType::String, &["segments_1"]),
+            ),
+        )
+        .child(
+            "binarytags",
+            hybrid(qtest()).prop("tags", ContentType::Binary, "x").prop(
+                "selectionPolicy",
+                ContentType::Binary,
+                "tag",
+            ),
+        )
+        .child(
+            "externaltags",
+            hybrid(qtest()).external("tags", &["0123456789abcdef#3"], true),
+        );
+    disk_store(
+        &scratch.0,
+        &standard_types(),
+        vec![
+            ("oak:index", index),
+            ("content", Node::typed("nt:unstructured")),
+        ],
+    );
+    scratch
+}
+
+#[test]
+fn an_analyzer_that_fails_to_build_opens_no_index_node() {
+    // `LuceneIndexDefinition`'s constructor builds every child of
+    // `analyzers` (`collectAnalyzers`): a tokenizer without `name` throws
+    // its `NullPointerException` inside `findIndexNode`'s `try`, which
+    // marks the index bad, whichever child it is.
+    let scratch = discovery_gaps();
+    assert!(
+        opened(&scratch, "/oak:index/plain")
+            .expect("opens")
+            .is_some()
+    );
+    for name in ["badanalyzer", "badother"] {
+        assert!(
+            opened(&scratch, &format!("/oak:index/{name}"))
+                .expect("no refusal")
+                .is_none(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_listed_file_without_its_node_marks_the_index_bad() {
+    // `dirListing` names `segments_1`, which `openInput` does not find: its
+    // `FileNotFoundException` fails `FindSegmentsFile` (no earlier
+    // generation, nothing ahead), the reader does not open, and the index is
+    // marked bad rather than the store reported unreadable.
+    let scratch = discovery_gaps();
+    assert!(
+        opened(&scratch, "/oak:index/missingfile")
+            .expect("no refusal")
+            .is_none()
+    );
+}
+
+#[test]
+fn binary_definition_strings_read_as_segment_text() {
+    // `getOptionalValues(…, Type.STRINGS)` and `getOptionalValue` read an
+    // inline `BINARY` as its UTF-8 text; an external one throws
+    // `SegmentData.readString`'s `IllegalStateException` in the constructor,
+    // so the index is marked bad.
+    let scratch = discovery_gaps();
+    let node = opened(&scratch, "/oak:index/binarytags")
+        .expect("opens")
+        .expect("an index node");
+    assert_eq!(node.definition.tags, Some(vec!["x".to_owned()]));
+    assert_eq!(node.definition.selection_policy.as_deref(), Some("tag"));
+    assert!(
+        opened(&scratch, "/oak:index/externaltags")
+            .expect("no refusal")
+            .is_none()
+    );
+}
