@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::engine::evaluate'
-status: planned
-merged_as: ""
+status: done
+merged_as: "cccbf0a2"
 ---
 # Evaluate Constraints Per Row
 
