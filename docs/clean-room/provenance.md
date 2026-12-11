@@ -2568,13 +2568,12 @@ Copy this section for each work package.
   every zone by the ignored test
   `zone_offsets_match_on_the_dense_grids_in_every_zone`: every zone
   conforms (release build, 137 s). At most two probe JVMs ran at once.
-- **Divergences handled in the tests, not the code:** `compute` sequences
-  that set `DAY_OF_WEEK` without `DAY_OF_MONTH` are skipped (week-based
-  resolution; froe's patterns never produce it): 4,146 of the 20,000
-  committed `compute-fuzz` cases and 62,574 of the 300,000 local ones.
-- **Not modelled:** a `TimeZone` instance's state after it answered for
-  the last year of the `long` range (`questions/wp11.md`); froe answers as
-  a fresh instance does, which is what `getTimeZone` hands out.
+- **Divergences handled in the tests, not the code:** none since the
+  follow-up below (the `DAY_OF_WEEK`-without-`DAY_OF_MONTH` skip is gone).
+- **Accepted JVM history (not modelled, lead decision):** a `TimeZone`
+  instance's state after it answered for the last year of the `long`
+  range (`questions/wp11.md`); froe answers as a fresh instance does,
+  which is what `getTimeZone` hands out and what froe always uses.
 - **Existing fixtures:** the PDFBox and jempbox date fixtures
   (`dates_follow_the_images_pdfbox`, `dates_follow_the_images_jempbox`)
   and the FLV AMF date tests pass unchanged; the deleted modules' own unit
@@ -2601,3 +2600,26 @@ Copy this section for each work package.
   points and the 10 corrections in `questions/wp11.md` folded into
   spec-java-legacy-datetime §2, §3.1–§3.3, §4.2–§4.4 and §5.2–§5.6, and
   the paths to the deleted files updated.
+
+### WP11 follow-up — week-based `DAY_OF_WEEK` resolution (2026-12-11)
+
+- **Sources:** the same WP0 harness and pinned image; the probe
+  `LegacyDateTimeProbe.java` (public API only) gained a `week-grid` mode;
+  no other source was opened. The deleted R31–R34 files and their history
+  stayed unopened.
+- **Rule fitted by black-box grids:** a `DAY_OF_WEEK` set without
+  `DAY_OF_MONTH` names its first occurrence in the month (on or before the
+  7th) in the probe's default `en_US` calendar; details and the October
+  1582 strict case in `questions/wp11.md`. Fitted from the committed
+  `compute` fuzz, then a scratch per-case grid over October 1582 (not
+  committed; its digest is in `week-grid.tsv`).
+- **Vectors:** `week-grid.tsv` (988 digests: lenient/strict × 13 years
+  from −5 to 292278994 × months −13…24, each over 25 weekdays including
+  the `int` extremes × 7 hours × both set orders).
+- **Parity:** the 4,146 committed and 62,574 local `compute-fuzz` cases
+  formerly skipped now conform; nothing is skipped. The full local corpus
+  (`date-fuzz` 400,000, `compute-fuzz` 300,000, `parse-fuzz` 400,000)
+  conforms.
+- **Also:** pure renames requested in review (`Calendar` set-order
+  counters; `CenturyPending`, `point_position` in `date_format.rs`).
+- **Contamination incidents:** none.

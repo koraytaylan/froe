@@ -365,12 +365,6 @@ fn probe_zone(id: &str) -> TimeZone {
     }
 }
 
-/// Whether a set sequence is in scope: `DAY_OF_WEEK` only together with
-/// `DAY_OF_MONTH` (the week-based resolution froe never reaches).
-fn in_scope(text: &str) -> bool {
-    !text.contains("DAY_OF_WEEK=") || text.contains("DAY_OF_MONTH=")
-}
-
 fn compute(case: &Case) -> Outcome {
     let text = input(case);
     let mut parts = text.split(' ');
@@ -395,13 +389,7 @@ fn compute(case: &Case) -> Outcome {
 fn calendar_fields_resolve_as_the_image_resolves_them() {
     for file in ["compute.tsv.gz", "compute-fuzz-seed-20261211.tsv.gz"] {
         clean_room::load(&path(file))
-            .compare(|case| {
-                if in_scope(&input(case)) {
-                    compute(case)
-                } else {
-                    case.expected.clone()
-                }
-            })
+            .compare(compute)
             .assert_conforms();
     }
 }
@@ -426,6 +414,68 @@ fn the_calendar_grid_resolves_as_the_image_resolves_it() {
                     match calendar.time() {
                         Ok(time) => digest.add(&time.to_string()),
                         Err(error) => digest.add(&format!("!{}", error.0)),
+                    }
+                }
+            }
+            Outcome::returned(&digest.text())
+        })
+        .assert_conforms();
+}
+
+#[test]
+fn weekdays_without_a_day_of_the_month_resolve_as_the_image_resolves_them() {
+    const WEEKDAYS: [i32; 25] = [
+        i32::MIN,
+        i32::MIN + 1,
+        i32::MIN + 6,
+        -1_000_000_007,
+        -15,
+        -8,
+        -7,
+        -6,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        14,
+        15,
+        1_000_000_007,
+        i32::MAX - 6,
+        i32::MAX - 1,
+        i32::MAX,
+    ];
+    clean_room::load(&path("week-grid.tsv"))
+        .compare(|case| {
+            let text = input(case);
+            let mut parts = text.split(' ');
+            let lenient = parts.next() == Some("L");
+            let year: i32 = parts.next().unwrap().parse().unwrap();
+            let month: i32 = parts.next().unwrap().parse().unwrap();
+            let mut digest = Digest::new();
+            for weekday in WEEKDAYS {
+                for hour in [-49, -25, -1, 0, 23, 24, 49] {
+                    for weekday_first in [true, false] {
+                        let mut calendar = Calendar::new(TimeZone::fixed("UTC", 0), lenient);
+                        if weekday_first {
+                            calendar.set(Field::DayOfWeek, weekday);
+                        }
+                        calendar.set(Field::Year, year);
+                        calendar.set(Field::Month, month);
+                        calendar.set(Field::HourOfDay, hour);
+                        if !weekday_first {
+                            calendar.set(Field::DayOfWeek, weekday);
+                        }
+                        match calendar.time() {
+                            Ok(time) => digest.add(&time.to_string()),
+                            Err(error) => digest.add(&format!("!{}", error.0)),
+                        }
                     }
                 }
             }
@@ -572,13 +622,7 @@ fn the_full_local_corpora_match() {
         .compare(date)
         .assert_conforms();
     clean_room::load(&format!("{directory}/compute-fuzz.tsv.gz"))
-        .compare(|case| {
-            if in_scope(&input(case)) {
-                compute(case)
-            } else {
-                case.expected.clone()
-            }
-        })
+        .compare(compute)
         .assert_conforms();
     clean_room::load(&format!("{directory}/parse-fuzz.tsv.gz"))
         .compare(parse)
