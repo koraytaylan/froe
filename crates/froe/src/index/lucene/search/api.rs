@@ -292,6 +292,15 @@ pub(crate) enum SearchError {
     Parse(String),
     /// Behaviour whose task has not landed yet; names the task.
     NotBuilt(&'static str),
+    /// Input past one of froe's own bounds, refused by name (`R-query-…`)
+    /// where the image's JVM would run out of stack or heap at a point
+    /// froe cannot know (`SCOPE.md`); displays as `<rule>: <message>`.
+    Refused {
+        /// The refusal rule, `R-query-stack-depth` or `R-query-heap`.
+        rule: &'static str,
+        /// What was refused.
+        message: String,
+    },
     /// Reading the index failed.
     Io(std::io::Error),
 }
@@ -305,6 +314,7 @@ impl fmt::Display for SearchError {
                 f.write_str(message)
             }
             Self::NotBuilt(task) => write!(f, "not built yet: {task}"),
+            Self::Refused { rule, message } => write!(f, "{rule}: {message}"),
             Self::Io(error) => write!(f, "reading the Lucene index failed: {error}"),
         }
     }
@@ -661,13 +671,19 @@ pub(crate) trait Weight {
 }
 
 /// `Collector` (QI §5.5, §5.7).
+///
+/// Lucene's `setScorer(scorer)` hands the collector the scorer, which it
+/// keeps and asks for `score()` inside `collect`. A Rust collector cannot
+/// keep the `&mut` scorer the search loop drives, so `collect` receives it
+/// instead (task 1348 settled this): the searcher passes the scorer it has
+/// just moved to `doc`, as Lucene's `Scorer.score(Collector)` does after
+/// `setScorer(this)`.
 pub(crate) trait Collector {
     /// `setNextReader(context)`.
     fn set_next_reader(&mut self, leaf: &dyn LeafReaderView) -> Result<(), SearchError>;
-    /// `setScorer(scorer)`.
-    fn set_scorer(&mut self, scorer: &mut dyn Scorer);
-    /// `collect(doc)` for a segment-local `doc`.
-    fn collect(&mut self, doc: i32) -> Result<(), SearchError>;
+    /// `collect(doc)` for a segment-local `doc`; `scorer` is the scorer
+    /// `setScorer` would have handed over, positioned on `doc`.
+    fn collect(&mut self, doc: i32, scorer: &mut dyn Scorer) -> Result<(), SearchError>;
     /// `acceptsDocsOutOfOrder()`.
     fn accepts_docs_out_of_order(&self) -> bool;
 }
