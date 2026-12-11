@@ -8,12 +8,10 @@
 //! implemented here: they come from the crate's one implementation,
 //! [`crate::java_number`], for the parsers that reach them through this
 //! module. The tests below pin them to vectors probed in the image.
-
-mod date;
-
-pub(crate) use date::date_to_string;
+//! `Date.toString` is [`crate::tika::javatime::date_to_string`].
 
 pub(crate) use crate::java_number::{double_to_string, float_to_string};
+pub(crate) use crate::tika::javatime::date_to_string;
 
 /// `Integer.parseInt(text)` (radix 10) over UTF-16 units: `None` for its
 /// `NumberFormatException`. The crate's one implementation is

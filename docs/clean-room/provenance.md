@@ -23,6 +23,7 @@ wait for the package to land.
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11 (see "WP12 follow-up"); its review is pending |
+| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Pending |
 
 ## Detail template
 
@@ -1706,5 +1707,135 @@ Copy this section for each work package.
 - **Existing vectors:** every WP12 vector file (`uri`, `uri-sweep-*`,
   `uri-fuzz`, `resolve`, `resolve-fuzz`, `url*`, `open*`, `file`,
   `parse-int`) passes unchanged.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
+
+## WP11 — Legacy `java.util` date/time (R31–R34)
+
+- **Spec:** spec-java-legacy-datetime.md.
+- **Implementer session and date:** one clean-room agent session (resumed
+  once after a context summary), 2026-12-11, on base `df00195d`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes (the zone data comes from
+  `TimeZone`/`GregorianCalendar`/`ZoneRules` public methods, not
+  `tzdb.dat`). `inventory.md` was read only for the R31–R34 rows and their
+  file lists (paths, names, callers). `provenance.md` was read in its
+  current form only; no recursive search ran over `crates/froe/src` or
+  history.
+- **Cut-over:** commit `5b9c1a79` (`refactor(tika): cut the legacy
+  date/time port for the clean-room rewrite (R31-R34)`) deleted unopened,
+  with `git rm`: `tika/jlang/date.rs` (R31), `tika/javatime/calendar.rs`
+  (R32), `tika/javatime/simple_date.rs` (R33), `tika/javatime/zone.rs`,
+  `zones.txt` and `zone_names.txt` (R34 and its data), and the generators
+  `tests/fixtures/tika/generator/{TzDump.java, ZoneNames.java,
+  compact_zones.py}`. The API was rebuilt from the compiler's errors and
+  the callers, opened by explicit path: `tika/javatime/mod.rs` (kept:
+  day-number helpers, `format_iso`), `tika/jlang/mod.rs`,
+  `tika/flv/amf.rs` (`Date.toString`), `tika/pdf/extract/dates.rs`
+  (PDFBox `DateConverter`) and `tika/pdf/extract/xmp/date.rs` (jempbox
+  `DateConverter`).
+- **Inputs read besides the spec:** the Java SE 21 public API contracts of
+  `GregorianCalendar`, `Calendar`, `TimeZone`, `SimpleDateFormat`,
+  `DecimalFormat`, `DateFormatSymbols`, `Date#toString` and
+  `java.time.zone.ZoneOffsetTransitionRule` (Javadoc level); the existing
+  fixtures of spec §9 (as data). The IANA tz source was not read: all zone
+  data was regenerated through public-API probes.
+- **Questions asked:** none; points settled by probe and 10 corrections in
+  `questions/wp11.md`.
+- **New modules** (all under `crates/froe/src/tika/javatime/`):
+  - `time_zone.rs` — `TimeZone::get` (listed IDs, custom `GMT±h[h][[:]mm]`
+    IDs, unknown → `GMT`), offsets at an instant (recorded changes, then
+    the yearly rules), offsets for a wall time (§4.4 as probed);
+  - `zones.tsv` (632 rows, 289 aliases; 507 KB) and `zone-names.tsv`
+    (602 rows of `getZoneStrings()`), both written by the probe;
+  - `gregorian.rs` — the hybrid calendar: field set with recency, lenient
+    and non-lenient `computeTime`, read-back validation and the image's
+    exception messages, instant → fields;
+  - `date_format.rs` — `SimpleDateFormat.parse(text, ParsePosition)` for
+    the PDFBox/jempbox pattern letters (`y M d E H h m s a z` and
+    literals), the `DecimalFormat` integer reader, the two-digit-year
+    rule and the default century start (now − 80 years; "now" stays
+    `SystemTime::now`, as before);
+  - `mod.rs` gained `date_to_string` (`Date.toString` in `Etc/UTC`, used
+    by `tika/flv/amf.rs` through `jlang`) and `format_in_zone` (PDFBox
+    signature dates);
+  - `probe_tests.rs` — the vector comparisons.
+  `tika/pdf/extract/dates.rs` and `tika/pdf/extract/xmp/date.rs` were
+  re-pointed to these modules; their behaviour is unchanged.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp11-legacy-datetime/LegacyDateTimeProbe.java`.
+  Public API only: `TimeZone.getAvailableIDs/getTimeZone/getID/
+  getRawOffset/getDSTSavings/useDaylightTime/toZoneId`,
+  `ZoneRules.getTransitionRules`, `ZoneOffsetTransitionRule.of/
+  createTransition`, `GregorianCalendar` (set/clear/setLenient/
+  getTimeInMillis/setTimeInMillis/get), `SimpleDateFormat.parse` (both
+  forms), `getNumberFormat().parse`, `DateFormatSymbols.getZoneStrings`,
+  `Date.toString`. Zone transitions are found by sweeping
+  `GregorianCalendar` offsets daily from 1800 to 2100 and bisecting to the
+  millisecond; the trailing changes from 2038 on that the yearly rules
+  predict exactly are dropped. Where the legacy zone's yearly changes in
+  2101–2400 do not match `getTransitionRules()` (Gaza, Hebron) the probe
+  fits the rule's day of month (±7 days) to the legacy offsets.
+  Scratch probes run during development (`Explore*`, `Gaza`, `Grid`,
+  `Ws`, `Expo`, `Far`; public API only, not committed) only narrowed down
+  behaviour that the committed vectors now pin (`zone-digest-*`,
+  `wall-*`, `compute-grid`, `parse*`, `number`).
+- **Vector files** (all in `wp11-legacy-datetime/vectors.manifest`;
+  92,288 cases, plus the 632 + 602 rows of the two data files):
+  - `zone-points.tsv.gz`: 632 zones, each with `getRawOffset`,
+    `getDSTSavings`, `useDaylightTime` and the offsets at 25 fixed instants
+    (`Long` extremes, year 1, the cutover, 1900, 2038, 2100–10000, 10^15,
+    two in the last year of the `long` range)
+    and around the `java.time` transitions of 2036–2040 (45 instants for
+    `America/New_York`);
+  - `zone-digest-1890-2045-hourly.tsv.gz`,
+    `zone-digest-2030-2045-quarter-hourly.tsv.gz`,
+    `zone-digest-2045-2500.tsv.gz` (every 26,000 s),
+    `zone-digest-long-range.tsv.gz` (2^54 ms steps over ±9.2×10^18): 632
+    digests each (FNV-1a over every sampled offset);
+  - `wall-selected.tsv.gz`: 898 transitions of 7 zones (New York, Lord
+    Howe, Dublin, Kolkata, Apia, Casablanca, São Paulo), each a grid of
+    wall times around the change, lenient instant and non-lenient result;
+    `wall-all.tsv.gz`: the same as 632 digests over every zone;
+  - `get-time-zone.tsv.gz`: 9,908 IDs (every listed ID, case variants,
+    custom `GMT` forms, malformed and unknown IDs);
+  - `dates.tsv`: 193 `Date.toString` instants; `date-digest.tsv`: 40
+    digests over every day from −341427 to 58573;
+    `date-fuzz-seed-20261211.tsv.gz`: 20,000;
+  - `compute.tsv.gz`: 3,676 hand-picked field sets (range edges, era,
+    extremes, gaps and overlaps, set offsets, hour recency);
+    `compute-grid.tsv`: 836 digests (spec §8 year × month × day × hour
+    grid, lenient and not); `compute-fuzz-seed-20261211.tsv.gz`: 20,000;
+  - `parse.tsv.gz`: 9,728 cases (every pattern × crafted inputs × lenient
+    and not × `UTC`/default zone, start offsets, century starts);
+    `parse-fuzz-seed-20261211.tsv.gz`: 20,000;
+  - `format.tsv.gz`: 3,150 signature-date formats; `number.tsv`: 67
+    number-reader cases.
+- **Full local parity corpus (not committed):** `date-fuzz 1 400000`,
+  `compute-fuzz 1 300000`, `parse-fuzz 1 400000` (1,100,000 cases):
+  all conform (0 divergent fields) after the fixes they drove (the
+  32-bit year carry and the last-year rule, both in `questions/wp11.md`).
+  Rerun with the ignored test
+  `tika::javatime::probe_tests::the_full_local_corpora_match`
+  (`FROE_WP11_CORPUS`, a directory holding the three outputs as
+  `date-fuzz.tsv.gz`, `compute-fuzz.tsv.gz`, `parse-fuzz.tsv.gz`). The
+  dense zone digests are compared for every 37th zone by default and for
+  every zone by the ignored test
+  `zone_offsets_match_on_the_dense_grids_in_every_zone`: every zone
+  conforms (release build, 137 s). At most two probe JVMs ran at once.
+- **Divergences handled in the tests, not the code:** `compute` sequences
+  that set `DAY_OF_WEEK` without `DAY_OF_MONTH` are skipped (week-based
+  resolution; froe's patterns never produce it): 4,146 of the 20,000
+  committed `compute-fuzz` cases and 62,574 of the 300,000 local ones.
+- **Not modelled:** a `TimeZone` instance's state after it answered for
+  the last year of the `long` range (`questions/wp11.md`); froe answers as
+  a fresh instance does, which is what `getTimeZone` hands out.
+- **Existing fixtures:** the PDFBox and jempbox date fixtures
+  (`dates_follow_the_images_pdfbox`, `dates_follow_the_images_jempbox`)
+  and the FLV AMF date tests pass unchanged; the deleted modules' own unit
+  tests could not be moved (deleted unopened) and are replaced by the
+  vector comparisons.
 - **Contamination incidents:** none.
 - **Similarity review:** pending.
