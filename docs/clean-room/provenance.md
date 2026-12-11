@@ -26,7 +26,7 @@ wait for the package to land.
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
-| WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Pending |
+| WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Clean (dirty-room analyst, 2026-12-11; see "WP6 follow-up") |
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
 | WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11) |
 
@@ -2420,6 +2420,23 @@ Copy this section for each work package.
     give the same bytes, end and position.
   - No change was needed past 4 GiB.
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** the changes of `c5af0fce` to
+    `tika/zip/{buffered,source,stream,mod}.rs`, the new
+    `tika/zip/caller_tests.rs`, the pass-through edits in
+    `tika/anpa/{mod,section}.rs`, `tika/odf/{support,picture}.rs` and
+    `tika/registry/entry.rs`, and the probe `TikaZipProbe.java` (public
+    API only).
+  - **Compared against:** the deleted drivers as of `31ac6efa^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R12–R15 rows.
+  - **Result:** no region needs an independent rewrite. The new end-of-data
+    model and the reset-after-throw follow the probes.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the 4 points settled
+  by probe in `questions/wp6.md` folded into spec-java-zip §3.4, §3.5 and
+  §4.
 
 ## Kept-file audit (dirty-room analyst, 2026-12-11)
 

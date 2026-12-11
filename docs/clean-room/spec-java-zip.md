@@ -240,11 +240,37 @@ consumed from beneath), which Tika's `SecureContentHandler` uses.
 After an exception at entry end, the next getNextEntry continues from
 where the source stands (verify by probe).
 
+*Amended after the WP6 follow-up by probe* (`TikaZipProbe.java`):
+- **STORED entry whose CRC fails** (`callers.tsv.gz`: `damaged/crc/*/stored`; callers fuzz):
+  - The read that finds the mismatch throws, and the bytes it copied are lost to the caller.
+    How many depends on that read's request size.
+  - The entry is then closed: later reads return -1, and `available()` stays 1 until such a
+    -1 read.
+  - DEFLATED and truncated entries keep throwing on every read (`damaged/*/*/deflated`,
+    `truncated/*`).
+- **Entries past 4 GiB** (`large.tsv.gz`: 16 streamed archives of 4 GiB + 1000 zero bytes,
+  STORED and DEFLATED):
+  - The 24-byte descriptor of step 2 is read once the inflated or compressed count passes
+    0xFFFFFFFF, with or without its signature.
+  - A 16-byte descriptor in that place is read as 24 bytes and fails with
+    `invalid entry size (expected 193340853072 but got 4294968296 bytes)`.
+  - Size, compressed-size and CRC damage give the step-3 messages with the 64-bit values.
+  - ZIP64 extras (§3.1) give both sizes to a STORED entry past 4 GiB and to a DEFLATED one.
+
 ### 3.5 Read-size independence
 Except for which read a terminal exception is attached to (and for STORED,
 which bytes are lost with it), the delivered byte sequence does not depend
 on the caller's read sizes. froe models "throws after all data" vs "throws
 within the last read" (`EntryEnd`).
+
+*Probed in the WP6 follow-up* (`callers.tsv.gz`, `m`, `x` and `d` runs), on the request sizes
+of the ODF reader's callers:
+- commons-io 2.21.0 `IOUtils.toString(InputStream, Charset)` (the mimetype entry) reads
+  through a `StreamDecoder` in 8192-byte requests, each followed by the leftover size.
+- `XMLReaderUtils.parseSAX` over a `CloseShieldInputStream` reads 1 byte at a time for the
+  first few bytes, then 28, then about 8192.
+- froe's 8192-byte `read_to_end` returns the same bytes, end, position and past-end point on
+  every vector.
 
 ## 4. BufferedInputStream over a zip entry (TikaInputStream)
 
@@ -269,6 +295,15 @@ by probe with a recording source stream that logs every read(len) request):
 Since the zip stream's `available()` is 1 until entry EOF, multi-step
 reads continue until satisfied or EOF; a single source read returns at most
 what the inflater produced before it next needs input (§3.3).
+
+*Probed in the WP6 follow-up under the real Tika 1.28.5 stack* (`TikaZipProbe.java`,
+`callers.tsv.gz` `a` and `t` runs, callers fuzz):
+- `TikaInputStream.get` asks the zip stream for 8192, 8192, 16384, 32768 and then 65,536
+  bytes as its buffer grows.
+- `MimeTypes.detect` marks the stream and resets it in a `finally`. So it resets even when a
+  read throws, and the bytes buffered before the throw stay readable.
+- `TikaInputStream` wraps the zip stream's exception in `TaggedIOException`, with the zip
+  exception as its cause.
 
 ## 5. Deflater (`java.util.zip.Deflater`)
 
