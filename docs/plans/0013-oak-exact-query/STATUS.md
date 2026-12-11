@@ -74,6 +74,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **`summarize`:** it takes the query, because facets count over every match.
     - **Errors:** an `Err` from `query`/`virtual_rows` becomes "no rows" in the cursor, as `loadDocs` catches it.
     - **Owners:** 1357 owns `oak:scoreExplanation`. 1362 opens `:suggest-data` itself.
+  - **From 1317 (`2904fdfd`):**
+    - The query phases compare through `froe query --format text`, with binds as `NAME=TYPE:VALUE` (JCR `PropertyType` names). An Oak exception is one stderr line with a non-zero exit code.
+    - Values are compared as Oak's `getString()` text. 1368–1372 should add a typed comparison through the JSON output once 1366 fixes its shape.
+    - Paths are compared by selecting `[jcr:path]`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
