@@ -403,7 +403,7 @@ fn set_options(statement: &mut Statement, options: &QueryOptions) {
 
 /// `q.setLimit(limit)`: a union also limits each side to
 /// `saturatedAdd(limit, offset)` (`applyLimitOffset`).
-fn set_limit(statement: &mut Statement, limit: i64) {
+pub(crate) fn set_limit(statement: &mut Statement, limit: i64) {
     match statement {
         Statement::Query(query) => query.limit = Some(limit),
         Statement::Union(union) => {
@@ -414,7 +414,7 @@ fn set_limit(statement: &mut Statement, limit: i64) {
 }
 
 /// `q.setOffset(offset)`: a union limits each side as `setLimit` does.
-fn set_offset(statement: &mut Statement, offset: i64) {
+pub(crate) fn set_offset(statement: &mut Statement, offset: i64) {
     match statement {
         Statement::Query(query) => query.offset = Some(offset),
         Statement::Union(union) => {

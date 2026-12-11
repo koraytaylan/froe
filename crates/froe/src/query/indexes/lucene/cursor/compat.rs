@@ -155,7 +155,7 @@ impl BasePlan {
         plan.is_delayed = true;
         plan.includes_node_data = false;
         plan.is_deprecated = self.deprecated;
-        plan.private_data = Some(Box::new(CompatPlan::Lucene {
+        plan.private_data = Some(std::rc::Rc::new(CompatPlan::Lucene {
             index_path: self.index_path,
         }));
         plan
@@ -539,7 +539,7 @@ fn aggregate_plan(filter: &Filter, plans: JavaHashMap<BasePlan>) -> IndexPlan {
     plan.is_deprecated = deprecated;
     plan.is_fulltext_index = fulltext;
     plan.includes_node_data = plans.values().next().is_none();
-    plan.private_data = Some(Box::new(CompatPlan::Aggregate { plans }));
+    plan.private_data = Some(std::rc::Rc::new(CompatPlan::Aggregate { plans }));
     plan
 }
 

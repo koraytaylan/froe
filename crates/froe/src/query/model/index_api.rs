@@ -14,6 +14,7 @@
 
 use std::any::Any;
 use std::path::Path;
+use std::rc::Rc;
 
 use crate::content::{NodeState, SegmentProvider};
 use crate::java_hash::GenericJavaHashSet;
@@ -103,6 +104,7 @@ pub(crate) struct OrderEntry {
     clippy::struct_excessive_bools,
     reason = "mirrors `IndexPlan.Builder`'s fields one to one"
 )]
+#[derive(Clone)]
 pub(crate) struct IndexPlan {
     /// `getCost(filter, root)` of a simple index; `None` for an advanced
     /// plan, whose cost is computed from the fields below (QE §5.2).
@@ -137,8 +139,10 @@ pub(crate) struct IndexPlan {
     /// the executing one when the selector runs it (QE §4.5).
     pub(crate) filter: Filter,
     /// What the index keeps for itself (`getDefinition()`, attributes):
-    /// only the index that made the plan reads it.
-    pub(crate) private_data: Option<Box<dyn Any>>,
+    /// only the index that made the plan reads it. Shared, so that the
+    /// selector can hand the index a copy of its kept plan with the
+    /// executing filter set (`p.setFilter(createFilter(false))`, QE §4.5).
+    pub(crate) private_data: Option<Rc<dyn Any>>,
 }
 
 impl IndexPlan {

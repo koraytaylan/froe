@@ -33,6 +33,18 @@ pub(super) fn oak_path(path: &str, namespaces: &NamespaceMappings) -> Option<Str
     parse(&mapped_units, &mut Validation::default()).then_some(mapped)
 }
 
+/// `JcrPathParser.validate(jcrPath)`: whether the path parses, with no
+/// `..` above a leading root.
+pub(super) fn validate_path(path: &str) -> bool {
+    let units: Vec<u16> = path.encode_utf16().collect();
+    parse(&units, &mut Validation::default())
+}
+
+/// `JcrNameParser.validate(jcrName)`: whether the name parses.
+pub(super) fn validate_name(name: &str) -> bool {
+    parse_name(name, &mut Validation::default(), 0)
+}
+
 /// What a session's `NamePathMapperImpl.getOakPath(path)` gives.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SessionPath {

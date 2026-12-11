@@ -575,7 +575,7 @@ fn plan_builder(
         plan.estimated_entry_count = 1;
     }
     plan.cost_per_entry = cost::cost_per_entry(result.definition.cost_per_entry, sort_order.len());
-    plan.private_data = Some(Box::new(result));
+    plan.private_data = Some(std::rc::Rc::new(result));
     Ok(Some(plan))
 }
 
@@ -656,7 +656,7 @@ fn native_function_plan(
     }
     let mut plan = default_plan(&result, filter, statistics);
     plan.estimated_entry_count = 1;
-    plan.private_data = Some(Box::new(result));
+    plan.private_data = Some(std::rc::Rc::new(result));
     Ok(Some(plan))
 }
 

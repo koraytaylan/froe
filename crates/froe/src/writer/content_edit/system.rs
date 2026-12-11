@@ -91,6 +91,17 @@ impl SessionNamespaces {
     pub(crate) fn oak_path(&self, path: &str) -> SessionPath {
         jcr_path::session_path(path, &self.0)
     }
+
+    /// `JcrPathParser.validate(path)`, which `QueryImpl.getOakPath` checks
+    /// before mapping.
+    pub(crate) fn validate_path(path: &str) -> bool {
+        jcr_path::validate_path(path)
+    }
+
+    /// `JcrNameParser.validate(name)`, which `NodeNameImpl.getName` checks.
+    pub(crate) fn validate_name(name: &str) -> bool {
+        jcr_path::validate_name(name)
+    }
 }
 
 /// The child `name` of `/jcr:system` below the content root `root`.
