@@ -84,9 +84,8 @@ use crate::java_hash::JavaHashMap;
 use crate::java_number::{double_to_string, float_to_string, parse_float, parse_int_str};
 use crate::query::QueryError;
 use crate::query::indexes::lucene::{LuceneFeature, LuceneHit};
-use crate::query::model::filter::{Filter, PropertyRestriction};
+use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, QueryContext};
-use crate::query::model::values::Value;
 
 /// The prefix of a more-like-this native query (`getLuceneRequest`).
 const MLT_PREFIX: &str = "mlt?";
@@ -194,7 +193,7 @@ impl Similar {
     /// The function restriction's value when it asks for similar nodes.
     fn request(&self, filter: &Filter) -> Option<String> {
         let name = self.function_name.as_ref()?;
-        let value = native_value(filter, name)?;
+        let value = filter.native_value(name)?;
         value.starts_with(MLT_PREFIX).then_some(value)
     }
 
@@ -292,43 +291,6 @@ fn definition_analyzer(rules: &IndexingRules, path: &str) -> Result<Analyzer, Qu
             }
         }
         None => Ok(analyzer),
-    }
-}
-
-/// `FilterImpl.getPropertyRestriction(name)`: the only restriction, or the
-/// first with the highest `sortOrder()` — 10 for `first == last`, 5 for a
-/// list or a bound, 0 otherwise (as the suggest feature reads it; 1321
-/// merges the copies).
-fn best_restriction<'f>(filter: &'f Filter, name: &str) -> Option<&'f PropertyRestriction> {
-    let sort_order = |restriction: &PropertyRestriction| {
-        if restriction.first.is_some() && restriction.first == restriction.last {
-            10
-        } else if restriction.list.is_some()
-            || restriction.first.is_some()
-            || restriction.last.is_some()
-        {
-            5
-        } else {
-            0
-        }
-    };
-    let mut best: Option<(&PropertyRestriction, i32)> = None;
-    for restriction in filter.property_restrictions.get(&name.to_owned()) {
-        let order = sort_order(restriction);
-        if best.is_none_or(|(_, highest)| order > highest) {
-            best = Some((restriction, order));
-        }
-    }
-    best.map(|(restriction, _)| restriction)
-}
-
-/// `String.valueOf(pr.first.getValue(pr.first.getType()))` of the function
-/// restriction, when its value is text (only text can start with `mlt?`).
-fn native_value(filter: &Filter, function_name: &str) -> Option<String> {
-    let restriction = best_restriction(filter, function_name)?;
-    match restriction.first.as_ref()?.values.first()? {
-        Value::String(text) => Some(text.clone()),
-        _ => None,
     }
 }
 

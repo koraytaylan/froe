@@ -88,7 +88,7 @@ use crate::index::lucene::search::reader::segment::index_error;
 use crate::index::lucene::search::reader::view::{IndexReaderView, open_index_directory};
 use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
-use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
+use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, IndexRow, QueryContext};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
@@ -319,44 +319,11 @@ fn definition_analyzer(rules: &IndexingRules, path: &str) -> Result<Analyzer, Qu
     }
 }
 
-/// `FilterImpl.getPropertyRestriction(name)`: the only restriction, or the
-/// first with the highest `sortOrder()` — 10 for `first == last` (Oak's
-/// `EQUAL` sets both to one reference; froe compares the values), 5 for a
-/// list or a bound, 0 otherwise. Every restriction a native function adds
-/// is an `EQUAL`, so the first one wins.
-fn best_restriction<'f>(filter: &'f Filter, name: &str) -> Option<&'f PropertyRestriction> {
-    let list = filter.property_restrictions.get(&name.to_owned());
-    let sort_order = |restriction: &PropertyRestriction| {
-        if restriction.first.is_some() && restriction.first == restriction.last {
-            10
-        } else if restriction.list.is_some()
-            || restriction.first.is_some()
-            || restriction.last.is_some()
-        {
-            5
-        } else {
-            0
-        }
-    };
-    let mut best: Option<(&PropertyRestriction, i32)> = None;
-    for restriction in list {
-        let order = sort_order(restriction);
-        if best.is_none_or(|(_, highest)| order > highest) {
-            best = Some((restriction, order));
-        }
-    }
-    best.map(|(restriction, _)| restriction)
-}
-
 /// `String.valueOf(pr.first.getValue(pr.first.getType()))` of the function
-/// restriction. Only a `STRING` value can start with `suggest?`, so a
-/// value of another type, or none, is `None`.
+/// restriction `filter.getPropertyRestriction(functionName)`
+/// ([`Filter::native_value`]).
 pub(super) fn native_value(filter: &Filter, function_name: &str) -> Option<String> {
-    let restriction = best_restriction(filter, function_name)?;
-    match restriction.first.as_ref()?.values.first()? {
-        Value::String(text) => Some(text.clone()),
-        _ => None,
-    }
+    filter.native_value(function_name)
 }
 
 /// `String.split` with a one-character delimiter: no match gives the
