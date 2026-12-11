@@ -11,7 +11,7 @@
 //! `/content/interop/page` reaches this chain as `/content/interop` and
 //! yields `/content` and `/content/interop`.
 
-use super::{BuiltToken as Token, EndState, Staged, StagedToken, units_to_string};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken};
 
 /// `PathHierarchyTokenizerFactory`'s default delimiter, which is also its
 /// default replacement.
@@ -59,7 +59,7 @@ pub(super) fn tokenize(units: &[u16]) -> Staged {
         carried = length;
         tokens.push(StagedToken {
             token: Token {
-                term: units_to_string(&units[..length]),
+                term: units[..length].to_vec(),
                 position_increment: u32::from(tokens.is_empty()),
                 start_offset: 0,
                 end_offset: length as u32,

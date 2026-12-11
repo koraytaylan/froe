@@ -9,25 +9,16 @@
 //! [`super::unicode::to_lower_case`] carries as a fixture enumerated from
 //! the pinned image. It changes no offset and no position, and it maps one
 //! code point to one: the lower case of `İ` is `i` here, not `i` plus a
-//! combining dot.
+//! combining dot. An unpaired surrogate is a code point of its own to
+//! `CharacterUtils.codePointAt`, has no lower case, and stays as it is.
 
 use super::Staged;
-use super::unicode::to_lower_case;
+use super::language::words::lower_case_code_points;
 
 /// Lower-cases every term in place.
 pub(super) fn filter(mut stream: Staged) -> Staged {
     for staged in &mut stream.tokens {
-        staged.token.term = lower_case(&staged.token.term);
+        staged.token.term = lower_case_code_points(&staged.token.term);
     }
     stream
-}
-
-/// One term, code point by code point.
-fn lower_case(term: &str) -> String {
-    term.chars()
-        .map(|character| {
-            let lowered = to_lower_case(character as u32);
-            char::from_u32(lowered).unwrap_or(character)
-        })
-        .collect()
 }

@@ -9,7 +9,7 @@
 //! so a token whose 255th and 256th units are a surrogate pair is cut at
 //! 256 and a value longer than that yields several terms.
 
-use super::{BuiltToken as Token, EndState, Staged, StagedToken, code_point_at, units_to_string};
+use super::{BuiltToken as Token, EndState, Staged, StagedToken, code_point_at};
 
 /// `CharTokenizer.MAX_WORD_LEN`.
 const MAXIMUM_WORD_LENGTH: usize = 255;
@@ -47,7 +47,7 @@ pub(super) fn tokenize(units: &[u16]) -> Staged {
         let end = at;
         tokens.push(StagedToken {
             token: Token {
-                term: units_to_string(&units[end - length..end]),
+                term: units[end - length..end].to_vec(),
                 position_increment: 1,
                 start_offset: (end - length) as u32,
                 end_offset: end as u32,

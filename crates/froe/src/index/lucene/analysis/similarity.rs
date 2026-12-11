@@ -85,7 +85,7 @@ pub(super) fn analyze(units: &[u16]) -> Staged {
         ];
         out.push(StagedToken {
             token: Token {
-                term: String::from_utf16_lossy(&units),
+                term: units.to_vec(),
                 position_increment: u32::from(at == 0),
                 start_offset: 0,
                 end_offset: last_end,

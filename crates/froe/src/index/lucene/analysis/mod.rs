@@ -33,6 +33,9 @@ mod suggest_tokenizer;
 mod token_limit;
 mod word_delimiter;
 
+#[cfg(test)]
+mod utf16_tests;
+
 pub mod custom;
 pub mod language;
 pub mod numeric;
@@ -40,8 +43,15 @@ pub mod numeric;
 /// One token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
-    /// The term's text.
+    /// The term's text, as UTF-8: Java's string with every unpaired
+    /// surrogate become U+FFFD — which is exactly what Lucene's
+    /// `UnicodeUtil.UTF16toUTF8` writes for one, so its bytes are the
+    /// term's bytes in the index.
     pub term: String,
+    /// The term's exact UTF-16 code units, unpaired surrogates included:
+    /// Java's `CharTermAttribute.toString()`, which is what a comparison
+    /// of term *text* (rather than term bytes) compares.
+    pub term_utf16: Vec<u16>,
     /// How far the position advances before this token: Java's `int`,
     /// which only a custom analyzer can make anything but zero or one.
     pub position_increment: i32,
@@ -61,8 +71,9 @@ pub struct Token {
 /// negative: what their stages exchange before it becomes a [`Token`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BuiltToken {
-    /// The term's text.
-    pub term: String,
+    /// The term's exact UTF-16 code units, as Java's term buffer holds
+    /// them.
+    pub term: Vec<u16>,
     /// How far the position advances before this token.
     pub position_increment: u32,
     /// Where it starts, in UTF-16 code units.
@@ -76,7 +87,8 @@ pub(crate) struct BuiltToken {
 impl From<BuiltToken> for Token {
     fn from(token: BuiltToken) -> Self {
         Self {
-            term: token.term,
+            term: String::from_utf16_lossy(&token.term),
+            term_utf16: token.term,
             position_increment: token.position_increment as i32,
             start_offset: token.start_offset as i32,
             end_offset: token.end_offset as i32,
@@ -390,6 +402,7 @@ impl Analyzer {
                 .into_iter()
                 .map(|token| Token {
                     term: String::from_utf16_lossy(&token.term),
+                    term_utf16: token.term,
                     position_increment: token.position_increment,
                     start_offset: token.start_offset,
                     end_offset: token.end_offset,
@@ -433,9 +446,4 @@ pub(crate) fn code_point_at(units: &[u16], at: usize) -> (u32, usize) {
         }
     }
     (u32::from(first), 1)
-}
-
-/// The UTF-16 units of a code-point range, as a string.
-pub(crate) fn units_to_string(units: &[u16]) -> String {
-    String::from_utf16_lossy(units)
 }

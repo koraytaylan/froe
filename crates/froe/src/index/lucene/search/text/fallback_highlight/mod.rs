@@ -224,7 +224,7 @@ struct Pass<'a> {
     /// `QueryScorer.position`.
     position: i32,
     /// `QueryScorer.foundTerms`.
-    found: HashSet<&'a str>,
+    found: HashSet<&'a [u16]>,
     /// `QueryScorer.totalScore`.
     total: f32,
     /// `SimpleFragmenter.currentNumFrags`.
@@ -308,14 +308,14 @@ impl<'a> Pass<'a> {
     /// `QueryScorer.getTokenScore()`.
     fn token_score(&mut self, token: &'a Token) -> f32 {
         self.position = self.position.wrapping_add(token.position_increment);
-        let Some(weighted) = self.terms.get(&token.term) else {
+        let Some(weighted) = self.terms.get(&token.term_utf16) else {
             return 0.0;
         };
         if weighted.position_sensitive && !weighted.check_position(self.position) {
             return 0.0;
         }
         let score = weighted.weight;
-        if self.found.insert(token.term.as_str()) {
+        if self.found.insert(token.term_utf16.as_slice()) {
             self.total += score;
         }
         score
@@ -519,6 +519,7 @@ mod tests {
                 .map(
                     |&(term, position_increment, start_offset, end_offset)| Token {
                         term: term.to_owned(),
+                        term_utf16: term.encode_utf16().collect(),
                         position_increment,
                         start_offset,
                         end_offset,
@@ -793,6 +794,32 @@ mod tests {
         assert_eq!(
             String::from_utf16_lossy(&out),
             "a&quot;&amp;&lt;&gt;&#x27;&#x2F;b\u{e9}"
+        );
+    }
+
+    /// `QueryScorer.getTokenScore` looks the token up by
+    /// `termAtt.toString()`, an exact UTF-16 string, in a map keyed by
+    /// `Term.text()`. A query term whose bytes hold U+FFFD decodes to
+    /// `"�"`, which a token holding an unpaired surrogate is not —
+    /// though both have the same UTF-8 bytes.
+    #[test]
+    fn an_unpaired_surrogate_does_not_match_a_replacement_character() {
+        let text = "x a\u{fffd}b y";
+        let query = tq(FULLTEXT, "a\u{fffd}b", 1.0);
+        let stream = |middle: Vec<u16>| {
+            let mut stream = fixed(&[("x", 1, 0, 1), ("", 1, 2, 5), ("y", 1, 6, 7)]);
+            stream.tokens[1].term = String::from_utf16_lossy(&middle);
+            stream.tokens[1].term_utf16 = middle;
+            stream
+        };
+        let surrogate = stream(vec![0x61, 0xd800, 0x62]);
+        assert_eq!(surrogate.tokens[1].term, "a\u{fffd}b");
+        assert_eq!(highlight_stream(&query, &surrogate, text), None);
+        // The same token holding the replacement character itself matches.
+        expect(
+            highlight_stream(&query, &stream("a\u{fffd}b".encode_utf16().collect()), text),
+            1.0,
+            "x <strong>a\u{fffd}b</strong> y",
         );
     }
 }

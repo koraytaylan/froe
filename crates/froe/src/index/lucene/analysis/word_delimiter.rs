@@ -61,10 +61,10 @@ fn split_token(
     accumulated: &mut i64,
     produced: &mut Vec<StagedToken>,
 ) {
-    let units: Vec<u16> = token.term.encode_utf16().collect();
+    let units = token.term.as_slice();
     *accumulated += i64::from(token.position_increment);
 
-    let mut iterator = Subwords::over(&units);
+    let mut iterator = Subwords::over(units);
     iterator.next();
 
     // A word of no delimiters passes through whole.
@@ -130,7 +130,7 @@ fn split_token(
         );
         produced.push(StagedToken {
             token: Token {
-                term: String::from_utf16_lossy(&units[iterator.current..iterator.end]),
+                term: units[iterator.current..iterator.end].to_vec(),
                 position_increment,
                 start_offset,
                 end_offset,
