@@ -99,6 +99,18 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - **Gap:** Name, Path, Reference, WeakReference and URI binds must pass `ValueFactory`'s checks (`JcrNameParser`/`JcrPathParser`, `UUID.fromString`, `java.net.URI`) with Oak's `ValueFormatException` texts. froe's validators are crate-private, so expose them.
       - **Gap:** a binary column held in a FileDataStore must be read through `--data-store`, not refused. Only S3/Azure stays `R-query-external-blob`.
     - **For 1338:** for EXPLAIN, deliver the explained query's columns plus `[plan, statement]`. Deliver `jcr:path` as `String`.
+  - **From 1326 (`409f1f5b`):** the full-text parser and `LIKE` matcher have landed over UTF-16; QL §8.2–§8.5 were corrected.
+    - **Lone surrogates arising inside Oak's own string handling** cannot be held by the model's `String` fields; they surface as U+FFFD. Cases:
+      - a term right after a boost that consumed a high surrogate;
+      - an error `(*)` mark splitting a surrogate pair;
+      - `LIKE` upper bounds.
+    - **Owners:**
+      - 1320/1321/1336 carry UTF-16 where Oak can produce a lone half, `LikePattern` bounds above all.
+      - 1365 decides how such an error message prints.
+      - 1375 confirms that no reachable case is left lossy.
+    - **For 1329:** builds QL §8.6's evaluation text (`appendString`) for `FullTextSearchImpl.evaluate`.
+    - **For 1356:** reuse `vector_query_text`.
+    - **For 1373:** the `language::fulltext` guard row bounds the inference-configuration JSON nesting.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
