@@ -148,10 +148,7 @@ fn session(
         },
         settings,
     )?;
-    // In the commit: Oak's `IndexUpdate` reindex, whose editor adds each
-    // document as it leaves the node.
-    let order = crate::writer::index::lucene_reindex::DocumentOrder::CommitEditor;
-    let walked = walk_documents(subject, &mut DiscardedProgress, order, |path, document| {
+    let walked = walk_documents(subject, &mut DiscardedProgress, |path, document| {
         // An `IllegalArgumentException` leaves the document deleted, as
         // the session does; any other exception fails the commit.
         if let Some(failure) = first_inversion_failure(&document)

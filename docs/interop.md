@@ -990,26 +990,33 @@ Then:
   checkpoint rather than the first oracle because the second boot's
   instance-keyed content makes the first non-deterministic.
 
-#### Why the comparison is re-keyed by `:path`
+#### Why the comparison is re-keyed by `:path`, and then ordered
 
 `Corpus.enumerate` keys every line by Lucene's **document number**, which is
-an artefact of the order documents were added in. The two sides do not share
-that order: Oak's own editor walks a node's children in the order its
-`MapRecord` yields them, which is by the hash of each name, and froe's
-rebuild walks them sorted by name. Neither order is part of the format —
-nothing in the index records it, and no query can observe it — so comparing
-the enumerations line for line would compare the walk rather than the index.
+the order documents were added in. Every document is identified by its own
+`:path`, which Oak's document maker stores on every document it makes. Both
+enumerations are re-keyed by it and rendered back in one canonical order, so
+the equality is first an equality of contents: the same fields with the same
+options, the same terms with the same statistics recomputed from live
+postings, the same postings with the same frequencies, positions and
+offsets, the same stored values, doc values and norms, over the same
+documents. The commit file's `counter` is excluded: it counts the flushes
+and merges that produced the index, not what is in it, and Oak rebuilds
+through its own merge policy where froe writes one segment in one commit.
 
-What *is* comparable is every document identified by its own `:path`, which
-Oak's document maker stores on every document it makes. Both enumerations
-are re-keyed by it and rendered back in one canonical order, so the equality
-is an equality of contents: the same fields with the same options, the same
-terms with the same statistics recomputed from live postings, the same
-postings with the same frequencies, positions and offsets, the same stored
-values, doc values and norms, over the same documents. The commit file's
-`counter` is excluded for the same kind of reason: it counts the flushes and
-merges that produced the index, not what is in it, and Oak rebuilds through
-its own merge policy where froe writes one segment in one commit.
+The number itself is compared next. A reader observes it, because Lucene
+returns hits of equal score in document-number order. Oak's editor adds a
+node's document as it **leaves** the node, taking the children in the order
+their `MapRecord` yields them, which is by each name's hash. Once the
+contents agree, the comparison therefore also requires the live documents'
+paths, in document-number order, to be the same sequence on both sides
+(`lucene_enumeration::compare`). Until task 1212, froe's offline rebuild
+walked pre-order with children sorted by name, and this comparison was
+deliberately order-blind; the phase now also requires that at least one
+definition's Oak order is not a name-sorted pre-order, so the check pins
+something. The `content_edit` phase's synchronous indexes go through the
+same comparison, and its `LO-*` cases pin the order for each path that
+numbers documents (see the `content_edit` section).
 
 #### The negative control
 
@@ -1105,6 +1112,15 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    inside the file (its `IndexWriter`'s `System.currentTimeMillis()` at
    the flush), so the replay cannot pin froe's reading to it.
    `:suggest-data`'s `lastUpdated` must match.
+   Two more definitions pin the **document order** each path that
+   numbers documents gives (`content_edit_lucene_order.rs`, cases
+   `LO-…`). They cover a subtree indexed three levels deep, whose
+   siblings' hash order is not their name order. Both are created with
+   it, so the commit reindexes them (`LO-start`). One then takes a
+   multi-level subtree in an incremental commit (`LO-subtree`). The other
+   is rebuilt by `reindex` set (`LO-reindex`). Both are enumerated in
+   document-number order and compared file by file. Oak's order must not
+   be a name-sorted pre-order, so the cases cannot pass vacuously.
    (Its first run, area `lucene` alone, found the merged segment's `.pos`
    written in field-number order; Lucene writes postings in field-name
    order. Fixed; the rerun: 28 cases, 8 814 digest lines, 11 indexes'

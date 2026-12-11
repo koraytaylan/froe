@@ -294,6 +294,37 @@ pub(crate) fn comparable(name: &str, bytes: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// `definition_path`'s `:data` holds the files Oak's holds: the same names
+/// and lengths, and the same bytes, a `.si`'s `timestamp` diagnostic aside.
+/// Returns how many files were compared.
+pub(crate) fn assert_data_agrees(
+    froe_store: &Path,
+    oak_store: &Path,
+    definition_path: &str,
+) -> usize {
+    let theirs = read_directory(oak_store, definition_path, ":data");
+    let ours = read_directory(froe_store, definition_path, ":data");
+    let shape = |files: &BTreeMap<String, Vec<u8>>| -> Vec<(String, usize)> {
+        files
+            .iter()
+            .map(|(file, bytes)| (file.clone(), bytes.len()))
+            .collect()
+    };
+    assert!(!theirs.is_empty(), "{definition_path}: Oak wrote no :data");
+    assert_eq!(
+        shape(&ours),
+        shape(&theirs),
+        "{definition_path}/:data: froe's files (left) are not Oak's (right)"
+    );
+    for (file, bytes) in &ours {
+        assert!(
+            comparable(file, bytes) == comparable(file, &theirs[file]),
+            "{definition_path}/:data/{file}: froe's bytes differ from Oak's"
+        );
+    }
+    ours.len()
+}
+
 /// `:suggest-data/lastUpdated` of `definition_path`, as its value reads.
 fn suggest_updated(store: &Path, definition_path: &str) -> Option<String> {
     let repository = froe::Repository::open(store).expect("open the store");

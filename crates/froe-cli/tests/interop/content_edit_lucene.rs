@@ -30,6 +30,8 @@ pub(crate) const SYNCHRONOUS: &[&str] = &[
     "regex",
     "nulls",
     "aggregate",
+    "order-incremental",
+    "order-reindex",
 ];
 
 /// The definition path of the synchronous definition `name`.
@@ -216,6 +218,7 @@ pub(crate) fn run(r: &mut Runner) {
     hybrid(r);
     crate::content_edit_lucene_incremental::run(r);
     crate::content_edit_lucene_documents::run(r);
+    crate::content_edit_lucene_order::run(r);
     r.run(&Case::refused(
         "LU-bad-analyzer",
         &[
@@ -619,6 +622,14 @@ pub(crate) fn assert_synchronous_indexes_enumerate_identically(
         );
         let theirs = lucene_enumeration::Enumeration::parse(&oak_text);
         let ours = lucene_enumeration::Enumeration::parse(&froe_text);
+        // The order cases' tree is built so that Oak's order is neither by
+        // name nor parent-first: without that, agreeing on it says nothing.
+        assert!(
+            !crate::content_edit_lucene_order::pins_the_order(flattened)
+                || !theirs.is_name_sorted_pre_order(),
+            "{path}: Oak numbered the documents in a name-sorted pre-order, so the order \
+             cases pin nothing"
+        );
         match lucene_enumeration::compare("oak", &theirs, "froe", &ours) {
             Ok(lines) => {
                 eprintln!(
@@ -669,4 +680,9 @@ pub(crate) fn report_synchronous_indexes(froe_store: &Path, oak_store: &Path, wo
     let nested =
         crate::content_edit_lucene_documents::assert_nested_directory_agrees(froe_store, oak_store);
     eprintln!("  the nested synchronous definition: {nested} files agree with Oak's");
+    let order = crate::content_edit_lucene_order::assert_directories_agree(froe_store, oak_store);
+    eprintln!(
+        "  the document-order definitions: {order} files agree with Oak's, in Oak's \
+         document order"
+    );
 }
