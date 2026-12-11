@@ -193,6 +193,17 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - build the `create_weight` factory for every query class (template in `basic/tests.rs`), with the phrase rewrites for one term or one array;
       - wire `multi_term_doc_id_set`'s `next_accepted` to 1345's `AcceptedTerms::visit`.
     - **1349:** check explain for term, phrase, constant and match-all.
+  - **From 1362 (`a3831e00`):** suggest has landed and matches the image on Oak-written `:data`/`:suggest-data` fixtures (`tests/fixtures/query-suggest/`). QI §6.5 is corrected.
+    - **1354/1357:**
+      - Pass `getFunctionName()` to `Suggest::new`.
+      - Pass a refusal `Err` from `virtual_rows` through unchanged.
+      - Keep partial rows queued before an exception.
+      - Reproduce Oak's handling of an unreadable `:suggest-data`, which fails at index-node open and makes the whole index unusable. froe currently returns no rows.
+      - Make the access re-check read the top-scoring hit's stored fields, as Oak does, now that 1348's scorer exists.
+    - **1321:** merge the local `getPropertyRestriction` in `suggest.rs` with the filter's own.
+    - **1357/1359:** reproduce Oak's null excerpt and explanation on suggest rows.
+    - **1356 (also 1362):** Lucene 4.7's `QueryBuilder` ignores an `IOException` thrown while incrementing tokens. froe's analyzer failure record must distinguish checked from unchecked exceptions so this is reproduced.
+    - **1375:** a UTF-8 sequence cut short at the end of a suggester value. Java reads on into the shared buffer; reproduce that or prove it unreachable.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
