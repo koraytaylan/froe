@@ -404,7 +404,7 @@ fn definition_analyzer(rules: &IndexingRules, path: &str) -> Result<Analyzer, Qu
 ///
 /// A part that does not split into a key and a value (`RuntimeException`),
 /// or no `term` (the `NullPointerException` of `new Term(field, null)`).
-fn spellcheck_query(query: &str) -> Result<String, QueryError> {
+pub(crate) fn spellcheck_query(query: &str) -> Result<String, QueryError> {
     let mut text = None;
     for part in java_split(query, '&') {
         match java_split(part, '=').as_slice() {
@@ -633,7 +633,10 @@ fn escape(text: &[u16]) -> Vec<u16> {
 /// # Errors
 ///
 /// The exception, or the refusal of an analyzer froe cannot decide.
-fn recheck_phrase(stream: &TokenStreamResult, field: &str) -> Result<Option<Query>, QueryError> {
+pub(crate) fn recheck_phrase(
+    stream: &TokenStreamResult,
+    field: &str,
+) -> Result<Option<Query>, QueryError> {
     match stream.query_tokens() {
         Ok(tokens) => Ok(phrase_query(tokens, field)),
         Err(failure) => Err(match failure.query_builder_exception() {

@@ -128,6 +128,25 @@ pub(crate) fn best_fragment(
     text: &str,
     multi_term: &mut ScoringRewrite<'_>,
 ) -> Result<Option<Fragment>, HighlightError> {
+    Ok(best_fragments(query, stream, text, 1, multi_term)?
+        .into_iter()
+        .next())
+}
+
+/// `highlighter.getBestTextFragments(tokenStream, text, true,
+/// maxNumFragments)`: the best `max_fragments` fragments (`FragmentQueue`:
+/// higher score, then the earlier fragment), best first, contiguous ones
+/// merged (`mergeContiguousFragments`), those scoring above zero kept.
+///
+/// `LuceneIndex` (compatVersion 1) asks for two and joins them with
+/// `...`; `LucenePropertyIndex` asks for one ([`best_fragment`]).
+pub(crate) fn best_fragments(
+    query: &Query,
+    stream: &TokenStreamResult,
+    text: &str,
+    max_fragments: usize,
+    multi_term: &mut ScoringRewrite<'_>,
+) -> Result<Vec<Fragment>, HighlightError> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let failure = stream.failure.as_ref();
     // `QueryScorer.init` runs the extractor, which may replace the stream
@@ -155,7 +174,7 @@ pub(crate) fn best_fragment(
         last_end: 0,
     };
     highlighter.run(tokens, failure)?;
-    Ok(highlighter.best())
+    Ok(highlighter.best(max_fragments))
 }
 
 /// `TextFragment`: a stretch of the marked-up buffer.
@@ -346,20 +365,83 @@ impl<'a> Pass<'a> {
         Ok(())
     }
 
-    /// `FragmentQueue(1)`, then the positive-score filter.
-    fn best(&self) -> Option<Fragment> {
-        let mut best: Option<&TextFragment> = None;
-        for fragment in &self.fragments {
-            best = match best {
-                Some(top) if fragment_less(fragment, top) => Some(top),
-                _ => Some(fragment),
-            };
+    /// `FragmentQueue(max)` popped best first, `mergeContiguousFragments`,
+    /// then the positive-score filter.
+    fn best(&self, max: usize) -> Vec<Fragment> {
+        // The queue keeps the `max` greatest by `lessThan`, a total order
+        // (fragment numbers differ); popping fills the array from the end.
+        let mut kept: Vec<TextFragment> = self.fragments.clone();
+        kept.sort_by(|a, b| {
+            if fragment_less(a, b) {
+                Ordering::Greater
+            } else if fragment_less(b, a) {
+                Ordering::Less
+            } else {
+                Ordering::Equal
+            }
+        });
+        kept.truncate(max);
+        let mut slots: Vec<Option<TextFragment>> = kept.into_iter().map(Some).collect();
+        merge_contiguous(&mut slots);
+        slots
+            .into_iter()
+            .flatten()
+            .filter(|fragment| fragment.score > 0.0)
+            .map(|fragment| Fragment {
+                text: self.marked[fragment.start..fragment.end].to_vec(),
+                score: fragment.score,
+            })
+            .collect()
+    }
+}
+
+/// `Highlighter.mergeContiguousFragments(frag)`: while some fragment
+/// starts where another ends, the earlier one absorbs the later
+/// (`merge`: its end, the higher score), takes the better one's slot, and
+/// the worse one's slot empties.
+fn merge_contiguous(frag: &mut [Option<TextFragment>]) {
+    if frag.len() <= 1 {
+        return;
+    }
+    loop {
+        let mut merging = false;
+        for i in 0..frag.len() {
+            if frag[i].is_none() {
+                continue;
+            }
+            for x in 0..frag.len() {
+                let (Some(at_x), Some(at_i)) = (frag[x], frag[i]) else {
+                    if frag[i].is_none() {
+                        break;
+                    }
+                    continue;
+                };
+                // `frag[i].follows(frag[x])`, else the reverse.
+                let (first, first_slot, second, second_slot) = if at_i.start == at_x.end {
+                    (at_x, x, at_i, i)
+                } else if at_x.start == at_i.end {
+                    (at_i, i, at_x, x)
+                } else {
+                    continue;
+                };
+                let (best_slot, worst_slot) = if first.score > second.score {
+                    (first_slot, second_slot)
+                } else {
+                    (second_slot, first_slot)
+                };
+                let merged = TextFragment {
+                    end: second.end,
+                    score: first.score.max(second.score),
+                    ..first
+                };
+                frag[worst_slot] = None;
+                merging = true;
+                frag[best_slot] = Some(merged);
+            }
         }
-        let best = best?;
-        (best.score > 0.0).then(|| Fragment {
-            text: self.marked[best.start..best.end].to_vec(),
-            score: best.score,
-        })
+        if !merging {
+            return;
+        }
     }
 }
 

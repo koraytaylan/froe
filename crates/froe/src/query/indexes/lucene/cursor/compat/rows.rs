@@ -17,6 +17,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use crate::content::node::NodeState;
+use crate::index::lucene::analysis::Analyzer;
 use crate::index::lucene::directory::OakDirectory;
 use crate::index::lucene::search::api::{LeafReaderView, Query, SearchError};
 use crate::index::lucene::search::reader::view::IndexReaderView;
@@ -30,10 +31,21 @@ use crate::query::model::index_api::{Cursor, IndexRow, QueryContext};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use super::super::{ancestor_path, search_exception};
+use super::features;
+use super::request::LuceneRequest;
 use super::{NOT_BUILT, name_of};
 
-/// `LUCENE_QUERY_BATCH_SIZE`.
-const FIRST_BATCH: i32 = 50;
+/// `QueryConstants.JCR_SCORE`.
+const SCORE_COLUMN: &str = "jcr:score";
+
+/// `QueryConstants.REP_EXCERPT`.
+const EXCERPT_COLUMN: &str = "rep:excerpt";
+
+/// `QueryConstants.REP_SPELLCHECK`.
+const SPELLCHECK_COLUMN: &str = "rep:spellcheck()";
+
+/// `QueryConstants.REP_SUGGEST`.
+const SUGGEST_COLUMN: &str = "rep:suggest()";
 
 /// The largest batch: `Math.min(nextBatchSize * 2L, 100000)`.
 const LARGEST_BATCH: i64 = 100_000;
@@ -45,8 +57,8 @@ const TRAVERSING_WARNING: u64 = 10_000;
 /// `FieldNames.PATH`.
 const PATH_FIELD: &str = ":path";
 
-/// `java.io.IOException`.
-const IO_EXCEPTION: &str = "java.io.IOException";
+/// `java.io.IOException`: the class of what `loadDocs` catches.
+pub(super) const IO_EXCEPTION: &str = "java.io.IOException";
 
 /// The one rule of Sling's aggregator
 /// (`OakSlingRepositoryManager.getNodeAggregator`): `nt:file` aggregates
@@ -56,18 +68,73 @@ const AGGREGATING_TYPE: &str = "nt:file";
 /// That rule's one include.
 const AGGREGATED_CHILD: &str = "jcr:content";
 
-/// A row's `jcr:score`: `PropertyValues.newDouble(score)`.
-fn score_row(path: String, score: f32) -> IndexRow {
-    IndexRow {
-        path,
-        columns: vec![(
-            "jcr:score".to_owned(),
+/// `LuceneResultRow`: a hit, or the one virtual row of a spellcheck or
+/// suggest request.
+#[derive(Clone, Debug)]
+pub(super) struct ResultRow {
+    /// `path`: `/` for the virtual row.
+    pub(super) path: String,
+    /// `score`: the hit's, `1.0` for the virtual row.
+    pub(super) score: f64,
+    /// `excerpt`, computed when `rep:excerpt` is restricted to IS NOT NULL.
+    pub(super) excerpt: Option<String>,
+    /// `suggestWords`, `Some` for the virtual row.
+    pub(super) words: Option<Vec<String>>,
+}
+
+impl ResultRow {
+    /// `new LuceneResultRow(path, doc.score, excerpt)`.
+    fn hit(path: String, score: f32, excerpt: Option<String>) -> Self {
+        Self {
+            path,
+            score: f64::from(score),
+            excerpt,
+            words: None,
+        }
+    }
+
+    /// `new LuceneResultRow(suggestWords)`.
+    fn suggestions(words: Vec<String>) -> Self {
+        Self {
+            path: "/".to_owned(),
+            score: 1.0,
+            excerpt: None,
+            words: Some(words),
+        }
+    }
+
+    /// The row `LucenePathCursor` answers: `jcr:score`
+    /// (`PropertyValues.newDouble(score)`), `rep:excerpt` when computed,
+    /// and for the virtual row `rep:spellcheck()` and `rep:suggest()`
+    /// (`IterableUtils.toString(suggestWords)`, `[a, b]`).
+    fn into_index_row(self, path: String) -> IndexRow {
+        let string = |text: String| {
+            Some(PropertyValue::single(
+                PropertyType::String,
+                Value::String(text),
+            ))
+        };
+        let mut columns = vec![(
+            SCORE_COLUMN.to_owned(),
             Some(PropertyValue::single(
                 PropertyType::Double,
-                Value::Double(f64::from(score)),
+                Value::Double(self.score),
             )),
-        )],
-        is_virtual: false,
+        )];
+        if let Some(excerpt) = self.excerpt {
+            columns.push((EXCERPT_COLUMN.to_owned(), string(excerpt)));
+        }
+        let is_virtual = self.words.is_some();
+        if let Some(words) = self.words {
+            let text = format!("[{}]", words.join(", "));
+            columns.push((SPELLCHECK_COLUMN.to_owned(), string(text.clone())));
+            columns.push((SUGGEST_COLUMN.to_owned(), string(text)));
+        }
+        IndexRow {
+            path,
+            columns,
+            is_virtual,
+        }
     }
 }
 
@@ -77,9 +144,14 @@ pub(super) struct LuceneRows<'a> {
     /// `:data`, its reader reopened per batch (Oak's index node per
     /// `loadDocs`); `None` without it (an empty searcher).
     pub(super) directory: Option<OakDirectory<'a>>,
+    /// `:suggest-data` of a suggest-enabled definition, which the index
+    /// node opens its lookup over.
+    pub(super) suggest_directory: Option<OakDirectory<'a>>,
+    /// `getDefinition().getAnalyzer()`; `None` without an index node.
+    pub(super) analyzer: Option<Analyzer>,
     /// The request, built once over the immutable head, or what building
     /// it threw, which the first `loadDocs` raises.
-    pub(super) request: Result<Query, QueryError>,
+    pub(super) request: Result<LuceneRequest, QueryError>,
     /// The relative parent of the full-text condition (`""` for none).
     pub(super) parent: String,
     /// `getDepth(parent)`.
@@ -89,13 +161,15 @@ pub(super) struct LuceneRows<'a> {
     /// The query's context.
     pub(super) cx: QueryContext<'a>,
     /// `queue`.
-    pub(super) queue: VecDeque<(String, f32)>,
+    pub(super) queue: VecDeque<ResultRow>,
     /// `seenPaths`: the parent paths returned so far.
     pub(super) seen_paths: HashSet<String>,
     /// `lastDoc`.
     pub(super) last_doc: Option<ScoreDoc>,
     /// `nextBatchSize`.
     pub(super) next_batch_size: i32,
+    /// `noDocs`: a spellcheck or suggest request answered.
+    pub(super) no_docs: bool,
     /// `endOfData()` reached.
     pub(super) ended: bool,
     /// `PathCursor`'s distinct set.
@@ -108,7 +182,7 @@ pub(super) struct LuceneRows<'a> {
 
 impl LuceneRows<'_> {
     /// `computeNext`: the queue, refilled by `loadDocs`.
-    fn pull(&mut self) -> Result<Option<(String, f32)>, QueryError> {
+    fn pull(&mut self) -> Result<Option<ResultRow>, QueryError> {
         loop {
             if let Some(row) = self.queue.pop_front() {
                 return Ok(Some(row));
@@ -122,12 +196,30 @@ impl LuceneRows<'_> {
 
     /// `loadDocs()`: `true` when it queued a row.
     fn load_docs(&mut self) -> Result<bool, QueryError> {
-        let query = match &self.request {
-            Ok(query) => query.clone(),
+        if self.no_docs {
+            return Ok(false);
+        }
+        let request = match &self.request {
+            Ok(request) => request.clone(),
             Err(error) => return Err(error.clone().while_iterating()),
         };
         let mut last_to_record = None;
-        if let Err(error) = self.search(&query, &mut last_to_record)
+        let outcome = match &request {
+            LuceneRequest::Query(query) => self.search(query, &mut last_to_record),
+            LuceneRequest::Spellcheck(text) => {
+                self.no_docs = true;
+                self.suggestions(|reader, _, analyzer, limit| {
+                    features::spellcheck(reader, analyzer, text, limit)
+                })
+            }
+            LuceneRequest::Suggest(text) => {
+                self.no_docs = true;
+                self.suggestions(|reader, suggester, analyzer, limit| {
+                    features::suggest(suggester, reader, analyzer, text.as_deref(), limit)
+                })
+            }
+        };
+        if let Err(error) = outcome
             && (error.java_class != IO_EXCEPTION || error.refusal.is_some())
         {
             return Err(error.while_iterating());
@@ -138,6 +230,52 @@ impl LuceneRows<'_> {
         Ok(!self.queue.is_empty())
     }
 
+    /// The searcher's reader over `:data`, `None` for the empty one.
+    fn reader<'d>(
+        directory: Option<&'d OakDirectory<'_>>,
+    ) -> Result<Option<IndexReaderView<'d>>, QueryError> {
+        let Some(directory) = directory else {
+            return Ok(None);
+        };
+        IndexReaderView::open(directory)
+            .map_err(|error| reopen_failure(&error))?
+            .ok_or_else(|| unreadable(&"the Lucene index has no commit"))
+            .map(Some)
+    }
+
+    /// A spellcheck or suggest branch: `answer` over the reader, the
+    /// lookup's reader and the analyzer, its words queued as the virtual
+    /// row.
+    fn suggestions(
+        &mut self,
+        answer: impl FnOnce(
+            Option<&IndexReaderView<'_>>,
+            Option<&IndexReaderView<'_>>,
+            &Analyzer,
+            usize,
+        ) -> Result<Vec<String>, QueryError>,
+    ) -> Result<(), QueryError> {
+        let Some(analyzer) = &self.analyzer else {
+            return Ok(());
+        };
+        let reader = Self::reader(self.directory.as_ref())?;
+        let suggester = match &self.suggest_directory {
+            Some(directory) => {
+                IndexReaderView::open(directory).map_err(|error| reopen_failure(&error))?
+            }
+            None => None,
+        };
+        let words = answer(
+            reader.as_ref(),
+            suggester.as_ref(),
+            analyzer,
+            self.cx.settings.boolean_clause_limit,
+        )?;
+        drop((reader, suggester));
+        self.queue.push_back(ResultRow::suggestions(words));
+        Ok(())
+    }
+
     /// The `Query` branch: a batch, then the next while a non-empty batch
     /// queued nothing.
     fn search(
@@ -145,12 +283,9 @@ impl LuceneRows<'_> {
         query: &Query,
         last_to_record: &mut Option<ScoreDoc>,
     ) -> Result<(), QueryError> {
-        let Some(directory) = &self.directory else {
+        let Some(reader) = Self::reader(self.directory.as_ref())? else {
             return Ok(());
         };
-        let reader = IndexReaderView::open(directory)
-            .map_err(|error| reopen_failure(&error))?
-            .ok_or_else(|| unreadable(&"the Lucene index has no commit"))?;
         let searcher = IndexSearcher::new(&reader, self.cx.settings.boolean_clause_limit);
         loop {
             let n = self.next_batch_size;
@@ -160,18 +295,18 @@ impl LuceneRows<'_> {
                 .score_docs;
             self.next_batch_size =
                 i32::try_from((i64::from(n) * 2).min(LARGEST_BATCH)).unwrap_or(i32::MAX);
-            if self.add_excerpt && !docs.is_empty() {
-                return Err(QueryError::refused(
-                    NOT_BUILT,
-                    "the excerpts of a compatVersion 1 Lucene index",
-                ));
-            }
             for doc in &docs {
+                let excerpt = match (&self.analyzer, self.add_excerpt) {
+                    (Some(analyzer), true) => {
+                        Some(features::excerpt(analyzer, &searcher, *doc, query)?)
+                    }
+                    _ => None,
+                };
                 let parent = (self.parent.as_str(), self.parent_depth);
-                if let Some(row) =
+                if let Some((path, score)) =
                     Self::convert_to_row(&searcher, *doc, parent, &mut self.seen_paths)?
                 {
-                    self.queue.push_back(row);
+                    self.queue.push_back(ResultRow::hit(path, score, excerpt));
                 }
                 *last_to_record = Some(*doc);
             }
@@ -241,9 +376,10 @@ impl Cursor for LuceneRows<'_> {
     /// `LucenePathCursor.next()` through `PathCursor`'s distinct filter.
     fn next_row(&mut self) -> Result<Option<IndexRow>, QueryError> {
         loop {
-            let Some((path, score)) = self.pull()? else {
+            let Some(row) = self.pull()? else {
                 return Ok(None);
             };
+            let path = row.path.clone();
             self.read += 1;
             if self.read.is_multiple_of(TRAVERSING_WARNING) {
                 check_read_limit(
@@ -266,7 +402,7 @@ impl Cursor for LuceneRows<'_> {
                 format!("/{path}")
             };
             self.rows += 1;
-            return Ok(Some(score_row(path, score)));
+            return Ok(Some(row.into_index_row(path)));
         }
     }
 
@@ -278,7 +414,7 @@ impl Cursor for LuceneRows<'_> {
 /// A search error as `loadDocs` meets it: an `IOException` (a corrupt
 /// index is one in Lucene) is caught there; froe's refusals and the
 /// runtime exceptions escape.
-fn failure(error: &SearchError) -> QueryError {
+pub(super) fn failure(error: &SearchError) -> QueryError {
     match error {
         SearchError::Corrupt(message) => QueryError::new(IO_EXCEPTION, message.clone()),
         error => search_exception(error),

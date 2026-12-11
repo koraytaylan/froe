@@ -396,6 +396,25 @@ fn boolean(clauses: Vec<(Query, Occur)>, disable_coord: bool) -> Query {
     }
 }
 
+/// `MoreLikeThisHelper.getMoreLikeThis(reader, analyzer, parameters)` as
+/// its caller sees it: the query, or its wrapper `RuntimeException`
+/// (`could not handle MLT query <parameters>`, no cause), or a refusal.
+/// compatVersion 1's `LuceneIndex` calls it for every `mlt?` request.
+///
+/// # Errors
+///
+/// The wrapper exception, or a refusal.
+pub(crate) fn more_like_this_query(
+    leaves: &[&dyn LeafReaderView],
+    analyzer: &Analyzer,
+    parameters: &str,
+    limit: usize,
+) -> Result<Option<Query>, QueryError> {
+    more_like_this(leaves, analyzer, parameters, limit).map_err(|thrown| {
+        thrown.into_query_error(format!("could not handle MLT query {parameters}"))
+    })
+}
+
 /// `MoreLikeThisHelper.getMoreLikeThis(reader, analyzer, parameters)`.
 fn more_like_this(
     leaves: &[&dyn LeafReaderView],

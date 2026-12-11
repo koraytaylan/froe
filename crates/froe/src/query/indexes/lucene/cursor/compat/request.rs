@@ -11,28 +11,50 @@
 //! restriction whose type the rule's `includePropertyTypes` does not name
 //! — all of them, by default — is left to the engine.
 
-use crate::index::lucene::analysis::Analyzer;
+use crate::content::value::BinaryValue;
 use crate::index::lucene::analysis::custom::{
     AnalysisError, JavaException, StreamStage, unsupported_rule,
 };
+use crate::index::lucene::analysis::{Analyzer, TokenStreamResult};
 use crate::index::lucene::documents::rules::IndexingRule;
-use crate::index::lucene::search::api::{Occur, Query, Term};
-use crate::index::lucene::search::reader::view::IndexReaderView;
+use crate::index::lucene::search::api::{LeafReaderView, Occur, Query, Term};
+use crate::index::lucene::search::reader::view::{IndexReaderView, LeafView};
 use crate::index::lucene::search::text::classic_parser::{
     ClassicParseError, ParserLimits, parse_units,
 };
 use crate::java_number::{NumberFormatError, parse_float};
 use crate::query::QueryError;
+use crate::query::indexes::lucene::auxiliary::similar::more_like_this_query;
+use crate::query::indexes::lucene::auxiliary::spellcheck::spellcheck_query;
+use crate::query::indexes::lucene::auxiliary::suggest::suggest_query;
 use crate::query::indexes::lucene::planner::LuceneDefinition;
 use crate::query::indexes::lucene::request::{boolean, perform_additional_wraps};
 use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, parent_path, unreadable};
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::conversion::{self, BinaryContent, Origin, ValueError};
+use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
 
-use super::{NOT_BUILT, name_of};
+use super::name_of;
+
+/// The `NullPointerException` text of `new Term(field, null)` in the
+/// image (`CompatVectors.java`): `BytesRef(CharSequence)` reads its
+/// length.
+pub(super) const NULL_TERM_TEXT: &str =
+    "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null";
+
+/// `java.lang.StringIndexOutOfBoundsException`.
+const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsException";
+
+/// The prefix of a more-like-this request.
+const MLT: &str = "mlt?";
+
+/// The prefix of a spellcheck request.
+const SPELLCHECK: &str = "spellcheck?";
+
+/// The prefix of a suggest request.
+const SUGGEST: &str = "suggest?";
 
 /// `FieldNames.FULLTEXT`.
 const FULLTEXT: &str = ":fulltext";
@@ -105,26 +127,54 @@ pub(super) struct Request<'i, 'r, 'd> {
     pub(super) binaries: &'i dyn BinaryContent,
 }
 
-/// `getLuceneRequest(...)` when it is a `Query`.
+/// What `getLuceneRequest` returns: `LuceneRequestFacade`'s request.
+#[derive(Clone, Debug)]
+pub(super) enum LuceneRequest {
+    /// A Lucene `Query`.
+    Query(Query),
+    /// `SpellcheckHelper.SpellcheckQuery`: the `term` text, asked of a
+    /// live reader.
+    Spellcheck(String),
+    /// `SuggestHelper.SuggestQuery`: the `term` text, `None` for Java's
+    /// `null` (no `term`), asked of a live reader.
+    Suggest(Option<Vec<u16>>),
+}
+
+impl LuceneRequest {
+    /// The query of the plan text, which has no reader and so is always
+    /// a `Query`.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: a spellcheck or suggest request needs a reader.
+    pub(super) fn into_query(self) -> Result<Query, QueryError> {
+        match self {
+            Self::Query(query) => Ok(query),
+            Self::Spellcheck(_) | Self::Suggest(_) => Err(null_pointer()),
+        }
+    }
+}
+
+/// `getLuceneRequest(filter, reader, nonFullTextConstraints, definition)`.
 ///
 /// # Errors
 ///
 /// What Oak throws building it (none of which `loadDocs` catches), and
-/// froe's refusals: the spellcheck, suggest and similarity requests of a
-/// live reader (`native('lucene', 'spellcheck?…')` and its kin), which
-/// froe does not answer for compatVersion 1.
-pub(super) fn lucene_request(request: &Request<'_, '_, '_>) -> Result<Query, QueryError> {
+/// froe's refusals.
+pub(super) fn lucene_request(request: &Request<'_, '_, '_>) -> Result<LuceneRequest, QueryError> {
     let mut qs = Vec::new();
     if let Some(expression) = &request.filter.full_text_constraint {
         qs.push(full_text_query(expression, request)?);
     }
     if let Some(restriction) = request.filter.property_restriction(NATIVE) {
-        native(restriction, request, &mut qs)?;
+        if let Some(other) = native(restriction, request, &mut qs)? {
+            return Ok(other);
+        }
     } else if request.non_full_text_constraints {
         non_full_text_constraints(request, &mut qs)?;
     }
     if qs.is_empty() {
-        return Ok(Query::MatchAll { boost: 1.0 });
+        return Ok(LuceneRequest::Query(Query::MatchAll { boost: 1.0 }));
     }
     let query = perform_additional_wraps(qs);
     // `BooleanQuery.add` past the limit, in the wrap's own clauses.
@@ -133,49 +183,157 @@ pub(super) fn lucene_request(request: &Request<'_, '_, '_>) -> Result<Query, Que
     {
         return Err(too_many_clauses(request.settings));
     }
-    Ok(query)
+    Ok(LuceneRequest::Query(query))
 }
 
-/// The `native*lucene` branch: `mlt?`, `spellcheck?` and `suggest?` with
-/// a reader are refused; without one they add nothing — except that an
-/// `mlt?` text then falls through to the parser too, as Oak's two `if`
-/// chains do — and anything else is the classic parser's query.
+/// The native text `String.valueOf(pr.first.getValue(pr.first.getType()))`.
+enum NativeText {
+    /// The text, as UTF-16 units.
+    Known(Vec<u16>),
+    /// A blob's `toString()` froe cannot spell: the record id of a binary
+    /// bound or converted by the query (a fresh segment's), or of an
+    /// external binary's value record. It never starts with a prefix the
+    /// branch tests, and its parse is on the default field `""`, which no
+    /// Oak document has.
+    RecordId,
+}
+
+/// The native text of `restriction`'s `first` value.
+fn native_text(
+    restriction: &PropertyRestriction,
+    request: &Request<'_, '_, '_>,
+) -> Result<NativeText, QueryError> {
+    let first = restriction.first.as_ref().ok_or_else(null_pointer)?;
+    if !first.is_array {
+        if let [Value::Binary(binary)] = first.values.as_slice() {
+            return Ok(blob_text(binary));
+        }
+        if let Some(text) = request.filter.native_value(NATIVE) {
+            return Ok(NativeText::Known(
+                restriction
+                    .value_units
+                    .clone()
+                    .unwrap_or_else(|| text.encode_utf16().collect()),
+            ));
+        }
+    }
+    // `getValue(Type.STRINGS…)` is the property's `List`, whose
+    // `AbstractCollection.toString` is `[e1, e2]`, each element its own
+    // `toString` (the converters' text, a blob's record id).
+    let mut text = String::from("[");
+    for (index, value) in first.values.iter().enumerate() {
+        if index > 0 {
+            text.push_str(", ");
+        }
+        match value {
+            Value::Binary(binary) => match blob_text(binary) {
+                NativeText::Known(units) => text.push_str(&String::from_utf16_lossy(&units)),
+                NativeText::RecordId => return Ok(NativeText::RecordId),
+            },
+            value => text.push_str(
+                &conversion::text(value, request.binaries).map_err(ValueError::into_query_error)?,
+            ),
+        }
+    }
+    text.push(']');
+    Ok(NativeText::Known(text.encode_utf16().collect()))
+}
+
+/// `Blob.toString()` of a binary value: a segment blob's record id
+/// (`Record.toString`, `<segment>.<record number as %08x>`), which froe
+/// knows for a binary stored inline.
+fn blob_text(binary: &BinaryReference) -> NativeText {
+    match binary {
+        BinaryReference::Stored(BinaryValue::Inline {
+            record_identifier, ..
+        }) => NativeText::Known(record_identifier.to_string().encode_utf16().collect()),
+        BinaryReference::Stored(BinaryValue::External { .. }) | BinaryReference::Bytes(_) => {
+            NativeText::RecordId
+        }
+    }
+}
+
+/// The `native*lucene` branch. `mlt?` adds `MoreLikeThisHelper`'s query
+/// against a live reader and falls through to the parser too, as Oak's
+/// two `if` chains do; `spellcheck?` and `suggest?` are the helpers'
+/// requests against a live reader and add nothing without one; anything
+/// else is the classic parser's query. A request other than a query is
+/// returned as it is.
 fn native(
     restriction: &PropertyRestriction,
     request: &Request<'_, '_, '_>,
     qs: &mut Vec<Query>,
-) -> Result<(), QueryError> {
-    if restriction.first.is_none() {
-        return Err(null_pointer());
-    }
-    let Some(text) = request.filter.native_value(NATIVE) else {
-        return Err(QueryError::refused(
-            NOT_BUILT,
-            "a compatVersion 1 native query of a binary or multi-valued value",
-        ));
+) -> Result<Option<LuceneRequest>, QueryError> {
+    let units = match native_text(restriction, request)? {
+        NativeText::Known(units) => units,
+        NativeText::RecordId => {
+            return match request.reader {
+                // Its parse is on the field `""`: it matches nothing.
+                Reader::Empty | Reader::Open(_) => {
+                    qs.push(term_query(term("", &[])));
+                    Ok(None)
+                }
+                // Its EXPLAIN text is a record id froe cannot know.
+                Reader::Plan => Err(QueryError::not_built("1365")),
+            };
+        }
     };
-    let live = !matches!(request.reader, Reader::Plan);
-    for prefix in ["mlt?", "spellcheck?", "suggest?"] {
-        if live && text.starts_with(prefix) {
-            return Err(QueryError::refused(
-                NOT_BUILT,
-                format!("the {prefix} request of a compatVersion 1 Lucene index"),
-            ));
+    let text = String::from_utf16_lossy(&units);
+    let leaves: Option<Vec<LeafView<'_>>> = match request.reader {
+        Reader::Plan => None,
+        Reader::Empty => Some(Vec::new()),
+        Reader::Open(reader) => Some(reader.leaves().collect()),
+    };
+    if text.starts_with(MLT)
+        && let Some(leaves) = &leaves
+    {
+        let views: Vec<&dyn LeafReaderView> = leaves
+            .iter()
+            .map(|leaf| leaf as &dyn LeafReaderView)
+            .collect();
+        let parameters = text.replace(MLT, "");
+        if let Some(query) = more_like_this_query(
+            &views,
+            request.analyzer,
+            &parameters,
+            request.settings.boolean_clause_limit,
+        )? {
+            qs.push(query);
         }
     }
-    if text.starts_with("spellcheck?") || text.starts_with("suggest?") {
-        return Ok(());
+    if text.starts_with(SPELLCHECK) {
+        if leaves.is_some() {
+            return spellcheck_request(&text.replace(SPELLCHECK, "")).map(Some);
+        }
+        return Ok(None);
     }
-    let units = restriction
-        .value_units
-        .clone()
-        .unwrap_or_else(|| text.encode_utf16().collect());
+    if text.starts_with(SUGGEST) {
+        if leaves.is_some() {
+            let parameters = text.replace(SUGGEST, "");
+            return Ok(Some(LuceneRequest::Suggest(suggest_query(&parameters)?)));
+        }
+        return Ok(None);
+    }
     let limits = ParserLimits {
         nesting_depth: request.settings.nesting_depth_limit,
         max_clause_count: request.settings.boolean_clause_limit,
     };
     qs.push(parse_units(&units, request.analyzer, limits).map_err(parse_error)?);
-    Ok(())
+    Ok(None)
+}
+
+/// `SpellcheckHelper.getSpellcheckQuery(parameters, reader)`: the last
+/// `term`; a part that is no key-value pair throws, and no `term` is the
+/// `NullPointerException` of `new Term(":spellcheck", null)`, as the
+/// image words it (`CompatVectors.java`).
+fn spellcheck_request(parameters: &str) -> Result<LuceneRequest, QueryError> {
+    match spellcheck_query(parameters) {
+        Ok(text) => Ok(LuceneRequest::Spellcheck(text)),
+        Err(error) if error.java_class == NULL_POINTER_EXCEPTION => {
+            Err(QueryError::new(NULL_POINTER_EXCEPTION, NULL_TERM_TEXT))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// What escapes `QueryParser.parse` with Oak's rethrow, or froe's refusal.
@@ -193,7 +351,7 @@ fn parse_error(error: ClassicParseError) -> QueryError {
 }
 
 /// A Java exception and its causes.
-fn java_error(exception: &JavaException) -> QueryError {
+pub(super) fn java_error(exception: &JavaException) -> QueryError {
     let error = QueryError::new(
         exception.class_name.clone(),
         exception.message.clone().unwrap_or_default(),
@@ -205,7 +363,7 @@ fn java_error(exception: &JavaException) -> QueryError {
 }
 
 /// An analysis froe refuses to decide.
-fn analysis_refusal(error: &AnalysisError) -> QueryError {
+pub(super) fn analysis_refusal(error: &AnalysisError) -> QueryError {
     match error {
         AnalysisError::Java(exception) => java_error(exception),
         AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason) => {
@@ -398,30 +556,62 @@ fn token_to_query(
 /// appended to it. `None` is Java's `null`: an `IOException` the stream
 /// threw (logged).
 ///
+/// The stream's failure surfaces where Java meets it: opening or
+/// resetting it before any token, `incrementToken` after the tokens it
+/// produced, `end()` after the tail is read; `close()` runs in the
+/// `finally`, where an `IOException` is ignored and anything else
+/// replaces what was in flight.
+///
 /// # Errors
 ///
-/// What else the stream throws (`close()`'s too, past the `return`), a
-/// refusal, and an offset outside the text, whose
-/// `StringIndexOutOfBoundsException` text froe does not reproduce.
+/// What else the stream throws, a refusal, and `text.charAt(i)`'s
+/// `StringIndexOutOfBoundsException` (`Index i out of bounds for length
+/// n`, `docs/clean-room/spec-java-string-character.md`) for an offset
+/// outside the text.
 fn tokenize(units: &[u16], analyzer: &Analyzer) -> Result<Option<Vec<Vec<u16>>>, QueryError> {
-    let stream = analyzer.tokens_units(FULLTEXT, units);
-    match (&stream.failure, stream.failure_stage) {
-        (None, _) => {}
-        (Some(AnalysisError::Java(exception)), stage) if exception.is_io_exception() => {
-            if stage != StreamStage::Close {
-                return Ok(None);
-            }
-        }
-        (Some(failure), _) => return Err(analysis_refusal(failure)),
+    tokenize_stream(units, &analyzer.tokens_units(FULLTEXT, units))
+}
+
+/// [`tokenize`] over the stream the analyzer gave for `units`.
+///
+/// # Errors
+///
+/// As [`tokenize`].
+pub(super) fn tokenize_stream(
+    units: &[u16],
+    stream: &TokenStreamResult,
+) -> Result<Option<Vec<Vec<u16>>>, QueryError> {
+    let failure = stream.failure.as_ref();
+    let stage = stream.failure_stage;
+    // `close()` in the `finally`: an exception other than an
+    // `IOException` replaces the outcome.
+    if let Some(failure) = failure
+        && stage == StreamStage::Close
+        && !is_io_failure(failure)
+    {
+        return Err(analysis_refusal(failure));
     }
+    let thrown = |failure: &AnalysisError| {
+        if is_io_failure(failure) {
+            Ok(None)
+        } else {
+            Err(analysis_refusal(failure))
+        }
+    };
+    if let Some(failure) = failure
+        && matches!(stage, StreamStage::Open | StreamStage::Reset)
+    {
+        return thrown(failure);
+    }
+    let length = i64::try_from(units.len()).unwrap_or(i64::MAX);
     let unit_at = |index: i64| -> Result<u16, QueryError> {
         usize::try_from(index)
             .ok()
-            .and_then(|index| units.get(index).copied())
+            .and_then(|at| units.get(at).copied())
             .ok_or_else(|| {
-                QueryError::refused(
-                    NOT_BUILT,
-                    "an analyzer offset outside the full-text term of a compatVersion 1 query",
+                QueryError::new(
+                    STRING_INDEX_OUT_OF_BOUNDS,
+                    format!("Index {index} out of bounds for length {length}"),
                 )
             })
     };
@@ -451,7 +641,11 @@ fn tokenize(units: &[u16], analyzer: &Analyzer) -> Result<Option<Vec<Vec<u16>>>,
             token.clone_from(&produced.term_utf16);
         }
     }
-    let length = i64::try_from(units.len()).unwrap_or(i64::MAX);
+    if let Some(failure) = failure
+        && stage == StreamStage::IncrementToken
+    {
+        return thrown(failure);
+    }
     let mut index = position;
     while index < length {
         let unit = unit_at(index)?;
@@ -463,7 +657,17 @@ fn tokenize(units: &[u16], analyzer: &Analyzer) -> Result<Option<Vec<Vec<u16>>>,
     if !token.is_empty() {
         tokens.push(token);
     }
+    if let Some(failure) = failure
+        && stage == StreamStage::End
+    {
+        return thrown(failure);
+    }
     Ok(Some(tokens))
+}
+
+/// Whether a stream's failure is an `IOException`.
+fn is_io_failure(failure: &AnalysisError) -> bool {
+    matches!(failure, AnalysisError::Java(exception) if exception.is_io_exception())
 }
 
 /// `tokenizeAndPoll(token, analyzer)`: the first token, or the text when
@@ -497,10 +701,8 @@ fn string_units(
         .map_err(ValueError::into_query_error)?
     {
         Value::String(text) => Ok(text.encode_utf16().collect()),
-        _ => Err(QueryError::refused(
-            NOT_BUILT,
-            "a STRING conversion that gives no string",
-        )),
+        // Never: a STRING conversion is a string.
+        _ => Err(null_pointer()),
     }
 }
 
