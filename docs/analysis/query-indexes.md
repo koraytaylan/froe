@@ -1822,6 +1822,34 @@ fails too.
 `configureBooleanClauseLimit`); the builders turn `TooManyClauses` into a
 `QueryNodeException` (`qp/standard/builders/BooleanQueryNodeBuilder.build`).
 
+The `RuntimeException`'s message is the `QueryNodeException`'s
+`toString()`, `KEY + ": " + localized message` (`qp/core/QueryNodeException`),
+with the messages of `qp/core/messages/QueryParserMessages.properties` under
+the image's `en_US` (verified in the image, task 1350 of plan 0013,
+`crates/froe/tests/fixtures/lucene-standard-query-parser/`):
+
+* every grammar error — a misplaced token, a bad `\u` escape, a fuzzy
+  similarity `>= 1` that is not integral — is a `ParseException` that
+  `StandardSyntaxParser.parse` catches and gives the message
+  `INVALID_SYNTAX_CANNOT_PARSE` with an empty detail:
+  `INVALID_SYNTAX_CANNOT_PARSE: Syntax Error, cannot parse <text>:  ` (colon,
+  two spaces; the property value ends in a space);
+* a lexical error (`TokenMgrError`, an `Error`) is caught there too and
+  becomes a `QueryNodeParseException` whose detail is JavaCC's text:
+  `…cannot parse a ]: Lexical error at line 1, column 4.  Encountered: <EOF> after : "" `.
+  The column is the offset after the characters the token automaton read
+  (plus one when the input ended there); a final `\n` or `\r` gives line 2,
+  column 0; `after` is the token's characters read so far, escaped by
+  `TokenMgrError.addEscapes`. Tokens are made only when the grammar asks
+  for them, so a grammar error before the bad character wins;
+* `TooManyClauses`: `TOO_MANY_BOOLEAN_CLAUSES: Too many boolean clauses, the
+  maximum supported is 1,024: <the boolean node's toQueryString>` (the limit
+  goes through `MessageFormat`, hence `1,024`);
+* exceptions that are not `QueryNodeException`s escape unwrapped: lower-casing
+  an escaped text that grows (§4.5.6 step 8) throws
+  `java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 5 out of bounds for boolean[4]`
+  (for `İst*`), and a custom analyzer's runtime exception propagates as it is.
+
 #### 4.5.3 Which analyzer
 
 There is **one** analyzer for indexing and querying. `LID.getAnalyzer()`
@@ -1911,6 +1939,12 @@ when absent/unparsable); `< 0` or `>= 1` and non-integral is a
 Because the phrase-slop form `"a b"~2` is a syntax error for Oak's own
 parser (§4.2), phrase slop is unusable; fuzzy `foo~` is accepted by both.
 
+`REGEXPTERM` (`/` then non-`/` characters or `\/` pairs, then `/`) builds a
+`RegexpQueryNode` and a `RegexpQuery`, but `rewriteQueryText` escapes every
+`/` (§4.5.4), so no Oak full-text text reaches it: `\/` is an escaped
+character inside a `TERM`. Only native `lucene` queries (§6.7, the classic
+parser, which takes the text unescaped) build a `RegexpQuery` (§4.7).
+
 #### 4.5.6 The processor pipeline, in order (`qp/standard/processors/StandardQueryNodeProcessorPipeline`)
 
 Each processor walks the tree pre-order/post-order (`QueryNodeProcessorImpl`);
@@ -1932,6 +1966,10 @@ only effects that can occur under Oak's configuration are listed.
    on the text of `WildcardQueryNode` (incl. prefix), `FuzzyQueryNode`,
    regexp nodes and range bounds. **These are never analyzed** — only
    lower-cased, with the **JVM default locale** (Turkish dotless-i hazard).
+   `UnescapedCharSequence.toLowerCase` copies the escape flags over the
+   **new** length, so a parsed text that lower-casing lengthens (U+0130
+   becomes `i` + U+0307) throws `ArrayIndexOutOfBoundsException` (§4.5.2);
+   a plain-string text (an open range bound, a regexp) does not.
 9. `TermRangeQueryNodeProcessor` — tries `DateFormat.getDateInstance(SHORT, LOCALE)`
    on each bound, then `DateTools.dateToString(d, null)`; with no resolution
    configured that throws inside the `try`, which swallows it — **no-op** in
@@ -1960,8 +1998,16 @@ only effects that can occur under Oak's configuration are listed.
 19. `BoostQueryNodeProcessor` — no-op (empty field boost map).
 20. `MultiTermRewriteMethodProcessor` — tags wildcard/prefix/range/regexp
     nodes with `CONSTANT_SCORE_AUTO_REWRITE_DEFAULT` (also Lucene's own
-    default for those queries; `FuzzyQuery` is not tagged and keeps its
-    default `TopTermsBlendedFreqScoringRewrite(50)`).
+    default for those queries; `FuzzyQuery` is not tagged and keeps the
+    rewrite its constructor sets, `TopTermsScoringBooleanQueryRewrite(50)`
+    (`search/FuzzyQuery.java`, `maxExpansions` 50)).
+
+Every walk that is a no-op still `set`s each non-leaf's children, which
+re-parents them; `QueryNodeImpl.removeFromParent` removes a node from a
+*copy* of its parent's list, so it only clears the pointer. The parent
+pointers decide steps 1, 8, 11 and 13 and the parentheses of
+`toQueryString` in the too-many-clauses message (a boolean node prints
+`( … )` unless its parent is a `GroupQueryNode` or it has none).
 
 #### 4.5.7 Analysis of one term (`AnalyzerQueryNodeProcessor.postProcessNode`)
 
@@ -2040,11 +2086,14 @@ inside a term that is a wildcard for another reason is a **wildcard** too;
 
 #### 4.5.9 Texts that analyze to nothing
 
-* A token-less term among others (`hello !`, `hello ...`): its
+* A token-less term among others (`hello \!` — `rewriteQueryText`
+  escapes `!`, and a bare `!` is `NOT`, so `hello !` is a parse error —
+  or `hello ...`): its
   `NoTokenFoundQueryNode` is tagged `MOD_REQ`, wrapped, eliminated by
   steps 14–15; a single surviving child is unwrapped by step 17 →
   `TermQuery(:fulltext:hello)`.
-* The whole text token-less (`contains(*, '...')`, `contains(*, '!')`):
+* The whole text token-less (`contains(*, '...')`, `contains(*, '!')`,
+  rewritten `\!`):
   root → `MatchNoDocsQueryNode` → **empty `BooleanQuery`**, whose
   `toString` is `""`. Then:
   * if it is the only entry of `qs`, `performAdditionalWraps` treats it as
@@ -2093,6 +2142,7 @@ every field name is printed. Per class (`lucene/search/*.toString(String field)`
 | `PrefixQuery` | `field:prefix*` + `B` |
 | `WildcardQuery` | `field:pattern` + `B` |
 | `FuzzyQuery` | `field:text~maxEdits` + `B` |
+| `RegexpQuery` | `field:` + `/` + text + `/` + `B` (native queries only, §4.5.5) |
 | `TermRangeQuery` | `field:` + `[`/`{` + lower (`*` if null, `\*` if literally `*`) + ` TO ` + upper + `]`/`}` + `B` |
 | `NumericRangeQuery` | `field:` + `[`/`{` + `min.toString()` (`*` if null) + ` TO ` + max + `]`/`}` + `B` (Java `Long`/`Integer`/`Double.toString`) |
 | `MatchAllDocsQuery` | `*:*` + `B` |
@@ -2881,8 +2931,9 @@ analyzer)`: `new StandardQueryParser(analyzer)`,
 `parse(rewriteQueryText(text), fieldName)`. From
 `queryparser/flexible/standard/config/StandardQueryConfigHandler` the other
 settings stay default: `PHRASE_SLOP = 0`, `LOWERCASE_EXPANDED_TERMS =
-true`, **`ENABLE_POSITION_INCREMENTS = false`**, `LOCALE =
-Locale.getDefault()`, rewrite `CONSTANT_SCORE_AUTO_REWRITE_DEFAULT`.
+true`, `LOCALE = Locale.getDefault()`, rewrite
+`CONSTANT_SCORE_AUTO_REWRITE_DEFAULT`; `ENABLE_POSITION_INCREMENTS` is
+**`true`**, set by the `StandardQueryParser` constructor (§4.5.2).
 
 * `LowercaseExpandedTermsQueryNodeProcessor`: wildcard, prefix, fuzzy,
   regexp and range texts are lowercased with
@@ -2896,8 +2947,8 @@ Locale.getDefault()`, rewrite `CONSTANT_SCORE_AUTO_REWRITE_DEFAULT`.
   **`MUST`** (operator AND; same-position tokens grouped into an inner
   disableCoord SHOULD group); quoted with stacked tokens →
   `MultiPhraseQuery`; quoted otherwise → `PhraseQuery` whose positions are
-  `i` (token index), **not** the analyzer's position increments, because
-  position increments are disabled.
+  the running sum of the analyzer's position increments from −1 (§4.5.7),
+  so a gap the analyzer leaves stays a gap.
 * `StandardBooleanQueryNodeBuilder` → `new
   BooleanQuery(node.isDisableCoord())`; `BooleanQueryNodeBuilder` → `new
   BooleanQuery()` (coord on).

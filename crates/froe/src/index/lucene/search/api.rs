@@ -95,7 +95,7 @@ pub(crate) enum ConstantScoreInner {
 ///
 /// Each variant is the class's state, not its behaviour. The multi-term
 /// variants carry no rewrite method: Oak and both parsers leave `Prefix`,
-/// `Wildcard`, `TermRange` and `NumericRange` on
+/// `Wildcard`, `TermRange`, `NumericRange` and `Regexp` on
 /// `CONSTANT_SCORE_AUTO_REWRITE_DEFAULT` and `Fuzzy` on its class default
 /// (QI §4.5.6 step 20, §5.6.1), so the class decides it.
 #[derive(Clone, Debug, PartialEq)]
@@ -206,6 +206,24 @@ pub(crate) enum Query {
         /// `getBoost()`.
         boost: f32,
     },
+    /// `RegexpQuery` (`search/RegexpQuery.java`): the term's text is the
+    /// regular expression in Lucene's own automaton syntax
+    /// (`util/automaton/RegExp.java`, not `java.util.regex`), compiled with
+    /// `RegExp.ALL` — the only flags either parser passes.
+    ///
+    /// Only a native `lucene` query reaches it, through the classic
+    /// parser's `/…/` (QI §6.7). Oak's full-text path escapes every `/`
+    /// before the standard parser sees it (QI §4.5.4), so that parser's
+    /// `REGEXPTERM` is unreachable there (QI §4.5.5). Like the other
+    /// multi-term classes it is rewritten through the multi-term hook
+    /// (`CONSTANT_SCORE_AUTO_REWRITE_DEFAULT`, over the terms the
+    /// automaton accepts) and prints `field:/text/` and the boost.
+    Regexp {
+        /// The field and the expression.
+        term: Term,
+        /// `getBoost()`.
+        boost: f32,
+    },
     /// `MatchAllDocsQuery`.
     MatchAll {
         /// `getBoost()`.
@@ -245,6 +263,7 @@ impl Query {
             | Self::TermRange { boost, .. }
             | Self::NumericRange { boost, .. }
             | Self::Fuzzy { boost, .. }
+            | Self::Regexp { boost, .. }
             | Self::MatchAll { boost }
             | Self::ConstantScore { boost, .. }
             | Self::MoreLikeThis { boost, .. } => *boost,
