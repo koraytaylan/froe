@@ -89,7 +89,9 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - wires that hook in;
       - resolves `mlt?` before highlighting;
       - settles how `TooManyClauses` propagates.
-    - **Lossy tokens:** `analysis::Token.term` drops unpaired surrogates to U+FFFD (`units_to_string`, `custom_tokens`, `word_delimiter`, `similarity`). A separate fix keeps the UTF-16 units for comparisons.
+    - **Lossy tokens, fixed in `04d7f9cd`:** `analysis::Token.term_utf16` now holds the exact Java units, and the highlighter compares them; index bytes are unchanged.
+      - **1359:** pass stored text to `best_fragment` as UTF-16 so a stored unpaired surrogate is highlighted as Java does.
+      - **Query-time term comparisons (1345, 1352, 1356):** compare `term_utf16` wherever Java compares term text as a string.
   - **From 1366 (`2aacf4c7`):** `froe query` has landed.
     - **Exit codes:** 0 answered, 1 failure, 2 usage, 3 exception, 4 refusal.
     - **Output:** text and JSON, as 1317 expects. There is no archive-scan progress output, which 1367 documents.
