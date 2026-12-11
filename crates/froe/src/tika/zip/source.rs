@@ -19,6 +19,10 @@ pub(super) struct Source<'a> {
     past_end: Option<Rc<Cell<bool>>>,
     /// Every read, as the probes log it (`sLEN:RET;`), when recording.
     pub(super) log: Option<String>,
+    /// A run of zero bytes served at an offset without being held: the
+    /// probes' entries past 4 GiB (offset, length).
+    #[cfg(test)]
+    sparse: (usize, usize),
 }
 
 impl<'a> Source<'a> {
@@ -28,7 +32,45 @@ impl<'a> Source<'a> {
             position: 0,
             past_end: None,
             log: None,
+            #[cfg(test)]
+            sparse: (0, 0),
         }
+    }
+
+    /// `data` with `length` zero bytes inserted at `at`, never held.
+    #[cfg(test)]
+    pub(super) fn sparse(data: &'a [u8], at: usize, length: usize) -> Self {
+        let mut source = Self::new(data);
+        source.sparse = (at, length);
+        source
+    }
+
+    /// How many bytes the stream holds.
+    fn length(&self) -> usize {
+        #[cfg(test)]
+        return self.data.len() + self.sparse.1;
+        #[cfg(not(test))]
+        self.data.len()
+    }
+
+    /// The `buffer.len()` bytes from the current position.
+    fn copy(&self, buffer: &mut [u8]) {
+        #[cfg(test)]
+        if self.sparse.1 > 0 {
+            let (at, length) = self.sparse;
+            for (index, byte) in buffer.iter_mut().enumerate() {
+                let offset = self.position + index;
+                *byte = if offset < at {
+                    self.data[offset]
+                } else if offset < at + length {
+                    0
+                } else {
+                    self.data[offset - length]
+                };
+            }
+            return;
+        }
+        buffer.copy_from_slice(&self.data[self.position..self.position + buffer.len()]);
     }
 
     pub(super) fn watch_end(&mut self, flag: Rc<Cell<bool>>) {
@@ -41,7 +83,7 @@ impl<'a> Source<'a> {
 
     /// `read(buffer, 0, buffer.len())`: `None` at the end.
     fn read(&mut self, buffer: &mut [u8]) -> Option<usize> {
-        let left = self.data.len() - self.position;
+        let left = self.length() - self.position;
         if buffer.len() > left
             && let Some(flag) = &self.past_end
         {
@@ -53,7 +95,7 @@ impl<'a> Source<'a> {
             None
         } else {
             let count = buffer.len().min(left);
-            buffer[..count].copy_from_slice(&self.data[self.position..self.position + count]);
+            self.copy(&mut buffer[..count]);
             self.position += count;
             Some(count)
         };

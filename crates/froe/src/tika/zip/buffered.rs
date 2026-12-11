@@ -176,31 +176,84 @@ impl<S: Source> Buffered<S> {
     }
 }
 
+/// How a zip entry's data ends for reads past it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DataEnd {
+    /// Each read returns -1.
+    Ends,
+    /// Each read throws (the entry stays open: a DEFLATED entry's end, a
+    /// truncated entry).
+    Throws,
+    /// The read that reaches the end takes the rest of the data and throws
+    /// instead of returning it; later ones return -1 (a STORED entry whose
+    /// CRC check fails, closing it).
+    ThrowsOnce,
+}
+
 /// A read of a [`BufferedEntry`] threw: the entry's data ends in an
 /// exception, or a reset found no valid mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Threw;
 
 /// A zip entry's data as the zip stream delivers it: a read stops at the
-/// next point where the inflater ran out of input, and the end is a -1 or,
-/// for an entry whose end throws, an exception at every read there.
+/// next point where the inflater ran out of input, and the end is as
+/// [`DataEnd`] says.
 struct EntrySource<'a> {
     length: usize,
     fills: &'a [u64],
-    throws: bool,
+    end: DataEnd,
+    /// A read at the end threw.
+    threw: bool,
     /// How much of the entry has been read.
     position: usize,
     /// A read returned -1.
     ended: bool,
+    /// Every read and `available()`, as `TikaZipProbe` logs the zip
+    /// stream's under a script (`rLEN:RET`, `aN`).
+    #[cfg(test)]
+    log: Vec<String>,
 }
 
 impl Source for EntrySource<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        let result = self.read_entry(buffer);
+        #[cfg(test)]
+        self.log.push(match &result {
+            Ok(Some(count)) => format!("r{}:{count}", buffer.len()),
+            Ok(None) => format!("r{}:-1", buffer.len()),
+            Err(_) => format!("r{}:!", buffer.len()),
+        });
+        result
+    }
+
+    fn available(&mut self) -> usize {
+        let available = usize::from(!self.ended);
+        #[cfg(test)]
+        self.log.push(format!("a{available}"));
+        available
+    }
+
+    #[cfg(test)]
+    fn skip(&mut self, count: u64) -> u64 {
+        let skipped = count.min((self.length - self.position) as u64);
+        self.position += skipped as usize;
+        skipped
+    }
+}
+
+impl EntrySource<'_> {
+    fn read_entry(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
         if buffer.is_empty() {
             return Ok(Some(0));
         }
         if self.position >= self.length {
-            if self.throws {
+            let throws = match self.end {
+                DataEnd::Ends => false,
+                DataEnd::Throws => true,
+                DataEnd::ThrowsOnce => !self.threw,
+            };
+            if throws {
+                self.threw = true;
                 return Err(ZipError::new(IO_EXCEPTION, "the entry's end throws"));
             }
             self.ended = true;
@@ -216,18 +269,11 @@ impl Source for EntrySource<'_> {
             .min(self.length);
         let count = buffer.len().min(boundary - self.position);
         self.position += count;
+        if self.end == DataEnd::ThrowsOnce && self.position == self.length {
+            self.threw = true;
+            return Err(ZipError::new(IO_EXCEPTION, "the entry's end throws"));
+        }
         Ok(Some(count))
-    }
-
-    fn available(&mut self) -> usize {
-        usize::from(!self.ended)
-    }
-
-    #[cfg(test)]
-    fn skip(&mut self, count: u64) -> u64 {
-        let skipped = count.min((self.length - self.position) as u64);
-        self.position += skipped as usize;
-        skipped
     }
 }
 
@@ -249,16 +295,19 @@ const SKIP_STEP: usize = 4096;
 impl<'a> BufferedEntry<'a> {
     /// The stream over an entry of `length` bytes whose reads stop at
     /// `fills` (as [`super::ZipInputStream::fills`] records them) and
-    /// whose end `throws` or not.
-    pub(crate) fn new(length: usize, fills: &'a [u64], throws: bool) -> Self {
+    /// whose data ends as `end` says.
+    pub(crate) fn new(length: usize, fills: &'a [u64], end: DataEnd) -> Self {
         Self {
             stream: Buffered::new(
                 EntrySource {
                     length,
                     fills,
-                    throws,
+                    end,
+                    threw: false,
                     position: 0,
                     ended: false,
+                    #[cfg(test)]
+                    log: Vec::new(),
                 },
                 BUFFER,
             ),
@@ -266,7 +315,10 @@ impl<'a> BufferedEntry<'a> {
     }
 
     /// The type detector's look: `mark(65536)`, reads until 64 KiB are in
-    /// or the data ends, `reset()`.
+    /// or the data ends, `reset()`. The reset is in a `finally`: a read
+    /// that throws still rewinds the stream to the mark, and the bytes
+    /// buffered before the throw stay there for the parser (probed in
+    /// `wp6-zip/callers*`).
     ///
     /// # Errors
     ///
@@ -275,13 +327,19 @@ impl<'a> BufferedEntry<'a> {
         self.stream.mark(DETECTOR_PREFIX);
         let mut buffer = vec![0u8; DETECTOR_PREFIX];
         let mut filled = 0;
+        let mut outcome = Ok(());
         while filled < DETECTOR_PREFIX {
-            match self.stream.read(&mut buffer[filled..]).map_err(|_| Threw)? {
-                Some(count) => filled += count,
-                None => break,
+            match self.stream.read(&mut buffer[filled..]) {
+                Ok(Some(count)) => filled += count,
+                Ok(None) => break,
+                Err(_) => {
+                    outcome = Err(Threw);
+                    break;
+                }
             }
         }
-        self.stream.reset().map_err(|_| Threw)
+        let reset = self.stream.reset().map_err(|_| Threw);
+        outcome.and(reset)
     }
 
     /// `mark(limit)`.
@@ -331,6 +389,13 @@ impl<'a> BufferedEntry<'a> {
     /// `available()`: the buffered bytes plus the zip stream's 1 or 0.
     pub(crate) fn available(&mut self) -> usize {
         self.stream.available()
+    }
+
+    /// The zip stream reads and `available()` calls made since the last
+    /// call.
+    #[cfg(test)]
+    pub(crate) fn take_log(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.stream.source.log)
     }
 
     /// How many of the entry's bytes the reader has taken.

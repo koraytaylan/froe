@@ -15,7 +15,9 @@ use crate::zlib::{CompressionLevel, Deflater, FlushMode, Inflater, Strategy, Wra
 /// `TOKEN*COUNT`, and past [`TRACE_LIMIT`] folded tokens only a count and
 /// CRC-32 of the rest (`HCOUNT,CRC`).
 #[derive(Default)]
-struct Trace {
+pub(super) struct Trace {
+    /// Hash past [`WIDE_TRACE_LIMIT`] instead (`TikaZipProbe`'s limit).
+    pub(super) wide: bool,
     text: String,
     emitted: usize,
     hidden: Crc32,
@@ -26,9 +28,11 @@ struct Trace {
 
 /// `Trace.LIMIT` in the probe.
 const TRACE_LIMIT: usize = 300;
+/// `Trace.LIMIT` in `TikaZipProbe`.
+const WIDE_TRACE_LIMIT: usize = 4000;
 
 impl Trace {
-    fn add(&mut self, token: impl Into<String>) {
+    pub(super) fn add(&mut self, token: impl Into<String>) {
         let token = token.into();
         if self.last.as_deref() == Some(token.as_str()) {
             self.repeat += 1;
@@ -53,7 +57,12 @@ impl Trace {
                 let _ = write!(folded, "*{}", self.repeat);
             }
             folded.push(';');
-            if self.emitted < TRACE_LIMIT {
+            let limit = if self.wide {
+                WIDE_TRACE_LIMIT
+            } else {
+                TRACE_LIMIT
+            };
+            if self.emitted < limit {
                 self.text.push_str(&folded);
                 self.emitted += 1;
             } else {
@@ -63,7 +72,7 @@ impl Trace {
         }
     }
 
-    fn finish(mut self) -> String {
+    pub(super) fn finish(mut self) -> String {
         self.flush();
         if self.hidden_count > 0 {
             let _ = write!(
@@ -77,7 +86,7 @@ impl Trace {
     }
 }
 
-fn thrown(error: &ZipError) -> String {
+pub(super) fn thrown(error: &ZipError) -> String {
     match &error.message {
         Some(message) => format!("!{}:{message}", error.class),
         None => format!("!{}", error.class),

@@ -12,7 +12,7 @@
 use super::WireFormat;
 use crate::tika::oakstream::BlobStream;
 use crate::tika::sink::{Halt, Step};
-use crate::tika::zip::{BufferedEntry, Threw};
+use crate::tika::zip::{BufferedEntry, DataEnd, Threw};
 
 /// A section's limit and delimiters (`getSection(InputStream, String)`).
 #[derive(Clone, Copy)]
@@ -142,8 +142,8 @@ impl<'a> EntryStream<'a> {
     /// The entry's stream as `IptcAnpaParser` gets it: the detector has
     /// read its prefix and `scanFormat` up to 512 KiB (an `IOException`
     /// it catches), each rewinding to the start.
-    pub(super) fn new(content: &'a [u8], fills: &'a [u64], throws: bool) -> Self {
-        let mut stream = BufferedEntry::new(content.len(), fills, throws);
+    pub(super) fn new(content: &'a [u8], fills: &'a [u64], end: DataEnd) -> Self {
+        let mut stream = BufferedEntry::new(content.len(), fills, end);
         // An entry whose prefix throws never reaches the parser.
         let _ = stream.detect();
         stream.mark(SCAN_SIZE);

@@ -83,6 +83,8 @@ pub(super) fn parse_picture(
         end,
         position: &position,
         fills: &stream.fills,
+        throws_again: stream.throws_again,
+        lost: &stream.lost,
     };
     registry::parse_embedded_entry(document, bytes, &mut metadata, options, &entry_stream)
 }
@@ -137,6 +139,8 @@ fn failing_entry(
                 end: InputEnd::Throws,
                 position: &position,
                 fills: &stream.fills,
+                throws_again: stream.throws_again,
+                lost: &stream.lost,
             };
             registry::parse_embedded_entry(document, bytes, metadata, options, &entry_stream)?;
             end
