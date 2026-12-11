@@ -241,42 +241,7 @@ pub fn estimated_node_count(
     })
 }
 
-/// `NodeCounter.getEstimatedNodeCount(root, path, max)` as the `long` Oak
-/// returns, for the query engine's costs (`docs/analysis/query-engine.md`
-/// §5.6, `docs/analysis/query-indexes.md` §2.7).
-///
-/// The rules are [`estimated_node_count`]'s, mapped back to Oak's numbers:
-/// a real count as computed — a negative one included, in Java's wrapping
-/// `long` arithmetic; `-1` where the verdict is
-/// [`NodeCountEstimate::Unknown`], which the caller reads as "no estimate"
-/// and does not scale by; and where it is [`NodeCountEstimate::Fallback`],
-/// `2000` (`COUNT_RESOLUTION * 20`) under [`CountBound::Maximum`] and `0`
-/// under [`CountBound::Expected`]. A missing target node answers `0`.
-///
-/// # Errors
-///
-/// A record that cannot be read.
-pub fn estimated_node_count_as_oak(
-    content_root: &NodeState<'_>,
-    path: &str,
-    bound: CountBound,
-) -> IndexResult<i64> {
-    Ok(match raw_estimate(content_root, path, bound)? {
-        RawEstimate::Count(count) => count,
-        RawEstimate::Unknown => -1,
-        RawEstimate::Fallback => oak_fallback(bound),
-    })
-}
-
-/// The placeholder Oak answers where the sampling counter recorded nothing.
-const fn oak_fallback(bound: CountBound) -> i64 {
-    match bound {
-        CountBound::Maximum => APPROXIMATE_COUNT_RESOLUTION * 20,
-        CountBound::Expected => 0,
-    }
-}
-
-/// The estimate before either caller maps it; a count is Oak's `long`.
+/// The estimate before it is mapped to a verdict; a count is Oak's `long`.
 enum RawEstimate {
     Count(i64),
     Unknown,
@@ -335,10 +300,13 @@ fn non_negative(value: i64) -> NodeCountEstimate {
 
 /// A node's combined `:cnt` and `:count`, or `None` when it carries neither.
 ///
-/// This is `NodeCounter.getCombinedCountIfAvailable`: both are read
-/// converting to `LONG`, and the two are *added* rather than one preferred,
-/// so an index an old-counter Oak maintained and a new one has since touched
-/// still estimates correctly.
+/// This is `NodeCounter.getCombinedCountIfAvailable` for a report: both
+/// are read converting to `LONG`, and the two are *added* rather than one
+/// preferred, so an index an old-counter Oak maintained and a new one has
+/// since touched still estimates correctly. A value that does not convert
+/// counts as absent here, where Oak's `getValue(Type.LONG)` throws; the
+/// query reads the counts Oak's way
+/// (`crate::query::indexes::property::counting::estimated_node_count`).
 fn combined_count(node: &NodeState<'_>) -> IndexResult<Option<i64>> {
     let hashed = converting_long(node.property(COUNT_HASH_PROPERTY_NAME)?.as_ref());
     let old = converting_long(node.property(COUNT_PROPERTY_NAME)?.as_ref());
@@ -415,8 +383,8 @@ const fn highest_one_bit(value: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        CountBound, NodeCountEstimate, approximate_count_sync, estimated_node_count,
-        estimated_node_count_as_oak, highest_one_bit, narrowed_seed,
+        APPROXIMATE_COUNT_RESOLUTION, CountBound, NodeCountEstimate, RawEstimate,
+        approximate_count_sync, estimated_node_count, highest_one_bit, narrowed_seed, raw_estimate,
     };
     use crate::content::node::NodeState;
     use crate::content::property::PropertyType;
@@ -448,6 +416,23 @@ mod tests {
                 "oak:index",
                 Node::typed("nt:unstructured").child("counter", counter),
             )
+    }
+
+    /// The estimate as the `long` Oak's `NodeCounter.getEstimatedNodeCount`
+    /// returns: `-1` for unknown, `2000` or `0` for nothing recorded.
+    fn estimated_node_count_as_oak(
+        root: &NodeState<'_>,
+        path: &str,
+        bound: CountBound,
+    ) -> crate::index::IndexResult<i64> {
+        Ok(match raw_estimate(root, path, bound)? {
+            RawEstimate::Count(count) => count,
+            RawEstimate::Unknown => -1,
+            RawEstimate::Fallback if bound == CountBound::Maximum => {
+                APPROXIMATE_COUNT_RESOLUTION * 20
+            }
+            RawEstimate::Fallback => 0,
+        })
     }
 
     fn both(root: &NodeState<'_>, path: &str) -> (i64, i64) {

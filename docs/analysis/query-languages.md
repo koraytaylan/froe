@@ -1748,6 +1748,7 @@ so the cold figures are the binding ones:
 | SQL-2 `UNION` chain | 500 | 1000 |
 | SQL-2 `OR` chain over distinct properties | 4000 (285 s: `OrImpl.simplify` is super-linear) | — |
 | SQL-2 `AND` chain | not measured: `AndImpl.convertToUnion`/`getAllAndConditions` is super-linear and held a request thread for over ten minutes at a few hundred terms | — |
+| node-type index `NodeTypeIndexLookup.isIndexed` over an `ISDESCENDANTNODE` path of n elements no node-type index covers (`[nt:unstructured]`, plan 0013 follow-up) | 4000 (cold), 4750 (`-Xint`), 8000 (warmed) | 5000 |
 
 froe's bounds, from these: `Settings::nesting_depth_limit` = **500** for
 parser recursion (below the XPath functions' 700), and the XPath
@@ -1758,8 +1759,13 @@ overflows the stack at 1024 statements first, so `CONVERTED_UNITS_LIMIT`
 (`R-query-heap`) keeps Java's array limit and never binds under the tree
 bound. The SQL-2 `UNION` chain and the super-linear SQL-2 `AND`/`OR`
 chains belong to the SQL-2 parser's and the normaliser's own bounds
-(tasks 1322 and 1325). `crates/froe-cli/tests/interop/query/oracle.rs` `nesting_bounds`
-re-checks every shape at froe's bounds in the image.
+(tasks 1322 and 1325). The node-type index's `isIndexed` recursion is
+bounded by `IS_INDEXED_DEPTH_LIMIT` = **2000** levels (under half the
+5000 that overflowed, for a Sling request thread's own frames), measured
+through a JCR query by `crates/froe/tests/fixtures/query-exact/`
+(`ExactProbe depth`, `out/depth-*.tsv`), which runs on the `main` thread
+with the same default stack. `crates/froe-cli/tests/interop/query/oracle.rs` `nesting_bounds`
+re-checks every other shape at froe's bounds in the image.
 
 ---
 

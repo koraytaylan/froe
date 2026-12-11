@@ -20,10 +20,9 @@
 pub(crate) mod cursor;
 
 use crate::content::NodeState;
-use crate::index::counter::{CountBound, estimated_node_count_as_oak};
 use crate::java_number::double_to_string;
 use crate::query::QueryError;
-use crate::query::indexes::property::unreadable;
+use crate::query::indexes::property::counting::estimated_node_count;
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
 
@@ -48,7 +47,8 @@ impl TraversingIndex {
     ///
     /// # Errors
     ///
-    /// A counter record that cannot be read.
+    /// What `NodeCounter` throws reading a count that does not convert
+    /// ([`estimated_node_count`]), or a counter record that cannot be read.
     pub(crate) fn cost(filter: &Filter, root: &NodeState<'_>) -> Result<f64, QueryError> {
         if filter.full_text_constraint.is_some()
             || filter.contains_native_constraint()
@@ -74,8 +74,7 @@ impl TraversingIndex {
             } else {
                 path
             };
-            let mut count = estimated_node_count_as_oak(root, test_path, CountBound::Maximum)
-                .map_err(|error| unreadable(&error))?;
+            let mut count = estimated_node_count(root, test_path)?;
             if count >= 0 {
                 if restriction == PathRestriction::DirectChildren {
                     count /= 2;

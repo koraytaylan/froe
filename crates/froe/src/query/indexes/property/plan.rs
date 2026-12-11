@@ -30,7 +30,7 @@
 //! hashed, compared and encoded (`%3F`) as Java does.
 
 pub(crate) mod text;
-mod value_pattern;
+pub(crate) mod value_pattern;
 
 #[cfg(test)]
 mod tests;
@@ -38,9 +38,7 @@ mod tests;
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use crate::content::node::PropertyValues;
-use crate::content::property::PropertyValue as StoredValue;
-use crate::content::{BinaryValue, NodeState, PropertyState};
+use crate::content::{NodeState, PropertyState};
 use crate::index::definition::planner_definition_entries;
 use crate::index::path_filter::PathFilter;
 use crate::index::{strict_boolean, strict_names, strict_string, strict_strings};
@@ -49,7 +47,7 @@ use crate::query::QueryError;
 use crate::query::model::filter::{Filter, PropertyRestriction};
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError, java_utf8, text};
+use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError, text};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use self::value_pattern::PlannerPattern;
@@ -57,7 +55,8 @@ use super::mirror::MirrorQuery;
 use super::unique::UniqueQuery;
 use super::{
     ChainedPaths, ILLEGAL_STATE_EXCEPTION, INDEX_CONTENT_NODE_NAME, IndexPaths,
-    NO_SUCH_ELEMENT_EXCEPTION, NULL_POINTER_EXCEPTION, PathCursor, PathIterable, unreadable,
+    NO_SUCH_ELEMENT_EXCEPTION, NULL_POINTER_EXCEPTION, PathCursor, PathIterable, stored,
+    unreadable,
 };
 
 /// `PropertyIndexPlan.COST_OVERHEAD`: the cost of using the index at all,
@@ -329,7 +328,7 @@ fn wrong_index(
         let Some(tags) = definition.property("tags").map_err(|e| unreadable(&e))? else {
             return Ok(true);
         };
-        let tags = stored_strings(definition, &tags)?;
+        let tags = stored::stored_strings(definition, &tags)?;
         let tag = string_of(first, binaries)?;
         return Ok(!tags.contains(&tag));
     }
@@ -421,33 +420,6 @@ fn string_of(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<Stri
             other => text(&other, binaries),
         });
     read.map_err(ValueError::into_query_error)
-}
-
-/// `PropertyState.getValue(Type.STRINGS)` of a stored definition property:
-/// each value's stored text; an inline binary's bytes as UTF-8; an
-/// external binary's `IllegalStateException`.
-fn stored_strings(
-    node: &NodeState<'_>,
-    property: &PropertyState,
-) -> Result<Vec<String>, QueryError> {
-    let values: &[StoredValue] = match &property.values {
-        PropertyValues::Single(value) => std::slice::from_ref(value),
-        PropertyValues::Multiple(values) => values,
-    };
-    values
-        .iter()
-        .map(|value| match value {
-            StoredValue::Binary(BinaryValue::Inline {
-                record_identifier, ..
-            }) => crate::content::value::read_binary_content(node.provider(), *record_identifier)
-                .map(|bytes| java_utf8(&bytes))
-                .map_err(|error| unreadable(&error)),
-            StoredValue::Binary(BinaryValue::External { .. }) => {
-                Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, String::new()))
-            }
-            other => Ok(other.as_text().unwrap_or_default()),
-        })
-        .collect()
 }
 
 /// The `PropertyIndexPlan` constructor (QI §2.2.3) for the definition

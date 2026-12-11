@@ -8,6 +8,11 @@
 //! editor would fail on; the planner meets such a definition all the same
 //! (one no value ever reached), and Oak then throws only when a value or
 //! a prefix reaches the `null` it holds. This type keeps that `null`.
+//!
+//! `PropertyIndexLookup` builds the same `new ValuePattern(indexMeta)` for
+//! the node-type index (`super::super::super::node_type`), so it shares
+//! this type. The image throws the texts below from both
+//! (`tests/fixtures/query-exact/out/cases.tsv`, `pattern/*`).
 
 use crate::content::NodeState;
 use crate::content::node::PropertyValues;
@@ -32,14 +37,14 @@ const STARTS_WITH_NULL: &str = "Cannot invoke \"String.length()\" because \"pref
 /// strict `STRINGS` array (empty for any other array type), or a single
 /// value read strictly as a `STRING`, which is Java's `null` for any other
 /// type and throws only when a value or a prefix reaches it.
-pub(super) struct PlannerPattern {
+pub(crate) struct PlannerPattern {
     pattern: Option<Pattern>,
     includes: Option<Vec<Option<Vec<u16>>>>,
     excludes: Option<Vec<Option<Vec<u16>>>>,
 }
 
 impl PlannerPattern {
-    pub(super) fn read(definition: &NodeState<'_>) -> Result<Self, QueryError> {
+    pub(crate) fn read(definition: &NodeState<'_>) -> Result<Self, QueryError> {
         let read = |name: &str| definition.property(name).map_err(|e| unreadable(&e));
         let source = read("valuePattern")?;
         let source = strict_string(source.as_ref()).map(str::to_owned);
@@ -75,7 +80,7 @@ impl PlannerPattern {
     }
 
     /// `matches(v)`.
-    fn matches(&self, value: &[u16]) -> Result<bool, QueryError> {
+    pub(crate) fn matches(&self, value: &[u16]) -> Result<bool, QueryError> {
         if self.matches_all() {
             return Ok(true);
         }

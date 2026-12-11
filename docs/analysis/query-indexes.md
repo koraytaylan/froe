@@ -850,6 +850,35 @@ The same `getEstimatedNodeCount` feeds `TraversingIndex`'s cost
 (`query/index/TraversingIndex.java`) and `QueryImpl`'s path-restriction
 scaling; those belong to the query-engine document.
 
+`NodeCounter.getCombinedCountIfAvailable` reads `:cnt` and then `:count`
+with `getValue(Type.LONG)`, which **throws** for a value that does not
+convert; every caller propagates it, so the `EXPLAIN` and the query fail
+at execute (plan 0013 follow-up, `crates/froe/tests/fixtures/query-exact/`
+`counter/*`). In the image: a multi-valued count, even of one or no
+values: `IllegalStateException` (null message); `STRING` `abc`, `" 5"` or
+`""`, `NAME`, `BOOLEAN`: `NumberFormatException: For input string: "…"`
+(through JCR: `InvalidQueryException` wrapping it); `STRING` `12` → 12;
+`DOUBLE` 2.7 → 2, `DECIMAL` 3.9 → 3, a `DATE` → its milliseconds; an
+unparsable `DATE`: the `Conversions$5.toCalendar()` `NullPointerException`;
+a `BINARY` inline → `Long.parseLong` of its UTF-8 text (`7` → 7, `zé` →
+`NumberFormatException`); a `BINARY` in an external blob store →
+`IllegalStateException: String is too long: N; possibly trying to read a
+BLOB using getString; can not convert BLOB to String`, `N` being
+`readString`'s length decoded from the blob-id record's first eight bytes.
+The target node's own count is read before the counter's, the mirror reads
+`/` before the filter path, and `QueryImpl.scaleEntryCount` the filter path
+before `/`. froe: `query::indexes::property::counting::estimated_node_count`;
+`index::counter::estimated_node_count` is the inventory's lossy report.
+
+Definition properties are read the same way (`SegmentPropertyState`): the
+node-type lookup's `type` (`getValue(Type.STRING)`), `propertyNames` and
+`declaringNodeTypes` (`getNames`, falling back to `getValue(Type.STRINGS)`)
+and the property index's `tags` (`getValue(Type.STRINGS)`) read a `BINARY`
+value as its UTF-8 text inline and throw the `String is too long`
+`IllegalStateException` for an external one; the property index's own
+`getString("type")` is null for a `BINARY`, so that definition is skipped
+(`binary/*`).
+
 **Cost values the engine compares, for reference:** reference `1.0`; a
 unique hit or miss `2.0`; a mirror `=` with `entryCount` absent and no
 approximate counters, `2.0 + Σ matches under the key` (capped by the
