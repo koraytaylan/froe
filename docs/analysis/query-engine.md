@@ -664,7 +664,9 @@ scaling §6.2.3). A missing target path answers **0**.
   `:childOrder`.
 * Read limit: when `readCount % 1000 == 0` and `readCount != 20000`,
   `checkReadLimit(readCount)` — the first failure is at **101000** entries
-  read (§7.1).
+  read (§7.1). `next()` returns the row fetched before and then fetches the
+  next one, so the failing read loses the row before it: with no hidden
+  entries, **100998** rows are returned before the exception.
 
 `EXACT` therefore yields the node itself, `PARENT` the parent, and
 `ALL_CHILDREN` the start node **plus** its descendants (the start node is
