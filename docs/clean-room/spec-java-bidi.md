@@ -61,7 +61,8 @@ as implemented by ICU (ICU4J 72-era engine in default reordering mode, no option
   not (all characters LTR at even levels with base LTR) and not (all RTL)
   *(verify by probe on: all-RTL text (levels all 1) → not mixed; text whose levels are all 2 →
   check)*. *Amended after WP10 by probe:* decided by the classes present, not by the levels
-  (§2.4). For example, an AN with no neutral beside it in an LTR paragraph is not mixed and
+  (§2.4). For example, an AN in an LTR paragraph whose text holds no possibly-neutral class
+  anywhere is not mixed and
   stays at level 0, where I1 would give 2 (`hand/5/ltr`, `١` alone). A text that is not mixed
   keeps every character at its paragraph's level and is one run `[0, length)` at the base
   level, whatever the paragraphs' levels.
@@ -96,8 +97,8 @@ there (`questions/wp10.md`).
 
 - **Overall direction (`isLeftToRight`, `isRightToLeft`, `isMixed`)** is decided from the set
   of classes present:
-  - Left-to-right unless an R, AL, RLE, RLO or RLI is present, or an AN next to nothing but
-    possibly neutral classes.
+  - Left-to-right unless an R, AL, RLE, RLO or RLI is present, or an AN together with a
+    possibly-neutral class anywhere in the text (not necessarily adjacent).
   - Right-to-left unless an L, EN, AN, LRE, LRO or LRI is present.
   - Mixed otherwise.
 
