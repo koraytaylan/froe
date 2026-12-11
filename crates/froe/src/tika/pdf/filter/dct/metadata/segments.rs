@@ -6,7 +6,7 @@
 
 use super::super::stream::ImageStream;
 use super::super::{Thrown, icc};
-use super::window::Window;
+use super::window::{SIZE, Window, index_error};
 
 /// `IIOException` with `message`.
 fn iio(message: &str) -> Thrown {
@@ -160,28 +160,42 @@ impl Parser<'_, '_, '_> {
             return Err(iio("Image format error"));
         }
         self.window.consume(3);
-        self.window.refill();
+        self.window.refill()?;
         let mut first = true;
         loop {
-            // Each marker's `FF` is consumed and the window topped up
-            // again before its code is read (probe `steps/m/210`: the
-            // stream stands one window past the marker); the first `FF`
-            // was consumed above.
-            if !first {
+            // A marker's fill `FF`s are passed over in the window; past
+            // the last `FF`, the window is compacted and topped up again
+            // before the code is read (probe `steps/m/210`: the stream
+            // stands one window past the code), except for the first
+            // marker, whose `FF` was read above (probe `fuzz/22280`).
+            if first {
+                first = false;
+                loop {
+                    if !self.window.try_load(1)? {
+                        return Ok(());
+                    }
+                    if self.window.peek(0)? != 0xff {
+                        break;
+                    }
+                    self.window.consume(1);
+                }
+            } else {
                 self.window.load(1)?;
                 if !self.window.scan_for_ff()? {
                     return Ok(());
                 }
+                if !self.window.try_load(2)? {
+                    return Ok(());
+                }
+                if self.window.peek(1)? == 0xff {
+                    self.window.consume(1);
+                    continue;
+                }
                 self.window.consume(1);
-                self.window.refill();
-            }
-            first = false;
-            if !self.window.try_load(1)? {
-                return Ok(());
+                self.window.refill()?;
             }
             let code = self.window.peek(0)?;
             match code {
-                0xff => {}
                 0x00 | 0xd0..=0xd7 => self.window.consume(1),
                 0xd9 => {
                     self.window.consume(1);
@@ -242,6 +256,29 @@ impl Parser<'_, '_, '_> {
                 self.skip_rest(length, read)?;
                 Segment::Huffman(counts)
             }
+            // DRI: its two-byte interval is read whatever the declared
+            // length, which is then accounted (hold-out `fuzz-3002`
+            // `fuzz/43187`, `grid/dri/*`); declared empty, the window is
+            // compacted and topped up first (`grid/dri/srgb/0/*`: the
+            // stream stands three bytes further on).
+            0xdd => {
+                if length == 0 {
+                    self.window.refill()?;
+                }
+                self.window.load(2)?;
+                self.window.consume(2);
+                if length < 2 {
+                    self.window.overcount(2 - length);
+                } else if length - 2 <= self.window.available {
+                    // Declared longer, the rest is only counted off: the
+                    // walk goes on right after the interval and the window
+                    // holds that many bytes fewer (`grid/dri/srgb/3/*`).
+                    self.window.overcount(2 - length);
+                } else {
+                    self.window.skip(length - 2)?;
+                }
+                Segment::Other
+            }
             0xe0 => return self.app0(length),
             0xe2 => return self.app2(length),
             0xee if self.identified(b"Adobe")? => {
@@ -262,10 +299,17 @@ impl Parser<'_, '_, '_> {
     }
 
     /// What the declared length covers beyond the `read` bytes
-    /// interpreted, skipped (an overrun stays).
+    /// interpreted, skipped.
+    ///
+    /// An overrun is still accounted as the declared length: the window
+    /// then believes it holds `read − length` more bytes than it does
+    /// (probes `grid` `dht/*`, `dqt/*`: a later compaction copies past the
+    /// array's end).
     fn skip_rest(&mut self, length: i32, read: i32) -> Result<(), Thrown> {
         if length > read {
             self.window.skip(length - read)?;
+        } else {
+            self.window.overcount(read - length);
         }
         Ok(())
     }
@@ -303,11 +347,13 @@ impl Parser<'_, '_, '_> {
     fn quantization(&mut self, length: i32) -> Result<i32, Thrown> {
         let mut read = 0;
         while read < length {
-            self.window.load(1)?;
+            // The whole table is loaded before its precision is looked at
+            // (probe `explore` run: a second table cut short by the end
+            // of the data is `Image Format Error`).
+            self.window.load(65)?;
             if self.window.peek(0)? >> 4 != 0 {
                 return Err(iio("Unsupported element precision"));
             }
-            self.window.load(65)?;
             self.window.consume(65);
             read += 65;
         }
@@ -325,7 +371,16 @@ impl Parser<'_, '_, '_> {
             for index in 1..=16 {
                 total += i32::from(self.window.peek(index)?);
             }
-            self.window.load(17 + total)?;
+            // Only the values the declared length still covers are loaded;
+            // the rest are read straight from the array: past its end they
+            // throw, short of the data they are stale bytes (probe
+            // `explore` runs, DHT after the scan with 10 to 4,080 values;
+            // hold-out `fuzz-2005` `fuzz/42799`).
+            self.window
+                .load(17 + total.min(length - read - 17).max(0))?;
+            if self.window.next + 17 + total > SIZE {
+                return Err(index_error(i64::from(SIZE), i64::from(SIZE)));
+            }
             self.window.consume(17 + total);
             counts.push(total);
             read += 17 + total;
@@ -356,8 +411,9 @@ impl Parser<'_, '_, '_> {
     }
 
     /// `APP0`: JFIF, JFXX, or an ordinary segment. JFIF's fields are read
-    /// whatever the declared length; its RGB thumbnail is skipped by its
-    /// dimensions, then whatever the declared length still covers.
+    /// whatever the declared length and its RGB thumbnail skipped by its
+    /// dimensions; nothing else is skipped, so a JFIF declared longer goes
+    /// on with its own bytes as markers (probes `grid` `jfif/*`).
     fn app0(&mut self, length: i32) -> Result<(), Thrown> {
         if self.identified(b"JFIF\0")? {
             self.refuse_in_stream("JFIF")?;
@@ -368,10 +424,6 @@ impl Parser<'_, '_, '_> {
             let thumbnail = 3 * i32::from(self.window.peek(12)?) * i32::from(self.window.peek(13)?);
             self.window.consume(14);
             self.window.skip(thumbnail)?;
-            let rest = length - 14 - thumbnail;
-            if rest > 0 {
-                self.window.skip(rest)?;
-            }
             self.metadata.jfif = Some(Jfif::default());
             return Ok(());
         }
@@ -396,10 +448,14 @@ impl Parser<'_, '_, '_> {
         match code {
             0x10 => {
                 self.window.consume(6);
-                let mut data = vec![0u8; (length - 6).max(0) as usize];
-                self.window.read_data(&mut data)?;
-                let mut inner = ImageStream::new(&data);
-                let thumbnail = parse(&mut inner, false, true)?;
+                // The thumbnail is parsed straight from the stream, past
+                // the segment's end if its own markers go on (probes
+                // `grid` `thumb/*`); the walk then goes on from the
+                // segment's end with an empty window.
+                self.window.push_back()?;
+                let start = self.window.stream.position() as i64;
+                let thumbnail = parse(self.window.stream, false, true)?;
+                self.window.stream.seek(start + i64::from(length - 6))?;
                 if let Some(jfif) = self.metadata.jfif.as_mut() {
                     jfif.thumbnails.push(thumbnail);
                 }

@@ -30,7 +30,7 @@ wait for the package to land.
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
 | WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11) |
 | WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Pending |
-| WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 3 corrections and known divergences in `questions/wp15.md` | `wp15-imageio-jpeg/` | Pending |
+| WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 4 corrections and known divergences (none reachable through `DCTFilter`) in `questions/wp15.md` | `wp15-imageio-jpeg/` | Pending |
 
 ## Detail template
 
@@ -2835,7 +2835,7 @@ Copy this section for each work package.
   and `java.awt.color` Javadoc and the "JPEG Metadata Format
   Specification and Usage Notes" page. Each read in its current form
   only, never its history.
-- **Questions asked:** none; the points settled by probe, three
+- **Questions asked:** none; the points settled by probe, four
   corrections to the spec and the known divergences are in
   `questions/wp15.md`.
 - **New modules** (all under `crates/froe/src/tika/pdf/filter/dct/`):
@@ -2879,20 +2879,59 @@ Copy this section for each work package.
   - `fuzz-seed-20261210.tsv.gz`: 10,018 cases (the 18 bases and 10,000
     seeded draws of one to three edits on a base), seed 20261210. One
     decode never finished in the image (`fuzz/3526`; the probe records
-    `NoResult` after 30 s) and is counted as refused.
+    `NoResult` after 30 s); froe refuses it as a hang, which the test
+    asserts;
+  - `grid.tsv.gz`: 3,106 cases, a dense black-box grid around the
+    metadata parser's 4096-byte window, each input both through
+    `DCTFilter.decode` (`grid/*`) and as `getImageMetadata` then `read`
+    (`steps/mr/grid/*`): DHT and DQT tables overrunning their declared
+    length ahead of a COM ending at every seventh or thirteenth offset
+    around 4096; COM, Adobe and APP1 segments of every length from 4,060
+    to 4,120; JFXX JPEG thumbnails whose Adobe segment declares 2 to
+    65,535 bytes; the sRGB profile in one, two and three ICC chunks with
+    the first chunk's header or end at every second offset around 4096;
+    DRI segments declaring 0 to 4 payload bytes ahead of a COM ending
+    around 4096; out-of-place JFIF, JFXX, Adobe, ICC, DRI, COM, SOI, `FF 00` and RST
+    before the SOS of four bases; fill `FF`s before the first and second
+    markers and at every offset where the marker after them straddles
+    the window's end; tables-only streams with a JFIF after fill bytes;
+    JFIF segments declared 2 to 40 bytes followed by five kinds of
+    segment; and, after the scan where libjpeg does not look, DHT
+    segments counting 0 to 4,080 values they do not hold and DQT
+    segments whose second table is cut short, with and without 5,000
+    bytes after them. None is refused; one call sequence
+    (`steps/mr/grid/dri/srgb/3/4070`) is excused because only the stream
+    position after a failed metadata call differs, by three bytes, which
+    no froe caller can observe (its decode conforms).
 - **Full local parity corpus (not committed):** `fuzz SEED 60000` for
   seeds 1001–1017: 1,020,306 cases (each file also holds the 18 bases).
-  1,020,303 conform; 10 decodes the image never finished (`NoResult`)
-  and the libm/JVM-history `LittleCMS` cases are refused and not
-  compared. **Three cases diverge** and are not fixed (listed in
-  `questions/wp15.md`, "Known divergences"): `fuzz-1005` `fuzz/3461`,
-  `fuzz-1014` `fuzz/22280` and `fuzz-1017` `fuzz/19982`, all in where
-  the metadata parser's window stands around long ICC chunks and
-  out-of-place segments. Rerun with the ignored test
+  **All 1,020,306 conform, 0 divergences**; 10 are refused: the ten
+  decodes the image never finished (`NoResult`), each refused by froe as
+  `Undecidable::Hang` (asserted). The three divergences of the first run
+  (`fuzz-1005` `fuzz/3461`, `fuzz-1014` `fuzz/22280`, `fuzz-1017`
+  `fuzz/19982`) were closed by fitting the window grid above: the JFIF
+  rest is not skipped, overrun tables are accounted at their declared
+  length, the walk's fill-`FF` and compaction order, the compaction's
+  Java bounds errors, and JFXX thumbnails parsed from the stream itself
+  (`questions/wp15.md`). Rerun with the ignored test
   `probe_tests::full_parity_corpus_matches_the_image` and
-  `FROE_WP15_FUZZ_DIRECTORY`; it checks every file and fails listing
-  these three. The probe's fuzz mode abandons a decode after 30 s; the
-  podman VM has 8 GiB, so at most three probes ran at once.
+  `FROE_WP15_FUZZ_DIRECTORY`; it checks every file. The probe's fuzz
+  mode abandons a decode after 30 s; the podman VM has 8 GiB, so at most
+  three probes ran at once.
+- **Hold-out set (not committed), generated after the model was fitted:**
+  three successive sets of `fuzz SEED 60000`, 360,108 cases each (each file also holds the 18 bases). Seeds 2001–2006: one divergence (`fuzz-2005` `fuzz/42799`, a DHT in a JFXX thumbnail counting values past the data), which led to the DHT/DQT tail rules and the `grid/tail/*` family; that set then conforms. Seeds 3001–3006, drawn after that fit: one divergence (`fuzz-3002` `fuzz/43187`, a DRI declared shorter than its interval), which led to the DRI rules and `grid/dri/*`; that set then conforms. **Seeds 4001–4006, drawn after the last fit: all 360,108 conform at the first run, 0 divergences**; 7 are image hangs (`NoResult`), each refused by froe as `Undecidable::Hang` (asserted). The two earlier hold-out sets and the full corpus are rechecked after every change and conform (all refusals are such hangs).
+- **Hangs.** The eleven `NoResult` inputs (one committed, ten in the
+  corpus) were rerun in the probe's `hang` mode for 1800 s each, in two
+  JVMs: none finished. Every thread stayed runnable, gained 650–790 s of
+  CPU time, and in thirty samples a minute apart stood within the same
+  ≤ 10-byte band of the stream with its top probe frame in `DCTFilter`'s
+  brute-force Adobe search each time. The cause is that search: an
+  `Adobe` APP14 whose length is below 12 sends it back to the same
+  `Adobe` for ever. froe refuses exactly that case as
+  `Undecidable::Hang` (`dct/mod.rs`, `brute_force_transform`). The
+  eleven further `NoResult` cases of the three hold-out sets (30 s
+  limit only) are each refused by froe through that same check, which
+  the tests assert; they were not rerun for 1800 s.
 - **Divergences handled in the tests, not the code:**
   - The `LittleCMS` evaluation of a few profiles depends on the image's
     libm or on JVM history; froe refuses those as undecidable (as before
@@ -2900,11 +2939,23 @@ Copy this section for each work package.
   - `ArrayIndexOutOfBoundsException` loses its message once HotSpot has
     compiled the throwing path (`OmitStackTraceInFastThrow`); froe always
     reports the message, and the tests accept either.
-  - 554 reader call sequences outside `DCTFilter`'s use are known
-    divergences (`questions/wp15.md`, "Known divergences"): 531 seeks
-    right after a failed call, and 23 sequences on three edited inputs
-    whose metadata the image parses differently. The test counts them
-    exactly; no `DCTFilter.decode` case is excused.
+  - 535 reader call sequences that `DCTFilter` never makes are known
+    divergences, accepted as outside froe's surface
+    (`questions/wp15.md`, "Known divergences"): 527 seeks right after a
+    failed call, and 8 sequences asking for metadata twice after a
+    failed native header on two edited inputs. The test counts them
+    exactly and asserts that none is a sequence `DCTFilter` makes
+    (`l?cr?R?a?`); `DCTFilter`'s own `lcrR` and `cr` on the same inputs
+    conform, and no `DCTFilter.decode` case is excused.
+  - These sequences cannot be driven through froe: `Reader`
+    (`dct/reader.rs`) and all its methods are `pub(super)` inside the
+    private `filter::dct` module (`mod dct;` in `filter/mod.rs`), which
+    exposes only `decode` and the `lcms` engine to its parent; the
+    reader's only non-test caller
+    is `dct::filter`, which makes exactly `DCTFilter`'s sequence (the
+    line-feed check, channels, `read`/`readRaster` as needed, the Adobe
+    transform, then the brute-force search with no reader call after
+    it).
 - **Tests:** `dct/tests.rs` `image_vectors` (4,340 existing Tika/PDFBox
   DCT vectors) and every other existing image and PDF fixture pass
   unchanged.

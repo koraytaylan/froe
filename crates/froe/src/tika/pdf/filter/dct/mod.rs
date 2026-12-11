@@ -211,11 +211,18 @@ fn brute_force_transform(stream: &mut ImageStream<'_>) -> Result<i32, Thrown> {
             continue;
         }
         let length = usize::from(stream.read_unsigned_short()?);
-        if length >= 12 {
-            let mut segment = vec![0u8; length];
-            if stream.read_into(&mut segment) >= 12 {
-                return Ok(i32::from(segment[11] as i8));
-            }
+        if length < 12 {
+            // `DCTFilter` goes on reading from just after the length: the
+            // same "Adobe" again, then this segment again, for ever (probe
+            // `hang` runs, questions/wp15.md).
+            return Err(Thrown::Refused(
+                Undecidable::Hang,
+                format!("DCTFilter's Adobe search loops on an APP14 segment of length {length}"),
+            ));
+        }
+        let mut segment = vec![0u8; length];
+        if stream.read_into(&mut segment) >= 12 {
+            return Ok(i32::from(segment[11] as i8));
         }
     }
 }

@@ -68,6 +68,11 @@ public class ImageioJpegProbe {
     public static void main(String[] arguments) throws Exception {
         ImageIO.setUseCache(false);
         bases();
+        if (arguments.length >= 3 && arguments[0].equals("hang")) {
+            hang(Integer.parseInt(arguments[1]),
+                java.util.Arrays.copyOfRange(arguments, 2, arguments.length));
+            return;
+        }
         if (arguments.length >= 2 && arguments[0].equals("explore")) {
             for (int index = 2; index < arguments.length; index++) {
                 String argument = arguments[index];
@@ -92,6 +97,9 @@ public class ImageioJpegProbe {
             } else if (arguments.length == 1 && arguments[0].equals("steps")) {
                 writeBases(vectors);
                 steps(vectors);
+            } else if (arguments.length == 1 && arguments[0].equals("grid")) {
+                writeBases(vectors);
+                grid(vectors);
             } else if (arguments.length == 3 && arguments[0].equals("fuzz")) {
                 long seed = Long.parseLong(arguments[1]);
                 int count = Integer.parseInt(arguments[2]);
@@ -100,7 +108,7 @@ public class ImageioJpegProbe {
                 writeBases(vectors);
                 fuzz(vectors, new SplittableRandom(seed), count);
             } else {
-                throw new IllegalArgumentException("usage: [steps | fuzz SEED COUNT]");
+                throw new IllegalArgumentException("usage: [steps | grid | fuzz SEED COUNT]");
             }
         }
     }
@@ -110,6 +118,7 @@ public class ImageioJpegProbe {
     static String dct(byte[] data) throws Exception {
         ImageReader reader = rasterReader();
         ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(data));
+        WATCHED.put(Thread.currentThread(), iis);
         try {
             if (iis.read() != 0x0A) {
                 iis.seek(0);
@@ -867,6 +876,179 @@ public class ImageioJpegProbe {
         }
     }
 
+    // ---- Window grid ----
+
+    static String h(int... values) {
+        byte[] bytes = new byte[values.length];
+        for (int index = 0; index < values.length; index++) {
+            bytes[index] = (byte) values[index];
+        }
+        return Vectors.hex(bytes);
+    }
+
+    /** A segment: marker, two length bytes (`declared`), then `payload`. */
+    static String segment(int code, int declared, byte[] payload) {
+        return h(0xff, code, (declared >> 8) & 0xff, declared & 0xff) + Vectors.hex(payload);
+    }
+
+    static byte[] ascii(String text, int size) {
+        return java.util.Arrays.copyOf(text.getBytes(StandardCharsets.ISO_8859_1), size);
+    }
+
+    /** One grid input: the decode `DCTFilter` makes, and the reader's
+     *  stream metadata then raster read on their own. */
+    static void gridCase(Vectors vectors, String name, String input) {
+        byte[] data = apply(input);
+        vectors.run("grid/" + name, input, () -> limited(data));
+        vectors.run("steps/mr/grid/" + name, input, () -> runSteps(data, "mr"));
+    }
+
+    /** Dense cases around the metadata parser's 4096-byte window. */
+    static void grid(Vectors vectors) {
+        // dht/S/M: a JFIF declared six bytes long that runs into a DHT of
+        // one table with S values (declared three), then a COM of length M:
+        // the table is read past its declared end.
+        for (int values : new int[] {0, 1, 13, 100, 255}) {
+            byte[] counts = new byte[17];
+            counts[1] = (byte) values;
+            for (int length = 3600; length <= 4060; length += 7) {
+                String dht = segment(0xc4, 3, new byte[0]) + Vectors.hex(counts) + Vectors.hex(new byte[values]);
+                String com = segment(0xfe, length, new byte[length - 2]);
+                gridCase(vectors, "dht/" + values + "/" + length, "@gray8;x5,6;i20," + dht + com);
+            }
+        }
+        // dqt/D/M: a DQT declared D payload bytes long holding whole tables.
+        for (int declared : new int[] {1, 2, 3, 64, 65, 66, 100, 129, 130, 131}) {
+            int tables = Math.max(1, (declared + 64) / 65);
+            for (int length = 3600; length <= 4060; length += 13) {
+                String dqt = segment(0xdb, declared + 2, new byte[65 * tables]);
+                String com = segment(0xfe, length, new byte[length - 2]);
+                gridCase(vectors, "dqt/" + declared + "/" + length, "@gray8;i20," + dqt + com);
+            }
+        }
+        // long/KIND/L: one long segment ending at every offset near the window's end.
+        for (int length = 4060; length <= 4120; length++) {
+            gridCase(vectors, "long/com/" + length, "@gray8;i20," + segment(0xfe, length, new byte[length - 2]));
+            gridCase(vectors, "long/adobe/" + length, "@cmyk;i2," + segment(0xee, length, ascii("Adobe", length - 2)));
+            gridCase(vectors, "long/app1/" + length, "@srgb;i20," + segment(0xe1, length, ascii("Exif", length - 2)));
+        }
+        // thumb/L: a JFXX JPEG thumbnail whose Adobe segment declares L.
+        for (int length : new int[] {2, 12, 14, 4090, 4096, 4097, 4100, 8192, 58382, 65535}) {
+            String inner = h(0xff, 0xd8)
+                + segment(0xee, length, ascii("Adobe\u0000d\u0000\u0000\u0000\u0000\u0002", 12)) + h(0xff, 0xd9);
+            byte[] jfxx = fromHex(Vectors.hex(ascii("JFXX", 5)) + "10" + inner);
+            gridCase(vectors, "thumb/" + length, "@gray8;i20," + segment(0xe0, jfxx.length + 2, jfxx));
+        }
+        // icc/N/P: srgb's profile in N chunks after a COM of length P.
+        byte[] srgb = BASES.get("srgb");
+        int[] first = segments(srgb).get(1);
+        byte[] profile = java.util.Arrays.copyOfRange(srgb, first[0] + 4 + 14, first[0] + 2 + first[2]);
+        for (int parts : new int[] {1, 2, 3}) {
+            int[] sizes = switch (parts) {
+                case 1 -> new int[] {profile.length};
+                case 2 -> new int[] {1000, profile.length - 1000};
+                default -> new int[] {1000, 1000, profile.length - 2000};
+            };
+            // One chunk: its header straddles the window's end; more: the
+            // first chunk ends near it.
+            int centre = parts == 1 ? 4085 - first[0] : 4076 - first[0] - sizes[0];
+            for (int padding = centre - 30; padding <= centre + 30; padding += 2) {
+                StringBuilder chunks = new StringBuilder(segment(0xfe, padding, new byte[padding - 2]));
+                int at = 0;
+                for (int index = 0; index < parts; index++) {
+                    byte[] payload = ascii("ICC_PROFILE", 14 + sizes[index]);
+                    payload[12] = (byte) (index + 1);
+                    payload[13] = (byte) parts;
+                    System.arraycopy(profile, at, payload, 14, sizes[index]);
+                    at += sizes[index];
+                    chunks.append(segment(0xe2, payload.length + 2, payload));
+                }
+                gridCase(vectors, "icc/" + parts + "/" + padding,
+                    "@srgb;d" + first[0] + "," + (first[2] + 2) + ";i" + first[0] + "," + chunks);
+            }
+        }
+        // late/BASE/KIND: a segment out of place, right before the SOS.
+        String[] late = {
+            segment(0xe0, 16, ascii("JFIF\u0000\u0001\u0002", 14)),
+            segment(0xe0, 8, ascii("JFXX\u0000\u0013", 6)),
+            segment(0xee, 14, ascii("Adobe\u0000d\u0000\u0000\u0000\u0000\u0001", 12)),
+            segment(0xe2, 18, ascii("ICC_PROFILE\u0000\u0001\u0001", 16)),
+            segment(0xdd, 4, new byte[2]),
+            segment(0xfe, 2, new byte[0]),
+            h(0xff, 0xd8),
+            h(0xff, 0x00),
+            h(0xff, 0xd0),
+        };
+        for (String name : new String[] {"gray8", "srgb", "cmyk", "tables"}) {
+            List<int[]> found = segments(BASES.get(name));
+            int sos = found.get(found.size() - 1)[0];
+            for (int kind = 0; kind < late.length; kind++) {
+                gridCase(vectors, "late/" + name + "/" + kind, "@" + name + ";i" + sos + "," + late[kind]);
+            }
+        }
+        // fill/BASE/W/N: N fill FFs before the first (W=0) or second (W=1) marker.
+        for (String name : new String[] {"gray8", "srgb", "tables", "cmyk"}) {
+            List<int[]> found = segments(BASES.get(name));
+            for (int fills = 1; fills <= 4; fills++) {
+                String ff = "ff".repeat(fills);
+                gridCase(vectors, "fill/" + name + "/0/" + fills, "@" + name + ";i2," + ff);
+                gridCase(vectors, "fill/" + name + "/1/" + fills, "@" + name + ";i" + found.get(1)[0] + "," + ff);
+            }
+        }
+        // refuse/N: a tables-only stream with a JFIF after N fill FFs.
+        String jfif = Vectors.hex(BASES.get("gray8")).substring(4, 40);
+        for (int fills = 0; fills <= 4; fills++) {
+            gridCase(vectors, "refuse/" + fills,
+                "@tables;i2," + "ff".repeat(fills) + jfif + ";a" + Vectors.hex(BASES.get("gray8")));
+        }
+        // fillwin/P/N: N fill FFs after a COM of length P, so that the
+        // marker after them straddles the window's end (compaction after FF).
+        for (int padding = 4040; padding <= 4080; padding++) {
+            for (int fills : new int[] {1, 2, 5}) {
+                gridCase(vectors, "fillwin/" + padding + "/" + fills,
+                    "@gray8;i20," + segment(0xfe, padding, new byte[padding - 2]) + "ff".repeat(fills));
+            }
+        }
+        // dri/D/M: a DRI declaring D payload bytes (it reads two), then a
+        // COM of length M ending around the window's end.
+        for (int declared = 0; declared <= 4; declared++) {
+            for (int length = 3990; length <= 4100; length += 5) {
+                String dri = segment(0xdd, declared + 2, new byte[Math.max(2, declared)]);
+                String com = segment(0xfe, length, new byte[length - 2]);
+                gridCase(vectors, "dri/" + declared + "/" + length, "@gray8;i20," + dri + com);
+                gridCase(vectors, "dri/srgb/" + declared + "/" + length, "@graysrgb;x5,2;i20," + dri + com);
+            }
+        }
+        // tail/KIND/N/C: after the scan (where libjpeg does not look), a
+        // DHT declaring no values but counting N, or a DQT of two tables
+        // the second cut to N bytes, then a COM of length C (0: none).
+        int eoi = BASES.get("gray8").length - 2;
+        for (int com : new int[] {0, 5000}) {
+            String tail = com == 0 ? "" : segment(0xfe, com, new byte[com - 2]);
+            for (int values : new int[] {0, 1, 2, 3, 10, 300, 1000, 3800, 4060, 4070, 4075, 4076, 4077, 4080}) {
+                byte[] counts = new byte[17];
+                for (int index = 1, left = values; index <= 16; index++) {
+                    counts[index] = (byte) Math.min(255, left);
+                    left -= Math.min(255, left);
+                }
+                gridCase(vectors, "tail/dht/" + values + "/" + com,
+                    "@gray8;i" + eoi + "," + segment(0xc4, 19, counts) + tail);
+            }
+            for (int cut : new int[] {0, 1, 2, 30, 63, 64, 65}) {
+                byte[] tables = new byte[65 + cut];
+                gridCase(vectors, "tail/dqt/" + cut + "/" + com,
+                    "@gray8;i" + eoi + "," + segment(0xdb, 132, tables) + tail);
+            }
+        }
+        // jfif/L/K: the JFIF declared L long, followed by a segment of kind K.
+        for (int declared = 2; declared <= 40; declared += 2) {
+            for (String next : new String[] {"ffc4", "ffdb", "fffe", "ffe2", "ffd9"}) {
+                gridCase(vectors, "jfif/" + declared + "/" + next,
+                    "@srgb3;i20," + next + "000500010203;d4,2;i4," + String.format("%04x", declared));
+            }
+        }
+    }
+
     // ---- Fuzz ----
 
     static final String[] FUZZ_BASES = {
@@ -916,6 +1098,77 @@ public class ImageioJpegProbe {
             }
             throw (Error) cause;
         }
+    }
+
+    /** The stream each decoding thread reads, for {@link #hang}. */
+    static final Map<Thread, ImageInputStream> WATCHED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Runs {@code dct} on each input (hex, or {@code @file}) in its own
+     *  thread, all at once, for up to {@code seconds}; every 60 s it prints,
+     *  per unfinished input, the thread's CPU time, the stream position and
+     *  the probe's own frames on the thread's stack (only this class's: no
+     *  other frame is printed), then whether each finished and how. */
+    static void hang(int seconds, String[] inputs) throws Exception {
+        java.lang.management.ThreadMXBean bean = java.lang.management.ManagementFactory.getThreadMXBean();
+        List<Thread> threads = new ArrayList<>();
+        String[] results = new String[inputs.length];
+        for (int index = 0; index < inputs.length; index++) {
+            String argument = inputs[index];
+            byte[] data = argument.startsWith("@")
+                ? fromHex(new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Path.of(argument.substring(1))), StandardCharsets.US_ASCII).trim())
+                : fromHex(argument);
+            int slot = index;
+            Thread thread = new Thread(() -> {
+                try {
+                    results[slot] = "returned " + dct(data);
+                } catch (Throwable thrown) {
+                    results[slot] = "threw " + thrown;
+                }
+            });
+            thread.setDaemon(true);
+            threads.add(thread);
+            thread.start();
+        }
+        long start = System.nanoTime();
+        while (true) {
+            Thread.sleep(60_000);
+            long elapsed = (System.nanoTime() - start) / 1_000_000_000L;
+            boolean running = false;
+            for (int index = 0; index < threads.size(); index++) {
+                Thread thread = threads.get(index);
+                if (!thread.isAlive()) {
+                    continue;
+                }
+                running = true;
+                ImageInputStream iis = WATCHED.get(thread);
+                long position = -1;
+                try {
+                    position = iis == null ? -1 : iis.getStreamPosition();
+                } catch (IOException ignored) {
+                    // Reported as -1.
+                }
+                StringBuilder frames = new StringBuilder();
+                for (StackTraceElement frame : thread.getStackTrace()) {
+                    if (frame.getClassName().equals("ImageioJpegProbe")) {
+                        frames.append(' ').append(frame.getMethodName()).append(':').append(frame.getLineNumber());
+                    }
+                }
+                System.out.println("t=" + elapsed + "s input=" + index + " cpu="
+                    + bean.getThreadCpuTime(thread.threadId()) / 1_000_000_000L + "s position=" + position
+                    + " probe-frames=" + frames);
+            }
+            System.out.flush();
+            if (!running || elapsed >= seconds) {
+                break;
+            }
+        }
+        for (int index = 0; index < inputs.length; index++) {
+            System.out.println("input=" + index + " "
+                + (threads.get(index).isAlive() ? "no result after " + seconds + " s" : results[index]));
+        }
+        System.out.flush();
+        Runtime.getRuntime().halt(0);
     }
 
     static void fuzz(Vectors vectors, SplittableRandom random, int count) {

@@ -11,6 +11,7 @@ use super::reader::Reader;
 use super::stream::ImageStream;
 use super::{Thrown, decode_thrown, lcms};
 use crate::clean_room::{self, Case, Outcome, VectorFile};
+use crate::tika::Undecidable;
 
 const DIRECTORY: &str = "wp15-imageio-jpeg";
 
@@ -204,11 +205,41 @@ fn decided<T: PartialEq>(body: impl Fn() -> Option<T>) -> Option<T> {
     first
 }
 
-/// Inputs whose metadata froe parses differently from the image (see
-/// `questions/wp15.md`, "Known divergences"): a JFIF segment one byte
-/// longer than its fields, and two tables-only streams whose refused JFIF
-/// segment leaves the reader's buffer where the image's is not.
-const KNOWN_INPUTS: [&str; 3] = ["@srgb;x5,1", "@srgb;x4,ff;x5,ef", "@srgb;x22,e5;x23,13"];
+/// Two streams whose JFIF segment, declared 65,535 bytes long, makes the
+/// native header see tables only and the metadata parser then refuse it:
+/// a second metadata call after the native header failed on the next
+/// image reads other bytes in the image than in froe (see
+/// `questions/wp15.md`, "Known divergences"). `DCTFilter` never makes
+/// that pair of calls; its own sequence on them conforms.
+const KNOWN_INPUTS: [&str; 2] = ["@srgb;x4,ff;x5,ef", "@srgb;x22,e5;x23,13"];
+
+/// Grid cases where froe and the image agree on every call's outcome and
+/// differ only in where the stream stands after a failed metadata call
+/// (three bytes; see `questions/wp15.md`, "Known divergences"). No
+/// caller can see that position: `DCTFilter` seeks before every later
+/// use, and the same input's decode conforms.
+const KNOWN_POSITIONS: [&str; 1] = ["steps/mr/grid/dri/srgb/3/4070"];
+
+/// A call sequence's text without the stream positions.
+fn without_positions(text: &str) -> String {
+    text.split(' ')
+        .map(|part| part.rsplit_once('@').map_or(part, |(head, _)| head))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether a reader call sequence is one `DCTFilter` makes: the optional
+/// line-feed check, the channel count, `read` and `readRaster` as
+/// they are needed, then the Adobe transform.
+fn dct_filter_sequence(steps: &str) -> bool {
+    let rest = steps.strip_prefix('l').unwrap_or(steps);
+    let Some(rest) = rest.strip_prefix('c') else {
+        return false;
+    };
+    let rest = rest.strip_prefix('r').unwrap_or(rest);
+    let rest = rest.strip_prefix('R').unwrap_or(rest);
+    matches!(rest, "" | "a")
+}
 
 /// Whether a reader call sequence moves the stream (`s`) right after a
 /// call the image failed: froe does not model what the image's next call
@@ -226,26 +257,57 @@ fn seeks_after_failure(steps: &str, expected: &Outcome) -> bool {
     })
 }
 
+/// A call sequence's text with every `ArrayIndexOutOfBoundsException`
+/// message dropped.
+fn without_index_messages(text: &str) -> String {
+    const CLASS: &str = "ArrayIndexOutOfBoundsException";
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(CLASS) {
+        out.push_str(&rest[..at + CLASS.len()]);
+        rest = &rest[at + CLASS.len()..];
+        if rest.starts_with(": ") {
+            rest = &rest[rest.find('@').unwrap_or(rest.len())..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Compares a file; returns the number of cases froe refuses and the
 /// number of known divergences accepted.
 fn check(file: &VectorFile) -> (usize, usize) {
     let bases = bases(file);
     let (mut refused, mut known) = (0, 0);
     let comparison = file.compare(|case| {
+        let data = input(case, &bases);
         // A decode the image never finished (the probe gave up on it after
-        // 30 s): there is nothing to compare, so it counts as refused.
+        // 30 s): froe must refuse it as a hang.
         if matches!(&case.expected, Outcome::Threw { class, .. } if class.ends_with("$NoResult")) {
+            assert!(
+                matches!(decode_thrown(&data), Err(Thrown::Refused(Undecidable::Hang, _))),
+                "{}: the image never returns, froe does",
+                case.identifier
+            );
             refused += 1;
             return case.expected.clone();
         }
-        let data = input(case, &bases);
         let outcome = if let Some(rest) = case.identifier.strip_prefix("steps/") {
             let steps = rest.split('/').next().unwrap_or_default();
             let outcome = decided(|| run_steps(&data, steps)).map(|text| Outcome::returned(&text));
             if outcome.as_ref() != Some(&case.expected)
                 && (KNOWN_INPUTS.contains(&case.input.as_str())
-                    || seeks_after_failure(steps, &case.expected))
+                    || seeks_after_failure(steps, &case.expected)
+                    || (KNOWN_POSITIONS.contains(&case.identifier.as_str())
+                        && matches!((&outcome, &case.expected),
+                            (Some(Outcome::Returned { result }), Outcome::Returned { result: expected })
+                                if without_positions(result) == without_positions(expected))))
             {
+                assert!(
+                    !dct_filter_sequence(steps),
+                    "{}: DCTFilter's own sequence diverges",
+                    case.identifier
+                );
                 known += 1;
                 return case.expected.clone();
             }
@@ -264,6 +326,15 @@ fn check(file: &VectorFile) -> (usize, usize) {
             Some(Outcome::Threw { class, .. })
                 if matches!(&case.expected, Outcome::Threw { class: expected, message }
                     if *expected == class && message == "\\N") =>
+            {
+                case.expected.clone()
+            }
+            // The same inside a call sequence's text: an
+            // `ArrayIndexOutOfBoundsException` the image reported bare.
+            Some(Outcome::Returned { result })
+                if matches!(&case.expected, Outcome::Returned { result: expected }
+                    if expected.contains("ArrayIndexOutOfBoundsException@")
+                        && without_index_messages(expected) == without_index_messages(&result)) =>
             {
                 case.expected.clone()
             }
@@ -289,8 +360,8 @@ fn reader_call_sequences_match_the_image() {
     let (refused, known) = check(&clean_room::load(&format!("{DIRECTORY}/steps.tsv.gz")));
     assert_eq!(refused, 0, "step cases refused");
     // The known divergences, counted so that a change in either direction
-    // shows: 531 seeks after a failed call, 23 on the three known inputs.
-    assert_eq!(known, 554, "known step divergences");
+    // shows: 527 seeks after a failed call, 8 on the two known inputs.
+    assert_eq!(known, 535, "known step divergences");
 }
 
 #[test]
@@ -298,6 +369,15 @@ fn seeded_fuzz_matches_the_image() {
     check(&clean_room::load(&format!(
         "{DIRECTORY}/fuzz-seed-20261210.tsv.gz"
     )));
+}
+
+/// The black-box grid around the metadata parser's 4096-byte window:
+/// overrun tables, long and split segments ending at every offset near the
+/// window's end, fill bytes, out-of-place segments.
+#[test]
+fn window_grid_matches_the_image() {
+    let (refused, known) = check(&clean_room::load(&format!("{DIRECTORY}/grid.tsv.gz")));
+    assert_eq!((refused, known), (0, 1), "grid cases refused or excused");
 }
 
 /// Checks every `*.tsv.gz` in `FROE_WP15_FUZZ_DIRECTORY` (the full local

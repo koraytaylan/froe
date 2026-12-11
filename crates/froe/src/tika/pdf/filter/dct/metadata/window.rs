@@ -9,6 +9,15 @@
 use super::super::Thrown;
 use super::super::stream::ImageStream;
 
+/// The stream's `read` refusing a range outside the window's array.
+fn stream_bounds() -> Thrown {
+    Thrown::Runtime(
+        "java.lang.IndexOutOfBoundsException: off < 0 || len < 0 || off+len > b.length || \
+         off+len < 0!"
+            .to_owned(),
+    )
+}
+
 /// The window's size.
 pub(super) const SIZE: i32 = 4096;
 
@@ -132,6 +141,35 @@ impl<'s, 'a> Window<'s, 'a> {
         if self.available >= count {
             return Ok(());
         }
+        self.compact()?;
+        if self.available >= count {
+            return Ok(());
+        }
+        // A full window asks the stream for the rest past the array's end;
+        // a stream that ends first is a format error (probe `fuzz/19982`:
+        // an 18-byte JFXX thumbnail declaring a 58,382-byte segment).
+        if count > SIZE && self.available >= SIZE {
+            return Err(stream_bounds());
+        }
+        Err(Thrown::Iio("Image Format Error".to_owned()))
+    }
+
+    /// Counts `count` more bytes as available than the window holds.
+    pub(super) fn overcount(&mut self, count: i32) {
+        self.available += count;
+    }
+
+    /// Moves the unread bytes to the front and tops the window up from
+    /// the stream, however many bytes are left.
+    pub(super) fn refill(&mut self) -> Result<(), Thrown> {
+        self.compact()
+    }
+
+    /// The unread bytes moved to the front (`System.arraycopy`, which
+    /// fails past the array's end when more are counted than held), then
+    /// the window topped up from the stream (whose `read` refuses a
+    /// negative length when more than the window's size are counted).
+    fn compact(&mut self) -> Result<(), Thrown> {
         check_copy(
             i64::from(SIZE),
             i64::from(self.next),
@@ -139,30 +177,14 @@ impl<'s, 'a> Window<'s, 'a> {
             0,
             i64::from(self.available),
         )?;
-        let (start, length) = (self.next as usize, self.available as usize);
-        self.buffer.copy_within(start..start + length, 0);
-        self.next = 0;
-        self.available += self.fill_from(self.available);
-        if self.available >= count {
-            return Ok(());
-        }
-        if count > SIZE {
-            return Err(Thrown::Runtime(
-                "java.lang.IndexOutOfBoundsException: off < 0 || len < 0 || off+len > b.length \
-                 || off+len < 0!"
-                    .to_owned(),
-            ));
-        }
-        Err(Thrown::Iio("Image Format Error".to_owned()))
-    }
-
-    /// Moves the unread bytes to the front and tops the window up from
-    /// the stream, however many bytes are left.
-    pub(super) fn refill(&mut self) {
         let (start, length) = (self.next as usize, self.available.max(0) as usize);
         self.buffer.copy_within(start..start + length, 0);
         self.next = 0;
+        if self.available > SIZE {
+            return Err(stream_bounds());
+        }
         self.available += self.fill_from(self.available);
+        Ok(())
     }
 
     /// [`Window::load`], with `false` when the stream ends first.

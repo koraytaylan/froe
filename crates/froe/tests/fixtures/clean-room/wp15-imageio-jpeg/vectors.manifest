@@ -4,3 +4,4 @@
 ImageioJpegProbe.java  cases.tsv.gz
 ImageioJpegProbe.java  steps.tsv.gz                   steps
 ImageioJpegProbe.java  fuzz-seed-20261210.tsv.gz      fuzz 20261210 10000
+ImageioJpegProbe.java  grid.tsv.gz                    grid
