@@ -26,7 +26,7 @@ wait for the package to land.
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
-| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
+| WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Pending |
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Pending |
 | WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Pending |
 
@@ -2312,13 +2312,11 @@ Copy this section for each work package.
   consumer calls it (spec §1), and the new drivers do not offer it. The
   inflater reports `needsDictionary` and the dictionary id, and that is
   probed.
-- **Residual risk:** these points are not probed directly; the fixture
-  corpora exercise them indirectly:
-  - the `BufferedEntry` fill model of the real `TikaInputStream` stack (it
-    is probed only against the recording source);
-  - `ZipInputStream::position`/`watch_end` as the ODF reader uses them;
-  - ZIP64 data descriptors on entries past 4 GiB (the 24-byte form is
-    probed only through declared sizes).
+- **Residual risk:** the three points this section left to indirect
+  coverage (`BufferedEntry` under the real `TikaInputStream` stack,
+  `ZipInputStream::position`/`watch_end` as the ODF reader uses them, and
+  ZIP64 data descriptors on entries past 4 GiB) are now probed directly;
+  see "WP6 follow-up" below.
 - **Contamination incidents:** none.
 - **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
   dirty-room analyst session.
@@ -2336,6 +2334,92 @@ Copy this section for each work package.
 - **Spec follow-up (dirty-room analyst, 2026-12-11):** the three
   corrections in `questions/wp6.md` folded into spec-java-zip §2.3, §3.3
   and §5.
+
+## WP6 follow-up — the zip stream under the image's callers and past 4 GiB
+
+- **Why:** the lead asked for direct black-box probes of the three points
+  the WP6 residual-risk note left to indirect coverage, and of the
+  8,192-byte `read_to_end` read size.
+- **Implementer session and date:** the WP6 agent session, 2026-12-11,
+  branched from develop `711a951e`.
+- **Attestation:** the WP6 attestation holds for this session.
+  - No OpenJDK source, quarantined document or git history of the
+    replaced files was opened.
+  - Caller files were opened by explicit path:
+    - `tika/odf/support.rs` and `tika/odf/picture.rs`;
+    - `tika/anpa/mod.rs` and `tika/anpa/section.rs`;
+    - `tika/registry/entry.rs`.
+    No recursive search ran over `crates/froe/src`: one attempt under
+    `src/tika` was refused by the permission check before it ran.
+- **Inputs consulted:**
+  - The Apache-2.0 jars in the pinned image:
+    - `tika-core-1.28.5.jar` and `tika-parsers-1.28.5.jar`;
+    - `commons-io-2.21.0.jar`.
+    They were used as black boxes. `javap` (signatures and bytecode
+    listing) of the Tika classes on the ODF path showed which calls the
+    reader makes: `OpenDocumentParser`, `TikaInputStream`,
+    `EmbeddedDocumentUtil`, `XMLReaderUtils`, `MimeTypes` and
+    `CloseShieldInputStream`. Tika is a permitted upstream source
+    (process.md §2.2(3)).
+  - The public Javadoc contracts of `TikaInputStream`, `IOUtils` and
+    `InputStream.readAllBytes`, from the implementer's knowledge. No web
+    page was fetched.
+- **Probe program:** `wp6-zip/TikaZipProbe.java`. It loads the jars with a
+  `URLClassLoader` and calls only public methods (the WP0 lint passes). A
+  recording source under `ZipInputStream` logs every request the callers
+  make, with its result, its position and the first read past the end.
+  Each case runs several callers in turn over fresh streams:
+  - `IOUtils.toString` (the mimetype entry);
+  - `XMLReaderUtils.parseSAX` over `CloseShieldInputStream` (content and
+    styles);
+  - `TikaInputStream.get` with `MimeTypes.detect` and a drain (pictures);
+  - a 65,536-byte drain;
+  - `TikaInputStream` scripts of reads, skips, marks, resets and
+    `available` (the `BufferedEntry` model).
+
+  The Rust replay (`tika/zip/caller_tests.rs`) checks this in two passes:
+  - it replays Java's requests against froe's `ZipInputStream`, checking
+    each result, `position` and the `watch_end` past-end point;
+  - it runs froe's own consumers (`Entry::read_all`,
+    `Entry::read_as_tika_stream`, the drains and `BufferedEntry`) and
+    compares what they return.
+- **Vector files** (in `wp6-zip/vectors.manifest`; all conform):
+  - `callers.tsv.gz`: 575 hand-picked archives:
+    - STORED and DEFLATED entries;
+    - descriptors;
+    - bad CRCs and sizes;
+    - truncation;
+    - entries of 0 to 600,000 bytes;
+    - every caller and script kind.
+  - `callers-fuzz-seed-20261211.tsv.gz`: 900 seeded random cases.
+  - `large.tsv.gz`: 16 streamed archives with one entry of 4 GiB + 1000
+    zero bytes, generated without materialising them:
+    - STORED from a sparse source;
+    - DEFLATED at level 1;
+    - the 24-byte descriptor with and without its signature;
+    - ZIP64 extras;
+    - damaged size, compressed size and CRC, and a 16-byte descriptor in
+      the 24-byte place.
+
+    The probe run takes about 20 minutes. The Rust replay is the ignored
+    test `tika::zip::caller_tests::entries_past_four_gibibytes_read_as_in_the_image`
+    (run it in a release build).
+- **Full local corpus (not committed):** `callers-fuzz` seeds 5001–5004, 25,000 cases each, plus 300 cases of seed 1 from an earlier run. All 100,300 cases conform. At most two probe JVMs ran at once, and every run exited 0. Rerun with the ignored test `tika::zip::caller_tests::the_local_caller_corpus_matches_the_image` and `FROE_WP6_CALLERS_DIRECTORY`.
+- **Divergences found and fixed:**
+  - `BufferedEntry::detect` did not reset after a read threw. Tika's
+    `MimeTypes.detect` resets in a `finally`, so it now resets either way.
+  - A STORED entry whose CRC fails throws once, then reads -1 (spec §3.4).
+    The bytes the throwing read copied are lost, and how many depends on
+    that read's request size. froe's Tika-stream model assumed every
+    failure repeats. Now:
+    - `ZipInputStream` reports `failure_repeats` and `lost`;
+    - `BufferedEntry` takes a `DataEnd` (`Ends`, `Throws`, `ThrowsOnce`);
+    - the ANPA and picture paths pass it through.
+  - No change was needed for the 8,192-byte `read_to_end`. The callers'
+    request sizes are recorded in `questions/wp6.md`, and froe's reads
+    give the same bytes, end and position.
+  - No change was needed past 4 GiB.
+- **Contamination incidents:** none.
 
 ## Kept-file audit (dirty-room analyst, 2026-12-11)
 
