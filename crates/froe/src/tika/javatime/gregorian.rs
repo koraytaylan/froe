@@ -206,8 +206,8 @@ pub(crate) struct Calendar {
     lenient: bool,
     values: [i32; 13],
     /// 0: unset; otherwise the order in which the field was last set.
-    stamps: [u32; 13],
-    next_stamp: u32,
+    set_order: [u32; 13],
+    next_set_order: u32,
 }
 
 impl Calendar {
@@ -217,16 +217,16 @@ impl Calendar {
             zone,
             lenient,
             values: [0; 13],
-            stamps: [0; 13],
-            next_stamp: 1,
+            set_order: [0; 13],
+            next_set_order: 1,
         }
     }
 
     /// `set(field, value)`.
     pub(crate) fn set(&mut self, field: Field, value: i32) {
         self.values[field.slot()] = value;
-        self.stamps[field.slot()] = self.next_stamp;
-        self.next_stamp += 1;
+        self.set_order[field.slot()] = self.next_set_order;
+        self.next_set_order += 1;
     }
 
     /// The calendar's zone.
@@ -240,7 +240,7 @@ impl Calendar {
     }
 
     fn is_set(&self, field: Field) -> bool {
-        self.stamps[field.slot()] != 0
+        self.set_order[field.slot()] != 0
     }
 
     fn get(&self, field: Field) -> i32 {
@@ -298,16 +298,28 @@ impl Calendar {
     /// incomplete pair counts as never set), else `HOUR + 12 × AM_PM`.
     fn hour(&self) -> i64 {
         let pair = if self.is_set(Field::Hour) && self.is_set(Field::AmPm) {
-            self.stamps[Field::Hour.slot()].max(self.stamps[Field::AmPm.slot()])
+            self.set_order[Field::Hour.slot()].max(self.set_order[Field::AmPm.slot()])
         } else {
             0
         };
-        if self.stamps[Field::HourOfDay.slot()] > pair {
+        if self.set_order[Field::HourOfDay.slot()] > pair {
             i64::from(self.get(Field::HourOfDay))
         } else {
             // Probed: `12 × AM_PM` wraps in 32 bits, the sum does not.
             i64::from(self.get(Field::Hour)) + i64::from(self.get(Field::AmPm).wrapping_mul(12))
         }
+    }
+
+    /// The day `DAY_OF_WEEK` names without a day of the month: that
+    /// weekday on or before the 7th, i.e. its first occurrence in the
+    /// month (probed). `first` is the day number of the 1st plus `carry`
+    /// whole days of time-of-day overflow. Probed for extreme values:
+    /// `DAY_OF_WEEK − 1` wraps in 32 bits, the rest does not.
+    fn week_based(&self, first: i64, carry: i64) -> i64 {
+        let seventh = first - carry + 6;
+        let weekday_index = i64::from(self.get(Field::DayOfWeek).wrapping_sub(1));
+        // Day 0, 1970-01-01, was a Thursday: index 4 counting Sunday as 0.
+        seventh - (seventh + 4 - weekday_index).rem_euclid(7) + carry
     }
 
     /// The instant and the zone and DST offsets used for it.
@@ -360,6 +372,21 @@ impl Calendar {
             julian
         } else {
             return Err(CalendarError("the specified date doesn't exist".to_owned()));
+        };
+        let day_number = if self.is_set(Field::DayOfWeek) && !self.is_set(Field::DayOfMonth) {
+            let resolved = self.week_based(day_number, time_of_day.div_euclid(DAY));
+            // Probed (October 1582): a weekday counted on the Julian side
+            // that lands past the cutover is a missing date when strict.
+            if !self.lenient
+                && year_as_set >= CUTOVER_YEAR
+                && gregorian < CUTOVER_DAY
+                && resolved >= CUTOVER_DAY
+            {
+                return Err(CalendarError("the specified date doesn't exist".to_owned()));
+            }
+            resolved
+        } else {
+            day_number
         };
         let wall = day_number
             .wrapping_mul(DAY)

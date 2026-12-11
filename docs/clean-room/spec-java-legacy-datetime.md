@@ -77,7 +77,7 @@ restricted to the combinations froe produces):
 - The date is year + month + day-of-month. `DAY_OF_WEEK` set together with a day of month does
   **not** move the date (the weekday is ignored by resolution; it is only *validated* in
   non-lenient mode, §3.2). `DAY_OF_WEEK` without `DAY_OF_MONTH` does not occur in froe's
-  patterns.
+  patterns; see §5 (*WP11 probe*) for how it resolves.
 - Hour: `HOUR_OF_DAY` if it was set more recently than (`HOUR` and `AM_PM`); otherwise
   `HOUR + 12 × AM_PM` (an unset `AM_PM` counts as AM).
 - Lenient carrying: out-of-range values carry arithmetically into the next larger unit (month 12
@@ -336,8 +336,8 @@ At the field position (after whitespace skipping):
   `Asia/Jerusalem`, `SST` → `Pacific/Midway`. Only the four standard and daylight names are
   tried; generic names (`Pacific Time`, `PT`) are not. A failure after a name matched leaves
   the calendar in the matched zone (`parse/fuzz/22`).
-- *WP11 probe:* `DAY_OF_WEEK` without `DAY_OF_MONTH` moves the date (week-based resolution).
-  froe never produces it (§3.1), so it is not implemented.
+- *WP11 probe (follow-up, implemented):* `DAY_OF_WEEK` without `DAY_OF_MONTH` resolves to
+  that weekday on or before the 7th of the month, i.e. its first occurrence (the probe's `en_US` calendar: first day of week Sunday, minimal days 1; `WEEK_OF_MONTH`, `WEEK_OF_YEAR` and `DAY_OF_WEEK_IN_MONTH` are never set). `DAY_OF_WEEK − 1` wraps in 32 bits; whole days of time-of-day overflow are added after. The calendar is chosen by the 1st (plus the overflow); a strict weekday counted on the Julian side that lands past the cutover (Friday–Sunday of October 1582) fails with `the specified date doesn't exist`. froe never produces it (§3.1).
 
 ## 6. Output formats
 

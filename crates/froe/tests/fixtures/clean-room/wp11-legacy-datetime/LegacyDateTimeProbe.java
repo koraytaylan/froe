@@ -18,6 +18,7 @@
 //   java LegacyDateTimeProbe.java date-fuzz SEED COUNT   random instants
 //   java LegacyDateTimeProbe.java compute                calendar set sequences, hand-picked
 //   java LegacyDateTimeProbe.java compute-grid           the spec's year x month x day x hour grid (digests)
+//   java LegacyDateTimeProbe.java week-grid              DAY_OF_WEEK without DAY_OF_MONTH: year x month x weekday x hour (digests)
 //   java LegacyDateTimeProbe.java compute-fuzz SEED COUNT  random set sequences
 //   java LegacyDateTimeProbe.java parse                  SimpleDateFormat.parse, hand-picked
 //   java LegacyDateTimeProbe.java parse-fuzz SEED COUNT  generated parse inputs
@@ -83,6 +84,7 @@ public class LegacyDateTimeProbe {
                 case "date-fuzz" -> dateFuzz(vectors, seeded(vectors, arguments[1]), Integer.parseInt(arguments[2]));
                 case "compute" -> compute(vectors);
                 case "compute-grid" -> computeGrid(vectors);
+                case "week-grid" -> weekGrid(vectors);
                 case "compute-fuzz" -> computeFuzz(vectors, seeded(vectors, arguments[1]), Integer.parseInt(arguments[2]));
                 case "parse" -> parse(vectors);
                 case "parse-fuzz" -> parseFuzz(vectors, seeded(vectors, arguments[1]), Integer.parseInt(arguments[2]));
@@ -772,6 +774,53 @@ public class LegacyDateTimeProbe {
      * digest per (mode, year, month) over the days and hours of
      * `time` or `!message`.
      */
+    /**
+     * `DAY_OF_WEEK` set without `DAY_OF_MONTH` (week-based resolution in a
+     * default `en_US` calendar): per mode, year and month, a digest over
+     * weekdays (in range, near it and extreme), hours and set orders.
+     */
+    static void weekGrid(Vectors vectors) {
+        int[] years = {-5, 0, 1, 4, 100, 1500, 1582, 1583, 1900, 2000, 2024, 2026, 292278994};
+        int[] weekdays = {Integer.MIN_VALUE, Integer.MIN_VALUE + 1, Integer.MIN_VALUE + 6, -1_000_000_007, -15, -8, -7, -6, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8,
+            9, 14, 15, 1_000_000_007, Integer.MAX_VALUE - 6, Integer.MAX_VALUE - 1, Integer.MAX_VALUE};
+        int[] hours = {-49, -25, -1, 0, 23, 24, 49};
+        for (String mode : new String[] {"L", "S"}) {
+            for (int year : years) {
+                for (int month = -13; month <= 24; month++) {
+                    int y = year;
+                    int m = month;
+                    vectors.run("week-grid/" + mode + "/" + year + "/" + month, mode + " " + year + " " + month, () -> {
+                        Digest digest = new Digest();
+                        for (int weekday : weekdays) {
+                            for (int hour : hours) {
+                                for (boolean weekdayFirst : new boolean[] {true, false}) {
+                                    GregorianCalendar calendar = new GregorianCalendar(new SimpleTimeZone(0, "UTC"));
+                                    calendar.clear();
+                                    calendar.setLenient(mode.equals("L"));
+                                    if (weekdayFirst) {
+                                        calendar.set(Calendar.DAY_OF_WEEK, weekday);
+                                    }
+                                    calendar.set(Calendar.YEAR, y);
+                                    calendar.set(Calendar.MONTH, m);
+                                    calendar.set(Calendar.HOUR_OF_DAY, hour);
+                                    if (!weekdayFirst) {
+                                        calendar.set(Calendar.DAY_OF_WEEK, weekday);
+                                    }
+                                    try {
+                                        digest.add(Long.toString(calendar.getTimeInMillis()));
+                                    } catch (IllegalArgumentException failure) {
+                                        digest.add("!" + failure.getMessage());
+                                    }
+                                }
+                            }
+                        }
+                        return digest;
+                    });
+                }
+            }
+        }
+    }
+
     static void computeGrid(Vectors vectors) {
         int[] years = {-5, 0, 1, 4, 100, 1500, 1582, 1583, 1900, 2000, 2001};
         for (String mode : new String[] {"L", "S"}) {

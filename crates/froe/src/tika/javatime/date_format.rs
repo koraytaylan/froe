@@ -176,7 +176,7 @@ pub(crate) struct DateFormat<'pattern> {
 
 /// A year read through the two-digit rule whose century is decided only
 /// once the instant is known.
-struct AmbiguousYear {
+struct CenturyPending {
     year: i32,
 }
 
@@ -185,7 +185,7 @@ struct State<'text> {
     text: &'text [u16],
     position: usize,
     calendar: Calendar,
-    ambiguous: Option<AmbiguousYear>,
+    century_pending: Option<CenturyPending>,
 }
 
 impl DateFormat<'_> {
@@ -211,7 +211,7 @@ impl DateFormat<'_> {
             text,
             position: start,
             calendar: Calendar::new(self.zone.clone(), self.lenient),
-            ambiguous: None,
+            century_pending: None,
         }
     }
 
@@ -238,12 +238,12 @@ impl DateFormat<'_> {
         }
         let end = state.position;
         let mut time = state.calendar.time().map_err(|_| end)?;
-        if let Some(ambiguous) = state.ambiguous.take()
+        if let Some(pending) = state.century_pending.take()
             && time < self.century_start
         {
             state
                 .calendar
-                .set(Field::Year, ambiguous.year.wrapping_add(100));
+                .set(Field::Year, pending.year.wrapping_add(100));
             time = state.calendar.time().map_err(|_| end)?;
         }
         Ok(time)
@@ -349,7 +349,7 @@ impl DateFormat<'_> {
         let year = if value < in_century { year + 100 } else { year };
         state.calendar.set(Field::Year, year);
         if value == in_century {
-            state.ambiguous = Some(AmbiguousYear { year });
+            state.century_pending = Some(CenturyPending { year });
         }
     }
 
@@ -685,7 +685,7 @@ fn to_number(digits: &[u8], exponent: i32, negative: bool) -> Number {
             Number::Long(0)
         };
     }
-    let decimal_at = i32::try_from(significant.len())
+    let point_position = i32::try_from(significant.len())
         .unwrap_or(i32::MAX)
         .wrapping_add(exponent);
     let trailing_zeros = significant
@@ -695,7 +695,7 @@ fn to_number(digits: &[u8], exponent: i32, negative: bool) -> Number {
         .count();
     let kept = &significant[..significant.len() - trailing_zeros];
     if let Ok(scale) =
-        usize::try_from(i64::from(decimal_at) - i64::try_from(kept.len()).unwrap_or(i64::MAX))
+        usize::try_from(i64::from(point_position) - i64::try_from(kept.len()).unwrap_or(i64::MAX))
     {
         let mut value: i128 = 0;
         let mut fits = true;
@@ -717,7 +717,7 @@ fn to_number(digits: &[u8], exponent: i32, negative: bool) -> Number {
         .iter()
         .map(|&digit| char::from(b'0' + digit))
         .collect();
-    let magnitude: f64 = format!("0.{text}e{decimal_at}")
+    let magnitude: f64 = format!("0.{text}e{point_position}")
         .parse()
         .unwrap_or(f64::INFINITY);
     Number::Double(if negative { -magnitude } else { magnitude })

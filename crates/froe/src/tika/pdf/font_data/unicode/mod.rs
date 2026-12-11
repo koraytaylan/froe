@@ -7,14 +7,12 @@
 //! `combineDiacritic`.
 //!
 //! `Character` and `Normalizer` come from the shared Unicode foundation
-//! ([`crate::java::unicode`]); only `java.text.Bidi`'s own classes are a
-//! table here (`directionality.rs`, generated in the image's JVM; its
-//! header says how).
+//! ([`crate::java::unicode`]); `java.text.Bidi`'s own classes from
+//! [`crate::java::bidi`].
 
 use crate::java::unicode::character::{self, category};
 use crate::java::unicode::normalizer::{Form, normalize};
 
-mod directionality;
 #[cfg(test)]
 mod tests;
 
@@ -44,10 +42,8 @@ pub(crate) fn character_directionality(code_point: u32) -> Option<u8> {
 /// (not mixed, base level 0) — the generator checked every code point.
 #[cfg(test)]
 pub(crate) fn bidi_class(code_point: u32) -> Option<u8> {
-    let table = directionality::ICU;
-    let index = table.partition_point(|run| run.1 < code_point);
-    let (first, last, class) = *table.get(index)?;
-    (first <= code_point && code_point <= last).then_some(class)
+    let class = crate::java::bidi::class(code_point).java_directionality();
+    matches!(class, 1 | 2 | 6 | 14..=22).then_some(class)
 }
 
 /// `Normalizer.normalize(String.valueOf(unit), NFKC)` (untrimmed) for a
