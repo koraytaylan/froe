@@ -395,6 +395,159 @@ pub(crate) trait LeafReaderView {
     ) -> Result<Option<Box<dyn SortedSetValues + '_>>, SearchError>;
     /// `document(doc)`: every stored field of `doc`, in stored order.
     fn document(&self, doc: i32) -> Result<StoredDocument, SearchError>;
+
+    /// `terms(field).iterator().seekExact(term)` then `docs` or
+    /// `docsAndPositions` with `flags`: the term's postings and its
+    /// `docFreq` in this leaf (deleted documents counted), or `None` when
+    /// the leaf has no terms for the field or lacks the term — Lucene's
+    /// `null` `TermState`.
+    ///
+    /// Unlike [`TermsEnum::postings`], the postings borrow the leaf rather
+    /// than an enum, so a scorer can keep them (added by task 1346, whose
+    /// term and phrase scorers do). The default drains them through
+    /// [`Self::terms`] into memory; a reader overrides it to stream.
+    fn term_postings(
+        &self,
+        field: &str,
+        term: &[u8],
+        flags: PostingsFlags,
+    ) -> Result<Option<TermPostings<'_>>, SearchError> {
+        let Some(mut terms) = self.terms(field)? else {
+            return Ok(None);
+        };
+        if !terms.seek_exact(term)? {
+            return Ok(None);
+        }
+        let doc_freq = terms.doc_freq();
+        let buffered = BufferedPostings::drain(terms.postings(flags)?.as_mut(), flags)?;
+        Ok(Some(TermPostings {
+            doc_freq,
+            postings: Box::new(buffered),
+        }))
+    }
+}
+
+/// What [`LeafReaderView::term_postings`] answers.
+pub(crate) struct TermPostings<'a> {
+    /// The term's `docFreq` in the leaf, deleted documents included.
+    pub(crate) doc_freq: i32,
+    /// Its postings over the leaf's live documents.
+    pub(crate) postings: Box<dyn Postings + 'a>,
+}
+
+/// Postings read to the end into memory: the default
+/// [`LeafReaderView::term_postings`].
+struct BufferedPostings {
+    /// `(doc, freq, first index into positions)`, ascending.
+    documents: Vec<(i32, i32, usize)>,
+    /// `(position, startOffset, endOffset)` of every document, in order.
+    positions: Vec<(i32, i32, i32)>,
+    cost: i64,
+    /// Index into `documents`; `-1` before the first.
+    at: isize,
+    /// The next position's index into `positions`.
+    next_position: usize,
+    /// The current position's offsets.
+    offsets: (i32, i32),
+}
+
+impl BufferedPostings {
+    fn drain(postings: &mut dyn Postings, flags: PostingsFlags) -> Result<Self, SearchError> {
+        let cost = postings.cost();
+        let with_positions = flags >= PostingsFlags::Positions;
+        let mut documents = Vec::new();
+        let mut positions = Vec::new();
+        loop {
+            let doc = postings.next_doc()?;
+            if doc == NO_MORE_DOCS {
+                break;
+            }
+            let freq = postings.freq();
+            documents.push((doc, freq, positions.len()));
+            if with_positions {
+                for _ in 0..freq {
+                    let position = postings.next_position()?;
+                    positions.push((position, postings.start_offset(), postings.end_offset()));
+                }
+            }
+        }
+        Ok(Self {
+            documents,
+            positions,
+            cost,
+            at: -1,
+            next_position: 0,
+            offsets: (-1, -1),
+        })
+    }
+
+    fn current(&self) -> Option<&(i32, i32, usize)> {
+        usize::try_from(self.at)
+            .ok()
+            .and_then(|at| self.documents.get(at))
+    }
+
+    fn step(&mut self) -> i32 {
+        self.at += 1;
+        match self.current() {
+            Some(&(doc, _, first)) => {
+                self.next_position = first;
+                doc
+            }
+            None => NO_MORE_DOCS,
+        }
+    }
+}
+
+impl DocIdSetIterator for BufferedPostings {
+    fn doc_id(&self) -> i32 {
+        if self.at < 0 {
+            return -1;
+        }
+        self.current().map_or(NO_MORE_DOCS, |entry| entry.0)
+    }
+
+    fn next_doc(&mut self) -> Result<i32, SearchError> {
+        Ok(self.step())
+    }
+
+    fn advance(&mut self, target: i32) -> Result<i32, SearchError> {
+        loop {
+            let doc = self.step();
+            if doc >= target {
+                return Ok(doc);
+            }
+        }
+    }
+
+    fn cost(&self) -> i64 {
+        self.cost
+    }
+}
+
+impl Postings for BufferedPostings {
+    fn freq(&self) -> i32 {
+        self.current().map_or(0, |entry| entry.1)
+    }
+
+    fn next_position(&mut self) -> Result<i32, SearchError> {
+        let Some(&(position, start, end)) = self.positions.get(self.next_position) else {
+            return Err(SearchError::Corrupt(
+                "more positions asked than the postings hold".to_owned(),
+            ));
+        };
+        self.next_position += 1;
+        self.offsets = (start, end);
+        Ok(position)
+    }
+
+    fn start_offset(&self) -> i32 {
+        self.offsets.0
+    }
+
+    fn end_offset(&self) -> i32 {
+        self.offsets.1
+    }
 }
 
 /// `TermsEnum` over one field of one segment, in unsigned byte order.
