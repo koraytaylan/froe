@@ -2790,14 +2790,58 @@ All comparisons are on the term's bytes (UTF-8) with `BytesRef.compareTo`
   extremes). `splitLongRange` emits prefix-coded sub-ranges over all
   precisions; **the matched document set equals the documents whose
   full-precision (shift 0) term's sortable long lies in
-  `[minBound, maxBound]`**, so froe may evaluate it on shift-0 terms only
-  (term `SHIFT_START_LONG + 0`, 7-bits-per-byte encoding of `val ^
-  0x8000000000000000L`, `NumericUtils.longToPrefixCodedBytes`; ints use
-  `SHIFT_START_INT = 0x60`, used for `:depth`) — the score is constant either
-  way. Oak's double NOT NULL is `newDoubleRange(name, Double.MIN_VALUE,
+  `[minBound, maxBound]`** (term `SHIFT_START_LONG + 0`, 7-bits-per-byte
+  encoding of `val ^ 0x8000000000000000L`,
+  `NumericUtils.longToPrefixCodedBytes`; ints use `SHIFT_START_INT = 0x60`,
+  used for `:depth`). **Correction (task 1345):** the *terms* enumerated are
+  every sub-range's terms at every shift (a term is accepted when it lies
+  in any `[lower, upper]` sub-range, byte order), and those terms — not the
+  shift-0 ones — drive the §5.6.1 cut-off (`docVisitCount`, the term count)
+  and the clauses of the boolean path, so a document set computed on
+  shift-0 terms alone is not enough to pick the rewrite. `minBound ==
+  Long.MAX_VALUE` with an exclusive min (or `maxBound == Long.MIN_VALUE`
+  with an exclusive max; `Integer` for ints) yields no sub-range at all.
+  The double bounds go through `Double.doubleToLongBits` (every NaN
+  canonical). Oak's double NOT NULL is `newDoubleRange(name, Double.MIN_VALUE,
   Double.MAX_VALUE, true, true)` (`LucenePropertyIndex.createQuery`, also
   `LuceneIndex`): it **excludes zero, all negatives, −∞ and +∞** — a quirk
   froe must reproduce, not fix.
+* `RegexpQuery` (native `lucene` queries only, §4.7): `new
+  RegExp(term.text(), RegExp.ALL).toAutomaton(provider)` in Lucene's own
+  syntax (`|` `&` `~` `*` `+` `?` `{n,m}` `[…]` `[^…]` `.` `#` `@` `"…"`
+  `()` `<n-m>` `<name>`, `\` quoting); the provider knows no name, so
+  `<name>` throws `IllegalArgumentException: 'name' not found` at
+  construction, as do syntax errors (positions in UTF-16 units) and
+  `NumberFormatException` for an over-long repetition count. Every
+  composite step is minimized.
+* `AutomatonQuery` (wildcard, regexp) enumerates through
+  `CompiledAutomaton`: a language `p·Σ*` (Σ = every code point
+  `0..=0x10FFFF`, surrogates included) is enumerated as `ALL` (`p` empty)
+  or `PREFIX` (`PrefixTermsEnum` on `UTF8(p)`), which accept terms whose
+  bytes are not UTF-8; every other language runs over `UTF32ToUTF8`'s
+  encoding (`NORMAL`), which accepts only shortest-form UTF-8 up to
+  U+10FFFF — with surrogate code points as their three-byte `ED A0..BF`
+  forms. A wildcard is `p·Σ*` exactly when it is literals followed by
+  `*`s only; a regular expression when its minimal automaton is.
+* `FuzzyQuery` (default rewrite `TopTermsScoringBooleanQueryRewrite(
+  maxExpansions)`, §4.5.6): `maxEdits == 0` or `prefixLength >=
+  term.text().length()` (UTF-16 units) → only the query's own bytes, boost
+  1. Otherwise a term is accepted when its first `min(prefixLength,
+  codePoints)` code points are the text's and the rest is within
+  `maxEdits` of the text's rest — Levenshtein, or with transpositions the
+  restricted (optimal string alignment) distance, where `ca`→`abc` is 3 —
+  and `similarity = 1f - (float) ed / (float) min(termCodePoints,
+  textCodePoints)` is `> 0`; its boost is that similarity (`ed == 0` →
+  1). The top `min(maxExpansions, maxClauseCount)` terms by boost (ties:
+  smaller term) become `SHOULD` term queries in term order, boosted by the
+  query's boost × the term's, under `BooleanQuery(disableCoord = true)`.
+* `SCORING_BOOLEAN_QUERY_REWRITE` (the fallback highlighter, §6.2.2) takes
+  every accepted term (overriding fuzzy's top-N) the same way and throws
+  `TooManyClauses` ("maxClauseCount is set to 1024") on the 1025th
+  distinct term.
+
+The image's jar confirms all of the above on the vectors in
+`crates/froe/tests/fixtures/lucene-multi-term`.
 
 ---
 
