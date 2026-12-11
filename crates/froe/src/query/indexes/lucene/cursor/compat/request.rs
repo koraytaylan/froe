@@ -126,14 +126,8 @@ pub(super) fn lucene_request(request: &Request<'_, '_, '_>) -> Result<Query, Que
     if qs.is_empty() {
         return Ok(Query::MatchAll { boost: 1.0 });
     }
-    let query = perform_additional_wraps(qs);
-    // `BooleanQuery.add` past the limit, in the wrap's own clauses.
-    if let Query::Boolean { clauses, .. } = &query
-        && clauses.len() > request.settings.boolean_clause_limit
-    {
-        return Err(too_many_clauses(request.settings));
-    }
-    Ok(query)
+    // `BooleanQuery.add` past the limit throws inside the wrap's own adds.
+    perform_additional_wraps(qs, request.settings.boolean_clause_limit)
 }
 
 /// The `native*lucene` branch: `mlt?`, `spellcheck?` and `suggest?` with
