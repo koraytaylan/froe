@@ -9,8 +9,8 @@
 //!
 //! The regular expression is `Pattern.compile(valuePattern)` and
 //! `matcher(value).matches()`, evaluated by [`crate::regex`], the exact
-//! `java.util.regex` engine (`docs/analysis/java-regex.md` site B). Oak
-//! compiles the pattern in `ValuePattern`'s constructor, unguarded, so an
+//! `java.util.regex` engine (`docs/clean-room/spec-java-regex.md` §1).
+//! Oak compiles the pattern in `ValuePattern`'s constructor, unguarded, so an
 //! invalid pattern is a `PatternSyntaxException` the moment an editor is
 //! built for the definition: [`ValuePattern::compile_error`] answers that
 //! question for the commit, and [`ValuePattern::matches`] fails with the

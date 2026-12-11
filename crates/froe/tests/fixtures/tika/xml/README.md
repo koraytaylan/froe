@@ -60,4 +60,4 @@ IANA→Java map (`src/tika/xml/encodings.rs`):
 
     run.sh tables 'javac -d /w/cls /w/Chars.java && java -cp /w/cls Chars'   # likewise Enc
 
-The JDK charsets themselves are `crate::java_charset`'s (`docs/analysis/java-charsets.md`).
+The JDK charsets themselves are `crate::java_charset`'s (`docs/clean-room/spec-java-charsets.md`).

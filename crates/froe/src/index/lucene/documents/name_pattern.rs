@@ -9,7 +9,7 @@
 //!
 //! The name expression is `Pattern.compile(PathUtils.getName(pattern))`,
 //! evaluated by [`crate::regex`], the exact `java.util.regex` engine
-//! (`docs/analysis/java-regex.md`). Oak compiles it in `NamePattern`'s
+//! (`docs/clean-room/spec-java-regex.md`). Oak compiles it in `NamePattern`'s
 //! constructor, unguarded, so a pattern Java refuses is a
 //! `PatternSyntaxException` the moment the index definition is read —
 //! [`IndexError::NamePatternFailed`] — and a match Java would not answer

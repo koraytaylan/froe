@@ -243,6 +243,7 @@ Dirty-room tools (generators that reflect on JDK internals). These must not be h
 * `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
 * `CollationData.java`, `StemmersJudge.java` (its reflective `tables` and `breaks` modes removed after the WP8 review), `ThaiJudge.java`; `ThaiBreakData.java` and `WordBreakData.java` were deleted after the WP8 review (the public-API sigma vectors moved to `SigmaVectors.java`)
 * `TzDump.java`, `ZoneNames.java`
+* `tests/fixtures/tika/generator/PdfFontDataTables.java` and `PdfFontDataVectors.java` (they reflect on `jdk.internal.icu.impl.UBiDiProps` for the bidi classes they dump), and `PdfBidiVectors.java` (its reflective `tables` mode, which only the deleted R30 port read, was removed at close-out; its `vectors` mode uses public `java.text.Bidi` and PDFBox only)
 
 Tests whose comments or identifiers restate JDK internals (the vectors stay; implementers get the vectors only, and the harness is rewritten):
 
@@ -363,7 +364,7 @@ Hits outside `docs/clean-room/` and the withdrawn analysis sections, all benign:
 * **Build facts.** `tika/pdf/filter/dct/lcms/number.rs` names the LittleCMS compile flags from the JDK's makefile (a build fact, not code).
 * **Test inputs.** `GenPdfDct.java` and `pdf-dct/README.md` name a test ICC profile from the JDK's test tree as a probe input.
 
-Follow-ups for the coordinator (none is port code):
+Follow-ups (none is port code). Items 1–3 were applied in the close-out follow-up; item 4 was left by decision:
 
 1. **Comments that cite the withdrawn whole-file documents.** These comments name `docs/analysis/java-regex.md` or `java-charsets.md`, which are now pointer stubs. Each should cite `spec-java-regex.md` or `spec-java-charsets.md` instead. The sections map as follows:
    * java-regex §1.2 and "site B" → spec §1;
@@ -378,7 +379,7 @@ Follow-ups for the coordinator (none is port code):
    * `index/value_pattern.rs`;
    * `crates/froe-cli/tests/interop/content_edit_session.rs`;
    * fixtures `lucene-custom-analysis/families_pattern_bounds.py`, `java-regex-matcher/README.md` and `MatcherVectors.java` (two), `java_charset/README.md`, and `tika/xml/README.md`.
-2. **Dirty-room generators not listed in §4.** These reflect on `jdk.internal.icu.impl.UBiDiProps` to dump bidi classes (data: kept):
+2. **Dirty-room generators not listed in §4** (now listed there). These reflect on `jdk.internal.icu.impl.UBiDiProps` to dump bidi classes (data: kept):
    * `tests/fixtures/tika/generator/PdfBidiVectors.java` (its `tables` mode);
    * `PdfFontDataTables.java`;
    * `PdfFontDataVectors.java`.
