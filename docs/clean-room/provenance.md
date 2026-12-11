@@ -27,8 +27,8 @@ wait for the package to land.
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
-| Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Pending |
-| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Pending |
+| Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
+| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11) |
 
 ## Detail template
 
@@ -2435,6 +2435,23 @@ Copy this section for each work package.
   `\uXXXX` as froe's own `InvalidFormat` error. The test maps it to
   Java's `IllegalArgumentException: Malformed \uxxxx encoding.`
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/properties.rs` `split_java_property`, plus the
+    changes to the kept `java_property_logical_lines`, which was itself
+    checked for JDK-derived code; `java/random.rs` `JavaRandom::next_int`;
+    the bidi test's switch to `JavaRandom`; and `mapping_rules.rs`
+    `parse_hexadecimal`.
+  - **Compared against:** the bodies as of `021958f8^`, and the OpenJDK
+    `jdk-21.0.10+7` sources of the classes in the R57, R58 and R29b rows.
+  - **Result:** no region needs an independent rewrite. Each body follows
+    the published Javadoc procedure or delegates to a clean-room module.
+    The kept line splitter is froe's own design.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the two
+  probe-settled points in `questions/kept-audit-r57-r58-r29b.md` folded
+  into spec-java-io-text §2.1 item 3.
 
 ## WP11 — Legacy `java.util` date/time (R31–R34)
 
@@ -2564,4 +2581,23 @@ Copy this section for each work package.
   tests could not be moved (deleted unopened) and are replaced by the
   vector comparisons.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/javatime/{gregorian,date_format,time_zone,mod}.rs`,
+    the data files `zones.tsv` and `zone-names.tsv`, the probe
+    `LegacyDateTimeProbe.java` (public API only), and the call-site edits
+    in `tika/jlang/mod.rs`, `tika/pdf/extract/dates.rs` and
+    `tika/pdf/extract/xmp/date.rs`.
+  - **Compared against:** the deleted port and its generators as of
+    `5b9c1a79^`, and the OpenJDK `jdk-21.0.10+7` sources of the classes in
+    the R31–R34 rows.
+  - **Result:** no region needs an independent rewrite. The calendar,
+    parser and zone model are the session's own design. Behaviour shared
+    with the reference follows the spec, the probes or the Javadoc. The
+    zone tables are public-API dumps in a new layout.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the probe-settled
+  points and the 10 corrections in `questions/wp11.md` folded into
+  spec-java-legacy-datetime §2, §3.1–§3.3, §4.2–§4.4 and §5.2–§5.6, and
+  the paths to the deleted files updated.
