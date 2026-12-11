@@ -328,8 +328,8 @@ fn read_ranges(reader: &mut Reader<'_>, base: Option<&CMap>, cmap: &mut CMap) ->
 const CMAP_DIRECTORY: &str = "org/apache/fontbox/cmap/";
 
 /// Where `getResourceAsStream(name)` on `CMapParser` looks in the image:
-/// `Class.resolveName` (a leading `/` dropped, else the package's
-/// directory prepended), then Felix's `getResourceLocal` (another leading
+/// the name resolved as the `Class.getResourceAsStream` Javadoc states
+/// (a leading `/` dropped, else the package's directory prepended), then Felix's `getResourceLocal` (another leading
 /// `/` dropped, but a bare `/` is the bundle root, which has no stream).
 /// `None` for the root.
 fn resolve(name: &str) -> Option<String> {

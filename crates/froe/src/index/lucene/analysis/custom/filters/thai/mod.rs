@@ -16,8 +16,8 @@ use crate::java::BreakIterator;
 const DONE: i32 = BreakIterator::DONE;
 
 /// `BreakIterator.getWordInstance(new Locale("th"))` after `setText(text)`:
-/// the image's `DictionaryBasedBreakIterator`, the one Thai iterator of the
-/// crate. Both `ThaiWordFilter` ports — this pull-model one and
+/// the image's dictionary-based Thai iterator, modelled once in the
+/// crate (`crate::java::break_iterator`). Both `ThaiWordFilter` ports — this pull-model one and
 /// `language::thai`'s stream one — split through it.
 pub(crate) struct ThaiWordBreaker {
     breaker: BreakIterator,

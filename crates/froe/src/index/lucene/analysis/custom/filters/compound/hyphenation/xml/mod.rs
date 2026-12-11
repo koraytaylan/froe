@@ -87,6 +87,8 @@ pub(crate) enum XmlError {
     Handler(JavaException),
     /// Something the port does not reproduce.
     Unsupported(Unsupported),
+    /// An outcome the named cause decides (`crate::tika::Undecidable`).
+    Undecidable(crate::tika::Undecidable, String),
     /// A cut-dependent JDK reader's reads chose another decoding than the
     /// run read it with: the parse runs again with what they gave.
     Rerun,

@@ -34,11 +34,13 @@ pub fn inversion_failure(
         return None;
     }
     Some(match &failed.error {
-        AnalysisError::Unsupported(reason) => IndexError::Refused {
-            path: path.to_owned(),
-            rule: crate::index::lucene::analysis::custom::unsupported_rule(reason),
-            reason: format!("analyzing {}: {reason}", failed.field),
-        },
+        AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason) => {
+            IndexError::Refused {
+                path: path.to_owned(),
+                rule: crate::index::lucene::analysis::custom::unsupported_rule(reason),
+                reason: format!("analyzing {}: {reason}", failed.field),
+            }
+        }
         AnalysisError::Java(exception) if INPUT_OUTPUT.contains(&exception.class_name.as_str()) => {
             IndexError::AnalysisFailed {
                 path: path.to_owned(),

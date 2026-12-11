@@ -15,7 +15,6 @@
 //! the scanner calls [`Model::load`] with the carried count at the moments
 //! Xerces does (`super::loads`).
 
-use super::Unsupported;
 use super::decode::{self, ByteOrder, CUT_DEPENDENT, Decoded, ReadPlan, Reader};
 use super::jdk_reader::JdkReader;
 use crate::java_charset::Charset;
@@ -57,8 +56,8 @@ pub(super) enum Loaded {
     End,
     /// The reader's exception.
     Failed(String),
-    /// What the port does not follow.
-    Refused(Unsupported),
+    /// What the named cause decides.
+    Undecidable(crate::tika::Undecidable, String),
     /// A read past the bytes the image's data carries.
     Truncated,
     /// A cut-dependent JDK decoder whose reads gave other characters than
@@ -383,11 +382,16 @@ impl Reads {
                 pairing.store(from, at + 1 - from);
             } else {
                 let Some(after) = pairing.stored_at(got) else {
-                    return Err(Loaded::Refused(Unsupported(
-                        "a UCS-2 grammar of odd length whose last byte pairs with a byte an \
-                         earlier parse on the thread left in the pooled reader buffer"
-                            .to_owned(),
-                    )));
+                    let cause = crate::tika::Undecidable::JvmHistory;
+                    return Err(Loaded::Undecidable(
+                        cause,
+                        format!(
+                            "{}: a UCS-2 grammar of odd length whose last byte pairs with a \
+                             byte an earlier parse on the thread left in the pooled reader \
+                             buffer",
+                            cause.describe()
+                        ),
+                    ));
                 };
                 let last = pairing.stored[got - 1];
                 self.tail = Some(match order {

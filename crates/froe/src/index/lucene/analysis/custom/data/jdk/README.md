@@ -16,9 +16,14 @@ These files are embedded by:
 - the hyphenation XML reader (`xerces-encoding-map.txt`, `xml-chars.txt`)
 - `osgi/`
 
-| file | origin | extractor (`tests/fixtures/lucene-custom-analysis/`) | sha256 |
+| file | origin | extractor | sha256 |
 | --- | --- | --- | --- |
-| `collation-rules.txt` | `CollationRules.DEFAULTRULES` plus the tailoring of each of the 39 `sun.text.resources.ext.CollationData_*` bundles | `CollationData.java` | `3bfe899a6cde9c914c1cb9d6b8db0271904d9b861d320dd3ddc1535622f3d20d` |
+| `collation-rules.tsv` | public API only: `((RuleBasedCollator) Collator.getInstance(locale)).getRules()` for `Locale.ROOT` (row `root`) and every `Collator.getAvailableLocales()` entry; each distinct text after the root rules is a row `tailoring/N` (30), and each available locale a row `locale/L\|S\|C\|V` naming its tailoring (-1: the root rules) | `CollatorProbe.java data` (`tests/fixtures/clean-room/wp9-collator/`, WP9) | `a58fb703706afbac2e2742f9eb0d67b876412cad36d4c3e17634565465463e99` |
+
+`collation-rules.tsv` is a clean-room harness vector file (see
+`docs/clean-room/harness.md` for the escaping): run the probe through
+`tests/fixtures/clean-room/run-probe.sh` with this file as its output to
+regenerate it.
 
 The word `BreakIterator` data (the base and Thai rules and the Thai
 dictionary) is no longer kept here either: `crates/froe/src/java/break_iterator/`
@@ -51,11 +56,11 @@ regenerated with `tests/fixtures/lucene-custom-analysis/gen-osgi/`; see
   copied verbatim: 6,022 bytes, sha256
   `431f5dede5119d3b9f0a13b49e2f41a7e693c74733e7bdfb553809c80ef554bf`.
 
-To regenerate a file, run its extractor with the fixture directory's
-`run.sh`.
+To regenerate an `osgi` file, run its extractor with the fixture
+directory's `run.sh`.
 
-`docs/analysis/lucene-thai-word-filter.md` and
-`docs/analysis/lucene-collation.md` describe the formats. The test fixture
+`docs/analysis/lucene-thai-word-filter.md` describes its format;
+`docs/clean-room/spec-java-collator.md` covers the collator. The test fixture
 `tests/fixtures/lucene-custom-analysis/collation-locales.txt` (the image's
 bundle resolution for 8680 locale triples) also records JDK behaviour. It
 is used only by tests.

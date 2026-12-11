@@ -64,11 +64,13 @@ pub fn build_default(
                 .to_owned(),
             details: exception.to_string(),
         },
-        AnalysisError::Unsupported(what) => IndexError::Refused {
-            path: definition_path.to_owned(),
-            rule: crate::index::lucene::analysis::custom::unsupported_rule(&what),
-            reason: format!("its analyzers node builds what froe cannot decide: {what}"),
-        },
+        AnalysisError::Unsupported(what) | AnalysisError::Undecidable(_, what) => {
+            IndexError::Refused {
+                path: definition_path.to_owned(),
+                rule: crate::index::lucene::analysis::custom::unsupported_rule(&what),
+                reason: format!("its analyzers node builds what froe cannot decide: {what}"),
+            }
+        }
     })
 }
 

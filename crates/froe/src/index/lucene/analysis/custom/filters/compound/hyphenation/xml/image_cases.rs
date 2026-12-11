@@ -10,7 +10,9 @@ fn outcome(bytes: &[u8]) -> String {
     match super::super::load(bytes, None, "hyph.xml") {
         Ok(_) => "OK".to_owned(),
         Err(AnalysisError::Java(exception)) => exception.to_string(),
-        Err(AnalysisError::Unsupported(_)) => "unsupported".to_owned(),
+        Err(AnalysisError::Unsupported(_) | AnalysisError::Undecidable(..)) => {
+            "unsupported".to_owned()
+        }
     }
 }
 

@@ -1,0 +1,755 @@
+# probe: RegexDataProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+lookup/NULL	NULL	0	\N	\N
+lookup/NUL	NUL	\N	java.lang.IllegalArgumentException	Unrecognized character name :NUL
+lookup/START OF HEADING	START OF HEADING	1	\N	\N
+lookup/SOH	SOH	\N	java.lang.IllegalArgumentException	Unrecognized character name :SOH
+lookup/START OF TEXT	START OF TEXT	2	\N	\N
+lookup/STX	STX	\N	java.lang.IllegalArgumentException	Unrecognized character name :STX
+lookup/END OF TEXT	END OF TEXT	3	\N	\N
+lookup/ETX	ETX	\N	java.lang.IllegalArgumentException	Unrecognized character name :ETX
+lookup/END OF TRANSMISSION	END OF TRANSMISSION	4	\N	\N
+lookup/EOT	EOT	\N	java.lang.IllegalArgumentException	Unrecognized character name :EOT
+lookup/ENQUIRY	ENQUIRY	5	\N	\N
+lookup/ENQ	ENQ	\N	java.lang.IllegalArgumentException	Unrecognized character name :ENQ
+lookup/ACKNOWLEDGE	ACKNOWLEDGE	6	\N	\N
+lookup/ACK	ACK	\N	java.lang.IllegalArgumentException	Unrecognized character name :ACK
+lookup/ALERT	ALERT	\N	java.lang.IllegalArgumentException	Unrecognized character name :ALERT
+lookup/BEL	BEL	7	\N	\N
+lookup/BACKSPACE	BACKSPACE	8	\N	\N
+lookup/BS	BS	\N	java.lang.IllegalArgumentException	Unrecognized character name :BS
+lookup/CHARACTER TABULATION	CHARACTER TABULATION	9	\N	\N
+lookup/HORIZONTAL TABULATION	HORIZONTAL TABULATION	\N	java.lang.IllegalArgumentException	Unrecognized character name :HORIZONTAL TABULATION
+lookup/HT	HT	\N	java.lang.IllegalArgumentException	Unrecognized character name :HT
+lookup/TAB	TAB	\N	java.lang.IllegalArgumentException	Unrecognized character name :TAB
+lookup/LINE FEED	LINE FEED	\N	java.lang.IllegalArgumentException	Unrecognized character name :LINE FEED
+lookup/NEW LINE	NEW LINE	\N	java.lang.IllegalArgumentException	Unrecognized character name :NEW LINE
+lookup/END OF LINE	END OF LINE	\N	java.lang.IllegalArgumentException	Unrecognized character name :END OF LINE
+lookup/LF	LF	\N	java.lang.IllegalArgumentException	Unrecognized character name :LF
+lookup/NL	NL	\N	java.lang.IllegalArgumentException	Unrecognized character name :NL
+lookup/EOL	EOL	\N	java.lang.IllegalArgumentException	Unrecognized character name :EOL
+lookup/LINE TABULATION	LINE TABULATION	B	\N	\N
+lookup/VERTICAL TABULATION	VERTICAL TABULATION	\N	java.lang.IllegalArgumentException	Unrecognized character name :VERTICAL TABULATION
+lookup/VT	VT	\N	java.lang.IllegalArgumentException	Unrecognized character name :VT
+lookup/FORM FEED	FORM FEED	\N	java.lang.IllegalArgumentException	Unrecognized character name :FORM FEED
+lookup/FF	FF	\N	java.lang.IllegalArgumentException	Unrecognized character name :FF
+lookup/CARRIAGE RETURN	CARRIAGE RETURN	\N	java.lang.IllegalArgumentException	Unrecognized character name :CARRIAGE RETURN
+lookup/CR	CR	\N	java.lang.IllegalArgumentException	Unrecognized character name :CR
+lookup/SHIFT OUT	SHIFT OUT	E	\N	\N
+lookup/LOCKING-SHIFT ONE	LOCKING-SHIFT ONE	\N	java.lang.IllegalArgumentException	Unrecognized character name :LOCKING-SHIFT ONE
+lookup/SO	SO	\N	java.lang.IllegalArgumentException	Unrecognized character name :SO
+lookup/SHIFT IN	SHIFT IN	F	\N	\N
+lookup/LOCKING-SHIFT ZERO	LOCKING-SHIFT ZERO	\N	java.lang.IllegalArgumentException	Unrecognized character name :LOCKING-SHIFT ZERO
+lookup/SI	SI	\N	java.lang.IllegalArgumentException	Unrecognized character name :SI
+lookup/DATA LINK ESCAPE	DATA LINK ESCAPE	10	\N	\N
+lookup/DLE	DLE	\N	java.lang.IllegalArgumentException	Unrecognized character name :DLE
+lookup/DEVICE CONTROL ONE	DEVICE CONTROL ONE	11	\N	\N
+lookup/DC1	DC1	\N	java.lang.IllegalArgumentException	Unrecognized character name :DC1
+lookup/DEVICE CONTROL TWO	DEVICE CONTROL TWO	12	\N	\N
+lookup/DC2	DC2	\N	java.lang.IllegalArgumentException	Unrecognized character name :DC2
+lookup/DEVICE CONTROL THREE	DEVICE CONTROL THREE	13	\N	\N
+lookup/DC3	DC3	\N	java.lang.IllegalArgumentException	Unrecognized character name :DC3
+lookup/DEVICE CONTROL FOUR	DEVICE CONTROL FOUR	14	\N	\N
+lookup/DC4	DC4	\N	java.lang.IllegalArgumentException	Unrecognized character name :DC4
+lookup/NEGATIVE ACKNOWLEDGE	NEGATIVE ACKNOWLEDGE	15	\N	\N
+lookup/NAK	NAK	\N	java.lang.IllegalArgumentException	Unrecognized character name :NAK
+lookup/SYNCHRONOUS IDLE	SYNCHRONOUS IDLE	16	\N	\N
+lookup/SYN	SYN	\N	java.lang.IllegalArgumentException	Unrecognized character name :SYN
+lookup/END OF TRANSMISSION BLOCK	END OF TRANSMISSION BLOCK	17	\N	\N
+lookup/ETB	ETB	\N	java.lang.IllegalArgumentException	Unrecognized character name :ETB
+lookup/CANCEL	CANCEL	18	\N	\N
+lookup/CAN	CAN	\N	java.lang.IllegalArgumentException	Unrecognized character name :CAN
+lookup/END OF MEDIUM	END OF MEDIUM	19	\N	\N
+lookup/EOM	EOM	\N	java.lang.IllegalArgumentException	Unrecognized character name :EOM
+lookup/EM	EM	\N	java.lang.IllegalArgumentException	Unrecognized character name :EM
+lookup/SUBSTITUTE	SUBSTITUTE	1A	\N	\N
+lookup/SUB	SUB	\N	java.lang.IllegalArgumentException	Unrecognized character name :SUB
+lookup/ESCAPE	ESCAPE	1B	\N	\N
+lookup/ESC	ESC	\N	java.lang.IllegalArgumentException	Unrecognized character name :ESC
+lookup/INFORMATION SEPARATOR FOUR	INFORMATION SEPARATOR FOUR	1C	\N	\N
+lookup/FILE SEPARATOR	FILE SEPARATOR	\N	java.lang.IllegalArgumentException	Unrecognized character name :FILE SEPARATOR
+lookup/FS	FS	\N	java.lang.IllegalArgumentException	Unrecognized character name :FS
+lookup/INFORMATION SEPARATOR THREE	INFORMATION SEPARATOR THREE	1D	\N	\N
+lookup/GROUP SEPARATOR	GROUP SEPARATOR	\N	java.lang.IllegalArgumentException	Unrecognized character name :GROUP SEPARATOR
+lookup/GS	GS	\N	java.lang.IllegalArgumentException	Unrecognized character name :GS
+lookup/INFORMATION SEPARATOR TWO	INFORMATION SEPARATOR TWO	1E	\N	\N
+lookup/RECORD SEPARATOR	RECORD SEPARATOR	\N	java.lang.IllegalArgumentException	Unrecognized character name :RECORD SEPARATOR
+lookup/RS	RS	\N	java.lang.IllegalArgumentException	Unrecognized character name :RS
+lookup/INFORMATION SEPARATOR ONE	INFORMATION SEPARATOR ONE	1F	\N	\N
+lookup/UNIT SEPARATOR	UNIT SEPARATOR	\N	java.lang.IllegalArgumentException	Unrecognized character name :UNIT SEPARATOR
+lookup/US	US	\N	java.lang.IllegalArgumentException	Unrecognized character name :US
+lookup/SP	SP	\N	java.lang.IllegalArgumentException	Unrecognized character name :SP
+lookup/DELETE	DELETE	7F	\N	\N
+lookup/DEL	DEL	\N	java.lang.IllegalArgumentException	Unrecognized character name :DEL
+lookup/PADDING CHARACTER	PADDING CHARACTER	80	\N	\N
+lookup/PAD	PAD	\N	java.lang.IllegalArgumentException	Unrecognized character name :PAD
+lookup/HIGH OCTET PRESET	HIGH OCTET PRESET	81	\N	\N
+lookup/HOP	HOP	\N	java.lang.IllegalArgumentException	Unrecognized character name :HOP
+lookup/BREAK PERMITTED HERE	BREAK PERMITTED HERE	82	\N	\N
+lookup/BPH	BPH	\N	java.lang.IllegalArgumentException	Unrecognized character name :BPH
+lookup/NO BREAK HERE	NO BREAK HERE	83	\N	\N
+lookup/NBH	NBH	\N	java.lang.IllegalArgumentException	Unrecognized character name :NBH
+lookup/INDEX	INDEX	\N	java.lang.IllegalArgumentException	Unrecognized character name :INDEX
+lookup/IND	IND	\N	java.lang.IllegalArgumentException	Unrecognized character name :IND
+lookup/NEXT LINE	NEXT LINE	\N	java.lang.IllegalArgumentException	Unrecognized character name :NEXT LINE
+lookup/NEL	NEL	\N	java.lang.IllegalArgumentException	Unrecognized character name :NEL
+lookup/START OF SELECTED AREA	START OF SELECTED AREA	86	\N	\N
+lookup/SSA	SSA	\N	java.lang.IllegalArgumentException	Unrecognized character name :SSA
+lookup/END OF SELECTED AREA	END OF SELECTED AREA	87	\N	\N
+lookup/ESA	ESA	\N	java.lang.IllegalArgumentException	Unrecognized character name :ESA
+lookup/CHARACTER TABULATION SET	CHARACTER TABULATION SET	88	\N	\N
+lookup/HORIZONTAL TABULATION SET	HORIZONTAL TABULATION SET	\N	java.lang.IllegalArgumentException	Unrecognized character name :HORIZONTAL TABULATION SET
+lookup/HTS	HTS	\N	java.lang.IllegalArgumentException	Unrecognized character name :HTS
+lookup/CHARACTER TABULATION WITH JUSTIFICATION	CHARACTER TABULATION WITH JUSTIFICATION	89	\N	\N
+lookup/HORIZONTAL TABULATION WITH JUSTIFICATION	HORIZONTAL TABULATION WITH JUSTIFICATION	\N	java.lang.IllegalArgumentException	Unrecognized character name :HORIZONTAL TABULATION WITH JUSTIFICATION
+lookup/HTJ	HTJ	\N	java.lang.IllegalArgumentException	Unrecognized character name :HTJ
+lookup/LINE TABULATION SET	LINE TABULATION SET	8A	\N	\N
+lookup/VERTICAL TABULATION SET	VERTICAL TABULATION SET	\N	java.lang.IllegalArgumentException	Unrecognized character name :VERTICAL TABULATION SET
+lookup/VTS	VTS	\N	java.lang.IllegalArgumentException	Unrecognized character name :VTS
+lookup/PARTIAL LINE FORWARD	PARTIAL LINE FORWARD	8B	\N	\N
+lookup/PARTIAL LINE DOWN	PARTIAL LINE DOWN	\N	java.lang.IllegalArgumentException	Unrecognized character name :PARTIAL LINE DOWN
+lookup/PLD	PLD	\N	java.lang.IllegalArgumentException	Unrecognized character name :PLD
+lookup/PARTIAL LINE BACKWARD	PARTIAL LINE BACKWARD	8C	\N	\N
+lookup/PARTIAL LINE UP	PARTIAL LINE UP	\N	java.lang.IllegalArgumentException	Unrecognized character name :PARTIAL LINE UP
+lookup/PLU	PLU	\N	java.lang.IllegalArgumentException	Unrecognized character name :PLU
+lookup/REVERSE LINE FEED	REVERSE LINE FEED	8D	\N	\N
+lookup/REVERSE INDEX	REVERSE INDEX	\N	java.lang.IllegalArgumentException	Unrecognized character name :REVERSE INDEX
+lookup/RI	RI	\N	java.lang.IllegalArgumentException	Unrecognized character name :RI
+lookup/SINGLE SHIFT TWO	SINGLE SHIFT TWO	8E	\N	\N
+lookup/SINGLE-SHIFT-2	SINGLE-SHIFT-2	\N	java.lang.IllegalArgumentException	Unrecognized character name :SINGLE-SHIFT-2
+lookup/SS2	SS2	\N	java.lang.IllegalArgumentException	Unrecognized character name :SS2
+lookup/SINGLE SHIFT THREE	SINGLE SHIFT THREE	8F	\N	\N
+lookup/SINGLE-SHIFT-3	SINGLE-SHIFT-3	\N	java.lang.IllegalArgumentException	Unrecognized character name :SINGLE-SHIFT-3
+lookup/SS3	SS3	\N	java.lang.IllegalArgumentException	Unrecognized character name :SS3
+lookup/DEVICE CONTROL STRING	DEVICE CONTROL STRING	90	\N	\N
+lookup/DCS	DCS	\N	java.lang.IllegalArgumentException	Unrecognized character name :DCS
+lookup/PRIVATE USE ONE	PRIVATE USE ONE	91	\N	\N
+lookup/PRIVATE USE-1	PRIVATE USE-1	\N	java.lang.IllegalArgumentException	Unrecognized character name :PRIVATE USE-1
+lookup/PU1	PU1	\N	java.lang.IllegalArgumentException	Unrecognized character name :PU1
+lookup/PRIVATE USE TWO	PRIVATE USE TWO	92	\N	\N
+lookup/PRIVATE USE-2	PRIVATE USE-2	\N	java.lang.IllegalArgumentException	Unrecognized character name :PRIVATE USE-2
+lookup/PU2	PU2	\N	java.lang.IllegalArgumentException	Unrecognized character name :PU2
+lookup/SET TRANSMIT STATE	SET TRANSMIT STATE	93	\N	\N
+lookup/STS	STS	\N	java.lang.IllegalArgumentException	Unrecognized character name :STS
+lookup/CANCEL CHARACTER	CANCEL CHARACTER	94	\N	\N
+lookup/CCH	CCH	\N	java.lang.IllegalArgumentException	Unrecognized character name :CCH
+lookup/MESSAGE WAITING	MESSAGE WAITING	95	\N	\N
+lookup/MW	MW	\N	java.lang.IllegalArgumentException	Unrecognized character name :MW
+lookup/START OF GUARDED AREA	START OF GUARDED AREA	96	\N	\N
+lookup/START OF PROTECTED AREA	START OF PROTECTED AREA	\N	java.lang.IllegalArgumentException	Unrecognized character name :START OF PROTECTED AREA
+lookup/SPA	SPA	\N	java.lang.IllegalArgumentException	Unrecognized character name :SPA
+lookup/END OF GUARDED AREA	END OF GUARDED AREA	97	\N	\N
+lookup/END OF PROTECTED AREA	END OF PROTECTED AREA	\N	java.lang.IllegalArgumentException	Unrecognized character name :END OF PROTECTED AREA
+lookup/EPA	EPA	\N	java.lang.IllegalArgumentException	Unrecognized character name :EPA
+lookup/START OF STRING	START OF STRING	98	\N	\N
+lookup/SOS	SOS	\N	java.lang.IllegalArgumentException	Unrecognized character name :SOS
+lookup/SINGLE GRAPHIC CHARACTER INTRODUCER	SINGLE GRAPHIC CHARACTER INTRODUCER	99	\N	\N
+lookup/SGC	SGC	\N	java.lang.IllegalArgumentException	Unrecognized character name :SGC
+lookup/SINGLE CHARACTER INTRODUCER	SINGLE CHARACTER INTRODUCER	9A	\N	\N
+lookup/SCI	SCI	\N	java.lang.IllegalArgumentException	Unrecognized character name :SCI
+lookup/CONTROL SEQUENCE INTRODUCER	CONTROL SEQUENCE INTRODUCER	9B	\N	\N
+lookup/CSI	CSI	\N	java.lang.IllegalArgumentException	Unrecognized character name :CSI
+lookup/STRING TERMINATOR	STRING TERMINATOR	9C	\N	\N
+lookup/ST	ST	\N	java.lang.IllegalArgumentException	Unrecognized character name :ST
+lookup/OPERATING SYSTEM COMMAND	OPERATING SYSTEM COMMAND	9D	\N	\N
+lookup/OSC	OSC	\N	java.lang.IllegalArgumentException	Unrecognized character name :OSC
+lookup/PRIVACY MESSAGE	PRIVACY MESSAGE	9E	\N	\N
+lookup/PM	PM	\N	java.lang.IllegalArgumentException	Unrecognized character name :PM
+lookup/APPLICATION PROGRAM COMMAND	APPLICATION PROGRAM COMMAND	9F	\N	\N
+lookup/APC	APC	\N	java.lang.IllegalArgumentException	Unrecognized character name :APC
+lookup/NBSP	NBSP	\N	java.lang.IllegalArgumentException	Unrecognized character name :NBSP
+lookup/SHY	SHY	\N	java.lang.IllegalArgumentException	Unrecognized character name :SHY
+lookup/LATIN CAPITAL LETTER GHA	LATIN CAPITAL LETTER GHA	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER GHA
+lookup/LATIN SMALL LETTER GHA	LATIN SMALL LETTER GHA	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER GHA
+lookup/CGJ	CGJ	\N	java.lang.IllegalArgumentException	Unrecognized character name :CGJ
+lookup/ARABIC SMALL HIGH LIGATURE ALEF WITH YEH BARREE	ARABIC SMALL HIGH LIGATURE ALEF WITH YEH BARREE	\N	java.lang.IllegalArgumentException	Unrecognized character name :ARABIC SMALL HIGH LIGATURE ALEF WITH YEH BARREE
+lookup/ALM	ALM	\N	java.lang.IllegalArgumentException	Unrecognized character name :ALM
+lookup/SYRIAC SUBLINEAR COLON SKEWED LEFT	SYRIAC SUBLINEAR COLON SKEWED LEFT	\N	java.lang.IllegalArgumentException	Unrecognized character name :SYRIAC SUBLINEAR COLON SKEWED LEFT
+lookup/KANNADA LETTER LLLA	KANNADA LETTER LLLA	\N	java.lang.IllegalArgumentException	Unrecognized character name :KANNADA LETTER LLLA
+lookup/LAO LETTER FO FON	LAO LETTER FO FON	\N	java.lang.IllegalArgumentException	Unrecognized character name :LAO LETTER FO FON
+lookup/LAO LETTER FO FAY	LAO LETTER FO FAY	\N	java.lang.IllegalArgumentException	Unrecognized character name :LAO LETTER FO FAY
+lookup/LAO LETTER RO	LAO LETTER RO	\N	java.lang.IllegalArgumentException	Unrecognized character name :LAO LETTER RO
+lookup/LAO LETTER LO	LAO LETTER LO	\N	java.lang.IllegalArgumentException	Unrecognized character name :LAO LETTER LO
+lookup/TIBETAN MARK BKA- SHOG GI MGO RGYAN	TIBETAN MARK BKA- SHOG GI MGO RGYAN	\N	java.lang.IllegalArgumentException	Unrecognized character name :TIBETAN MARK BKA- SHOG GI MGO RGYAN
+lookup/HANGUL JONGSEONG YESIEUNG-KIYEOK	HANGUL JONGSEONG YESIEUNG-KIYEOK	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL JONGSEONG YESIEUNG-KIYEOK
+lookup/HANGUL JONGSEONG YESIEUNG-SSANGKIYEOK	HANGUL JONGSEONG YESIEUNG-SSANGKIYEOK	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL JONGSEONG YESIEUNG-SSANGKIYEOK
+lookup/HANGUL JONGSEONG SSANGYESIEUNG	HANGUL JONGSEONG SSANGYESIEUNG	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL JONGSEONG SSANGYESIEUNG
+lookup/HANGUL JONGSEONG YESIEUNG-KHIEUKH	HANGUL JONGSEONG YESIEUNG-KHIEUKH	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL JONGSEONG YESIEUNG-KHIEUKH
+lookup/FVS1	FVS1	\N	java.lang.IllegalArgumentException	Unrecognized character name :FVS1
+lookup/FVS2	FVS2	\N	java.lang.IllegalArgumentException	Unrecognized character name :FVS2
+lookup/FVS3	FVS3	\N	java.lang.IllegalArgumentException	Unrecognized character name :FVS3
+lookup/MVS	MVS	\N	java.lang.IllegalArgumentException	Unrecognized character name :MVS
+lookup/FVS4	FVS4	\N	java.lang.IllegalArgumentException	Unrecognized character name :FVS4
+lookup/SUNDANESE LETTER ARCHAIC I	SUNDANESE LETTER ARCHAIC I	\N	java.lang.IllegalArgumentException	Unrecognized character name :SUNDANESE LETTER ARCHAIC I
+lookup/ZWSP	ZWSP	\N	java.lang.IllegalArgumentException	Unrecognized character name :ZWSP
+lookup/ZWNJ	ZWNJ	\N	java.lang.IllegalArgumentException	Unrecognized character name :ZWNJ
+lookup/ZWJ	ZWJ	\N	java.lang.IllegalArgumentException	Unrecognized character name :ZWJ
+lookup/LRM	LRM	\N	java.lang.IllegalArgumentException	Unrecognized character name :LRM
+lookup/RLM	RLM	\N	java.lang.IllegalArgumentException	Unrecognized character name :RLM
+lookup/LRE	LRE	\N	java.lang.IllegalArgumentException	Unrecognized character name :LRE
+lookup/RLE	RLE	\N	java.lang.IllegalArgumentException	Unrecognized character name :RLE
+lookup/PDF	PDF	\N	java.lang.IllegalArgumentException	Unrecognized character name :PDF
+lookup/LRO	LRO	\N	java.lang.IllegalArgumentException	Unrecognized character name :LRO
+lookup/RLO	RLO	\N	java.lang.IllegalArgumentException	Unrecognized character name :RLO
+lookup/NNBSP	NNBSP	\N	java.lang.IllegalArgumentException	Unrecognized character name :NNBSP
+lookup/MMSP	MMSP	\N	java.lang.IllegalArgumentException	Unrecognized character name :MMSP
+lookup/WJ	WJ	\N	java.lang.IllegalArgumentException	Unrecognized character name :WJ
+lookup/LRI	LRI	\N	java.lang.IllegalArgumentException	Unrecognized character name :LRI
+lookup/RLI	RLI	\N	java.lang.IllegalArgumentException	Unrecognized character name :RLI
+lookup/FSI	FSI	\N	java.lang.IllegalArgumentException	Unrecognized character name :FSI
+lookup/PDI	PDI	\N	java.lang.IllegalArgumentException	Unrecognized character name :PDI
+lookup/WEIERSTRASS ELLIPTIC FUNCTION	WEIERSTRASS ELLIPTIC FUNCTION	\N	java.lang.IllegalArgumentException	Unrecognized character name :WEIERSTRASS ELLIPTIC FUNCTION
+lookup/MICR ON US SYMBOL	MICR ON US SYMBOL	\N	java.lang.IllegalArgumentException	Unrecognized character name :MICR ON US SYMBOL
+lookup/MICR DASH SYMBOL	MICR DASH SYMBOL	\N	java.lang.IllegalArgumentException	Unrecognized character name :MICR DASH SYMBOL
+lookup/LEFTWARDS TRIANGLE-HEADED ARROW WITH DOUBLE VERTICAL STROKE	LEFTWARDS TRIANGLE-HEADED ARROW WITH DOUBLE VERTICAL STROKE	\N	java.lang.IllegalArgumentException	Unrecognized character name :LEFTWARDS TRIANGLE-HEADED ARROW WITH DOUBLE VERTICAL STROKE
+lookup/RIGHTWARDS TRIANGLE-HEADED ARROW WITH DOUBLE VERTICAL STROKE	RIGHTWARDS TRIANGLE-HEADED ARROW WITH DOUBLE VERTICAL STROKE	\N	java.lang.IllegalArgumentException	Unrecognized character name :RIGHTWARDS TRIANGLE-HEADED ARROW WITH DOUBLE VERTICAL STROKE
+lookup/YI SYLLABLE ITERATION MARK	YI SYLLABLE ITERATION MARK	\N	java.lang.IllegalArgumentException	Unrecognized character name :YI SYLLABLE ITERATION MARK
+lookup/MYANMAR LETTER KHAMTI LLA	MYANMAR LETTER KHAMTI LLA	\N	java.lang.IllegalArgumentException	Unrecognized character name :MYANMAR LETTER KHAMTI LLA
+lookup/VS1	VS1	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS1
+lookup/VS2	VS2	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS2
+lookup/VS3	VS3	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS3
+lookup/VS4	VS4	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS4
+lookup/VS5	VS5	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS5
+lookup/VS6	VS6	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS6
+lookup/VS7	VS7	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS7
+lookup/VS8	VS8	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS8
+lookup/VS9	VS9	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS9
+lookup/VS10	VS10	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS10
+lookup/VS11	VS11	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS11
+lookup/VS12	VS12	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS12
+lookup/VS13	VS13	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS13
+lookup/VS14	VS14	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS14
+lookup/VS15	VS15	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS15
+lookup/VS16	VS16	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS16
+lookup/PRESENTATION FORM FOR VERTICAL RIGHT WHITE LENTICULAR BRACKET	PRESENTATION FORM FOR VERTICAL RIGHT WHITE LENTICULAR BRACKET	\N	java.lang.IllegalArgumentException	Unrecognized character name :PRESENTATION FORM FOR VERTICAL RIGHT WHITE LENTICULAR BRACKET
+lookup/BYTE ORDER MARK	BYTE ORDER MARK	\N	java.lang.IllegalArgumentException	Unrecognized character name :BYTE ORDER MARK
+lookup/BOM	BOM	\N	java.lang.IllegalArgumentException	Unrecognized character name :BOM
+lookup/ZWNBSP	ZWNBSP	\N	java.lang.IllegalArgumentException	Unrecognized character name :ZWNBSP
+lookup/CUNEIFORM SIGN NU11 TENU	CUNEIFORM SIGN NU11 TENU	\N	java.lang.IllegalArgumentException	Unrecognized character name :CUNEIFORM SIGN NU11 TENU
+lookup/CUNEIFORM SIGN NU11 OVER NU11 BUR OVER BUR	CUNEIFORM SIGN NU11 OVER NU11 BUR OVER BUR	\N	java.lang.IllegalArgumentException	Unrecognized character name :CUNEIFORM SIGN NU11 OVER NU11 BUR OVER BUR
+lookup/MEDEFAIDRIN CAPITAL LETTER H	MEDEFAIDRIN CAPITAL LETTER H	\N	java.lang.IllegalArgumentException	Unrecognized character name :MEDEFAIDRIN CAPITAL LETTER H
+lookup/MEDEFAIDRIN CAPITAL LETTER NG	MEDEFAIDRIN CAPITAL LETTER NG	\N	java.lang.IllegalArgumentException	Unrecognized character name :MEDEFAIDRIN CAPITAL LETTER NG
+lookup/MEDEFAIDRIN SMALL LETTER H	MEDEFAIDRIN SMALL LETTER H	\N	java.lang.IllegalArgumentException	Unrecognized character name :MEDEFAIDRIN SMALL LETTER H
+lookup/MEDEFAIDRIN SMALL LETTER NG	MEDEFAIDRIN SMALL LETTER NG	\N	java.lang.IllegalArgumentException	Unrecognized character name :MEDEFAIDRIN SMALL LETTER NG
+lookup/HENTAIGANA LETTER E-1	HENTAIGANA LETTER E-1	\N	java.lang.IllegalArgumentException	Unrecognized character name :HENTAIGANA LETTER E-1
+lookup/BYZANTINE MUSICAL SYMBOL FTHORA SKLIRON CHROMA VASIS	BYZANTINE MUSICAL SYMBOL FTHORA SKLIRON CHROMA VASIS	\N	java.lang.IllegalArgumentException	Unrecognized character name :BYZANTINE MUSICAL SYMBOL FTHORA SKLIRON CHROMA VASIS
+lookup/VS17	VS17	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS17
+lookup/VS18	VS18	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS18
+lookup/VS19	VS19	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS19
+lookup/VS20	VS20	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS20
+lookup/VS21	VS21	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS21
+lookup/VS22	VS22	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS22
+lookup/VS23	VS23	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS23
+lookup/VS24	VS24	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS24
+lookup/VS25	VS25	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS25
+lookup/VS26	VS26	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS26
+lookup/VS27	VS27	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS27
+lookup/VS28	VS28	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS28
+lookup/VS29	VS29	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS29
+lookup/VS30	VS30	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS30
+lookup/VS31	VS31	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS31
+lookup/VS32	VS32	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS32
+lookup/VS33	VS33	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS33
+lookup/VS34	VS34	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS34
+lookup/VS35	VS35	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS35
+lookup/VS36	VS36	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS36
+lookup/VS37	VS37	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS37
+lookup/VS38	VS38	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS38
+lookup/VS39	VS39	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS39
+lookup/VS40	VS40	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS40
+lookup/VS41	VS41	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS41
+lookup/VS42	VS42	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS42
+lookup/VS43	VS43	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS43
+lookup/VS44	VS44	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS44
+lookup/VS45	VS45	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS45
+lookup/VS46	VS46	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS46
+lookup/VS47	VS47	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS47
+lookup/VS48	VS48	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS48
+lookup/VS49	VS49	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS49
+lookup/VS50	VS50	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS50
+lookup/VS51	VS51	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS51
+lookup/VS52	VS52	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS52
+lookup/VS53	VS53	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS53
+lookup/VS54	VS54	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS54
+lookup/VS55	VS55	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS55
+lookup/VS56	VS56	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS56
+lookup/VS57	VS57	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS57
+lookup/VS58	VS58	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS58
+lookup/VS59	VS59	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS59
+lookup/VS60	VS60	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS60
+lookup/VS61	VS61	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS61
+lookup/VS62	VS62	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS62
+lookup/VS63	VS63	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS63
+lookup/VS64	VS64	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS64
+lookup/VS65	VS65	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS65
+lookup/VS66	VS66	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS66
+lookup/VS67	VS67	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS67
+lookup/VS68	VS68	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS68
+lookup/VS69	VS69	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS69
+lookup/VS70	VS70	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS70
+lookup/VS71	VS71	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS71
+lookup/VS72	VS72	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS72
+lookup/VS73	VS73	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS73
+lookup/VS74	VS74	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS74
+lookup/VS75	VS75	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS75
+lookup/VS76	VS76	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS76
+lookup/VS77	VS77	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS77
+lookup/VS78	VS78	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS78
+lookup/VS79	VS79	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS79
+lookup/VS80	VS80	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS80
+lookup/VS81	VS81	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS81
+lookup/VS82	VS82	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS82
+lookup/VS83	VS83	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS83
+lookup/VS84	VS84	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS84
+lookup/VS85	VS85	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS85
+lookup/VS86	VS86	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS86
+lookup/VS87	VS87	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS87
+lookup/VS88	VS88	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS88
+lookup/VS89	VS89	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS89
+lookup/VS90	VS90	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS90
+lookup/VS91	VS91	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS91
+lookup/VS92	VS92	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS92
+lookup/VS93	VS93	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS93
+lookup/VS94	VS94	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS94
+lookup/VS95	VS95	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS95
+lookup/VS96	VS96	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS96
+lookup/VS97	VS97	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS97
+lookup/VS98	VS98	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS98
+lookup/VS99	VS99	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS99
+lookup/VS100	VS100	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS100
+lookup/VS101	VS101	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS101
+lookup/VS102	VS102	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS102
+lookup/VS103	VS103	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS103
+lookup/VS104	VS104	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS104
+lookup/VS105	VS105	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS105
+lookup/VS106	VS106	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS106
+lookup/VS107	VS107	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS107
+lookup/VS108	VS108	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS108
+lookup/VS109	VS109	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS109
+lookup/VS110	VS110	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS110
+lookup/VS111	VS111	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS111
+lookup/VS112	VS112	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS112
+lookup/VS113	VS113	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS113
+lookup/VS114	VS114	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS114
+lookup/VS115	VS115	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS115
+lookup/VS116	VS116	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS116
+lookup/VS117	VS117	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS117
+lookup/VS118	VS118	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS118
+lookup/VS119	VS119	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS119
+lookup/VS120	VS120	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS120
+lookup/VS121	VS121	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS121
+lookup/VS122	VS122	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS122
+lookup/VS123	VS123	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS123
+lookup/VS124	VS124	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS124
+lookup/VS125	VS125	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS125
+lookup/VS126	VS126	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS126
+lookup/VS127	VS127	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS127
+lookup/VS128	VS128	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS128
+lookup/VS129	VS129	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS129
+lookup/VS130	VS130	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS130
+lookup/VS131	VS131	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS131
+lookup/VS132	VS132	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS132
+lookup/VS133	VS133	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS133
+lookup/VS134	VS134	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS134
+lookup/VS135	VS135	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS135
+lookup/VS136	VS136	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS136
+lookup/VS137	VS137	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS137
+lookup/VS138	VS138	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS138
+lookup/VS139	VS139	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS139
+lookup/VS140	VS140	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS140
+lookup/VS141	VS141	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS141
+lookup/VS142	VS142	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS142
+lookup/VS143	VS143	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS143
+lookup/VS144	VS144	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS144
+lookup/VS145	VS145	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS145
+lookup/VS146	VS146	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS146
+lookup/VS147	VS147	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS147
+lookup/VS148	VS148	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS148
+lookup/VS149	VS149	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS149
+lookup/VS150	VS150	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS150
+lookup/VS151	VS151	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS151
+lookup/VS152	VS152	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS152
+lookup/VS153	VS153	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS153
+lookup/VS154	VS154	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS154
+lookup/VS155	VS155	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS155
+lookup/VS156	VS156	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS156
+lookup/VS157	VS157	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS157
+lookup/VS158	VS158	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS158
+lookup/VS159	VS159	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS159
+lookup/VS160	VS160	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS160
+lookup/VS161	VS161	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS161
+lookup/VS162	VS162	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS162
+lookup/VS163	VS163	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS163
+lookup/VS164	VS164	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS164
+lookup/VS165	VS165	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS165
+lookup/VS166	VS166	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS166
+lookup/VS167	VS167	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS167
+lookup/VS168	VS168	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS168
+lookup/VS169	VS169	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS169
+lookup/VS170	VS170	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS170
+lookup/VS171	VS171	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS171
+lookup/VS172	VS172	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS172
+lookup/VS173	VS173	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS173
+lookup/VS174	VS174	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS174
+lookup/VS175	VS175	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS175
+lookup/VS176	VS176	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS176
+lookup/VS177	VS177	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS177
+lookup/VS178	VS178	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS178
+lookup/VS179	VS179	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS179
+lookup/VS180	VS180	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS180
+lookup/VS181	VS181	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS181
+lookup/VS182	VS182	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS182
+lookup/VS183	VS183	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS183
+lookup/VS184	VS184	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS184
+lookup/VS185	VS185	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS185
+lookup/VS186	VS186	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS186
+lookup/VS187	VS187	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS187
+lookup/VS188	VS188	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS188
+lookup/VS189	VS189	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS189
+lookup/VS190	VS190	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS190
+lookup/VS191	VS191	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS191
+lookup/VS192	VS192	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS192
+lookup/VS193	VS193	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS193
+lookup/VS194	VS194	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS194
+lookup/VS195	VS195	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS195
+lookup/VS196	VS196	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS196
+lookup/VS197	VS197	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS197
+lookup/VS198	VS198	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS198
+lookup/VS199	VS199	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS199
+lookup/VS200	VS200	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS200
+lookup/VS201	VS201	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS201
+lookup/VS202	VS202	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS202
+lookup/VS203	VS203	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS203
+lookup/VS204	VS204	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS204
+lookup/VS205	VS205	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS205
+lookup/VS206	VS206	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS206
+lookup/VS207	VS207	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS207
+lookup/VS208	VS208	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS208
+lookup/VS209	VS209	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS209
+lookup/VS210	VS210	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS210
+lookup/VS211	VS211	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS211
+lookup/VS212	VS212	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS212
+lookup/VS213	VS213	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS213
+lookup/VS214	VS214	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS214
+lookup/VS215	VS215	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS215
+lookup/VS216	VS216	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS216
+lookup/VS217	VS217	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS217
+lookup/VS218	VS218	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS218
+lookup/VS219	VS219	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS219
+lookup/VS220	VS220	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS220
+lookup/VS221	VS221	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS221
+lookup/VS222	VS222	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS222
+lookup/VS223	VS223	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS223
+lookup/VS224	VS224	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS224
+lookup/VS225	VS225	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS225
+lookup/VS226	VS226	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS226
+lookup/VS227	VS227	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS227
+lookup/VS228	VS228	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS228
+lookup/VS229	VS229	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS229
+lookup/VS230	VS230	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS230
+lookup/VS231	VS231	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS231
+lookup/VS232	VS232	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS232
+lookup/VS233	VS233	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS233
+lookup/VS234	VS234	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS234
+lookup/VS235	VS235	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS235
+lookup/VS236	VS236	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS236
+lookup/VS237	VS237	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS237
+lookup/VS238	VS238	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS238
+lookup/VS239	VS239	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS239
+lookup/VS240	VS240	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS240
+lookup/VS241	VS241	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS241
+lookup/VS242	VS242	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS242
+lookup/VS243	VS243	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS243
+lookup/VS244	VS244	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS244
+lookup/VS245	VS245	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS245
+lookup/VS246	VS246	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS246
+lookup/VS247	VS247	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS247
+lookup/VS248	VS248	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS248
+lookup/VS249	VS249	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS249
+lookup/VS250	VS250	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS250
+lookup/VS251	VS251	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS251
+lookup/VS252	VS252	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS252
+lookup/VS253	VS253	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS253
+lookup/VS254	VS254	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS254
+lookup/VS255	VS255	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS255
+lookup/VS256	VS256	\N	java.lang.IllegalArgumentException	Unrecognized character name :VS256
+lookup/null	null	0	\N	\N
+lookup/  NULL\t	  NULL\t	0	\N	\N
+lookup/CJK UNIFIED IDEOGRAPH-0	CJK UNIFIED IDEOGRAPH-0	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-0
+lookup/U+0	U+0	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+0
+lookup/character tabulation	character tabulation	9	\N	\N
+lookup/  CHARACTER TABULATION\t	  CHARACTER TABULATION\t	9	\N	\N
+lookup/CHARACTER_TABULATION	CHARACTER_TABULATION	\N	java.lang.IllegalArgumentException	Unrecognized character name :CHARACTER_TABULATION
+lookup/CHARACTER  TABULATION	CHARACTER  TABULATION	\N	java.lang.IllegalArgumentException	Unrecognized character name :CHARACTER  TABULATION
+lookup/CJK UNIFIED IDEOGRAPH-9	CJK UNIFIED IDEOGRAPH-9	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-9
+lookup/U+9	U+9	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+9
+lookup/CHARACTER 09	CHARACTER 09	\N	java.lang.IllegalArgumentException	Unrecognized character name :CHARACTER 09
+lookup/CHARACTER 9	CHARACTER 9	\N	java.lang.IllegalArgumentException	Unrecognized character name :CHARACTER 9
+lookup/CHARACTER A	CHARACTER A	\N	java.lang.IllegalArgumentException	Unrecognized character name :CHARACTER A
+lookup/LATIN CAPITAL LETTER A	LATIN CAPITAL LETTER A	41	\N	\N
+lookup/latin capital letter a	latin capital letter a	41	\N	\N
+lookup/  LATIN CAPITAL LETTER A\t	  LATIN CAPITAL LETTER A\t	41	\N	\N
+lookup/LATIN_CAPITAL_LETTER_A	LATIN_CAPITAL_LETTER_A	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN_CAPITAL_LETTER_A
+lookup/LATIN  CAPITAL  LETTER  A	LATIN  CAPITAL  LETTER  A	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN  CAPITAL  LETTER  A
+lookup/CJK UNIFIED IDEOGRAPH-41	CJK UNIFIED IDEOGRAPH-41	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-41
+lookup/U+41	U+41	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+41
+lookup/LATIN CAPITAL LETTER 041	LATIN CAPITAL LETTER 041	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER 041
+lookup/LATIN CAPITAL LETTER 41	LATIN CAPITAL LETTER 41	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER 41
+lookup/LATIN CAPITAL LETTER 42	LATIN CAPITAL LETTER 42	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER 42
+lookup/LATIN SMALL LETTER A	LATIN SMALL LETTER A	61	\N	\N
+lookup/latin small letter a	latin small letter a	61	\N	\N
+lookup/  LATIN SMALL LETTER A\t	  LATIN SMALL LETTER A\t	61	\N	\N
+lookup/LATIN_SMALL_LETTER_A	LATIN_SMALL_LETTER_A	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN_SMALL_LETTER_A
+lookup/LATIN  SMALL  LETTER  A	LATIN  SMALL  LETTER  A	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN  SMALL  LETTER  A
+lookup/CJK UNIFIED IDEOGRAPH-61	CJK UNIFIED IDEOGRAPH-61	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-61
+lookup/U+61	U+61	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+61
+lookup/LATIN SMALL LETTER 061	LATIN SMALL LETTER 061	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER 061
+lookup/LATIN SMALL LETTER 61	LATIN SMALL LETTER 61	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER 61
+lookup/LATIN SMALL LETTER 62	LATIN SMALL LETTER 62	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER 62
+lookup/NO-BREAK SPACE	NO-BREAK SPACE	A0	\N	\N
+lookup/no-break space	no-break space	A0	\N	\N
+lookup/  NO-BREAK SPACE\t	  NO-BREAK SPACE\t	A0	\N	\N
+lookup/NO-BREAK_SPACE	NO-BREAK_SPACE	\N	java.lang.IllegalArgumentException	Unrecognized character name :NO-BREAK_SPACE
+lookup/NO-BREAK  SPACE	NO-BREAK  SPACE	\N	java.lang.IllegalArgumentException	Unrecognized character name :NO-BREAK  SPACE
+lookup/CJK UNIFIED IDEOGRAPH-A0	CJK UNIFIED IDEOGRAPH-A0	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-A0
+lookup/U+A0	U+A0	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+A0
+lookup/NO-BREAK 0A0	NO-BREAK 0A0	\N	java.lang.IllegalArgumentException	Unrecognized character name :NO-BREAK 0A0
+lookup/NO-BREAK a0	NO-BREAK a0	\N	java.lang.IllegalArgumentException	Unrecognized character name :NO-BREAK A0
+lookup/NO-BREAK A1	NO-BREAK A1	\N	java.lang.IllegalArgumentException	Unrecognized character name :NO-BREAK A1
+lookup/LATIN SMALL LETTER SHARP S	LATIN SMALL LETTER SHARP S	DF	\N	\N
+lookup/latin small letter sharp s	latin small letter sharp s	DF	\N	\N
+lookup/  LATIN SMALL LETTER SHARP S\t	  LATIN SMALL LETTER SHARP S\t	DF	\N	\N
+lookup/LATIN_SMALL_LETTER_SHARP_S	LATIN_SMALL_LETTER_SHARP_S	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN_SMALL_LETTER_SHARP_S
+lookup/LATIN  SMALL  LETTER  SHARP  S	LATIN  SMALL  LETTER  SHARP  S	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN  SMALL  LETTER  SHARP  S
+lookup/CJK UNIFIED IDEOGRAPH-DF	CJK UNIFIED IDEOGRAPH-DF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-DF
+lookup/U+DF	U+DF	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+DF
+lookup/LATIN SMALL LETTER SHARP 0DF	LATIN SMALL LETTER SHARP 0DF	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER SHARP 0DF
+lookup/LATIN SMALL LETTER SHARP df	LATIN SMALL LETTER SHARP df	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER SHARP DF
+lookup/LATIN SMALL LETTER SHARP E0	LATIN SMALL LETTER SHARP E0	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER SHARP E0
+lookup/LATIN CAPITAL LETTER I WITH DOT ABOVE	LATIN CAPITAL LETTER I WITH DOT ABOVE	130	\N	\N
+lookup/latin capital letter i with dot above	latin capital letter i with dot above	130	\N	\N
+lookup/  LATIN CAPITAL LETTER I WITH DOT ABOVE\t	  LATIN CAPITAL LETTER I WITH DOT ABOVE\t	130	\N	\N
+lookup/LATIN_CAPITAL_LETTER_I_WITH_DOT_ABOVE	LATIN_CAPITAL_LETTER_I_WITH_DOT_ABOVE	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN_CAPITAL_LETTER_I_WITH_DOT_ABOVE
+lookup/LATIN  CAPITAL  LETTER  I  WITH  DOT  ABOVE	LATIN  CAPITAL  LETTER  I  WITH  DOT  ABOVE	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN  CAPITAL  LETTER  I  WITH  DOT  ABOVE
+lookup/CJK UNIFIED IDEOGRAPH-130	CJK UNIFIED IDEOGRAPH-130	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-130
+lookup/U+130	U+130	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+130
+lookup/LATIN CAPITAL LETTER I WITH DOT 0130	LATIN CAPITAL LETTER I WITH DOT 0130	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER I WITH DOT 0130
+lookup/LATIN CAPITAL LETTER I WITH DOT 130	LATIN CAPITAL LETTER I WITH DOT 130	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER I WITH DOT 130
+lookup/LATIN CAPITAL LETTER I WITH DOT 131	LATIN CAPITAL LETTER I WITH DOT 131	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN CAPITAL LETTER I WITH DOT 131
+lookup/GREEK CAPITAL LETTER SIGMA	GREEK CAPITAL LETTER SIGMA	3A3	\N	\N
+lookup/greek capital letter sigma	greek capital letter sigma	3A3	\N	\N
+lookup/  GREEK CAPITAL LETTER SIGMA\t	  GREEK CAPITAL LETTER SIGMA\t	3A3	\N	\N
+lookup/GREEK_CAPITAL_LETTER_SIGMA	GREEK_CAPITAL_LETTER_SIGMA	\N	java.lang.IllegalArgumentException	Unrecognized character name :GREEK_CAPITAL_LETTER_SIGMA
+lookup/GREEK  CAPITAL  LETTER  SIGMA	GREEK  CAPITAL  LETTER  SIGMA	\N	java.lang.IllegalArgumentException	Unrecognized character name :GREEK  CAPITAL  LETTER  SIGMA
+lookup/CJK UNIFIED IDEOGRAPH-3A3	CJK UNIFIED IDEOGRAPH-3A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-3A3
+lookup/U+3A3	U+3A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+3A3
+lookup/GREEK CAPITAL LETTER 03A3	GREEK CAPITAL LETTER 03A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :GREEK CAPITAL LETTER 03A3
+lookup/GREEK CAPITAL LETTER 3a3	GREEK CAPITAL LETTER 3a3	\N	java.lang.IllegalArgumentException	Unrecognized character name :GREEK CAPITAL LETTER 3A3
+lookup/GREEK CAPITAL LETTER 3A4	GREEK CAPITAL LETTER 3A4	\N	java.lang.IllegalArgumentException	Unrecognized character name :GREEK CAPITAL LETTER 3A4
+lookup/CJK UNIFIED IDEOGRAPHS 4E00	CJK UNIFIED IDEOGRAPHS 4E00	4E00	\N	\N
+lookup/cjk unified ideographs 4e00	cjk unified ideographs 4e00	4E00	\N	\N
+lookup/  CJK UNIFIED IDEOGRAPHS 4E00\t	  CJK UNIFIED IDEOGRAPHS 4E00\t	4E00	\N	\N
+lookup/CJK_UNIFIED_IDEOGRAPHS_4E00	CJK_UNIFIED_IDEOGRAPHS_4E00	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK_UNIFIED_IDEOGRAPHS_4E00
+lookup/CJK  UNIFIED  IDEOGRAPHS  4E00	CJK  UNIFIED  IDEOGRAPHS  4E00	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK  UNIFIED  IDEOGRAPHS  4E00
+lookup/CJK UNIFIED IDEOGRAPH-4E00	CJK UNIFIED IDEOGRAPH-4E00	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-4E00
+lookup/U+4E00	U+4E00	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+4E00
+lookup/CJK UNIFIED IDEOGRAPHS 04E00	CJK UNIFIED IDEOGRAPHS 04E00	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS 04E00
+lookup/CJK UNIFIED IDEOGRAPHS 4e00	CJK UNIFIED IDEOGRAPHS 4e00	4E00	\N	\N
+lookup/CJK UNIFIED IDEOGRAPHS 4E01	CJK UNIFIED IDEOGRAPHS 4E01	4E01	\N	\N
+lookup/CJK UNIFIED IDEOGRAPHS 9FFF	CJK UNIFIED IDEOGRAPHS 9FFF	9FFF	\N	\N
+lookup/cjk unified ideographs 9fff	cjk unified ideographs 9fff	9FFF	\N	\N
+lookup/  CJK UNIFIED IDEOGRAPHS 9FFF\t	  CJK UNIFIED IDEOGRAPHS 9FFF\t	9FFF	\N	\N
+lookup/CJK_UNIFIED_IDEOGRAPHS_9FFF	CJK_UNIFIED_IDEOGRAPHS_9FFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK_UNIFIED_IDEOGRAPHS_9FFF
+lookup/CJK  UNIFIED  IDEOGRAPHS  9FFF	CJK  UNIFIED  IDEOGRAPHS  9FFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK  UNIFIED  IDEOGRAPHS  9FFF
+lookup/CJK UNIFIED IDEOGRAPH-9FFF	CJK UNIFIED IDEOGRAPH-9FFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-9FFF
+lookup/U+9FFF	U+9FFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+9FFF
+lookup/CJK UNIFIED IDEOGRAPHS 09FFF	CJK UNIFIED IDEOGRAPHS 09FFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS 09FFF
+lookup/CJK UNIFIED IDEOGRAPHS 9fff	CJK UNIFIED IDEOGRAPHS 9fff	9FFF	\N	\N
+lookup/CJK UNIFIED IDEOGRAPHS A000	CJK UNIFIED IDEOGRAPHS A000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS A000
+lookup/HANGUL SYLLABLES AC00	HANGUL SYLLABLES AC00	AC00	\N	\N
+lookup/hangul syllables ac00	hangul syllables ac00	AC00	\N	\N
+lookup/  HANGUL SYLLABLES AC00\t	  HANGUL SYLLABLES AC00\t	AC00	\N	\N
+lookup/HANGUL_SYLLABLES_AC00	HANGUL_SYLLABLES_AC00	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL_SYLLABLES_AC00
+lookup/HANGUL  SYLLABLES  AC00	HANGUL  SYLLABLES  AC00	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL  SYLLABLES  AC00
+lookup/CJK UNIFIED IDEOGRAPH-AC00	CJK UNIFIED IDEOGRAPH-AC00	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-AC00
+lookup/U+AC00	U+AC00	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+AC00
+lookup/HANGUL SYLLABLES 0AC00	HANGUL SYLLABLES 0AC00	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL SYLLABLES 0AC00
+lookup/HANGUL SYLLABLES ac00	HANGUL SYLLABLES ac00	AC00	\N	\N
+lookup/HANGUL SYLLABLES AC01	HANGUL SYLLABLES AC01	AC01	\N	\N
+lookup/HANGUL SYLLABLES D7A3	HANGUL SYLLABLES D7A3	D7A3	\N	\N
+lookup/hangul syllables d7a3	hangul syllables d7a3	D7A3	\N	\N
+lookup/  HANGUL SYLLABLES D7A3\t	  HANGUL SYLLABLES D7A3\t	D7A3	\N	\N
+lookup/HANGUL_SYLLABLES_D7A3	HANGUL_SYLLABLES_D7A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL_SYLLABLES_D7A3
+lookup/HANGUL  SYLLABLES  D7A3	HANGUL  SYLLABLES  D7A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL  SYLLABLES  D7A3
+lookup/CJK UNIFIED IDEOGRAPH-D7A3	CJK UNIFIED IDEOGRAPH-D7A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-D7A3
+lookup/U+D7A3	U+D7A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+D7A3
+lookup/HANGUL SYLLABLES 0D7A3	HANGUL SYLLABLES 0D7A3	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL SYLLABLES 0D7A3
+lookup/HANGUL SYLLABLES d7a3	HANGUL SYLLABLES d7a3	D7A3	\N	\N
+lookup/HANGUL SYLLABLES D7A4	HANGUL SYLLABLES D7A4	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL SYLLABLES D7A4
+lookup/HIGH SURROGATES D800	HIGH SURROGATES D800	D800	\N	\N
+lookup/high surrogates d800	high surrogates d800	D800	\N	\N
+lookup/  HIGH SURROGATES D800\t	  HIGH SURROGATES D800\t	D800	\N	\N
+lookup/HIGH_SURROGATES_D800	HIGH_SURROGATES_D800	\N	java.lang.IllegalArgumentException	Unrecognized character name :HIGH_SURROGATES_D800
+lookup/HIGH  SURROGATES  D800	HIGH  SURROGATES  D800	\N	java.lang.IllegalArgumentException	Unrecognized character name :HIGH  SURROGATES  D800
+lookup/CJK UNIFIED IDEOGRAPH-D800	CJK UNIFIED IDEOGRAPH-D800	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-D800
+lookup/U+D800	U+D800	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+D800
+lookup/HIGH SURROGATES 0D800	HIGH SURROGATES 0D800	\N	java.lang.IllegalArgumentException	Unrecognized character name :HIGH SURROGATES 0D800
+lookup/HIGH SURROGATES d800	HIGH SURROGATES d800	D800	\N	\N
+lookup/HIGH SURROGATES D801	HIGH SURROGATES D801	D801	\N	\N
+lookup/LOW SURROGATES DFFF	LOW SURROGATES DFFF	DFFF	\N	\N
+lookup/low surrogates dfff	low surrogates dfff	DFFF	\N	\N
+lookup/  LOW SURROGATES DFFF\t	  LOW SURROGATES DFFF\t	DFFF	\N	\N
+lookup/LOW_SURROGATES_DFFF	LOW_SURROGATES_DFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :LOW_SURROGATES_DFFF
+lookup/LOW  SURROGATES  DFFF	LOW  SURROGATES  DFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :LOW  SURROGATES  DFFF
+lookup/CJK UNIFIED IDEOGRAPH-DFFF	CJK UNIFIED IDEOGRAPH-DFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-DFFF
+lookup/U+DFFF	U+DFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+DFFF
+lookup/LOW SURROGATES 0DFFF	LOW SURROGATES 0DFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :LOW SURROGATES 0DFFF
+lookup/LOW SURROGATES dfff	LOW SURROGATES dfff	DFFF	\N	\N
+lookup/LOW SURROGATES E000	LOW SURROGATES E000	\N	java.lang.IllegalArgumentException	Unrecognized character name :LOW SURROGATES E000
+lookup/PRIVATE USE AREA E000	PRIVATE USE AREA E000	E000	\N	\N
+lookup/private use area e000	private use area e000	E000	\N	\N
+lookup/  PRIVATE USE AREA E000\t	  PRIVATE USE AREA E000\t	E000	\N	\N
+lookup/PRIVATE_USE_AREA_E000	PRIVATE_USE_AREA_E000	\N	java.lang.IllegalArgumentException	Unrecognized character name :PRIVATE_USE_AREA_E000
+lookup/PRIVATE  USE  AREA  E000	PRIVATE  USE  AREA  E000	\N	java.lang.IllegalArgumentException	Unrecognized character name :PRIVATE  USE  AREA  E000
+lookup/CJK UNIFIED IDEOGRAPH-E000	CJK UNIFIED IDEOGRAPH-E000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-E000
+lookup/U+E000	U+E000	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+E000
+lookup/PRIVATE USE AREA 0E000	PRIVATE USE AREA 0E000	\N	java.lang.IllegalArgumentException	Unrecognized character name :PRIVATE USE AREA 0E000
+lookup/PRIVATE USE AREA e000	PRIVATE USE AREA e000	E000	\N	\N
+lookup/PRIVATE USE AREA E001	PRIVATE USE AREA E001	E001	\N	\N
+lookup/CJK COMPATIBILITY IDEOGRAPH-F900	CJK COMPATIBILITY IDEOGRAPH-F900	F900	\N	\N
+lookup/cjk compatibility ideograph-f900	cjk compatibility ideograph-f900	F900	\N	\N
+lookup/  CJK COMPATIBILITY IDEOGRAPH-F900\t	  CJK COMPATIBILITY IDEOGRAPH-F900\t	F900	\N	\N
+lookup/CJK_COMPATIBILITY_IDEOGRAPH-F900	CJK_COMPATIBILITY_IDEOGRAPH-F900	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK_COMPATIBILITY_IDEOGRAPH-F900
+lookup/CJK  COMPATIBILITY  IDEOGRAPH-F900	CJK  COMPATIBILITY  IDEOGRAPH-F900	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK  COMPATIBILITY  IDEOGRAPH-F900
+lookup/CJK UNIFIED IDEOGRAPH-F900	CJK UNIFIED IDEOGRAPH-F900	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-F900
+lookup/U+F900	U+F900	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+F900
+lookup/CJK COMPATIBILITY 0F900	CJK COMPATIBILITY 0F900	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK COMPATIBILITY 0F900
+lookup/CJK COMPATIBILITY f900	CJK COMPATIBILITY f900	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK COMPATIBILITY F900
+lookup/CJK COMPATIBILITY F901	CJK COMPATIBILITY F901	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK COMPATIBILITY F901
+lookup/  null\t	  null\t	0	\N	\N
+lookup/CJK UNIFIED IDEOGRAPH-FDD0	CJK UNIFIED IDEOGRAPH-FDD0	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-FDD0
+lookup/U+FDD0	U+FDD0	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+FDD0
+lookup/CJK UNIFIED IDEOGRAPH-FFFE	CJK UNIFIED IDEOGRAPH-FFFE	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-FFFE
+lookup/U+FFFE	U+FFFE	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+FFFE
+lookup/CJK UNIFIED IDEOGRAPH-FFFF	CJK UNIFIED IDEOGRAPH-FFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-FFFF
+lookup/U+FFFF	U+FFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+FFFF
+lookup/GRINNING FACE	GRINNING FACE	1F600	\N	\N
+lookup/grinning face	grinning face	1F600	\N	\N
+lookup/  GRINNING FACE\t	  GRINNING FACE\t	1F600	\N	\N
+lookup/GRINNING_FACE	GRINNING_FACE	\N	java.lang.IllegalArgumentException	Unrecognized character name :GRINNING_FACE
+lookup/GRINNING  FACE	GRINNING  FACE	\N	java.lang.IllegalArgumentException	Unrecognized character name :GRINNING  FACE
+lookup/CJK UNIFIED IDEOGRAPH-1F600	CJK UNIFIED IDEOGRAPH-1F600	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-1F600
+lookup/U+1F600	U+1F600	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+1F600
+lookup/GRINNING 01F600	GRINNING 01F600	\N	java.lang.IllegalArgumentException	Unrecognized character name :GRINNING 01F600
+lookup/GRINNING 1f600	GRINNING 1f600	\N	java.lang.IllegalArgumentException	Unrecognized character name :GRINNING 1F600
+lookup/GRINNING 1F601	GRINNING 1F601	\N	java.lang.IllegalArgumentException	Unrecognized character name :GRINNING 1F601
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION B 20000	CJK UNIFIED IDEOGRAPHS EXTENSION B 20000	20000	\N	\N
+lookup/cjk unified ideographs extension b 20000	cjk unified ideographs extension b 20000	20000	\N	\N
+lookup/  CJK UNIFIED IDEOGRAPHS EXTENSION B 20000\t	  CJK UNIFIED IDEOGRAPHS EXTENSION B 20000\t	20000	\N	\N
+lookup/CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B_20000	CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B_20000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B_20000
+lookup/CJK  UNIFIED  IDEOGRAPHS  EXTENSION  B  20000	CJK  UNIFIED  IDEOGRAPHS  EXTENSION  B  20000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK  UNIFIED  IDEOGRAPHS  EXTENSION  B  20000
+lookup/CJK UNIFIED IDEOGRAPH-20000	CJK UNIFIED IDEOGRAPH-20000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-20000
+lookup/U+20000	U+20000	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+20000
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION B 020000	CJK UNIFIED IDEOGRAPHS EXTENSION B 020000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS EXTENSION B 020000
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION B 20001	CJK UNIFIED IDEOGRAPHS EXTENSION B 20001	20001	\N	\N
+lookup/TANGUT 17000	TANGUT 17000	17000	\N	\N
+lookup/tangut 17000	tangut 17000	17000	\N	\N
+lookup/  TANGUT 17000\t	  TANGUT 17000\t	17000	\N	\N
+lookup/TANGUT_17000	TANGUT_17000	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT_17000
+lookup/TANGUT  17000	TANGUT  17000	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT  17000
+lookup/CJK UNIFIED IDEOGRAPH-17000	CJK UNIFIED IDEOGRAPH-17000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-17000
+lookup/U+17000	U+17000	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+17000
+lookup/TANGUT 017000	TANGUT 017000	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT 017000
+lookup/TANGUT 17001	TANGUT 17001	17001	\N	\N
+lookup/TANGUT COMPONENT-001	TANGUT COMPONENT-001	18800	\N	\N
+lookup/tangut component-001	tangut component-001	18800	\N	\N
+lookup/  TANGUT COMPONENT-001\t	  TANGUT COMPONENT-001\t	18800	\N	\N
+lookup/TANGUT_COMPONENT-001	TANGUT_COMPONENT-001	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT_COMPONENT-001
+lookup/TANGUT  COMPONENT-001	TANGUT  COMPONENT-001	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT  COMPONENT-001
+lookup/CJK UNIFIED IDEOGRAPH-18800	CJK UNIFIED IDEOGRAPH-18800	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-18800
+lookup/U+18800	U+18800	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+18800
+lookup/TANGUT 018800	TANGUT 018800	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT 018800
+lookup/TANGUT 18800	TANGUT 18800	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT 18800
+lookup/TANGUT 18801	TANGUT 18801	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT 18801
+lookup/NUSHU CHARACTER-1B170	NUSHU CHARACTER-1B170	1B170	\N	\N
+lookup/nushu character-1b170	nushu character-1b170	1B170	\N	\N
+lookup/  NUSHU CHARACTER-1B170\t	  NUSHU CHARACTER-1B170\t	1B170	\N	\N
+lookup/NUSHU_CHARACTER-1B170	NUSHU_CHARACTER-1B170	\N	java.lang.IllegalArgumentException	Unrecognized character name :NUSHU_CHARACTER-1B170
+lookup/NUSHU  CHARACTER-1B170	NUSHU  CHARACTER-1B170	\N	java.lang.IllegalArgumentException	Unrecognized character name :NUSHU  CHARACTER-1B170
+lookup/CJK UNIFIED IDEOGRAPH-1B170	CJK UNIFIED IDEOGRAPH-1B170	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-1B170
+lookup/U+1B170	U+1B170	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+1B170
+lookup/NUSHU 01B170	NUSHU 01B170	\N	java.lang.IllegalArgumentException	Unrecognized character name :NUSHU 01B170
+lookup/NUSHU 1b170	NUSHU 1b170	\N	java.lang.IllegalArgumentException	Unrecognized character name :NUSHU 1B170
+lookup/NUSHU 1B171	NUSHU 1B171	\N	java.lang.IllegalArgumentException	Unrecognized character name :NUSHU 1B171
+lookup/LANGUAGE TAG	LANGUAGE TAG	E0001	\N	\N
+lookup/language tag	language tag	E0001	\N	\N
+lookup/  LANGUAGE TAG\t	  LANGUAGE TAG\t	E0001	\N	\N
+lookup/LANGUAGE_TAG	LANGUAGE_TAG	\N	java.lang.IllegalArgumentException	Unrecognized character name :LANGUAGE_TAG
+lookup/LANGUAGE  TAG	LANGUAGE  TAG	\N	java.lang.IllegalArgumentException	Unrecognized character name :LANGUAGE  TAG
+lookup/CJK UNIFIED IDEOGRAPH-E0001	CJK UNIFIED IDEOGRAPH-E0001	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-E0001
+lookup/U+E0001	U+E0001	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+E0001
+lookup/LANGUAGE 0E0001	LANGUAGE 0E0001	\N	java.lang.IllegalArgumentException	Unrecognized character name :LANGUAGE 0E0001
+lookup/LANGUAGE e0001	LANGUAGE e0001	\N	java.lang.IllegalArgumentException	Unrecognized character name :LANGUAGE E0001
+lookup/LANGUAGE E0002	LANGUAGE E0002	\N	java.lang.IllegalArgumentException	Unrecognized character name :LANGUAGE E0002
+lookup/SUPPLEMENTARY PRIVATE USE AREA A F0000	SUPPLEMENTARY PRIVATE USE AREA A F0000	F0000	\N	\N
+lookup/supplementary private use area a f0000	supplementary private use area a f0000	F0000	\N	\N
+lookup/  SUPPLEMENTARY PRIVATE USE AREA A F0000\t	  SUPPLEMENTARY PRIVATE USE AREA A F0000\t	F0000	\N	\N
+lookup/SUPPLEMENTARY_PRIVATE_USE_AREA_A_F0000	SUPPLEMENTARY_PRIVATE_USE_AREA_A_F0000	\N	java.lang.IllegalArgumentException	Unrecognized character name :SUPPLEMENTARY_PRIVATE_USE_AREA_A_F0000
+lookup/SUPPLEMENTARY  PRIVATE  USE  AREA  A  F0000	SUPPLEMENTARY  PRIVATE  USE  AREA  A  F0000	\N	java.lang.IllegalArgumentException	Unrecognized character name :SUPPLEMENTARY  PRIVATE  USE  AREA  A  F0000
+lookup/CJK UNIFIED IDEOGRAPH-F0000	CJK UNIFIED IDEOGRAPH-F0000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-F0000
+lookup/U+F0000	U+F0000	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+F0000
+lookup/SUPPLEMENTARY PRIVATE USE AREA A 0F0000	SUPPLEMENTARY PRIVATE USE AREA A 0F0000	\N	java.lang.IllegalArgumentException	Unrecognized character name :SUPPLEMENTARY PRIVATE USE AREA A 0F0000
+lookup/SUPPLEMENTARY PRIVATE USE AREA A f0000	SUPPLEMENTARY PRIVATE USE AREA A f0000	F0000	\N	\N
+lookup/SUPPLEMENTARY PRIVATE USE AREA A F0001	SUPPLEMENTARY PRIVATE USE AREA A F0001	F0001	\N	\N
+lookup/CJK UNIFIED IDEOGRAPH-10FFFF	CJK UNIFIED IDEOGRAPH-10FFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-10FFFF
+lookup/U+10FFFF	U+10FFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+10FFFF
+lookup/CJK UNIFIED IDEOGRAPH-378	CJK UNIFIED IDEOGRAPH-378	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-378
+lookup/U+378	U+378	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+378
+lookup/CJK UNIFIED IDEOGRAPH-2FFFF	CJK UNIFIED IDEOGRAPH-2FFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-2FFFF
+lookup/U+2FFFF	U+2FFFF	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+2FFFF
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION G 30000	CJK UNIFIED IDEOGRAPHS EXTENSION G 30000	30000	\N	\N
+lookup/cjk unified ideographs extension g 30000	cjk unified ideographs extension g 30000	30000	\N	\N
+lookup/  CJK UNIFIED IDEOGRAPHS EXTENSION G 30000\t	  CJK UNIFIED IDEOGRAPHS EXTENSION G 30000\t	30000	\N	\N
+lookup/CJK_UNIFIED_IDEOGRAPHS_EXTENSION_G_30000	CJK_UNIFIED_IDEOGRAPHS_EXTENSION_G_30000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK_UNIFIED_IDEOGRAPHS_EXTENSION_G_30000
+lookup/CJK  UNIFIED  IDEOGRAPHS  EXTENSION  G  30000	CJK  UNIFIED  IDEOGRAPHS  EXTENSION  G  30000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK  UNIFIED  IDEOGRAPHS  EXTENSION  G  30000
+lookup/CJK UNIFIED IDEOGRAPH-30000	CJK UNIFIED IDEOGRAPH-30000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-30000
+lookup/U+30000	U+30000	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+30000
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION G 030000	CJK UNIFIED IDEOGRAPHS EXTENSION G 030000	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS EXTENSION G 030000
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION G 30001	CJK UNIFIED IDEOGRAPHS EXTENSION G 30001	30001	\N	\N
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION H 31350	CJK UNIFIED IDEOGRAPHS EXTENSION H 31350	31350	\N	\N
+lookup/cjk unified ideographs extension h 31350	cjk unified ideographs extension h 31350	31350	\N	\N
+lookup/  CJK UNIFIED IDEOGRAPHS EXTENSION H 31350\t	  CJK UNIFIED IDEOGRAPHS EXTENSION H 31350\t	31350	\N	\N
+lookup/CJK_UNIFIED_IDEOGRAPHS_EXTENSION_H_31350	CJK_UNIFIED_IDEOGRAPHS_EXTENSION_H_31350	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK_UNIFIED_IDEOGRAPHS_EXTENSION_H_31350
+lookup/CJK  UNIFIED  IDEOGRAPHS  EXTENSION  H  31350	CJK  UNIFIED  IDEOGRAPHS  EXTENSION  H  31350	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK  UNIFIED  IDEOGRAPHS  EXTENSION  H  31350
+lookup/CJK UNIFIED IDEOGRAPH-31350	CJK UNIFIED IDEOGRAPH-31350	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPH-31350
+lookup/U+31350	U+31350	\N	java.lang.IllegalArgumentException	Unrecognized character name :U+31350
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION H 031350	CJK UNIFIED IDEOGRAPHS EXTENSION H 031350	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS EXTENSION H 031350
+lookup/CJK UNIFIED IDEOGRAPHS EXTENSION H 31351	CJK UNIFIED IDEOGRAPHS EXTENSION H 31351	31351	\N	\N
+lookup/HANGUL SYLLABLE GA	HANGUL SYLLABLE GA	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL SYLLABLE GA
+lookup/HANGUL SYLLABLE GAG	HANGUL SYLLABLE GAG	\N	java.lang.IllegalArgumentException	Unrecognized character name :HANGUL SYLLABLE GAG
+lookup/ LATIN SMALL LETTER A 	 LATIN SMALL LETTER A 	61	\N	\N
+lookup/LATIN SMALL LETTER  A	LATIN SMALL LETTER  A	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER  A
+lookup/SPACE	SPACE	20	\N	\N
+lookup/LINE FEED (LF)	LINE FEED (LF)	A	\N	\N
+lookup/BELL	BELL	1F514	\N	\N
+lookup/TANGUT IDEOGRAPH-17000	TANGUT IDEOGRAPH-17000	\N	java.lang.IllegalArgumentException	Unrecognized character name :TANGUT IDEOGRAPH-17000
+lookup/KHITAN SMALL SCRIPT CHARACTER-18B00	KHITAN SMALL SCRIPT CHARACTER-18B00	18B00	\N	\N
+lookup/CJK UNIFIED IDEOGRAPHS  4E00	CJK UNIFIED IDEOGRAPHS  4E00	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS  4E00
+lookup/CJK UNIFIED IDEOGRAPHS 3400	CJK UNIFIED IDEOGRAPHS 3400	\N	java.lang.IllegalArgumentException	Unrecognized character name :CJK UNIFIED IDEOGRAPHS 3400
+lookup/		\N	java.lang.IllegalArgumentException	Unrecognized character name :
+lookup/ 	 	\N	java.lang.IllegalArgumentException	Unrecognized character name :
+lookup/A	A	\N	java.lang.IllegalArgumentException	Unrecognized character name :A
+lookup/latin capital letter \u0131 with dot above	latin capital letter \u0131 with dot above	130	\N	\N
+lookup/latin small letter sharp \u00DF	latin small letter sharp \u00DF	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN SMALL LETTER SHARP SS
+lookup/\u017FPACE	\u017FPACE	20	\N	\N
+lookup/LATIN SMALL LETTER LONG S	LATIN SMALL LETTER LONG S	17F	\N	\N
+lookup/EMOJI MODIFIER FITZPATRICK TYPE-1-2	EMOJI MODIFIER FITZPATRICK TYPE-1-2	1F3FB	\N	\N
+lookup/BASIC LATIN 41	BASIC LATIN 41	\N	java.lang.IllegalArgumentException	Unrecognized character name :BASIC LATIN 41
+lookup/BASIC LATIN 0041	BASIC LATIN 0041	\N	java.lang.IllegalArgumentException	Unrecognized character name :BASIC LATIN 0041
+lookup/LATIN 1 SUPPLEMENT A0	LATIN 1 SUPPLEMENT A0	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN 1 SUPPLEMENT A0
+lookup/LATIN-1 SUPPLEMENT A0	LATIN-1 SUPPLEMENT A0	\N	java.lang.IllegalArgumentException	Unrecognized character name :LATIN-1 SUPPLEMENT A0
+lookup/SUPPLEMENTARY PRIVATE USE AREA-A F0000	SUPPLEMENTARY PRIVATE USE AREA-A F0000	\N	java.lang.IllegalArgumentException	Unrecognized character name :SUPPLEMENTARY PRIVATE USE AREA-A F0000
+# end: 749

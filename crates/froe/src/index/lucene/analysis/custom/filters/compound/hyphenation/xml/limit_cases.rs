@@ -63,6 +63,7 @@ fn outcome(bytes: &[u8]) -> String {
         }
         Err(XmlError::Handler(exception)) => format!("handler: {exception}"),
         Err(XmlError::Unsupported(what)) => format!("unsupported: {}", what.0),
+        Err(XmlError::Undecidable(_, what)) => format!("unsupported: {what}"),
         Err(XmlError::Rerun) => "rerun".to_owned(),
     };
     format!("s={};c={}|{outcome}", handler.starts, handler.characters)
@@ -146,6 +147,11 @@ fn nodes_are_counted_where_the_image_counts_them() {
 #[test]
 fn an_entity_value_the_stream_ends_in_fails_where_the_image_does() {
     with_lowered(|| compare("wp13-jdk-xml/literal-end.tsv.gz", &|_| false));
+}
+
+#[test]
+fn limits_trip_where_the_image_does_at_every_load_alignment() {
+    with_lowered(|| compare("wp13-jdk-xml/align.tsv.gz", &|_| false));
 }
 
 #[test]

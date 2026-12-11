@@ -26,7 +26,9 @@ use super::java_pattern::{MatchedText, factory_pattern, matcher_failure};
 fn configuration(error: AnalysisError) -> JavaException {
     match error {
         AnalysisError::Java(exception) => exception,
-        AnalysisError::Unsupported(reason) => JavaException::refusal(reason),
+        AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason) => {
+            JavaException::refusal(reason)
+        }
     }
 }
 

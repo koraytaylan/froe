@@ -767,7 +767,9 @@ the classic chain before it yields no empty term in the image (`'s`,
 
 ## 5. What the port refuses
 
-The port reports `AnalysisError::Unsupported` rather than guess. A
+The port reports `AnalysisError::Unsupported` rather than guess, or
+`AnalysisError::Undecidable` when it names the deciding cause (an odd
+UCS-2 grammar's last byte: `Undecidable::JvmHistory`). A
 content edit or reindex refuses it as `R-hyphenation-xml` when a
 hyphenation grammar's XML is the cause, and as `R-analysis-undecidable`
 otherwise — every other case below is decided: it depends on the

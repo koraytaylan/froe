@@ -66,7 +66,9 @@ fn outcome(grammar: &str) -> String {
                 String::from_utf16_lossy(&units)
             )
         }
-        Err(AnalysisError::Unsupported(what)) => format!("unsupported: {what}"),
+        Err(AnalysisError::Unsupported(what) | AnalysisError::Undecidable(_, what)) => {
+            format!("unsupported: {what}")
+        }
     }
 }
 
