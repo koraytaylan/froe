@@ -1,0 +1,4 @@
+# The query texts and Java's exception messages are byte-exact data: an
+# empty or blank text and a message that ends in a space end a row in
+# whitespace, so `git diff --check` must not judge them.
+*.tsv -whitespace

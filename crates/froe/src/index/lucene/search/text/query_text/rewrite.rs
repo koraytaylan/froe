@@ -8,15 +8,16 @@
 //! query otherwise; `IndexSearcher.rewrite` repeats it until a step returns
 //! `this`. [`rewrite_once`] answers `None` for `this`, and [`rewrite`] loops
 //! the same way. The multi-term classes (`Prefix`, `Wildcard`, `TermRange`,
-//! `NumericRange`, `Fuzzy`) rewrite against the reader's terms (QI §5.6);
+//! `NumericRange`, `Fuzzy`, `Regexp`) rewrite against the reader's terms
+//! (QI §5.6);
 //! the caller supplies that step as a [`MultiTermRewrite`] hook, and
 //! [`keep_multi_term`] is the hook with no reader.
 
 use crate::index::lucene::search::api::{ConstantScoreInner, Occur, Query, SearchError};
 
 /// One `MultiTermQuery.rewrite(reader)` step for a `Prefix`, `Wildcard`,
-/// `TermRange`, `NumericRange` or `Fuzzy` query: `Ok(None)` when it returns
-/// the query itself.
+/// `TermRange`, `NumericRange`, `Fuzzy` or `Regexp` query: `Ok(None)` when
+/// it returns the query itself.
 pub(crate) type MultiTermRewrite<'a> = dyn FnMut(&Query) -> Result<Option<Query>, SearchError> + 'a;
 
 /// The multi-term hook that leaves every multi-term query as it is.
@@ -118,7 +119,8 @@ pub(crate) fn rewrite_once(
         | Query::Wildcard { .. }
         | Query::TermRange { .. }
         | Query::NumericRange { .. }
-        | Query::Fuzzy { .. } => multi_term(query),
+        | Query::Fuzzy { .. }
+        | Query::Regexp { .. } => multi_term(query),
         Query::Term { .. }
         | Query::MatchAll { .. }
         | Query::ConstantScore {
@@ -151,6 +153,7 @@ fn set_boost(query: &mut Query, value: f32) {
         | Query::TermRange { boost, .. }
         | Query::NumericRange { boost, .. }
         | Query::Fuzzy { boost, .. }
+        | Query::Regexp { boost, .. }
         | Query::MatchAll { boost }
         | Query::ConstantScore { boost, .. }
         | Query::MoreLikeThis { boost, .. } => *boost = value,
@@ -384,6 +387,17 @@ mod tests {
         let rewritten = rewrite(query, &mut hook).expect("the hook succeeds");
         assert_eq!(seen, vec![prefix]);
         assert_eq!(query_to_string(&rewritten), "+f:expanded +f:b");
+        // `RegexpQuery` is a multi-term query too.
+        let regexp = Query::Regexp {
+            term: term("f", "a.*"),
+            boost: 1.0,
+        };
+        let mut expand = |_: &Query| Ok(Some(tq("expanded", 1.0)));
+        assert_eq!(
+            rewrite(regexp.clone(), &mut expand).expect("the hook succeeds"),
+            tq("expanded", 1.0)
+        );
+        assert_eq!(once(&regexp), None);
         let mut failing = |_: &Query| Err(SearchError::TooManyClauses);
         let failed = rewrite(
             Query::Wildcard {

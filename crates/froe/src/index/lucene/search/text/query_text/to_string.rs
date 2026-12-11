@@ -86,6 +86,15 @@ fn write_field(out: &mut String, own: &str, field: &str) {
     }
 }
 
+/// `RegexpQuery.toString(field)`: the expression between slashes.
+fn write_regexp(out: &mut String, term: &Term, boost: f32, field: &str) {
+    write_field(out, &term.field, field);
+    out.push('/');
+    out.push_str(&term_text(&term.bytes));
+    out.push('/');
+    out.push_str(&boost_suffix(boost));
+}
+
 fn write_query(out: &mut String, query: &Query, field: &str) {
     match query {
         // `TermQuery` and `WildcardQuery` (whose term is the pattern).
@@ -168,6 +177,7 @@ fn write_query(out: &mut String, query: &Query, field: &str) {
             let _ = write!(out, "{max_edits}");
             out.push_str(&boost_suffix(*boost));
         }
+        Query::Regexp { term, boost } => write_regexp(out, term, *boost, field),
         Query::MatchAll { boost } => {
             out.push_str("*:*");
             out.push_str(&boost_suffix(*boost));
@@ -393,6 +403,7 @@ mod tests {
             | Query::TermRange { boost, .. }
             | Query::NumericRange { boost, .. }
             | Query::Fuzzy { boost, .. }
+            | Query::Regexp { boost, .. }
             | Query::MatchAll { boost }
             | Query::ConstantScore { boost, .. }
             | Query::MoreLikeThis { boost, .. } => *boost = value,
@@ -637,6 +648,17 @@ mod tests {
         };
         assert_eq!(query_to_string(&fuzzy), "f:abc~2");
         assert_eq!(to_string(&fuzzy, "f"), "abc~2");
+        // `RegexpQuery.toString`, as the image prints the classic and
+        // standard parsers' `/ab\/c/`.
+        let regexp = Query::Regexp {
+            term: term(":fulltext", "ab\\/c"),
+            boost: 1.0,
+        };
+        assert_eq!(query_to_string(&regexp), ":fulltext:/ab\\/c/");
+        assert_eq!(
+            to_string(&boosted(regexp, 2.0), ":fulltext"),
+            "/ab\\/c/^2.0"
+        );
     }
 
     #[test]
