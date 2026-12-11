@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::auxiliary::excerpt'
-status: planned
-merged_as: ""
+status: done
+merged_as: "e2c03435"
 ---
 # Return Lucene Excerpts
 
