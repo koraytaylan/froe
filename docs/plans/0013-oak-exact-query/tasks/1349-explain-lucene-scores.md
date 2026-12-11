@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::scoring::searcher'
-status: planned
-merged_as: ""
+status: done
+merged_as: "63bbcd75"
 ---
 # Explain Lucene Scores
 
