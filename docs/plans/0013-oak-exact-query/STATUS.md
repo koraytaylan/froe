@@ -68,6 +68,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - `java_log` is correctly rounded. Every idf with `maxDoc ≤ 30000` is insensitive to a 1-ulp log difference. The one sensitive pair found in 2×10^8 random draws agrees with the image.
     - Residual for 1375: record any JVM `Math.log` result that differs from the correct rounding (QI §5.14).
     - The `boolean` and `search` vector rows over `lucene-scoring-index.txt` are ready for 1346, 1347 and 1348.
+  - **From 1310 (`46c0fa45`):** `LuceneHit` and `LuceneFeature` are frozen. They differ from the § Interfaces sketch (for 1375's review):
+    - **Hook arguments:** the hooks take the searcher's `leaves` (an `Option` on `query`, where `None` is the EXPLAIN null reader). They take the filter from `plan.filter`.
+    - **Defaults:** every hook except `wants` defaults to a no-op.
+    - **`summarize`:** it takes the query, because facets count over every match.
+    - **Errors:** an `Err` from `query`/`virtual_rows` becomes "no rows" in the cursor, as `loadDocs` catches it.
+    - **Owners:** 1357 owns `oak:scoreExplanation`. 1362 opens `:suggest-data` itself.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
