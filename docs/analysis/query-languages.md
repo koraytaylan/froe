@@ -1696,8 +1696,11 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
 
 * **JVM default locale** — `toLowerCase()`/`toUpperCase()` in `LOWER`/`UPPER`
   evaluation and `FullTextTerm` filtering (Turkish dotless `i` is the classic
-  divergence). The image runs the Docker default (`en`/POSIX); froe assumes a
-  root locale.
+  divergence). The pinned image's JVM reports `en_US` (`LANG`/`LC_ALL=
+  en_US.UTF-8`; probed as the `sling` user, task 1349 of plan 0013), whose
+  case mappings are the locale-independent ones `Locale.ROOT` uses (the JDK
+  documents locale-specific mappings only for Turkish, Azeri and
+  Lithuanian); froe assumes it. The default time zone is `Etc/UTC`.
 * **Runtime toggles** — the five `FT_OAK-*` features (§2.1) can be flipped at
   runtime through the `FeatureToggle` service, and `QueryEngineSettingsMBean`
   (JMX) can change `limitReads`, `limitInMemory`, `failTraversal`,
