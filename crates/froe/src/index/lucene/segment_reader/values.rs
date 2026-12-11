@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use super::SegmentFiles;
 use super::bytes::{ByteInput, packed_length, unpack, zig_zag_decode};
-use crate::error::Result;
+use crate::error::{Error, Result};
+use crate::index::lucene::search::api::{NumericValues, SearchError};
+use crate::index::lucene::search::reader::doc_values::NormsReader;
 
 /// One field's doc values, one entry per document of the segment.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,12 +35,6 @@ const BINARY_PREFIX_COMPRESSED: i32 = 2;
 
 const SORTED_SET_WITH_ADDRESSES: i32 = 0;
 const SORTED_SET_SINGLE_VALUED_SORTED: i32 = 1;
-
-/// `Lucene42NormsConsumer` entry types.
-const NORMS_DELTA: u8 = 0;
-const NORMS_TABLE: u8 = 1;
-const NORMS_UNCOMPRESSED: u8 = 2;
-const NORMS_GCD: u8 = 3;
 
 /// A numeric entry of `.dvm`.
 struct NumericEntry {
@@ -69,6 +65,12 @@ struct BinaryEntry {
 impl SegmentFiles {
     /// Every field's norm byte per document, by field number.
     ///
+    /// Decoded by the search reader's `Lucene42` norms producer, which
+    /// reads every format the norms consumer writes — `UNCOMPRESSED`, and
+    /// the `TABLE_COMPRESSED`, `DELTA_COMPRESSED` and `GCD_COMPRESSED` a
+    /// Lucene-written index may hold, each with its packed-integer version
+    /// from `.nvm` (§8.2).
+    ///
     /// # Errors
     ///
     /// A malformed `.nvm` or `.nvd`.
@@ -77,67 +79,24 @@ impl SegmentFiles {
         let (Some(meta), Some(data)) = (self.file("nvm"), self.file("nvd")) else {
             return Ok(norms);
         };
-        let mut metadata = ByteInput::new(meta.0, meta.1);
-        metadata.header("Lucene41NormsMetadata", 0, 1)?;
-        let mut input = ByteInput::new(data.0, data.1);
-        input.header("Lucene41NormsData", 0, 1)?;
-        let count = usize::try_from(self.document_count).unwrap_or(0);
-        loop {
-            let number = metadata.vint()?;
-            if number == -1 {
-                break;
-            }
-            let kind = metadata.byte()?;
-            if kind != NUMERIC {
-                return Err(metadata.malformed(format!("norms entry type {kind}")));
-            }
-            let offset =
-                usize::try_from(metadata.long()?).map_err(|_| metadata.malformed("offset"))?;
-            let format = metadata.byte()?;
-            input.seek(offset)?;
-            let values: Vec<i64> = match format {
-                NORMS_UNCOMPRESSED => input
-                    .take(count)?
-                    .iter()
-                    .map(|byte| i64::from(*byte as i8))
-                    .collect(),
-                NORMS_TABLE => {
-                    let size = input.length_vint()?;
-                    let mut table = Vec::with_capacity(size);
-                    for _ in 0..size {
-                        table.push(input.long()?);
-                    }
-                    let _packed_version = input.vint()?;
-                    let packed_format = input.vint()?;
-                    let bits = u32::try_from(input.vint()?).unwrap_or(0);
-                    if packed_format != 0 {
-                        return Err(input.malformed("a norms table packed other than PACKED"));
-                    }
-                    let bytes = input.take(packed_length(count, bits))?;
-                    unpack(bytes, count, bits)
-                        .into_iter()
-                        .map(|ordinal| table.get(ordinal as usize).copied().unwrap_or(0))
-                        .collect()
-                }
-                NORMS_DELTA | NORMS_GCD => {
-                    let (minimum, divisor) = if format == NORMS_GCD {
-                        (input.long()?, input.long()?)
-                    } else {
-                        (0, 1)
-                    };
-                    let _packed_version = input.vint()?;
-                    let block_size = input.length_vint()?;
-                    block_packed(&mut input, count, block_size)?
-                        .into_iter()
-                        .map(|value| minimum + value * divisor)
-                        .collect()
-                }
-                other => return Err(metadata.malformed(format!("norms format {other}"))),
-            };
-            norms.insert(
-                number,
-                values.into_iter().map(|value| value as u8).collect(),
-            );
+        let failure = |error: SearchError| Error::InvalidFormat {
+            details: error.to_string(),
+        };
+        let reader = NormsReader::read(
+            meta.0,
+            meta.1,
+            data.0.to_owned(),
+            data.1.to_vec(),
+            self.document_count,
+        )
+        .map_err(failure)?;
+        for number in reader.field_numbers() {
+            let values = reader.field_norms(number).map_err(failure)?;
+            let bytes = (0..self.document_count)
+                .map(|document| values.get(document).map(|value| value as u8))
+                .collect::<std::result::Result<Vec<u8>, SearchError>>()
+                .map_err(failure)?;
+            norms.insert(number, bytes);
         }
         Ok(norms)
     }
@@ -486,4 +445,104 @@ fn monotonic(input: &mut ByteInput<'_>, count: usize, block_size: usize) -> Resu
         }
     }
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::SegmentFiles;
+    use crate::index::lucene::codec::data_output::CodecOutput;
+    use crate::index::lucene::codec::packed::{
+        write_block_packed, write_packed, write_packed_single_block,
+    };
+
+    /// `TABLE_COMPRESSED` (with `PACKED` and `PACKED_SINGLE_BLOCK`
+    /// ordinals), `DELTA_COMPRESSED` and `GCD_COMPRESSED` norms, which a
+    /// Lucene-written index can hold: `Lucene42NormsConsumer` writes each
+    /// one's packed-integer version in `.nvm` after the format byte, never
+    /// in `.nvd` (§8.2), and a merge reads them back through here.
+    #[test]
+    fn compressed_norms_take_their_packed_version_from_the_metadata() {
+        let documents = 5000usize;
+        let table = [-3i64, 5, 100, 7, 120];
+        let ordinals: Vec<u64> = (0..documents)
+            .map(|doc| (doc * 3 % table.len()) as u64)
+            .collect();
+        let deltas: Vec<i64> = (0..documents)
+            .map(|doc| (doc as i64 * 7 % 221) - 100)
+            .collect();
+        let quotients: Vec<i64> = (0..documents).map(|doc| (doc % 15) as i64).collect();
+        let (minimum, multiplier) = (4i64, 8i64);
+
+        let mut data = CodecOutput::new(Vec::new());
+        data.write_header("Lucene41NormsData", 1).expect("header");
+        let mut meta = CodecOutput::new(Vec::new());
+        meta.write_header("Lucene41NormsMetadata", 1)
+            .expect("header");
+        let entry = |meta: &mut CodecOutput<Vec<u8>>, number: i32, at: u64, format: u8| {
+            meta.write_vint(number).expect("number");
+            meta.write_byte(0).expect("NUMBER");
+            meta.write_long(at as i64).expect("offset");
+            meta.write_byte(format).expect("format");
+            meta.write_vint(1).expect("packed version");
+        };
+        let table_head = |data: &mut CodecOutput<Vec<u8>>, format: i32, bits: i32| {
+            data.write_vint(table.len() as i32).expect("size");
+            for value in table {
+                data.write_long(value).expect("a table value");
+            }
+            data.write_vint(format).expect("format id");
+            data.write_vint(bits).expect("bits");
+        };
+        // Field 0: TABLE_COMPRESSED (1), PACKED ordinals of 3 bits.
+        entry(&mut meta, 0, data.position(), 1);
+        table_head(&mut data, 0, 3);
+        write_packed(&mut data, &ordinals, 3).expect("ordinals");
+        // Field 1: TABLE_COMPRESSED, PACKED_SINGLE_BLOCK ordinals of 4 bits.
+        entry(&mut meta, 1, data.position(), 1);
+        table_head(&mut data, 1, 4);
+        write_packed_single_block(&mut data, &ordinals, 4).expect("ordinals");
+        // Field 2: DELTA_COMPRESSED (0).
+        entry(&mut meta, 2, data.position(), 0);
+        data.write_vint(4096).expect("block size");
+        for block in deltas.chunks(4096) {
+            write_block_packed(&mut data, block).expect("a block");
+        }
+        // Field 3: GCD_COMPRESSED (3).
+        entry(&mut meta, 3, data.position(), 3);
+        data.write_long(minimum).expect("minimum");
+        data.write_long(multiplier).expect("multiplier");
+        data.write_vint(4096).expect("block size");
+        for block in quotients.chunks(4096) {
+            write_block_packed(&mut data, block).expect("a block");
+        }
+        meta.write_vint(-1).expect("end");
+
+        let segment = SegmentFiles {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            document_count: documents as i32,
+            files: BTreeMap::from([
+                ("_0.nvm".to_owned(), meta.into_inner()),
+                ("_0.nvd".to_owned(), data.into_inner()),
+            ]),
+            live: None,
+        };
+        let norms = segment.norms().expect("the norms read");
+        let bytes =
+            |values: Vec<i64>| -> Vec<u8> { values.into_iter().map(|value| value as u8).collect() };
+        let tabled: Vec<i64> = ordinals.iter().map(|at| table[*at as usize]).collect();
+        let gcd: Vec<i64> = quotients
+            .iter()
+            .map(|quotient| minimum + multiplier * quotient)
+            .collect();
+        let expected = BTreeMap::from([
+            (0, bytes(tabled.clone())),
+            (1, bytes(tabled)),
+            (2, bytes(deltas)),
+            (3, bytes(gcd)),
+        ]);
+        assert_eq!(norms, expected);
+    }
 }

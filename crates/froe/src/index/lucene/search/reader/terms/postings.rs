@@ -13,6 +13,7 @@
 
 use super::block_tree::{PostingsFiles, TermState};
 use super::{BLOCK_SIZE, TermShape};
+use crate::index::lucene::codec::for_util::ForUtilFormats;
 use crate::index::lucene::search::api::{
     DocIdSetIterator, NO_MORE_DOCS, Postings, PostingsFlags, SearchError,
 };
@@ -22,37 +23,11 @@ fn corrupt(details: String) -> SearchError {
     SearchError::Corrupt(details)
 }
 
-/// `PackedInts.Format.PACKED.getId()`.
-const FORMAT_PACKED: i32 = 0;
-/// `PackedInts.Format.PACKED_SINGLE_BLOCK.getId()`.
-const FORMAT_PACKED_SINGLE_BLOCK: i32 = 1;
-/// `PackedInts.VERSION_START` and `VERSION_CURRENT` (`VERSION_BYTE_ALIGNED`),
-/// the versions `PackedInts.checkVersion` accepts. Both give the same byte
-/// count for a block of 128 values.
-const PACKED_VERSIONS: std::ops::RangeInclusive<i32> = 0..=1;
-/// `ForUtil.ALL_VALUES_EQUAL`.
-const ALL_VALUES_EQUAL: u8 = 0;
-
-/// How one bit width's blocks are packed.
-#[derive(Clone, Copy, Debug)]
-enum BlockFormat {
-    /// `PACKED` at this many bits: values most significant bit first.
-    Packed(u32),
-    /// `PACKED_SINGLE_BLOCK` at this many bits: whole big-endian longs of
-    /// `64 / bits` values, the first in the low bits.
-    SingleBlock(u32),
-}
-
-/// `ForUtil`'s table (§6.1): per bit width 1 to 32, the format and the
-/// bits each value takes.
+/// `ForUtil`'s table (§6.1), read and decoded by the decoder every
+/// `Lucene41` reader of froe shares.
 #[derive(Clone, Debug)]
 pub(crate) struct BlockFormats {
-    formats: [BlockFormat; 33],
-}
-
-/// `Packed64SingleBlock.isSupported`.
-const fn single_block_supported(bits: u32) -> bool {
-    matches!(bits, 1..=10 | 12 | 16 | 21 | 32)
+    formats: ForUtilFormats,
 }
 
 impl BlockFormats {
@@ -63,30 +38,11 @@ impl BlockFormats {
     ///
     /// A version or format `PackedInts` does not know.
     pub(crate) fn read(reader: &mut FileReader<'_>) -> Result<Self, SearchError> {
-        let version = reader.read_variable_int().map_err(from_lucene)?;
-        if !PACKED_VERSIONS.contains(&version) {
-            return Err(corrupt(format!(
-                "{}: PackedInts version {version}",
-                reader.file_name()
-            )));
-        }
-        let mut formats = [BlockFormat::Packed(0); 33];
-        for slot in formats.iter_mut().skip(1) {
-            let code = reader.read_variable_int().map_err(from_lucene)?;
-            let bits = (code & 31) as u32 + 1;
-            *slot = match code as u32 >> 5 {
-                id if id == FORMAT_PACKED as u32 => BlockFormat::Packed(bits),
-                id if id == FORMAT_PACKED_SINGLE_BLOCK as u32 && single_block_supported(bits) => {
-                    BlockFormat::SingleBlock(bits)
-                }
-                _ => {
-                    return Err(corrupt(format!(
-                        "{}: a ForUtil format code {code}",
-                        reader.file_name()
-                    )));
-                }
-            };
-        }
+        let name = reader.file_name().to_owned();
+        let formats = ForUtilFormats::read(
+            || reader.read_variable_int().map_err(from_lucene),
+            |details| corrupt(format!("{name}: {details}")),
+        )?;
         Ok(Self { formats })
     }
 
@@ -98,51 +54,17 @@ impl BlockFormats {
         values: &mut [i32; BLOCK_SIZE],
     ) -> Result<(), SearchError> {
         let width = reader.read_byte().map_err(from_lucene)?;
-        if width == ALL_VALUES_EQUAL {
+        let length = self
+            .formats
+            .encoded_length(width)
+            .map_err(|details| corrupt(format!("{}: {details}", reader.file_name())))?;
+        let Some(length) = length else {
             let value = reader.read_variable_int().map_err(from_lucene)?;
             values.fill(value);
             return Ok(());
-        }
-        let Some(format) = self.formats.get(usize::from(width)) else {
-            return Err(corrupt(format!(
-                "{}: a block of {width} bits per value",
-                reader.file_name()
-            )));
         };
-        match *format {
-            BlockFormat::Packed(bits) => {
-                let bytes = reader
-                    .read_exact((BLOCK_SIZE * bits as usize).div_ceil(8))
-                    .map_err(from_lucene)?;
-                let mask = (1u64 << bits) - 1;
-                let mut held = 0u64;
-                let mut held_bits = 0u32;
-                let mut source = bytes.iter();
-                for value in values.iter_mut() {
-                    while held_bits < bits {
-                        held = (held << 8) | u64::from(*source.next().unwrap_or(&0));
-                        held_bits += 8;
-                    }
-                    held_bits -= bits;
-                    *value = ((held >> held_bits) & mask) as u32 as i32;
-                }
-            }
-            BlockFormat::SingleBlock(bits) => {
-                let per_long = (64 / bits) as usize;
-                let bytes = reader
-                    .read_exact(BLOCK_SIZE.div_ceil(per_long) * 8)
-                    .map_err(from_lucene)?;
-                let mask = (1u64 << bits) - 1;
-                for (at, value) in values.iter_mut().enumerate() {
-                    let long = bytes
-                        .get((at / per_long) * 8..(at / per_long) * 8 + 8)
-                        .and_then(|long| <[u8; 8]>::try_from(long).ok())
-                        .map_or(0, u64::from_be_bytes);
-                    let shift = (at % per_long) as u32 * bits;
-                    *value = ((long >> shift) & mask) as u32 as i32;
-                }
-            }
-        }
+        let bytes = reader.read_exact(length).map_err(from_lucene)?;
+        self.formats.decode(width, &bytes, values);
         Ok(())
     }
 }

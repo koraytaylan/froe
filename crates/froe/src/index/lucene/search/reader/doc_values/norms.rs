@@ -192,6 +192,13 @@ impl NormsReader {
         }
     }
 
+    /// The numbers of the fields `.nvm` lists, ascending.
+    pub(crate) fn field_numbers(&self) -> Vec<i32> {
+        let mut numbers: Vec<i32> = self.entries.keys().copied().collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
     /// `loadNumeric` for field `number`.
     ///
     /// # Errors

@@ -1010,6 +1010,16 @@ other width, whose entry is `bitsPerValue - 1`; a block of 1, 2 or 4 bits
 is written in the single-block layout (§2). The image's own `.doc` files
 carry the same table (`fixtures/lucene-4-7-analysis-gap`).
 
+**A reader decodes each block in the format the table gives its width**,
+and `.pos` and `.pay` blocks by the same table, since
+`Lucene41PostingsReader` builds its one `ForUtil` from `.doc`. A reader
+that takes every width as `PACKED` misreads every 1-, 2- and 4-bit block —
+document gaps of 1 to 15, frequencies, position deltas, payload and offset
+lengths — while every other width reads right. froe's three readers
+(`segment_reader`, the search reader, the term lookup) share
+`codec::for_util`; `fixtures/lucene-incremental/packed` is a merge over
+such blocks.
+
 ### 6.2 Blocks and the `VInt` tail
 
 Doc deltas and frequencies accumulate into buffers of 128. A full buffer is
@@ -2202,6 +2212,27 @@ the values shared.
 integers for the fastest decode, and a norm byte needs all eight bits, so the
 selection lands on the uncompressed form every time — one byte per document,
 straight through.
+
+**What a reader must still accept.** A Lucene-written index can hold the
+other three encodings for a field whose values are not single bytes, and
+`Lucene42DocValuesProducer` reads all four. Every entry starts in `.nvm`
+with `VInt fieldNumber`, `byte NUMBER` (0), `long offset` into `.nvd` and
+`byte format`. For every format but `UNCOMPRESSED`, **the packed-integer
+version follows in `.nvm`** (`VInt PackedInts.VERSION_CURRENT`), never in
+`.nvd`; the rest of each layout is in `.nvd` at `offset`:
+
+| format | `.nvm` after the format byte | `.nvd` at `offset` |
+|---|---|---|
+| `UNCOMPRESSED` (2) | — | `maxDoc` signed bytes |
+| `TABLE_COMPRESSED` (1) | `VInt packedVersion` | `VInt size` (≤ 256), `size` × `long` table value, `VInt formatId` (`PACKED` 0 or `PACKED_SINGLE_BLOCK` 1), `VInt bitsPerValue`, then `maxDoc` table ordinals in that format without a header |
+| `DELTA_COMPRESSED` (0) | `VInt packedVersion` | `VInt blockSize` (4,096), then the values as `BlockPackedWriter` blocks |
+| `GCD_COMPRESSED` (3) | `VInt packedVersion` | `long minValue`, `long gcd`, `VInt blockSize` (4,096), then `(value − minValue) / gcd` as `BlockPackedWriter` blocks |
+
+`addNumericField` writes the `TABLE_COMPRESSED` table to `.nvd` before the
+version to `.nvm`; the streams are separate, so the order above is each
+file's own. A value is `table[ordinal]`, the block-packed value, or
+`minValue + gcd × quotient`. froe's readers of both kinds share the one
+decoder, `search::reader::doc_values::NormsReader`.
 
 The codec names the `Lucene42` norms format writes are
 **`Lucene41NormsData`** and **`Lucene41NormsMetadata`** — *41*, not 42. The
