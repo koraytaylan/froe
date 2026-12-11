@@ -25,6 +25,8 @@ use crate::writer::content_edit::fixture::{Node, disk_store, operations, standar
 use crate::writer::content_edit::operation_tests::Scratch;
 use crate::writer::content_edit::{EditOptions, apply_edit};
 
+mod exactness;
+
 // ---------------------------------------------------------------------------
 // Fixtures.
 
@@ -512,16 +514,6 @@ fn a_path_restriction_alone_scales_num_docs() {
         qtest.estimated_entry_count,
         i64::from((f64::from(num_docs) * 0.9) as i32)
     );
-}
-
-#[test]
-fn a_strict_path_restriction_refuses_a_definition_not_covering_the_path() {
-    let scratch = committed();
-    let mut settings = Settings::IMAGE;
-    settings.strict_path_restriction = StrictPathRestriction::Enable;
-    // Every definition includes every path.
-    let plans = plans_with(&scratch, &status_a(), &[], &settings);
-    assert_eq!(plans.len(), 2);
 }
 
 // ---------------------------------------------------------------------------

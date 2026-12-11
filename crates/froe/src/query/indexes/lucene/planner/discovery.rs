@@ -8,28 +8,38 @@ use super::{
     DEFAULT_FUNCTION_NAME, LuceneDefinition, NATIVE_PREFIX, OAK_INDEX, STORED_DEFINITION,
     TYPE_LUCENE,
 };
+use std::sync::Arc;
+
 use crate::content::node::NodeState;
+use crate::content::provider::SegmentProvider;
+use crate::content::template::{Template, read_template};
+use crate::content::value::read_string;
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::directory::{OakDirectory, QUERY_EXTERNAL_BLOB_RULE};
 use crate::index::lucene::documents::config_util::Reader;
+use crate::index::lucene::documents::definition_settings;
+use crate::index::lucene::documents::old_format::create_index_rules;
 use crate::index::lucene::documents::relative_includes::is_nesting_beyond_bound;
-use crate::index::lucene::documents::relative_includes::{
-    MIXIN_TYPES, PRIMARY_TYPE, node_type_definition,
-};
-use crate::index::lucene::documents::rules::{
-    IndexingRule, IndexingRules, PropertyDefinition, fold_case, format_version,
-};
+use crate::index::lucene::documents::rules::{IndexingRules, PropertyDefinition, format_version};
 use crate::index::lucene::search::api::SearchError;
 use crate::index::lucene::search::reader::segment::index_error;
 use crate::index::lucene::search::reader::view::IndexReaderView;
 use crate::index::lucene::{INDEX_DATA_CHILD_NAME, SUGGEST_DATA_CHILD_NAME};
 use crate::index::{converting_strings, strict_string};
+use crate::java::equals_ignore_case;
 use crate::java_hash::JavaHashSet;
 use crate::query::QueryError;
 use crate::query::indexes::property::unreadable;
 use crate::query::model::index_api::QueryContext;
 use crate::regex::RegexError;
+use crate::segment::generation::GarbageCollectionGeneration;
+use crate::segment::identifier::SegmentIdentifier;
+use crate::segment::record::RecordIdentifier;
+use crate::segment::view::SegmentView;
+use crate::writer::content_edit::index_maintenance::old_format::write_index_rules;
+use crate::writer::memory_segments::MemorySegments;
+use crate::writer::record_writer::RecordWriter;
 
 /// An opened index node: the definition and its searcher's statistics.
 #[derive(Debug, Clone)]
@@ -160,6 +170,7 @@ pub(crate) fn index_node(
             Err(error) => return search_failure(&error, cx).map(|()| None),
         }
     } else {
+        file_persistence(&node)?;
         // No reader: a manager only for a near-real-time or synchronous
         // definition whose lane has not run (`hasAsyncIndexerRun`).
         let hybrid = definition.definition.indexing_mode.near_real_time
@@ -194,6 +205,61 @@ pub(crate) fn index_node(
         statistics,
     }))
 }
+
+/// `DefaultIndexReaderFactory.createReader` for a definition without
+/// `:data`:
+///
+/// ```java
+/// } else if (PERSISTENCE_FILE.equalsIgnoreCase(defnNodeState.getString(PERSISTENCE_NAME))) {
+///     String path = defnNodeState.getString(PERSISTENCE_PATH);
+///     if (path != null && new File(path).exists()) {
+///         directory = FSDirectory.open(new File(path));
+///     }
+/// }
+/// ```
+///
+/// `getString` reads a single `STRING` alone. Without a `path`, or with an
+/// empty one (`new File("").exists()` is false), there is no directory and
+/// the definition is one without a reader. A non-empty `path` is read from
+/// the Oak JVM's own file system — a directory there opens as the index,
+/// anything else fails it — which the store does not hold:
+/// [`FILE_PERSISTENCE_RULE`].
+fn file_persistence(node: &NodeState<'_>) -> Result<(), QueryError> {
+    let persistence = node
+        .property(PERSISTENCE_NAME)
+        .map_err(|error| unreadable(&error))?;
+    let Some(persistence) = strict_string(persistence.as_ref()) else {
+        return Ok(());
+    };
+    if !equals_ignore_case(PERSISTENCE_FILE, persistence) {
+        return Ok(());
+    }
+    let path = node
+        .property(PERSISTENCE_PATH)
+        .map_err(|error| unreadable(&error))?;
+    match strict_string(path.as_ref()) {
+        None | Some("") => Ok(()),
+        Some(path) => Err(QueryError::refused(
+            FILE_PERSISTENCE_RULE,
+            format!(
+                "the Lucene index is persisted at {path} on the file system of the Oak JVM,                  which the store does not hold"
+            ),
+        )),
+    }
+}
+
+/// `FulltextIndexConstants.PERSISTENCE_NAME`.
+const PERSISTENCE_NAME: &str = "persistence";
+
+/// `FulltextIndexConstants.PERSISTENCE_FILE`.
+const PERSISTENCE_FILE: &str = "file";
+
+/// `FulltextIndexConstants.PERSISTENCE_PATH`.
+const PERSISTENCE_PATH: &str = "path";
+
+/// `R-query-file-persistence`: a `persistence = file` definition without
+/// `:data` whose `path` Oak opens from its own file system.
+pub(super) const FILE_PERSISTENCE_RULE: &str = "R-query-file-persistence";
 
 /// `LuceneIndexNodeManager.hasAsyncIndexerRun`: `/:async` holds the
 /// definition's lane (`IndexUtils.getAsyncLaneName` of the definition
@@ -240,8 +306,11 @@ fn read_definition(
     if let Some(error) = deferred.path_filter {
         return Err(error);
     }
-    let mut rules =
-        IndexingRules::read_for_synchronous_editor(&state, path, &cx.root, &mut Vec::new())?;
+    let mut rules = if state.child_node(INDEX_RULES)?.is_some() {
+        IndexingRules::read_for_synchronous_editor(&state, path, &cx.root, &mut Vec::new())?
+    } else {
+        old_format_rules(cx, &state, path)?
+    };
     rules.format_version = version;
     let reader = Reader::constructor(path);
     // `valueRegex` and `queryFilterRegex` are compiled by the constructor,
@@ -286,7 +355,11 @@ fn read_definition(
     let any_definition = |test: fn(&PropertyDefinition) -> bool| {
         rules.rules.iter().any(|rule| rule.definitions().any(test))
     };
-    let sync_property_definitions = rules.rules.iter().any(has_sync_properties);
+    // `definedRules.stream().anyMatch(ir -> !ir.syncProps.isEmpty())`.
+    let sync_property_definitions = rules
+        .rules
+        .iter()
+        .any(|rule| !rule.sync_properties.is_empty());
     Ok(Some(LuceneDefinition {
         path: path.to_owned(),
         tags: optional_strings("tags")?,
@@ -306,6 +379,75 @@ fn read_definition(
         definition,
         rules,
     }))
+}
+
+/// `FulltextIndexConstants.INDEX_RULES`.
+const INDEX_RULES: &str = "indexRules";
+
+/// The rules of an old-format definition — one without `indexRules` — as
+/// `IndexDefinition`'s constructor reads them: `createIndexRules(defn)`
+/// builds the `indexRules` node in memory (`old_format`, in the order of
+/// the JVM whose `Set.copyOf` salt is 0, as the synchronous editor writes
+/// it) and the rules are read from it as from a stored one; the
+/// definition itself is not changed.
+///
+/// # Errors
+///
+/// What the constructor throws reading the old format, and froe's own
+/// failures.
+fn old_format_rules(
+    cx: &QueryContext<'_>,
+    state: &NodeState<'_>,
+    path: &str,
+) -> Result<IndexingRules, IndexError> {
+    definition_settings::check(state, path)?;
+    let synthesized = create_index_rules(state, path)?;
+    let mut writer = RecordWriter::new(MemorySegments::default(), MEMORY_GENERATION);
+    let index_rules = write_index_rules(&mut writer, &synthesized)?;
+    let overlay = Overlay {
+        memory: writer.finish()?,
+        base: cx.provider,
+    };
+    IndexingRules::read_with_index_rules(
+        state,
+        &NodeState::new(&overlay, index_rules),
+        path,
+        &cx.root,
+        &mut Vec::new(),
+    )
+}
+
+/// The generation the in-memory `indexRules` records carry; nothing reads
+/// it.
+const MEMORY_GENERATION: GarbageCollectionGeneration = GarbageCollectionGeneration {
+    generation: 0,
+    full_generation: 0,
+    is_compacted: false,
+};
+
+/// The synthesized records in memory over the store they refer to (the
+/// copied property values stay the store's).
+struct Overlay<'base> {
+    memory: MemorySegments,
+    base: &'base dyn SegmentProvider,
+}
+
+impl SegmentProvider for Overlay<'_> {
+    fn segment(&self, segment_identifier: SegmentIdentifier) -> crate::Result<SegmentView<'_>> {
+        if self.memory.segments.contains_key(&segment_identifier) {
+            self.memory.segment(segment_identifier)
+        } else {
+            self.base.segment(segment_identifier)
+        }
+    }
+
+    fn string(&self, record_identifier: RecordIdentifier) -> crate::Result<Arc<str>> {
+        read_string(self, record_identifier).map(Arc::from)
+    }
+
+    fn template(&self, record_identifier: RecordIdentifier) -> crate::Result<Arc<Template>> {
+        read_template(self, record_identifier).map(Arc::new)
+    }
 }
 
 /// A regular expression the definition's constructor compiles and fails
@@ -329,36 +471,6 @@ fn regex_failure(path: &str, pattern: &str, error: &RegexError) -> IndexError {
 /// `R-query-stack-depth`: input past froe's own nesting bound.
 pub(super) const STACK_DEPTH_RULE: &str = "R-query-stack-depth";
 
-/// `!ir.syncProps.isEmpty()`: a definition `collectPropConfigs` created
-/// with `sync` (a `nodeTypeIndex` rule's when the rule is synchronous), or
-/// the `jcr:mixinTypes` definition `ensureNodeTypeIndexingIsConsistent`
-/// added, which joins the list whatever its `sync`.
-///
-/// froe's rule keeps the definitions a later same-named child replaced
-/// only where they are also null-checked, not-null-checked or similarity
-/// properties; a replaced `sync` definition in none of those is missed.
-fn has_sync_properties(rule: &IndexingRule) -> bool {
-    let created = rule
-        .definitions()
-        .chain(&rule.null_checked)
-        .chain(&rule.not_null_checked)
-        .chain(&rule.similarity_properties)
-        .any(|definition| definition.sync);
-    created || (!rule.node_type_index && added_mixin_types(rule))
-}
-
-/// Whether `ensureNodeTypeIndexingIsConsistent` added `jcr:mixinTypes`: a
-/// property-indexed `jcr:primaryType` and the definition it creates.
-fn added_mixin_types(rule: &IndexingRule) -> bool {
-    rule.properties
-        .get(&fold_case(PRIMARY_TYPE))
-        .is_some_and(|primary| {
-            primary.property_index
-                && rule.properties.get(&fold_case(MIXIN_TYPES))
-                    == Some(&node_type_definition(MIXIN_TYPES, primary.sync))
-        })
-}
-
 /// What an exception opening or planning a definition does: Oak's own
 /// marks the index bad or is logged (`Ok`, no plan); froe's refusals and
 /// an unreadable store are raised.
@@ -369,9 +481,10 @@ pub(super) fn failure(error: &IndexError) -> Result<(), QueryError> {
         error if is_nesting_beyond_bound(error) => {
             Err(QueryError::refused(STACK_DEPTH_RULE, error.to_string()))
         }
-        // What froe's definition reader declines (an old-format definition
-        // of version 2 or later, whose rules Oak synthesizes in a
-        // per-JVM order): no plan would be a guess.
+        // What froe's definition reader declines. The planner's reading
+        // (the synchronous editor's, old-format rules synthesized) declines
+        // nothing past the nesting bounds above; any construct a later
+        // reader declines is refused rather than guessed.
         IndexError::UnsupportedDefinition { .. } => Err(QueryError::refused(
             NOT_PLANNED,
             format!("froe query cannot plan this Lucene definition: {error}"),

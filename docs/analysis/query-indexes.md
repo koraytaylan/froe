@@ -949,7 +949,11 @@ The tie rule compares Java `String.compareTo` (UTF-16 code units).
 `new LuceneIndexDefinition(root, defnNodeState, indexPath)` — whose constructor
 reads `IndexDefinition.getIndexDefinitionState(defn)`, i.e. the stored
 `:index-definition` snapshot when present (see
-[`index-definitions.md`](index-definitions.md) §6.2) — then
+[`index-definitions.md`](index-definitions.md) §6.2); a state without
+`indexRules` (the old format) has its rules synthesized in memory by
+`createIndexRules(defn)` and read as stored ones, the state unchanged; the
+rule and property order follows `Set.copyOf`, salted per JVM, which froe
+takes at salt 0 as the synchronous editor does — then
 `readerFactory.createReaders(...)`. With no non-default mounts
 (`DefaultIndexReaderFactory.createReaders`) that is **at most one** reader, over
 the `:data` directory (and `:suggest-data` for the suggester). It returns a
@@ -1025,7 +1029,13 @@ After the gates, `result = new PlanResult(indexPath, definition, indexingRule)`.
    `indexingRule.getBaseNodeType().equals(filter.getNodeType())` and disables
    unique paths; likewise `spellcheck?term=` with `isSpellcheckEnabled()`;
    anything else (including `mlt?`) is accepted. The plan is `defaultPlan()`
-   with `estimatedEntryCount 1`. Nothing else below applies.
+   with `estimatedEntryCount 1`. Nothing else below applies. The query text
+   is `filter.getPropertyRestriction(funcName).first.getValue(STRING)`: a
+   restriction without `first` (the "is not null" one
+   `restrictProperty(funcName, NOT_EQUAL, null)` leaves while a join's other
+   selector is unprepared) throws a `NullPointerException`, and an array an
+   `IllegalStateException`; `getPlans` catches and logs both, so that
+   definition gives no plan and no text reaches the caller.
 
 ### 3.3 `getPlanBuilder`: what the plan can evaluate
 
@@ -1433,7 +1443,12 @@ transformed path already seen (`seenPaths`, a `HashSet` per cursor) is skipped
 #### 3.6.3 Synchronous property indexes merged in front
 
 `planForSyncIndexes(rule)` (only when sort order is empty and `ft == null`):
-requires `definition.hasSyncPropertyDefinitions()` and either some
+requires `definition.hasSyncPropertyDefinitions()` — some defined rule's
+`syncProps` is non-empty: a synchronous `nodeTypeIndex` rule's two
+definitions, every non-function definition created with `sync` (one a later
+same-named child replaced included), and the `jcr:mixinTypes` definition
+`ensureNodeTypeIndexingIsConsistent` adds beside a property-indexed
+`jcr:primaryType`, whatever its `sync` — and either some
 `propDefns` or node-type evaluation. Iterating `filter.getPropertyRestrictions()`
 (HashMap order again), restrictions with a definition are split into unique
 (`pd.unique`) and non-unique; `propertyIndexResult` is the first unique one,
@@ -3991,7 +4006,11 @@ the Lucene-search specification section.
 
 **Readers** (`reader/DefaultIndexReaderFactory.createReaders`): without
 non-default mounts, one `DefaultIndexReader` over `OakDirectory(defn, ":data", readOnly)`
-(or an FS directory for `persistence = file`), opened with
+(or, when there is no `:data` and `persistence` — a single `STRING` —
+`equalsIgnoreCase("file")`, `FSDirectory.open(new File(path))` if `path`, a
+single `STRING`, names a file that exists on the Oak JVM's file system;
+froe refuses a non-empty `path` as `R-query-file-persistence`, since the
+store does not hold that file system), opened with
 `DirectoryReader.open(directory)` — the latest commit, live docs from the
 `.del` files of that commit. No `:data` child → no reader. With mounts (not
 the case in the reference image), default-mount reader first, then non-default

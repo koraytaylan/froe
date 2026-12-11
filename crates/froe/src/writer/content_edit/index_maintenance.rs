@@ -36,7 +36,7 @@ mod hybrid;
 mod indexed_nodes;
 mod lifecycle;
 mod node_text;
-mod old_format;
+pub(crate) mod old_format;
 mod property;
 mod providers;
 mod rebuild;

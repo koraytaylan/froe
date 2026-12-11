@@ -11,8 +11,8 @@ use crate::query::QueryError;
 use crate::query::indexes::property::parent_path;
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
-use crate::query::model::values::PropertyValue;
-use crate::query::model::values::conversion::{NO_STORE, ValueError, text as value_text};
+use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
+use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
 
 use crate::regex::{Limit, RegexError};
 
@@ -38,17 +38,18 @@ pub(super) fn matches_value_pattern(
     definition: &PropertyDefinition,
     filter: &Filter,
     index_path: &str,
+    binaries: &dyn BinaryContent,
 ) -> Result<bool, Planning> {
     let pattern = &definition.value_pattern;
     if pattern.matches_all() {
         return Ok(true);
     }
-    if let Some(values) = all_values(restriction)? {
+    if let Some(values) = all_values(restriction, binaries)? {
         return pattern
             .matches_all_values(Some(values), index_path)
             .map_err(beyond_bounds);
     }
-    let prefix = longest_prefix(filter, &restriction.property_name)?;
+    let prefix = longest_prefix(filter, &restriction.property_name, binaries)?;
     Ok(pattern.matches_prefix(prefix.as_deref()))
 }
 
@@ -71,20 +72,27 @@ pub(super) fn beyond_bounds(error: IndexError) -> Planning {
 /// `ValuePatternUtil.getAllValues(pr)`: the values of an equality (a
 /// `HashSet`) or an `IN` list (a `LinkedHashSet` of each value's set),
 /// `None` for any other restriction.
-fn all_values(restriction: &PropertyRestriction) -> Result<Option<Vec<String>>, QueryError> {
+fn all_values(
+    restriction: &PropertyRestriction,
+    binaries: &dyn BinaryContent,
+) -> Result<Option<Vec<String>>, QueryError> {
     if restriction.first_including
         && restriction.last_including
         && restriction.first.is_some()
         && restriction.last.is_some()
     {
-        return restriction.first.as_ref().map(read_values).transpose();
+        return restriction
+            .first
+            .as_ref()
+            .map(|first| read_values(first, binaries))
+            .transpose();
     }
     let Some(list) = &restriction.list else {
         return Ok(None);
     };
     let mut values: Vec<String> = Vec::new();
     for value in list {
-        for text in read_values(value)? {
+        for text in read_values(value, binaries)? {
             if !values.contains(&text) {
                 values.push(text);
             }
@@ -95,25 +103,75 @@ fn all_values(restriction: &PropertyRestriction) -> Result<Option<Vec<String>>, 
 
 /// `ValuePatternUtil.read(value, MATCH_ALL)`: `getValue(Type.STRINGS)`
 /// into a `HashSet`, in its iteration order.
-fn read_values(value: &PropertyValue) -> Result<Vec<String>, QueryError> {
+fn read_values(
+    value: &PropertyValue,
+    binaries: &dyn BinaryContent,
+) -> Result<Vec<String>, QueryError> {
     let mut set = JavaHashSet::new();
-    for single in &value.values {
-        set.insert(value_text(single, NO_STORE).map_err(ValueError::into_query_error)?);
+    for single in value
+        .values_as(PropertyType::String, origin(value), binaries)
+        .map_err(ValueError::into_query_error)?
+    {
+        set.insert(string_of(single));
     }
     Ok(set.into_keys().collect())
 }
 
+/// `pv.getValue(Type.STRING)`: a single value's text — a stored binary's
+/// read as `SegmentPropertyState` reads it (`binaries`) — and Oak's
+/// `IllegalStateException` for an array.
+pub(super) fn string_value(
+    value: &PropertyValue,
+    binaries: &dyn BinaryContent,
+) -> Result<String, QueryError> {
+    value
+        .value_as(PropertyType::String, origin(value), binaries)
+        .map(string_of)
+        .map_err(ValueError::into_query_error)
+}
+
+/// Which state a restriction value stands for: one holding a stored
+/// binary was read from a `SegmentPropertyState` (a join's other
+/// selector); every other is read the same way from either.
+fn origin(value: &PropertyValue) -> Origin {
+    let stored = value
+        .values
+        .iter()
+        .any(|single| matches!(single, Value::Binary(BinaryReference::Stored(_))));
+    if stored {
+        Origin::Segment
+    } else {
+        Origin::Memory
+    }
+}
+
+/// The text of a value converted to `STRING`.
+fn string_of(value: Value) -> String {
+    match value {
+        Value::String(text) => text,
+        other => unreachable!("a STRING conversion gives a string, not {other:?}"),
+    }
+}
+
 /// `ValuePatternUtil.getLongestPrefix(filter, name)`, in UTF-16 units.
-fn longest_prefix(filter: &Filter, name: &str) -> Result<Option<Vec<u16>>, QueryError> {
+fn longest_prefix(
+    filter: &Filter,
+    name: &str,
+    binaries: &dyn BinaryContent,
+) -> Result<Option<Vec<u16>>, QueryError> {
     use crate::index::value_pattern::{PrefixRestriction, longest_prefix};
     let mut collected: Vec<(bool, Option<Bound>, Option<Bound>)> = Vec::new();
     for restriction in filter.property_restrictions_of(name) {
         let units = restriction.value_units.as_deref();
-        let first = bound(restriction.first.as_ref(), units)?;
+        let first = bound(restriction.first.as_ref(), units, binaries)?;
         if restriction.is_like {
             collected.push((true, first, None));
         } else {
-            collected.push((false, first, bound(restriction.last.as_ref(), units)?));
+            collected.push((
+                false,
+                first,
+                bound(restriction.last.as_ref(), units, binaries)?,
+            ));
         }
     }
     Ok(longest_prefix(collected.iter().map(
@@ -155,6 +213,7 @@ impl Bound {
 fn bound(
     value: Option<&PropertyValue>,
     units: Option<&[u16]>,
+    binaries: &dyn BinaryContent,
 ) -> Result<Option<Bound>, QueryError> {
     let Some(value) = value else {
         return Ok(None);
@@ -165,11 +224,7 @@ fn bound(
     if let Some(units) = units {
         return Ok(Some(Bound::Text(String::from_utf16_lossy(units))));
     }
-    let text = match value.values.first() {
-        Some(single) => value_text(single, NO_STORE).map_err(ValueError::into_query_error)?,
-        None => String::new(),
-    };
-    Ok(Some(Bound::Text(text)))
+    Ok(Some(Bound::Text(string_value(value, binaries)?)))
 }
 
 /// `canEvalNodeTypeRestrictions(rule)`.

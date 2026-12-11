@@ -167,6 +167,10 @@ pub struct IndexingRule {
     /// replaced in [`Self::properties`] included — which the query's
     /// `rep:similar` reads (plan 0013, task 1363).
     pub similarity_properties: Vec<PropertyDefinition>,
+    /// `syncProps`, in Oak's order (`rule_lists`): one a later `put`
+    /// replaced in [`Self::properties`] included. Some rule's being
+    /// non-empty is `IndexDefinition.hasSyncPropertyDefinitions()`.
+    pub sync_properties: Vec<PropertyDefinition>,
     /// `aggregate.hasNodeAggregates() || hasAnyFullTextEnabledProperty()`,
     /// which is what selects `oakCodec`.
     pub fulltext_enabled: bool,
@@ -387,6 +391,11 @@ pub(crate) fn fold_case(name: &str) -> String {
 // ---------------------------------------------------------- the reading
 
 mod property_reading;
+mod rule_lists;
+
+use rule_lists::{
+    created_lists, ensure_node_type_indexing, node_type_sync_properties, synchronous_node_type_rule,
+};
 
 impl IndexingRule {
     /// Reads one `indexRules/<type>` child. [`Reading::Reindex`] refuses
@@ -417,23 +426,17 @@ impl IndexingRule {
         let mut relative_includes = Vec::new();
         let mut created = Vec::new();
         let mut function_restrictions = Vec::new();
+        let mut synchronous_rule = false;
         if node_type_index {
             // `collectPropConfigs` under the **definition's** `nodeTypeIndex`:
             // `createNodeTypeDefinition` for both type properties, `sync`
             // the rule's own, and every `properties` child ignored.
             let sync = reader.boolean(node, "sync", false)?;
             if reading == Reading::Reindex && sync {
-                // A synchronous rule keeps a `:property-index` this plan's
-                // reindex does not build.
-                return Err(IndexError::UnsupportedDefinition {
-                    definition_path: definition_path.to_owned(),
-                    feature: format!(
-                        "the rule {node_type_name} of a nodeTypeIndex definition is synchronous, \
-                         which Oak keeps a :property-index for"
-                    ),
-                });
+                return Err(synchronous_node_type_rule(definition_path, node_type_name));
             }
             relative_includes::add_node_type_definitions(&mut properties, sync);
+            synchronous_rule = sync;
         } else if let Some(property_node) = node.child_node("properties")? {
             for (name, child) in children_in_tree_order(&property_node)? {
                 if properties.contains_key(&fold_case(&name)) {
@@ -468,9 +471,11 @@ impl IndexingRule {
                 }
             }
         }
-        if !node_type_index {
-            relative_includes::ensure_node_type_indexing_is_consistent(&mut properties);
-        }
+        let sync_properties = if node_type_index {
+            node_type_sync_properties(&properties, synchronous_rule)
+        } else {
+            ensure_node_type_indexing(&mut properties, &created)
+        };
         let aggregate = aggregate::for_node_type(aggregates, node_type_name).clone();
         let fulltext_enabled = aggregate.has_node_aggregates()
             || properties
@@ -505,6 +510,7 @@ impl IndexingRule {
             not_null_checked,
             function_restrictions,
             similarity_properties,
+            sync_properties,
             fulltext_enabled,
             node_fulltext_indexed,
             indexes_all_nodes_of_matching_type: false,
@@ -552,32 +558,6 @@ impl IndexingRule {
         }
         Ok(())
     }
-}
-
-/// `nullCheckEnabledProperties`, `notNullCheckEnabledProperties` and
-/// `similarityProperties`, each in the order the definitions were created.
-fn created_lists(
-    created: Vec<PropertyDefinition>,
-) -> (
-    Vec<PropertyDefinition>,
-    Vec<PropertyDefinition>,
-    Vec<PropertyDefinition>,
-) {
-    let similarity_properties = created
-        .iter()
-        .filter(|definition| definition.use_in_similarity)
-        .cloned()
-        .collect();
-    let null_checked = created
-        .iter()
-        .filter(|definition| definition.null_check_enabled)
-        .cloned()
-        .collect();
-    let not_null_checked = created
-        .into_iter()
-        .filter(|definition| definition.not_null_check_enabled)
-        .collect();
-    (null_checked, not_null_checked, similarity_properties)
 }
 
 impl IndexingRules {
@@ -631,8 +611,53 @@ impl IndexingRules {
         )
     }
 
+    /// [`Self::read_for_synchronous_editor`] with the `indexRules` node
+    /// given rather than read from `definition`: the query planner's
+    /// reading of an old-format definition, whose rules Oak's
+    /// `IndexDefinition` constructor synthesizes in memory
+    /// (`createIndexRules`, [`super::old_format`]) and reads as it reads
+    /// stored ones, the definition itself unchanged.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_for_synchronous_editor`].
+    pub fn read_with_index_rules(
+        definition: &NodeState<'_>,
+        index_rules: &NodeState<'_>,
+        definition_path: &str,
+        content_root: &NodeState<'_>,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<Self> {
+        Self::read_from(
+            definition,
+            Some(index_rules),
+            definition_path,
+            content_root,
+            Reading::SynchronousEditor,
+            warnings,
+        )
+    }
+
     fn read_as(
         definition: &NodeState<'_>,
+        definition_path: &str,
+        content_root: &NodeState<'_>,
+        reading: Reading,
+        warnings: &mut Vec<IndexWarning>,
+    ) -> IndexResult<Self> {
+        Self::read_from(
+            definition,
+            None,
+            definition_path,
+            content_root,
+            reading,
+            warnings,
+        )
+    }
+
+    fn read_from(
+        definition: &NodeState<'_>,
+        index_rules: Option<&NodeState<'_>>,
         definition_path: &str,
         content_root: &NodeState<'_>,
         reading: Reading,
@@ -659,8 +684,14 @@ impl IndexingRules {
         } else {
             DEFAULT_FORMAT_VERSION
         };
-        let (rules, aggregates) =
-            Self::read_rule_list(definition, definition_path, content_root, reading, warnings)?;
+        let (rules, aggregates) = Self::read_rule_list(
+            definition,
+            index_rules,
+            definition_path,
+            content_root,
+            reading,
+            warnings,
+        )?;
         let fulltext_enabled = rules.iter().any(|rule| rule.fulltext_enabled);
         // `getOptionalValue(definition, "codec", null)`.
         let codec = codec_verdict(
@@ -761,6 +792,7 @@ impl IndexingRules {
         definition_settings::check(definition, definition_path)?;
         let (rules, aggregates) = Self::read_rule_list(
             definition,
+            None,
             definition_path,
             content_root,
             Reading::Callback,
@@ -786,12 +818,17 @@ impl IndexingRules {
     /// `indexRules`, in tree order, and `aggregates`.
     fn read_rule_list(
         definition: &NodeState<'_>,
+        index_rules: Option<&NodeState<'_>>,
         definition_path: &str,
         content_root: &NodeState<'_>,
         reading: Reading,
         warnings: &mut Vec<IndexWarning>,
     ) -> IndexResult<(Vec<IndexingRule>, Vec<Aggregate>)> {
-        let Some(rule_node) = definition.child_node("indexRules")? else {
+        let stored = match index_rules {
+            Some(given) => Some(*given),
+            None => definition.child_node("indexRules")?,
+        };
+        let Some(rule_node) = stored else {
             return Err(IndexError::UnsupportedDefinition {
                 definition_path: definition_path.to_owned(),
                 feature:
