@@ -461,6 +461,21 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - Oak-written fixtures (`fixtures/query-lucene-cursor/`): a hybrid gives its property rows with score 0 first, then the Lucene rows. The Lucene cursor's read limit gives 109999 rows, then the exception.
     - The `standard_types()` registry now lists primary subtypes.
   - **From 1352 (`36198f7a`, `0310eb7c`, `573fef0b`):** the postings highlighter landed. The JDK sentence iterator is reproduced black-box (forward table; a learned 95-state backward automaton with the remembered `preceding` answer; the Open class Ps+Pi). Every vector reproduces, including 22228 `preceding` queries and 1500 scripts, with 0 failures in a 69166-query fuzz. No pins remain.
+  - **From 1338 (`62edee54`):** the engine core is wired: `driver/` with restrict and push-down, selectors over the `JoinTree`, columns, the validator, unions, bindings, XPath, EXPLAIN and MEASURE. There are 25 driver tests over S1, covering the QL §14 cases listed in the commit.
+    - **Interface extension:** `IndexPlan` is `Clone`, and `private_data` is `Rc<dyn Any>`.
+    - **Image facts wired:** cursor errors (and EXPLAIN row errors) surface while iterating; the `"best" is null` NPE surfaces before rows.
+    - **Spec check (1368–1372):** QL §14 #4–5 with no index on either side runs the original OR, a single traverse, because the union costs more.
+    - **Engine follow-up (launched after 1338).** Close:
+      1. raw names in the AST text, normalised lazily (1330's must-fix);
+      2. invalid-name timing: a name used only in a column fails at the first row;
+      3. lazy-NPE `IndexRow` columns and lazy facet errors (1357);
+      4. column `Origin` from the actual property state, plus the filter's value origin (1355);
+      5. the driver on a sized thread (deep trees);
+      6. a `RowSink` `getValue` for unselected columns;
+      7. probe the validator's start-up NPE text;
+      8. tests for QL §14 #24, #26 and the QE §14 #1–27, #35–45 cases;
+      9. the null plan-name tie-break NPE (1358).
+    - **UTF-16 model follow-up:** the `LIKE` equality bound.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
