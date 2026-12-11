@@ -372,7 +372,11 @@ impl Selectors for QuerySelectors<'_, '_> {
         }
         self.push_down(selector)?;
         let filter = self.create_filter(selector, true)?;
-        let order = sort_order(&self.parts.orderings, &self.names[selector]);
+        let order = sort_order(
+            &self.parts.orderings,
+            &self.names[selector],
+            &self.evaluator().names(),
+        )?;
         let selection = best_plan(
             selector,
             self.env.indexes,

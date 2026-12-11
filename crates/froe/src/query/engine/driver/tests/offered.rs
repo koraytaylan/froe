@@ -208,6 +208,41 @@ fn a_failing_column_throws_only_where_it_is_read() {
     assert_eq!(typed.paths(), ["/content/t/c"]);
 }
 
+// A Lucene document whose filter had no `rep:excerpt` restriction (the
+// excerpt only orders the rows) has a `null` excerpt map: ordering by it
+// reads `excerpts.get(…)` and throws Oak's helpful NPE (probed
+// `row-excerpt-*`); selecting it would have asked for the map.
+#[test]
+fn ordering_by_an_excerpt_that_was_not_asked_for_throws() {
+    let index = OfferedIndex::new(
+        "/oak:index/offered",
+        vec![document(Some("explained"), ExcerptMap::Null)],
+    );
+    let ordered = run_offering(
+        s1(),
+        &request("SELECT [jcr:path] FROM [nt:unstructured] ORDER BY [rep:excerpt]"),
+        &Settings::IMAGE,
+        &[&index],
+    );
+    assert_eq!(
+        ordered.error().to_string(),
+        "java.lang.NullPointerException: Cannot invoke \"java.util.Map.get(Object)\" because \
+         \"this.resultRow.excerpts\" is null"
+    );
+    assert!(ordered.collected.rows.is_empty());
+    let computed = OfferedIndex::new(
+        "/oak:index/offered",
+        vec![document(Some("explained"), ExcerptMap::Computed)],
+    );
+    let selected = run_offering(
+        s1(),
+        &request("SELECT [jcr:path], [rep:excerpt] FROM [nt:unstructured] ORDER BY [rep:excerpt]"),
+        &Settings::IMAGE,
+        &[&computed],
+    );
+    assert_eq!(selected.ok(), 1);
+}
+
 // A facet count that fails (`new RuntimeException(e)`, probed
 // `row-facet-*`) throws for every `rep:facet…` column read, and only then.
 #[test]

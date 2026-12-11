@@ -22,6 +22,8 @@ use crate::writer::content_edit::fixture::{Node, standard_types, store};
 
 use super::execute;
 
+mod deep;
+mod names;
 mod offered;
 
 /// What the sink received.

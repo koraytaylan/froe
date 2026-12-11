@@ -38,6 +38,7 @@ use crate::content::value::{BinaryValue, read_binary_content};
 use crate::content::{NodeState, SegmentProvider};
 use crate::index::lucene::directory::QUERY_EXTERNAL_BLOB_RULE;
 use crate::query::QueryError;
+use crate::query::engine::normalise::{MapperNames, OakNames, normalize_property_name};
 use crate::query::indexes::property::unreadable;
 use crate::query::language::fulltext::full_text_constraint;
 use crate::query::language::fulltext::like::LikePattern;
@@ -88,6 +89,48 @@ impl Evaluator<'_> {
             .iter()
             .position(|selector| selector == name)
             .ok_or_else(|| QueryError::new(ILLEGAL_ARGUMENT, format!("Unknown selector: {name}")))
+    }
+
+    /// `AstElement.normalizePropertyName(name)` of a bound node: the name
+    /// as written put in its Oak form, where Oak's node uses it.
+    ///
+    /// # Errors
+    ///
+    /// `getOakPath`'s `IllegalArgumentException` for a name that is none.
+    pub(crate) fn oak_property_name(&self, name: &str) -> Result<String, QueryError> {
+        normalize_property_name(name, &MapperNames(self.mapper))
+    }
+
+    /// The session's name mapping, which `normalizePropertyName` and
+    /// `normalizePath` use.
+    pub(crate) fn names(&self) -> MapperNames<'_> {
+        MapperNames(self.mapper)
+    }
+
+    /// `AstElement.normalizePath(path)` of a bound node.
+    ///
+    /// # Errors
+    ///
+    /// `getOakPath`'s `IllegalArgumentException` for a path that is none.
+    pub(crate) fn oak_path(&self, path: &str) -> Result<String, QueryError> {
+        MapperNames(self.mapper).oak_path(path)
+    }
+
+    /// `SelectorImpl.currentProperty(propertyName, propertyType)`: the
+    /// property named as written, normalised first.
+    ///
+    /// # Errors
+    ///
+    /// An invalid name, or what [`Self::current_oak_property`] raises.
+    pub(crate) fn current_named_property(
+        &self,
+        row: &dyn RowNodes,
+        selector: usize,
+        name: &str,
+        property_type: Option<PropertyType>,
+    ) -> Result<Option<Current>, QueryError> {
+        let name = self.oak_property_name(name)?;
+        self.current_oak_property(row, selector, &name, property_type)
     }
 
     /// `ConstraintImpl.evaluate()` for the current row (QE §3.3).
@@ -157,7 +200,7 @@ impl Evaluator<'_> {
             } => {
                 let selector = self.selector(selector_name)?;
                 Ok(self
-                    .current_oak_property(row, selector, property_name, None)?
+                    .current_named_property(row, selector, property_name, None)?
                     .is_some())
             }
             Constraint::PropertyInexistence {
@@ -210,17 +253,23 @@ impl Evaluator<'_> {
             Constraint::SameNode {
                 selector_name,
                 path,
-            } => match row.selector_path(self.selector(selector_name)?) {
-                Some(current) => Ok(current == path),
-                None => Err(QueryError::new(NULL_POINTER, SAME_NODE_NULL_PATH)),
-            },
+            } => {
+                let selector = self.selector(selector_name)?;
+                let path = self.oak_path(path)?;
+                match row.selector_path(selector) {
+                    Some(current) => Ok(current == path),
+                    None => Err(QueryError::new(NULL_POINTER, SAME_NODE_NULL_PATH)),
+                }
+            }
             Constraint::ChildNode {
                 selector_name,
                 path,
             } => Ok(
                 // The root's parent is the root, so the root is no child.
                 match row.selector_path(self.selector(selector_name)?) {
-                    Some(current) if current != "/" => operands::parent_path(current) == path,
+                    Some(current) if current != "/" => {
+                        operands::parent_path(current) == self.oak_path(path)?
+                    }
                     _ => false,
                 },
             ),
@@ -232,9 +281,10 @@ impl Evaluator<'_> {
                 if row.is_virtual_row(selector) {
                     return Ok(true);
                 }
-                Ok(row
-                    .selector_path(selector)
-                    .is_some_and(|current| is_ancestor(path, current)))
+                match row.selector_path(selector) {
+                    Some(current) => Ok(is_ancestor(&self.oak_path(path)?, current)),
+                    None => Ok(false),
+                }
             }
             _ => unreachable!("only the path constraints are passed"),
         }
@@ -393,13 +443,14 @@ impl Evaluator<'_> {
         let selector = self.selector(selector_name)?;
         if !property_name.contains('/') {
             return Ok(self
-                .current_oak_property(row, selector, property_name, None)?
+                .current_named_property(row, selector, property_name, None)?
                 .is_none());
         }
         let walk = Walk { row };
         let Some(start) = walk.current_tree(selector) else {
             return Ok(true);
         };
+        let property_name = &self.oak_property_name(property_name)?;
         let old = self.settings.use_old_inexistence_check;
         let mut tree = Some(start);
         for element in path_elements(operands::parent_path(property_name)) {
@@ -440,7 +491,7 @@ impl Evaluator<'_> {
                 // accepts a node without the property.
                 return Ok(negated
                     || self
-                        .current_oak_property(row, selector, property_name, None)?
+                        .current_named_property(row, selector, property_name, None)?
                         .is_some());
             }
             return Ok(true);
@@ -469,7 +520,7 @@ impl Evaluator<'_> {
     ) -> Result<Option<String>, QueryError> {
         let mut buffer = String::new();
         if let (None, Some(property_name)) = (relative_path, property_name) {
-            let Some(current) = self.current_oak_property(row, selector, property_name, None)?
+            let Some(current) = self.current_named_property(row, selector, property_name, None)?
             else {
                 return Ok(None);
             };
@@ -489,7 +540,7 @@ impl Evaluator<'_> {
         }
         let mut path = path.unwrap_or("/").to_owned();
         if let Some(relative_path) = relative_path {
-            path = concat(&path, relative_path)?;
+            path = concat(&path, &self.oak_path(relative_path)?)?;
         }
         // `selector.getTree(path)`: null for a hidden path; `Root.getTree`
         // reads `.` and `..` as child names, which name no node.
@@ -502,7 +553,8 @@ impl Evaluator<'_> {
             return Ok(None);
         };
         if let Some(property_name) = property_name {
-            let Some(value) = row.node_property(&path, property_name)? else {
+            let property_name = self.oak_property_name(property_name)?;
+            let Some(value) = row.node_property(&path, &property_name)? else {
                 return Ok(None);
             };
             self.append_string(&mut buffer, &Current::segment(value))?;
@@ -553,6 +605,9 @@ impl Evaluator<'_> {
             Some(relative_path) => Some(concat(relative_path, property_name.unwrap_or("*"))?),
             None => property_name.map(str::to_owned),
         };
+        let property = property
+            .map(|property| self.oak_property_name(&property))
+            .transpose()?;
         let raw = string_value(
             value
                 .value_as(PropertyType::String, Origin::Memory, self.binaries)
@@ -596,7 +651,7 @@ impl Evaluator<'_> {
         }
         match property_name {
             Some(property_name) => Ok(self
-                .current_oak_property(row, selector, property_name, None)?
+                .current_named_property(row, selector, property_name, None)?
                 .is_some()),
             None => Ok(true),
         }

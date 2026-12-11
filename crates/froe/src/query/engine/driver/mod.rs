@@ -51,7 +51,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::query::engine::evaluate::{StoreBinaries, StoreMapper};
-use crate::query::engine::normalise::{self, Initialised, OakNames};
+use crate::query::engine::normalise::{self, Initialised};
 use crate::query::engine::results::union::{Union as UnionParams, UnionSide, union_rows};
 use crate::query::engine::results::{
     Peeked, ResultRow, RowColumns, RowList, RowOrder, RowStream, Rows, combined_filter,
@@ -70,7 +70,6 @@ use crate::query::model::values::conversion::ILLEGAL_ARGUMENT;
 use crate::query::{
     Language, QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink,
 };
-use crate::writer::content_edit::SessionNamespaces;
 
 use columns::{RowOrigin, current_row, query_columns, row_columns, row_path};
 use selector::{Env, QueryParts, QuerySelectors};
@@ -80,31 +79,6 @@ use validator::QueryValidator;
 /// `java.io.IOException`: the sink could not take a row. The caller's
 /// own failure, which it reports in place of this error.
 const IO_EXCEPTION: &str = "java.io.IOException";
-
-/// `QueryImpl.getOakPath(path)` over the session's mapper: Oak's
-/// `IllegalArgumentException` for a path `JcrPathParser` rejects or the
-/// mapper cannot map.
-struct SessionNames<'m> {
-    mapper: &'m StoreMapper,
-}
-
-impl OakNames for SessionNames<'_> {
-    fn oak_path(&self, path: &str) -> Result<String, QueryError> {
-        use crate::query::model::values::conversion::OakPathMapper;
-        if !SessionNamespaces::validate_path(path) {
-            return Err(QueryError::new(
-                ILLEGAL_ARGUMENT,
-                format!("Invalid path: {path}"),
-            ));
-        }
-        self.mapper.oak_path(path).ok_or_else(|| {
-            QueryError::new(
-                ILLEGAL_ARGUMENT,
-                format!("Invalid path or namespace prefix: {path}"),
-            )
-        })
-    }
-}
 
 /// Answers `request` over the store of `cx` with the offered `indexes`
 /// (in the index provider's order), as `QueryManager.createQuery(…)
@@ -131,7 +105,7 @@ pub(crate) fn execute(
         binaries: &binaries,
         mapper: &mapper,
     };
-    let statements = parse_query(&env, request, &mapper)?;
+    let statements = parse_query(&env, request)?;
     let mut plans = Vec::with_capacity(statements.len());
     let limit = actual(request.limit, &statements, |statement| match statement {
         (Statement::Query(query), _) => query.limit,
@@ -163,7 +137,6 @@ pub(crate) fn execute(
 fn parse_query(
     env: &Env<'_, '_>,
     request: &QueryRequest,
-    mapper: &StoreMapper,
 ) -> Result<Vec<(Statement, Vec<Initialised>)>, QueryError> {
     let settings = env.settings();
     let statement = request.statement.as_str();
@@ -208,10 +181,9 @@ fn parse_query(
     };
     queries.push(parsed);
     queries.extend(alternative);
-    let names = SessionNames { mapper };
     let mut out = Vec::with_capacity(queries.len());
     for mut query in queries {
-        match normalise::init(&mut query, &names) {
+        match normalise::init(&mut query) {
             Ok(initialised) => out.push((query, initialised)),
             Err(error) if error.refusal.is_some() => return Err(error),
             Err(error) => {
@@ -267,9 +239,6 @@ struct QueryRun<'e, 'a> {
     /// `toString()`.
     text: String,
     distinct_columns: Vec<bool>,
-    /// The first name `init` could not normalise: Oak raises it when
-    /// the name is first used, while preparing.
-    invalid: Option<QueryError>,
     columns: Rc<RowColumns>,
     sorted_by_index: bool,
     prepared: Option<Prepared>,
@@ -323,7 +292,6 @@ impl<'e, 'a> Plan<'e, 'a> {
                     selector_names: Vec::new(),
                     bind_variable_names: Vec::new(),
                     distinct_columns: Vec::new(),
-                    invalid_names: Vec::new(),
                 });
                 Self::Query(Box::new(QueryRun::new(env, query, init, bindings)))
             }
@@ -513,7 +481,6 @@ impl<'e, 'a> QueryRun<'e, 'a> {
             traversal: query.options.traversal,
             text,
             distinct_columns: init.distinct_columns,
-            invalid: init.invalid_names.into_iter().next(),
             columns,
             sorted_by_index: false,
             prepared: None,
@@ -529,15 +496,17 @@ impl<'e, 'a> QueryRun<'e, 'a> {
         if self.prepared.is_some() {
             return Ok(());
         }
-        if let Some(error) = self.invalid.clone() {
-            return Err(error);
-        }
         let prepared = self.tree.prepare_query(&mut self.selectors)?;
         self.prepared = Some(prepared);
-        self.sorted_by_index = self.selectors.names.len() == 1
-            && self.selectors.plan(0).is_some_and(|plan| {
-                can_sort_by_index(&self.selectors.parts.orderings, &self.selectors.names, plan)
-            });
+        self.sorted_by_index = match self.selectors.plan(0) {
+            Some(plan) if self.selectors.names.len() == 1 => can_sort_by_index(
+                &self.selectors.parts.orderings,
+                &self.selectors.names,
+                plan,
+                &self.selectors.evaluator().names(),
+            )?,
+            _ => false,
+        };
         Ok(())
     }
 

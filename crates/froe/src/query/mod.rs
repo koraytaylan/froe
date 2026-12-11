@@ -116,7 +116,11 @@ pub struct QueryOutcome {
 /// a 500-level full-text expression. Run [`run`] on a thread with at least
 /// this much stack (`froe query` does); its inputs borrow the store and
 /// the caller's output, so [`run`] cannot move itself to such a thread.
-pub const STACK_SIZE: usize = 512 * 1024 * 1024;
+///
+/// Measured in a debug build: the 3999-operator `OR` chain overflows 16
+/// MiB and answers in 32 MiB; this keeps four times that. Only the pages
+/// a query touches are committed.
+pub const STACK_SIZE: usize = 128 * 1024 * 1024;
 
 /// Answers `request` over the content tree below `super_root` (the head's
 /// super-root, whose `root` child is the repository root), delivering the

@@ -94,7 +94,7 @@ impl Evaluator<'_> {
         property: &str,
     ) -> Result<Option<Current>, QueryError> {
         let selector = self.selector(selector)?;
-        self.current_oak_property(row, selector, property, None)
+        self.current_named_property(row, selector, property, None)
     }
 
     /// `JoinConditionImpl.evaluate()` for the current rows (QE §8.1).
@@ -173,10 +173,11 @@ impl Evaluator<'_> {
                         Some(p1) => Ok(Some(p1) == p2),
                     };
                 }
+                let selector2_path = self.oak_path(selector2_path)?;
                 let Some(p2) = p2 else {
                     return Err(null_string("isEmpty()", "parentPath"));
                 };
-                let path = concat(p2, selector2_path)?;
+                let path = concat(p2, &selector2_path)?;
                 Ok(Some(path.as_str()) == p1)
             }
         }
@@ -211,7 +212,7 @@ impl Evaluator<'_> {
                     let value = self.join_value(row, filter, selector2, property2)?;
                     // Unknown: always restricted, to "is not null".
                     out.push(JoinRestriction::Property {
-                        property_name: property1.clone(),
+                        property_name: self.oak_property_name(property1)?,
                         operator: if value.is_some() {
                             Operator::Equal
                         } else {
@@ -223,7 +224,7 @@ impl Evaluator<'_> {
                 if on(selector2) {
                     let value = self.join_value(row, filter, selector1, property1)?;
                     out.push(JoinRestriction::Property {
-                        property_name: property2.clone(),
+                        property_name: self.oak_property_name(property2)?,
                         operator: Operator::Equal,
                         value,
                     });
@@ -263,7 +264,7 @@ impl Evaluator<'_> {
                         if dot {
                             same(p2)
                         } else {
-                            concat(p2, selector2_path).map(Some)
+                            concat(p2, &self.oak_path(selector2_path)?).map(Some)
                         }
                     })?;
                 }

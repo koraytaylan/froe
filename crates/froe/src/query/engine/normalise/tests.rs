@@ -232,7 +232,7 @@ fn lines_for(statement: &str) -> Vec<String> {
         Statement::Union(_) => lines.push("alt same".to_owned()),
     }
     let mut original = parsed;
-    match init(&mut original, &Names) {
+    match init(&mut original) {
         Ok(done) => {
             lines.push(format!("init {}", summary(original.to_string())));
             let binds = match done.as_slice() {
@@ -244,7 +244,7 @@ fn lines_for(statement: &str) -> Vec<String> {
         Err(error) => lines.push(format!("init! {}", summary(exception_text(&error)))),
     }
     if let Some(mut union) = alternative_statement {
-        match init(&mut union, &Names) {
+        match init(&mut union) {
             Ok(_) => lines.push(format!("alt-init {}", summary(union.to_string()))),
             Err(error) => lines.push(format!("alt-init! {}", summary(exception_text(&error)))),
         }
@@ -443,7 +443,7 @@ fn sql2_explain_statement_columns() {
             "{line}"
         );
         assert_eq!(explained(&parsed.statement), &line["explain ".len()..]);
-        init(&mut statement, &Names).expect(line);
+        init(&mut statement).expect(line);
     }
     assert_eq!(explains, 13);
 }
@@ -480,9 +480,7 @@ fn the_longest_or_chain_converts_and_simplifies() {
     statements.dedup();
     assert_eq!(statements.len(), 4000);
     let mut initialised = Statement::Query(parsed);
-    timed(Duration::from_secs(60), || {
-        init(&mut initialised, &Names).unwrap()
-    });
+    timed(Duration::from_secs(60), || init(&mut initialised).unwrap());
     let Statement::Query(parsed) = initialised else {
         unreachable!()
     };
@@ -501,9 +499,7 @@ fn the_longest_chains_fold() {
         "select * from [nt:base] where {}",
         terms.join(" or ")
     )));
-    timed(Duration::from_secs(60), || {
-        init(&mut statement, &Names).unwrap()
-    });
+    timed(Duration::from_secs(60), || init(&mut statement).unwrap());
     let Statement::Query(folded) = &statement else {
         unreachable!()
     };
@@ -520,9 +516,7 @@ fn the_longest_chains_fold() {
         assert!(alternative(&parsed, &Settings::IMAGE).unwrap().is_none());
     });
     let mut statement = Statement::Query(parsed);
-    timed(Duration::from_secs(60), || {
-        init(&mut statement, &Names).unwrap()
-    });
+    timed(Duration::from_secs(60), || init(&mut statement).unwrap());
     let Statement::Query(flat) = &statement else {
         unreachable!()
     };
@@ -553,9 +547,7 @@ fn long_mixed_chains_finish() {
         "not ".repeat(1001),
         terms.join(" or ")
     )));
-    timed(Duration::from_secs(60), || {
-        init(&mut statement, &Names).unwrap()
-    });
+    timed(Duration::from_secs(60), || init(&mut statement).unwrap());
     let Statement::Query(negated) = &statement else {
         unreachable!()
     };
@@ -612,7 +604,7 @@ fn init_rejects_two_selectors_of_one_name() {
     let mut statement =
         sql2("select * from [nt:base] as p inner join [nt:base] as p on ischildnode(p, p)")
             .unwrap();
-    let error = init(&mut statement, &Names).unwrap_err();
+    let error = init(&mut statement).unwrap_err();
     assert_eq!(
         exception_text(&error),
         "java.lang.IllegalArgumentException: Two selectors with the same name: p"
@@ -623,14 +615,12 @@ fn init_rejects_two_selectors_of_one_name() {
          order by b.[jcr:score]",
     )
     .unwrap();
-    let done = init(&mut statement, &Names).unwrap();
+    let done = init(&mut statement).unwrap();
     assert_eq!(done[0].selector_names, ["a", "b"]);
     assert_eq!(done[0].bind_variable_names, ["s", "t"]);
-    assert_eq!(done[0].invalid_names.len(), 1);
-    assert_eq!(
-        done[0].invalid_names[0].message,
-        "Invalid path or namespace prefix: {urn:u}x"
-    );
+    // The names stay as written (`PropertyValueImpl.toString` quotes the
+    // raw `propertyName`); they are normalised where they are used, and
+    // only there does `{urn:u}x` throw.
     let Statement::Query(query) = &statement else {
         unreachable!()
     };
@@ -640,7 +630,17 @@ fn init_rejects_two_selectors_of_one_name() {
             .as_ref()
             .unwrap()
             .to_string()
-            .starts_with("([a].[t:title] = $t)")
+            .starts_with("([a].[{urn:t}title] = $t)")
+    );
+    assert_eq!(
+        normalize_property_name("{urn:t}title", &Names).unwrap(),
+        "t:title"
+    );
+    assert_eq!(
+        normalize_property_name("{urn:u}x", &Names)
+            .unwrap_err()
+            .message,
+        "Invalid path or namespace prefix: {urn:u}x"
     );
 }
 

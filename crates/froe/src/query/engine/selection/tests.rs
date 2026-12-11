@@ -479,15 +479,26 @@ fn ordering(operand: DynamicOperand, descending: bool) -> Ordering {
     }
 }
 
+/// Names that are already in their Oak form.
+struct AsWritten;
+
+impl crate::query::engine::normalise::OakNames for AsWritten {
+    fn oak_path(&self, path: &str) -> Result<String, QueryError> {
+        Ok(path.to_owned())
+    }
+}
+
 // QE §5.1 `getSortOrder` and the operands' `getFunction`/`getOrderEntry`.
 #[test]
 fn sort_orders_name_properties_and_functions() {
     let lower = DynamicOperand::LowerCase(Box::new(property("a", "title")));
     assert_eq!(
-        operand_function(&lower, "a").as_deref(),
+        operand_function(&lower, "a", &AsWritten)
+            .unwrap()
+            .as_deref(),
         Some("lower*@title")
     );
-    assert_eq!(operand_function(&lower, "b"), None);
+    assert_eq!(operand_function(&lower, "b", &AsWritten).unwrap(), None);
     let coalesce = DynamicOperand::Coalesce(
         Box::new(property("a", "x")),
         Box::new(DynamicOperand::UpperCase(Box::new(
@@ -495,24 +506,30 @@ fn sort_orders_name_properties_and_functions() {
         ))),
     );
     assert_eq!(
-        operand_function(&coalesce, "a").as_deref(),
+        operand_function(&coalesce, "a", &AsWritten)
+            .unwrap()
+            .as_deref(),
         Some("coalesce*@x*upper*@:name")
     );
     let mixed =
         DynamicOperand::Coalesce(Box::new(property("a", "x")), Box::new(property("b", "y")));
-    assert_eq!(operand_function(&mixed, "a"), None);
+    assert_eq!(operand_function(&mixed, "a", &AsWritten).unwrap(), None);
     let first = DynamicOperand::First(Box::new(DynamicOperand::Path("a".to_owned())));
     assert_eq!(
-        operand_function(&first, "a").as_deref(),
+        operand_function(&first, "a", &AsWritten)
+            .unwrap()
+            .as_deref(),
         Some("first*@:path")
     );
     let local = DynamicOperand::NodeLocalName("a".to_owned());
     assert_eq!(
-        operand_function(&local, "a").as_deref(),
+        operand_function(&local, "a", &AsWritten)
+            .unwrap()
+            .as_deref(),
         Some("@:localname")
     );
     let score = DynamicOperand::Score("a".to_owned());
-    assert_eq!(operand_function(&score, "a"), None);
+    assert_eq!(operand_function(&score, "a", &AsWritten).unwrap(), None);
 
     let orderings = [
         ordering(property("a", "num"), true),
@@ -521,7 +538,9 @@ fn sort_orders_name_properties_and_functions() {
         ordering(DynamicOperand::Length(Box::new(property("a", "t"))), false),
         ordering(lower, false),
     ];
-    let entries = sort_order(&orderings, "a").expect("entries");
+    let entries = sort_order(&orderings, "a", &AsWritten)
+        .unwrap()
+        .expect("entries");
     let entry = |name: &str, property_type, descending| OrderEntry {
         property_name: name.to_owned(),
         property_type,
@@ -535,13 +554,18 @@ fn sort_orders_name_properties_and_functions() {
             entry("function*lower*@title", Some(PropertyType::String), false),
         ]
     );
-    assert_eq!(sort_order(&orderings[1..3], "a"), None);
-    assert_eq!(sort_order(&[], "a"), None);
+    assert_eq!(sort_order(&orderings[1..3], "a", &AsWritten).unwrap(), None);
+    assert_eq!(sort_order(&[], "a", &AsWritten).unwrap(), None);
     assert_eq!(
-        order_entry_property_name(&property("a", "num"), "a").as_deref(),
+        order_entry_property_name(&property("a", "num"), "a", &AsWritten)
+            .unwrap()
+            .as_deref(),
         Some("num")
     );
-    assert_eq!(order_entry_property_name(&score, "a"), None);
+    assert_eq!(
+        order_entry_property_name(&score, "a", &AsWritten).unwrap(),
+        None
+    );
 }
 
 // QE §3.4 `canSortByIndex`.
@@ -568,27 +592,27 @@ fn only_one_selector_with_a_matching_advanced_plan_sorts_by_index() {
     let one = ["a".to_owned()];
     let orderings = [ordering(property("a", "num"), false)];
     let served = selection(Some(vec![entry("num", false)]), true);
-    assert!(can_sort_by_index(&orderings, &one, &served));
+    assert!(can_sort_by_index(&orderings, &one, &served, &AsWritten).unwrap());
     // No orderings, two selectors, a simple plan, no sort order.
-    assert!(!can_sort_by_index(&[], &one, &served));
+    assert!(!can_sort_by_index(&[], &one, &served, &AsWritten).unwrap());
     let two = ["a".to_owned(), "b".to_owned()];
-    assert!(!can_sort_by_index(&orderings, &two, &served));
+    assert!(!can_sort_by_index(&orderings, &two, &served, &AsWritten).unwrap());
     let simple = selection(Some(vec![entry("num", false)]), false);
-    assert!(!can_sort_by_index(&orderings, &one, &simple));
-    assert!(!can_sort_by_index(&orderings, &one, &selection(None, true)));
+    assert!(!can_sort_by_index(&orderings, &one, &simple, &AsWritten).unwrap());
+    assert!(!can_sort_by_index(&orderings, &one, &selection(None, true), &AsWritten).unwrap());
     // Another property, another direction, another length.
     let other = selection(Some(vec![entry("other", false)]), true);
-    assert!(!can_sort_by_index(&orderings, &one, &other));
+    assert!(!can_sort_by_index(&orderings, &one, &other, &AsWritten).unwrap());
     let descending = selection(Some(vec![entry("num", true)]), true);
-    assert!(!can_sort_by_index(&orderings, &one, &descending));
+    assert!(!can_sort_by_index(&orderings, &one, &descending, &AsWritten).unwrap());
     let longer = selection(Some(vec![entry("num", false), entry("x", false)]), true);
-    assert!(!can_sort_by_index(&orderings, &one, &longer));
+    assert!(!can_sort_by_index(&orderings, &one, &longer, &AsWritten).unwrap());
     // `score()` is never index-sorted.
     let by_score = [ordering(DynamicOperand::Score("a".to_owned()), true)];
     let score_plan = selection(Some(vec![entry("jcr:score", true)]), true);
-    assert!(!can_sort_by_index(&by_score, &one, &score_plan));
+    assert!(!can_sort_by_index(&by_score, &one, &score_plan, &AsWritten).unwrap());
     let by_column = [ordering(property("a", "jcr:score"), true)];
-    assert!(can_sort_by_index(&by_column, &one, &score_plan));
+    assert!(can_sort_by_index(&by_column, &one, &score_plan, &AsWritten).unwrap());
 }
 
 // QE §5.5, QL §13.2: only `FAIL` (explicit, or `DEFAULT` with

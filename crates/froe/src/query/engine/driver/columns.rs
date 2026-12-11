@@ -110,7 +110,7 @@ pub(super) fn current_row(
         for column in &selectors.parts.columns {
             let selector = evaluator.selector(&column.selector_name)?;
             let value =
-                evaluator.current_oak_property(row, selector, &column.property_name, None)?;
+                evaluator.current_named_property(row, selector, &column.property_name, None)?;
             values.push(value.map(|current| current.value));
         }
         let mut order_values = Vec::with_capacity(selectors.parts.orderings.len());

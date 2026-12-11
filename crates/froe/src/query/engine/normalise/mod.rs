@@ -40,10 +40,10 @@ pub(crate) use union_conversion::alternative;
 use crate::java_hash::{GenericJavaHashMap, GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
 use crate::query::QueryError;
 use crate::query::model::ast::{
-    Column, Constraint, DynamicOperand, JoinCondition, Operator, Ordering, Query, Source,
-    Statement, StaticOperand,
+    Constraint, DynamicOperand, JoinCondition, Operator, Query, Source, Statement, StaticOperand,
 };
-use crate::query::model::values::conversion::ILLEGAL_ARGUMENT;
+use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, OakPathMapper};
+use crate::writer::content_edit::SessionNamespaces;
 
 /// The refusal past a depth or size the image's stack was measured to
 /// answer (QL §13.5).
@@ -86,6 +86,29 @@ pub(crate) trait OakNames {
     fn oak_path(&self, path: &str) -> Result<String, QueryError>;
 }
 
+/// The session's [`OakNames`]: `NamePathMapperImpl.getOakPath`, which
+/// first validates the JCR path (`JcrPathParser.validate`), then maps it
+/// through the store's namespaces.
+#[derive(Clone, Copy)]
+pub(crate) struct MapperNames<'m>(pub(crate) &'m dyn OakPathMapper);
+
+impl OakNames for MapperNames<'_> {
+    fn oak_path(&self, path: &str) -> Result<String, QueryError> {
+        if !SessionNamespaces::validate_path(path) {
+            return Err(QueryError::new(
+                ILLEGAL_ARGUMENT,
+                format!("Invalid path: {path}"),
+            ));
+        }
+        self.0.oak_path(path).ok_or_else(|| {
+            QueryError::new(
+                ILLEGAL_ARGUMENT,
+                format!("Invalid path or namespace prefix: {path}"),
+            )
+        })
+    }
+}
+
 /// What `QueryImpl.init` leaves on one query besides the tree.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Initialised {
@@ -98,13 +121,6 @@ pub(crate) struct Initialised {
     /// `distinctColumns`: `false` for a column of `jcr:score` or of a
     /// property starting with `rep:facet(` (QE §7.4).
     pub(crate) distinct_columns: Vec<bool>,
-    /// The names and paths `getOakPath` rejects, each with the exception
-    /// Oak raises. Oak normalises lazily (`normalizePropertyName`,
-    /// `normalizePath`) where a name is used — `restrict` while preparing,
-    /// `currentProperty` while reading a row — so such a name is left as
-    /// written here and its exception is the caller's to raise where Oak
-    /// raises it.
-    pub(crate) invalid_names: Vec<QueryError>,
 }
 
 /// `Query.init()` for every query of `statement` (`UnionQueryImpl.init`
@@ -113,8 +129,12 @@ pub(crate) struct Initialised {
 ///
 /// For each query: the constraint is simplified ([`simplify`]), the
 /// visitor registers the selectors and binds every reference to one, the
-/// columns are bound, `distinctColumns` is set, and every property name
-/// and path is put in its Oak form ([`OakNames`]).
+/// columns are bound and `distinctColumns` is set. The names and paths
+/// stay as written, in the tree and its text: Oak's nodes keep them and
+/// put them in their Oak form only where they are used
+/// (`AstElement.normalizePropertyName`, `normalizePath`; the engine calls
+/// [`normalize_property_name`] and [`OakNames::oak_path`] there), so an
+/// invalid one throws where Oak uses it, or never.
 ///
 /// # Errors
 ///
@@ -122,10 +142,7 @@ pub(crate) struct Initialised {
 /// or `Unknown selector: `, then the name), which the caller wraps as
 /// `ParseException(statement + ": " + message)` (QL §1.2 step 5); a
 /// refusal when the thread cannot start.
-pub(crate) fn init(
-    statement: &mut Statement,
-    names: &(dyn OakNames + Sync),
-) -> Result<Vec<Initialised>, QueryError> {
+pub(crate) fn init(statement: &mut Statement) -> Result<Vec<Initialised>, QueryError> {
     on_sized_thread(move || {
         let mut done = Vec::new();
         // The union tree, left before right, without recursion: the
@@ -133,7 +150,7 @@ pub(crate) fn init(
         let mut pending = vec![statement];
         while let Some(next) = pending.pop() {
             match next {
-                Statement::Query(query) => done.push(init_query(query, names)?),
+                Statement::Query(query) => done.push(init_query(query)?),
                 Statement::Union(union) => {
                     pending.push(&mut union.right);
                     pending.push(&mut union.left);
@@ -145,7 +162,7 @@ pub(crate) fn init(
 }
 
 /// `QueryImpl.init()` of one query, on the current thread.
-fn init_query(query: &mut Query, names: &dyn OakNames) -> Result<Initialised, QueryError> {
+fn init_query(query: &mut Query) -> Result<Initialised, QueryError> {
     if let Some(constraint) = query.constraint.take() {
         query.constraint = Some(simplify(constraint));
     }
@@ -178,16 +195,10 @@ fn init_query(query: &mut Query, names: &dyn OakNames) -> Result<Initialised, Qu
         bind_variables,
         ..
     } = binder;
-    let mut normaliser = Normaliser {
-        names,
-        invalid: Vec::new(),
-    };
-    normaliser.query(query);
     Ok(Initialised {
         selector_names,
         bind_variable_names: bind_variables.into_keys().collect(),
         distinct_columns,
-        invalid_names: normaliser.invalid,
     })
 }
 
@@ -353,127 +364,14 @@ impl Binder<'_> {
     }
 }
 
-/// Puts every name and path of a query in its Oak form.
-struct Normaliser<'n> {
-    names: &'n dyn OakNames,
-    invalid: Vec<QueryError>,
-}
-
-impl Normaliser<'_> {
-    fn query(&mut self, query: &mut Query) {
-        self.source(&mut query.source);
-        if let Some(constraint) = &mut query.constraint {
-            self.constraint(constraint);
-        }
-        for Ordering { operand, .. } in &mut query.orderings {
-            self.dynamic(operand);
-        }
-        for Column { property_name, .. } in &mut query.columns {
-            self.property_name(property_name);
-        }
-    }
-
-    fn source(&mut self, source: &mut Source) {
-        let mut pending = vec![source];
-        while let Some(source) = pending.pop() {
-            if let Source::Join(join) = source {
-                match &mut join.condition {
-                    JoinCondition::Equi {
-                        property1,
-                        property2,
-                        ..
-                    } => {
-                        self.property_name(property1);
-                        self.property_name(property2);
-                    }
-                    JoinCondition::SameNode { selector2_path, .. } => self.path(selector2_path),
-                    JoinCondition::ChildNode { .. } | JoinCondition::DescendantNode { .. } => {}
-                }
-                pending.push(&mut join.right);
-                pending.push(&mut join.left);
-            }
-        }
-    }
-
-    fn constraint(&mut self, constraint: &mut Constraint) {
-        match constraint {
-            Constraint::And(children) | Constraint::Or(children) => {
-                for child in &mut *children {
-                    self.constraint(child);
-                }
-            }
-            Constraint::Not(child) => self.constraint(child),
-            Constraint::Comparison { operand1, .. } | Constraint::In { operand1, .. } => {
-                self.dynamic(operand1);
-            }
-            Constraint::PropertyExistence { property_name, .. }
-            | Constraint::PropertyInexistence { property_name, .. } => {
-                self.property_name(property_name);
-            }
-            Constraint::FullTextSearch {
-                relative_path,
-                property_name,
-                ..
-            } => {
-                if let Some(path) = relative_path {
-                    self.path(path);
-                }
-                if let Some(name) = property_name {
-                    self.property_name(name);
-                }
-            }
-            Constraint::SameNode { path, .. }
-            | Constraint::ChildNode { path, .. }
-            | Constraint::DescendantNode { path, .. } => self.path(path),
-            Constraint::Spellcheck { .. }
-            | Constraint::Suggest { .. }
-            | Constraint::Similar { .. }
-            | Constraint::Native { .. } => {}
-        }
-    }
-
-    fn dynamic(&mut self, operand: &mut DynamicOperand) {
-        match operand {
-            DynamicOperand::PropertyValue { property_name, .. } => {
-                self.property_name(property_name);
-            }
-            DynamicOperand::Length(inner)
-            | DynamicOperand::LowerCase(inner)
-            | DynamicOperand::UpperCase(inner)
-            | DynamicOperand::First(inner) => self.dynamic(inner),
-            DynamicOperand::Coalesce(first, second) => {
-                self.dynamic(first);
-                self.dynamic(second);
-            }
-            DynamicOperand::NodeName(_)
-            | DynamicOperand::NodeLocalName(_)
-            | DynamicOperand::Path(_)
-            | DynamicOperand::Score(_) => {}
-        }
-    }
-
-    /// `AstElement.normalizePropertyName`, in place.
-    fn property_name(&mut self, name: &mut String) {
-        match normalize_property_name(name, self.names) {
-            Ok(normal) => *name = normal,
-            Err(error) => self.invalid.push(error),
-        }
-    }
-
-    /// `AstElement.normalizePath`, in place.
-    fn path(&mut self, path: &mut String) {
-        match self.names.oak_path(path) {
-            Ok(normal) => *path = normal,
-            Err(error) => self.invalid.push(error),
-        }
-    }
-}
-
 /// `AstElement.normalizePropertyName`: `*` kept; a relative property's
 /// parent path mapped element by element when it holds a `*`, as a whole
 /// otherwise; its last element mapped on its own (`oak-commons`
 /// `PathUtils.getParentPath`, `getName`, `elements`, `concat`).
-fn normalize_property_name(name: &str, names: &dyn OakNames) -> Result<String, QueryError> {
+pub(crate) fn normalize_property_name(
+    name: &str,
+    names: &dyn OakNames,
+) -> Result<String, QueryError> {
     let non_relative = |name: &str| {
         if name == "*" {
             Ok(name.to_owned())
