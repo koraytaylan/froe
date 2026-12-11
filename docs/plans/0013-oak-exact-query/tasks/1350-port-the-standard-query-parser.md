@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::text::standard_parser'
-status: planned
-merged_as: ""
+status: done
+merged_as: "8abb673f"
 ---
 # Port The Standard Query Parser
 
