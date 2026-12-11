@@ -6,163 +6,233 @@
 //! `read-node-type-sets` of plan 0013 fills this module.
 //!
 //! Oak reads the registry through `NodeStateNodeTypeInfoProvider`
-//! (`oak-core` `query/NodeStateNodeTypeInfoProvider.java`, 1.90.0): the
-//! type node `baseState/jcr:system/jcr:nodeTypes/<name>`, missing when any
-//! step is, and on it
+//! (`oak-core` `query/NodeStateNodeTypeInfoProvider.java`, 1.90.0), and
+//! froe mirrors its shape so that it reads what Oak reads, when Oak reads
+//! it:
 //!
-//! * `exists()` — the type node exists;
-//! * `getNodeTypeName()` — `getName("jcr:nodeTypeName")`;
-//! * `getSuperTypes()`, `getPrimarySubTypes()`, `getMixinSubTypes()` —
-//!   `SetUtils.toSet(getNames("rep:supertypes" | "rep:primarySubtypes" |
-//!   "rep:mixinSubtypes"))`, which is `new HashSet<>()` and one `add` per
-//!   stored name in stored order (`oak-commons`
-//!   `commons/collections/SetUtils.java`), a fresh set on every call;
-//! * `isMixin()` — `getBoolean("jcr:isMixin")`;
-//! * `getNamesSingleValuesProperties()` —
-//!   `getNames("rep:namedSingleValuedProperties")`, in stored order.
+//! * the provider's constructor reads `baseState/jcr:system/jcr:nodeTypes`
+//!   ([`TypeRegistry::new`]);
+//! * `getNodeTypeInfo(name)` looks the type node up
+//!   ([`TypeRegistry::node_type_info`]), missing when any step is;
+//! * each `NodeStateNodeTypeInfo` method reads one property of that node,
+//!   only when it is called ([`TypeNode`]):
+//!   * `exists()` — the type node exists;
+//!   * `getNodeTypeName()` — `getName("jcr:nodeTypeName")`;
+//!   * `getSuperTypes()`, `getPrimarySubTypes()`, `getMixinSubTypes()` —
+//!     `SetUtils.toSet(getNames("rep:supertypes" | "rep:primarySubtypes" |
+//!     "rep:mixinSubtypes"))`: `new HashSet<>()` and one `add` per stored
+//!     name in stored order (`oak-commons`
+//!     `commons/collections/SetUtils.java`), a fresh set on every call;
+//!   * `isMixin()` — `getBoolean("jcr:isMixin")`;
+//!   * `getNamesSingleValuesProperties()` —
+//!     `getNames("rep:namedSingleValuedProperties")`, in stored order.
 //!
-//! A segment store's `getNames`, `getName` and `getBoolean`
-//! (`SegmentNodeState`) answer only for a property of exactly that type —
-//! a multi-valued `NAMES`, a single `NAME`, a single `BOOLEAN` — and
-//! otherwise as if it were absent. An unknown type is a missing node, so it
-//! does not exist, its sets are empty and it is not a mixin; the parser
-//! answers it with `unknown node type` (QL §4.4).
+//! **Strict reads.** A segment store's `getNames`, `getName` and
+//! `getBoolean` (`oak-segment-tar` `SegmentNodeState.getValuesAsStrings`
+//! and `getValueAsString`, identical at the 1.90.0 tag) look the property
+//! up in the node's template and answer only when its template type is
+//! exactly `NAMES`, `NAME` or `BOOLEAN` (`getBoolean` is
+//! `"true".equals(getValueAsString(name, BOOLEAN))`). Any other type reads
+//! as absent — an empty list, `null`, `false` — and **never throws**: the
+//! values of a wrongly typed property are not even read. Only reading the
+//! records themselves can fail (a missing segment raises Oak's
+//! `SegmentNotFoundException`), so a query fails on a broken type node
+//! only when it reads that very property of it. froe checks the template
+//! type the same way before it reads any value.
 //!
-//! froe reads the registry with the reader content edits already use
-//! (`writer::content_edit::node_types`), which reads every flag and name
-//! list in exactly that strict way. It reads every type node once, up
-//! front, so the [`NodeTypeInfo`] answers cannot fail; a store whose
-//! registry cannot be read fails [`TypeRegistry::read`] instead.
+//! An unknown type is a missing node: it does not exist, its sets are
+//! empty and it is not a mixin; the parser answers it with
+//! `unknown node type` (QL §4.4).
+//!
+//! The [`NodeTypeInfo`] trait cannot carry a read failure, so it answers a
+//! failed read as a missing node would. The places Oak reads the registry
+//! — the parser's lookup, `exists()` and wildcard columns (QL §4.3–§4.4)
+//! and the `SelectorImpl` constructor ([`selector_type_sets`]) — read
+//! through the fallible [`TypeNode`] instead, so a failure surfaces where
+//! Oak's would.
 
 #![allow(
     dead_code,
     reason = "the registry view the parsers, selectors and node-type index of plan 0013 read"
 )]
 
-use std::collections::HashMap;
-
 use crate::content::NodeState;
+use crate::content::node::PropertyValues;
+use crate::content::property::{PropertyType, PropertyValue};
 use crate::error::Result;
-use crate::index::{strict_name, strict_names};
 use crate::java_hash::GenericJavaHashSet;
 use crate::query::model::index_api::NodeTypeInfo;
-use crate::writer::content_edit::node_types::NodeTypeRegistry;
 
 /// `NT_BASE`: the selector type that matches every node.
 pub(crate) const NT_BASE: &str = "nt:base";
 
-/// What one type node stores that a query reads.
-#[derive(Clone, Debug, Default)]
-struct TypeEntry {
-    /// `jcr:nodeTypeName` (a single `NAME`).
-    node_type_name: Option<String>,
-    /// `jcr:isMixin` (a single `BOOLEAN` `true`).
-    is_mixin: bool,
-    /// `rep:supertypes`, stored order.
-    supertypes: Vec<String>,
-    /// `rep:primarySubtypes`, stored order.
-    primary_subtypes: Vec<String>,
-    /// `rep:mixinSubtypes`, stored order.
-    mixin_subtypes: Vec<String>,
-    /// `rep:namedSingleValuedProperties`, stored order.
-    named_single_valued_properties: Vec<String>,
+/// `NodeStateNodeTypeInfoProvider` over one base state.
+#[derive(Clone, Debug)]
+pub(crate) struct TypeRegistry<'provider> {
+    /// `jcr:system/jcr:nodeTypes`; `None` when missing.
+    types: Option<NodeState<'provider>>,
 }
 
-/// `NodeStateNodeTypeInfoProvider` over one base state: every type node
-/// under `/jcr:system/jcr:nodeTypes`, by its node name.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct TypeRegistry {
-    types: HashMap<String, TypeEntry>,
-}
-
-impl TypeRegistry {
-    /// The registry under `root`'s `/jcr:system/jcr:nodeTypes`; empty when
-    /// there is none, as Oak's missing node answers every type as unknown.
-    pub(crate) fn read(root: &NodeState<'_>) -> Result<Self> {
-        let Some(type_nodes) = (match root.child_node("jcr:system")? {
+impl<'provider> TypeRegistry<'provider> {
+    /// The provider's constructor: `root`'s `jcr:system/jcr:nodeTypes`,
+    /// which may be missing (then every type is unknown).
+    pub(crate) fn new(root: &NodeState<'provider>) -> Result<Self> {
+        let types = match root.child_node("jcr:system")? {
             Some(system) => system.child_node("jcr:nodeTypes")?,
             None => None,
-        }) else {
-            return Ok(Self::default());
         };
-        let registry = NodeTypeRegistry::new(root)?;
-        let mut types = HashMap::new();
-        for (name, _) in type_nodes.child_node_entries()? {
-            let Some(node_type) = registry.get(&name)? else {
-                continue;
-            };
-            let node = node_type.type_node();
-            let entry = TypeEntry {
-                node_type_name: strict_name(node.property("jcr:nodeTypeName")?.as_ref())
-                    .map(str::to_owned),
-                is_mixin: node_type.is_mixin,
-                supertypes: node_type.supertypes.clone(),
-                primary_subtypes: node_type.primary_subtypes.clone(),
-                mixin_subtypes: node_type.mixin_subtypes.clone(),
-                named_single_valued_properties: strict_names(
-                    node.property("rep:namedSingleValuedProperties")?.as_ref(),
-                )
-                .unwrap_or_default(),
-            };
-            types.insert(name, entry);
-        }
         Ok(Self { types })
     }
 
-    /// `getNodeTypeName()`: the type node's `jcr:nodeTypeName`, `None` when
-    /// the type is unknown or the property is not a single `NAME` (Oak's
-    /// `null`). The selector's `nodeTypeName` is this value, not the name
-    /// the statement looked the type up by (`SelectorImpl` constructor).
-    pub(crate) fn node_type_name(&self, name: &str) -> Option<&str> {
-        self.types
-            .get(name)
-            .and_then(|entry| entry.node_type_name.as_deref())
+    /// `getNodeTypeInfo(name)`: the type node, looked up now; its
+    /// properties are read when asked.
+    pub(crate) fn node_type_info(&self, name: &str) -> Result<TypeNode<'provider>> {
+        let node = match &self.types {
+            Some(types) => types.child_node(name)?,
+            None => None,
+        };
+        Ok(TypeNode { node })
+    }
+}
+
+/// `NodeStateNodeTypeInfo`: one type node, possibly missing. Each method
+/// reads its property when called and can fail only where Oak's read
+/// throws.
+#[derive(Clone, Debug)]
+pub(crate) struct TypeNode<'provider> {
+    node: Option<NodeState<'provider>>,
+}
+
+/// Which strict getter reads a property.
+#[derive(Clone, Copy)]
+enum Strict {
+    /// `getNames`: a multi-valued `NAMES`.
+    Names,
+    /// `getName`: a single `NAME`.
+    Name,
+    /// `getBoolean`: a single `BOOLEAN`.
+    Boolean,
+}
+
+impl TypeNode<'_> {
+    /// `exists()`.
+    pub(crate) fn exists(&self) -> bool {
+        self.node.is_some()
     }
 
-    fn entry(&self, name: &str) -> Option<&TypeEntry> {
-        self.types.get(name)
+    /// The values of `name` when its template type is exactly what `strict`
+    /// reads; `None` (absent) otherwise, without reading any value.
+    fn strict(&self, name: &str, strict: Strict) -> Result<Option<PropertyValues>> {
+        let Some(node) = &self.node else {
+            return Ok(None);
+        };
+        let template = node.template()?;
+        let Some((_, property)) = template.property_by_name(name) else {
+            return Ok(None);
+        };
+        let wanted = match strict {
+            Strict::Names => (PropertyType::Name, true),
+            Strict::Name => (PropertyType::Name, false),
+            Strict::Boolean => (PropertyType::Boolean, false),
+        };
+        if (property.property_type, property.is_multiple) != wanted {
+            return Ok(None);
+        }
+        Ok(node.property(name)?.map(|property| property.values))
+    }
+
+    /// `getNames(name)`: stored order, empty when absent or not `NAMES`.
+    fn names(&self, name: &str) -> Result<Vec<String>> {
+        Ok(match self.strict(name, Strict::Names)? {
+            Some(PropertyValues::Multiple(values)) => {
+                values.iter().filter_map(PropertyValue::as_text).collect()
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    /// `getNodeTypeName()`: `jcr:nodeTypeName` as a single `NAME`; `None`
+    /// is Oak's `null`.
+    pub(crate) fn node_type_name(&self) -> Result<Option<String>> {
+        Ok(match self.strict("jcr:nodeTypeName", Strict::Name)? {
+            Some(PropertyValues::Single(value)) => value.as_text(),
+            _ => None,
+        })
+    }
+
+    /// `isMixin()`: `jcr:isMixin` is a single `BOOLEAN` `true`.
+    pub(crate) fn is_mixin(&self) -> Result<bool> {
+        Ok(matches!(
+            self.strict("jcr:isMixin", Strict::Boolean)?,
+            Some(PropertyValues::Single(PropertyValue::Boolean(true)))
+        ))
+    }
+
+    /// `getSuperTypes()`.
+    pub(crate) fn supertypes(&self) -> Result<GenericJavaHashSet<String>> {
+        Ok(to_set(self.names("rep:supertypes")?))
+    }
+
+    /// `getPrimarySubTypes()`.
+    pub(crate) fn primary_subtypes(&self) -> Result<GenericJavaHashSet<String>> {
+        Ok(to_set(self.names("rep:primarySubtypes")?))
+    }
+
+    /// `getMixinSubTypes()`.
+    pub(crate) fn mixin_subtypes(&self) -> Result<GenericJavaHashSet<String>> {
+        Ok(to_set(self.names("rep:mixinSubtypes")?))
+    }
+
+    /// `getNamesSingleValuesProperties()`: the selector's wildcard columns
+    /// (QL §4.3), in stored order.
+    pub(crate) fn named_single_valued_properties(&self) -> Result<Vec<String>> {
+        self.names("rep:namedSingleValuedProperties")
     }
 }
 
 /// `SetUtils.toSet(iterable)`: `new HashSet<>()`, then one `add` per name
 /// in stored order.
-fn to_set(names: &[String]) -> GenericJavaHashSet<String> {
+fn to_set(names: Vec<String>) -> GenericJavaHashSet<String> {
     let mut set = GenericJavaHashSet::new();
-    set.add_all(names.iter().cloned());
+    set.add_all(names);
     set
 }
 
-impl NodeTypeInfo for TypeRegistry {
+/// The trait answers a failed read as a missing node; see the module
+/// documentation for where Oak's reads happen instead.
+impl NodeTypeInfo for TypeRegistry<'_> {
     fn exists(&self, name: &str) -> bool {
-        self.types.contains_key(name)
+        self.node_type_info(name)
+            .is_ok_and(|node_type| node_type.exists())
     }
 
     fn is_mixin(&self, name: &str) -> bool {
-        self.entry(name).is_some_and(|entry| entry.is_mixin)
+        self.node_type_info(name)
+            .and_then(|node_type| node_type.is_mixin())
+            .unwrap_or(false)
     }
 
     fn supertypes(&self, name: &str) -> GenericJavaHashSet<String> {
-        self.entry(name)
-            .map_or_else(GenericJavaHashSet::new, |entry| to_set(&entry.supertypes))
+        self.node_type_info(name)
+            .and_then(|node_type| node_type.supertypes())
+            .unwrap_or_default()
     }
 
     fn primary_subtypes(&self, name: &str) -> GenericJavaHashSet<String> {
-        self.entry(name)
-            .map_or_else(GenericJavaHashSet::new, |entry| {
-                to_set(&entry.primary_subtypes)
-            })
+        self.node_type_info(name)
+            .and_then(|node_type| node_type.primary_subtypes())
+            .unwrap_or_default()
     }
 
     fn mixin_subtypes(&self, name: &str) -> GenericJavaHashSet<String> {
-        self.entry(name)
-            .map_or_else(GenericJavaHashSet::new, |entry| {
-                to_set(&entry.mixin_subtypes)
-            })
+        self.node_type_info(name)
+            .and_then(|node_type| node_type.mixin_subtypes())
+            .unwrap_or_default()
     }
 
     fn named_single_valued_properties(&self, name: &str) -> Vec<String> {
-        self.entry(name)
-            .map(|entry| entry.named_single_valued_properties.clone())
+        self.node_type_info(name)
+            .and_then(|node_type| node_type.named_single_valued_properties())
             .unwrap_or_default()
     }
 }
@@ -172,6 +242,8 @@ impl NodeTypeInfo for TypeRegistry {
 /// `getMixinTypes` answer and what `evaluateTypeMatch` tests.
 #[derive(Clone, Debug)]
 pub(crate) struct SelectorTypeSets {
+    /// `nodeTypeName`: `getNodeTypeName()`.
+    pub(crate) node_type_name: String,
     /// `matchesAllTypes`: the type is `nt:base`.
     pub(crate) matches_all_types: bool,
     /// `getSuperTypes()` plus the type itself; empty for `nt:base`.
@@ -184,10 +256,10 @@ pub(crate) struct SelectorTypeSets {
     pub(crate) mixin_types: GenericJavaHashSet<String>,
 }
 
-/// The `SelectorImpl` constructor's sets for the type looked up as `name`
-/// whose `getNodeTypeName()` is `node_type_name`:
+/// The `SelectorImpl` constructor's reads and sets, in its order:
 ///
 /// ```java
+/// nodeTypeName = info.getNodeTypeName();
 /// matchesAllTypes = NT_BASE.equals(nodeTypeName);
 /// if (!matchesAllTypes) {
 ///     supertypes = info.getSuperTypes(); supertypes.add(nodeTypeName);
@@ -199,35 +271,40 @@ pub(crate) struct SelectorTypeSets {
 /// ```
 ///
 /// The added name goes in after the stored ones, so it can change the
-/// table size and the order the stored names iterate in.
-pub(crate) fn selector_type_sets(
-    info: &dyn NodeTypeInfo,
-    name: &str,
-    node_type_name: &str,
-) -> SelectorTypeSets {
+/// table size and the order the stored names iterate in. A read failure is
+/// the constructor's. `Ok(None)` when the type node has no single-`NAME`
+/// `jcr:nodeTypeName`: Oak then adds `null` to the sets, which froe's
+/// `String` sets cannot hold, so the caller refuses (a registry Oak wrote
+/// always names its types).
+pub(crate) fn selector_type_sets(info: &TypeNode<'_>) -> Result<Option<SelectorTypeSets>> {
+    let Some(node_type_name) = info.node_type_name()? else {
+        return Ok(None);
+    };
     if node_type_name == NT_BASE {
-        return SelectorTypeSets {
+        return Ok(Some(SelectorTypeSets {
+            node_type_name,
             matches_all_types: true,
             supertypes: GenericJavaHashSet::new(),
             primary_types: GenericJavaHashSet::new(),
             mixin_types: GenericJavaHashSet::new(),
-        };
+        }));
     }
-    let mut supertypes = info.supertypes(name);
-    supertypes.insert(node_type_name.to_owned());
-    let mut primary_types = info.primary_subtypes(name);
-    let mut mixin_types = info.mixin_subtypes(name);
-    if info.is_mixin(name) {
-        mixin_types.insert(node_type_name.to_owned());
+    let mut supertypes = info.supertypes()?;
+    supertypes.insert(node_type_name.clone());
+    let mut primary_types = info.primary_subtypes()?;
+    let mut mixin_types = info.mixin_subtypes()?;
+    if info.is_mixin()? {
+        mixin_types.insert(node_type_name.clone());
     } else {
-        primary_types.insert(node_type_name.to_owned());
+        primary_types.insert(node_type_name.clone());
     }
-    SelectorTypeSets {
+    Ok(Some(SelectorTypeSets {
+        node_type_name,
         matches_all_types: false,
         supertypes,
         primary_types,
         mixin_types,
-    }
+    }))
 }
 
 #[cfg(test)]
@@ -238,13 +315,17 @@ mod tests {
     //! `(h ^ h >>> 16) & (n - 1)` of a table that starts at 16 and doubles
     //! past three quarters full, then insertion order within a bucket.
 
-    use super::{NT_BASE, NodeTypeInfo, TypeRegistry, selector_type_sets};
+    use super::{NT_BASE, NodeTypeInfo, SelectorTypeSets, TypeRegistry, selector_type_sets};
     use crate::content::NodeState;
     use crate::content::property::PropertyType;
+    use crate::error::Error;
     use crate::java_hash::GenericJavaHashSet;
     use crate::segment::record::RecordIdentifier;
     use crate::writer::content_edit::fixture::{Node, write, writer};
     use crate::writer::memory_segments::MemorySegments;
+    use crate::writer::record_writer::{
+        ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, sort_properties_for_template,
+    };
 
     /// `mix:referenceable`'s primary subtypes: fourteen names, so the set
     /// grows to 32 slots.
@@ -365,16 +446,31 @@ mod tests {
         set.iter().map(String::as_str).collect()
     }
 
-    fn with_registry(check: impl FnOnce(&TypeRegistry)) {
+    /// The `SelectorImpl` constructor's sets for `name`.
+    fn sets(registry: &TypeRegistry<'_>, name: &str) -> SelectorTypeSets {
+        selector_type_sets(&registry.node_type_info(name).unwrap())
+            .unwrap()
+            .unwrap()
+    }
+
+    fn node_type_name(registry: &TypeRegistry<'_>, name: &str) -> Option<String> {
+        registry
+            .node_type_info(name)
+            .unwrap()
+            .node_type_name()
+            .unwrap()
+    }
+
+    fn with_registry(check: impl FnOnce(&TypeRegistry<'_>)) {
         let (segments, head) = store(&registry_root());
-        let registry = TypeRegistry::read(&NodeState::new(&segments, head)).unwrap();
+        let registry = TypeRegistry::new(&NodeState::new(&segments, head)).unwrap();
         check(&registry);
     }
 
     #[test]
     fn a_sub_typed_folder_selector_carries_qe_14_case_5_sets() {
         with_registry(|registry| {
-            let sets = selector_type_sets(registry, "sling:Folder", "sling:Folder");
+            let sets = sets(registry, "sling:Folder");
             assert!(!sets.matches_all_types);
             // Same bucket: the stored subtype first, then the type itself.
             assert_eq!(
@@ -404,7 +500,7 @@ mod tests {
                 names(&registry.primary_subtypes("nt:folder")),
                 ["sling:Folder", "sling:OrderedFolder"]
             );
-            let sets = selector_type_sets(registry, "nt:folder", "nt:folder");
+            let sets = sets(registry, "nt:folder");
             assert_eq!(
                 names(&sets.primary_types),
                 ["nt:folder", "sling:Folder", "sling:OrderedFolder"]
@@ -421,7 +517,7 @@ mod tests {
     fn a_mixin_selector_carries_qe_14_case_6_sets() {
         with_registry(|registry| {
             assert!(registry.is_mixin("mix:referenceable"));
-            let sets = selector_type_sets(registry, "mix:referenceable", "mix:referenceable");
+            let sets = sets(registry, "mix:referenceable");
             assert_eq!(
                 names(&sets.mixin_types),
                 ["qe:Tagged", "mix:versionable", "mix:referenceable"]
@@ -457,7 +553,7 @@ mod tests {
             assert!(registry.is_mixin("qe:Tagged"));
             assert!(registry.primary_subtypes("qe:Tagged").is_empty());
             assert!(registry.mixin_subtypes("qe:Tagged").is_empty());
-            let sets = selector_type_sets(registry, "qe:Tagged", "qe:Tagged");
+            let sets = sets(registry, "qe:Tagged");
             assert!(sets.primary_types.is_empty());
             assert_eq!(names(&sets.mixin_types), ["qe:Tagged"]);
             assert_eq!(names(&sets.supertypes), ["qe:Tagged", "mix:referenceable"]);
@@ -472,7 +568,7 @@ mod tests {
     #[test]
     fn nt_base_matches_all_types_with_empty_sets() {
         with_registry(|registry| {
-            let sets = selector_type_sets(registry, NT_BASE, NT_BASE);
+            let sets = sets(registry, NT_BASE);
             assert!(sets.matches_all_types);
             assert!(sets.supertypes.is_empty());
             assert!(sets.primary_types.is_empty());
@@ -485,7 +581,7 @@ mod tests {
         with_registry(|registry| {
             assert!(registry.exists("sling:OrderedFolder"));
             assert!(registry.primary_subtypes("sling:OrderedFolder").is_empty());
-            let sets = selector_type_sets(registry, "sling:OrderedFolder", "sling:OrderedFolder");
+            let sets = sets(registry, "sling:OrderedFolder");
             assert_eq!(names(&sets.primary_types), ["sling:OrderedFolder"]);
         });
     }
@@ -531,7 +627,7 @@ mod tests {
                     .named_single_valued_properties("qe:Nope")
                     .is_empty()
             );
-            assert_eq!(registry.node_type_name("qe:Nope"), None);
+            assert_eq!(node_type_name(registry, "qe:Nope"), None);
         });
     }
 
@@ -548,22 +644,130 @@ mod tests {
                     .named_single_valued_properties("qe:Loose")
                     .is_empty()
             );
-            assert_eq!(registry.node_type_name("qe:Loose"), None);
+            assert_eq!(node_type_name(registry, "qe:Loose"), None);
             assert_eq!(
-                registry.node_type_name("sling:Folder"),
+                node_type_name(registry, "sling:Folder").as_deref(),
                 Some("sling:Folder")
             );
+            // No single-NAME jcr:nodeTypeName: Oak's null, which the
+            // caller refuses.
+            let loose = registry.node_type_info("qe:Loose").unwrap();
+            assert!(selector_type_sets(&loose).unwrap().is_none());
         });
     }
 
     #[test]
     fn a_store_without_a_registry_knows_no_type() {
         let (segments, head) = store(&Node::typed("rep:root").child("content", Node::default()));
-        let registry = TypeRegistry::read(&NodeState::new(&segments, head)).unwrap();
+        let registry = TypeRegistry::new(&NodeState::new(&segments, head)).unwrap();
         assert!(!registry.exists(NT_BASE));
         assert!(registry.supertypes("nt:folder").is_empty());
         let (segments, head) = store(&Node::typed("rep:root").child("jcr:system", Node::default()));
-        let registry = TypeRegistry::read(&NodeState::new(&segments, head)).unwrap();
+        let registry = TypeRegistry::new(&NodeState::new(&segments, head)).unwrap();
         assert!(!registry.exists(NT_BASE));
+    }
+
+    /// A registry whose `qe:Broken` type node has a `NAMES`
+    /// `rep:supertypes` and a wrongly typed (`STRINGS`) `rep:mixinSubtypes`
+    /// whose values live in a segment the store does not have.
+    fn broken_store() -> (MemorySegments, RecordIdentifier) {
+        let mut elsewhere = writer();
+        let lost = elsewhere.write_string("nt:base").unwrap();
+        drop(elsewhere.finish().unwrap());
+        let mut writer = writer();
+        let mut single = |name: &str, property_type: PropertyType, value: &str| PropertyToWrite {
+            name: name.to_owned(),
+            property_type,
+            values: PropertyValuesToWrite::Single(writer.write_string(value).unwrap()),
+        };
+        let mut properties = vec![
+            single("jcr:nodeTypeName", PropertyType::Name, "qe:Broken"),
+            single("jcr:isMixin", PropertyType::Boolean, "false"),
+            PropertyToWrite {
+                name: "rep:supertypes".to_owned(),
+                property_type: PropertyType::Name,
+                values: PropertyValuesToWrite::Multiple(vec![lost]),
+            },
+            PropertyToWrite {
+                name: "rep:mixinSubtypes".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Multiple(vec![lost]),
+            },
+        ];
+        sort_properties_for_template(&mut properties);
+        let broken = writer
+            .write_node(
+                Some("rep:NodeType"),
+                &[],
+                &ChildNodesToWrite::Zero,
+                &properties,
+            )
+            .unwrap();
+        let folder = write(
+            &mut writer,
+            &type_node("nt:folder", false)
+                .names("rep:supertypes", &["nt:hierarchyNode", NT_BASE])
+                .names("rep:primarySubtypes", &["sling:Folder"]),
+        );
+        let types = writer
+            .write_node(
+                Some("rep:NodeTypes"),
+                &[],
+                &ChildNodesToWrite::Many(vec![
+                    ("nt:folder".to_owned(), folder),
+                    ("qe:Broken".to_owned(), broken),
+                ]),
+                &[],
+            )
+            .unwrap();
+        let only = |name: &str, node: RecordIdentifier| ChildNodesToWrite::One {
+            name: name.to_owned(),
+            node,
+        };
+        let system = writer
+            .write_node(Some("rep:system"), &[], &only("jcr:nodeTypes", types), &[])
+            .unwrap();
+        let root = writer
+            .write_node(Some("rep:root"), &[], &only("jcr:system", system), &[])
+            .unwrap();
+        (writer.finish().unwrap(), root)
+    }
+
+    #[test]
+    fn an_unreadable_type_fails_only_the_reads_that_touch_it() {
+        let (segments, head) = broken_store();
+        // Reading the registry reads no type node.
+        let registry = TypeRegistry::new(&NodeState::new(&segments, head)).unwrap();
+        // Another type answers as ever.
+        assert_eq!(
+            names(&sets(&registry, "nt:folder").primary_types),
+            ["nt:folder", "sling:Folder"]
+        );
+        let broken = registry.node_type_info("qe:Broken").unwrap();
+        // Oak's getChildNode and exists() read no property.
+        assert!(broken.exists());
+        assert_eq!(
+            broken.node_type_name().unwrap().as_deref(),
+            Some("qe:Broken")
+        );
+        assert!(!broken.is_mixin().unwrap());
+        assert!(broken.primary_subtypes().unwrap().is_empty());
+        // A wrongly typed property reads as absent without its values
+        // being read: SegmentNodeState checks the template type first.
+        assert!(broken.mixin_subtypes().unwrap().is_empty());
+        // The NAMES property's values are read, and fail as Oak's
+        // SegmentNotFoundException does.
+        assert!(matches!(
+            broken.supertypes(),
+            Err(Error::SegmentNotFound { .. })
+        ));
+        // The infallible trait cannot carry that: it answers as a missing
+        // node would.
+        assert!(registry.supertypes("qe:Broken").is_empty());
+        // The SelectorImpl constructor fails on that type.
+        assert!(matches!(
+            selector_type_sets(&broken),
+            Err(Error::SegmentNotFound { .. })
+        ));
     }
 }

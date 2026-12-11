@@ -28,7 +28,7 @@ mod hooks;
 mod index_maintenance;
 mod index_selection;
 mod model;
-pub(crate) mod node_types;
+mod node_types;
 mod operation;
 #[cfg(test)]
 pub(crate) mod operation_tests;

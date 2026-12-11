@@ -480,6 +480,24 @@ otherwise the selector accepts a row iff its `jcr:primaryType` is in
 (`evaluateTypeMatch`; `jcr:isMixin`). `nodeTypeName` is read from the type
 node's `jcr:nodeTypeName`.
 
+**Strict reads.** `NodeStateNodeTypeInfo` reads every registry property
+with `NodeState.getNames` / `getName` / `getBoolean`, never with a
+converting `getValue`. In a segment store
+(`oak-segment-tar` `SegmentNodeState.getValuesAsStrings` /
+`getValueAsString`, identical at the 1.90.0 tag) these look the property up
+in the node's template and answer only when its type is exactly `NAMES`,
+`NAME` or `BOOLEAN` (`getBoolean` = `"true".equals(getValueAsString(name,
+BOOLEAN))`). Any other type reads as absent — an empty list, `null`,
+`false` — **without throwing and without reading its values**. Only reading
+the records of a correctly typed property can fail (a missing segment:
+`SegmentNotFoundException`), and only when the query reads that property
+of that type: `getNodeTypeInfo` and `exists()` read no property, the
+`SelectorImpl` constructor reads `jcr:nodeTypeName`, the three subtype
+lists and `jcr:isMixin`, and wildcard columns (§4.3) read
+`rep:namedSingleValuedProperties`. A type node without a single-`NAME`
+`jcr:nodeTypeName` gives `nodeTypeName = null`, which the constructor adds
+to its sets. froe: `query/indexes/type_registry`.
+
 ### 4.5 Joins
 
 `parseSource`: `RIGHT OUTER JOIN`, `LEFT OUTER JOIN`, `INNER JOIN` (plain
