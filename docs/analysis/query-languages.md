@@ -1281,9 +1281,15 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 3. `distinctColumns`: every column except `jcr:score` and those whose
    property name starts with `rep:facet(`; used by `DISTINCT` and by `UNION`
    distinctness.
-4. Name normalisation: property names in columns and operands are mapped to
-   their Oak form when bound (§11.1); an invalid name throws
-   `IllegalArgumentException` → step 5 of §1.2.
+4. Name normalisation is **not** part of `init`: the tree keeps the names
+   as written (so `toString()` prints them so), and each use maps them
+   (`AstElement.normalizePropertyName`, `normalizePath` → `getOakPath`,
+   §11.1) — `restrict` while preparing, `currentProperty` while reading a
+   row, a column on every row. An invalid name throws its
+   `IllegalArgumentException` there, not as step 5 of §1.2.
+   `normalizePropertyName` maps a relative property's parent path as a
+   whole (element by element, `*` kept, when it holds a `*`) and its last
+   element alone; the split is at the last `/`, inside a `{uri}` too.
 
 `init` runs once; `copyOf()` refuses an initialised query
 (`IllegalStateException`).
@@ -1294,20 +1300,26 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 
 * **`AndImpl`**: flatten nested ANDs, simplify children, drop duplicates
   (`LinkedHashSet` on `equals` = `toString` equality); one child → that child.
-* **`OrImpl`**: flatten and de-duplicate likewise; then merge every
-  `x = v` and `x in(…)` sharing the same dynamic operand (by `equals`) into
-  one `InImpl(x, LinkedHashSet of values)` placed at the first occurrence; a
-  merged set of one value becomes `x = v`; one child → that child.
-* **`NotImpl`**: `simplify` of `not()` of the child — `AndImpl.not()` =
-  OR of NOTs, `OrImpl.not()` = AND of NOTs (De Morgan),
-  `NotImpl.not()` = the child, `FullTextSearchImpl.not()` =
-  `NotFullTextSearchImpl` (each term becomes `-term`, `OR` kept),
-  `PropertyExistenceImpl.not()` = `PropertyInexistenceImpl` and vice versa;
-  anything else stays `not(c)`.
-* **`InImpl`**: a single value → `ComparisonImpl(=)`; otherwise values
-  de-duplicated through a Java **`HashSet`** and rebuilt as a list — **the
-  order of the `IN` list after simplification is `HashSet` iteration order of
-  the `StaticOperandImpl`s**, whose `hashCode` is (§15):
+* **`OrImpl`**: flatten and de-duplicate likewise; then **every** `x = v`
+  and `x in(…)` leaves the set, their values gathering per dynamic operand
+  `x` (by `equals`) in a `LinkedHashMap` of `LinkedHashSet`s, and each
+  operand is re-added **after** the remaining constraints, in the order
+  operands were first seen — one value as `x = v`, more as
+  `InImpl(x, values)` (not simplified again). So `x = 1 or y is null`
+  becomes `[y] is null or x = 1`. One child → that child.
+* **`NotImpl`**: the child simplified, then `not()` of it, simplified —
+  `AndImpl.not()` = `new OrImpl(NOTs).simplify()`, `OrImpl.not()` =
+  `new AndImpl(NOTs).simplify()` (De Morgan), `NotImpl.not()` = the child,
+  `FullTextSearchImpl.not()` = `NotFullTextSearchImpl` and back (its
+  evaluation turns each term into `-term`, `OR` kept). No other class
+  overrides `not()` (`PropertyExistenceImpl` included): anything else stays
+  `not(c)`.
+* **`InImpl`**: a single value → `ComparisonImpl(=)`; otherwise the values
+  go through a Java **`HashSet`** (`new HashSet<>(list)`): one left →
+  `x = v` (the first added), fewer than the list → rebuilt in that set's
+  iteration order, else unchanged — **so a list with a duplicate takes the
+  `HashSet` iteration order of the `StaticOperandImpl`s**, whose
+  `hashCode` is (§15):
   `LiteralImpl` → `PropertyValue.hashCode()` =
   `getType().tag() ^ <values joined with ",">.hashCode()`;
   `BindVariableValueImpl` → `name.hashCode()`. This order is visible in
@@ -1331,32 +1343,58 @@ again on each row, §12.1).
 un-simplified** parse result (§1.2 step 4):
 
 1. `constraint.convertToUnion()`:
-   * `OrImpl.convertToUnion`: the children are converted recursively and
-     collected into a **`HashSet<ConstraintImpl>`** (flattening nested
-     results); a set of one element is no union.
-   * `AndImpl.convertToUnion` (with `SQL2_OPTIMIZATION_2`): if exactly one
-     child converts to a union `U = {u1…un}`, the result is
-     `{ AndImpl(ui, <other children>) }`; with several OR children, the
-     XPath-like `addToUnionList`/`pullOrRight` expansion (first OR moved
-     right, cartesian product) is used, bounded by `MAX_UNION`; beyond it no
-     union.
+   * `OrImpl.convertToUnion`: each child's conversion, or the child itself
+     where that is empty, collected into a **`HashSet<ConstraintImpl>`**
+     (built anew at every level of a left-deep chain); never empty, and a
+     set of one element is no union at the top (step 2).
+   * `AndImpl.convertToUnion`: the children's non-empty conversions are
+     added to a `LinkedHashSet` `union` — past `MAX_UNION` (1000) elements
+     `TOO_MANY_UNION` is thrown, and `buildAlternativeQuery` returns the
+     query itself — the other children to a `HashSet` `nonUnion`. With
+     `union` not empty and `nonUnion` of exactly one element `r`, the result
+     is `{ AndImpl(u, r) | u ∈ union }` (`u` first). Otherwise, with
+     `SQL2_OPTIMIZATION_2`, the XPath-like expansion `addToUnionList`:
+     `pullOrRight()` moves the first `OR` among all but the last of the
+     flattened children (`getAllAndConditions`) last, unless the last child
+     already is one; for each child `c` of that last `OR`, in list order,
+     `AndImpl(<the others>, c).addToUnionList(…)`; an `AND` with no `OR` to
+     pull adds **itself** (unflattened) to a `LinkedHashSet`. A result of
+     one element is no union. This expansion has no bound of its own.
    * every other constraint: no union (empty set).
-2. If the result has more than one member and at most `MAX_UNION` (1000):
-   build `QueryImpl` copies (same columns, source, orderings, options), one
-   per member, iterating the set and folding as
-   `union = new UnionQueryImpl(false, copy(member), union)` — the resulting
-   union lists the members in the **reverse** of the set's iteration order
-   (two members `m1, m2` in iteration order give `UNION(Q(m2), Q(m1))`).
-   Each copy's statement is re-composed by `recomposeStatement`, which cuts
-   the original statement at the first ` WHERE ` and ` ORDER BY `
-   (upper-case search) and inserts the member's text; the union is a
+2. If the result has more than one member (no upper bound here): copies of
+   the query (`copyOf()`: columns, source, `distinct`, `explain`,
+   `measure`, `isInternal`, options — no orderings, limit or offset), one
+   per member in set order `c1…cn`, folded right to left into
+   `union(qn, union(qn-1, … union(q2, q1)))` — the **reverse** of the
+   set's iteration order (two members `m1, m2` give `UNION(Q(m2), Q(m1))`).
+   Each copy's statement is re-composed by `recomposeStatement`:
+   `original.substring(0, upper.indexOf(" WHERE ") + 7)` + the member's
+   text, then `original.substring(upper.indexOf(" ORDER BY "))` when the
+   upper-case form holds one; `upper` is `toUpperCase(Locale.ENGLISH)`,
+   whose indices apply to the original even where upper-casing changed
+   its length (`ß` → `SS`) — a cut past its end throws the JDK 21
+   `StringIndexOutOfBoundsException("Range [b, e) out of bounds for length
+   n")` out of `parseQuery`. Without ` WHERE ` (e.g. a newline before
+   `WHERE`) the prefix is the first six characters. The union is a
    `UNION`, not `UNION ALL` (rows are de-duplicated).
-3. The union gets the query's `limit`, `offset`, `orderings`, `explain`,
-   `measure`, options.
+3. Each union gets the query's `orderings` (`setOrderings`, which gives
+   every side its own copy), `explain`, `measure`, `isInternal` and
+   options; limit and offset come later, from `QueryEngineImpl` (§1.2
+   step 6).
+
+froe builds at most 4000 members — the image answered the 4000-member
+alternative of a 3999-operator `OR` chain (§13.5) — and refuses a larger
+alternative by `R-query-stack-depth`; equal children of one `OR` are
+expanded once (Oak repeats them to the same set, exponentially for
+`(x OR x) AND (y OR y) …`).
 
 Because the member order depends on Java `HashSet` iteration of
 `ConstraintImpl.hashCode()` = `toString().hashCode()` for most constraints,
-`AndImpl`/`OrImpl` = `List.hashCode()` of their children, the union order —
+`AndImpl`/`OrImpl` = `List.hashCode()` of their children, `InImpl` = its
+operand's hash, `PropertyExistenceImpl`/`PropertyInexistenceImpl` =
+`selectorName.hashCode() * 31 + normalizePropertyName(propertyName)
+.hashCode()` (the name itself before `init`; equal for `x is null` and
+`x is not null`, which still differ), the union order —
 and therefore the row order when no `ORDER BY` is given (§12.4) and the
 `EXPLAIN` plan text — must be reproduced with Java hashing (§15, §16).
 `SQL2OptimiseQueryTest.optimiseAndOrAnd` pins three cases, e.g.

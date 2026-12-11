@@ -504,6 +504,20 @@ impl JavaHashed for Constraint {
         match self {
             Self::And(children) | Self::Or(children) => list_hash_code(children),
             Self::In { operand1, .. } => operand1.java_hash_code(),
+            // `PropertyExistenceImpl`/`PropertyInexistenceImpl.hashCode()`:
+            // `selectorName.hashCode() * 31 + pn.hashCode()`, `pn` the
+            // property name as `normalizePropertyName` gives it (the name
+            // itself before `init`); equality stays `toString` equality.
+            Self::PropertyExistence {
+                selector_name,
+                property_name,
+            }
+            | Self::PropertyInexistence {
+                selector_name,
+                property_name,
+            } => utf16_string_hash(selector_name)
+                .wrapping_mul(31)
+                .wrapping_add(utf16_string_hash(property_name)),
             _ => utf16_string_hash(&self.to_string()),
         }
     }
