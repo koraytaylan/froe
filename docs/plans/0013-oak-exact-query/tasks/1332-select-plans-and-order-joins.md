@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::engine::selection'
-status: planned
-merged_as: ""
+status: done
+merged_as: "64b5b744"
 ---
 # Select Plans And Order Joins
 
