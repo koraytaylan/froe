@@ -81,6 +81,9 @@ public class CollatorProbe {
                 case "points" -> points(vectors, arguments.length > 2 && arguments[2].equals("all"));
                 case "locales" -> locales(vectors);
                 case "tailorings" -> tailorings(vectors);
+                case "planes" -> planes(vectors, arguments.length > 2 && arguments[2].equals("all"));
+                case "surrogates" -> surrogates(vectors);
+                case "resets" -> resets(vectors, arguments.length > 2 ? Integer.parseInt(arguments[2]) : 1);
                 case "fuzz" -> {
                     long seed = Long.parseLong(arguments[2]);
                     int count = Integer.parseInt(arguments[3]);
@@ -89,7 +92,8 @@ public class CollatorProbe {
                     fuzz(vectors, new SplittableRandom(seed), count);
                 }
                 default -> throw new IllegalArgumentException(
-                    "usage: data | hand | faults | display [all] | points [all] | locales | tailorings | fuzz SEED COUNT");
+                    "usage: data | hand | faults | display [all] | points [all] | locales | tailorings"
+                    + " | planes [all] | surrogates | resets [STRIDE] | fuzz SEED COUNT");
             }
         }
     }
@@ -575,6 +579,11 @@ public class CollatorProbe {
         "; x ; y < w & y < v & xq = a < b",
         "; x ; y & xq = a < y/q",
         "; x ; y & xq = a < b & y < c",
+        // A reset replaced by another reset is still the entry before.
+        "< a < b & c & b < b",
+        "< a < b & c & b = b",
+        "< a < b & c & b < d",
+        "< a < b & a & b < b",
         // Extension values are taken when their entry is built; a composed
         // character shares its decomposition's entry.
         "< c < a < b / c & a < c",
@@ -845,6 +854,145 @@ public class CollatorProbe {
                 texts[text] = pick(random, TEXT_PIECES, random.nextInt(6));
             }
             rulesCase(vectors, "f" + index, rules, texts);
+        }
+    }
+
+    // ---- grids: planes, lone surrogates, expanding resets ----
+
+    static String cp(int point) {
+        return new String(Character.toChars(point));
+    }
+
+    /**
+     * Supplementary characters from every plane in entries, contractions,
+     * resets and extensions; texts add the same low bits in other planes.
+     * Without `all`, three code points per plane; with it, nine.
+     */
+    static void planes(Vectors vectors, boolean all) {
+        int[] lows = all
+            ? new int[] {0x0000, 0x0001, 0x1234, 0x7fff, 0x8000, 0xd800, 0xdc00, 0xfffd, 0xffff}
+            : new int[] {0x0000, 0x1234, 0xffff};
+        String[] templates = {
+            "< a < X < b", "< a < Xb < c", "< a < bX < c", "< a < XX < c", "< a < X & X < c",
+            "< a < b < X & Xb < c", "< a < b / X < c", "< a < X , Y < b", "< a < Y < X < b",
+            "< a < X ; Xa < b", "& a < X / Y", "< a < b & bX < c", "< a < X / Xb < c",
+        };
+        int index = 0;
+        for (int plane = 1; plane <= 16; plane++) {
+            for (int low : lows) {
+                int point = (plane << 16) | low;
+                int other = point + 0x40000 <= 0x10ffff ? point + 0x40000 : point - 0x40000;
+                String x = cp(point);
+                String y = cp(other);
+                List<String> texts = new ArrayList<>();
+                texts.add(x);
+                for (int step = -12; step <= 12; step += 4) {
+                    int alias = point + (step << 16);
+                    if (step != 0 && alias >= 0x10000 && alias <= 0x10ffff) {
+                        texts.add(cp(alias));
+                    }
+                }
+                if (low < 0xd800 || low > 0xdfff) {
+                    texts.add(cp(low));
+                }
+                for (String text : new String[] {x + "b", "b" + x, x + x, x + y, "a" + x + "b", x + "́", x + "a",
+                        y + "b", "b" + y}) {
+                    texts.add(text);
+                }
+                String[] array = texts.toArray(new String[0]);
+                for (String template : templates) {
+                    rulesCase(vectors, "p" + index++, template.replace("X", x).replace("Y", y), array);
+                }
+            }
+        }
+    }
+
+    /** Lone high and low surrogates as entries, in contractions, resets, extensions and texts. */
+    static void surrogates(Vectors vectors) {
+        String[] highs = {"\ud800", "\udbff"};
+        String[] lows = {"\udc00", "\udfff"};
+        String pair = "𝐀";
+        String[] templates = {
+            "< a < H < b", "< a < L < b", "< a < Hb < c", "< a < bH < c", "< a < Lb < c", "< a < bL < c",
+            "< a < HH < c", "< a < LL < c", "< a < LH < c", "< a < HP < c", "< a < PH < c", "< a < LP < c",
+            "< a < PL < c", "< a < H < L < b", "< a < L < H < b", "< a < P < H < L", "< a < H & H < c",
+            "< a < H & Hb < c", "< a < L & Lb < c", "< a < b & bH < c", "< a < b & bL < c", "< a < b / H < c",
+            "< a < b / L < c", "< a < b / LH < c", "< a < b / HL < c", "< a < b / bH < c", "& a < H",
+            "& a < L / H", "< a < H , L ; P", "< a < bHL < c", "< a < HL < c",
+        };
+        String[] units = {"H", "L", "P", "a", "b"};
+        List<String> shapes = new ArrayList<>();
+        for (String first : units) {
+            shapes.add(first);
+            for (String second : units) {
+                shapes.add(first + second);
+            }
+        }
+        for (String extra : new String[] {"HLH", "LHL", "HHL", "LLH", "PHL", "HLP", "HPL", "aHb", "bLa", "HbL"}) {
+            shapes.add(extra);
+        }
+        int index = 0;
+        for (String high : highs) {
+            for (String low : lows) {
+                List<String> texts = new ArrayList<>();
+                for (String shape : shapes) {
+                    texts.add(shape.replace("H", high).replace("L", low).replace("P", pair));
+                }
+                String[] array = texts.toArray(new String[0]);
+                for (String template : templates) {
+                    String rules = template.replace("H", high).replace("L", low).replace("P", pair);
+                    rulesCase(vectors, "s" + index++, rules, array);
+                }
+            }
+        }
+    }
+
+    /**
+     * Expanding resets: base list × reset text (length 1–4) × the
+     * relation of the entry after it × what follows. `stride` keeps every
+     * stride-th rule set (1 for all).
+     */
+    static void resets(Vectors vectors, int stride) {
+        String[] bases = {
+            "< a < b < c", "< ab < a < b", "< a , ab ; abc < b", "< x < a = b < y", "< b < a ; q",
+            "< a & a < b < c", "< c < b < a",
+        };
+        String[] relations = {"<", ";", ",", "="};
+        String[] follows = {
+            "", " < z", " = z", " ; z", " < a", " = b", " < z / q", " & a < w", " & c < w", " < z < y",
+            " = z & a < w", " < q", " & c & e < w", " & q & e = e",
+        };
+        List<String> resets = new ArrayList<>();
+        String alphabet = "abq";
+        for (int length = 1; length <= 4; length++) {
+            int total = (int) Math.pow(alphabet.length(), length);
+            for (int code = 0; code < total; code++) {
+                StringBuilder reset = new StringBuilder();
+                for (int place = 0, rest = code; place < length; place++, rest /= alphabet.length()) {
+                    reset.append(alphabet.charAt(rest % alphabet.length()));
+                }
+                resets.add(reset.toString());
+            }
+        }
+        String[] texts = {"a", "b", "c", "q", "w", "x", "y", "z", "ab", "aq", "bq", "qa"};
+        int index = 0;
+        for (String base : bases) {
+            for (String reset : resets) {
+                for (String relation : relations) {
+                    for (String follow : follows) {
+                        int id = index++;
+                        if (id % stride != 0) {
+                            continue;
+                        }
+                        String rules = base + " & " + reset + " " + relation + " e" + follow;
+                        String[] keyed = new String[texts.length + 2];
+                        System.arraycopy(texts, 0, keyed, 0, texts.length);
+                        keyed[texts.length] = "e";
+                        keyed[texts.length + 1] = reset;
+                        rulesCase(vectors, "r" + id, rules, keyed);
+                    }
+                }
+            }
         }
     }
 

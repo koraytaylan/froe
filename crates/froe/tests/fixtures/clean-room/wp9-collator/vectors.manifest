@@ -11,3 +11,6 @@ CollatorProbe.java      collator-points.tsv.gz                  points
 CollatorProbe.java      collator-locales.tsv.gz                 locales
 CollatorProbe.java      collator-tailorings.tsv.gz              tailorings
 CollatorProbe.java      collator-fuzz-seed-20261213.tsv.gz      fuzz 20261213 3000
+CollatorProbe.java      collator-planes.tsv.gz                  planes
+CollatorProbe.java      collator-surrogates.tsv.gz              surrogates
+CollatorProbe.java      collator-resets-stride-20.tsv.gz        resets 20

@@ -226,7 +226,7 @@ Extracted from JDK source:
 
 Dirty-room tools (generators that reflect on JDK internals). These must not be handed to implementers; their outputs are data:
 
-* `scripts/GenerateRegexTables.java`
+* `scripts/GenerateRegexTables.java` (deleted after WP7 landed: the clean-room engine reads its own probe-dumped tables in `regex/data/`, and the generator's old `regex/unicode/` outputs are gone)
 * `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
 * `CollationData.java`, `StemmersJudge.java` (its reflective `tables` and `breaks` modes removed after the WP8 review), `ThaiJudge.java`; `ThaiBreakData.java` and `WordBreakData.java` were deleted after the WP8 review (the public-API sigma vectors moved to `SigmaVectors.java`)
 * `TzDump.java`, `ZoneNames.java`
@@ -282,7 +282,7 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
 6. **Latent bugs found during the analysis (confirmed against the image):**
    * *(Fixed in WP-L.)* `tika/javanum` `float_to_string` mis-renders the float subnormals with bits 21, 29 and 71 (`3.0E-44`; Java prints `2.9E-44`).
    * *(Fixed in WP-L.)* `tika/pdf/cos.rs` `java_float_string` mis-renders all nine tiny subnormals (`Float.MIN_VALUE` comes out as `1.0E-45`, Java prints `1.4E-45`).
-   * A malformed UTF-8 zip entry name raises `IllegalArgumentException: malformed input off : 0, length : 1` in Java. froe reports `MalformedInputException`; the tests compare the class only. *(Lives in R14; left to the rewrite. spec-java-zip §3.1 now carries a probed table of offsets and lengths, and §10 requires it.)*
+   * *(Fixed in WP6: the class and message match, checked by `wp6-zip/names.tsv.gz`.)* A malformed UTF-8 zip entry name raises `IllegalArgumentException: malformed input off : 0, length : 1` in Java. froe reports `MalformedInputException`; the tests compare the class only. *(Lives in R14; left to the rewrite. spec-java-zip §3.1 now carries a probed table of offsets and lengths, and §10 requires it.)*
    * *(Fixed in WP-L, test replaced by probed vectors.)* `Properties.store` rendering in `index/lucene/layout.rs` writes U+007F–U+00FF raw, where the JDK escapes them as `\uXXXX`. A layout test asserts the non-JDK form.
    * froe reads `.properties`/manifest files as UTF-8 (`load(InputStream)` is ISO-8859-1).
    * The hyphenation XML reader enforces only the name limit, not the `jdk.xml` entity-expansion/size limits (which apply even without secure processing). An expansion bomb behaves differently.

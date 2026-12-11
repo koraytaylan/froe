@@ -372,7 +372,12 @@ impl Merge {
     /// Merges one parsed entry.
     fn add(&mut self, entry: Entry) -> Result<(), JavaException> {
         if entry.relation == Relation::Reset {
-            self.reset = Some(entry);
+            // A reset that another reset replaces still becomes the entry
+            // before, so the second one never names the last entry.
+            if let Some(replaced) = self.reset.replace(entry) {
+                self.previous = Some((replaced, None));
+                self.stand_in = false;
+            }
             return Ok(());
         }
         if std::mem::take(&mut self.stand_in)
