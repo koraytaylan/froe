@@ -91,12 +91,15 @@ impl Selectors {
 /// A shared `Expression`.
 pub(super) type Expr = Rc<Expression>;
 
-/// An `Expression` and the depth of its tree (the nesting bound).
+/// An `Expression` and the depth of its `and`/`or` tree (the tree bound).
 #[derive(Debug)]
 pub(super) struct Expression {
     /// What it is.
     pub(super) kind: Kind,
-    /// 1 for a leaf, else one more than its deepest child.
+    /// How many `and`/`or` operators lie on the deepest path from here:
+    /// a chain of n terms has n − 1. The other nodes — comparisons,
+    /// `not(…)`, functions and an `in(…)` list, whose items sit side by
+    /// side — add none: the parser's recursion bounds their nesting.
     pub(super) depth: usize,
 }
 
@@ -201,16 +204,18 @@ impl Expression {
             Kind::Function { params, .. } => params.iter().collect(),
             Kind::Cast { expr, .. } => vec![expr],
         };
-        let mut depth = 1 + children.iter().map(|child| child.depth).max().unwrap_or(0);
-        if let Kind::In { list, .. } = &kind {
-            depth = depth.max(
-                1 + list
-                    .borrow()
-                    .iter()
-                    .map(|item| item.depth)
-                    .max()
-                    .unwrap_or(0),
-            );
+        let mut depth = children.iter().map(|child| child.depth).max().unwrap_or(0);
+        match &kind {
+            Kind::Condition {
+                operator: "and" | "or",
+                ..
+            } => depth += 1,
+            Kind::In { list, .. } => {
+                // a flat list: its items side by side, not nested
+                let items = list.borrow().iter().map(|item| item.depth).max();
+                depth = depth.max(items.unwrap_or(0));
+            }
+            _ => {}
         }
         Rc::new(Self { kind, depth })
     }
