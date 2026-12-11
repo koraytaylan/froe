@@ -232,8 +232,10 @@ fn rules_failure(index_path: &str, error: IndexError) -> EditResult<Provided> {
 }
 
 /// `FulltextIndexEditorContext`'s `:status` writes, over the node plan
-/// 0010's rewrite grafted: `configureUniqueId` keeps an existing `uid` and
-/// otherwise draws `Clock.SIMPLE.getTimeIncreasing()`; `closeWriter` sets
+/// 0010's rewrite grafted: `configureUniqueId` keeps the `uid` an
+/// incremental commit finds and otherwise — a first build, or a rebuild,
+/// whose `removeIndexState` dropped `:status` — draws
+/// `Clock.SIMPLE.getTimeIncreasing()`; `closeWriter` sets
 /// `lastUpdated` to the commit's time, and `reindexCompletionTimestamp`
 /// to the same time on a reindex alone — an incremental commit keeps the
 /// one it found. Each time is a generated value the batch may pin.
@@ -242,7 +244,15 @@ fn settle_status(
     judgement: &Judgement<'_>,
     reindex: bool,
 ) -> EditResult<()> {
-    let previous = judgement.node.child_node(":status")?;
+    // On the reindex branch `ReindexOperations.apply` ran `removeIndexState`
+    // first, which removes `:status` (it carries no `retainNodeInReindex`):
+    // `configureUniqueId` finds no `uid` and draws a new one, even where
+    // an earlier build left one.
+    let previous = if reindex {
+        None
+    } else {
+        judgement.node.child_node(":status")?
+    };
     let previous_string = |name: &str| -> EditResult<Option<String>> {
         Ok(match &previous {
             Some(status) => {
