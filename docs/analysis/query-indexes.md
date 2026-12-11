@@ -3964,6 +3964,16 @@ does `setSlop`'s `IllegalArgumentException: slop value cannot be negative`
 for a phrase `"a b"~-1`. A bare `*` fails (no leading wildcard); `*:*` is
 `MatchAllDocsQuery`.
 
+The text is `String.valueOf(pr.first.getValue(pr.first.getType()))`,
+read before any prefix test (task 1364). A restriction with no `first`
+throws `NullPointerException` there; only a join's `EQUAL null` makes
+one, at execution (prepare time sees `KNOWN_VALUE`), where `loadDocs`
+catches it: no rows for that join row. A BINARY value's text is the
+blob's `toString()`, a segment record id (`<uuid>.<offset>`), parsed on
+the default field `""`, which no Oak document has, so it matches nothing.
+For a bound binary that id names a fresh segment, so its EXPLAIN text
+cannot be reproduced.
+
 ### 6.8 `oak:scoreExplanation`
 
 When the filter has the IS NOT NULL restriction on `oak:scoreExplanation`,
@@ -4352,8 +4362,10 @@ image and the async lane awaited before comparing.
     `similarityRerank`; compare the ≤ 15 rows.
 15. **N1 native**: `native('lucene', 'full\\:jcr\\:title:fox')` and a
     malformed one (expect zero rows, explain error).
-16. **X1 explain**: `explain select … where native('lucene', …)`,
-    `similar(…)`, `spellcheck(…)` → `luceneQuery: *:*`.
+16. **X1 explain**: `explain select … where similar(…)`,
+    `spellcheck(…)`, `suggest(…)` → `luceneQuery: *:*`; a
+    `native('lucene', q)` plan shows the parsed `q` instead (§6.1), and a
+    malformed `q` fails the `EXPLAIN` (§6.7).
 17. **X2 oak:scoreExplanation** for a two-term full-text query.
 18. **H1 hybrid**: an `async = [async, nrt]` index; add content, query
     before and after the async cycle; froe must match the "after" state.
