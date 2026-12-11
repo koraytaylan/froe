@@ -3239,6 +3239,38 @@ with the values Oak uses:
    Prohibited (`MUST_NOT`) clauses are skipped. Multi-term queries are
    rewritten with `SCORING_BOOLEAN_QUERY_REWRITE` against a one-document
    `MemoryIndex` built from this token stream (field `shadowed_field`).
+   That rewrite accepts every matching term: it replaces a fuzzy query's
+   top-terms default. Each term weighs the query's boost times its
+   `BoostAttribute`. A later term query for the same text replaces the
+   weight, because the map's `put` keeps the newest value.
+   A phrase becomes a `SpanNearQuery` of `SpanTermQuery`s whose spans
+   over that index give its terms their positions (`WeightedSpanTerm`
+   with `positionSensitive`, spans `(start, end - 1)`):
+   * a phrase's slop gains its largest position increment when that
+     exceeds 1 (`PhraseQuery` positions `[0, 2]` with slop 0 → slop 2);
+   * the span is in-order only when that **adjusted** slop is 0, so a
+     phrase with a gap (a removed stop word) matches its terms in either
+     order;
+   * a `MultiPhraseQuery` becomes `SpanNearQuery` of one `SpanOrQuery` per
+     distinct position, with slop = its slop + the number of empty
+     positions up to the largest; it is in-order iff its **original**
+     slop is 0.
+   A term that a term query added first keeps its weight and stays
+   position-insensitive when a phrase later adds spans to it.
+
+   **The memory index changes the highlighted stream.** The index is
+   built at the first clause that needs a reader: a phrase or
+   multi-phrase with terms, a multi-term query, or a `MatchAllDocsQuery`
+   (whose rewrite returns itself and extracts nothing). Building it wraps
+   the stream in
+   `CachingTokenFilter(OffsetLimitTokenFilter(stream, 51200))`, and the
+   highlighter then replays that cache. `OffsetLimitTokenFilter` stops
+   pulling once the **sum of the tokens' `endOffset - startOffset`**
+   reaches 51200. Overlapping tokens (position increment 0, shared
+   offsets) reach that sum well before offset 51200. A query of term
+   queries (and constant-score filters) alone builds no index, and
+   highlights the analyzer's stream itself under step 1's limit only.
+   An analyzer failure surfaces when either pull reaches it.
 6. Fragment score = sum of the weights of the **distinct** token texts that
    matched in the fragment (`QueryScorer.getFragmentScore`, `foundTerms`).
 7. After the loop, the tail of the text is appended encoded only if
