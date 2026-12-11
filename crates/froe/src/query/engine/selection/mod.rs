@@ -257,9 +257,8 @@ pub(crate) fn scale_entry_count(
     {
         return Ok(count);
     }
-    let estimate = |path: &str| {
-        crate::query::indexes::property::counting::estimated_node_count(root, path)
-    };
+    let estimate =
+        |path: &str| crate::query::indexes::property::counting::estimated_node_count(root, path);
     let filter_path_count = estimate(&filter.path)?;
     if filter_path_count < 0 {
         return Ok(count);
