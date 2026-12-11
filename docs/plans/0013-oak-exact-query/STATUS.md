@@ -124,6 +124,15 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1346:** `ConjunctionScorer` already exists at `scoring::boolean::required`; keep a single implementation.
     - **1349:** check `BooleanWeight.explain` against the explanation vectors.
     - Unreachable Java misuse exceptions map to `SearchError::Corrupt("scorer misuse: …")`.
+  - **From 1335 (`1c3d947b`):** property-index walks and counts landed (mirror, unique, counting), with `PathCursor`/`ChainedPaths` shared in `property/mod.rs`.
+    - **Spec corrections:** QE §6.2.3 (10000, not 10240); QI §2.3.2 #6 and §8.1 #18 (109998 paths before the throw); QI §2.3.3 pins `Math.pow(1.1, k)` from an image probe.
+    - **Refusals and Oak errors:**
+      - A record cycle under an index node is a genuine Oak hang and a decided refusal.
+      - An unreadable store record is not a refusal: 1365 must surface Oak's own read error (`SegmentNotFoundException` as the caller sees it) in place of the interim `R-query-store-unreadable`.
+      - Visitor `StackOverflowError` on absurdly deep trees falls under the stack-depth cause.
+    - **1318:** probe the helpful-NPE texts for a unique key without `entry`, and the message-less ISE/NPE/NFE texts of `getValue(LONG)` on bad types.
+    - **1336:** count errors come before any row and walk errors during iteration; pass `MAX_COST = 100`.
+    - **1366/1365:** confirm `PathCursor::read_count` fits `MEASURE`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
