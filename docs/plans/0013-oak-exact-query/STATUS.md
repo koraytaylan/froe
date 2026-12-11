@@ -227,6 +227,22 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - re-check through `IndexSearcher` on the top-scoring hit;
       - pass `SearchError::Refused` and a refused custom-analyzer build through as `QueryError::refused`, not as no rows.
     - **1375:** confirm the argued equivalence for the `MaxNonCompetitiveBoostAttribute` feedback, which is not reproduced.
+  - **From 1318 (`a347ce01`):** every open question in QL §17 and QE §16 is settled in the image. The oracle test passes in 261 s.
+    - **Measured bounds** (QL §13.5; cold JVM, 1 MiB stack):
+      - `NESTING_DEPTH_LIMIT` is 500.
+      - XPath `TREE_DEPTH_LIMIT` is 250, plus a nested-union count.
+      - `CONVERTED_UNITS_LIMIT` never binds, because the stack overflows first.
+      - Image facts: Temurin 21.0.10+7, en-US, Etc/UTC, `booleanClauseLimit` 1024, commons-collections4 4.5.0.
+    - **Data-store read error (1304), settled:** a missing index record fails at planning. `BadIndexTracker` marks the index bad, and the query plans on the next candidate and answers.
+      - **1357/1365:** reproduce that fallback. Do not refuse `R-query-external-blob` for a FileDataStore.
+    - **1365:** `QueryError.message` must carry Java's null message, so an `Option` or marker is needed. Affected: ISE on multi-valued properties, `BigDecimal("")`, and similar.
+    - **1356:** reproduce the escaper's SIOOBE texts (QI §4.5.2) in `standard_parser` `substring` instead of refusing.
+    - **1322/1323:**
+      - Bound SQL-2 UNION chains (Oak overflows at 1000; answer up to 500).
+      - **Answer** the super-linear SQL-2 AND/OR chains (`OrImpl.simplify`, `AndImpl.convertToUnion`). Oak is slow there, not failing, so froe must produce the same result.
+    - **1327/1359:** excerpt column values ("" and null when selected; the SIOOBE for a bare `rep:excerpt`).
+    - **1338:** MEASURE and EXPLAIN return the inner query's column names; `a INNER JOIN b LEFT OUTER JOIN c` raises Oak's NPE at execute.
+    - **Over-refusal, fixed separately:** an XPath `or` chain over one property is folded into `in(…)`; Oak answers it at 32000 terms. The 250 tree bound must not apply to it.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
