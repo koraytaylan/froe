@@ -100,8 +100,9 @@ enum PathService {
     Required,
     /// `list`: a listing is froe's own, not a reproduction of an Oak
     /// printer, and an operator whose nodetype index is broken is precisely
-    /// the one who needs to see what definitions the store holds. It reports
-    /// what it could enumerate and warns about what it could not.
+    /// the one who needs to see what definitions the store holds. Where the
+    /// path service cannot list the non-root definitions, it finds them by
+    /// walking the tree as Oak's indexer does, and says so.
     Optional,
 }
 
@@ -143,9 +144,20 @@ fn narrowed_inventory(
         return Ok(inventory);
     }
 
-    let inventory =
-        IndexInventory::collect_with_progress(repository, &super_root, &mut reporter.clone())
-            .map_err(index_error_to_store_error)?;
+    // A listing finds what the path service cannot list by walking the tree
+    // as Oak's indexer does; a reproduction of Oak's printer or checker keeps
+    // the path service's answer, and its refusal below.
+    let inventory = match path_service {
+        PathService::Optional => IndexInventory::collect_walking_when_unlisted(
+            repository,
+            &super_root,
+            &mut reporter.clone(),
+        ),
+        PathService::Required => {
+            IndexInventory::collect_with_progress(repository, &super_root, &mut reporter.clone())
+        }
+    }
+    .map_err(index_error_to_store_error)?;
     if path_service == PathService::Required
         && let Some(warning) = inventory.warnings.iter().find(|warning| {
             matches!(

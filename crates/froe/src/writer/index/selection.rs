@@ -135,13 +135,14 @@ pub fn select(
         selected: Vec::new(),
         refused: Vec::new(),
     };
-    // A named definition the enumeration did not list is read at its path,
-    // as `froe index definitions --index` reads one: Oak's index path
-    // service lists nested definitions only when the `nodetype` index
-    // declares `oak:QueryIndexDefinition`, and Sling's does not — while
-    // Oak's own cycle rebuilds a flagged nested definition whatever that
-    // service would list.
-    let unlisted = unlisted_named_definitions(&head_root, inventory, options)?;
+    // Oak's index path service lists nested definitions only when the
+    // `nodetype` index declares `oak:QueryIndexDefinition`, and a default
+    // store's and Sling's do not — while Oak's own cycle rebuilds a flagged
+    // nested definition whatever that service would list, because
+    // `IndexUpdate` consults the `oak:index` child of every node it enters.
+    // So a named definition the enumeration did not list is read at its
+    // path, and an unnamed run finds the rest as the indexer does.
+    let unlisted = unlisted_definitions(&head_root, inventory, options)?;
     let named_extra = crate::index::inventory::IndexInventory::collect_selected(
         provider,
         super_root,
@@ -284,13 +285,30 @@ fn owner_in_state(
     }
 }
 
-/// The named paths the enumeration did not list that hold a definition
-/// node, in the order they were named.
-fn unlisted_named_definitions(
+/// The definitions the enumeration did not list.
+///
+/// Named: the named paths that hold a definition node, in the order they
+/// were named. Unnamed: every definition the indexer would consult
+/// ([`crate::index::discovery::discover_definition_paths`] over the head,
+/// where a flag raised after the lane's checkpoint is), for the loop to
+/// keep the flagged ones — which is the run's one walk of the whole tree,
+/// and a named run never makes it.
+fn unlisted_definitions(
     head_root: &NodeState<'_>,
     inventory: &IndexInventory,
     options: &SelectionOptions,
 ) -> crate::Result<Vec<String>> {
+    if options.requested_paths.is_empty() {
+        let discovered = crate::index::discovery::discover_definition_paths(
+            head_root,
+            &mut crate::progress::DiscardedProgress,
+        )
+        .map_err(index_error_to_store_error)?;
+        return Ok(discovered
+            .into_iter()
+            .filter(|path| inventory.index_at(path).is_none())
+            .collect());
+    }
     let mut unlisted = Vec::new();
     for requested in &options.requested_paths {
         if inventory.indexes.iter().any(|info| &info.path == requested)

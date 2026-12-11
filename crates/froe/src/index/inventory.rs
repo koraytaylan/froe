@@ -236,6 +236,70 @@ impl IndexInventory {
         })
     }
 
+    /// Collects exactly like [`Self::collect_with_progress`], and when the
+    /// index path service cannot enumerate the non-root definitions, finds
+    /// them by walking the visible tree, as Oak's indexer finds the
+    /// definitions it maintains
+    /// ([`crate::index::discovery::discover_definition_paths`]).
+    ///
+    /// The walked definitions follow the path service's own, and a
+    /// store-level warning says which condition held and that the walk
+    /// answered it — whenever the path service could not answer, and
+    /// otherwise only when the walk listed something it would not. Where the
+    /// path service lists nested definitions itself, its answer is kept and
+    /// nothing is walked.
+    ///
+    /// This is a listing's rule, not a printer's: what reproduces Oak's
+    /// printer or checker keeps [`Self::collect`]'s answer, which is Oak's.
+    pub fn collect_walking_when_unlisted(
+        provider: &dyn SegmentProvider,
+        super_root: &NodeState<'_>,
+        observer: &mut dyn ProgressObserver,
+    ) -> IndexResult<Self> {
+        let mut inventory = Self::collect_with_progress(provider, super_root, observer)?;
+        let content_root = super_root.child_node("root")?.ok_or_else(|| {
+            IndexError::Record(crate::Error::InvalidFormat {
+                details: "the super-root has no \"root\" child node".to_owned(),
+            })
+        })?;
+        // The path service lists nested definitions only through its mirror
+        // branch. Where it could not answer at all, its warning says why;
+        // where it answered with `/oak:index`'s children alone — the default
+        // store's case, and Sling's — it raised none.
+        let position = inventory.warnings.iter().position(|warning| {
+            matches!(
+                warning,
+                IndexWarning::NonRootDefinitionsNotEnumerated { .. }
+            )
+        });
+        if position.is_none()
+            && crate::index::definition::path_service_lists_nested_definitions(&content_root)?
+        {
+            return Ok(inventory);
+        }
+        let unlisted: Vec<String> =
+            crate::index::discovery::discover_definition_paths(&content_root, observer)?
+                .into_iter()
+                .filter(|path| inventory.index_at(path).is_none())
+                .collect();
+        // A quiet branch whose walk found nothing more leaves the listing as
+        // the path service gave it, with nothing to say about it.
+        if position.is_none() && unlisted.is_empty() {
+            return Ok(inventory);
+        }
+        let walked = Self::collect_selected(provider, super_root, &unlisted, observer)?;
+        inventory.indexes.extend(walked.indexes);
+        let condition = match position.map(|position| inventory.warnings.remove(position)) {
+            Some(IndexWarning::NonRootDefinitionsNotEnumerated { condition }) => condition,
+            _ => "the nodetype index does not declare oak:QueryIndexDefinition".to_owned(),
+        };
+        inventory.warnings.insert(
+            position.unwrap_or(inventory.warnings.len()),
+            IndexWarning::NonRootDefinitionsFoundByWalking { condition },
+        );
+        Ok(inventory)
+    }
+
     /// Collects exactly the definitions at `paths`, in the order given.
     ///
     /// The path service is **never consulted**, and neither is its nodetype

@@ -606,13 +606,38 @@ pub fn index_paths(content_root: &NodeState<'_>) -> IndexResult<Vec<String>> {
         });
     }
 
-    let declares_definitions =
-        strict_names(node_type_index.property("declaringNodeTypes")?.as_ref())
-            .is_some_and(|names| names.iter().any(|name| name == INDEX_DEFINITIONS_NODE_TYPE));
-    if declares_definitions {
+    if declares_query_index_definitions(&node_type_index)? {
         return node_type_mirror_paths(content_root, &oak_index);
     }
     root_definition_paths(&oak_index)
+}
+
+/// Whether [`index_paths`] takes its second branch — the one that lists
+/// nested definitions: `/oak:index/nodetype` exists and its
+/// `declaringNodeTypes` reads strictly as names including
+/// `oak:QueryIndexDefinition`. Where this is `false`, the path service lists
+/// `/oak:index`'s own children at most.
+///
+/// # Errors
+///
+/// A record that cannot be read.
+pub fn path_service_lists_nested_definitions(content_root: &NodeState<'_>) -> IndexResult<bool> {
+    let Some(oak_index) = content_root.child_node(INDEX_DEFINITIONS_NAME)? else {
+        return Ok(false);
+    };
+    let Some(node_type_index) = oak_index.child_node("nodetype")? else {
+        return Ok(false);
+    };
+    declares_query_index_definitions(&node_type_index)
+}
+
+/// The nodetype index's `declaringNodeTypes`, read strictly, includes
+/// `oak:QueryIndexDefinition`.
+fn declares_query_index_definitions(node_type_index: &NodeState<'_>) -> IndexResult<bool> {
+    Ok(
+        strict_names(node_type_index.property("declaringNodeTypes")?.as_ref())
+            .is_some_and(|names| names.iter().any(|name| name == INDEX_DEFINITIONS_NODE_TYPE)),
+    )
 }
 
 /// Branch one: `/oak:index`'s stored child order, filtered to children whose
