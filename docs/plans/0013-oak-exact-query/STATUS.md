@@ -139,6 +139,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1342:** sum the statistics across leaves in the view. An enum not positioned on a term answers postings with `Corrupt`. Only postings version 1 and block-tree version 2 are accepted (what 4.7 writes).
     - **1346:** a positions request on a field without positions returns `SearchError::NoPositions` with `PhraseWeight`'s text.
     - **Pre-existing bug, fixed separately:** `segment_reader/postings.rs::read_block` ignored `PACKED_SINGLE_BLOCK`. That affected incremental merge, the suggester and delete resolution.
+  - **From 1341 (`f61df673`):** norms and doc-values readers landed (Lucene42 norms, Lucene45 doc values, per-field `Lucene46`), with `getDVField` semantics.
+    - **1342:** wire the name-based getters into `LeafReaderView` and cache the producers per leaf.
+    - **1375:** confirm against the image's Lucene jar the paths only Lucene's own consumer chooses: norms TABLE/DELTA/GCD, `PACKED_SINGLE_BLOCK`, version-0 sorted sets, BYTES/FST norms, and `getDVField` returning null on a type mismatch.
+    - **Latent bug, fixed with the postings fix:** `segment_reader/values.rs` reads the TABLE/DELTA/GCD norms packed version from `.nvd` instead of `.nvm` (unreachable while norms are UNCOMPRESSED); codec spec §8.2 gains those layouts.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
