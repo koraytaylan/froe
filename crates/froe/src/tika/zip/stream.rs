@@ -61,6 +61,9 @@ pub(crate) struct ZipInputStream<'a> {
     entry_end: bool,
     /// The current entry's output so far at each fill of the inflater.
     fills: Vec<u64>,
+    /// The bytes the last read took and lost by throwing: a STORED entry's
+    /// last read, whose CRC check fails after it consumed them.
+    lost: usize,
 }
 
 /// How reading an entry to its end ended.
@@ -86,13 +89,25 @@ impl<'a> ZipInputStream<'a> {
     /// `new ZipInputStream(new ByteArrayInputStream(data))`, names in
     /// UTF-8.
     pub(crate) fn new(data: &'a [u8]) -> Self {
+        Self::over(Source::new(data))
+    }
+
+    /// The stream over `data` with `length` zero bytes inserted at `at`,
+    /// never held (the probes' entries past 4 GiB).
+    #[cfg(test)]
+    pub(super) fn sparse(data: &'a [u8], at: usize, length: usize) -> Self {
+        Self::over(Source::sparse(data, at, length))
+    }
+
+    fn over(source: Source<'a>) -> Self {
         Self {
-            input: Pushback::new(Source::new(data)),
+            input: Pushback::new(source),
             inflater: Inflater::new(Wrapper::Raw),
             current: None,
             crc: Crc32::new(),
             entry_end: false,
             fills: Vec::new(),
+            lost: 0,
         }
     }
 
@@ -128,6 +143,22 @@ impl<'a> ZipInputStream<'a> {
     /// input: where a read of a DEFLATED entry can stop short.
     pub(crate) fn fills(&self) -> &[u64] {
         &self.fills
+    }
+
+    /// After a read threw: whether the next read throws again. It does for
+    /// a DEFLATED entry (its end is redone) and a truncated one; after a
+    /// STORED entry's CRC check, which took the last byte, the next read
+    /// returns -1.
+    pub(crate) fn failure_repeats(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| current.entry.method != STORED || current.remaining > 0)
+    }
+
+    /// After a read threw: how many bytes it had taken into its buffer and
+    /// lost (those of a STORED entry's last read, whose CRC check failed).
+    pub(crate) fn lost(&self) -> usize {
+        self.lost
     }
 
     /// `available()`: 0 once a read of the current entry returned -1,
@@ -229,6 +260,7 @@ impl<'a> ZipInputStream<'a> {
     /// when the data beneath ends inside a DEFLATED entry or its
     /// descriptor; `IOException` when the push-back buffer overflows.
     pub(crate) fn read(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        self.lost = 0;
         let Some(current) = &self.current else {
             return Ok(None);
         };
@@ -271,6 +303,7 @@ impl<'a> ZipInputStream<'a> {
             let expected = current.entry.crc as u32;
             let actual = self.crc.finish();
             if actual != expected {
+                self.lost = count;
                 return Err(crc_mismatch(expected, actual));
             }
         }

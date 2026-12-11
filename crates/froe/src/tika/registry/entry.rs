@@ -10,6 +10,7 @@ use super::{LeafParser, choose_parser, is_java_error, run};
 use crate::tika::metadata::Metadata;
 use crate::tika::oakstream::BlobStream;
 use crate::tika::sink::{Document, Halt, Input, InputEnd, Step};
+use crate::tika::zip::DataEnd;
 use crate::tika::{ExtractionError, Options, anpa, detect, mif};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -25,6 +26,13 @@ pub(crate) struct EntryStream<'p> {
     /// The entry's output so far at each fill of its inflater's input,
     /// which bounds what one read of the zip stream delivers.
     pub(crate) fills: &'p [u64],
+    /// Where the entry throws: whether every later read throws again (the
+    /// entry stays open) rather than returning -1 after the first throw
+    /// (a STORED entry whose CRC check fails is closed by it).
+    pub(crate) throws_again: bool,
+    /// Where the entry throws once: the bytes its throwing read took and
+    /// lost, which a reader asking in other sizes would have had.
+    pub(crate) lost: &'p [u8],
 }
 
 /// How froe's port of a parser follows the entry's stream.
@@ -148,12 +156,20 @@ pub(crate) fn parse_embedded_entry(
                 embedded_options,
                 BlobStream::Remaining,
             ),
-            LeafParser::IptcAnpa => anpa::parse_entry(
-                content,
-                &mut embedded,
-                stream.fills,
-                stream.end == InputEnd::Throws,
-            ),
+            LeafParser::IptcAnpa => match stream.end {
+                InputEnd::Throws if stream.throws_again => {
+                    anpa::parse_entry(content, &mut embedded, stream.fills, DataEnd::Throws)
+                }
+                // The sections' reads ask in their own sizes: the one that
+                // reaches the end of a STORED entry loses what it took.
+                InputEnd::Throws => anpa::parse_entry(
+                    &[content, stream.lost].concat(),
+                    &mut embedded,
+                    stream.fills,
+                    DataEnd::ThrowsOnce,
+                ),
+                _ => anpa::parse_entry(content, &mut embedded, stream.fills, DataEnd::Ends),
+            },
             _ => run(parser, content, &mut embedded, embedded_options),
         };
         let asked_past = match follows {

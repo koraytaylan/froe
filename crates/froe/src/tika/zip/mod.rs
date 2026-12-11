@@ -21,13 +21,15 @@ mod source;
 mod stream;
 
 #[cfg(test)]
+mod caller_tests;
+#[cfg(test)]
 mod probe_tests;
 #[cfg(test)]
 mod tests;
 
 use std::fmt;
 
-pub(crate) use buffered::{BufferedEntry, Threw};
+pub(crate) use buffered::{BufferedEntry, DataEnd, Threw};
 pub(crate) use stream::{EntryEnd, ZipInputStream};
 
 /// An exception the zip stream throws, as Java's `Throwable.toString()`

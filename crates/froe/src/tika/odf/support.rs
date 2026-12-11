@@ -39,6 +39,14 @@ pub(crate) struct TikaEntry {
     /// The entry's output so far at each fill of the inflater's input
     /// ([`ZipInputStream::fills`]).
     pub(crate) fills: Vec<u64>,
+    /// Where the last read threw: whether a later read throws again
+    /// rather than returning -1 ([`ZipInputStream::failure_repeats`]).
+    pub(crate) throws_again: bool,
+    /// Where the last read threw: the bytes it had taken and lost (a STORED
+    /// entry's last read, whose CRC check failed; [`ZipInputStream::lost`]).
+    /// A reader asking in other sizes loses other bytes, so its model
+    /// needs them.
+    pub(crate) lost: Vec<u8>,
 }
 
 impl TikaEntry {
@@ -183,6 +191,16 @@ pub(crate) struct Entry<'z, 'a> {
     position: Rc<Cell<u64>>,
 }
 
+#[cfg(test)]
+impl<'z, 'a> Entry<'z, 'a> {
+    /// The current entry of `zip`, as [`each_entry`] hands it out (for the
+    /// zip stream's caller tests, which drive `getNextEntry` themselves).
+    pub(crate) fn over(zip: &'z mut ZipInputStream<'a>) -> Self {
+        let position = Rc::new(Cell::new(zip.position()));
+        Self { zip, position }
+    }
+}
+
 impl Entry<'_, '_> {
     /// The position of the stream beneath the zip stream, kept current as
     /// the entry is read: what `SecureContentHandler` weighs the output
@@ -231,6 +249,8 @@ impl Entry<'_, '_> {
             end: Ok(()),
             prefix_reads: 0,
             fills: Vec::new(),
+            throws_again: false,
+            lost: Vec::new(),
         };
         let mut chunk = vec![0u8; TIKA_BUFFER];
         let (mut delivered, mut buffer, mut keeping) = (0_usize, 8192_usize, true);
@@ -263,6 +283,8 @@ impl Entry<'_, '_> {
                 }
                 Err(error) => {
                     entry.reads.push((delivered as u64, self.zip.position()));
+                    entry.throws_again = self.zip.failure_repeats();
+                    entry.lost = chunk[..self.zip.lost()].to_vec();
                     entry.end = Err(Halt::failed(error.to_string()));
                     break;
                 }
