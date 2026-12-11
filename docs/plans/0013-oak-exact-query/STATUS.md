@@ -453,6 +453,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - a binary or multi-valued native value;
       - an analyzer offset past the end of the text;
       - definition-constructor failures.
+  - **Lucene-exactness follow-up 2 (`7b0408b3`):** closes 1357's gaps.
+    - The clause limit is enforced at each `BooleanQuery.add` (`request::add_clause`). The compat request was adapted in a follow-up commit.
+    - `similar` keeps Oak's exception classes.
+    - Discovery: an analyzer that fails to build gives no index node; `segments.gen` is opened by name; a listed file without its node marks the index bad.
+    - BINARY definition strings are read through `property::stored`.
+    - Oak-written fixtures (`fixtures/query-lucene-cursor/`): a hybrid gives its property rows with score 0 first, then the Lucene rows. The Lucene cursor's read limit gives 109999 rows, then the exception.
+    - The `standard_types()` registry now lists primary subtypes.
+  - **From 1352 (`36198f7a`, `0310eb7c`, `573fef0b`):** the postings highlighter landed. The JDK sentence iterator is reproduced black-box (forward table; a learned 95-state backward automaton with the remembered `preceding` answer; the Open class Ps+Pi). Every vector reproduces, including 22228 `preceding` queries and 1500 scripts, with 0 failures in a 69166-query fuzz. No pins remain.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
