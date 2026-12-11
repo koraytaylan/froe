@@ -2,43 +2,51 @@
 //! path, selectors, predicates, operands, functions, `order by`,
 //! `option(…)` and path unions (QL §7.2–§7.7, §7.10).
 //!
-//! Nesting (`R-query-stack-depth`, ARCHITECTURE invariant 5) counts, for
-//! this converter: every entry into `parseConstraint` and
-//! `parseExpression` (the recursive descent through `not(…)`, `(…)`,
-//! `+n` and function arguments), every nested path union (each part is a
-//! full conversion run inside the one that split it), and the depth of the
-//! expression tree built (long `and`/`or` chains nest one level per
-//! operator, and `optimize` and the rendering recurse over it).
+//! The converter refuses past three bounds ([`Limits`](super::Limits)), none of them
+//! below where Oak itself fails:
+//!
+//! - **Parser recursion** (`R-query-stack-depth`, ARCHITECTURE invariant
+//!   5): every entry into `parseConstraint` and `parseExpression` (the
+//!   descent through `not(…)`, `(…)`, `+n` and function arguments) and
+//!   every nested path union (each part is a full conversion run inside
+//!   the one that split it). Oak's parser recurses here.
+//! - **Tree depth** (`R-query-stack-depth`): the depth of the trees Oak
+//!   builds in loops, without parser recursion — a left-deep `And`/`Or`
+//!   per `and`/`or` chain, a left-deep `UnionStatement` per `|` list. Oak
+//!   recurses over them, one frame per level, in `Condition.toString`,
+//!   `AndCondition.optimize`, `OrCondition.optimize` (called by the parser
+//!   at each chain's end and every 100 `or` terms),
+//!   `OrCondition.getCommonLeftPart` and `UnionStatement.toString`; 1325's
+//!   `getAllAndConditions`, `getMostSpecificNodeType` and
+//!   `containsFullTextCondition` walk the same trees. froe walks a union's
+//!   left spine iteratively and the condition chains on a stack sized for
+//!   the bound (`super::convert`).
+//! - **Converted size** (`R-query-heap`): the UTF-16 units of the SQL-2
+//!   text, all union parts together. `n` path unions in a row convert 2ⁿ
+//!   statements; Oak's outcome past its heap is an `OutOfMemoryError`.
 
 use std::rc::Rc;
 
 use super::iso9075;
+use super::optimise::optimize_expression;
 use super::render::ILLEGAL_ARGUMENT_EXCEPTION;
 use super::render::{
     Body, Expr, Expression, Kind, Order, Selector, SelectorId, Selectors, Statement,
-    optimize_expression,
 };
 use super::tokenizer::{TokenType, Tokenizer, java_trim, message_text, units};
+use super::{Limits, too_large};
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
 
 /// The refusal past the nesting bound.
 const STACK_DEPTH: &str = "R-query-stack-depth";
 
-/// The most union parts one statement's path unions may convert, in all.
-///
-/// Each `( … | … )` step converts the whole remaining query once per part,
-/// so `n` steps in a row convert 2ⁿ statements: Oak's outcome is then the
-/// JVM's heap or patience, not the store's. froe refuses past this many
-/// part conversions, which no realistic statement reaches; the plan's
-/// coordinator settles whether the refusal keeps this name (task 1318
-/// measures where the image gives up).
-const UNION_PART_LIMIT: usize = 1 << 16;
-
 /// One `XPathToSQL2Converter`'s parse state.
 pub(super) struct Converter<'a> {
     /// The image's settings.
     settings: &'a Settings,
+    /// The bounds refused past.
+    limits: Limits,
     /// Every selector of the conversion, its union parts' included.
     pub(super) arena: &'a mut Selectors,
     /// The tokenizer (created by `initialize`).
@@ -80,10 +88,16 @@ fn is_absolute(path: &[u16]) -> bool {
 
 impl<'a> Converter<'a> {
     /// A converter at nesting `depth`, sharing `arena`.
-    pub(super) fn new(settings: &'a Settings, arena: &'a mut Selectors, depth: usize) -> Self {
+    pub(super) fn new(
+        settings: &'a Settings,
+        limits: Limits,
+        arena: &'a mut Selectors,
+        depth: usize,
+    ) -> Self {
         let current = arena.add(Selector::default());
         Self {
             settings,
+            limits,
             arena,
             tok: Tokenizer::placeholder(),
             current,
@@ -95,29 +109,46 @@ impl<'a> Converter<'a> {
     /// Enters one level of recursion, refusing past the bound.
     fn enter(&mut self) -> Result<(), QueryError> {
         self.depth += 1;
-        if self.depth > self.settings.nesting_depth_limit {
-            return Err(self.too_deep());
+        if self.depth > self.limits.parse_depth {
+            return Err(QueryError::refused(
+                STACK_DEPTH,
+                format!(
+                    "the XPath statement nests deeper than {}",
+                    self.limits.parse_depth
+                ),
+            ));
         }
         Ok(())
     }
 
-    /// The refusal past the bound.
-    fn too_deep(&self) -> QueryError {
+    /// The refusal past [`Limits::tree_depth`].
+    fn too_deep_tree(&self) -> QueryError {
         QueryError::refused(
             STACK_DEPTH,
             format!(
-                "the XPath statement nests deeper than {}",
-                self.settings.nesting_depth_limit
+                "the XPath statement builds a condition or union deeper than {}",
+                self.limits.tree_depth
             ),
         )
     }
 
     /// `expr`, refused if its tree is deeper than the bound.
     fn checked(&self, expr: Expr) -> Result<Expr, QueryError> {
-        if expr.depth > self.settings.nesting_depth_limit {
-            return Err(self.too_deep());
+        if expr.depth > self.limits.tree_depth {
+            return Err(self.too_deep_tree());
         }
         Ok(expr)
+    }
+
+    /// `statement`, refused past the union-depth or size bound.
+    fn checked_statement(&self, statement: Statement) -> Result<Statement, QueryError> {
+        if statement.union_depth > self.limits.tree_depth {
+            return Err(self.too_deep_tree());
+        }
+        if statement.units > self.limits.converted_units {
+            return Err(too_large(&self.limits));
+        }
+        Ok(statement)
     }
 
     /// `Expression.and(old, add)`, depth-checked.
@@ -349,7 +380,8 @@ impl<'a> Converter<'a> {
             selectors: self.selectors.clone(),
             where_clause,
         };
-        Ok(statement)
+        statement.recount(self.arena);
+        self.checked_statement(statement)
     }
 
     /// A step `identifier(`: `text()`, `element(…)` or `rep:excerpt(…)`.
@@ -935,28 +967,20 @@ impl<'a> Converter<'a> {
         let mut query_options = None;
         self.enter()?;
         for part in parts {
-            self.arena.1 += 1;
-            if self.arena.1 > UNION_PART_LIMIT {
-                return Err(QueryError::refused(
-                    STACK_DEPTH,
-                    format!(
-                        "the XPath path unions expand to more than {UNION_PART_LIMIT} statements"
-                    ),
-                ));
-            }
             let mut q = begin.to_vec();
             q.extend(part);
             q.extend_from_slice(end);
-            let mut converter = Converter::new(self.settings, &mut *self.arena, self.depth);
+            let mut converter =
+                Converter::new(self.settings, self.limits, &mut *self.arena, self.depth);
             let mut part_statement = converter.convert_to_statement(&q)?;
             order_list = std::mem::take(&mut part_statement.order_list);
             query_options = part_statement.query_options.take();
+            part_statement.recount(self.arena);
             result = Some(match result {
                 None => part_statement,
-                Some(previous) => Statement {
-                    body: Body::Union(Box::new(previous), Box::new(part_statement)),
-                    ..Statement::default()
-                },
+                Some(previous) => {
+                    self.checked_statement(Statement::union(previous, part_statement))?
+                }
             });
         }
         self.depth -= 1;
@@ -965,6 +989,7 @@ impl<'a> Converter<'a> {
         result.query_options = query_options;
         result.explain = statement.explain;
         result.measure = statement.measure;
-        Ok(result)
+        result.recount(self.arena);
+        self.checked_statement(result)
     }
 }

@@ -221,4 +221,18 @@ mod tests {
             assert_eq!(dec(&enc(name)), name);
         }
     }
+
+    #[test]
+    fn an_escaped_surrogate_reaches_the_sql2_text() {
+        let converted = super::super::convert(
+            "//*[@_xD800_]",
+            &crate::query::model::settings::Settings::IMAGE,
+        )
+        .unwrap();
+        assert!(
+            converted
+                .windows(3)
+                .any(|w| w == [u16::from(b'['), 0xD800, u16::from(b']')])
+        );
+    }
 }

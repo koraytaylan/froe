@@ -14,8 +14,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::query::model::settings::Settings;
-
 use super::iso9075;
 use super::tokenizer::{java_trim, message_text, units};
 use crate::java::unicode::character;
@@ -68,10 +66,9 @@ pub(super) struct Selector {
     pub(super) join_condition: Option<Expr>,
 }
 
-/// Every `Selector` object a conversion (with its union parts) created,
-/// and how many union parts it has converted.
+/// Every `Selector` object a conversion (with its union parts) created.
 #[derive(Debug, Default)]
-pub(super) struct Selectors(Vec<Selector>, pub(super) usize);
+pub(super) struct Selectors(Vec<Selector>);
 
 impl Selectors {
     /// `new Selector()` (or `new Selector(s)` given a copy).
@@ -396,11 +393,7 @@ impl Expression {
                 ..
             } => {
                 let l = left.common_left_part(selectors)?;
-                let r = right.common_left_part(selectors)?;
-                Ok(match (l, r) {
-                    (Some(l), Some(r)) if l == r => Some(l),
-                    _ => None,
-                })
+                or_common_left_part(l, right, selectors)
             }
             _ => Ok(None),
         }
@@ -410,6 +403,29 @@ impl Expression {
     /// anything but a literal throws `IllegalArgumentException`, as Oak's
     /// `Condition.toString` does.
     pub(super) fn text(&self, selectors: &Selectors) -> Result<Vec<u16>, QueryError> {
+        // Conditions recurse down `and`/`or` chains one level per term:
+        // this frame and `condition_text`'s stay small.
+        if let Kind::Condition {
+            left,
+            operator,
+            right,
+            precedence,
+        } = &self.kind
+        {
+            return condition_text(
+                left.as_ref(),
+                operator,
+                right.as_ref(),
+                *precedence,
+                selectors,
+            );
+        }
+        self.operand_text(selectors)
+    }
+
+    /// [`Expression::text`] of anything but a condition.
+    #[inline(never)]
+    fn operand_text(&self, selectors: &Selectors) -> Result<Vec<u16>, QueryError> {
         let mut out = Vec::new();
         match &self.kind {
             Kind::Literal { value, .. } => out.extend_from_slice(value),
@@ -512,6 +528,20 @@ impl Expression {
     }
 }
 
+/// `OrCondition.getCommonLeftPart()` once the left side's is known.
+#[inline(never)]
+fn or_common_left_part(
+    l: Option<Vec<u16>>,
+    right: &Expr,
+    selectors: &Selectors,
+) -> Result<Option<Vec<u16>>, QueryError> {
+    let r = right.common_left_part(selectors)?;
+    Ok(match (l, r) {
+        (Some(l), Some(r)) if l == r => Some(l),
+        _ => None,
+    })
+}
+
 /// `Property.toString()`: `[name]`, or `*`, prefixed by `sel.` unless the
 /// selector is the only one.
 fn property_text(selector: &Selector, name: &[u16]) -> Vec<u16> {
@@ -538,16 +568,32 @@ fn condition_text(
     precedence: u8,
     selectors: &Selectors,
 ) -> Result<Vec<u16>, QueryError> {
-    let (left_text, left_is_name) = match left {
-        None => (Vec::new(), false),
-        Some(left) => {
+    let left_text = match left {
+        None => None,
+        Some(left) => Some(left.text(selectors)?),
+    };
+    condition_text_after_left(left, left_text, operator, right, precedence, selectors)
+}
+
+/// [`condition_text`] once the left side is rendered.
+#[inline(never)]
+fn condition_text_after_left(
+    left: Option<&Expr>,
+    left_text: Option<Vec<u16>>,
+    operator: &str,
+    right: Option<&Expr>,
+    precedence: u8,
+    selectors: &Selectors,
+) -> Result<Vec<u16>, QueryError> {
+    let (left_text, left_is_name) = match (left, left_text) {
+        (Some(left), Some(mut text)) => {
             let is_name = left.is_name();
-            let mut text = left.text(selectors)?;
             if left.precedence() < precedence {
                 text = parenthesised(text);
             }
             (text, is_name)
         }
+        _ => (Vec::new(), false),
     };
     let mut impossible = false;
     let right_text = match right {
@@ -668,6 +714,14 @@ pub(super) struct Statement {
     pub(super) query_options: Option<QueryOptions>,
     /// What kind of statement.
     pub(super) body: Body,
+    /// How deep the union tree is: 0 for a plain statement, else one more
+    /// than its deeper side. Oak's `UnionStatement.toString` and
+    /// `optimize` recurse this deep.
+    pub(super) union_depth: usize,
+    /// The length of the statement's SQL-2 text in UTF-16 units, kept as
+    /// the conversion builds it (a plain statement whose text throws
+    /// counts 0: rendering it again throws the same exception).
+    pub(super) units: usize,
 }
 
 /// A plain statement's own fields, or a union's two sides.
@@ -699,78 +753,145 @@ impl Default for Body {
     }
 }
 
+/// `" union "`, between the two sides of a union.
+const UNION: &str = " union ";
+
 impl Statement {
+    /// `new UnionStatement(s1, s2)`: no flags, order, options or comment
+    /// of its own yet.
+    pub(super) fn union(s1: Self, s2: Self) -> Self {
+        Self {
+            union_depth: 1 + s1.union_depth.max(s2.union_depth),
+            units: s1.units + UNION.len() + s2.units,
+            body: Body::Union(Box::new(s1), Box::new(s2)),
+            ..Self::default()
+        }
+    }
+
+    /// Recounts [`Statement::units`] after the statement's own flags,
+    /// order, options or comment changed (its sides are counted already).
+    pub(super) fn recount(&mut self, arena: &Selectors) {
+        self.units = match &self.body {
+            Body::Select { .. } => self.text(arena).map_or(0, |text| text.len()),
+            Body::Union(s1, s2) => {
+                let mut own = Vec::new();
+                self.write_prefix(&mut own);
+                // An order that throws is rendered by its left side first.
+                let _ = self.write_tail(arena, &mut own);
+                s1.units + UNION.len() + s2.units + own.len()
+            }
+        };
+    }
+
     /// `Statement.toString()` / `UnionStatement.toString()`.
     pub(super) fn text(&self, arena: &Selectors) -> Result<Vec<u16>, QueryError> {
         let mut out = Vec::new();
+        self.write_text(arena, &mut out)?;
+        Ok(out)
+    }
+
+    /// [`Statement::text`], appended to `out`. The left spine of a union
+    /// tree (Oak's `s1` recursion) is walked iteratively; only the right
+    /// sides recurse, as deep as the path unions nest.
+    pub(super) fn write_text(
+        &self,
+        arena: &Selectors,
+        out: &mut Vec<u16>,
+    ) -> Result<(), QueryError> {
+        let mut spine = vec![self];
+        let mut node = self;
+        while let Body::Union(s1, _) = &node.body {
+            node = s1;
+            spine.push(node);
+        }
+        for statement in &spine {
+            statement.write_prefix(out);
+        }
+        node.write_select(arena, out)?;
+        node.write_tail(arena, out)?;
+        for statement in spine.iter().rev().skip(1) {
+            if let Body::Union(_, s2) = &statement.body {
+                out.extend(units(UNION));
+                s2.write_text(arena, out)?;
+            }
+            statement.write_tail(arena, out)?;
+        }
+        Ok(())
+    }
+
+    /// `explain ` and `measure `.
+    fn write_prefix(&self, out: &mut Vec<u16>) {
         if self.explain {
             out.extend(units("explain "));
         }
         if self.measure {
             out.extend(units("measure "));
         }
-        match &self.body {
-            Body::Union(s1, s2) => {
-                out.extend(s1.text(arena)?);
-                out.extend(units(" union "));
-                out.extend(s2.text(arena)?);
-            }
-            Body::Select {
-                column_selector,
-                column_list,
-                selectors,
-                where_clause,
-            } => {
-                let column = arena.get(*column_selector);
-                let several = selectors.len() > 1;
-                out.extend(units("select "));
-                out.extend(property_text(column, &units("jcr:path")));
-                if several {
-                    out.extend(units(" as [jcr:path]"));
-                }
-                out.extend(units(", "));
-                out.extend(property_text(column, &units("jcr:score")));
-                if several {
-                    out.extend(units(" as [jcr:score]"));
-                }
-                if column_list.is_empty() {
-                    out.extend(units(", "));
-                    out.extend(property_text(column, &units("*")));
-                } else {
-                    for expr in column_list {
-                        out.extend(units(", "));
-                        out.extend(expr.text(arena)?);
-                        if several {
-                            out.extend(units(" as ["));
-                            out.extend(expr.column_alias_name(arena)?);
-                            out.push(u16::from(b']'));
-                        }
-                    }
-                }
-                out.extend(units(" from "));
-                for (index, id) in selectors.iter().enumerate() {
-                    let selector = arena.get(*id);
-                    if index > 0 {
-                        out.extend(units(" inner join "));
-                    }
-                    out.push(u16::from(b'['));
-                    match &selector.node_type {
-                        Some(node_type) => out.extend_from_slice(node_type),
-                        None => out.extend(units("nt:base")),
-                    }
-                    out.extend(units("] as "));
-                    out.push(selector.name);
-                    if let Some(join) = &selector.join_condition {
-                        out.extend(units(" on "));
-                        out.extend(join.text(arena)?);
-                    }
-                }
-                if let Some(where_clause) = where_clause {
-                    out.extend(units(" where "));
-                    out.extend(where_clause.text(arena)?);
-                }
+    }
+
+    /// A plain statement's `select … from … where …`.
+    fn write_select(&self, arena: &Selectors, out: &mut Vec<u16>) -> Result<(), QueryError> {
+        let Body::Select {
+            column_selector,
+            column_list,
+            selectors,
+            where_clause,
+        } = &self.body
+        else {
+            return Ok(());
+        };
+        let column = arena.get(*column_selector);
+        let several = selectors.len() > 1;
+        out.extend(units("select "));
+        out.extend(property_text(column, &units("jcr:path")));
+        if several {
+            out.extend(units(" as [jcr:path]"));
+        }
+        out.extend(units(", "));
+        out.extend(property_text(column, &units("jcr:score")));
+        if several {
+            out.extend(units(" as [jcr:score]"));
+        }
+        if column_list.is_empty() {
+            out.extend(units(", "));
+            out.extend(property_text(column, &units("*")));
+        }
+        for expr in column_list {
+            out.extend(units(", "));
+            out.extend(expr.text(arena)?);
+            if several {
+                out.extend(units(" as ["));
+                out.extend(expr.column_alias_name(arena)?);
+                out.push(u16::from(b']'));
             }
         }
+        out.extend(units(" from "));
+        for (index, id) in selectors.iter().enumerate() {
+            let selector = arena.get(*id);
+            if index > 0 {
+                out.extend(units(" inner join "));
+            }
+            out.push(u16::from(b'['));
+            match &selector.node_type {
+                Some(node_type) => out.extend_from_slice(node_type),
+                None => out.extend(units("nt:base")),
+            }
+            out.extend(units("] as "));
+            out.push(selector.name);
+            if let Some(join) = &selector.join_condition {
+                out.extend(units(" on "));
+                out.extend(join.text(arena)?);
+            }
+        }
+        if let Some(where_clause) = where_clause {
+            out.extend(units(" where "));
+            out.extend(where_clause.text(arena)?);
+        }
+        Ok(())
+    }
+
+    /// ` order by …`, ` option(…)` and the `XPath` comment.
+    fn write_tail(&self, arena: &Selectors, out: &mut Vec<u16>) -> Result<(), QueryError> {
         if !self.order_list.is_empty() {
             out.extend(units(" order by "));
             for (index, order) in self.order_list.iter().enumerate() {
@@ -781,12 +902,12 @@ impl Statement {
             }
         }
         if let Some(options) = &self.query_options {
-            append_query_options(&mut out, options);
+            append_query_options(out, options);
         }
         if let Some(xpath) = &self.xpath_query {
-            append_xpath_as_comment(&mut out, xpath);
+            append_xpath_as_comment(out, xpath);
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -841,93 +962,4 @@ fn append_xpath_as_comment(out: &mut Vec<u16>, xpath: &[u16]) {
         }
     }
     out.extend(units(" */"));
-}
-
-/// `Expression.optimize()` (QL §7.5, §7.8 step 2): `and` and `or` optimise
-/// their sides; `x = 1 or x = 2` becomes `x in(1, 2)` unless the common
-/// left part ends with `[jcr:primaryType]` (`NODETYPE_UNION`).
-pub(super) fn optimize_expression(
-    expr: &Expr,
-    settings: &Settings,
-    selectors: &Selectors,
-) -> Result<Expr, QueryError> {
-    let Kind::Condition {
-        left: Some(left),
-        operator,
-        right: Some(right),
-        ..
-    } = &expr.kind
-    else {
-        return Ok(Rc::clone(expr));
-    };
-    match *operator {
-        "and" => {
-            let l = optimize_expression(left, settings, selectors)?;
-            let r = optimize_expression(right, settings, selectors)?;
-            if !Rc::ptr_eq(&l, left) || !Rc::ptr_eq(&r, right) {
-                return Ok(Expression::and(l, r));
-            }
-            Ok(Rc::clone(expr))
-        }
-        "or" => {
-            let l = optimize_expression(left, settings, selectors)?;
-            let r = optimize_expression(right, settings, selectors)?;
-            if !Rc::ptr_eq(&l, left) || !Rc::ptr_eq(&r, right) {
-                return optimize_expression(&Expression::or(l, r), settings, selectors);
-            }
-            let Some(common_left) = expr.common_left_part(selectors)? else {
-                // (other > 0 or x = 1) or x = 2 → other > 0 or (x = 1 or x = 2)
-                if let Kind::Condition {
-                    left: Some(l1),
-                    operator: "or",
-                    right: Some(l2),
-                    ..
-                } = &left.kind
-                {
-                    let or_right = Expression::or(Rc::clone(l2), Rc::clone(right));
-                    let o2 = optimize_expression(&or_right, settings, selectors)?;
-                    if !Rc::ptr_eq(&o2, &or_right) {
-                        return Ok(Expression::or(Rc::clone(l1), o2));
-                    }
-                }
-                return Ok(Rc::clone(expr));
-            };
-            if let Kind::In {
-                left: in_left,
-                list,
-            } = &left.kind
-            {
-                let added: Vec<Expr> = right
-                    .right_list()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                list.borrow_mut().extend(added);
-                return Ok(Expression::new(Kind::In {
-                    left: Rc::clone(in_left),
-                    list: Rc::clone(list),
-                }));
-            }
-            if settings.xpath_node_type_union && common_left.ends_with(&units("[jcr:primaryType]"))
-            {
-                return Ok(Rc::clone(expr));
-            }
-            let mut list: Vec<Expr> = left
-                .right_list()
-                .unwrap_or_default()
-                .into_iter()
-                .flatten()
-                .collect();
-            list.extend(right.right_list().unwrap_or_default().into_iter().flatten());
-            let Some(le) = left.left() else {
-                return Ok(Rc::clone(expr));
-            };
-            Ok(Expression::new(Kind::In {
-                left: Rc::clone(le),
-                list: Rc::new(std::cell::RefCell::new(list)),
-            }))
-        }
-        _ => Ok(Rc::clone(expr)),
-    }
 }

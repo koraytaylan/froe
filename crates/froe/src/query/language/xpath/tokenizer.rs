@@ -609,4 +609,52 @@ mod tests {
         assert_eq!(java_trim(&units("\u{a0}a")), units("\u{a0}a").as_slice());
         assert!(java_trim(&units("  ")).is_empty());
     }
+
+    /// The `ParseException` text the whole conversion raises.
+    fn parse_error(xpath: &str) -> String {
+        let error = super::super::convert(xpath, &crate::query::model::settings::Settings::IMAGE)
+            .expect_err(xpath);
+        assert_eq!(error.java_class, PARSE_EXCEPTION, "{xpath}");
+        error.message
+    }
+
+    // QL §7.10: the remaining error texts, through the whole converter.
+    #[test]
+    fn error_texts() {
+        assert_eq!(
+            parse_error("#"),
+            "Query:\n(*)#; expected: the query may not be empty"
+        );
+        assert_eq!(
+            parse_error("//* option(offset x)"),
+            "Query:\n//* option(offset x(*)); expected: [0-9]"
+        );
+        assert_eq!(
+            parse_error("//* option(limit 1.5)"),
+            "Query:\n//* option(limit 1.5(*)); expected: [0-9]"
+        );
+        assert_eq!(
+            parse_error("//* option(prefetch (x))"),
+            "Query:\n//* option(prefetch (x(*))); expected: string value"
+        );
+        assert_eq!(parse_error("//* x"), "Query:\n//* (*)x; expected: <end>");
+        assert_eq!(parse_error("//* x y"), "Query:\n//* x(*)y; expected: <end>");
+        assert_eq!(
+            parse_error("//*[jcr:deref(@a, '*')]"),
+            "Query:\n//*[jcr:deref(@(*)a, '*')]; expected: jcr:deref is not supported"
+        );
+        assert_eq!(parse_error("//*[@a = 1e]"), "Query:\n//*[@a =(*)1e]");
+        assert!(parse_error("//*[@a = 1.2.3]").starts_with(
+            "Data conversion error converting 1.2.3 to BigDecimal: java.lang.NumberFormatException"
+        ));
+    }
+
+    #[test]
+    fn a_trailing_supplementary_character_is_split_by_the_marker() {
+        // Oak's message holds the two halves of the pair around "(*)".
+        assert_eq!(
+            parse_error("//*[@a = \u{1F600}"),
+            "Query:\n//*[@a = \u{FFFD}(*)\u{FFFD}; expected: @, true, false, $, -, +, *, ., @, ("
+        );
+    }
 }
