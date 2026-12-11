@@ -32,8 +32,19 @@
 //! carries its bytes, and any other id is a record of the data store the
 //! running batch names (`custom_analyzers::with_data_store`) — without
 //! one, `R-external-blob-store`.
+//!
+//! `froe query` names its data store explicitly instead
+//! ([`OakDirectory::open_with_data_store`], plan 0013's
+//! `read-index-files-from-a-data-store`): a record is read from the
+//! `FileDataStore` root `--data-store` names, through the same id-to-record
+//! resolution content edits use (`writer::content_edit::external_source`,
+//! `docs/analysis/write-registration-and-blobs.md` §6.4), and only when its
+//! resolved path stays below that root. A file whose blob is in no
+//! `FileDataStore` froe was given (an S3 or Azure blob store, whose ids have
+//! the same form) is refused by name, `R-query-external-blob`.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use crate::content::node::{NodeState, PropertyState};
 use crate::content::value::{BinaryStream, BinaryValue};
@@ -77,7 +88,32 @@ pub struct OakDirectory<'provider> {
     child_name: String,
     file_names: Vec<String>,
     listing_was_read: bool,
+    external: ExternalBlobs,
 }
+
+/// Where a file's external chunks are read from.
+#[derive(Clone)]
+enum ExternalBlobs {
+    /// The data store the running batch names on this thread
+    /// (`custom_analyzers::with_data_store`); refusals are
+    /// `R-external-blob-store`.
+    Scoped,
+    /// The data store the caller named (`froe query --data-store`), or
+    /// none; refusals are `R-query-external-blob`.
+    Named(Option<NamedDataStore>),
+}
+
+/// A `FileDataStore` root opened for reading.
+#[derive(Clone)]
+struct NamedDataStore {
+    data_store: crate::writer::content_edit::DataStore,
+    /// The canonical root: no record may resolve outside it.
+    root: PathBuf,
+}
+
+/// The rule a query refuses an index file under when its blob is in a
+/// blob store froe cannot read.
+pub const QUERY_EXTERNAL_BLOB_RULE: &str = "R-query-external-blob";
 
 impl<'provider> OakDirectory<'provider> {
     /// Opens `child_name` under a definition node, or `None` when it is
@@ -88,6 +124,51 @@ impl<'provider> OakDirectory<'provider> {
         definition_node: &NodeState<'provider>,
         definition: &IndexDefinition,
         child_name: &str,
+    ) -> IndexResult<Option<Self>> {
+        Self::open_reading(
+            provider,
+            definition_node,
+            definition,
+            child_name,
+            ExternalBlobs::Scoped,
+        )
+    }
+
+    /// [`Self::open`] with the `FileDataStore` external chunks are read
+    /// from named explicitly, as `froe query --data-store` names it, rather
+    /// than taken from the running batch.
+    ///
+    /// The root must be an existing directory; nothing is created or
+    /// written in it. A record is located by its id as plan 0012's data
+    /// store lays it out (`root/id[0..2]/id[2..4]/id[4..6]/id`, the id's
+    /// hex digest before any `#length`), and a record whose path resolves
+    /// outside the root through a symbolic link is refused as malformed.
+    /// An external chunk with no data store named, or whose record is not
+    /// in the named one, is refused with [`QUERY_EXTERNAL_BLOB_RULE`],
+    /// naming the definition.
+    pub fn open_with_data_store(
+        provider: &'provider dyn SegmentProvider,
+        definition_node: &NodeState<'provider>,
+        definition: &IndexDefinition,
+        child_name: &str,
+        data_store: Option<&Path>,
+    ) -> IndexResult<Option<Self>> {
+        let named = data_store.map(open_named_data_store).transpose()?;
+        Self::open_reading(
+            provider,
+            definition_node,
+            definition,
+            child_name,
+            ExternalBlobs::Named(named),
+        )
+    }
+
+    fn open_reading(
+        provider: &'provider dyn SegmentProvider,
+        definition_node: &NodeState<'provider>,
+        definition: &IndexDefinition,
+        child_name: &str,
+        external: ExternalBlobs,
     ) -> IndexResult<Option<Self>> {
         let Some(directory_node) = definition_node.child_node(child_name)? else {
             return Ok(None);
@@ -115,6 +196,7 @@ impl<'provider> OakDirectory<'provider> {
             child_name: child_name.to_owned(),
             file_names,
             listing_was_read,
+            external,
         }))
     }
 
@@ -171,6 +253,7 @@ impl<'provider> OakDirectory<'provider> {
             &self.definition_path,
             &self.child_name,
             name,
+            &self.external,
         )
     }
 
@@ -217,6 +300,7 @@ impl<'provider> OakIndexFile<'provider> {
         definition_path: &str,
         child_name: &str,
         file_name: &str,
+        external: &ExternalBlobs,
     ) -> IndexResult<Self> {
         let description = format!("{definition_path}/{child_name}/{file_name}");
         let malformed = |detail: &str| {
@@ -248,7 +332,7 @@ impl<'provider> OakIndexFile<'provider> {
         let Some(data) = file_node.property(DATA_PROPERTY)? else {
             return Err(malformed("it has no jcr:data property"));
         };
-        let (encoding, chunks) = read_chunks(&data, definition_path, &malformed)?;
+        let (encoding, chunks) = read_chunks(&data, definition_path, external, &malformed)?;
         let length = declared_length(encoding, &chunks, blob_size, unique_key_length, &malformed)?;
 
         Ok(Self {
@@ -565,6 +649,7 @@ impl OakIndexFile<'_> {
 fn read_chunks(
     data: &PropertyState,
     definition_path: &str,
+    external: &ExternalBlobs,
     malformed: &impl Fn(&str) -> IndexError,
 ) -> IndexResult<(FileEncoding, Vec<(Chunk, u64)>)> {
     let mut chunks = Vec::new();
@@ -575,7 +660,17 @@ fn read_chunks(
                 record_identifier,
             }) => chunks.push((Chunk::Segment(*record_identifier), *length)),
             crate::content::PropertyValue::Binary(BinaryValue::External { blob_identifier }) => {
-                chunks.push(external_chunk(blob_identifier, definition_path, malformed)?);
+                chunks.push(match external {
+                    ExternalBlobs::Scoped => {
+                        external_chunk(blob_identifier, definition_path, malformed)?
+                    }
+                    ExternalBlobs::Named(named) => named_external_chunk(
+                        named.as_ref(),
+                        blob_identifier,
+                        definition_path,
+                        malformed,
+                    )?,
+                });
             }
             _ => {
                 return Err(malformed(
@@ -621,6 +716,113 @@ fn external_chunk(
             rule: "R-external-blob-store",
             reason: format!("a Lucene index file's content is external: {details}"),
         }),
+        Err(ExternalBlobProblem::Unreadable(details)) => Err(malformed(&details)),
+    }
+}
+
+/// Opens `--data-store` for reading: an existing directory, resolved once.
+fn open_named_data_store(directory: &Path) -> IndexResult<NamedDataStore> {
+    let named = directory.display();
+    let root = std::fs::canonicalize(directory).map_err(|error| {
+        io_to_index(io::Error::new(
+            error.kind(),
+            format!("--data-store {named}: {error}"),
+        ))
+    })?;
+    if !root.is_dir() {
+        return Err(io_to_index(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            format!("--data-store {named} is not a directory"),
+        )));
+    }
+    // No archives: reading checks nothing about the store's ids, and the
+    // hashing store this opens writes nothing.
+    let data_store = crate::writer::content_edit::DataStore::open(
+        &crate::writer::content_edit::DataStoreOptions::new(&root),
+        &[],
+    )
+    .map_err(|error| {
+        IndexError::Record(crate::Error::InvalidFormat {
+            details: format!("--data-store {named}: {error}"),
+        })
+    })?;
+    Ok(NamedDataStore { data_store, root })
+}
+
+/// [`external_chunk`] against an explicitly named data store: the record
+/// must be a file below the canonical root, and a blob in no data store
+/// froe was given is `R-query-external-blob`.
+///
+/// An S3 or Azure data store's ids have the same form as a `FileDataStore`'s
+/// (the content's SHA-256 and `#length`), so the store a record is in
+/// cannot be told from the id. froe refuses both cases, no data store
+/// named and a record absent from the named root, rather than guess which.
+fn named_external_chunk(
+    named: Option<&NamedDataStore>,
+    identifier: &str,
+    definition_path: &str,
+    malformed: &impl Fn(&str) -> IndexError,
+) -> IndexResult<(Chunk, u64)> {
+    use crate::writer::content_edit::{ExternalBlobProblem, ExternalSource};
+    let refused = |detail: &str| IndexError::Refused {
+        path: definition_path.to_owned(),
+        rule: QUERY_EXTERNAL_BLOB_RULE,
+        reason: format!(
+            "a Lucene index file's content is the external binary {identifier}, {detail}; froe \
+             reads index files only from a FileDataStore, never from an S3 or Azure blob store"
+        ),
+    };
+    let source = crate::writer::content_edit::external_source(
+        named.map(|named| &named.data_store),
+        identifier,
+    );
+    match source {
+        Ok(ExternalSource::InMemory(content)) => {
+            let length = content.len() as u64;
+            Ok((Chunk::InMemory(std::sync::Arc::from(content)), length))
+        }
+        Ok(ExternalSource::Record(path)) => {
+            let Some(named) = named else {
+                return Err(refused("and no --data-store is named"));
+            };
+            let resolved = match std::fs::canonicalize(&path) {
+                Ok(resolved) => resolved,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(refused(&format!(
+                        "whose record is not in the FileDataStore {}",
+                        named.root.display()
+                    )));
+                }
+                Err(error) => {
+                    return Err(malformed(&format!(
+                        "its record {identifier} cannot be read at {}: {error}",
+                        path.display()
+                    )));
+                }
+            };
+            if !resolved.starts_with(&named.root) {
+                return Err(malformed(&format!(
+                    "its record {identifier} at {} resolves outside the data store {} through \
+                     a symbolic link",
+                    path.display(),
+                    named.root.display()
+                )));
+            }
+            let metadata = std::fs::metadata(&resolved).map_err(|error| {
+                malformed(&format!(
+                    "its record {identifier} cannot be read at {}: {error}",
+                    resolved.display()
+                ))
+            })?;
+            if !metadata.is_file() {
+                return Err(malformed(&format!(
+                    "its record {identifier} at {} is not a file",
+                    resolved.display()
+                )));
+            }
+            Ok((Chunk::Record(resolved), metadata.len()))
+        }
+        Err(ExternalBlobProblem::NoDataStore(_)) => Err(refused("and no --data-store is named")),
         Err(ExternalBlobProblem::Unreadable(details)) => Err(malformed(&details)),
     }
 }
@@ -675,3 +877,7 @@ pub(crate) fn listing_names(property: &PropertyState) -> Vec<String> {
         .filter_map(crate::content::PropertyValue::as_text)
         .collect()
 }
+
+#[cfg(test)]
+#[path = "directory_tests.rs"]
+mod tests;
