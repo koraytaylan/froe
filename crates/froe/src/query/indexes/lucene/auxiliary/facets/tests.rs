@@ -630,7 +630,7 @@ fn a_huge_top_children_is_refused() {
         .expect("a commit");
     let searcher = IndexSearcher::new(&reader, 1024);
     let settings = FacetSettings {
-        top_children: (1 << 24) + 1,
+        top_children: (1 << 26) + 1,
         ..FacetSettings::default()
     };
     let fields = ["tags".to_owned()];
@@ -641,4 +641,36 @@ fn a_huge_top_children_is_refused() {
     let none = lucene_query("term:k=9");
     let values = facet_columns(&searcher, &none, &fields, settings, &columns).expect("no label");
     assert_eq!(values, vec![("rep:facet(tags)".to_owned(), None)]);
+}
+
+/// Past oak-lucene's `ArrayUtil.MAX_ARRAY_LENGTH` (`Integer.MAX_VALUE -
+/// 256`), Lucene's queue throws `IllegalArgumentException` instead of
+/// allocating, which Oak catches: the column is `null`, not refused
+/// (probe `query-facets/heap`).
+#[test]
+fn a_top_children_past_the_array_limit_is_null() {
+    let directory = MemoryDirectory {
+        files: dumped("edges"),
+    };
+    let reader = IndexReaderView::open(&directory)
+        .expect("the reader")
+        .expect("a commit");
+    let searcher = IndexSearcher::new(&reader, 1024);
+    let fields = ["tags".to_owned()];
+    let columns = ["rep:facet(tags)".to_owned()];
+    let all = Query::MatchAll { boost: 1.0 };
+    for top_children in [i32::MAX - 255, i32::MAX] {
+        let settings = FacetSettings {
+            top_children,
+            ..FacetSettings::default()
+        };
+        let values = facet_columns(&searcher, &all, &fields, settings, &columns).expect("null");
+        assert_eq!(values, vec![("rep:facet(tags)".to_owned(), None)]);
+    }
+    let settings = FacetSettings {
+        top_children: i32::MAX - 256,
+        ..FacetSettings::default()
+    };
+    let error = facet_columns(&searcher, &all, &fields, settings, &columns).expect_err("refused");
+    assert_eq!(error.refusal, Some("R-query-heap"));
 }

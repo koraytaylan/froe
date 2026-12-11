@@ -427,9 +427,10 @@ fn feature_vectors_match_the_image() {
     answer_case("vectors");
 }
 
-/// Task 1316's interop fixture: no vector reaches the index, so no query.
+/// The QI §8.5 #14 (M2) fixture of `qi_auxiliary`: node-scope indexed
+/// string vectors build a query, and the rerank starts from the first hit.
 #[test]
-fn the_interop_vectors_build_no_query() {
+fn the_interop_vectors_build_a_query_and_rerank() {
     answer_case("interop");
 }
 
