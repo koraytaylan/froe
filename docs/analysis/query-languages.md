@@ -1419,8 +1419,12 @@ property matches if **any** value matches (`PropertyValues.match`/`notMatch`;
 neither starts with `+`/`-` and their zone suffixes (`substring(23)`) are
 equal, otherwise as `Calendar` instants; `DECIMAL` by `BigDecimal.compareTo`;
 `DOUBLE` by `Double.compare`; strings by `String.compareTo` (UTF-16).
-`LIKE` uses §8.4 on the `STRING` form. `LENGTH` of a binary is its byte
-length, of other values the string length; on a multi-valued property
+`LIKE` uses §8.4 on the `STRING` form. `LENGTH` is `PropertyValue.size()`:
+a binary's byte length; a stored (segment) value's record length, the
+**UTF-8 byte count** of its stored string (`SegmentPropertyState.size` →
+`Segment.readLength`); an in-memory value's `getValue(STRING).length()`, in
+UTF-16 units (so `LENGTH([p])` of a stored `é` is 2, `LENGTH(LOWER([p]))`
+is 1); on a multi-valued property
 `LengthImpl.currentProperty` throws
 `IllegalArgumentException("LENGTH(x) on multi-valued property is not supported")`.
 `LengthImpl.restrict` with a non-numeric constant:
@@ -1436,9 +1440,12 @@ A property name with `/` (`[jcr:content/title]`) reads the property of the
 descendant node (`SelectorImpl.currentOakProperty(path)`); `*` segments
 aggregate over every child (values of mixed types become `STRING`).
 `PropertyInexistenceImpl.evaluate` (new check, `USE_OLD_INEXISTENCE_CHECK`
-off): for a relative path, true only if the parent node of the property
-**exists** and lacks the property; a missing intermediate node is *not* a
-match.
+off): for a relative path, true when the node holding the property is
+missing — a missing intermediate node returns `!USE_OLD_INEXISTENCE_CHECK`,
+i.e. **true** — or exists and lacks the property; a selector without a
+current row is true. Only the old check (`oak.useOldInexistenceCheck=true`)
+requires the parent node to exist. (Corrected by task 1329 from the 1.90.0
+source; this section previously stated the old check's rule.)
 
 ---
 

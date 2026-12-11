@@ -39,6 +39,9 @@ mod session;
 mod session_tests;
 mod snapshot;
 mod system;
+/// The session's `getOakPath`, which the query's NAME conversions map
+/// through.
+pub(crate) use system::{SessionPath, session_oak_path};
 mod tree;
 pub(crate) use tree::{
     DataStore, ExternalBlobProblem, ExternalSource, external_content, external_source,
