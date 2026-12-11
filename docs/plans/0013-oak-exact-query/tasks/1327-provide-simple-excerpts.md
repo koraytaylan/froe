@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::language::fulltext::excerpt'
-status: planned
-merged_as: ""
+status: done
+merged_as: "45d5a7ca"
 ---
 # Provide Simple Excerpts
 
