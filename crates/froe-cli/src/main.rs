@@ -22,6 +22,8 @@ mod inspection;
 mod mutation;
 mod output;
 mod progress;
+mod query;
+mod query_output;
 mod tooling_display;
 
 use std::io::IsTerminal;
@@ -238,6 +240,29 @@ pub(crate) fn run_inspection_command(
         }
         Command::Checkpoints { repository } => {
             inspection::print_checkpoints(&open_repository(&repository, reporter)?)?;
+        }
+        Command::Query {
+            language,
+            no_literals,
+            limit,
+            offset,
+            bindings,
+            format,
+            data_store,
+            repository,
+            statement,
+        } => {
+            return query::run_query(query::QueryCommandLine {
+                repository,
+                statement,
+                language: language.language(),
+                no_literals,
+                limit,
+                offset,
+                bindings,
+                format: format.output_format(),
+                data_store,
+            });
         }
         other => return run_export_command(other, reporter),
     }
