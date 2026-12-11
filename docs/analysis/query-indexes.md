@@ -3306,6 +3306,17 @@ constructor: `maxLength = DEFAULT_MAX_LENGTH = 10000`; sentence
 Stored values of a multi-valued field are joined with `' '`
 (`getMultiValuedSeparator`) and truncated to 10000 chars. A field with no
 matching term gets `getEmptyHighlight`: the first sentence, unhighlighted.
+
+> **Quirk (a duplicated name usually highlights as `[null]`).** Lucene
+> sorts `names` and its `LimitedStoredFieldVisitor` routes every value of
+> a field to the one slot `Arrays.binarySearch(sortedNames, name)` lands
+> on, so the other copies of a duplicated name load empty text and answer
+> `null`. Each copy is highlighted in sorted order and `HashMap.put`
+> keeps the last, so the field's entry is `[null]` (no `<b>`, so Oak
+> drops it) unless the binary search happened to land on the last copy.
+> With `names` holding only a two-valued `full:jcr:title`, the answer is
+> `{full:jcr:title=[null]}` (probed: `SentenceVectors.java`,
+> `duplicate_names`, `three_names`).
 The returned map is a `HashMap<String,String[]>`; Oak iterates it and, for
 each entry, takes `value = Arrays.toString(entry.getValue())` — **the excerpt
 keeps the `[` `]` brackets** of `Arrays.toString` — and keeps it only if
