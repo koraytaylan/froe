@@ -1077,8 +1077,10 @@ and   ::= term { " " term }
 term  ::= [ "-" ] ( '"' chars '"' | "'" chars "'" | word ) [ "^" boost ]
 ```
 
-`FullTextParser.parseOr`/`parseAnd`/`parseTerm`, on the text with leading and
-trailing whitespace skipped:
+`FullTextParser.parseOr`/`parseAnd`/`parseTerm`, on the text
+`VectorQuery.getQueryText` leaves (§8.5: usually the trimmed text; the parser
+itself skips no leading whitespace, so a text starting with a space fails
+with `term`):
 
 * `OR ` (exactly upper-case `O`,`R`, then a space) separates alternatives;
   `or`, `Or`, `OR` at the end are ordinary words.
@@ -1103,14 +1105,18 @@ order (`LinkedHashSet`).
 
 `FullTextTerm(propertyName, text, not, escaped, boost)`:
 
-* `filteredText`: unless escaped, `*` → `%`, `?` → `_`, `_` → `\_`; every
-  other unit is kept if `Character.isLetterOrDigit` or of type
-  `MATH_SYMBOL`, `CURRENCY_SYMBOL`, `MODIFIER_SYMBOL`, `OTHER_SYMBOL`,
-  `UNASSIGNED`, `SURROGATE`, `PRIVATE_USE`, or one of ` +-:&/.`; others
-  become spaces; then `toLowerCase()` **in the JVM default locale**.
-* If the filtered text contains `%` or `_`, matching uses
-  `LikePattern("%" + filtered + "%")`; otherwise a substring test on the
-  lower-cased value.
+* `filteredText`: an escaped term keeps its text unchanged (**not**
+  lower-cased) and never uses a pattern. Otherwise `*` → `%`, `?` → `_`,
+  `_` → `\_` (each makes it a pattern); every other unit is kept if its
+  `Character.getType` is a letter (`Lu Ll Lt Lm Lo`), number
+  (`Nd Nl No`), symbol (`Sm Sc Sk So`), `UNASSIGNED`, `SURROGATE` or
+  `PRIVATE_USE`, or it is one of ` +-:&/.`; others (controls, formats,
+  marks, punctuation, separators) are **dropped**, not replaced; then
+  `toLowerCase()` **in the JVM default locale** (`en_US` in the image,
+  probed).
+* For a pattern, matching uses `LikePattern("%" + filtered + "%")` on the
+  lower-cased value and **ignores `-`**; otherwise a substring test on the
+  lower-cased value, negated by `-`.
 * `toString()`: `[-][<prop>:]"<text with \ and " escaped>"[^<boost>]`;
   `FullTextAnd` joins children with ` `, `FullTextOr` with ` OR `
   (children that are ORs inside an AND are parenthesised).
@@ -1124,7 +1130,8 @@ Only `FullTextSearchImpl.evaluate` uses these predicates, and only when
 
 * `\` escapes the next unit; a trailing `\` makes the pattern **invalid**
   (`invalidPattern`), and an invalid pattern matches nothing.
-* `%` = any sequence (consecutive `%` collapse), `_` = exactly one unit.
+* `%` = any sequence (consecutive `%` collapse, and a `_` between them does
+  not end the run: `%_%` is `%_`), `_` = exactly one unit.
 * An `ANY` followed by a `ONE` has its *types* swapped (so `%_` is treated
   as `_%`; the stored units are not swapped).
 * Matching is a recursive backtracking match over UTF-16 units, case
@@ -1139,10 +1146,17 @@ Only `FullTextSearchImpl.evaluate` uses these predicates, and only when
 
 `VectorQuery(text)`: a full-text text starting with the prefix `?`
 (`INFERENCE_QUERY_CONFIG_PREFIX`) carries an inference configuration
-(`?{json}?query`). This is consumed by inference-enabled indexes only; Oak
-1.90.0 in the image has none enabled (`isInferenceEnabled = false`), and the
-language half passes the text through unchanged. froe treats it as ordinary
-text (§16).
+(`?{json}?query`). Inference itself is off in the image
+(`isInferenceEnabled = false`), but `FullTextSearchImpl.getFullTextConstraint`
+**always** parses `new VectorQuery(rawText).getQueryText()`, not the raw
+text (QI §4.1 step 3 gives the exact rules): the text is trimmed; after a
+leading `?` and `{`, the configuration ends at the first later `?` before
+which `JsonUtils.isValidJson` accepts it and the query follows it; a `?`
+not followed by `{` leaves the untrimmed original; a text trimming to `?`
+alone throws `StringIndexOutOfBoundsException: Index 0 out of bounds for
+length 0` (probed in the image's JDK 21), which escapes unwrapped. The JSON
+check recurses per nested object or array, so froe bounds it with
+`R-query-stack-depth`. The `FullTextContains` keeps the raw text.
 
 ### 8.6 `CONTAINS` without a full-text index
 
