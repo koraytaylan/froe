@@ -1,0 +1,16 @@
+# How every vector file of WP10 (spec-java-bidi.md) was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --timeout 3600 --manifest <this file>
+# The data froe's bidi reads (src/java/bidi/{classes,brackets}.txt and
+# src/tika/pdf/text/bidi-mirroring.txt) is not a probe output: it comes from
+# the Unicode 15.0 UCD and PDFBox 2.0.35 through make-bidi-tables.sh; the
+# `classes` and `brackets` sweeps hold it to the image.
+# PROBE             OUTPUT                                  ARGS
+BidiProbe.java      bidi-hand.tsv                           hand
+BidiProbe.java      bidi-pairs.tsv.gz                       pairs
+BidiProbe.java      bidi-triples.tsv.gz                     triples
+BidiProbe.java      bidi-classes.tsv.gz                     classes
+BidiProbe.java      bidi-brackets.tsv                       brackets
+BidiProbe.java      bidi-fuzz-seed-20261213.tsv.gz          fuzz 20261213 10000
+BidiProbe.java      bidi-pdfbox-seed-20261213.tsv.gz        pdfbox 20261213 10000
+BidiProbe.java      bidi-deep-seed-20261213.tsv.gz          deep 20261213 2000
+BidiProbe.java      bidi-reorder-seed-20261213.tsv.gz       reorder 20261213 5000
