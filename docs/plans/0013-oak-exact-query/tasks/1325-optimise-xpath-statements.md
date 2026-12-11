@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::language::xpath'
-status: planned
-merged_as: ""
+status: done
+merged_as: "a1ca9fc4"
 ---
 # Optimise XPath Statements
 
