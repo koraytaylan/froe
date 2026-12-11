@@ -74,30 +74,7 @@ impl SegmentFiles {
         for _ in 0..count {
             let pointer = usize::try_from(index.long()?).map_err(|_| index.malformed("pointer"))?;
             input.seek(pointer)?;
-            let fields = input.length_vint()?;
-            let mut stored = Vec::with_capacity(fields);
-            for _ in 0..fields {
-                let number = input.vint()?;
-                let bits = input.byte()?;
-                let value = match bits & NUMERIC_MASK {
-                    NUMERIC_INT => StoredValue::Integer(input.int()?),
-                    NUMERIC_LONG => StoredValue::Long(input.long()?),
-                    NUMERIC_FLOAT => StoredValue::Float(f32::from_bits(input.int()? as u32)),
-                    NUMERIC_DOUBLE => StoredValue::Double(f64::from_bits(input.long()? as u64)),
-                    0 => {
-                        let length = input.length_vint()?;
-                        let bytes = input.take(length)?;
-                        if bits & FIELD_IS_BINARY != 0 {
-                            StoredValue::Binary(bytes.to_vec())
-                        } else {
-                            StoredValue::Text(String::from_utf8_lossy(bytes).into_owned())
-                        }
-                    }
-                    other => return Err(input.malformed(format!("stored type bits {other}"))),
-                };
-                stored.push((number, value));
-            }
-            documents.push(StoredDocument { fields: stored });
+            documents.push(read_lucene40_record(&mut input)?);
         }
         Ok(documents)
     }
@@ -142,11 +119,43 @@ impl SegmentFiles {
     }
 }
 
+/// One `Lucene40StoredFieldsReader.visitDocument` record at the cursor: a
+/// `VInt` field count, then per field its number, its bits byte and the
+/// value (`lucene-4-7-codec.md` §5.2).
+pub(crate) fn read_lucene40_record(input: &mut ByteInput<'_>) -> Result<StoredDocument> {
+    let fields = input.length_vint()?;
+    // Every field costs at least two bytes, so the reservation is bounded
+    // by the record.
+    let mut stored = Vec::with_capacity(fields.min(input.length() / 2));
+    for _ in 0..fields {
+        let number = input.vint()?;
+        let bits = input.byte()?;
+        let value = match bits & NUMERIC_MASK {
+            NUMERIC_INT => StoredValue::Integer(input.int()?),
+            NUMERIC_LONG => StoredValue::Long(input.long()?),
+            NUMERIC_FLOAT => StoredValue::Float(f32::from_bits(input.int()? as u32)),
+            NUMERIC_DOUBLE => StoredValue::Double(f64::from_bits(input.long()? as u64)),
+            0 => {
+                let length = input.length_vint()?;
+                let bytes = input.take(length)?;
+                if bits & FIELD_IS_BINARY != 0 {
+                    StoredValue::Binary(bytes.to_vec())
+                } else {
+                    StoredValue::Text(String::from_utf8_lossy(bytes).into_owned())
+                }
+            }
+            other => return Err(input.malformed(format!("stored type bits {other}"))),
+        };
+        stored.push((number, value));
+    }
+    Ok(StoredDocument { fields: stored })
+}
+
 /// One compressed record: `count` fields, each a `VLong` of the number and
 /// the type, then the value.
-fn read_compressed_record(record: &[u8], count: usize) -> Result<StoredDocument> {
+pub(crate) fn read_compressed_record(record: &[u8], count: usize) -> Result<StoredDocument> {
     let mut input = ByteInput::new("a stored record", record);
-    let mut fields = Vec::with_capacity(count);
+    let mut fields = Vec::with_capacity(count.min(record.len()));
     for _ in 0..count {
         let info = input.vlong()?;
         let number = i32::try_from(info >> 3).map_err(|_| input.malformed("field number"))?;

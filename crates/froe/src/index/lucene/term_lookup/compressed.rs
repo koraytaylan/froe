@@ -5,17 +5,20 @@
 //! and `compressingCodec`'s `("Lucene41", HIGH_COMPRESSION, 1024)`, whose
 //! chunks are each a `VInt` length and a zlib stream.
 //!
-//! The chunks are walked from the start of `.fdt` rather than located
-//! through `.fdx`: a chunk's compressed length is not recorded, only what
-//! it decompresses to, so decompressing is how the next chunk is found.
-//! The documents asked for are ascending, and the walk stops past the last.
+//! This module decodes `.fdt`: its header and one chunk at a time. A chunk's
+//! compressed length is not recorded, only what it decompresses to, so
+//! decompressing is how the next chunk is found by a walk ([`read_all_chunks`],
+//! the merge's); the search reader (`search::reader::segment::stored_fields`)
+//! locates a document's chunk through `.fdx` instead and reads that one.
 
-use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
 use crate::index::lucene::codec_header::read_codec_header;
 use crate::index::lucene::read::{LuceneReadError, LuceneResult, Reader};
 use crate::zlib::{InflateOutcome, Wrapper, inflate};
+
+/// `CompressingStoredFieldsWriter.MAX_DOCUMENTS_PER_CHUNK`.
+const MAX_DOCUMENTS_PER_CHUNK: u64 = 128;
 
 /// The stored-fields configuration of a segment's codec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,10 +40,18 @@ impl StoredChunks {
     }
 
     /// `formatName + CODEC_SFX_DAT`.
-    const fn data_codec_name(self) -> &'static str {
+    pub(crate) const fn data_codec_name(self) -> &'static str {
         match self {
             Self::Lz4 => "Lucene41StoredFieldsData",
             Self::Deflate => "Lucene41Data",
+        }
+    }
+
+    /// `formatName + CODEC_SFX_IDX`.
+    pub(crate) const fn index_codec_name(self) -> &'static str {
+        match self {
+            Self::Lz4 => "Lucene41StoredFieldsIndex",
+            Self::Deflate => "Lucene41Index",
         }
     }
 
@@ -68,67 +79,47 @@ impl StoredChunks {
 }
 
 /// The text of stored field `number` for each of `documents` (ascending)
-/// that holds one, read from a `.fdt` positioned at its start.
+/// that holds one, from a `.fdt` positioned at its start, walking the
+/// chunks in order: the chunk walk the search reader's random access
+/// (`search::reader::segment::stored_fields`) is checked against.
+#[cfg(test)]
 pub(super) fn stored_texts<Source: Read + Seek>(
     chunks: StoredChunks,
     data: &mut Reader<Source>,
     documents: &[i32],
     number: i32,
-) -> LuceneResult<BTreeMap<i32, String>> {
-    let header = read_codec_header(data, chunks.data_codec_name(), 0, 1)?;
-    let chunk_size = usize::try_from(data.read_variable_int()?).unwrap_or(0);
-    let _packed_version = data.read_variable_int()?;
-    let mut found = BTreeMap::new();
-    let Some(&last) = documents.last() else {
-        return Ok(found);
-    };
-    let mut wanted = documents.iter().copied().peekable();
-    while data.remaining()? > 0 && wanted.peek().is_some() {
-        let base = data.read_variable_int()?;
-        let count = usize::try_from(data.read_variable_int()?).unwrap_or(0);
-        if count == 0 || u64::try_from(count).unwrap_or(u64::MAX) > data.remaining()? {
-            return Err(malformed(
-                data,
-                "a chunk of no or implausibly many documents",
-            ));
-        }
-        let _field_counts = read_ints(data, count)?;
-        let lengths = read_ints(data, count)?;
-        let total: u64 = lengths.iter().map(|length| u64::from(*length)).sum();
-        // Neither compressor expands past its bound; anything more is not
-        // this format.
-        if total > data.remaining()?.saturating_mul(chunks.expansion_bound()) {
-            return Err(malformed(data, "a chunk longer than its file can hold"));
-        }
-        let total = usize::try_from(total).unwrap_or(usize::MAX);
-        let bytes = if header.version >= 1 && chunk_size > 0 && total >= 2 * chunk_size {
-            let mut bytes = Vec::with_capacity(total);
-            while bytes.len() < total {
-                let slice = chunk_size.min(total - bytes.len());
-                bytes.extend(chunks.decompress(data, slice)?);
-            }
-            bytes
-        } else {
-            chunks.decompress(data, total)?
-        };
+) -> LuceneResult<std::collections::BTreeMap<i32, String>> {
+    use crate::index::lucene::writer::StoredValue;
+    let (version, chunk_size) = read_data_header(chunks, data)?;
+    let mut found = std::collections::BTreeMap::new();
+    while data.remaining()? > 0 {
+        let chunk = read_chunk(chunks, data, version, chunk_size)?;
         let mut offset = 0usize;
-        for (at, length) in lengths.iter().enumerate() {
-            let document = base + i32::try_from(at).unwrap_or(i32::MAX);
-            let length = usize::try_from(*length).unwrap_or(usize::MAX);
-            let record = bytes.get(offset..offset + length).unwrap_or_default();
+        for (at, (count, length)) in chunk.field_counts.iter().zip(&chunk.lengths).enumerate() {
+            let document = chunk
+                .base
+                .saturating_add(i32::try_from(at).unwrap_or(i32::MAX));
+            let length = *length as usize;
+            let record = chunk.bytes.get(offset..offset + length).unwrap_or_default();
             offset += length;
-            while wanted.peek().is_some_and(|next| *next < document) {
-                wanted.next();
+            if !documents.contains(&document) {
+                continue;
             }
-            if wanted.peek() == Some(&document) {
-                wanted.next();
-                if let Some(text) = field_text(record, number) {
-                    found.insert(document, text);
-                }
+            let stored = crate::index::lucene::segment_reader::read_compressed_record(
+                record,
+                *count as usize,
+            )
+            .map_err(|error| malformed(data, &error.to_string()))?;
+            let text = stored
+                .fields
+                .into_iter()
+                .find_map(|(field, value)| match value {
+                    StoredValue::Text(text) if field == number => Some(text),
+                    _ => None,
+                });
+            if let Some(text) = text {
+                found.insert(document, text);
             }
-        }
-        if base + i32::try_from(count).unwrap_or(i32::MAX) > last {
-            break;
         }
     }
     Ok(found)
@@ -156,48 +147,85 @@ pub(crate) fn read_all_chunks<Source: Read + Seek>(
     chunks: StoredChunks,
     data: &mut Reader<Source>,
 ) -> LuceneResult<(usize, Vec<ReadChunk>)> {
-    let header = read_codec_header(data, chunks.data_codec_name(), 0, 1)?;
-    let chunk_size = usize::try_from(data.read_variable_int()?).unwrap_or(0);
-    let _packed_version = data.read_variable_int()?;
+    let (version, chunk_size) = read_data_header(chunks, data)?;
     let mut read = Vec::new();
     while data.remaining()? > 0 {
-        let base = data.read_variable_int()?;
-        let count = usize::try_from(data.read_variable_int()?).unwrap_or(0);
-        if count == 0 || u64::try_from(count).unwrap_or(u64::MAX) > data.remaining()? {
-            return Err(malformed(
-                data,
-                "a chunk of no or implausibly many documents",
-            ));
-        }
-        let field_counts = read_ints(data, count)?;
-        let lengths = read_ints(data, count)?;
-        let total: u64 = lengths.iter().map(|length| u64::from(*length)).sum();
-        if total > data.remaining()?.saturating_mul(chunks.expansion_bound()) {
-            return Err(malformed(data, "a chunk longer than its file can hold"));
-        }
-        let total = usize::try_from(total).unwrap_or(usize::MAX);
-        let compressed_start = data.position()?;
-        let bytes = if header.version >= 1 && chunk_size > 0 && total >= 2 * chunk_size {
-            let mut bytes = Vec::with_capacity(total);
-            while bytes.len() < total {
-                let slice = chunk_size.min(total - bytes.len());
-                bytes.extend(chunks.decompress(data, slice)?);
-            }
-            bytes
-        } else {
-            chunks.decompress(data, total)?
-        };
-        let compressed_end = data.position()?;
-        read.push(ReadChunk {
-            base,
-            field_counts,
-            lengths,
-            bytes,
-            compressed_start,
-            compressed_end,
-        });
+        read.push(read_chunk(chunks, data, version, chunk_size)?);
     }
     Ok((chunk_size, read))
+}
+
+/// `.fdt`'s header at the start of `data`: the codec header, then — from
+/// `VERSION_BIG_CHUNKS` (1) on — the chunk size, then the packed-ints
+/// version. Answers the format version and the chunk size (`0` before
+/// version 1, which never slices).
+pub(crate) fn read_data_header<Source: Read + Seek>(
+    chunks: StoredChunks,
+    data: &mut Reader<Source>,
+) -> LuceneResult<(i32, usize)> {
+    let header = read_codec_header(data, chunks.data_codec_name(), 0, 1)?;
+    let chunk_size = if header.version >= 1 {
+        usize::try_from(data.read_variable_int()?).unwrap_or(0)
+    } else {
+        0
+    };
+    let _packed_version = data.read_variable_int()?;
+    Ok((header.version, chunk_size))
+}
+
+/// The chunk `data` is positioned at, read and decompressed whole: its
+/// first document and count, the `saveInts` field counts and lengths, then
+/// the compressed bytes — in `chunk_size` slices when `version >= 1` and
+/// the chunk is at least twice that (`CompressingStoredFieldsReader`).
+pub(crate) fn read_chunk<Source: Read + Seek>(
+    chunks: StoredChunks,
+    data: &mut Reader<Source>,
+    version: i32,
+    chunk_size: usize,
+) -> LuceneResult<ReadChunk> {
+    let base = data.read_variable_int()?;
+    let count = usize::try_from(data.read_variable_int()?).unwrap_or(0);
+    // A chunk of documents that store nothing can be a handful of bytes
+    // (two all-equal `saveInts` and an empty piece), so the count is bounded
+    // by the bytes left or by the writer's `MAX_DOCUMENTS_PER_CHUNK`,
+    // whichever is larger: at the end of a file the first alone would
+    // refuse Lucene's own last chunk.
+    let bound = data.remaining()?.max(MAX_DOCUMENTS_PER_CHUNK);
+    if base < 0 || count == 0 || u64::try_from(count).unwrap_or(u64::MAX) > bound {
+        return Err(malformed(
+            data,
+            "a chunk of no or implausibly many documents",
+        ));
+    }
+    let field_counts = read_ints(data, count)?;
+    let lengths = read_ints(data, count)?;
+    let total: u64 = lengths.iter().map(|length| u64::from(*length)).sum();
+    // Neither compressor expands past its bound; anything more is not this
+    // format.
+    if total > data.remaining()?.saturating_mul(chunks.expansion_bound()) {
+        return Err(malformed(data, "a chunk longer than its file can hold"));
+    }
+    let total = usize::try_from(total).unwrap_or(usize::MAX);
+    let compressed_start = data.position()?;
+    let bytes = if version >= 1 && chunk_size > 0 && total >= 2 * chunk_size {
+        let mut bytes = Vec::with_capacity(total);
+        while bytes.len() < total {
+            let slice = chunk_size.min(total - bytes.len());
+            bytes.extend(chunks.decompress(data, slice)?);
+        }
+        bytes
+    } else {
+        chunks.decompress(data, total)?
+    };
+    let compressed_end = data.position()?;
+    Ok(ReadChunk {
+        base,
+        field_counts,
+        lengths,
+        bytes,
+        compressed_start,
+        compressed_end,
+    })
 }
 
 /// `saveInts` read back: one vint, an all-equal `0` and the value, or a
@@ -304,41 +332,6 @@ fn read_length<Source: Read + Seek>(data: &mut Reader<Source>) -> LuceneResult<u
             return Ok(length);
         }
     }
-}
-
-/// The first text value of field `number` in one document's record.
-fn field_text(record: &[u8], number: i32) -> Option<String> {
-    let mut at = 0usize;
-    let variable = |at: &mut usize| -> Option<u64> {
-        let mut value = 0u64;
-        for shift in (0..63).step_by(7) {
-            let byte = *record.get(*at)?;
-            *at += 1;
-            value |= u64::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 {
-                return Some(value);
-            }
-        }
-        None
-    };
-    while at < record.len() {
-        let info = variable(&mut at)?;
-        let field = i32::try_from(info >> 3).ok()?;
-        match info & 7 {
-            0 | 1 => {
-                let length = usize::try_from(variable(&mut at)?).ok()?;
-                let bytes = record.get(at..at.checked_add(length)?)?;
-                at += length;
-                if field == number && info.trailing_zeros() >= 3 {
-                    return Some(String::from_utf8_lossy(bytes).into_owned());
-                }
-            }
-            2 | 3 => at += 4,
-            4 | 5 => at += 8,
-            _ => return None,
-        }
-    }
-    None
 }
 
 fn malformed<Source: Read + Seek>(data: &mut Reader<Source>, details: &str) -> LuceneReadError {
