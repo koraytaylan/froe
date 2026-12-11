@@ -99,6 +99,8 @@ belongs in the probe plan.
 
 ### 3.1 Quoting `\Q…\E`
 
+*Amended after WP7 by probe: see §15.1.*
+
 * Quoting is applied to the whole pattern **before** any other parsing,
   including inside character classes: `[\Q]\E]` is the class `[\]]`;
   `\Qa-c\E` inside a class is three literals, not a range
@@ -148,6 +150,8 @@ empty string (`quant-376`, `quant-377`); `(?i)*` is a dangling `*`.
 
 ### 3.3 Character classes
 
+*Amended after WP7 by probe: see §15.2.*
+
 * `[…]`, `[^…]` (negation applies to the whole class after all unions and
   intersections and after case expansion: `[^a-c&&b]` matches `a`, not `b`;
   `(?i)[^a]` rejects `A`).
@@ -186,6 +190,8 @@ empty string (`quant-376`, `quant-377`); `(?i)*` is a dangling `*`.
 | missing `)` | "Unclosed group"; stray `)` → "Unmatched closing ')'" |
 
 ### 3.5 Inline flags
+
+*Amended after WP7 by probe: see §15.3.*
 
 `i` CASE_INSENSITIVE, `d` UNIX_LINES, `m` MULTILINE, `s` DOTALL, `u`
 UNICODE_CASE, `x` COMMENTS, `c` CANON_EQ, `U` UNICODE_CHARACTER_CLASS **and**
@@ -281,6 +287,8 @@ quantified assertion, a counted closure on nothing, `(?)`.
 
 ## 4. `PatternSyntaxException`
 
+*Amended after WP7 by probe: see §15.4.*
+
 ### 4.1 When
 
 Exactly the error conditions named in §3, plus "Look-behind group does not
@@ -334,6 +342,8 @@ captures. This is standard Perl-style backtracking **with the exceptions of
 
 ### 5.3 `find()` start positions
 
+*Amended after WP7 by probe: see §15.11.*
+
 Successive start positions advance by one UTF-16 unit, **except** when the
 pattern contains a literal supplementary/surrogate code point, a `\P`
 property, or a class/property/literal whose set is not confined to the BMP
@@ -383,6 +393,8 @@ tried only at its start. Observable only with surrogates; pin by probe
 
 ### 6.3 Quantified single atoms try each iteration once
 
+*Amended after WP7 by probe: see §15.5.*
+
 When the quantified thing is **not a group** — a character, class, property,
 escape, `\R`, `\X`, a back-reference — or is a group whose body has a
 **single fixed path** (no alternation, no optional/variable quantifier, no
@@ -413,6 +425,8 @@ Further rules for these repeated atoms:
 
 ### 6.4 Quantified groups with choices
 
+*Amended after WP7 by probe: see §15.5.*
+
 A quantified group whose body has internal choices (alternation, inner
 variable quantifiers, …) backtracks fully into earlier iterations, with
 these quirks:
@@ -435,10 +449,14 @@ these quirks:
 
 ### 6.5 Lookahead, atomic groups
 
+*Amended after WP7 by probe: see §15.6.*
+
 `(?=X)` / `(?!X)` atomic; captures made inside a successful positive
 lookahead persist. `(?>X)`: the first way X matches, never re-entered.
 
 ### 6.6 Lookbehind
+
+*Amended after WP7 by probe: see §15.7.*
 
 * Compile-time: the body must have a computable maximum length, else
   "Look-behind group does not have an obvious maximum length". Accepted:
@@ -466,6 +484,8 @@ lookahead persist. `(?>X)`: the first way X matches, never re-entered.
 
 ### 6.7 Back-references
 
+*Amended after WP7 by probe: see §15.8.*
+
 Unset group → fail. Otherwise compare the group's text unit by unit.
 Case-insensitive (`i`): compare code point by code point; under `u`, equal
 if `toUpperCase` agree or `toLowerCase(toUpperCase(·))` agree; without `u`,
@@ -474,6 +494,8 @@ length** regardless of code-point pairing (verify supplementary cases by
 probe).
 
 ### 6.8 `(?c)` — canonical equivalence for classes and properties
+
+*Amended after WP7 by probe: see §15.8.*
 
 Under inline `(?c)`, a class or `\p` property at position `i` matches as
 follows: take the extended grapheme cluster starting at `i` (§7.4). If it is
@@ -488,6 +510,8 @@ only "NFC of a short sequence"; it must agree with `java.text.Normalizer`
 `spec-java-normalizer.md`; regex can reuse it.)
 
 ### 6.9 `\b{g}` — Java's defective grapheme boundary
+
+*Amended after WP7 by probe: see §15.9.*
 
 * At position 0: true. At the end: true. Between the halves of a surrogate
   pair: false.
@@ -613,6 +637,8 @@ name table is data (§7.1).
 
 ## 8. Case-insensitive matching
 
+*Amended after WP7 by probe: see §15.10.*
+
 * `i` alone: ASCII-only folding. `iu` / `iU`: simple one-to-one
   `Character.toUpperCase(int)` / `toLowerCase(int)`; no full case folding
   (`ß` never matches `SS`, `case-322`).
@@ -664,6 +690,8 @@ Public reference: `java.util.regex.Matcher` Javadoc (JDK 21). Behaviour
 below verified by `crates/froe/tests/fixtures/java-regex-matcher/`.
 
 ### 10.1 State and search
+
+*Amended after WP7 by probe: see §15.11.*
 
 * `reset()` / `reset(cs)` / `pattern.matcher(cs)`: no current match; next
   `find()` starts at 0; `\G` position "unset"; append position 0; "previous
@@ -834,3 +862,153 @@ TSV becomes a fixture replayed by a Rust test. No probe reads JDK source.
 6. The implementation was written without reference to the quarantined
    documents and code, from this spec, the public references and probe
    output.
+
+## 15. Probe findings folded in after WP7
+
+The WP7 sessions' probes contradicted or refined the sections above; the
+rules below win where they differ (`questions/wp7.md`, "Corrections",
+amended by the dirty-room analyst, 2026-12-11). Case ids name rows of
+`cases.tsv.gz`, `lookbehind.tsv.gz`, `followup.tsv`, `grids.tsv.gz`, the
+seeded fuzz file and `java-regex-matcher.tsv`. Two full local fuzz runs
+(seeds 1 and 2, about 1,036,000 rows each) agree on every row.
+
+### 15.1 Quoting (§3.1)
+
+Error indices count a rewritten pattern. In it a quoted ASCII letter or
+digit, or any non-ASCII code point, is one position; any other quoted
+ASCII character is `\` and itself, two positions. A digit that opens a
+quote is the four positions `\x3N`, so `\0\Q12\E` is "Illegal octal escape
+sequence" at 2 (`quote`, `quote-err`, `fu-quote/*`).
+
+### 15.2 Character classes (§3.3)
+
+- A third `&` leaves the right operand empty (`[a&&&b]` is a, `&`, b).
+- An empty right operand intersects with the last member read, when that
+  member is a nested class or anything other than a lone code point below
+  U+0100 (`[a[x]&&]` is x; `[aſ&&]` is ſ; `[ſa-c&&]` is a-c). Otherwise it
+  leaves the class unchanged, unless such a member was read earlier: then
+  it is "Bad intersection syntax" (`[ſa&&]`, `[[x]a&&]`, `[\da&&&[^c]]`).
+  Under `(?iu)` every lone code point counts as such a member
+  (`(?iU)[^Kx-zs&&&]` compiles). The `cls` grid pins the operand rules,
+  including `[a&&[b]&]`, `[ab&&[a]&]` and `[ab&&[a]c&&[c]]`.
+- `\v` before `-` is U+000B (`[\v-]`, `[\v-[b]]`). A range ending in
+  `\1`–`\9` is "Illegal/unsupported escape sequence". `[&&` at the end of
+  the pattern is "Unclosed character class".
+
+### 15.3 `(?x)` and flag groups (§3.5)
+
+- The character after `\` is read as itself (`(?x)\ x41` is a space, then
+  `x41`). Whitespace and comments are skipped before the digits of `\x`,
+  octal and `\c`, and inside `\x{ 41 }`. `\p{ L}` is accepted and `\p{L }`
+  is unknown. A counted `{` reads its first character as itself, then
+  skips whitespace after each number. A comment ends before `\n`, `\r`,
+  U+0085, U+2028 or U+2029 (with `d`, before `\n` only).
+- A quantifier after a flag group repeats an empty group: `(?ms){1,}` is
+  `(?:){1,}`, so `a(?ms){1,}\b{g}` finds nothing in `ab`.
+
+### 15.4 Syntax errors (§4)
+
+- No escape reads past the end of the pattern with an error of its own; a
+  read past the end sees U+0000. `\x4` is reported at 3, and `\x`, `\x{`,
+  `\x{}` and `\x{g}` at 2. A trailing `\` at top level is "Unescaped
+  trailing backslash" at the length; inside a group it is "Unclosed group".
+- Under `(?x)` a dangling `?`, `*` or `+` with no atom before it is
+  reported after the whitespace that follows it.
+- "Unclosed counted closure" is reported before "Illegal repetition range".
+- A lookbehind cut off by the end of the pattern is measured first: with
+  no obvious maximum the error is that, at the last index, ahead of
+  "Unclosed group". A closed lookbehind with no obvious maximum is reported
+  only after the quantifier that follows it parses.
+
+### 15.5 Repetitions (§6.3, §6.4)
+
+- When what follows a possessive repetition fails, the captures it made
+  stay set for the next alternative (`()*+X|` reports group 1 at `0-0`).
+- A possessive repetition keeps the captures of its final empty iteration
+  (`()*+` gives group 1 `0-0`); a greedy one does not (`()*`). A lazy
+  optional group retries the rest after an empty iteration (`()??\1`
+  matches), but a lazy `*?` on a fixed-path group does not (`()*?\1`
+  fails).
+- Below the minimum, an empty iteration of an atomic group counts and the
+  next iteration is tried: `(?>\b{g}|A){2,}` matches the empty string at 0
+  in `xxx`. Any other group goes on to the rest: `(||a){1,3}` matches.
+- `??` and `{0,1}?` on a lookaround or an anchor try the rest first, then
+  come back for one iteration, which records where it ended: `(?=(a))??\1`
+  matches `a`, `a?\b??a\b{g}` finds `a` in `ab`. `*?` and `{0,2}?` on a
+  lookaround never come back: `(?=(a))*?\1` does not match.
+
+### 15.6 Lookarounds and captures (§6.5)
+
+Captures that a lookaround body makes persist even when a negative
+lookaround fails because of them (`(?!(a))\w`).
+
+### 15.7 Lookbehind (§6.6)
+
+- **Maximum arithmetic** depends on the construct (`lookbehind.tsv.gz`,
+  133,342 rows). Greedy `*`, `+` and `{n,}` on one character add 2³¹−1
+  with wrap-around. `?` and `??` add their body's maximum with
+  wrap-around. Every other repetition multiplies and adds in wrapping
+  `int`s. There is no obvious maximum when the total since the last
+  alternation or optional group comes out below the total before it:
+  `aa*?` and `a*a{1}` fail, but `(?:a|bc)a*?` compiles.
+- A group with choices (an alternation, `\X`, a `(?c)` class, or a range
+  repetition) repeated greedily or lazily by `*`, `+` or any `{…}`, even
+  `{0}`, has no obvious maximum; possessively, or when the body is a single
+  atom rather than a group, it is measured like the others. A
+  back-reference anywhere, even under `{0}`, has no obvious maximum.
+  Atomic groups, `?+` and `{0,1}+` measure their body in line; an
+  alternation inside them does not reset the total outside
+  (`(?<=(?:(?>b+a)B){0,1}+)` compiles).
+- **Alternation maxima.** The widest branch is found from −1, not 0:
+  branches that all wrapped below 0 leave −1. Repeated, such a body has no
+  obvious maximum unless something else in the body adds to its maximum:
+  `(?<=(?:(?>b+a|xy+)){1}+)` fails, `(?<=(?:(?>b+a|xy+)B){1}+)` and
+  `(?<=(?:(?>b+a|xy+)(?>b+a|xy+))++)` compile. `(?<=a*?}|A*b)` never
+  matches, though `(?<=a*?})` matches after `}`.
+- **`\X` and `(?c)` classes** count at least 1 and at most 0 in a
+  lookbehind, so a body holding one tries no start at all and never
+  matches: `(?<!a()*+\X)` never sets group 1, and `(?c)[^b]{1,3}(?<=[A-Z])`
+  finds nothing in `A1K`.
+- **Windows.** In a pattern with a raw supplementary literal, each window
+  bound is turned into units by walking its negation in code points from
+  the lookbehind's position: back when negative, forward to the end of the
+  input when a wrapped maximum makes it positive, and not at all for
+  `i32::MIN`. So `(?<=b{2,3}😀*)` matches in `bbbbcc` at 4 but not in
+  `bbbbc`, and `(?<=b{1,1}😀*)` never matches.
+
+### 15.8 `(?c)` reach (§6.7, §6.8)
+
+`(?c)` reaches `[…]`, `\p` and `\P`, but not `\d`, `\s`, `\w`, `\h`, `\v`
+or their negations: `(?c)\W` finds `\r` alone in `\r\n`.
+
+### 15.9 `\b{g}` (§6.9)
+
+- The previous boundary is the end of the last completed sub-match: the end
+  of each fixed-path iteration (except greedy unbounded repetitions of one
+  atom such as `a*`), of a lookahead body, of an atomic group, or the
+  previous match. When that position is at or past the end of the input,
+  Java throws `StringIndexOutOfBoundsException`.
+- A `(?c)` class repeated by `*`, `+` or a range records each iteration's
+  end, as `\X*` does: `(?c)[^\d]*\b{g}s` reads past the end of `ss`.
+
+### 15.10 Case-insensitive matching (§8)
+
+Under `iu` a pattern character whose simple upper and lower mappings are
+itself matches only itself: `ß` does not match U+1E9E, but U+1E9E matches
+`ß`.
+
+### 15.11 `find()` (§5.3, §10.1)
+
+- After a failed `find()`, the next one starts where the last completed
+  sub-match of the failed search ended: `a{2}` on `aab`, after `find(1)`
+  fails, does not find `0-2`. A `find()` that cannot start because the
+  previous match was empty at the end leaves that match readable:
+  `appendReplacement` still succeeds. Groups are cleared once per search,
+  not per start position, so a failed attempt's inner captures can still be
+  reported.
+- The minimum length that skips starts too close to the end counts code
+  points: a supplementary character counts 1, written raw or escaped. A
+  group with choices repeated greedily or lazily (`*`, `+`, any `{…}` but
+  `?`, `??` and `{0,1}`; even `{0}`) counts 0, and nothing after it in the
+  same branch counts either: `zz(?:x?y){1,}zz` counts 2,
+  `(?:q|(?:x?y){1,})zz` counts 2, `(?>(?:x?y){1,}zz)zz` counts 2.
