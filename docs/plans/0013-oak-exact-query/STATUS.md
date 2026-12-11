@@ -63,6 +63,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **Nesting:** `nesting_depth_limit` is a placeholder 256. 1318 measures each parser's real overflow depth in the image, and the parsers (1322, 1324, 1326, 1350, 1351) define what counts as nesting.
     - **1321:** Oak's `sortOrder` gives 10 when `first == last` by reference.
     - **1329/1330:** Oak's identity-hashed `HashSet<SelectorImpl>` and `HashSet<PropertyExistenceImpl>` may decide the order of `restrictPushDown`. Apply the identity-hash decision above.
+  - **From 1344 (`4666a994`):**
+    - The `DefaultSimilarity` formulas reproduce bit for bit over 12,584 image rows.
+    - `java_log` is correctly rounded. Every idf with `maxDoc ≤ 30000` is insensitive to a 1-ulp log difference. The one sensitive pair found in 2×10^8 random draws agrees with the image.
+    - Residual for 1375: record any JVM `Math.log` result that differs from the correct rounding (QI §5.14).
+    - The `boolean` and `search` vector rows over `lucene-scoring-index.txt` are ready for 1346, 1347 and 1348.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
