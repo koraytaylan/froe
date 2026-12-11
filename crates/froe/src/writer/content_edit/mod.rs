@@ -25,7 +25,7 @@ mod format;
 #[cfg(test)]
 mod generated_replay_tests;
 mod hooks;
-mod index_maintenance;
+pub(crate) mod index_maintenance;
 mod index_selection;
 mod model;
 mod node_types;

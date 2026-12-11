@@ -23,9 +23,15 @@
 //! its `:data` has no readable commit, a record is missing from the named
 //! data store (task 1318's settled fallback) — is marked bad and plans
 //! nothing, as does one with no `:data` unless it is a hybrid definition
-//! whose lane has not yet run. An exception while planning one definition
-//! is logged by Oak and that definition contributes no plan; froe's own
-//! refusals (an unreadable store, a nesting bound) are raised instead.
+//! whose lane has not yet run. A definition without `:data` whose
+//! `persistence = file` names a `path` is opened by Oak from its own file
+//! system, which froe refuses (`R-query-file-persistence`). An old-format
+//! definition (no `indexRules`) plans with the rules Oak's constructor
+//! synthesizes. An exception while planning one definition is logged by Oak
+//! and that definition contributes no plan; froe's own refusals (an
+//! unreadable store, a nesting bound) are raised instead. A restriction
+//! value that is a stored binary is read as its `SegmentPropertyState`
+//! reads it.
 //!
 //! # The plan
 //!
@@ -61,13 +67,13 @@ use crate::index::definition::IndexDefinition;
 use crate::index::lucene::documents::rules::{AppliedRule, IndexingRules, PropertyDefinition};
 use crate::java_hash::{JavaHashMap, JavaListValuedHashMap};
 use crate::query::QueryError;
+use crate::query::engine::evaluate::StoreBinaries;
 use crate::query::indexes::lucene::auxiliary::facets::plan_facet_fields;
 use crate::query::indexes::property::{is_ancestor, parent_path, unreadable};
 use crate::query::model::filter::{Filter, PropertyRestriction};
 use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext};
 use crate::query::model::settings::StrictPathRestriction;
 use crate::query::model::values::PropertyValue;
-use crate::query::model::values::conversion::{NO_STORE, text as value_text};
 
 use cost::PlannedProperty;
 use discovery::failure;
@@ -139,7 +145,8 @@ pub(crate) struct LuceneDefinition {
     /// stored state.
     pub(crate) definition: IndexDefinition,
     /// `getDefinedRules()` with the definition-level settings, read as the
-    /// synchronous editor reads them, whose format version is
+    /// synchronous editor reads them — an old-format definition's from the
+    /// rules `createIndexRules` synthesizes — whose format version is
     /// `determineIndexFormatVersion` of the definition node itself.
     pub(crate) rules: IndexingRules,
     /// `getFunctionName()`: `"native*" + functionName`, `functionName`
@@ -439,7 +446,7 @@ fn plan_builder(
     if let Some(function_name) = result.definition.function_name.clone()
         && filter.property_restriction(&function_name).is_some()
     {
-        return native_function_plan(result, &function_name, filter, &statistics);
+        return native_function_plan(result, &function_name, filter, &statistics, cx);
     }
 
     let (indexed_props, relative_prop_defns, facet_fields) = {
@@ -491,7 +498,15 @@ fn plan_builder(
                 if restriction.is_null_restriction() && !definition.null_check_enabled {
                     continue;
                 }
-                if !matches_value_pattern(restriction, definition, filter, &result.index_path)? {
+                if !matches_value_pattern(
+                    restriction,
+                    definition,
+                    filter,
+                    &result.index_path,
+                    &StoreBinaries {
+                        provider: cx.provider,
+                    },
+                )? {
                     continue;
                 }
                 if definition.weight != 0 && !relative_match {
@@ -592,17 +607,30 @@ fn native_function_plan(
     function_name: &str,
     filter: &Filter,
     statistics: &IndexStatistics,
+    cx: &QueryContext<'_>,
 ) -> Result<Option<IndexPlan>, Planning> {
-    // `pv.getValue(Type.STRING)`: a missing value or an array throws; a
-    // binary's text (`Blob.toString()`, which froe does not reproduce)
-    // starts with neither prefix tested below.
-    let first = filter
-        .property_restriction(function_name)
-        .and_then(|restriction| restriction.first.as_ref());
-    if first.is_none_or(|value| value.is_array) {
+    // `PropertyValue pv = filter.getPropertyRestriction(fn).first;
+    //  String query = pv.getValue(Type.STRING);`: a restriction without
+    // `first` (the "is not null" one a join's unprepared selector leaves,
+    // `restrictProperty(fn, NOT_EQUAL, null)`) is a NullPointerException and
+    // an array an IllegalStateException, both caught and logged by
+    // `getPlans`: no plan. A stored binary is read as its
+    // `SegmentPropertyState` reads it.
+    let Some(restriction) = filter.property_restriction(function_name) else {
+        return Ok(None);
+    };
+    let Some(first) = restriction.first.as_ref() else {
         return Err(Planning::Failed);
-    }
-    let query = filter.native_value(function_name).unwrap_or_default();
+    };
+    let query = match &restriction.value_units {
+        Some(units) if !first.is_array => String::from_utf16_lossy(units),
+        _ => restrictions::string_value(
+            first,
+            &StoreBinaries {
+                provider: cx.provider,
+            },
+        )?,
+    };
     let base_type = result.definition.rules.rules[result.rule_index]
         .node_type_name
         .clone();
@@ -645,7 +673,7 @@ fn wrong_index(
         .property_restriction(INDEX_NAME_OPTION)
         .and_then(|restriction| restriction.first.as_ref())
     {
-        let name = single_text(first)?;
+        let name = single_text(first, cx)?;
         let this_name = definition
             .path
             .rsplit('/')
@@ -663,7 +691,7 @@ fn wrong_index(
         let Some(tags) = &definition.tags else {
             return Ok(true);
         };
-        let tag = single_text(first)?;
+        let tag = single_text(first, cx)?;
         return Ok(!tags.contains(&tag));
     }
     if definition.selection_policy.as_deref() == Some(SELECTION_POLICY_TAG) {
@@ -672,14 +700,13 @@ fn wrong_index(
     Ok(wrong)
 }
 
-/// `pv.getValue(Type.STRING)` of a single value: an array throws.
-fn single_text(value: &PropertyValue) -> Result<String, Planning> {
-    match value.values.as_slice() {
-        [single] if !value.is_array => {
-            value_text(single, NO_STORE).map_err(|error| Planning::from(error.into_query_error()))
-        }
-        _ => Err(Planning::Failed),
-    }
+/// `pv.getValue(Type.STRING)`: an array throws; a stored binary is read
+/// as its `SegmentPropertyState` reads it.
+fn single_text(value: &PropertyValue, cx: &QueryContext<'_>) -> Result<String, Planning> {
+    let binaries = StoreBinaries {
+        provider: cx.provider,
+    };
+    Ok(restrictions::string_value(value, &binaries)?)
 }
 
 /// `IndexDefinition.isEnabled()`: `useIfExists` names an existing node, or

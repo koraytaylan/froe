@@ -242,7 +242,7 @@ could otherwise drive the terminal.
 | 1 | froe failed: the store could not be read, or standard output could not be written. |
 | 2 | The command line is wrong: an unknown option or language, a malformed `--bind`. |
 | 3 | Oak, or the JCR caller, raised an exception. It is on standard error, after any rows already printed. |
-| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, or `not-built` while the plan is incomplete. |
+| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, or `not-built` while the plan is incomplete. |
 
 ## What is assumed about the JVM
 
@@ -295,7 +295,7 @@ Oak's depends on its running JVM rather than the store:
 
 ## Refusals
 
-Every input is answered, except two, refused by name with exit code 4,
+Every input is answered, except three, refused by name with exit code 4,
 because Oak's own outcome would depend on its JVM rather than the store:
 
 * **`R-query-stack-depth`**: a statement, full-text expression or Lucene
@@ -304,6 +304,9 @@ because Oak's own outcome would depend on its JVM rather than the store:
   stack's size.
 * **`R-query-external-blob`**: index files or values held in an S3 or Azure
   blob store. A FileDataStore is read through `--data-store`.
+* **`R-query-file-persistence`**: a Lucene definition without `:data` whose
+  `persistence = file` names a `path`. Oak opens that path from its own file
+  system, which the store does not hold.
 
 A query never writes, so nothing is ever left half-done by a refusal: rows
 before it, if any, are on standard output, and the refusal is on standard
