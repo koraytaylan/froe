@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::model::filter'
-status: planned
-merged_as: ""
+status: done
+merged_as: "ce86c2cf"
 ---
 # Build Selector Filters
 
