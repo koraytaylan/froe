@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'git diff --check'
-status: planned
-merged_as: ""
+status: done
+merged_as: "9c428500"
 ---
 # Document The Query Command
 
