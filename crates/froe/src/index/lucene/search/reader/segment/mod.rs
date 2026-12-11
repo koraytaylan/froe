@@ -27,11 +27,16 @@
               (1342) tasks are its remaining callers"
 )]
 
+pub(crate) mod commit;
 pub(crate) mod field_infos;
 pub(crate) mod live_documents;
 pub(crate) mod stored_fields;
 
-use std::io::{Cursor, Read, Seek, SeekFrom};
+pub(crate) use commit::{find_segments_file, read_commit};
+
+#[cfg(test)]
+use std::io::Cursor;
+use std::io::{Read, Seek, SeekFrom};
 
 use crate::index::IndexError;
 use crate::index::lucene::codec::field_infos::FieldInfo;
@@ -40,10 +45,7 @@ use crate::index::lucene::directory::{OakDirectory, OakIndexFile};
 use crate::index::lucene::read::{LuceneReadError, Reader};
 use crate::index::lucene::search::api::SearchError;
 use crate::index::lucene::segment_reader::StoredDocument;
-use crate::index::lucene::segments::{
-    CommitFile, SEGMENTS_GEN_FILE_NAME, SegmentEntry, commit_generation,
-    generation_from_commit_file_name, is_commit_file_name, read_commit_file, read_segments_gen,
-};
+use crate::index::lucene::segments::{CommitFile, SegmentEntry};
 
 use field_infos::FieldInfos;
 use live_documents::LiveDocuments;
@@ -469,8 +471,8 @@ impl<'directory> CompositeSegments<'directory> {
     /// Opens the latest commit of `directory`, or `None` when it holds no
     /// commit file (`IndexNotFoundException`).
     ///
-    /// The generation is `SegmentInfos.FindSegmentsFile`'s: the larger of
-    /// the listing's highest `segments_N` and a coherent `segments.gen`.
+    /// The commit is the one [`find_segments_file`] settles on, as
+    /// `DirectoryReader.open` finds it.
     ///
     /// # Errors
     ///
@@ -479,53 +481,9 @@ impl<'directory> CompositeSegments<'directory> {
     pub(crate) fn open(
         directory: &'directory dyn SearchDirectory,
     ) -> Result<Option<Self>, SearchError> {
-        let listing = directory.file_names();
-        let hint = if listing.iter().any(|name| name == SEGMENTS_GEN_FILE_NAME) {
-            let file = directory.open_file(SEGMENTS_GEN_FILE_NAME)?;
-            let mut reader = Reader::new(file.reader(), SEGMENTS_GEN_FILE_NAME, file.length());
-            read_segments_gen(&mut reader)
-        } else {
-            None
-        };
-        let Some(generation) = commit_generation(&listing, hint) else {
-            return Ok(None);
-        };
-        let commit_name = listing
-            .iter()
-            .filter(|name| is_commit_file_name(name))
-            .find(|name| generation_from_commit_file_name(name) == Some(generation))
-            .cloned()
-            .ok_or_else(|| {
-                SearchError::Corrupt(format!(
-                    "the commit generation {generation} names a commit file the directory does \
-                     not hold"
-                ))
-            })?;
-        let commit = {
-            let file = directory.open_file(&commit_name)?;
-            let mut reader = Reader::new(file.reader(), commit_name.clone(), file.length());
-            read_commit_file(&mut reader, &commit_name, |info_name| {
-                let file =
-                    directory
-                        .open_file(info_name)
-                        .map_err(|error| LuceneReadError::Source {
-                            file: info_name.to_owned(),
-                            details: error.to_string(),
-                        })?;
-                let length = file.length();
-                let mut bytes = Vec::new();
-                file.reader()
-                    .take(length)
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| LuceneReadError::Source {
-                        file: info_name.to_owned(),
-                        details: error.to_string(),
-                    })?;
-                Ok(Reader::new(Cursor::new(bytes), info_name, length))
-            })
-            .map_err(from_lucene)?
-        };
-        Self::over_commit(directory, commit).map(Some)
+        find_segments_file(directory, |commit_name| {
+            Self::over_commit(directory, read_commit(directory, commit_name)?)
+        })
     }
 
     /// The composite over `commit`'s segments, in its order.
