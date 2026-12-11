@@ -13,7 +13,7 @@ wait for the package to land.
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Clean (dirty-room analyst, 2026-12-10), after the `buffered.rs` finding was resolved by a fresh session's rewrite (see "WP4a follow-up") |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
-| WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Pending |
+| WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Clean (dirty-room analyst, 2026-12-11; see WP7 second session) |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -24,8 +24,8 @@ wait for the package to land.
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
-| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11 (see WP9 follow-up) |
-| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
+| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
+| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
 
 ## Detail template
 
@@ -499,7 +499,23 @@ Copy this section for each work package.
   - **Added:** `crates/froe/src/regex/` (parser, analysis, backtracking
     interpreter, `Matcher`, replacement strings and data tables), and the
     probes and vectors above.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** every file under `crates/froe/src/regex/` (parser,
+    analysis, engine, `Matcher`, replacement strings, character classes,
+    properties, grapheme clusters, character names), its `data/` tables
+    and `corpus.tsv`.
+  - **Compared against:** the deleted engine as of `b1aad9c8^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R1–R5 rows.
+  - **Result:** no region needs an independent rewrite. The parser,
+    tree-walking engine, analysis and matcher state are the session's own
+    design. The data tables come from public-API dumps. Behaviour shared
+    with the reference follows the spec, the probes or the Javadoc.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the corrections in
+  `questions/wp7.md` folded into spec-java-regex §15, with pointers from
+  the sections they amend.
 
 ## WP2 — Number text
 
@@ -2160,6 +2176,21 @@ Copy this section for each work package.
 - **Divergences:** none known in key building; the `rules.rs` message
   divergence above is pre-existing and out of scope.
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `collator.rs` `Collator::key` and the new `Levels` and
+    `Origin` types.
+  - **Compared against:** the removed body as of `912da5e^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the class in the R23 row.
+  - **Result:** no region needs an independent rewrite. The design (tagged
+    level vectors, French ordering as a post-pass) is the session's own
+    and follows spec §6.2 and the probe findings.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the three points
+  settled by probe above and the two new rows of `questions/wp9.md` folded
+  into spec-java-collator §5, §6.1 and §6.2 (replacing the R23b
+  rewrite-scope note).
 
 ## WP6 — `java.util.zip` drivers (R12–R15)
 
@@ -2286,7 +2317,22 @@ Copy this section for each work package.
   - ZIP64 data descriptors on entries past 4 GiB (the 24-byte form is
     probed only through declared sizes).
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `zlib/inflater.rs`, `zlib/deflater.rs`, the `zlib/mod.rs`
+    changes, `tika/zip/{source,stream,name,buffered}.rs`, and the call-site
+    edits in `tika/odf/support.rs`, `zlib/lucene.rs` and
+    `zlib/inflate/mod.rs`.
+  - **Compared against:** the deleted drivers as of `31ac6efa^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R12–R15 rows.
+  - **Result:** no region needs an independent rewrite. Where the code
+    follows the reference closely, spec §2–§5 and the probes fix each
+    decision.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the three
+  corrections in `questions/wp6.md` folded into spec-java-zip §2.3, §3.3
+  and §5.
 
 ## Kept-file audit (dirty-room analyst, 2026-12-11)
 
