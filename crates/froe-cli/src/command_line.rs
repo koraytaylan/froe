@@ -200,6 +200,49 @@ pub(crate) enum Command {
         #[arg(long, default_value_t = 2)]
         depth: usize,
     },
+    /// Answer a JCR-SQL2, SQL or XPath query as Oak 1.90.0 answers an admin
+    /// session (read-only).
+    ///
+    /// Standard output carries the column names, then one line per row.
+    /// An exception goes to standard error as the JCR caller prints it,
+    /// `<class>: <message>`, after any rows already printed, with exit code
+    /// 3; a refusal exits 4. No lock is taken and no file is created.
+    #[allow(
+        clippy::doc_markdown,
+        reason = "JCR-SQL2, XPath, WeakReference and FileDataStore are names; this doc comment doubles as the --help text"
+    )]
+    Query {
+        /// The query language.
+        #[arg(long, value_enum, default_value = "sql2")]
+        language: QueryLanguage,
+        /// Refuse number and text literals (the language's -noLiterals
+        /// variant).
+        #[arg(long)]
+        no_literals: bool,
+        /// Query.setLimit: return at most this many rows.
+        #[arg(long, allow_negative_numbers = true)]
+        limit: Option<i64>,
+        /// Query.setOffset: skip this many rows.
+        #[arg(long, allow_negative_numbers = true)]
+        offset: Option<i64>,
+        /// Bind a variable: NAME=VALUE binds a String, NAME=TYPE:VALUE a
+        /// value of the JCR type TYPE (String, Binary, Long, Double, Date,
+        /// Boolean, Name, Path, Reference, WeakReference, URI, Decimal).
+        /// Repeatable; `String:` keeps a value with a colon a String.
+        #[arg(long = "bind", value_name = "NAME=[TYPE:]VALUE")]
+        bindings: Vec<String>,
+        /// The output format.
+        #[arg(long, value_enum, default_value = "text")]
+        format: QueryFormat,
+        /// The FileDataStore directory holding binaries the store
+        /// references by identifier.
+        #[arg(long)]
+        data_store: Option<PathBuf>,
+        /// The segment store directory.
+        repository: PathBuf,
+        /// The statement.
+        statement: String,
+    },
     /// List the repository's checkpoints.
     Checkpoints {
         /// The segment store directory.
@@ -614,6 +657,51 @@ pub(crate) enum CheckpointAction {
         #[arg(long)]
         yes: bool,
     },
+}
+
+/// The languages `froe query` accepts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+#[allow(
+    clippy::doc_markdown,
+    reason = "XPath is a name; these doc comments double as the --help text"
+)]
+pub(crate) enum QueryLanguage {
+    /// JCR-SQL2.
+    Sql2,
+    /// SQL, the JCR 1.0 dialect.
+    Sql,
+    /// XPath.
+    Xpath,
+}
+
+impl QueryLanguage {
+    /// The library's language.
+    pub(crate) fn language(self) -> froe::query::Language {
+        match self {
+            Self::Sql2 => froe::query::Language::Sql2,
+            Self::Sql => froe::query::Language::Sql,
+            Self::Xpath => froe::query::Language::XPath,
+        }
+    }
+}
+
+/// The formats `froe query` prints.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+pub(crate) enum QueryFormat {
+    /// Tab-separated text, `\N` for a null.
+    Text,
+    /// One JSON object per line, values typed.
+    Json,
+}
+
+impl QueryFormat {
+    /// The sink's format.
+    pub(crate) fn output_format(self) -> crate::query_output::OutputFormat {
+        match self {
+            Self::Text => crate::query_output::OutputFormat::Text,
+            Self::Json => crate::query_output::OutputFormat::Json,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
