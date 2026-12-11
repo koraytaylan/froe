@@ -1240,13 +1240,13 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 | AST | Text |
 | --- | --- |
 | `ColumnImpl` | `[sel].[prop] as [col]` (`quote` doubles `]`) |
-| `SelectorImpl` | `[nodeType] as [sel]` |
+| `SelectorImpl` | `[nodeTypeName] as [sel]`, the type node's `jcr:nodeTypeName` (`NodeTypeInfo.getNodeTypeName()`), not the name as written |
 | `JoinImpl` | `<left> <joinType> <right> on <cond>`; join types `inner join`, `left outer join`, `right outer join` |
 | `EquiJoinConditionImpl` | `[s1].[p1] = [s2].[p2]` |
 | `SameNodeJoinConditionImpl` | `issamenode([s1], [s2], [path])` — the parser always supplies a path (`.` by default), so the third argument is always printed |
 | `ChildNodeJoinConditionImpl` | `ischildnode([child], [parent])` |
 | `DescendantNodeJoinConditionImpl` | `isdescendantnode([desc], [anc])` |
-| `AndImpl` / `OrImpl` | children joined by ` and ` / ` or `, each `protect`ed: wrapped in `( )` if its text contains a space |
+| `AndImpl` / `OrImpl` | children joined by ` and ` / ` or `, each `protect`ed: wrapped in `( )` if its text contains a space; an `AndImpl` of one child prints that child unprotected (`OrImpl` has no such case) |
 | `NotImpl` | `not <protect(c)>` |
 | `ComparisonImpl` | `<op1> <operator> <op2>`; operators `=`, `<>`, `>`, `>=`, `<`, `<=`, `like` |
 | `InImpl` | `<op1> in(<v1>, <v2>…)` |
@@ -1254,7 +1254,7 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 | `FullTextSearchImpl` | `contains([sel].[relPath/prop or *], <expr>)` |
 | `NotFullTextSearchImpl` | `not contains(…)` |
 | `SameNodeImpl` / `ChildNodeImpl` / `DescendantNodeImpl` | `issamenode([sel], [path])` / `ischildnode(…)` / `isdescendantnode(…)` |
-| `SimilarImpl`, `SpellcheckImpl`, `SuggestImpl`, `NativeFunctionImpl` | `similar([sel][.[prop]], <path>)`, `spellcheck([sel], <e>)`, `suggest([sel], <e>)`, `native([sel], [lang], <e>)` |
+| `SimilarImpl`, `SpellcheckImpl`, `SuggestImpl`, `NativeFunctionImpl` | `similar([sel][.prop], <path>)` (the property name is not quoted; the parser never sets it), `spellcheck([sel], <e>)`, `suggest([sel], <e>)`, `native([sel], [lang], <e>)` |
 | `PropertyValueImpl` | `[sel].[prop]`; typed: `property([sel].[prop], '<typename lower>')` |
 | `LengthImpl` etc. | `length(<op>)`, `lower(<op>)`, `upper(<op>)`, `first(<op>)`, `coalesce(<a>, <b>)`, `name([sel])`, `localname([sel])`, `path([sel])`, `score([sel])` |
 | `LiteralImpl` | `STRING` → `'…'` with `'` doubled; `LONG` → digits; any other type → `cast('<string form>' as <type name lower-case>)` (e.g. `cast('1.5' as decimal)`, `cast('true' as boolean)`) |
