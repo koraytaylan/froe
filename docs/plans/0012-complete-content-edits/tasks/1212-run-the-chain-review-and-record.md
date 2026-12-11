@@ -10,8 +10,8 @@ touches:
   - docs/plans/0011-surgical-content-edits/STATUS.md
   - docs/plans/0012-complete-content-edits/STATUS.md
   - docs/plans/0012-complete-content-edits/ARCHITECTURE.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "29d91121"
 ---
 # Run The Chain Review And Record
 

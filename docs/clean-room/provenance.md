@@ -7,7 +7,7 @@ wait for the package to land.
 
 ## Summary
 
-**Programme complete (2026-12-11).** All 20 packages, plus the kept-file audit rewrites, have landed and been reviewed clean. The close-out audit found no leftover of the old ports that needs an independent rewrite (inventory §7). The quarantined `docs/analysis` sections are withdrawn (process.md §5 step 4). Still to record: the whole-programme interop run (process.md §8.1, Wave 3). It is pending, and the coordinator records its result here.
+**Programme complete (2026-12-11).** All 20 packages, plus the kept-file audit rewrites, have landed and been reviewed clean. The close-out audit found no leftover of the old ports that needs an independent rewrite (inventory §7). The quarantined `docs/analysis` sections are withdrawn (process.md §5 step 4). The whole-programme interop run (process.md §8.1, Wave 3) passed on 2026-12-11: `interop_full`, all 22 phases from a fresh `generate`, on `6ccf75e5` (merged in `29d91121`), recorded in `docs/interop.md`.
 
 | WP | Implementer session(s) | Dates | §2.1 attestation | Questions | Probes and vectors | Similarity review (§6) |
 |---|---|---|---|---|---|---|

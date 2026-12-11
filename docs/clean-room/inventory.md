@@ -4,8 +4,9 @@ Status: dirty-room analysis of `develop` at `d9e31da` (2026-12-10).
 **Programme complete** (close-out audit of `develop` at `2f6157fc`,
 2026-12-11; §7). Every R-row is closed: its code is deleted or replaced by
 its package's reviewed clean-room rewrite. The quarantined `docs/analysis`
-sections (§4) are withdrawn. The whole-programme interop run is pending; the
-coordinator records its result.
+sections (§4) are withdrawn. The whole-programme interop run passed on
+2026-12-11: `interop_full`, all 22 phases from a fresh `generate`, on
+`6ccf75e5` (merged in `29d91121`).
 Audience: the project owner and the clean-room coordinator. **Implementers
 must not read this file's "JDK origin" column as a design hint. They work only
 from the `spec-*.md` files, `process.md`, public documentation and black-box

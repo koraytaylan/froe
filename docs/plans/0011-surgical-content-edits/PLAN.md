@@ -1,6 +1,6 @@
 ---
 objective: "froe reads any node or property by path, and applies typed content edits (properties incl. binaries, nodes, move, copy, rename, reorder) to a stopped segment store in one head move per batch, keeping synchronous property-family indexes exactly as Oak's commit would and leaving asynchronous indexes to their lane, proved against Oak applying the same batch."
-status: planned
+status: done
 toolchains: [cargo, git, bash]
 checks:
   - name: format

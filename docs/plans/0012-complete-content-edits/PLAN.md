@@ -1,6 +1,6 @@
 ---
 objective: "Every content edit Oak 1.90.0 accepts through an admin JCR session under the pinned Sling wiring is reproduced by froe apply in one head move — versioning (a change to a versionable node creates a new version), access control and the permission store, users and groups, index-definition lifecycle, /jcr:system registration, file data store binaries, the full session layer and exact java.util.regex — and only commits Oak itself rejects stay refused, proved against Oak."
-status: planned
+status: done
 toolchains: [cargo, git, bash]
 checks:
   - name: format
