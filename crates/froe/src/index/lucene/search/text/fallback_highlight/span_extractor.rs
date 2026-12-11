@@ -47,12 +47,19 @@ impl WeightedSpanTerm {
     }
 }
 
-/// The extractor's `PositionCheckingMap`, keyed by term text.
-pub(super) type WeightedTerms = HashMap<String, WeightedSpanTerm>;
+/// The extractor's `PositionCheckingMap`, keyed by the exact UTF-16 of the
+/// term's Java text: `QueryScorer.getTokenScore` looks up
+/// `termAtt.toString()`, whose unpaired surrogate is no U+FFFD.
+pub(super) type WeightedTerms = HashMap<Vec<u16>, WeightedSpanTerm>;
+
+/// `Term.text()`, as the UTF-16 units of the Java string it returns.
+fn text_units(bytes: &[u8]) -> Vec<u16> {
+    term_text(bytes).encode_utf16().collect()
+}
 
 /// `PositionCheckingMap.put`: the new value replaces the old, and stays
 /// position-insensitive if the old one was.
-fn put(terms: &mut WeightedTerms, key: String, value: WeightedSpanTerm) {
+fn put(terms: &mut WeightedTerms, key: Vec<u16>, value: WeightedSpanTerm) {
     let mut value = value;
     if let Some(previous) = terms.get(&key)
         && !previous.position_sensitive
@@ -182,7 +189,7 @@ impl Extractor<'_, '_, '_> {
                     position_sensitive: false,
                     spans: Vec::new(),
                 };
-                put(terms, term_text(&term.bytes), weighted);
+                put(terms, text_units(&term.bytes), weighted);
             }
             Query::ConstantScore { inner, .. } => {
                 // `getQuery()` is null for a filter.
@@ -256,7 +263,7 @@ impl Extractor<'_, '_, '_> {
             fresh
         });
         for bytes in query_terms {
-            let text = term_text(bytes);
+            let text = text_units(bytes);
             if let Some(existing) = terms.get_mut(&text) {
                 existing.spans.extend_from_slice(&positions);
             } else {
@@ -727,6 +734,10 @@ impl<'i> UnorderedSpans<'i> {
 mod tests {
     use super::*;
 
+    fn key(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
     fn tokens(words: &str) -> Vec<Token> {
         let mut offset = 0;
         words
@@ -736,6 +747,7 @@ mod tests {
                 offset += word.len() as i32 + 1;
                 Token {
                     term: word.to_owned(),
+                    term_utf16: word.encode_utf16().collect(),
                     position_increment: 1,
                     start_offset: start,
                     end_offset: start + word.len() as i32,
@@ -881,14 +893,14 @@ mod tests {
         assert_eq!(extraction.cached, Some(tokens.len()));
         let terms = extraction.terms;
         assert_eq!(terms.len(), 3);
-        let quick = &terms["quick"];
+        let quick = &terms[&key("quick")];
         assert!(quick.position_sensitive);
         assert_eq!(quick.weight, 2.0);
         assert_eq!(quick.spans, vec![(1, 2)]);
-        assert_eq!(terms["fox"].spans, vec![(1, 2)]);
-        assert!(!terms["dog"].position_sensitive);
-        assert_eq!(terms["dog"].weight, 0.5);
-        assert!(!terms.contains_key("cat"));
+        assert_eq!(terms[&key("fox")].spans, vec![(1, 2)]);
+        assert!(!terms[&key("dog")].position_sensitive);
+        assert_eq!(terms[&key("dog")].weight, 0.5);
+        assert!(!terms.contains_key(&key("cat")));
     }
 
     #[test]
@@ -920,17 +932,17 @@ mod tests {
         )
         .expect("extracts")
         .terms;
-        assert_eq!(terms["a"].weight, 1.5);
-        assert!(!terms["a"].position_sensitive);
-        assert_eq!(terms["a"].spans, vec![(0, 1)]);
+        assert_eq!(terms[&key("a")].weight, 1.5);
+        assert!(!terms[&key("a")].position_sensitive);
+        assert_eq!(terms[&key("a")].spans, vec![(0, 1)]);
         // Phrase first: the term query replaces it whole.
         let terms = extract(&boolean(vec![phrase, a]), &tokens, None, &mut no_rewrite)
             .expect("extracts")
             .terms;
-        assert_eq!(terms["a"].weight, 1.5);
-        assert!(!terms["a"].position_sensitive);
-        assert!(terms["a"].spans.is_empty());
-        assert!(terms["b"].position_sensitive);
+        assert_eq!(terms[&key("a")].weight, 1.5);
+        assert!(!terms[&key("a")].position_sensitive);
+        assert!(terms[&key("a")].spans.is_empty());
+        assert!(terms[&key("b")].position_sensitive);
     }
 
     #[test]

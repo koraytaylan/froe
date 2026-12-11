@@ -46,7 +46,7 @@ pub(super) fn filter(stream: Staged, maximum_shingle_size: usize) -> Staged {
 /// One token of the window, which is a real token or a filler.
 #[derive(Clone)]
 struct WindowToken {
-    term: String,
+    term: Vec<u16>,
     start_offset: u32,
     end_offset: u32,
     token_type: String,
@@ -109,7 +109,7 @@ impl<'stream> Shingler<'stream> {
 
     /// `incrementToken`.
     fn next_token(&mut self) -> Option<Token> {
-        let mut gram = String::new();
+        let mut gram: Vec<u16> = Vec::new();
         let mut built = 0usize;
         if self.gram_size == 1 || self.window.len() < self.gram_size {
             self.shift_window();
@@ -119,9 +119,9 @@ impl<'stream> Shingler<'stream> {
             built = self.previous_gram_size;
             for at in 0..built {
                 if at > 0 {
-                    gram.push_str(TOKEN_SEPARATOR);
+                    gram.extend(TOKEN_SEPARATOR.encode_utf16());
                 }
-                gram.push_str(&self.window[at].term);
+                gram.extend_from_slice(&self.window[at].term);
             }
         }
         if self.window.len() < self.gram_size {
@@ -136,9 +136,9 @@ impl<'stream> Shingler<'stream> {
             last_end_offset = token.end_offset;
             if built < gram_number {
                 if built > 0 {
-                    gram.push_str(TOKEN_SEPARATOR);
+                    gram.extend(TOKEN_SEPARATOR.encode_utf16());
                 }
-                gram.push_str(&token.term);
+                gram.extend_from_slice(&token.term);
                 built += 1;
             }
             if is_all_filler && token.is_filler {
@@ -214,7 +214,7 @@ impl<'stream> Shingler<'stream> {
             self.fillers_to_insert -= 1;
             let mut filler = self.held_token.clone()?;
             filler.end_offset = filler.start_offset;
-            FILLER_TOKEN.clone_into(&mut filler.term);
+            filler.term = FILLER_TOKEN.encode_utf16().collect();
             filler.is_filler = true;
             return Some(filler);
         }
@@ -238,7 +238,7 @@ impl<'stream> Shingler<'stream> {
             }
             self.deliver_held = false;
             self.held_token = Some(WindowToken {
-                term: String::new(),
+                term: Vec::new(),
                 start_offset: self.input_end.offset,
                 end_offset: self.input_end.offset,
                 token_type: String::new(),
@@ -264,7 +264,7 @@ impl<'stream> Shingler<'stream> {
             self.held_token = Some(window_token.clone());
             self.deliver_held = true;
             return Some(WindowToken {
-                term: FILLER_TOKEN.to_owned(),
+                term: FILLER_TOKEN.encode_utf16().collect(),
                 end_offset: window_token.start_offset,
                 is_filler: true,
                 ..window_token

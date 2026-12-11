@@ -149,11 +149,9 @@ fn standard_tokens(units: &[u16]) -> TermStream {
             .tokens
             .into_iter()
             .map(|staged| {
-                let mut term = Term::new(
-                    &staged.token.term,
-                    staged.token.start_offset,
-                    staged.token.end_offset,
-                );
+                let mut term = Term::new("", staged.token.start_offset, staged.token.end_offset);
+                // The tokenizer's exact units, unpaired surrogates included.
+                term.term = staged.token.term;
                 term.position_increment = staged.token.position_increment;
                 term.token_type = staged.token.token_type;
                 term.stop = StreamEnd {

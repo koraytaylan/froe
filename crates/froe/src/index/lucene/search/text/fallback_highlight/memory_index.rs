@@ -442,6 +442,7 @@ mod tests {
     fn token(term: &str, position_increment: i32, start: i32, end: i32) -> Token {
         Token {
             term: term.to_owned(),
+            term_utf16: term.encode_utf16().collect(),
             position_increment,
             start_offset: start,
             end_offset: end,
