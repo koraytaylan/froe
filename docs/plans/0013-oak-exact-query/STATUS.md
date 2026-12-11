@@ -335,6 +335,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - **1357:** use `sort::sort`; `spellcheck?`/`suggest?` with a reader go through `virtual_rows`.
     - **Origin gap (1338, or 1365 if not done earlier):** restriction values are read as `Origin::Memory`. A join's row value is a segment state in Oak, and the two differ for a DATE read of a non-DATE value. Make the filter carry the value's origin, from 1329's join restrictions, and read with it.
     - **1357/1364:** the NPE on a function restriction with no `first` (with 1321's note).
+  - **From 1337 (`8c04a3ab`):** the node-type and reference indexes landed. Each returns one plan carrying +∞ when not applicable. The raw stored order is confirmed for `getIndexNode`. No spec corrections.
+  - **From 1336 (`c24662ef`):** property-index planning landed (`PropertyIndexPlan`, the plan cache keyed on `filter.java_text`, `AncestorCursor`, and the planner's UTF-16 `ValuePattern`). QI §2.2.3 is corrected: the planner's exception texts are listed, and two-sided ranges stay two restrictions. The lazy prefix NPE text was probed in the image.
+    - **1338:** pass a segment `BinaryContent` to `PropertyIndex::new`.
+    - **1365:** errors from `query()` surface while iterating on a join's right side.
+  - **Probe-and-exact follow-up (owner: a fix agent after 1354 lands; not pinned).** Gaps from 1336/1337:
+    1. `index/counter` `combined_count` reads `:cnt`/`:count` with a lossy conversion, while Oak's `getValue(Type.LONG)` throws. Used by the mirror, traversal and Lucene scaling.
+    2. Node type `isIndexed` recursion is refused past a placeholder of 1000 levels. Measure Oak's overflow depth in the image (fixed bound below it).
+    3. Value-pattern match-time failures are refused as `R-query-stack-depth` because `IndexError::ValuePatternFailed` keeps only text. Reproduce Oak's exception. Also handle the node-type index's single non-STRING prefix (Oak's NPE).
+    4. BINARY `type`/`propertyNames`/`declaringNodeTypes`/tags: Oak's `readString` on an inline blob, and an external blob's message. Probe them.
+    5. Helpful-NPE texts (the reference `pr.first`, 1329's outer-join ones): confirm in the image.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
