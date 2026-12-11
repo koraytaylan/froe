@@ -159,6 +159,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `TREE_DEPTH_LIMIT` = 100000, for left-deep `and`/`or` chains and `|` lists. Oak recurses over these in `Condition.toString`, `And/OrCondition.optimize`, `getCommonLeftPart` and `UnionStatement.toString`.
     - **1318** also probes the `XMLChar` table assumption and the `No enum constant …Traversal` text.
     - **1325:** call `Statement::recount` after rewriting. It owns depth checks on the trees it builds, including `getAllAndConditions`, `getMostSpecificNodeType` and `containsFullTextCondition`.
+  - **Fix `a285c27e`/`a88bf4c7` (found by 1340/1341):** a shared `codec::for_util` now decodes `PACKED_SINGLE_BLOCK` in every postings reader, and compressed norms take their packed version from `.nvm`. Lucene-generated fixture `lucene-incremental/packed/` proves merges byte for byte.
+    - **Why interop missed it:** no fixture put a packed block in front of the merge, suggester or delete paths. The `LI-` merges were compared byte for byte, so no passing interop index was wrong. Real Oak indexes with terms of 128+ documents and uneven gaps were exposed before this fix.
+    - **1375:** `search/reader/doc_values/tests.rs`'s norms oracle now runs the same `NormsReader` it checks; give it an independent oracle.
+  - **From 1342 (`b1cdd773`):** `IndexReaderView`/`LeafView` landed, with per-leaf producers, Lucene's statistics sums, `FindSegmentsFile` fallback (G-1 if listed, then G+1..G+10, else the first error), and `indexed_fields` in `HashSet` order. QI §3.5.4 and §5.13 are corrected.
+    - **1346/1348:** use `IndexReaderView::term_statistics`/`collection_statistics` and `LeafView`; `LeafView::ord()` is `LuceneHit.leaf`.
+    - **1357:** an open failure propagates out of `LuceneIndexNodeManager.open`, and `IndexTracker` marks the index bad; reproduce what the planner and query then report.
+    - **1375:**
+      - every `SearchError` inside `doBody` triggers fallback, where a Java RuntimeException would not;
+      - `segments.gen` is read only when listed;
+      - per-leaf file open order differs from Lucene's, which changes only logged error text.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
