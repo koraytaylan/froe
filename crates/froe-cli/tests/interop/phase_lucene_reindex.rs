@@ -65,8 +65,10 @@ pub(crate) fn lucene_reindex() {
     std::fs::create_dir_all(&work).expect("create the phase's work directory");
 
     let judge = Judge::compile();
-    let definitions = lucene_definitions(&oak_store());
-    let names = definition_names(&definitions);
+    // The fixture's own definitions, and the nested one the Oak boot
+    // installs and builds before anything is flagged.
+    let mut definitions = lucene_definitions(&oak_store());
+    definitions.push(NESTED_DEFINITION.to_owned());
     eprintln!(
         "  rebuilding {}: {}",
         definitions.len(),
@@ -75,15 +77,20 @@ pub(crate) fn lucene_reindex() {
 
     let rebuilt = oak_rebuild_with_a_canonical_index(&work, &definitions);
     record_canonical_verdict(rebuilt.attempt);
-    assert_oak_finished_every_rebuild(&rebuilt.store, &names);
+    assert_oak_finished_every_rebuild(&rebuilt.store, &definitions);
+    record_the_lane_bookkeeping(&rebuilt.store);
 
     let froe_store = work.join("froe");
     copy_store(&rebuilt.store, &froe_store);
-    reset_to_what_oak_started_from(&froe_store, &rebuilt.store, &names);
+    reset_to_what_oak_started_from(&froe_store, &rebuilt.store, &definitions);
 
     let before = digest_store(&froe_store);
-    eprintln!("  froe index reindex --yes --binary-text oak");
-    let summary = froe(&[
+    // Every definition is named: Sling's nodetype index does not declare
+    // `oak:QueryIndexDefinition`, so Oak's index path service — and froe's
+    // enumeration, which follows it — lists no nested definition, and an
+    // unnamed run would neither rebuild nor dump the nested one.
+    eprintln!("  froe index reindex --yes --binary-text oak, naming each definition");
+    let mut arguments = vec![
         "index",
         "reindex",
         froe_store.to_str().expect("utf-8"),
@@ -92,17 +99,13 @@ pub(crate) fn lucene_reindex() {
         "oak",
         "--work-directory",
         work.to_str().expect("utf-8"),
-    ]);
+    ];
+    arguments.extend(named(&definitions));
+    let summary = froe(&arguments);
     eprintln!("{summary}");
 
     let froe_dump = work.join("froe-dump");
-    froe(&[
-        "index",
-        "dump",
-        froe_store.to_str().expect("utf-8"),
-        "--output",
-        froe_dump.to_str().expect("utf-8"),
-    ]);
+    dump_every_definition(&froe_store, &froe_dump, &definitions);
 
     let binaries = assert_every_definition_enumerates_identically(
         judge,
@@ -123,11 +126,14 @@ pub(crate) fn lucene_reindex() {
         "no definition in the fixture carries a binary at all, so froe's extraction is \
          never compared with Oak's"
     );
-    assert_every_definition_node_matches(&rebuilt.store, &froe_store, &names);
+    assert_every_definition_node_matches(&rebuilt.store, &froe_store, &definitions);
+    // The nested definition is rebuilt at its own path: nothing outside
+    // `/oak:index` and its own subtree moves, so an install anywhere else —
+    // `/oak:index/froeNested` among them — is a delta outside both.
     assert_digest_delta(
         &before,
         &digest_store(&froe_store),
-        ExpectedDigestDelta::Subtrees(&["/oak:index"]),
+        ExpectedDigestDelta::Subtrees(&["/oak:index", NESTED_DEFINITION]),
         PHASE,
     );
     assert_check_passes_at_head(&froe_store, PHASE);
@@ -205,17 +211,60 @@ pub(crate) fn bootstrap_volume(name: &str, port: u16, volume: &str) {
     drop(bootstrap);
 }
 
-/// Each definition's name under `/oak:index`, from its path.
-fn definition_names(definitions: &[String]) -> Vec<String> {
+/// `--index PATH` for each definition.
+fn named(definitions: &[String]) -> Vec<&str> {
     definitions
         .iter()
-        .map(|path| {
-            path.rsplit_once('/')
-                .expect("a definition path names a definition")
-                .1
-                .to_owned()
-        })
+        .flat_map(|path| ["--index", path.as_str()])
         .collect()
+}
+
+/// Dumps each definition, named, so the nested one is dumped too.
+fn dump_every_definition(store: &Path, output: &Path, definitions: &[String]) {
+    let mut arguments = vec![
+        "index",
+        "dump",
+        store.to_str().expect("utf-8"),
+        "--output",
+        output.to_str().expect("utf-8"),
+    ];
+    arguments.extend(named(definitions));
+    froe(&arguments);
+}
+
+/// What Oak's lane left on `/:async` after the rebuild, printed for the
+/// run record and asserted: the lane state is keyed by lane name, and a
+/// nested rebuild adds nothing keyed by its path.
+fn record_the_lane_bookkeeping(store: &Path) {
+    let repository = froe::Repository::open(store).expect("open the extracted store");
+    let lanes = repository
+        .node_at_path("/:async")
+        .expect("resolve /:async")
+        .expect("the extracted store has a lane state");
+    let names: Vec<String> = lanes
+        .properties()
+        .expect("read /:async")
+        .into_iter()
+        .map(|property| property.name)
+        .collect();
+    let children: Vec<String> = lanes
+        .child_node_entries()
+        .expect("read /:async")
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    eprintln!(
+        "  /:async after Oak's rebuild carries properties {} and children [{}]",
+        names.join(", "),
+        children.join(", ")
+    );
+    assert!(
+        names
+            .iter()
+            .chain(&children)
+            .all(|name| !name.contains(NESTED_OWNER) && !name.contains("froeNested")),
+        "/:async names the nested definition: {names:?} {children:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -240,13 +289,7 @@ fn oak_rebuild_with_a_canonical_index(work: &Path, definitions: &[String]) -> Oa
             );
             continue;
         }
-        froe(&[
-            "index",
-            "dump",
-            store.to_str().expect("utf-8"),
-            "--output",
-            dump.to_str().expect("utf-8"),
-        ]);
+        dump_every_definition(&store, &dump, definitions);
         match segments_carrying_deletions(&dump) {
             deletions if deletions.is_empty() => {
                 return OakRebuild {
@@ -291,6 +334,9 @@ fn oak_rebuild_once(extracted: &Path, definitions: &[String]) -> Vec<String> {
     eprintln!("  installing the query and lane probes before flagging anything");
     sling::sling_install_query_probe(ORACLE_PORT);
     lucene_reindex_lanes::install_lane_probe(ORACLE_PORT);
+    // The nested definition too, built by the lane before anything is
+    // flagged: the flag below then rebuilds it beside the root's own.
+    install_nested_definition(ORACLE_PORT);
 
     let (counts, paused) =
         lucene_reindex_lanes::rebuild_as_the_last_cycle(ORACLE_PORT, definitions);
@@ -420,11 +466,10 @@ fn deletions_per_segment(directory: &Path) -> Vec<(String, i32)> {
 /// wait above is on them; `:status` is not, and it is what the rebuild
 /// itself writes. A definition whose flag cleared without its writer ever
 /// closing would pass the wait and fail here.
-fn assert_oak_finished_every_rebuild(store: &Path, names: &[String]) {
-    for name in names {
-        let path = format!("/oak:index/{name}/:status");
+fn assert_oak_finished_every_rebuild(store: &Path, definitions: &[String]) {
+    for definition in definitions {
+        let path = format!("{definition}/:status");
         let fresh = froe(&["node", store.to_str().expect("utf-8"), &path]);
-        let original = froe(&["node", oak_store().to_str().expect("utf-8"), &path]);
         let timestamp = |rendered: &str| -> String {
             rendered
                 .lines()
@@ -432,6 +477,13 @@ fn assert_oak_finished_every_rebuild(store: &Path, names: &[String]) {
                 .unwrap_or_else(|| panic!("{path} names no reindexCompletionTimestamp"))
                 .to_owned()
         };
+        if definition == NESTED_DEFINITION {
+            // Not in the fixture: the boot installed it, and the count the
+            // flagging cycle advanced is what says the lane rebuilt it.
+            timestamp(&fresh);
+            continue;
+        }
+        let original = froe(&["node", oak_store().to_str().expect("utf-8"), &path]);
         assert_ne!(
             timestamp(&fresh),
             timestamp(&original),
@@ -467,7 +519,7 @@ fn extracted_reindex_counts(store: &Path, names: &[String]) -> Vec<(String, i64)
     names
         .iter()
         .map(|name| {
-            let path = format!("/oak:index/{name}");
+            let path = definition_path(name);
             let node = repository
                 .node_at_path(&path)
                 .expect("resolve the definition")
@@ -605,7 +657,17 @@ pub(crate) fn enumerate(judge: &Judge, index: &Path, into: &Path, name: &str) ->
 /// anything about froe's extraction.
 fn binary_bearing_documents(store: &Path, definition: &str) -> std::collections::BTreeSet<String> {
     let repository = froe::Repository::open(store).expect("open the fixture");
-    let root = repository.content_root().expect("content root");
+    let content_root = repository.content_root().expect("content root");
+    // The walk starts at the definition's owner, with owner-relative
+    // paths, as Oak's editor does; the rules' node types still come from
+    // the whole repository.
+    let owner = definition
+        .rsplit_once("/oak:index/")
+        .map_or("", |(owner, _)| owner);
+    let root = repository
+        .node_at_path(if owner.is_empty() { "/" } else { owner })
+        .expect("resolve the owner")
+        .unwrap_or_else(|| panic!("{definition}'s owner is not in the store"));
     let node = repository
         .node_at_path(definition)
         .expect("resolve the definition")
@@ -616,7 +678,7 @@ fn binary_bearing_documents(store: &Path, definition: &str) -> std::collections:
     let rules = froe::index::lucene::documents::rules::IndexingRules::read(
         &node,
         definition,
-        &root,
+        &content_root,
         &mut warnings,
     )
     .expect("read the definition's indexing rules");
@@ -778,13 +840,12 @@ const FRESH_BY_DESIGN: [&str; 3] = ["uid=", "lastUpdated=", "reindexCompletionTi
 /// `seed`, the removal of `refresh` and `indexImportState`, the `:version`,
 /// the `:status` node's indexed-node count and the `:index-definition`
 /// clone of the pre-run visible state.
-fn assert_every_definition_node_matches(oak: &Path, froe_store: &Path, names: &[String]) {
-    for name in names {
-        let subtree = format!("/oak:index/{name}");
+fn assert_every_definition_node_matches(oak: &Path, froe_store: &Path, definitions: &[String]) {
+    for subtree in definitions {
         eprintln!("  comparing {subtree}'s own nodes against Oak's");
-        assert_suggest_data_is_oaks_alone(oak, froe_store, name);
-        let theirs = definition_rendering(oak, name);
-        let ours = definition_rendering(froe_store, name);
+        assert_suggest_data_is_oaks_alone(oak, froe_store, subtree);
+        let theirs = definition_rendering(oak, subtree);
+        let ours = definition_rendering(froe_store, subtree);
         assert!(
             theirs.lines().count() > 1,
             "{subtree} renders as one line on Oak's store, so the comparison would be vacuous"
@@ -808,8 +869,8 @@ fn assert_every_definition_node_matches(oak: &Path, froe_store: &Path, names: &[
 /// from the `:suggest` field on the lane's next cycle. Oak's own rebuild
 /// of a definition carrying `useInSuggest` writes one, so the difference
 /// is real and is the only one the renderings below drop.
-fn assert_suggest_data_is_oaks_alone(oak: &Path, froe_store: &Path, name: &str) {
-    let node = format!("/oak:index/{name}/:suggest-data");
+fn assert_suggest_data_is_oaks_alone(oak: &Path, froe_store: &Path, definition: &str) {
+    let node = format!("{definition}/:suggest-data");
     let carries = |store: &Path| {
         digest_store(store)
             .lines()
@@ -831,15 +892,14 @@ fn assert_suggest_data_is_oaks_alone(oak: &Path, froe_store: &Path, name: &str) 
 
 /// One definition's subtree, with `:data`, `:suggest-data` and the
 /// fresh-by-design values removed.
-fn definition_rendering(store: &Path, name: &str) -> String {
-    let subtree = format!("/oak:index/{name}");
+fn definition_rendering(store: &Path, subtree: &str) -> String {
     let data = format!("{subtree}/:data");
     let suggester = format!("{subtree}/:suggest-data");
     let clone = format!("{subtree}/:index-definition");
     digest_store(store)
         .lines()
         .filter(|line| {
-            line.starts_with(&subtree)
+            line.starts_with(subtree)
                 && line[subtree.len()..]
                     .chars()
                     .next()

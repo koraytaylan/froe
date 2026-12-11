@@ -175,6 +175,31 @@ fn lane_states(port: u16, action: &str) -> BTreeMap<String, LaneState> {
         .collect()
 }
 
+/// Each lane's reference checkpoint, as `IndexStatsMBean` reports it.
+pub(crate) fn reference_checkpoints(port: u16) -> BTreeMap<String, String> {
+    lane_states(port, "status")
+        .into_iter()
+        .map(|(name, lane)| (name, lane.reference))
+        .collect()
+}
+
+/// Waits until some lane's reference checkpoint differs from `before`,
+/// for at most `limit`. Returns whether one did.
+pub(crate) fn wait_for_a_later_cycle(
+    port: u16,
+    before: &BTreeMap<String, String>,
+    limit: Duration,
+) -> bool {
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        if &reference_checkpoints(port) != before {
+            return true;
+        }
+        std::thread::sleep(POLL);
+    }
+    false
+}
+
 /// Pauses every lane and waits until none is running; returns each lane's
 /// reference checkpoint as the paused lane reports it.
 pub(crate) fn pause_lanes(port: u16) -> BTreeMap<String, String> {
@@ -219,13 +244,15 @@ pub(crate) fn rebuild_as_the_last_cycle(
             )
         })
         .collect();
+    // Relative to the root, so a nested definition is flagged in the same
+    // commit as the ones under `/oak:index`.
     let fields: Vec<(String, &str)> = definitions
         .iter()
         .flat_map(|path| {
-            let name = path.rsplit_once('/').expect("a definition path").1;
+            let relative = path.trim_start_matches('/');
             [
-                (format!("./{name}/reindex"), "true"),
-                (format!("./{name}/reindex@TypeHint"), "Boolean"),
+                (format!("./{relative}/reindex"), "true"),
+                (format!("./{relative}/reindex@TypeHint"), "Boolean"),
             ]
         })
         .collect();
@@ -237,7 +264,7 @@ pub(crate) fn rebuild_as_the_last_cycle(
         "  flagging {} for reindex in one commit",
         definitions.join(", ")
     );
-    sling::sling_post_fields(port, "/oak:index", &fields);
+    sling::sling_post_fields(port, "/", &fields);
 
     let deadline = Instant::now() + REBUILD_DEADLINE;
     loop {

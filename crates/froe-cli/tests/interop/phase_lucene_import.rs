@@ -49,6 +49,7 @@ pub(crate) fn lucene_import() {
     assert_the_refusals(&work);
     import_an_index_oak_built_out_of_band(&work);
     assert_oak_queries_through_the_imported_index(&work);
+    lucene_import_nested::import_a_nested_definition(&work);
     eprintln!("  lucene_import phase passed");
 }
 
@@ -74,8 +75,8 @@ fn round_trip_through_froes_own_dump(work: &Path) {
         IMPORTED_DEFINITION,
     ]);
 
-    let original = definition_digest(&store);
-    let original_count = reindex_count(&store);
+    let original = definition_digest(&store, IMPORTED_DEFINITION);
+    let original_count = reindex_count(&store, IMPORTED_DEFINITION);
     let checkpoints_before = checkpoint_names(&store);
     let baseline = digest_store(&store);
 
@@ -101,7 +102,13 @@ fn round_trip_through_froes_own_dump(work: &Path) {
         "--yes",
     ]);
 
-    assert_the_index_is_back(&store, &original, &dump, original_count + 1);
+    assert_the_index_is_back(
+        &store,
+        IMPORTED_DEFINITION,
+        &original,
+        &dump,
+        original_count + 1,
+    );
     assert_eq!(
         checkpoint_names(&store),
         checkpoints_before,
@@ -119,21 +126,27 @@ fn round_trip_through_froes_own_dump(work: &Path) {
 
 /// The imported definition renders as the original did, allowing for what
 /// is fresh by design, and every file reads back byte for byte.
-fn assert_the_index_is_back(store: &Path, original: &str, dump: &Path, expected_count: i64) {
+pub(crate) fn assert_the_index_is_back(
+    store: &Path,
+    definition: &str,
+    original: &str,
+    dump: &Path,
+    expected_count: i64,
+) {
     froe(&["index", "check", store.to_str().expect("utf-8")]);
 
     assert_eq!(
-        normalized_definition(&definition_digest(store)),
-        normalized_definition(original),
+        normalized_definition(&definition_digest(store, definition), definition),
+        normalized_definition(original, definition),
         "the imported definition must render as the original did"
     );
     assert_eq!(
-        reindex_count(store),
+        reindex_count(store, definition),
         expected_count,
         "reindexCount must be the file's value plus one"
     );
-    assert_the_files_read_back(store, dump);
-    assert_the_status_is_what_the_importer_leaves(store);
+    assert_the_files_read_back(store, definition, dump);
+    assert_the_status_is_what_the_importer_leaves(store, definition);
 }
 
 /// Every file reads back out of the store byte-identical to the file the
@@ -143,22 +156,21 @@ fn assert_the_index_is_back(store: &Path, original: &str, dump: &Path, expected_
 /// *stored blob*, which is the file followed by the sixteen fresh
 /// `uniqueKey` bytes, so two honest imports of one file hash differently.
 /// Reading through `OakDirectory` compares the file, which is the claim.
-fn assert_the_files_read_back(store: &Path, dump: &Path) {
+pub(crate) fn assert_the_files_read_back(store: &Path, path: &str, dump: &Path) {
     use std::io::Read as _;
 
     let repository = froe::Repository::open(store).expect("open the store");
     let node = repository
-        .node_at_path(IMPORTED_DEFINITION)
+        .node_at_path(path)
         .expect("resolve the definition")
         .expect("the definition exists");
-    let definition = froe::index::IndexDefinition::read(&node, IMPORTED_DEFINITION)
-        .expect("model the definition");
+    let definition = froe::index::IndexDefinition::read(&node, path).expect("model the definition");
     let directory =
         froe::index::lucene::OakDirectory::open(&repository, &node, &definition, ":data")
             .expect("open :data")
             .expect(":data exists");
 
-    let source = froe_dump_directory(dump, IMPORTED_DEFINITION).join("data");
+    let source = froe_dump_directory(dump, path).join("data");
     let mut names: Vec<String> = directory.file_names().to_vec();
     names.sort();
     let mut on_disk: Vec<String> = std::fs::read_dir(&source)
@@ -203,10 +215,10 @@ fn assert_the_files_read_back(store: &Path, dump: &Path) {
 }
 
 /// `:status` carries the fresh `uid` and none of the per-cycle state.
-fn assert_the_status_is_what_the_importer_leaves(store: &Path) {
+pub(crate) fn assert_the_status_is_what_the_importer_leaves(store: &Path, definition: &str) {
     let status = digest_store(store)
         .lines()
-        .find(|line| line.starts_with(&format!("{IMPORTED_DEFINITION}/:status\t")))
+        .find(|line| line.starts_with(&format!("{definition}/:status\t")))
         .map(str::to_owned)
         .expect("the imported definition has a :status node");
     assert!(
@@ -222,11 +234,11 @@ fn assert_the_status_is_what_the_importer_leaves(store: &Path) {
 }
 
 /// The digest lines of the imported definition's subtree.
-fn definition_digest(store: &Path) -> String {
+pub(crate) fn definition_digest(store: &Path, definition: &str) -> String {
     digest_store(store)
         .lines()
         .filter(|line| {
-            line.strip_prefix(IMPORTED_DEFINITION).is_some_and(|rest| {
+            line.strip_prefix(definition).is_some_and(|rest| {
                 rest.is_empty() || rest.starts_with('/') || rest.starts_with('\t')
             })
         })
@@ -241,10 +253,10 @@ fn definition_digest(store: &Path) -> String {
 /// `:status` is dropped entirely and asserted on its own, because the
 /// three per-cycle properties are a recorded departure rather than a
 /// difference that can be normalized field by field.
-fn normalized_definition(digest: &str) -> Vec<String> {
+pub(crate) fn normalized_definition(digest: &str, definition: &str) -> Vec<String> {
     digest
         .lines()
-        .filter(|line| !line.starts_with(&format!("{IMPORTED_DEFINITION}/:status\t")))
+        .filter(|line| !line.starts_with(&format!("{definition}/:status\t")))
         .map(|line| {
             let fields: Vec<&str> = line.split('\t').collect();
             let mut kept: Vec<String> = Vec::new();
@@ -310,20 +322,20 @@ fn normalized_definition(digest: &str) -> Vec<String> {
 }
 
 /// The definition's `reindexCount`.
-fn reindex_count(store: &Path) -> i64 {
+pub(crate) fn reindex_count(store: &Path, definition: &str) -> i64 {
     let repository = froe::Repository::open(store).expect("open the store");
     let node = repository
-        .node_at_path(IMPORTED_DEFINITION)
+        .node_at_path(definition)
         .expect("resolve the definition")
         .expect("the definition exists");
-    froe::index::IndexDefinition::read(&node, IMPORTED_DEFINITION)
+    froe::index::IndexDefinition::read(&node, definition)
         .expect("model the definition")
         .reindex
         .count
 }
 
 /// The checkpoint names a store holds.
-fn checkpoint_names(store: &Path) -> Vec<String> {
+pub(crate) fn checkpoint_names(store: &Path) -> Vec<String> {
     let repository = froe::Repository::open(store).expect("open the store");
     let mut names: Vec<String> = repository
         .checkpoints()
@@ -473,7 +485,7 @@ fn assert_a_synchronous_definition_is_refused(work: &Path) {
         &store,
         &[BookkeepingReset {
             name: "lucene",
-            reindex_count: reindex_count(&store),
+            reindex_count: reindex_count(&store, IMPORTED_DEFINITION),
         }],
         DefinitionEdit {
             remove_async: true,
@@ -544,6 +556,30 @@ const EXPECTED_FULLTEXT_ROWS: usize = 5;
 /// content *through the index froe installed*, and the plan is what says
 /// so.
 fn ask_oak_through_the_index(store: &Path, label: &str, phase: &str) -> (Vec<String>, Vec<String>) {
+    ask_oak(store, label, phase, FULLTEXT_QUERY)
+}
+
+/// Boots Oak on `store`, asserts it accepted every index as written, and
+/// returns the sorted rows and the plan of `statement`.
+pub(crate) fn ask_oak(
+    store: &Path,
+    label: &str,
+    phase: &str,
+    statement: &str,
+) -> (Vec<String>, Vec<String>) {
+    ask_oak_each(store, label, phase, &[statement])
+        .pop()
+        .expect("one statement, one answer")
+}
+
+/// [`ask_oak`] for several statements in one boot: each one's sorted rows
+/// and plan, in order.
+pub(crate) fn ask_oak_each(
+    store: &Path,
+    label: &str,
+    phase: &str,
+    statements: &[&str],
+) -> Vec<(Vec<String>, Vec<String>)> {
     let volume = PodmanVolume::new(&format!("froe-interop-{label}"));
     let container = format!("froe-{label}");
 
@@ -570,15 +606,21 @@ fn ask_oak_through_the_index(store: &Path, label: &str, phase: &str) -> (Vec<Str
         "{phase}: the query probe does not answer, so every comparison built on it is vacuous"
     );
 
-    let mut rows = sling::sling_query(8093, FULLTEXT_QUERY);
-    rows.sort();
-    let plan = sling::sling_query(8093, &format!("EXPLAIN {FULLTEXT_QUERY}"));
+    let answers = statements
+        .iter()
+        .map(|statement| {
+            let mut rows = sling::sling_query(8093, statement);
+            rows.sort();
+            let plan = sling::sling_query(8093, &format!("EXPLAIN {statement}"));
+            (rows, plan)
+        })
+        .collect();
 
     // Read after the queries: a failure raised while answering them is
     // exactly the failure this is looking for.
     assert_oak_reported_no_index_failure(&container, phase);
     drop(sling);
-    (rows, plan)
+    answers
 }
 
 /// Oak boots on the imported store, logs no failure, and answers the
@@ -627,11 +669,11 @@ fn assert_oak_queries_through_the_imported_index(work: &Path) {
 }
 
 /// The lane the fixture's Lucene definition indexes on.
-const LANE: &str = "async";
+pub(crate) const LANE: &str = "async";
 
 /// The checkpoint `/:async/<lane>` names, which is the only state an
 /// asynchronous definition's lane can resume from.
-fn lane_checkpoint(store: &Path) -> String {
+pub(crate) fn lane_checkpoint(store: &Path) -> String {
     let repository = froe::Repository::open(store).expect("open the store");
     let lanes = repository
         .node_at_path("/:async")
@@ -663,7 +705,7 @@ fn import_an_index_oak_built_out_of_band(work: &Path) {
 
     let store = work.join("out-of-band");
     copy_store(&oak_store(), &store);
-    let original_count = reindex_count(&store);
+    let original_count = reindex_count(&store, IMPORTED_DEFINITION);
     let checkpoint = lane_checkpoint(&store);
     eprintln!("    lane {LANE} resumes from {checkpoint}");
 
@@ -679,7 +721,7 @@ fn import_an_index_oak_built_out_of_band(work: &Path) {
         },
     );
     assert!(
-        definition_digest(&store).contains("corrupt=Date:"),
+        definition_digest(&store, IMPORTED_DEFINITION).contains("corrupt=Date:"),
         "the copy's definition must carry the corrupt flag the import has to clear"
     );
 
@@ -710,11 +752,11 @@ fn import_an_index_oak_built_out_of_band(work: &Path) {
     // oak-run's own import ends two above the original: the copy's reindex
     // took it one above, and the import's own increment takes it one more.
     assert_eq!(
-        reindex_count(&store),
+        reindex_count(&store, IMPORTED_DEFINITION),
         original_count + 2,
         "an oak-run-shaped build's file carries the copy's count, and the import adds one"
     );
-    let after = definition_digest(&store);
+    let after = definition_digest(&store, IMPORTED_DEFINITION);
     assert!(
         !after.contains("corrupt="),
         "the import must clear the corrupt flag: {after}"
