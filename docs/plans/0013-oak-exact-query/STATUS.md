@@ -495,6 +495,19 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `HighlightError::Runtime`;
       - a binary or multi-valued `jcr:primaryType` in the aggregator;
       - distinguish a CAST binary (`StringBasedBlob`: the string) from a stored or bound one (record id) in `BinaryReference`, for V1 and V2 native queries.
+  - **V1 follow-up (`781b3f60`, merged in `c8b246cb`):** compatVersion 1 now answers the following instead of refusing:
+    - excerpts (`getExcerpt`, 2 fragments, `best_fragments`);
+    - live `mlt?`/`spellcheck?`/`suggest?`;
+    - an analyzer offset past the end (`charAt`'s SIOOBE);
+    - definition-constructor exceptions.
+
+    QI §6.7 is corrected: a CAST to BINARY is a `StringBasedBlob` whose `toString` is the string; only stored or bound binaries give a record id.
+    - **V1 follow-up 2:**
+      - an end-to-end non-empty V1 excerpt and V1 spellcheck/suggest words, from Oak-written fixtures;
+      - Java's exact texts for the `PatternSyntaxException`, `EmptyIncludeSet` and the `ConfigUtil` date NPE in the constructor;
+      - `HighlightError::Runtime`;
+      - a binary or multi-valued `jcr:primaryType` in the aggregator;
+      - distinguish a CAST binary (`StringBasedBlob`: the string) from a stored or bound one (record id) in `BinaryReference`, for V1 and V2 native queries.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
