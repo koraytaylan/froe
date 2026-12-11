@@ -13,8 +13,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable clippy --workspace --all-targets -- -D warnings'
-status: planned
-merged_as: ""
+status: done
+merged_as: "96dd95cf"
 ---
 # Lay Out The Language Modules
 
