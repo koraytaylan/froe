@@ -18,6 +18,7 @@ pub mod dump;
 pub mod incremental;
 pub mod layout;
 pub mod read;
+pub mod search;
 pub mod segment_reader;
 pub mod segments;
 pub mod term_lookup;
