@@ -1,0 +1,591 @@
+//! `QueryImpl.buildAlternativeQuery` (QE §2.2, QL §10.4): the constraint's
+//! `convertToUnion()`, and a union of copies of the query, one per member,
+//! each with its statement recomposed.
+//!
+//! **Conversion** (`oak-core` `query/ast/`, 1.90.0):
+//!
+//! * `ConstraintImpl.convertToUnion()`: empty (no union).
+//! * `OrImpl`: a `HashSet` of each child's conversion, or of the child
+//!   itself where that is empty. Its order is Java's ([`GenericJavaHashSet`]
+//!   over Oak's `hashCode`), rebuilt level by level as Oak rebuilds it: a
+//!   left-deep chain copies the set below into a new one at every level,
+//!   and a copy may order a crowded slot differently from the original.
+//! * `AndImpl`: the children's conversions gather in a `LinkedHashSet`
+//!   `union` (past `MAX_UNION` elements, `TOO_MANY_UNION`), the
+//!   unconverted children in a `HashSet` `nonUnion`. With `union` not empty
+//!   and exactly one `nonUnion` element `r`, the result is `c AND r` for
+//!   each `c` of `union`; otherwise (`SQL2_OPTIMIZATION_2`)
+//!   `addToUnionList`: `pullOrRight()` moves the first `OR` of the
+//!   flattened `AND` last, and each child of the last `OR` in list order
+//!   recurses on `AND(first…, child)`; an `AND` with no `OR` to pull adds
+//!   itself. A result of one element is no union.
+//!
+//! `TOO_MANY_UNION` (an `UnsupportedOperationException`) makes
+//! `buildAlternativeQuery` return the query itself.
+//!
+//! **Bounds.** Oak recurses over the alternative once per member (`init`,
+//! `prepare`, `toString`); the image answered a 4000-member alternative
+//! (the 3999-operator `OR` chain of QL §13.5), so froe builds at most
+//! [`MEMBER_LIMIT`] members and refuses a larger one by
+//! `R-query-stack-depth`. A set past that limit is not kept in full: what
+//! follows from it is decided by its size alone (an `AND` above it throws
+//! `TOO_MANY_UNION`, anything else keeps it past the limit). Equal children
+//! of one `OR` give `addToUnionList` equal results, so the second is
+//! skipped: Oak repeats the work (exponentially, for `(x OR x) AND (y OR
+//! y) …`) to the same set.
+//!
+//! **Identity.** `AndImpl`, `OrImpl` and `InImpl` equal only their own
+//! class, every other constraint any constraint of its text; no
+//! `AND`/`OR`/`IN` text equals another class's (theirs start with `(` or
+//! hold ` in(`), so the equality here is symmetric where Java's is not.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::java::unicode::character;
+use crate::java_hash::{GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
+use crate::query::QueryError;
+use crate::query::model::ast::{Constraint, Query, Statement, Union};
+use crate::query::model::settings::Settings;
+
+use super::{STACK_DEPTH, on_sized_thread};
+
+/// The most members froe builds an alternative of: the image answered
+/// the 4000-member alternative of a 3999-operator `OR` chain (QL §13.5);
+/// larger ones were not measured.
+pub(super) const MEMBER_LIMIT: usize = 4000;
+
+/// `java.lang.StringIndexOutOfBoundsException`.
+const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsException";
+
+/// `QueryImpl.buildAlternativeQuery()` of the parsed, un-initialised
+/// `query` (QE §2.2): `None` where Oak returns the query itself — no
+/// constraint, a conversion of at most one member, or `TOO_MANY_UNION`.
+///
+/// The union is `union(qn, union(qn-1, … union(q2, q1)))` over the
+/// members `c1…cn` in the conversion's order, each `qi` a `copyOf()` of
+/// the query (columns, source, `distinct`, `explain`, `measure`,
+/// `internal` and options; no limit or offset) with `ci` as its
+/// constraint and its statement recomposed. Every union and query gets the
+/// query's orderings (`UnionQueryImpl.setOrderings`), each union the
+/// query's `explain`, `measure` and `internal`; unions are not `ALL`.
+///
+/// The caller decides whether to ask (`isSql2Optimisation`, not for an
+/// internal query, QL §1.2 step 4); `settings` gives `MAX_UNION` and
+/// `SQL2_OPTIMIZATION_2`.
+///
+/// # Errors
+///
+/// A `StringIndexOutOfBoundsException` where `recomposeStatement` cuts
+/// past the statement's end (its upper-case form is longer), and
+/// `R-query-stack-depth` for an alternative of more than [`MEMBER_LIMIT`]
+/// members.
+pub(crate) fn alternative(
+    query: &Query,
+    settings: &Settings,
+) -> Result<Option<Statement>, QueryError> {
+    let Some(constraint) = &query.constraint else {
+        return Ok(None);
+    };
+    on_sized_thread(move || {
+        let mut conversion = Conversion {
+            settings,
+            hashes: HashMap::new(),
+        };
+        let members = match conversion.convert(constraint) {
+            Err(TooManyUnion) => return Ok(None),
+            Ok(Members::Oversized) => {
+                return Err(QueryError::refused(
+                    STACK_DEPTH,
+                    format!(
+                        "the OR to UNION alternative has more than {MEMBER_LIMIT} queries, \
+                         past the depth the image was measured to answer"
+                    ),
+                ));
+            }
+            Ok(Members::Kept(members)) => members,
+        };
+        if members.len() <= 1 {
+            return Ok(None);
+        }
+        let constraints: Vec<Constraint> =
+            members.iter().map(|key| key.node.to_constraint()).collect();
+        build(query, constraints).map(Some)
+    })
+}
+
+/// The union of `query`'s copies, one per member constraint.
+fn build(query: &Query, members: Vec<Constraint>) -> Result<Statement, QueryError> {
+    let recomposer = Recomposer::new(&query.statement);
+    let copy = |constraint: Constraint| -> Result<Query, QueryError> {
+        let mut copy = Query {
+            columns: query.columns.clone(),
+            source: query.source.clone(),
+            constraint: Some(constraint),
+            // Set by the union (`setOrderings`), after the statement.
+            orderings: Vec::new(),
+            distinct: query.distinct,
+            explain: query.explain,
+            measure: query.measure,
+            internal: query.internal,
+            options: query.options.clone(),
+            statement: query.statement.clone(),
+            limit: None,
+            offset: None,
+        };
+        copy.statement = recomposer.recompose(&copy)?;
+        copy.orderings.clone_from(&query.orderings);
+        Ok(copy)
+    };
+    let union = |left: Query, right: Statement| {
+        Statement::Union(Box::new(Union {
+            left: Statement::Query(left),
+            right,
+            all: false,
+            orderings: query.orderings.clone(),
+            explain: query.explain,
+            measure: query.measure,
+            internal: query.internal,
+            limit: None,
+            offset: None,
+        }))
+    };
+    let mut left: Option<Query> = None;
+    let mut right: Option<Statement> = None;
+    for constraint in members {
+        if let Some(previous) = left.take() {
+            right = Some(match right.take() {
+                Some(right) => union(previous, right),
+                None => Statement::Query(previous),
+            });
+        }
+        left = Some(copy(constraint)?);
+    }
+    match (left, right) {
+        (Some(left), Some(right)) => Ok(union(left, right)),
+        _ => unreachable!("an alternative has two members or more"),
+    }
+}
+
+/// `recomposeStatement`'s cut of the original statement, computed once:
+/// the text up to and including the first ` WHERE ` of its upper-case
+/// form, and from the first ` ORDER BY ` on.
+struct Recomposer {
+    /// The statement's UTF-16 units; empty when it has none (then each
+    /// copy's own text stands in, `getStatement()`).
+    original: Vec<u16>,
+    /// `indexOf(" WHERE ") + 7` in the upper-case form.
+    where_end: isize,
+    /// `indexOf(" ORDER BY ")` in the upper-case form, when present.
+    order_by: Option<usize>,
+}
+
+impl Recomposer {
+    fn new(statement: &str) -> Self {
+        let original: Vec<u16> = statement.encode_utf16().collect();
+        let upper = to_upper_case_english(&original);
+        let where_end = index_of(&upper, " WHERE ").map_or(-1, usize::cast_signed) + 7;
+        Self {
+            original,
+            where_end,
+            order_by: index_of(&upper, " ORDER BY "),
+        }
+    }
+
+    /// `recomposeStatement(copy)`.
+    fn recompose(&self, copy: &Query) -> Result<String, QueryError> {
+        let constraint = copy
+            .constraint
+            .as_ref()
+            .expect("a member has a constraint")
+            .to_string();
+        if self.original.is_empty() {
+            // `getStatement()` of an empty statement is the copy's text,
+            // which the cut is then taken from.
+            let own = Self::new(&copy.to_string());
+            return own.cut(&constraint);
+        }
+        self.cut(&constraint)
+    }
+
+    fn cut(&self, constraint: &str) -> Result<String, QueryError> {
+        let length = self.original.len();
+        let end = usize::try_from(self.where_end).unwrap_or(0);
+        if self.where_end < 0 || end > length {
+            return Err(out_of_bounds(0, self.where_end, length));
+        }
+        let mut units = self.original[..end].to_vec();
+        units.extend(constraint.encode_utf16());
+        if let Some(order_by) = self.order_by {
+            if order_by > length {
+                return Err(out_of_bounds(
+                    order_by.cast_signed(),
+                    length.cast_signed(),
+                    length,
+                ));
+            }
+            units.extend_from_slice(&self.original[order_by..]);
+        }
+        // A cut inside a surrogate pair leaves a lone half, which the
+        // model's `String` holds as U+FFFD (the UTF-16 model follow-up).
+        Ok(String::from_utf16_lossy(&units))
+    }
+}
+
+/// `String.substring`'s `StringIndexOutOfBoundsException`.
+fn out_of_bounds(begin: isize, end: isize, length: usize) -> QueryError {
+    QueryError::new(
+        STRING_INDEX_OUT_OF_BOUNDS,
+        format!("Range [{begin}, {end}) out of bounds for length {length}"),
+    )
+}
+
+/// `String.indexOf` of an ASCII `needle` in UTF-16 units.
+fn index_of(haystack: &[u16], needle: &str) -> Option<usize> {
+    let needle: Vec<u16> = needle.encode_utf16().collect();
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle.as_slice())
+}
+
+/// `String.toUpperCase(Locale.ENGLISH)` over UTF-16, code point by code
+/// point: a full mapping of the regex module's casing table (the JDK's
+/// special upper-case mappings), else `Character.toUpperCase(int)`; an
+/// unpaired surrogate stays.
+fn to_upper_case_english(units: &[u16]) -> Vec<u16> {
+    static SPECIAL: std::sync::OnceLock<HashMap<u32, Vec<u32>>> = std::sync::OnceLock::new();
+    let special = SPECIAL.get_or_init(|| {
+        include_str!("../../../regex/data/casing.txt")
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line
+                    .split(' ')
+                    .map(|field| u32::from_str_radix(field, 16).unwrap_or(0));
+                Some((fields.next()?, fields.collect()))
+            })
+            .collect()
+    });
+    let mut out = Vec::with_capacity(units.len());
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        let point = match decoded {
+            Ok(character) => u32::from(character),
+            Err(error) => {
+                out.push(error.unpaired_surrogate());
+                continue;
+            }
+        };
+        let simple = [character::to_upper_case(point)];
+        let mapped = special.get(&point).map_or(&simple[..], Vec::as_slice);
+        for &point in mapped {
+            if let Some(character) = char::from_u32(point) {
+                let mut buffer = [0_u16; 2];
+                out.extend_from_slice(character.encode_utf16(&mut buffer));
+            }
+        }
+    }
+    out
+}
+
+/// `QueryImpl.TOO_MANY_UNION`, thrown by `AndImpl.convertToUnion`.
+#[derive(Debug)]
+struct TooManyUnion;
+
+/// A conversion's set.
+enum Members<'a> {
+    /// The set in iteration order; empty for "no union".
+    Kept(Vec<Key<'a>>),
+    /// More than [`MEMBER_LIMIT`] distinct elements.
+    Oversized,
+}
+
+/// A constraint of the conversion: one of the parsed tree, or an `AND`
+/// the conversion builds (Oak shares the children by reference).
+#[derive(Clone)]
+enum Node<'a> {
+    Tree(&'a Constraint),
+    And(Rc<NewAnd<'a>>),
+}
+
+/// A built `AndImpl` and its `hashCode()`.
+struct NewAnd<'a> {
+    items: Vec<Node<'a>>,
+    hash: i32,
+}
+
+impl<'a> Node<'a> {
+    /// The children of an `AND`, or `None`.
+    fn and_items(&self) -> Option<Vec<Node<'a>>> {
+        match self {
+            Self::Tree(Constraint::And(children)) => {
+                Some(children.iter().map(Node::Tree).collect())
+            }
+            Self::And(and) => Some(and.items.clone()),
+            Self::Tree(_) => None,
+        }
+    }
+
+    /// The children of a parsed `OR`, or `None`.
+    fn or_children(&self) -> Option<&'a [Constraint]> {
+        match self {
+            Self::Tree(Constraint::Or(children)) => Some(children),
+            _ => None,
+        }
+    }
+
+    /// The constraint the node stands for (`copyElementAndCheckReference`).
+    fn to_constraint(&self) -> Constraint {
+        match self {
+            Self::Tree(constraint) => (*constraint).clone(),
+            Self::And(and) => Constraint::And(and.items.iter().map(Node::to_constraint).collect()),
+        }
+    }
+
+    /// Oak's `equals`, with `self` the receiver.
+    fn equals(&self, other: &Self) -> bool {
+        match (self.and_items(), other.and_items()) {
+            (Some(mine), Some(theirs)) => {
+                mine.len() == theirs.len() && mine.iter().zip(&theirs).all(|(a, b)| a.equals(b))
+            }
+            (Some(_), None) | (None, Some(_)) => false,
+            (None, None) => match (self, other) {
+                (Self::Tree(mine), Self::Tree(theirs)) => mine.java_equals(theirs),
+                _ => false,
+            },
+        }
+    }
+}
+
+/// A set element: a node and its hash.
+#[derive(Clone)]
+struct Key<'a> {
+    node: Node<'a>,
+    hash: i32,
+}
+
+impl JavaHashed for Key<'_> {
+    fn java_hash_code(&self) -> i32 {
+        self.hash
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self.node.equals(&other.node)
+    }
+}
+
+/// `addToUnionList`'s target.
+struct Target<'a> {
+    set: JavaLinkedHashSet<Key<'a>>,
+    oversized: bool,
+}
+
+/// One `convertToUnion()` of a parsed constraint.
+struct Conversion<'s> {
+    settings: &'s Settings,
+    /// The parsed constraints' hashes, by address.
+    hashes: HashMap<*const Constraint, i32>,
+}
+
+impl Conversion<'_> {
+    /// `hashCode()` of a parsed constraint.
+    fn tree_hash(&mut self, constraint: &Constraint) -> i32 {
+        let address: *const Constraint = constraint;
+        if let Some(&hash) = self.hashes.get(&address) {
+            return hash;
+        }
+        let hash = match constraint {
+            Constraint::And(children) | Constraint::Or(children) => {
+                children.iter().fold(1i32, |hash, child| {
+                    hash.wrapping_mul(31).wrapping_add(self.tree_hash(child))
+                })
+            }
+            other => other.java_hash_code(),
+        };
+        self.hashes.insert(address, hash);
+        hash
+    }
+
+    fn key<'a>(&mut self, node: Node<'a>) -> Key<'a> {
+        let hash = match &node {
+            Node::Tree(constraint) => self.tree_hash(constraint),
+            Node::And(and) => and.hash,
+        };
+        Key { node, hash }
+    }
+
+    /// `new AndImpl(items)`.
+    fn new_and<'a>(&mut self, items: Vec<Node<'a>>) -> Node<'a> {
+        let mut hash = 1i32;
+        for item in &items {
+            let item_hash = match item {
+                Node::Tree(constraint) => self.tree_hash(constraint),
+                Node::And(and) => and.hash,
+            };
+            hash = hash.wrapping_mul(31).wrapping_add(item_hash);
+        }
+        Node::And(Rc::new(NewAnd { items, hash }))
+    }
+
+    /// `convertToUnion()` of a parsed constraint.
+    fn convert<'a>(&mut self, constraint: &'a Constraint) -> Result<Members<'a>, TooManyUnion> {
+        match constraint {
+            Constraint::Or(children) => self.convert_or(children),
+            Constraint::And(children) => self.convert_and(constraint, children),
+            _ => Ok(Members::Kept(Vec::new())),
+        }
+    }
+
+    /// `OrImpl.convertToUnion()`.
+    fn convert_or<'a>(&mut self, children: &'a [Constraint]) -> Result<Members<'a>, TooManyUnion> {
+        let mut result = GenericJavaHashSet::new();
+        let mut oversized = false;
+        for child in children {
+            let converted = self.convert(child)?;
+            if oversized {
+                continue;
+            }
+            match converted {
+                Members::Kept(members) if members.is_empty() => {
+                    result.insert(self.key(Node::Tree(child)));
+                }
+                Members::Kept(members) => {
+                    result.add_all(members);
+                }
+                Members::Oversized => oversized = true,
+            }
+            if result.len() > MEMBER_LIMIT {
+                oversized = true;
+            }
+            if oversized {
+                result = GenericJavaHashSet::new();
+            }
+        }
+        Ok(if oversized {
+            Members::Oversized
+        } else {
+            Members::Kept(result.into_keys().collect())
+        })
+    }
+
+    /// `AndImpl.convertToUnion()`.
+    fn convert_and<'a>(
+        &mut self,
+        this: &'a Constraint,
+        children: &'a [Constraint],
+    ) -> Result<Members<'a>, TooManyUnion> {
+        let mut union = JavaLinkedHashSet::new();
+        // `nonUnion`: only whether it holds exactly one element matters.
+        let mut non_union: Vec<Key<'a>> = Vec::new();
+        for child in children {
+            match self.convert(child)? {
+                Members::Kept(members) if members.is_empty() => {
+                    let key = self.key(Node::Tree(child));
+                    if non_union.len() < 2
+                        && !non_union
+                            .iter()
+                            .any(|old| old.hash == key.hash && key.java_equals(old))
+                    {
+                        non_union.push(key);
+                    }
+                }
+                Members::Kept(members) => {
+                    for member in members {
+                        union.insert(member);
+                    }
+                    if union.len() > self.settings.max_union {
+                        return Err(TooManyUnion);
+                    }
+                }
+                // More than `MAX_UNION` at once.
+                Members::Oversized => return Err(TooManyUnion),
+            }
+        }
+        if !union.is_empty() && non_union.len() == 1 {
+            let right = non_union.pop().expect("one element").node;
+            let result = union
+                .into_keys()
+                .map(|member| {
+                    let and = self.new_and(vec![member.node, right.clone()]);
+                    self.key(and)
+                })
+                .collect();
+            return Ok(Members::Kept(result));
+        }
+        if !self.settings.sql2_optimisation_2 {
+            return Ok(Members::Kept(Vec::new()));
+        }
+        let mut target = Target {
+            set: JavaLinkedHashSet::new(),
+            oversized: false,
+        };
+        self.add_to_union_list(Node::Tree(this), &mut target);
+        if target.oversized {
+            return Ok(Members::Oversized);
+        }
+        Ok(Members::Kept(if target.set.len() == 1 {
+            Vec::new()
+        } else {
+            target.set.into_keys().collect()
+        }))
+    }
+
+    /// `AndImpl.addToUnionList(target)` of the `AND` `this`.
+    fn add_to_union_list<'a>(&mut self, this: Node<'a>, target: &mut Target<'a>) {
+        if target.oversized {
+            return;
+        }
+        let and = self.pull_or_right(&this);
+        let items = and.and_items().expect("an AND");
+        let (last, first) = items.split_last().expect("an AND has children");
+        if let Some(children) = last.or_children() {
+            let mut seen = JavaLinkedHashSet::new();
+            for child in children {
+                // An equal child adds what the first one added.
+                if !seen.insert(self.key(Node::Tree(child))) {
+                    continue;
+                }
+                let mut members = first.to_vec();
+                members.push(Node::Tree(child));
+                let and = self.new_and(members);
+                self.add_to_union_list(and, target);
+                if target.oversized {
+                    return;
+                }
+            }
+            return;
+        }
+        let key = self.key(this);
+        target.set.insert(key);
+        if target.set.len() > MEMBER_LIMIT {
+            target.oversized = true;
+            target.set = JavaLinkedHashSet::new();
+        }
+    }
+
+    /// `AndImpl.pullOrRight()`: `this` when its last child is an `OR` or
+    /// no other `OR` is found; otherwise a new `AND` of the flattened
+    /// children (`getAllAndConditions`) with the first `OR` among all but
+    /// the last moved last.
+    fn pull_or_right<'a>(&mut self, this: &Node<'a>) -> Node<'a> {
+        let items = this.and_items().expect("an AND");
+        if items.last().and_then(Node::or_children).is_some() {
+            return this.clone();
+        }
+        let mut all = Vec::new();
+        let mut pending: Vec<Node<'a>> = items.into_iter().rev().collect();
+        while let Some(node) = pending.pop() {
+            match node.and_items() {
+                Some(nested) => pending.extend(nested.into_iter().rev()),
+                None => all.push(node),
+            }
+        }
+        let Some(position) = all[..all.len().saturating_sub(1)]
+            .iter()
+            .position(|node| node.or_children().is_some())
+        else {
+            return this.clone();
+        };
+        let or = all.remove(position);
+        all.push(or);
+        self.new_and(all)
+    }
+}

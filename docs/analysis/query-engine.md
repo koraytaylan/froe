@@ -214,7 +214,8 @@ union is built. The constraint conversion (`oak-core` `query/ast/`):
   own conversion if non-empty, else the operand itself. Iteration order is
   therefore Java `HashSet` order over `ConstraintImpl.hashCode() =
   toString().hashCode()` (equality is `toString()` equality, so textually equal
-  operands collapse).
+  operands collapse); `AndImpl`/`OrImpl`, `InImpl` and
+  `PropertyExistenceImpl`/`PropertyInexistenceImpl` hash otherwise (QL §10.4).
 * `AndImpl.convertToUnion()` — operands with a non-empty conversion are
   collected into a `LinkedHashSet` `union` (throwing past `MAX_UNION`), the
   rest into a `HashSet` `nonUnion`. If `union` is non-empty and `nonUnion` has

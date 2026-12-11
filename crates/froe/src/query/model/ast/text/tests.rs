@@ -554,14 +554,19 @@ fn statements() {
 // of the same texts, worked out independently.
 #[test]
 fn constraints_hash_by_text() {
-    assert_eq!(missing("s", "p").java_hash_code(), -1_909_017_188);
-    assert_eq!(exists("s", "p").java_hash_code(), 1_320_203_337);
+    // `PropertyExistenceImpl`/`PropertyInexistenceImpl` override it:
+    // `"s".hashCode() * 31 + "p".hashCode()` = 115 * 31 + 112, the same
+    // for both classes (the Oak 1.90.0 vectors of 1330 order the union
+    // members by it).
+    assert_eq!(missing("s", "p").java_hash_code(), 3677);
+    assert_eq!(exists("s", "p").java_hash_code(), 3677);
+    assert!(!missing("s", "p").java_equals(&exists("s", "p")));
     assert_eq!(property("s", "x").java_hash_code(), -1_756_809_481);
-    // `List.hashCode()` of the children.
+    // `List.hashCode()` of the children: (31 + 3677) * 31 + 3677.
     let and = Constraint::And(vec![missing("s", "p"), exists("s", "p")]);
-    assert_eq!(and.java_hash_code(), -2_024_753_682);
+    assert_eq!(and.java_hash_code(), 118_625);
     let or = Constraint::Or(vec![missing("s", "p"), exists("s", "p")]);
-    assert_eq!(or.java_hash_code(), -2_024_753_682);
+    assert_eq!(or.java_hash_code(), 118_625);
     // `InImpl`: its operand's hash.
     let within = Constraint::In {
         operand1: property("s", "x"),
@@ -625,11 +630,14 @@ fn dynamic_operand_keys() {
 // units, as `String.hashCode` does.
 #[test]
 fn hashes_run_over_utf16_units() {
-    let constraint = exists("s", "\u{1F600}");
-    let expected = "[s].[\u{1F600}] is not null"
-        .encode_utf16()
-        .fold(0i32, |hash, unit| {
+    let hash = |text: &str| {
+        text.encode_utf16().fold(0i32, |hash, unit| {
             hash.wrapping_mul(31).wrapping_add(i32::from(unit))
-        });
+        })
+    };
+    let constraint = exists("s", "\u{1F600}");
+    let expected = hash("s").wrapping_mul(31).wrapping_add(hash("\u{1F600}"));
     assert_eq!(constraint.java_hash_code(), expected);
+    let not = Constraint::Not(Box::new(exists("s", "\u{1F600}")));
+    assert_eq!(not.java_hash_code(), hash(&not.to_string()));
 }
