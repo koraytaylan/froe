@@ -91,6 +91,15 @@ public class NetProbe {
                         resolve(vectors, "fuzz/" + index, base, child);
                     }
                 }
+                case "uri-supplementary", "url-supplementary" -> {
+                    int from = Integer.parseInt(arguments[1], 16);
+                    int to = Integer.parseInt(arguments[2], 16);
+                    int step = Integer.parseInt(arguments[3]);
+                    vectors.metadata("range", arguments[1] + ".." + arguments[2] + " step " + step);
+                    supplementarySweep(vectors, mode.startsWith("uri"), from, to, step);
+                }
+                case "uri-lone" -> loneSurrogates(vectors, true);
+                case "url-lone" -> loneSurrogates(vectors, false);
                 case "url" -> urlHandPicked(vectors);
                 case "url-sweep" -> {
                     int from = Integer.parseInt(arguments[1], 16);
@@ -530,6 +539,63 @@ public class NetProbe {
             for (int context = 0; context < URL_CONTEXTS.length; context++) {
                 String text = String.format(URL_CONTEXTS[context], character);
                 url(vectors, "sweep/" + String.format("%04x", unit) + "/" + context, text);
+            }
+        }
+    }
+
+    // Supplementary code points (as surrogate pairs) and lone surrogates in
+    // host, user-info, path, query, fragment and IPv6 scope.
+    static final String[] URI_SUPPLEMENTARY_CONTEXTS = {
+        "//a%sb/", "//a%sb@h/", "/a%sb", "?a%sb", "#a%sb", "//[::1%%a%sb]/", "s://h:1/%s?%s#%s"
+    };
+    static final String[] URL_SUPPLEMENTARY_CONTEXTS = {
+        "http://a%sb/", "http://a%sb@h/", "file:/a%sb", "file:/x?a%sb", "file:/x#a%sb",
+        "http://[::1%%a%sb]/", "http://u@a%sb@h/"
+    };
+
+    static void supplementarySweep(Vectors vectors, boolean isUri, int from, int to, int step) {
+        String[] contexts = isUri ? URI_SUPPLEMENTARY_CONTEXTS : URL_SUPPLEMENTARY_CONTEXTS;
+        for (int codePoint = from; codePoint <= to; codePoint += step) {
+            String character = new String(Character.toChars(codePoint));
+            for (int context = 0; context < contexts.length; context++) {
+                String text = String.format(contexts[context], character, character, character);
+                String id = "supp/" + Integer.toHexString(codePoint) + "/" + context;
+                if (isUri) {
+                    uri(vectors, id, text);
+                } else {
+                    url(vectors, id, text);
+                }
+            }
+        }
+    }
+
+    static void loneSurrogates(Vectors vectors, boolean isUri) {
+        List<String> pieces = new ArrayList<>();
+        for (int unit = 0xD800; unit <= 0xDFFF; unit++) {
+            pieces.add(String.valueOf((char) unit));
+        }
+        int[] highs = {0xD800, 0xD83D, 0xDB7F, 0xDB80, 0xDBFF};
+        int[] lows = {0xDC00, 0xDE00, 0xDFFF};
+        for (int high : highs) {
+            for (int low : lows) {
+                pieces.add("" + (char) low + (char) high);
+                pieces.add("" + (char) high + (char) high);
+                pieces.add("" + (char) low + (char) low);
+                pieces.add("" + (char) high + "a" + (char) low);
+                pieces.add("" + (char) high + (char) low + (char) low);
+                pieces.add("" + (char) high + (char) high + (char) low);
+            }
+        }
+        String[] contexts = isUri ? URI_SUPPLEMENTARY_CONTEXTS : URL_SUPPLEMENTARY_CONTEXTS;
+        for (int piece = 0; piece < pieces.size(); piece++) {
+            for (int context = 0; context < contexts.length; context++) {
+                String text = String.format(contexts[context], pieces.get(piece), pieces.get(piece), pieces.get(piece));
+                String id = "lone/" + piece + "/" + context;
+                if (isUri) {
+                    uri(vectors, id, text);
+                } else {
+                    url(vectors, id, text);
+                }
             }
         }
     }

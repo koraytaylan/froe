@@ -135,8 +135,8 @@ struct Lines<'a> {
     terminator: Option<usize>,
 }
 
-/// `BufferedReader`'s fill, and so `StreamDecoder`'s read: 8192 chars,
-/// one byte each.
+/// `BufferedReader`'s fill (its default buffer size), and so the
+/// `InputStreamReader` read under it: 8192 chars, one byte each.
 const FILL: usize = 8192;
 
 impl<'a> Lines<'a> {

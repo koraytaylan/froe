@@ -325,8 +325,9 @@ impl Decimal {
         })
     }
 
-    /// `BigDecimal.parseExp`: a sign, then at most ten digits once leading
-    /// zeros beyond that are skipped.
+    /// The exponent `new BigDecimal(String)` accepts (observed, as
+    /// `crate::java_number`'s probes pin it): a sign, then at most ten
+    /// digits once leading zeros beyond that are skipped.
     fn parse_exponent(text: &str) -> Option<i64> {
         let negative = text.starts_with('-');
         let digits = text.strip_prefix(['+', '-']).unwrap_or(text);

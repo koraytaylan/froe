@@ -58,12 +58,14 @@ crate reproduces the exact Java behaviour.
 | R21 | Collation rule pre-normalisation | `collation/quotation.rs` | 456 | `NormalizerImpl` (single-quotation decomposition) | GPLv2+CE + IBM/ICU | same | same | no | spec-java-collator |
 | R22 | Collation tables | `collation/tables.rs` | 434 | `RBTableBuilder`, `RBCollationTables`, `UCompactIntArray`, `ComposedCharIter` | GPLv2+CE + Taligent/IBM | same | same | no | spec-java-collator |
 | R23 | Collation elements and keys | `collation/elements.rs` | 246 | `CollationElementIterator`, `RuleBasedCollator` | GPLv2+CE + Taligent/IBM | same | same | no | spec-java-collator |
+| R23b | Collation key building (found in the WP9 review, 2026-12-11; the file was taken as Lucene-side and kept) | `collation/collator.rs` `Collator::key` (the level runs, ignorable offsets, French reversal and level assembly) | ~55 | `RuleBasedCollator` (collation keys) | GPLv2+CE + Taligent/IBM | `collationKey` filter | `collation.*` vectors, `wp9-collator/collator-hand.tsv.gz` | no | spec-java-collator §6.2 |
 | R24 | Collation NFD/NFKD | `collation/normalizer.rs` | 240 | `NormalizerBase` | GPLv2+CE + IBM/ICU | same | same | yes: `unicode-normalization` / `icu_normalizer` pinned to Unicode 15.0 | spec-java-normalizer |
 | R25 | Thai dictionary break iterator | `LA/custom/filters/thai/breaker.rs`, `thai/tables.rs` | 445 + 343 | `RuleBasedBreakIterator`, `DictionaryBasedBreakIterator`, `BreakDictionary`, `CompactByteArray`, `SupplementaryCharacterData` | GPLv2+CE + Taligent/IBM | `thaiword`, `ThaiAnalyzer`, final sigma | `thai.*`, `lucene-language/thai/data.z`, `lower-case-sigma.vectors.txt` | no (UAX #29 differs) | spec-java-breakiterator |
 | R26 | Base word break iterator (2nd port) | `LA/language/stemmers/word_breaks.rs` | 286 | `RuleBasedBreakIterator`, `StringCharacterIterator` | GPLv2+CE + Taligent/IBM | stemmers, Hunspell lower-casing | stemmers `data.z` | no | spec-java-breakiterator |
 | R27 | Locale lower-casing, JDK final sigma | `LA/language/stemmers/jvm.rs`, `LA/custom/analyzers/legacy/lower_case.rs`, `to_lower_case_root` in `LA/language/hunspell/text.rs` | ~340 | `ConditionalSpecialCasing`, `StringUTF16.toLowerCase` | GPLv2+CE | stemmers, legacy French/Dutch, Hunspell | `lower-case-sigma.vectors.txt` | no | spec-java-string-character |
 | R28 | Factory number parsing | `LA/custom/java.rs` (`parse_int`) | ~60 of 260 | `Integer.parseInt` | GPLv2+CE | analysis factory arguments | `construction.*` vectors | small | spec-java-string-character, spec-java-number-text |
 | R29 | Other `parseInt` copies | `tika/jlang/mod.rs` (`parse_int`), `java/numbers.rs` (`parse_java_i32`) | ~70 | `Integer.parseInt` | GPLv2+CE | FLV, ID3v2, GC journal, manifest, ISO 8601 | caller tests | small | spec-java-number-text |
+| R29b | Hexadecimal `parseInt` copy (found in the kept-file audit, 2026-12-11) | `LA/custom/char_filters/mapping_rules.rs` `parse_hexadecimal` | ~24 | `Integer.parseInt(s, 16)` | GPLv2+CE | `MappingCharFilter` rules (`\uXXXX`) | `mapping` analysis vectors | small (or call `crate::java_number`) | spec-java-number-text |
 | R30 | Bidi engine | `tika/pdf/text/bidi/{mod,explicit,implicit,brackets}.rs` | ~1630 | `jdk.internal.icu.text.BidiBase`, `BidiLine` | GPLv2+CE + IBM/ICU | `PDFTextStripper.handleDirection` | `bidi/tests.rs`, `bidi-vectors.txt` | likely: `unicode-bidi` (to be verified differentially), or port upstream ICU4J (Unicode licence) | spec-java-bidi |
 | R31 | `Date.toString` | `tika/jlang/date.rs` | 144 | `Date`, `JulianCalendar`, `BaseCalendar` | GPLv2+CE | FLV AMF | `date.rs` tests | no | spec-java-legacy-datetime |
 | R32 | `GregorianCalendar` | `tika/javatime/calendar.rs` | 413 | `GregorianCalendar`, `Calendar`, `CalendarBuilder`, `JulianCalendar`, `BaseCalendar` | GPLv2+CE + Taligent/IBM | PDF/XMP dates, `simple_date` | in-file tests, `pdfbox-dates.txt`, `jempbox-dates.txt`, `pdf-xmp/dates.txt` | no | spec-java-legacy-datetime |
@@ -93,8 +95,10 @@ crate reproduces the exact Java behaviour.
 | R54 | SMF (MIDI) reader | `tika/midi/smf.rs` | 425 | `StandardMidiFileReader`, `Track`, `Sequence`, `MetaMessage` | GPLv2+CE | MIDI, audio | `tika_midi_tests.rs` + `midi.zip` (563) | no | spec-java-sound |
 | R55 | RIFF audio readers | `tika/audio/riff.rs` | 370 | `RIFFReader`, `WaveExtensibleFileReader`, `WaveFloatFileReader` | GPLv2+CE | audio | `tika_audio_tests.rs` + `audio.zip` (581) | no | spec-java-sound |
 | R56 | WAVE/AU/AIFF readers | `tika/audio/sun.rs` | 270 | `WaveFileReader`, `AuFileReader`, `AiffFileReader`, `SunFileReader` | GPLv2+CE | audio | same | no | spec-java-sound |
+| R57 | `Properties.load` key/value split (found in the kept-file audit, 2026-12-11) | `java/properties.rs` `split_java_property` | ~38 | `Properties.load` | GPLv2+CE | `store/manifest.rs`, `index/lucene/layout.rs` | `java/properties.rs` tests and the callers' tests | no | the `Properties.load(Reader)` Javadoc (key, separator and whitespace rules); probe edge cases first |
+| R58 | `Random.nextInt(bound)` body (found in the kept-file audit, 2026-12-11) | `java/random.rs` `JavaRandom::next_int`; the private copy in `tika/pdf/text/bidi/tests.rs` | ~20 + ~20 | `Random.nextInt(int)` | GPLv2+CE | approximate counter, bidi test vectors | `approximate_counter` tests, bidi vector regeneration | no | spec-java-random (the `@implSpec` procedure of `nextInt(int)`) |
 
-**Total to rewrite: about 30,000 lines in 56 entries.** By area:
+**Total to rewrite: about 30,000 lines in 56 entries** (plus the later-found R23b, R29b, R35b, R41b, R57 and R58, a few hundred lines). By area:
 
 | Area | ~lines |
 |---|---|
@@ -120,9 +124,9 @@ crate reproduces the exact Java behaviour.
 | Xerces-reader half of decoding | `HX/decode.rs` (Xerces readers) | ~450 | Xerces `impl/io` | Apache-2.0 | Keep. The JDK seam goes through R16/R17. |
 | `NFC` for `(?c)` | `regex/normalization.rs` | 100 | UAX #15 over dumped tables | public | independent |
 | Unicode table glue | `regex/unicode/mod.rs`, `names.rs` | 306 | — | — | independent; review after the rewrite |
-| Hand-matched fixed patterns | `LA/custom/char_filters/mapping_rules.rs`, `tika/htmlcharset/mod.rs`, `tika/detect/regex.rs` | ~750 | Lucene/Tika patterns, public regex semantics | Apache-2.0 | independent |
+| Hand-matched fixed patterns | `LA/custom/char_filters/mapping_rules.rs`, `tika/htmlcharset/mod.rs`, `tika/detect/regex.rs` | ~750 | Lucene/Tika patterns, public regex semantics | Apache-2.0 | independent, except `mapping_rules.rs` `parse_hexadecimal` (R29b) |
 | `String.hashCode`, MapRecord hash | `hashing.rs` | 154 | Javadoc formula; Oak | — | independent |
-| `java.util.Random` | `java/random.rs`; `JavaRandom` in `tika/pdf/text/bidi/tests.rs` | 125 | LCG published in the `Random` Javadoc | — | independent. `approximate_counter.rs` used to return 0 for bound ≤ 1 without drawing; **fixed (WP-L)**, `nextInt(1)` now consumes a draw as Java's does. |
+| `java.util.Random` | `java/random.rs`; `JavaRandom` in `tika/pdf/text/bidi/tests.rs` | 125 | LCG published in the `Random` Javadoc | — | independent, except `next_int` and its test copy (R58). `approximate_counter.rs` used to return 0 for bound ≤ 1 without drawing; **fixed (WP-L)**, `nextInt(1)` now consumes a draw as Java's does. |
 | HashMap `toString` / closed-form order | `tika/flv/amf.rs`, `LA/custom/arguments.rs`, test spread helpers | small | Javadoc formats, probe facts | — | independent; could reuse the new collections module |
 | `Double.toString` (segment store) | `content/property.rs` `double_to_text` | 100 | Javadoc (JDK 19+) rule over Rust shortest digits | — | independent; agrees with Java |
 | `Float`/`Double.toString` in Tika | `tika/javanum/mod.rs`, `tika/pdf/cos.rs` `java_float_string`, `tika/jlang/mod.rs` | ~600 | Javadoc | — | independent. The two latent subnormal bugs are **fixed (WP-L)**: `javanum` and `cos.rs` now delegate to `jlang`, tested against the image for float bits 1–80 and double bits 1–30. |
@@ -130,10 +134,10 @@ crate reproduces the exact Java behaviour.
 | Calendar helpers | `tika/javatime/mod.rs` | 155 | Hinnant `civil_from_days` (public domain) | — | independent |
 | Jackrabbit ISO 8601 | `java/iso8601.rs` | 314 | jcr-commons | Apache-2.0 | permissive port |
 | PDFBox / jempbox dates | `tika/pdf/extract/dates.rs`, `xmp/date.rs` | 578 | PDFBox, jempbox | Apache-2.0 | Rewire to the new calendar API. |
-| `Properties.load` | `java/properties.rs` | 199 | Javadoc grammar (restructured) | — | Keep. Comment scrubbed (WP-L). |
+| `Properties.load` | `java/properties.rs` | 199 | Javadoc grammar (restructured) | — | Keep, except `split_java_property` (R57; kept-file audit, 2026-12-11). Comment scrubbed (WP-L). |
 | `URLEncoder` | `java/url_encoder.rs` | 232 | Javadoc rules + vectors | — | Keep. Comment scrubbed (WP-L). |
 | Charset seams | `tika/charsets.rs`, `LA/custom/charsets/mod.rs`, `tika/pdf/extract/utf8.rs`, `LA/language/hunspell/charset.rs` | ~450 | API use | — | independent |
-| Charset table loader | `java_charset/tables.rs` | 270 | froe format, but keyed by JDK private field paths | — | Replace together with the table regeneration (spec-java-charsets §4.2). |
+| Charset table loader | `java_charset/tables.rs` | 270 | froe format, but keyed by JDK private field paths | — | **Done:** retired in WP4b; the clean-room `java_charset/table.rs` reads the probe-generated tables (spec-java-charsets §4.2). |
 | CRC-32, MD5, SHA-256, SHA-384/512 | `checksum.rs`, `md5.rs`, `sha256.rs`, `tika/pdf/crypt/sha512.rs` | ~900 | RFC 1952, RFC 1321, FIPS 180-4 | — | independent |
 | AES / JCE behaviour | `tika/pdf/crypt/aes.rs` | 520 | FIPS-197 cipher; padding hold-back and exception texts are JDK facts | — | Keep. `CipherCore` comments rewritten as observable behaviour (WP-L); re-establish the facts by the probes in spec-java-crypto. |
 | JCA algorithm-name lists | `DIGEST_ALGORITHMS`, `PBKDF2_ALGORITHMS` in `writer/content_edit/users/validators.rs` | ~60 | hand-transcribed from `SunEntries`/`KnownOIDs`/`SunJCE` | facts | Keep as data. **Checked (WP-L):** both lists equal what the image's public JCA API reports (`Security.getProviders()` services plus `Alg.Alias.*` keys); comments re-cited to that probe. |
@@ -156,7 +160,7 @@ through the public API when the consuming module is rewritten.
   * *(Deleted by WP8: `LA/language/stemmers/data/jvm-characters.tsv`; the stemmers read `src/java/unicode/` through `crate::java`.)*
 * Break iteration and collation:
   * *(Deleted by WP8: `LA/language/stemmers/data/jvm-word-breaks.tsv`, `LA/custom/data/jdk/WordBreakIteratorData`, `LA/custom/data/jdk/thai/{WordBreakIteratorData_th,thai_dict}`; replaced by the black-box model data `src/java/break_iterator/word-break.txt` and the word list `thai-words.txt`.)*
-  * `LA/custom/data/jdk/collation-rules.txt` (can be re-dumped via public `RuleBasedCollator.getRules()`).
+  * *(Replaced by WP9: `LA/custom/data/jdk/collation-rules.txt` is now `collation-rules.tsv`, re-dumped through the public `RuleBasedCollator.getRules()` by `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java data`.)*
 * Bidi and PDF Unicode: `tika/pdf/text/bidi/tables.rs`; `tika/pdf/font_data/unicode/*.rs` (+ `tika/pdf/text/unicode.rs` accessor).
 * Time zones:
   * `tika/javatime/zones.txt` (IANA tzdb; R: dumped by reflection, the layout mirrors `ZoneInfo`).
@@ -222,7 +226,7 @@ Extracted from JDK source:
 
 Dirty-room tools (generators that reflect on JDK internals). These must not be handed to implementers; their outputs are data:
 
-* `scripts/GenerateRegexTables.java`
+* `scripts/GenerateRegexTables.java` (deleted after WP7 landed: the clean-room engine reads its own probe-dumped tables in `regex/data/`, and the generator's old `regex/unicode/` outputs are gone)
 * `tests/fixtures/java_charset/GenerateCharsetTables.java` (deleted after the WP4b review, with the Hunspell `CharsetTries.java` and `pack_charsets.py`)
 * `CollationData.java`, `StemmersJudge.java` (its reflective `tables` and `breaks` modes removed after the WP8 review), `ThaiJudge.java`; `ThaiBreakData.java` and `WordBreakData.java` were deleted after the WP8 review (the public-API sigma vectors moved to `SigmaVectors.java`)
 * `TzDump.java`, `ZoneNames.java`
@@ -278,7 +282,7 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
 6. **Latent bugs found during the analysis (confirmed against the image):**
    * *(Fixed in WP-L.)* `tika/javanum` `float_to_string` mis-renders the float subnormals with bits 21, 29 and 71 (`3.0E-44`; Java prints `2.9E-44`).
    * *(Fixed in WP-L.)* `tika/pdf/cos.rs` `java_float_string` mis-renders all nine tiny subnormals (`Float.MIN_VALUE` comes out as `1.0E-45`, Java prints `1.4E-45`).
-   * A malformed UTF-8 zip entry name raises `IllegalArgumentException: malformed input off : 0, length : 1` in Java. froe reports `MalformedInputException`; the tests compare the class only. *(Lives in R14; left to the rewrite. spec-java-zip §3.1 now carries a probed table of offsets and lengths, and §10 requires it.)*
+   * *(Fixed in WP6: the class and message match, checked by `wp6-zip/names.tsv.gz`.)* A malformed UTF-8 zip entry name raises `IllegalArgumentException: malformed input off : 0, length : 1` in Java. froe reports `MalformedInputException`; the tests compare the class only. *(Lives in R14; left to the rewrite. spec-java-zip §3.1 now carries a probed table of offsets and lengths, and §10 requires it.)*
    * *(Fixed in WP-L, test replaced by probed vectors.)* `Properties.store` rendering in `index/lucene/layout.rs` writes U+007F–U+00FF raw, where the JDK escapes them as `\uXXXX`. A layout test asserts the non-JDK form.
    * froe reads `.properties`/manifest files as UTF-8 (`load(InputStream)` is ISO-8859-1).
    * The hyphenation XML reader enforces only the name limit, not the `jdk.xml` entity-expansion/size limits (which apply even without secure processing). An expansion bomb behaves differently.
@@ -294,3 +298,19 @@ Tests whose comments or identifiers restate JDK internals (the vectors stay; imp
    * Thai dictionary segmentation.
 
    For each of these the owner may need to accept residual divergence on adversarial inputs.
+9. **Kept-file audit (dirty-room analyst, 2026-12-11).** After the WP9 review found
+   JDK-derived key building in a file kept as Lucene-side (R23b), every kept file next to
+   or called by an R-entry area was checked. The check covered the Lucene analysis tree,
+   the Tika tree outside the R-rows, `java/`, `java_number/`, the hashes and the writer's
+   Java helpers.
+   * **Method.** Each file's history was read; 429 of the files came in with a single
+     import commit, so history alone decides little. Each file was matched against the
+     non-public member names of the OpenJDK 21.0.10 sources. Every function that
+     reproduces JDK behaviour was compared with the JDK method it models.
+   * **Three small regions are JDK-derived:** R29b, R57 and R58 (§1), about 100 lines.
+   * **Comments only:** 22 comments in kept files that named JDK-internal classes or
+     methods were neutralised.
+   * **Everything else is clean:** it follows Lucene, Tika, PDFBox, Oak, Jackrabbit or
+     Felix code, public standards, the Javadoc or probe data. The `Integer.parseInt`
+     copies in `tika/javanum/mod.rs` and `tika/odf/support.rs` are independent in
+     structure, so they are not R-entries.

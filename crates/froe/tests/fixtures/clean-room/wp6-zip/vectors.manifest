@@ -1,0 +1,12 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE        OUTPUT                                    ARGS
+ZipProbe.java  zip.tsv.gz                                zip
+ZipProbe.java  names.tsv.gz                              names
+ZipProbe.java  inflater.tsv.gz                           inflater
+ZipProbe.java  deflater.tsv.gz                           deflater
+ZipProbe.java  buffered.tsv.gz                           buffered
+ZipProbe.java  zip-fuzz-seed-20261211.tsv.gz             zip-fuzz 20261211 2500
+ZipProbe.java  inflater-fuzz-seed-20261211.tsv.gz        inflater-fuzz 20261211 4000
+ZipProbe.java  deflater-fuzz-seed-20261211.tsv.gz        deflater-fuzz 20261211 3000
+ZipProbe.java  buffered-fuzz-seed-20261211.tsv.gz        buffered-fuzz 20261211 5000

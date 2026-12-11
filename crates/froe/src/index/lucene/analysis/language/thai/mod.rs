@@ -7,10 +7,9 @@
 //! the running JVM and emits one token per segment — every segment,
 //! spaces and punctuation included, since the filter keeps them all. In
 //! the pinned image (Temurin 21.0.10+7, `jdk.localedata` present) that
-//! iterator is `sun.text.DictionaryBasedBreakIterator` over
-//! `WordBreakIteratorData_th` and `thai_dict`; the crate carries one port
-//! of it, `custom`'s `ThaiWordBreaker`, over those files embedded byte
-//! for byte (provenance in the specification), so `DBBI_AVAILABLE` is
+//! iterator is the JDK's dictionary-based Thai word iterator; the crate
+//! carries one model of it, `crate::java::break_iterator` (clean-room,
+//! spec-java-breakiterator), so `DBBI_AVAILABLE` is
 //! true and the filter never refuses.
 //!
 //! The first segment keeps the token's attributes, increment included;

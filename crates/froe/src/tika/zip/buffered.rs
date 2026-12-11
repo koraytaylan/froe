@@ -1,255 +1,340 @@
-//! The `TikaInputStream` a container hands a zip entry's parser: a
-//! `BufferedInputStream` (8 KiB to start) over the `ZipInputStream`, as the
-//! JDK 21 class reads, marks, resets and refills it.
+//! `java.io.BufferedInputStream`, and the one a `TikaInputStream` puts over
+//! a zip entry ([`BufferedEntry`]).
 //!
-//! The entry's data is known (`bytes`), and so is where the inflater ran
-//! out of input (`fills`: the output so far at each `InflaterInputStream`
-//! fill), which bounds what one read of the zip stream delivers: what the
-//! input it holds inflates to, up to the request. A stored entry's read
-//! gets all it asks for. Past the data a read returns `-1`, or throws where
-//! the entry's end does (a bad CRC or size).
+//! Spec: `docs/clean-room/spec-java-zip.md` §4. Public reference: the Java
+//! SE 21 Javadoc of `BufferedInputStream` (mark and reset, `read(byte[],
+//! int, int)` repeating reads of the source until the request is met, the
+//! source ends or its `available()` is 0). The fill, compaction and growth
+//! rules below were checked against the `wp6-zip` `buffered` probes, which
+//! log every request the stream makes of a scripted source. Written
+//! clean-room; no JDK or prior-port source consulted.
 
-/// The `IOException` a read of the zip stream threw (or `reset` found the
-/// mark gone).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Threw;
+use super::{IO_EXCEPTION, ZipError};
 
-/// The zip stream beneath the buffer, from one entry's point of view.
-struct ZipSource<'a> {
-    length: usize,
-    fills: &'a [u64],
-    throws: bool,
-    delivered: usize,
-    /// `entryEOF`: a read returned `-1`.
-    eof: bool,
+/// What a [`Buffered`] stream reads from.
+pub(super) trait Source {
+    /// `read(buffer, 0, buffer.len())`: `None` at the end.
+    fn read(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError>;
+    /// `available()`.
+    fn available(&mut self) -> usize;
+    /// `skip(count)` (only the probe replay calls `BufferedInputStream.skip`).
+    #[cfg(test)]
+    fn skip(&mut self, count: u64) -> u64;
 }
 
-impl ZipSource<'_> {
-    /// `ZipInputStream.read(b, off, len)`: `None` for `-1`.
-    fn read(&mut self, len: usize) -> Result<Option<usize>, Threw> {
-        if self.delivered >= self.length {
-            if self.throws {
-                return Err(Threw);
-            }
-            self.eof = true;
-            return Ok(None);
-        }
-        let delivered = self.delivered as u64;
-        let next = self
-            .fills
-            .iter()
-            .copied()
-            .find(|&fill| fill > delivered)
-            .map_or(self.length, |fill| (fill as usize).min(self.length));
-        let count = len.min(next - self.delivered);
-        self.delivered += count;
-        Ok(Some(count))
-    }
-
-    /// `ZipInputStream.available()`: 1 until a read returned `-1`.
-    fn available(&self) -> usize {
-        usize::from(!self.eof)
-    }
-}
-
-/// `BufferedInputStream` over the zip stream, with `TikaInputStream`'s
-/// `skip`. Positions are offsets into the entry's data: the buffer's
-/// `count` bytes start at `start`, and always end where the zip stream
-/// stands.
-pub(crate) struct BufferedEntry<'a> {
-    source: ZipSource<'a>,
-    capacity: usize,
-    start: usize,
+/// A `BufferedInputStream` over `S`.
+pub(super) struct Buffered<S> {
+    pub(super) source: S,
+    buffer: Vec<u8>,
+    /// Valid bytes in `buffer`.
     count: usize,
-    pos: usize,
-    markpos: Option<usize>,
-    marklimit: usize,
+    /// The next byte to deliver.
+    position: usize,
+    /// The marked position, if a mark is set.
+    mark: Option<usize>,
+    mark_limit: usize,
 }
 
-impl<'a> BufferedEntry<'a> {
-    /// `TikaInputStream.get(new CloseShieldInputStream(zip))` over an entry
-    /// of `length` bytes that `fills` bounds and that ends in a throw where
-    /// `throws`.
-    pub(crate) fn new(length: usize, fills: &'a [u64], throws: bool) -> Self {
+impl<S: Source> Buffered<S> {
+    /// `new BufferedInputStream(source, size)`.
+    pub(super) fn new(source: S, size: usize) -> Self {
         Self {
-            source: ZipSource {
-                length,
-                fills,
-                throws,
-                delivered: 0,
-                eof: false,
-            },
-            capacity: 8192,
-            start: 0,
+            source,
+            buffer: vec![0; size],
             count: 0,
-            pos: 0,
-            markpos: None,
-            marklimit: 0,
+            position: 0,
+            mark: None,
+            mark_limit: 0,
         }
     }
 
-    /// The offset in the entry's data the next read starts at.
-    pub(crate) fn position(&self) -> usize {
-        self.start + self.pos
-    }
-
-    /// `fill()`.
-    fn fill(&mut self) -> Result<(), Threw> {
-        match self.markpos {
-            None => self.pos = 0,
-            Some(markpos) if self.pos >= self.capacity => {
-                if markpos > 0 {
-                    self.start += markpos;
-                    self.pos -= markpos;
-                    self.markpos = Some(0);
-                } else if self.capacity >= self.marklimit {
-                    self.markpos = None;
-                    self.pos = 0;
+    /// Reads more of the source into the buffer, keeping a marked region
+    /// within its limit.
+    fn fill(&mut self) -> Result<(), ZipError> {
+        match self.mark {
+            None => self.position = 0,
+            Some(mark) if self.position >= self.buffer.len() => {
+                if mark > 0 {
+                    self.buffer.copy_within(mark..self.position, 0);
+                    self.position -= mark;
+                    self.mark = Some(0);
+                } else if self.buffer.len() >= self.mark_limit {
+                    self.mark = None;
+                    self.position = 0;
                 } else {
-                    // `ArraysSupport.newLength(pos, 1, pos)`, capped.
-                    self.capacity = (self.pos * 2).min(self.marklimit);
+                    let grown = (self.position * 2).min(self.mark_limit);
+                    self.buffer.resize(grown, 0);
                 }
             }
             Some(_) => {}
         }
-        self.count = self.pos;
-        self.start = self.source.delivered - self.count;
-        if let Some(count) = self.source.read(self.capacity - self.pos)? {
-            self.count += count;
+        self.count = self.position;
+        let start = self.position;
+        if let Some(read) = self.source.read(&mut self.buffer[start..])?
+            && read > 0
+        {
+            self.count = start + read;
         }
         Ok(())
     }
 
-    /// `read1(b, off, len)`: `None` for `-1`.
-    fn read1(&mut self, len: usize) -> Result<Option<usize>, Threw> {
-        if self.count <= self.pos {
-            if len >= self.capacity && self.markpos.is_none() {
-                // The buffer is bypassed and left empty.
-                let read = self.source.read(len)?;
-                self.start = self.source.delivered;
-                self.count = 0;
-                self.pos = 0;
-                return Ok(read);
-            }
+    /// `read()`: the next byte, `None` at the end.
+    #[cfg(test)]
+    pub(super) fn read_byte(&mut self) -> Result<Option<u8>, ZipError> {
+        if self.position >= self.count {
             self.fill()?;
-            if self.count <= self.pos {
+            if self.position >= self.count {
                 return Ok(None);
             }
         }
-        let count = (self.count - self.pos).min(len);
-        self.pos += count;
+        let byte = self.buffer[self.position];
+        self.position += 1;
+        Ok(Some(byte))
+    }
+
+    /// One pass: buffered bytes, else one fill (or, with no mark and a
+    /// request as large as the buffer, one read straight from the source).
+    fn read_once(&mut self, output: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        if self.position >= self.count {
+            if output.len() >= self.buffer.len() && self.mark.is_none() {
+                return self.source.read(output);
+            }
+            self.fill()?;
+            if self.position >= self.count {
+                return Ok(None);
+            }
+        }
+        let count = output.len().min(self.count - self.position);
+        output[..count].copy_from_slice(&self.buffer[self.position..self.position + count]);
+        self.position += count;
         Ok(Some(count))
     }
 
-    /// `read(b, off, len)` with `len > 0`: what it returns (`None` for
-    /// `-1`), or its throw. The bytes it read are the entry's from
-    /// [`Self::position`] as it stood.
-    pub(crate) fn read(&mut self, len: usize) -> Result<Option<usize>, Threw> {
+    /// `read(output, 0, output.len())`.
+    pub(super) fn read(&mut self, output: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        if output.is_empty() {
+            return Ok(Some(0));
+        }
         let mut total = 0;
         loop {
-            match self.read1(len - total)? {
-                None => return Ok((total > 0).then_some(total)),
-                Some(count) => total += count,
+            match self.read_once(&mut output[total..])? {
+                Some(count) if count > 0 => total += count,
+                other => return Ok(if total == 0 { other } else { Some(total) }),
             }
-            if total >= len || self.source.available() == 0 {
+            if total >= output.len() || self.source.available() == 0 {
                 return Ok(Some(total));
             }
         }
     }
 
+    /// `skip(count)`.
+    #[cfg(test)]
+    pub(super) fn skip(&mut self, count: u64) -> Result<u64, ZipError> {
+        if count == 0 {
+            return Ok(0);
+        }
+        if self.position >= self.count {
+            if self.mark.is_none() {
+                return Ok(self.source.skip(count));
+            }
+            self.fill()?;
+            if self.position >= self.count {
+                return Ok(0);
+            }
+        }
+        let skipped = count.min((self.count - self.position) as u64);
+        self.position += skipped as usize;
+        Ok(skipped)
+    }
+
     /// `available()`.
-    pub(crate) fn available(&self) -> usize {
-        self.count - self.pos + self.source.available()
+    pub(super) fn available(&mut self) -> usize {
+        let buffered = self.count - self.position;
+        buffered
+            .saturating_add(self.source.available())
+            .min(i32::MAX as usize)
     }
 
-    /// `mark(readlimit)`.
-    pub(crate) fn mark(&mut self, limit: usize) {
-        self.marklimit = limit;
-        self.markpos = Some(self.pos);
+    /// `mark(limit)`.
+    pub(super) fn mark(&mut self, limit: usize) {
+        self.mark_limit = limit;
+        self.mark = Some(self.position);
     }
 
-    /// `reset()`: the `IOException` of a mark that is gone.
-    pub(crate) fn reset(&mut self) -> Result<(), Threw> {
-        let markpos = self.markpos.ok_or(Threw)?;
-        self.pos = markpos;
+    /// `reset()`.
+    pub(super) fn reset(&mut self) -> Result<(), ZipError> {
+        let Some(mark) = self.mark else {
+            return Err(ZipError::new(IO_EXCEPTION, "Resetting to invalid mark"));
+        };
+        self.position = mark;
         Ok(())
     }
 
-    /// `TikaInputStream.skip(n)`: `IOUtils.skip` reads 4 KiB at a time.
-    pub(crate) fn skip(&mut self, n: usize) -> Result<usize, Threw> {
-        let mut remain = n;
-        while remain > 0 {
-            match self.read(remain.min(4096))? {
-                None => break,
-                Some(count) => remain -= count,
-            }
-        }
-        Ok(n - remain)
-    }
-
-    /// The type detector's look at the first 64 KiB (`mark`, the reads of
-    /// `readMagicHeader`, `reset`), as `TikaInputStream` takes it first.
-    pub(crate) fn detect(&mut self) -> Result<(), Threw> {
-        const PREFIX: usize = 64 * 1024;
-        self.mark(PREFIX);
-        let mut total = 0;
-        while total < PREFIX {
-            match self.read(PREFIX - total)? {
-                None => break,
-                Some(count) => total += count,
-            }
-        }
-        self.reset()
+    /// Bytes read from the source and not yet delivered.
+    fn buffered(&self) -> usize {
+        self.count - self.position
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{BufferedEntry, Threw};
+/// A read of a [`BufferedEntry`] threw: the entry's data ends in an
+/// exception, or a reset found no valid mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Threw;
 
-    #[test]
-    fn the_detector_fills_the_buffer_and_rewinds() {
-        let mut stream = BufferedEntry::new(100_000, &[], false);
-        stream.detect().expect("detect");
-        assert_eq!(stream.position(), 0);
-        assert_eq!(stream.available(), 65_536 + 1);
-        // A read past the buffer refills it from the zip stream.
-        assert_eq!(stream.read(70_000), Ok(Some(70_000)));
-        assert_eq!(stream.position(), 70_000);
-        assert_eq!(stream.read(40_000), Ok(Some(30_000)));
-        assert_eq!(stream.read(1), Ok(None));
-        assert_eq!(stream.available(), 0);
+/// A zip entry's data as the zip stream delivers it: a read stops at the
+/// next point where the inflater ran out of input, and the end is a -1 or,
+/// for an entry whose end throws, an exception at every read there.
+struct EntrySource<'a> {
+    length: usize,
+    fills: &'a [u64],
+    throws: bool,
+    /// How much of the entry has been read.
+    position: usize,
+    /// A read returned -1.
+    ended: bool,
+}
+
+impl Source for EntrySource<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, ZipError> {
+        if buffer.is_empty() {
+            return Ok(Some(0));
+        }
+        if self.position >= self.length {
+            if self.throws {
+                return Err(ZipError::new(IO_EXCEPTION, "the entry's end throws"));
+            }
+            self.ended = true;
+            return Ok(None);
+        }
+        let boundary = self
+            .fills
+            .iter()
+            .map(|&fill| usize::try_from(fill).unwrap_or(usize::MAX))
+            .filter(|&fill| fill > self.position)
+            .min()
+            .unwrap_or(self.length)
+            .min(self.length);
+        let count = buffer.len().min(boundary - self.position);
+        self.position += count;
+        Ok(Some(count))
     }
 
-    #[test]
-    fn a_read_past_a_throwing_entry_throws() {
-        let mut stream = BufferedEntry::new(70_000, &[], true);
-        stream.detect().expect("detect");
-        assert_eq!(stream.read(70_000), Ok(Some(70_000)));
-        assert_eq!(stream.read(1), Err(Threw));
-        let mut stream = BufferedEntry::new(70_000, &[], true);
-        stream.detect().expect("detect");
-        // The partial read is lost with the throw.
-        assert_eq!(stream.read(70_001), Err(Threw));
+    fn available(&mut self) -> usize {
+        usize::from(!self.ended)
     }
 
-    #[test]
-    fn a_read_stops_where_the_inflater_ran_out_of_input_only_if_asked_for_less() {
-        let mut stream = BufferedEntry::new(100, &[0, 30, 60], false);
-        stream.mark(1);
-        assert_eq!(stream.read(10), Ok(Some(10)));
-        assert_eq!(stream.position(), 10);
-        // `read` goes on while the zip stream has more.
-        assert_eq!(stream.read(80), Ok(Some(80)));
-        assert_eq!(stream.read(80), Ok(Some(10)));
+    #[cfg(test)]
+    fn skip(&mut self, count: u64) -> u64 {
+        let skipped = count.min((self.length - self.position) as u64);
+        self.position += skipped as usize;
+        skipped
+    }
+}
+
+/// The `TikaInputStream` an embedded parser gets for a zip entry: a
+/// `BufferedInputStream` of 8,192 bytes over the zip stream's reads of the
+/// entry, which only reports how many bytes each operation delivers (the
+/// caller holds the entry's data).
+pub(crate) struct BufferedEntry<'a> {
+    stream: Buffered<EntrySource<'a>>,
+}
+
+/// The `TikaInputStream`'s initial buffer.
+const BUFFER: usize = 8192;
+/// How far the type detector looks: it marks, reads and resets this much.
+const DETECTOR_PREFIX: usize = 65_536;
+/// The steps a `TikaInputStream` skips in, by reading.
+const SKIP_STEP: usize = 4096;
+
+impl<'a> BufferedEntry<'a> {
+    /// The stream over an entry of `length` bytes whose reads stop at
+    /// `fills` (as [`super::ZipInputStream::fills`] records them) and
+    /// whose end `throws` or not.
+    pub(crate) fn new(length: usize, fills: &'a [u64], throws: bool) -> Self {
+        Self {
+            stream: Buffered::new(
+                EntrySource {
+                    length,
+                    fills,
+                    throws,
+                    position: 0,
+                    ended: false,
+                },
+                BUFFER,
+            ),
+        }
     }
 
-    #[test]
-    fn a_mark_outgrown_is_gone() {
-        let mut stream = BufferedEntry::new(100_000, &[], false);
-        stream.mark(10);
-        assert_eq!(stream.read(9000), Ok(Some(9000)));
-        assert_eq!(stream.read(9000), Ok(Some(9000)));
-        assert_eq!(stream.reset(), Err(Threw));
+    /// The type detector's look: `mark(65536)`, reads until 64 KiB are in
+    /// or the data ends, `reset()`.
+    ///
+    /// # Errors
+    ///
+    /// [`Threw`] when a read or the reset throws.
+    pub(crate) fn detect(&mut self) -> Result<(), Threw> {
+        self.stream.mark(DETECTOR_PREFIX);
+        let mut buffer = vec![0u8; DETECTOR_PREFIX];
+        let mut filled = 0;
+        while filled < DETECTOR_PREFIX {
+            match self.stream.read(&mut buffer[filled..]).map_err(|_| Threw)? {
+                Some(count) => filled += count,
+                None => break,
+            }
+        }
+        self.stream.reset().map_err(|_| Threw)
+    }
+
+    /// `mark(limit)`.
+    pub(crate) fn mark(&mut self, limit: usize) {
+        self.stream.mark(limit);
+    }
+
+    /// `read(new byte[length])`: how many bytes it delivers, `None` at the
+    /// end.
+    ///
+    /// # Errors
+    ///
+    /// [`Threw`] when the read throws.
+    pub(crate) fn read(&mut self, length: usize) -> Result<Option<usize>, Threw> {
+        let mut buffer = vec![0u8; length];
+        self.stream.read(&mut buffer).map_err(|_| Threw)
+    }
+
+    /// `reset()`.
+    ///
+    /// # Errors
+    ///
+    /// [`Threw`] when no valid mark is set.
+    pub(crate) fn reset(&mut self) -> Result<(), Threw> {
+        self.stream.reset().map_err(|_| Threw)
+    }
+
+    /// `TikaInputStream.skip(count)`: reads of at most 4,096 bytes until
+    /// `count` are skipped or the data ends; how many were skipped.
+    ///
+    /// # Errors
+    ///
+    /// [`Threw`] when a read throws.
+    pub(crate) fn skip(&mut self, count: usize) -> Result<usize, Threw> {
+        let mut buffer = [0u8; SKIP_STEP];
+        let mut skipped = 0;
+        while skipped < count {
+            let step = (count - skipped).min(SKIP_STEP);
+            match self.stream.read(&mut buffer[..step]).map_err(|_| Threw)? {
+                Some(read) => skipped += read,
+                None => break,
+            }
+        }
+        Ok(skipped)
+    }
+
+    /// `available()`: the buffered bytes plus the zip stream's 1 or 0.
+    pub(crate) fn available(&mut self) -> usize {
+        self.stream.available()
+    }
+
+    /// How many of the entry's bytes the reader has taken.
+    pub(crate) fn position(&self) -> usize {
+        self.stream.source.position - self.stream.buffered()
     }
 }

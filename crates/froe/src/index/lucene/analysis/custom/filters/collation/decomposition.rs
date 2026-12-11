@@ -13,7 +13,7 @@
 use std::sync::OnceLock;
 
 use crate::java::unicode::normalizer::{self, Form};
-use crate::java::unicode::{code_points, to_utf16};
+use crate::java::unicode::to_utf16;
 
 pub(crate) use crate::java::unicode::normalizer::{canonical_decomposition, combining_class};
 
@@ -36,16 +36,6 @@ impl Decomposition {
             Self::Canonical => Some(Form::Nfd),
             Self::Full => Some(Form::Nfkd),
         }
-    }
-}
-
-/// The code points of `source` after the mode's normalization (an
-/// unpaired surrogate is its own value).
-pub(crate) fn normalized_code_points(source: &[u16], decomposition: Decomposition) -> Vec<u32> {
-    let points = code_points(source);
-    match decomposition.form() {
-        Some(form) => normalizer::normalize_code_points(&points, form),
-        None => points,
     }
 }
 

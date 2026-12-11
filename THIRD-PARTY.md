@@ -144,7 +144,7 @@ there.
 | | |
 |---|---|
 | **Licence** | Unicode License. Copyright (c) 1991-2022 Unicode, Inc. Full text: [`LICENSES/Unicode.txt`](LICENSES/Unicode.txt). |
-| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`, and (`extracted/DerivedBidiClass.txt`, `BidiBrackets.txt`) in `java/bidi/classes.txt` and `java/bidi/brackets.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/unicode/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/` and `tika/pdf/font_data/unicode/`. `tika/pdf/text/bidi-mirroring.txt` is PDFBox 2.0.35's copy of `BidiMirroring.txt` (Unicode 8.0), reduced to its mapping lines |
+| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`, and (`extracted/DerivedBidiClass.txt`, `BidiBrackets.txt`) in `java/bidi/classes.txt` and `java/bidi/brackets.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/data/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/` and `tika/pdf/font_data/unicode/`. `tika/pdf/text/bidi-mirroring.txt` is PDFBox 2.0.35's copy of `BidiMirroring.txt` (Unicode 8.0), reduced to its mapping lines |
 
 The time-zone display names in `tika/javatime/zone_names.txt` come from
 CLDR, under the same licence.
@@ -175,8 +175,8 @@ JDK source code.
 |---|---|
 | Charset names, aliases and single-byte tables | `java_charset/data/names.tsv`, `java_charset/data/single-byte.tsv` |
 | Multi-byte charset decoding tables (probed step tables, the GB18030 four-byte ranges, the x-ISCII91 state machine) | `java_charset/data/multi-byte.tsv`, `java_charset/data/gb18030.tsv`, `java_charset/data/iscii.tsv` |
-| Regex Unicode tables | `regex/unicode/` |
-| Collation rules (as `RuleBasedCollator.getRules()` returns them) | `index/lucene/analysis/custom/data/jdk/collation-rules.txt` |
+| Regex Unicode tables (names, blocks, scripts, casing, grapheme classes) | `regex/data/` |
+| Collation rules (as `RuleBasedCollator.getRules()` returns them) | `index/lucene/analysis/custom/data/jdk/collation-rules.tsv` |
 | Word-break tables | `index/lucene/analysis/language/stemmers/data/jvm-word-breaks.tsv` |
 | Thai break-iterator resources | `index/lucene/analysis/custom/data/jdk/WordBreakIteratorData`, `.../thai/WordBreakIteratorData_th` |
 | Time-zone transitions | `tika/javatime/zones.txt` |

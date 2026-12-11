@@ -332,7 +332,8 @@ pub(crate) fn values(
     }
 }
 
-/// `String.hashCode` spread as `HashMap.hash` does.
+/// `String.hashCode` with its high half folded into the low, which
+/// decides a `HashMap` bucket.
 fn spread_hash(key: &str) -> u32 {
     let hash = key.encode_utf16().fold(0_i32, |hash, unit| {
         hash.wrapping_mul(31).wrapping_add(i32::from(unit))
