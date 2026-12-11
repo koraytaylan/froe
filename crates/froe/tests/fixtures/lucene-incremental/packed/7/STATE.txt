@@ -1,0 +1,37 @@
+file _0.cfe 245
+file _0.cfs 9937
+file _0.si 232
+file _0_1.del 60
+file _1.cfe 245
+file _1.cfs 10087
+file _1.si 232
+file _1_1.del 60
+file _2.cfe 245
+file _2.cfs 10110
+file _2.si 232
+file _2_1.del 60
+file _3.cfe 245
+file _3.cfs 10087
+file _3.si 232
+file _3_1.del 60
+file _4.cfe 245
+file _4.cfs 10283
+file _4.si 232
+file _4_1.del 60
+file _5.cfe 245
+file _5.cfs 10324
+file _5.si 232
+file _5_1.del 60
+file _6.cfe 245
+file _6.cfs 10332
+file _6.si 232
+file segments.gen 20
+file segments_7 297
+generation=7 version=21 counter=7
+seg _0 docs=240 delGen=1 delCount=3 cfs=true size=10474 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013462368}
+seg _1 docs=240 delGen=1 delCount=3 cfs=true size=10624 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013463609}
+seg _2 docs=240 delGen=1 delCount=3 cfs=true size=10647 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013464968}
+seg _3 docs=240 delGen=1 delCount=3 cfs=true size=10624 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013465831}
+seg _4 docs=240 delGen=1 delCount=3 cfs=true size=10820 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013466594}
+seg _5 docs=240 delGen=1 delCount=3 cfs=true size=10861 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013467692}
+seg _6 docs=240 delGen=-1 delCount=0 cfs=true size=10809 diag={os=Linux, java.vendor=Eclipse Adoptium, java.version=21.0.10, lucene.version=1.90.0, os.arch=amd64, source=flush, os.version=7.1.10-200.fc44.aarch64, timestamp=1797013468837}

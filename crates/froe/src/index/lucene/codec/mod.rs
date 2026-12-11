@@ -39,6 +39,7 @@ pub mod compressing_stored_fields;
 pub mod data_output;
 pub mod doc_values;
 pub mod field_infos;
+pub mod for_util;
 pub mod fst;
 pub mod live_documents;
 pub mod norms;

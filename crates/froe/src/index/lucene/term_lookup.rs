@@ -25,6 +25,7 @@ use std::io::{Read, Seek};
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::index::definition::IndexDefinition;
+use crate::index::lucene::codec::for_util::{BLOCK_SIZE, ForUtilFormats};
 use crate::index::lucene::codec_header::read_codec_header;
 use crate::index::lucene::directory::OakDirectory;
 use crate::index::lucene::read::{LuceneReadError, LuceneResult, Reader};
@@ -43,9 +44,6 @@ pub(crate) mod compressed;
 
 /// `FieldNames.PATH`: the stored field every Oak document carries.
 const PATH_FIELD: &str = ":path";
-
-/// `Lucene41PostingsFormat.BLOCK_SIZE`.
-const BLOCK_SIZE: usize = 128;
 
 /// The longest term or field name read.
 const NAME_BOUND: usize = 64 * 1024;
@@ -485,31 +483,28 @@ fn read_documents<Source: Read + Seek>(
         return Ok(vec![document]);
     }
     read_codec_header(reader, "Lucene41PostingsWriterDoc", 0, 1)?;
-    let _packed_version = reader.read_variable_int()?;
-    // `ForUtil`'s table: per width, `PACKED` (0) or `PACKED_SINGLE_BLOCK`
-    // (1), which Lucene's `fastestFormatAndBits` gives 1, 2 and 4 bits.
-    let mut single_block = [false; 33];
-    for (bits, single) in single_block.iter_mut().enumerate().skip(1) {
-        let code = reader.read_variable_int()?;
-        if code >> 5 > 1 || (code & 31) + 1 != bits as i32 || (code >> 5 == 1 && 64 % bits != 0) {
-            return Err(block_failure(
-                reader,
-                "a postings block format other than PACKED or PACKED_SINGLE_BLOCK",
-            ));
-        }
-        *single = code >> 5 == 1;
-    }
+    // `ForUtil`'s table: per width, `PACKED` or `PACKED_SINGLE_BLOCK`,
+    // which Lucene's `fastestFormatAndBits` gives 1, 2 and 4 bits.
+    let file = reader.file_name().to_owned();
+    let formats = ForUtilFormats::read(
+        || reader.read_variable_int(),
+        |details| LuceneReadError::Malformed {
+            file: file.clone(),
+            offset: 0,
+            details,
+        },
+    )?;
     reader.seek(found.document_start)?;
     let total = usize::try_from(found.document_frequency).unwrap_or(0);
     let mut documents = Vec::with_capacity(total.min(1 << 20));
     let mut last = 0i32;
     while total - documents.len() >= BLOCK_SIZE {
-        for delta in read_packed_block(reader, &single_block)? {
+        for delta in read_packed_block(reader, &formats)? {
             last = last.wrapping_add(delta);
             documents.push(last);
         }
         if frequencies {
-            read_packed_block(reader, &single_block)?;
+            read_packed_block(reader, &formats)?;
         }
     }
     while documents.len() < total {
@@ -528,48 +523,22 @@ fn read_documents<Source: Read + Seek>(
     Ok(documents)
 }
 
-/// `ForUtil.readBlock`: the all-equal escape, or 128 values packed most
-/// significant bit first — or, at a width the table gave
-/// `PACKED_SINGLE_BLOCK`, whole big-endian longs of `64 / bits` values,
-/// the first in the low bits.
+/// `ForUtil.readBlock`: the all-equal escape, or 128 values at the width
+/// the leading byte names, in the format the table gave it.
 fn read_packed_block<Source: Read + Seek>(
     reader: &mut Reader<Source>,
-    single_block: &[bool; 33],
-) -> LuceneResult<Vec<i32>> {
-    let bits = usize::from(reader.read_byte()?);
-    if bits == 0 {
-        let value = reader.read_variable_int()?;
-        return Ok(vec![value; BLOCK_SIZE]);
-    }
-    if bits > 32 {
-        return Err(block_failure(reader, "a packed block wider than 32 bits"));
-    }
-    if single_block[bits] {
-        let per_long = 64 / bits;
-        let bytes = reader.read_exact(BLOCK_SIZE.div_ceil(per_long) * 8)?;
-        let mask = (1u64 << bits) - 1;
-        let mut values = Vec::with_capacity(BLOCK_SIZE);
-        for chunk in bytes.chunks_exact(8) {
-            let long = u64::from_be_bytes(chunk.try_into().expect("eight bytes"));
-            for at in 0..per_long {
-                if values.len() < BLOCK_SIZE {
-                    values.push(((long >> (at * bits)) & mask) as i32);
-                }
-            }
-        }
+    formats: &ForUtilFormats,
+) -> LuceneResult<[i32; BLOCK_SIZE]> {
+    let width = reader.read_byte()?;
+    let length = formats
+        .encoded_length(width)
+        .map_err(|details| block_failure(reader, &details))?;
+    let mut values = [0; BLOCK_SIZE];
+    let Some(length) = length else {
+        values.fill(reader.read_variable_int()?);
         return Ok(values);
-    }
-    let bytes = reader.read_exact(BLOCK_SIZE * bits / 8)?;
-    let mut values = Vec::with_capacity(BLOCK_SIZE);
-    let mut bit = 0usize;
-    for _ in 0..BLOCK_SIZE {
-        let mut value = 0u32;
-        for _ in 0..bits {
-            let set = bytes[bit / 8] & (0x80 >> (bit % 8)) != 0;
-            value = (value << 1) | u32::from(set);
-            bit += 1;
-        }
-        values.push(value as i32);
-    }
+    };
+    let bytes = reader.read_exact(length)?;
+    formats.decode(width, &bytes, &mut values);
     Ok(values)
 }

@@ -27,6 +27,8 @@ use crate::index::lucene::compound::strip_segment_name;
 use crate::index::lucene::segments::SegmentEntry;
 
 pub(crate) use bytes::{ByteInput, packed_length, unpack, zig_zag_decode};
+#[cfg(test)]
+pub(crate) use postings::SINGLE_BLOCK_WIDTHS;
 pub use postings::{DecodedPosition, DecodedPosting, DecodedTerm};
 pub use stored::{StoredChunk, StoredDocument};
 pub(crate) use stored::{read_compressed_record, read_lucene40_record};

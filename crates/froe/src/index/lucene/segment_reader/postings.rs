@@ -6,13 +6,11 @@
 //! and a floor block's followers are written right after it, which is how
 //! `SegmentTermsEnum.loadNextFloorBlock` finds them too.
 
-use super::bytes::{ByteInput, packed_length, unpack};
+use super::bytes::ByteInput;
 use super::{ReadFieldInfo, SegmentFiles};
 use crate::error::Result;
+use crate::index::lucene::codec::for_util::{BLOCK_SIZE, ForUtilFormats};
 use crate::index::lucene::codec::postings::IndexOptions;
-
-/// `Lucene41PostingsFormat.BLOCK_SIZE`.
-const BLOCK_SIZE: usize = 128;
 
 /// One occurrence of a term in a document.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +97,7 @@ impl SegmentFiles {
         }
         let shape = shape_of(info, 0);
         let documents = self.required("doc")?;
+        let formats = read_formats(documents.0, documents.1)?;
         let mut document_input = ByteInput::new(documents.0, documents.1);
         let positions = self.file("pos");
         let payloads = self.file("pay");
@@ -109,6 +108,7 @@ impl SegmentFiles {
             let postings = read_postings(
                 &entry,
                 shape,
+                &formats,
                 &mut document_input,
                 position_input.as_mut(),
                 payload_input.as_mut(),
@@ -359,27 +359,50 @@ fn decode_term(
     })
 }
 
-/// `ForUtil.readBlock`.
-fn read_block(input: &mut ByteInput<'_>) -> Result<Vec<i64>> {
-    let bits = u32::from(input.byte()?);
-    if bits == 0 {
-        let value = input.vint()?;
-        return Ok(vec![i64::from(value); BLOCK_SIZE]);
+#[cfg(test)]
+thread_local! {
+    /// The widths this thread decoded as `PACKED_SINGLE_BLOCK`, so a test
+    /// can show its postings reach that format.
+    pub(crate) static SINGLE_BLOCK_WIDTHS: std::cell::RefCell<std::collections::BTreeSet<u8>> =
+        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+/// `.doc`'s header and `ForUtil`'s table after it, which says per width
+/// whether a block is `PACKED` or `PACKED_SINGLE_BLOCK` — in `.pos` and
+/// `.pay` too, as `Lucene41PostingsReader` shares the one `ForUtil`.
+fn read_formats(name: &str, bytes: &[u8]) -> Result<ForUtilFormats> {
+    let mut input = ByteInput::new(name, bytes);
+    input.header("Lucene41PostingsWriterDoc", 0, 1)?;
+    let mut table = ByteInput::new(name, bytes);
+    table.seek(input.position())?;
+    ForUtilFormats::read(|| table.vint(), |details| input.malformed(details))
+}
+
+/// `ForUtil.readBlock`, in the format `formats` gives the block's width.
+fn read_block(input: &mut ByteInput<'_>, formats: &ForUtilFormats) -> Result<Vec<i64>> {
+    let width = input.byte()?;
+    let length = formats
+        .encoded_length(width)
+        .map_err(|details| input.malformed(details))?;
+    let mut values = [0i32; BLOCK_SIZE];
+    match length {
+        None => values.fill(input.vint()?),
+        Some(length) => {
+            #[cfg(test)]
+            if formats.is_single_block(width) {
+                SINGLE_BLOCK_WIDTHS.with(|widths| widths.borrow_mut().insert(width));
+            }
+            formats.decode(width, input.take(length)?, &mut values);
+        }
     }
-    if bits > 32 {
-        return Err(input.malformed("a packed block wider than 32 bits"));
-    }
-    let bytes = input.take(packed_length(BLOCK_SIZE, bits))?;
-    Ok(unpack(bytes, BLOCK_SIZE, bits)
-        .into_iter()
-        .map(|value| i64::from(value as u32 as i32))
-        .collect())
+    Ok(values.into_iter().map(i64::from).collect())
 }
 
 /// One term's documents, frequencies and positions.
 fn read_postings(
     entry: &TermEntry,
     shape: Shape,
+    formats: &ForUtilFormats,
     documents: &mut ByteInput<'_>,
     positions: Option<&mut ByteInput<'_>>,
     payloads: Option<&mut ByteInput<'_>>,
@@ -401,9 +424,9 @@ fn read_postings(
         documents.seek(usize::try_from(entry.document_start).unwrap_or(usize::MAX))?;
         let mut last = 0i64;
         while total - postings.len() >= BLOCK_SIZE {
-            let deltas = read_block(documents)?;
+            let deltas = read_block(documents, formats)?;
             let frequencies = if shape.frequencies {
-                read_block(documents)?
+                read_block(documents, formats)?
             } else {
                 vec![1; BLOCK_SIZE]
             };
@@ -434,7 +457,7 @@ fn read_postings(
     }
     if shape.positions {
         let positions = positions.ok_or_else(|| documents.malformed("positions without .pos"))?;
-        read_positions(entry, shape, &mut postings, positions, payloads)?;
+        read_positions(entry, shape, formats, &mut postings, positions, payloads)?;
     }
     Ok(postings)
 }
@@ -444,6 +467,7 @@ fn read_postings(
 fn read_positions(
     entry: &TermEntry,
     shape: Shape,
+    formats: &ForUtilFormats,
     postings: &mut [DecodedPosting],
     positions: &mut ByteInput<'_>,
     mut payloads: Option<&mut ByteInput<'_>>,
@@ -459,13 +483,13 @@ fn read_positions(
     // (position delta, payload, offset start delta, offset length)
     let mut raw: Vec<(i64, Option<Vec<u8>>, i64, i64)> = Vec::with_capacity(total.min(1 << 20));
     while total - raw.len() >= BLOCK_SIZE {
-        let deltas = read_block(positions)?;
+        let deltas = read_block(positions, formats)?;
         let mut block_payloads = vec![None; BLOCK_SIZE];
         let mut starts = vec![0i64; BLOCK_SIZE];
         let mut lengths = vec![0i64; BLOCK_SIZE];
         if let Some(payloads) = payloads.as_deref_mut() {
             if shape.payloads {
-                let payload_lengths = read_block(payloads)?;
+                let payload_lengths = read_block(payloads, formats)?;
                 let byte_count = payloads.length_vint()?;
                 let bytes = payloads.take(byte_count)?;
                 let mut upto = 0usize;
@@ -481,8 +505,8 @@ fn read_positions(
                 }
             }
             if shape.offsets {
-                starts = read_block(payloads)?;
-                lengths = read_block(payloads)?;
+                starts = read_block(payloads, formats)?;
+                lengths = read_block(payloads, formats)?;
             }
         }
         for at in 0..BLOCK_SIZE {

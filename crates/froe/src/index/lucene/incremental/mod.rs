@@ -45,6 +45,8 @@
 mod commit;
 mod merge;
 mod merge_policy;
+#[cfg(test)]
+mod packed_tests;
 mod ram_flush;
 #[cfg(test)]
 mod ram_tests;

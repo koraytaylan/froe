@@ -1010,6 +1010,16 @@ other width, whose entry is `bitsPerValue - 1`; a block of 1, 2 or 4 bits
 is written in the single-block layout (§2). The image's own `.doc` files
 carry the same table (`fixtures/lucene-4-7-analysis-gap`).
 
+**A reader decodes each block in the format the table gives its width**,
+and `.pos` and `.pay` blocks by the same table, since
+`Lucene41PostingsReader` builds its one `ForUtil` from `.doc`. A reader
+that takes every width as `PACKED` misreads every 1-, 2- and 4-bit block —
+document gaps of 1 to 15, frequencies, position deltas, payload and offset
+lengths — while every other width reads right. froe's three readers
+(`segment_reader`, the search reader, the term lookup) share
+`codec::for_util`; `fixtures/lucene-incremental/packed` is a merge over
+such blocks.
+
 ### 6.2 Blocks and the `VInt` tail
 
 Doc deltas and frequencies accumulate into buffers of 128. A full buffer is
