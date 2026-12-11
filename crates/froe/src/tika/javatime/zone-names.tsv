@@ -1,0 +1,612 @@
+# probe: LegacyDateTimeProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+# mode: zone-names
+# tzdata: 2025b
+# default-zone: Etc/UTC
+# default-locale: en_US
+case_id	input	result	exception_class	exception_message
+zone-names/0	America/Los_Angeles	America/Los_Angeles\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/1	America/Denver	America/Denver\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/2	America/Phoenix	America/Phoenix\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/3	America/Chicago	America/Chicago\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/4	America/New_York	America/New_York\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/5	America/Indianapolis	America/Indianapolis\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/6	Pacific/Honolulu	Pacific/Honolulu\tHawaii-Aleutian Standard Time\tHST\tHawaii-Aleutian Daylight Time\tHDT\tHawaii-Aleutian Time\tHST	\N	\N
+zone-names/7	America/Anchorage	America/Anchorage\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/8	America/Halifax	America/Halifax\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/9	America/Sitka	America/Sitka\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/10	America/St_Johns	America/St_Johns\tNewfoundland Standard Time\tNST\tNewfoundland Daylight Time\tNDT\tNewfoundland Time\tNT	\N	\N
+zone-names/11	Europe/Paris	Europe/Paris\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/12	GMT	GMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/13	Asia/Jerusalem	Asia/Jerusalem\tIsrael Standard Time\tIST\tIsrael Daylight Time\tIDT\tIsrael Time\tIT	\N	\N
+zone-names/14	Asia/Tokyo	Asia/Tokyo\tJapan Standard Time\tJST\tJapan Daylight Time\tJDT\tJapan Time\tJT	\N	\N
+zone-names/15	Europe/Bucharest	Europe/Bucharest\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/16	Asia/Shanghai	Asia/Shanghai\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/17	UTC	UTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/18	ACT	ACT\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/19	AET	AET\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/20	ART	ART\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/21	AST	AST\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/22	BET	BET\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/23	BST	BST\tBangladesh Standard Time\tBDT\tBangladesh Summer Time\tBDST\tBangladesh Time\tBDT	\N	\N
+zone-names/24	CAT	CAT\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/25	CNT	CNT\tNewfoundland Standard Time\tNST\tNewfoundland Daylight Time\tNDT\tNewfoundland Time\tNT	\N	\N
+zone-names/26	CST	CST\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/27	CTT	CTT\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/28	EAT	EAT\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/29	ECT	ECT\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/30	JST	JST\tJapan Standard Time\tJST\tJapan Daylight Time\tJDT\tJapan Time\tJT	\N	\N
+zone-names/31	MIT	MIT\tApia Standard Time\tWSST\tApia Daylight Time\tWSDT\tApia Time\tWST	\N	\N
+zone-names/32	NET	NET\tArmenia Standard Time\tAMT\tArmenia Summer Time\tAMST\tArmenia Time\tAMT	\N	\N
+zone-names/33	NST	NST\tNew Zealand Standard Time\tNZST\tNew Zealand Daylight Time\tNZDT\tNew Zealand Time\tNZT	\N	\N
+zone-names/34	PLT	PLT\tPakistan Standard Time\tPKT\tPakistan Summer Time\tPKST\tPakistan Time\tPKT	\N	\N
+zone-names/35	PNT	PNT\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/36	PRT	PRT\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/37	PST	PST\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/38	SST	SST\tSolomon Islands Time\tSBT\tSolomon Is. Summer Time\tSBST\tSolomon Is. Time\tSBT	\N	\N
+zone-names/39	CST6CDT	CST6CDT\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/40	EST5EDT	EST5EDT\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/41	Etc/GMT	Etc/GMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/42	Etc/UTC	Etc/UTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/43	MST7MDT	MST7MDT\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/44	PST8PDT	PST8PDT\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/45	Asia/Aden	Asia/Aden\tArabian Standard Time\tAST\tArabian Daylight Time\tADT\tArabian Time\tAT	\N	\N
+zone-names/46	Asia/Baku	Asia/Baku\tAzerbaijan Standard Time\tAZT\tAzerbaijan Summer Time\tAZST\tAzerbaijan Time\tAZT	\N	\N
+zone-names/47	Asia/Dili	Asia/Dili\tEast Timor Time\tTLT\tTimor-Leste Summer Time\tTLST\tTimor-Leste Time\tTLT	\N	\N
+zone-names/48	Asia/Gaza	Asia/Gaza\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/49	Asia/Hovd	Asia/Hovd\tHovd Standard Time\tHOVT\tHovd Summer Time\tHOVST\tHovd Time\tHOVT	\N	\N
+zone-names/50	Asia/Omsk	Asia/Omsk\tOmsk Standard Time\tOMST\tOmsk Summer Time\tOMSST\tOmsk Time\tOMST	\N	\N
+zone-names/51	Asia/Oral	Asia/Oral\tWest Kazakhstan Time\tORAT\tOral Summer Time\tORAST\tOral Time\tORAT	\N	\N
+zone-names/52	Asia/Aqtau	Asia/Aqtau\tWest Kazakhstan Time\tAQTT\tAqtau Summer Time\tAQTST\tAqtau Time\tAQTT	\N	\N
+zone-names/53	Asia/Chita	Asia/Chita\tYakutsk Standard Time\tYAKT\tYakutsk Summer Time\tYAKST\tYakutsk Time\tYAKT	\N	\N
+zone-names/54	Asia/Dhaka	Asia/Dhaka\tBangladesh Standard Time\tBDT\tBangladesh Summer Time\tBDST\tBangladesh Time\tBDT	\N	\N
+zone-names/55	Asia/Dubai	Asia/Dubai\tGulf Standard Time\tGST\tGulf Daylight Time\tGDT\tGulf Time\tGT	\N	\N
+zone-names/56	Asia/Kabul	Asia/Kabul\tAfghanistan Time\tAFT\tAfghanistan Summer Time\tAFST\tAfghanistan Time\tAFT	\N	\N
+zone-names/57	Asia/Macau	Asia/Macau\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/58	Asia/Qatar	Asia/Qatar\tArabian Standard Time\tAST\tArabian Daylight Time\tADT\tArabian Time\tAT	\N	\N
+zone-names/59	Asia/Seoul	Asia/Seoul\tKorean Standard Time\tKST\tKorean Daylight Time\tKDT\tKorean Time\tKT	\N	\N
+zone-names/60	Africa/Juba	Africa/Juba\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/61	Africa/Lome	Africa/Lome\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/62	Asia/Almaty	Asia/Almaty\tEast Kazakhstan Time\tALMT\tAlma-Ata Summer Time\tALMST\tAlma-Ata Time\tALMT	\N	\N
+zone-names/63	Asia/Anadyr	Asia/Anadyr\tAnadyr Standard Time\tANAT\tAnadyr Summer Time\tANAST\tAnadyr Time\tANAT	\N	\N
+zone-names/64	Asia/Aqtobe	Asia/Aqtobe\tWest Kazakhstan Time\tAQTT\tAqtobe Summer Time\tAQTST\tAqtobe Time\tAQTT	\N	\N
+zone-names/65	Asia/Atyrau	Asia/Atyrau\tWest Kazakhstan Time\tGMT+05:00\tAtyrau Daylight Time\tGMT+05:00\tAtyrau Time\tGMT+05:00	\N	\N
+zone-names/66	Asia/Beirut	Asia/Beirut\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/67	Asia/Brunei	Asia/Brunei\tBrunei Darussalam Time\tBNT\tBrunei Summer Time\tBNST\tBrunei Time\tBNT	\N	\N
+zone-names/68	Asia/Harbin	Asia/Harbin\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/69	Asia/Hebron	Asia/Hebron\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/70	Asia/Kuwait	Asia/Kuwait\tArabian Standard Time\tAST\tArabian Daylight Time\tADT\tArabian Time\tAT	\N	\N
+zone-names/71	Asia/Manila	Asia/Manila\tPhilippine Standard Time\tPST\tPhilippine Summer Time\tPDT\tPhilippine Time\tPT	\N	\N
+zone-names/72	Asia/Muscat	Asia/Muscat\tGulf Standard Time\tGST\tGulf Daylight Time\tGDT\tGulf Time\tGT	\N	\N
+zone-names/73	Asia/Riyadh	Asia/Riyadh\tArabian Standard Time\tAST\tArabian Daylight Time\tADT\tArabian Time\tAT	\N	\N
+zone-names/74	Asia/Saigon	Asia/Saigon\tIndochina Time\tICT\tIndochina Summer Time\tICST\tIndochina Time\tICT	\N	\N
+zone-names/75	Asia/Taipei	Asia/Taipei\tTaipei Standard Time\tCST\tTaipei Daylight Time\tCDT\tTaipei Time\tCT	\N	\N
+zone-names/76	Asia/Tehran	Asia/Tehran\tIran Standard Time\tIRST\tIran Daylight Time\tIRDT\tIran Time\tIRT	\N	\N
+zone-names/77	Europe/Kiev	Europe/Kiev\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/78	Europe/Oslo	Europe/Oslo\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/79	Europe/Riga	Europe/Riga\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/80	Europe/Rome	Europe/Rome\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/81	Indian/Mahe	Indian/Mahe\tSeychelles Time\tSCT\tSeychelles Summer Time\tSCST\tSeychelles Time\tSCT	\N	\N
+zone-names/82	Pacific/Yap	Pacific/Yap\tChuuk Time\tCHUT\tChuuk Summer Time\tCHUST\tChuuk Time\tCHUT	\N	\N
+zone-names/83	Africa/Accra	Africa/Accra\tGreenwich Mean Time\tGMT\tGhana Summer Time\tGHST\tGhana Mean Time\tGMT	\N	\N
+zone-names/84	Africa/Cairo	Africa/Cairo\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/85	Africa/Ceuta	Africa/Ceuta\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/86	Africa/Dakar	Africa/Dakar\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/87	Africa/Lagos	Africa/Lagos\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/88	Africa/Tunis	Africa/Tunis\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/89	America/Adak	America/Adak\tHawaii-Aleutian Standard Time\tHAST\tHawaii-Aleutian Daylight Time\tHADT\tHawaii-Aleutian Time\tHAT	\N	\N
+zone-names/90	America/Lima	America/Lima\tPeru Standard Time\tPET\tPeru Summer Time\tPEST\tPeru Time\tPET	\N	\N
+zone-names/91	America/Nome	America/Nome\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/92	Asia/Baghdad	Asia/Baghdad\tArabian Standard Time\tAST\tArabian Daylight Time\tADT\tArabian Time\tAT	\N	\N
+zone-names/93	Asia/Bahrain	Asia/Bahrain\tArabian Standard Time\tAST\tArabian Daylight Time\tADT\tArabian Time\tAT	\N	\N
+zone-names/94	Asia/Bangkok	Asia/Bangkok\tIndochina Time\tICT\tIndochina Summer Time\tICST\tIndochina Time\tICT	\N	\N
+zone-names/95	Asia/Bishkek	Asia/Bishkek\tKyrgyzstan Time\tKGT\tKirgizstan Summer Time\tKGST\tKirgizstan Time\tKGT	\N	\N
+zone-names/96	Asia/Colombo	Asia/Colombo\tIndia Standard Time\tIST\tIndia Daylight Time\tIDT\tIndia Time\tIT	\N	\N
+zone-names/97	Asia/Irkutsk	Asia/Irkutsk\tIrkutsk Standard Time\tIRKT\tIrkutsk Summer Time\tIRKST\tIrkutsk Time\tIRKT	\N	\N
+zone-names/98	Asia/Jakarta	Asia/Jakarta\tWestern Indonesia Time\tWIB\tWest Indonesia Summer Time\tWIST\tWest Indonesia Time\tWIB	\N	\N
+zone-names/99	Asia/Karachi	Asia/Karachi\tPakistan Standard Time\tPKT\tPakistan Summer Time\tPKST\tPakistan Time\tPKT	\N	\N
+zone-names/100	Asia/Kuching	Asia/Kuching\tMalaysia Time\tMYT\tMalaysia Summer Time\tMYST\tMalaysia Time\tMYT	\N	\N
+zone-names/101	Asia/Magadan	Asia/Magadan\tMagadan Standard Time\tMAGT\tMagadan Summer Time\tMAGST\tMagadan Time\tMAGT	\N	\N
+zone-names/102	Asia/Nicosia	Asia/Nicosia\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/103	Asia/Rangoon	Asia/Rangoon\tMyanmar Time\tMMT\tMyanmar Summer Time\tMMST\tMyanmar Time\tMMT	\N	\N
+zone-names/104	Asia/Tbilisi	Asia/Tbilisi\tGeorgia Standard Time\tGET\tGeorgia Summer Time\tGEST\tGeorgia Time\tGET	\N	\N
+zone-names/105	Asia/Thimphu	Asia/Thimphu\tBhutan Time\tBTT\tBhutan Summer Time\tBTST\tBhutan Time\tBTT	\N	\N
+zone-names/106	Asia/Yakutsk	Asia/Yakutsk\tYakutsk Standard Time\tYAKT\tYakutsk Summer Time\tYAKST\tYakutsk Time\tYAKT	\N	\N
+zone-names/107	Asia/Yerevan	Asia/Yerevan\tArmenia Standard Time\tAMT\tArmenia Summer Time\tAMST\tArmenia Time\tAMT	\N	\N
+zone-names/108	Europe/Malta	Europe/Malta\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/109	Europe/Minsk	Europe/Minsk\tMoscow Standard Time\tMSK\tMoscow Summer Time\tMSD\tMoscow Time\tMT	\N	\N
+zone-names/110	Europe/Sofia	Europe/Sofia\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/111	Europe/Vaduz	Europe/Vaduz\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/112	Indian/Cocos	Indian/Cocos\tCocos Islands Time\tCCT\tCocos Islands Summer Time\tCCST\tCocos Islands Time\tCCT	\N	\N
+zone-names/113	Pacific/Apia	Pacific/Apia\tApia Standard Time\tWSST\tApia Daylight Time\tWSDT\tApia Time\tWST	\N	\N
+zone-names/114	Pacific/Fiji	Pacific/Fiji\tFiji Standard Time\tFJT\tFiji Summer Time\tFJST\tFiji Time\tFJT	\N	\N
+zone-names/115	Pacific/Guam	Pacific/Guam\tChamorro Standard Time\tChST\tChamorro Daylight Time\tChDT\tChamorro Time\tChT	\N	\N
+zone-names/116	Pacific/Niue	Pacific/Niue\tNiue Time\tNUT\tNiue Summer Time\tNUST\tNiue Time\tNUT	\N	\N
+zone-names/117	Pacific/Truk	Pacific/Truk\tChuuk Time\tCHUT\tChuuk Summer Time\tCHUST\tChuuk Time\tCHUT	\N	\N
+zone-names/118	Pacific/Wake	Pacific/Wake\tWake Island Time\tWAKT\tWake Summer Time\tWAKST\tWake Time\tWAKT	\N	\N
+zone-names/119	SystemV/AST4	SystemV/AST4\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/120	SystemV/CST6	SystemV/CST6\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/121	SystemV/EST5	SystemV/EST5\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/122	SystemV/MST7	SystemV/MST7\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/123	SystemV/PST8	SystemV/PST8\tPitcairn Time\tPST\tPitcairn Time\tPST\tPitcairn Time\tPST	\N	\N
+zone-names/124	SystemV/YST9	SystemV/YST9\tGambier Time\tAKST\tGambier Time\tAKST\tGambier Time\tAKST	\N	\N
+zone-names/125	Africa/Asmera	Africa/Asmera\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/126	Africa/Bamako	Africa/Bamako\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/127	Africa/Bangui	Africa/Bangui\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/128	Africa/Banjul	Africa/Banjul\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/129	Africa/Bissau	Africa/Bissau\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/130	Africa/Douala	Africa/Douala\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/131	Africa/Harare	Africa/Harare\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/132	Africa/Kigali	Africa/Kigali\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/133	Africa/Luanda	Africa/Luanda\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/134	Africa/Lusaka	Africa/Lusaka\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/135	Africa/Malabo	Africa/Malabo\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/136	Africa/Maputo	Africa/Maputo\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/137	Africa/Maseru	Africa/Maseru\tSouth Africa Standard Time\tSAST\tSouth Africa Summer Time\tSAST\tSouth Africa Time\tSAT	\N	\N
+zone-names/138	Africa/Niamey	Africa/Niamey\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/139	America/Aruba	America/Aruba\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/140	America/Bahia	America/Bahia\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/141	America/Belem	America/Belem\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/142	America/Boise	America/Boise\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/143	America/Jujuy	America/Jujuy\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/144	America/Thule	America/Thule\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/145	Asia/Ashgabat	Asia/Ashgabat\tTurkmenistan Standard Time\tTMT\tTurkmenistan Summer Time\tTMST\tTurkmenistan Time\tTMT	\N	\N
+zone-names/146	Asia/Calcutta	Asia/Calcutta\tIndia Standard Time\tIST\tIndia Daylight Time\tIDT\tIndia Time\tIT	\N	\N
+zone-names/147	Asia/Dushanbe	Asia/Dushanbe\tTajikistan Time\tTJT\tTajikistan Summer Time\tTJST\tTajikistan Time\tTJT	\N	\N
+zone-names/148	Asia/Jayapura	Asia/Jayapura\tEastern Indonesia Time\tWIT\tEast Indonesia Summer Time\tEIST\tEast Indonesia Time\tWIT	\N	\N
+zone-names/149	Asia/Katmandu	Asia/Katmandu\tNepal Time\tNPT\tNepal Summer Time\tNPST\tNepal Time\tNPT	\N	\N
+zone-names/150	Asia/Khandyga	Asia/Khandyga\tYakutsk Standard Time\tYAKT\tYakutsk Summer Time\tYAKST\tYakutsk Time\tYAKT	\N	\N
+zone-names/151	Asia/Makassar	Asia/Makassar\tCentral Indonesia Time\tWITA\tCentral Indonesia Summer Time\tCIST\tCentral Indonesia Time\tWITA	\N	\N
+zone-names/152	Asia/Qostanay	Asia/Qostanay\tEast Kazakhstan Time\tQOST\tKostanay Summer Time\tQOSST\tKostanay Time\tQOST	\N	\N
+zone-names/153	Asia/Sakhalin	Asia/Sakhalin\tSakhalin Standard Time\tSAKT\tSakhalin Summer Time\tSAKST\tSakhalin Time\tSAKT	\N	\N
+zone-names/154	Asia/Tashkent	Asia/Tashkent\tUzbekistan Standard Time\tUZT\tUzbekistan Summer Time\tUZST\tUzbekistan Time\tUZT	\N	\N
+zone-names/155	Asia/Ust-Nera	Asia/Ust-Nera\tVladivostok Standard Time\tVLAT\tVladivostok Summer Time\tVLAST\tVladivostok Time\tVLAT	\N	\N
+zone-names/156	Europe/Athens	Europe/Athens\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/157	Europe/Berlin	Europe/Berlin\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/158	Europe/Dublin	Europe/Dublin\tGreenwich Mean Time\tGMT\tIrish Standard Time\tIST\tIrish Time\tIT	\N	\N
+zone-names/159	Europe/Jersey	Europe/Jersey\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/160	Europe/Lisbon	Europe/Lisbon\tWestern European Standard Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/161	Europe/London	Europe/London\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/162	Europe/Madrid	Europe/Madrid\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/163	Europe/Monaco	Europe/Monaco\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/164	Europe/Moscow	Europe/Moscow\tMoscow Standard Time\tMSK\tMoscow Summer Time\tMSD\tMoscow Time\tMT	\N	\N
+zone-names/165	Europe/Prague	Europe/Prague\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/166	Europe/Samara	Europe/Samara\tSamara Standard Time\tSAMT\tSamara Summer Time\tSAMST\tSamara Time\tSAMT	\N	\N
+zone-names/167	Europe/Skopje	Europe/Skopje\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/168	Europe/Tirane	Europe/Tirane\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/169	Europe/Vienna	Europe/Vienna\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/170	Europe/Warsaw	Europe/Warsaw\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/171	Europe/Zagreb	Europe/Zagreb\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/172	Europe/Zurich	Europe/Zurich\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/173	Indian/Chagos	Indian/Chagos\tIndian Ocean Time\tIOT\tIndian Ocean Territory Summer Time\tIOST\tIndian Ocean Territory Time\tIOT	\N	\N
+zone-names/174	Indian/Comoro	Indian/Comoro\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/175	Pacific/Efate	Pacific/Efate\tVanuatu Standard Time\tVUT\tVanuatu Summer Time\tVUST\tVanuatu Time\tVUT	\N	\N
+zone-names/176	Pacific/Nauru	Pacific/Nauru\tNauru Time\tNRT\tNauru Summer Time\tNRST\tNauru Time\tNRT	\N	\N
+zone-names/177	Pacific/Palau	Pacific/Palau\tPalau Time\tPWT\tPalau Summer Time\tPWST\tPalau Time\tPWT	\N	\N
+zone-names/178	SystemV/HST10	SystemV/HST10\tHawaii-Aleutian Standard Time\tHST\tHawaii-Aleutian Daylight Time\tHDT\tHawaii-Aleutian Time\tHST	\N	\N
+zone-names/179	Africa/Abidjan	Africa/Abidjan\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/180	Africa/Algiers	Africa/Algiers\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/181	Africa/Conakry	Africa/Conakry\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/182	Africa/Kampala	Africa/Kampala\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/183	Africa/Mbabane	Africa/Mbabane\tSouth Africa Standard Time\tSAST\tSouth Africa Summer Time\tSAST\tSouth Africa Time\tSAT	\N	\N
+zone-names/184	Africa/Nairobi	Africa/Nairobi\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/185	Africa/Tripoli	Africa/Tripoli\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/186	America/Belize	America/Belize\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/187	America/Bogota	America/Bogota\tColombia Standard Time\tCOT\tColombia Summer Time\tCOST\tColombia Time\tCOT	\N	\N
+zone-names/188	America/Cancun	America/Cancun\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/189	America/Cayman	America/Cayman\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/190	America/Cuiaba	America/Cuiaba\tAmazon Standard Time\tAMT\tAmazon Summer Time\tAMST\tAmazon Time\tAMT	\N	\N
+zone-names/191	America/Dawson	America/Dawson\tYukon Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/192	America/Guyana	America/Guyana\tGuyana Time\tGYT\tGuyana Summer Time\tGYST\tGuyana Time\tGYT	\N	\N
+zone-names/193	America/Havana	America/Havana\tCuba Standard Time\tCST\tCuba Daylight Time\tCDT\tCuba Time\tCT	\N	\N
+zone-names/194	America/Inuvik	America/Inuvik\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/195	America/Juneau	America/Juneau\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/196	America/La_Paz	America/La_Paz\tBolivia Time\tBOT\tBolivia Summer Time\tBOST\tBolivia Time\tBOT	\N	\N
+zone-names/197	America/Maceio	America/Maceio\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/198	America/Manaus	America/Manaus\tAmazon Standard Time\tAMT\tAmazon Summer Time\tAMST\tAmazon Time\tAMT	\N	\N
+zone-names/199	America/Merida	America/Merida\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/200	America/Nassau	America/Nassau\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/201	America/Panama	America/Panama\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/202	America/Recife	America/Recife\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/203	America/Regina	America/Regina\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/204	Asia/Chongqing	Asia/Chongqing\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/205	Asia/Hong_Kong	Asia/Hong_Kong\tHong Kong Standard Time\tHKT\tHong Kong Summer Time\tHKST\tHong Kong Time\tHKT	\N	\N
+zone-names/206	Asia/Kamchatka	Asia/Kamchatka\tPetropavlovsk-Kamchatski Standard Time\tPETT\tPetropavlovsk-Kamchatski Summer Time\tPETST\tPetropavlovsk-Kamchatski Time\tPETT	\N	\N
+zone-names/207	Asia/Pontianak	Asia/Pontianak\tWestern Indonesia Time\tWIB\tWest Indonesia Summer Time\tWIST\tWest Indonesia Time\tWIB	\N	\N
+zone-names/208	Asia/Pyongyang	Asia/Pyongyang\tKorean Standard Time\tKST\tKorean Daylight Time\tKDT\tKorean Time\tKT	\N	\N
+zone-names/209	Asia/Qyzylorda	Asia/Qyzylorda\tWest Kazakhstan Time\tQYZT\tQyzylorda Summer Time\tQYZST\tQyzylorda Time\tQYZT	\N	\N
+zone-names/210	Asia/Samarkand	Asia/Samarkand\tUzbekistan Standard Time\tUZT\tUzbekistan Summer Time\tUZST\tUzbekistan Time\tUZT	\N	\N
+zone-names/211	Asia/Singapore	Asia/Singapore\tSingapore Standard Time\tSGT\tSingapore Summer Time\tSGST\tSingapore Time\tSGT	\N	\N
+zone-names/212	Asia/Vientiane	Asia/Vientiane\tIndochina Time\tICT\tIndochina Summer Time\tICST\tIndochina Time\tICT	\N	\N
+zone-names/213	Europe/Andorra	Europe/Andorra\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/214	Europe/Belfast	Europe/Belfast\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/215	Europe/Tallinn	Europe/Tallinn\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/216	Europe/Vatican	Europe/Vatican\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/217	Europe/Vilnius	Europe/Vilnius\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/218	Indian/Mayotte	Indian/Mayotte\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/219	Indian/Reunion	Indian/Reunion\tR\u00E9union Time\tRET\tReunion Summer Time\tREST\tReunion Time\tRET	\N	\N
+zone-names/220	Pacific/Easter	Pacific/Easter\tEaster Island Standard Time\tEAST\tEaster Island Summer Time\tEASST\tEaster Island Time\tEAST	\N	\N
+zone-names/221	Pacific/Kosrae	Pacific/Kosrae\tKosrae Time\tKOST\tKosrae Summer Time\tKOSST\tKosrae Time\tKOST	\N	\N
+zone-names/222	Pacific/Majuro	Pacific/Majuro\tMarshall Islands Time\tMHT\tMarshall Islands Summer Time\tMHST\tMarshall Islands Time\tMHT	\N	\N
+zone-names/223	Pacific/Midway	Pacific/Midway\tSamoa Standard Time\tSST\tSamoa Daylight Time\tSDT\tSamoa Time\tST	\N	\N
+zone-names/224	Pacific/Noumea	Pacific/Noumea\tNew Caledonia Standard Time\tNCT\tNew Caledonia Summer Time\tNCST\tNew Caledonia Time\tNCT	\N	\N
+zone-names/225	Pacific/Ponape	Pacific/Ponape\tPonape Time\tPONT\tPohnpei Summer Time\tPONST\tPonape Time\tPONT	\N	\N
+zone-names/226	Pacific/Saipan	Pacific/Saipan\tChamorro Standard Time\tChST\tChamorro Daylight Time\tChDT\tChamorro Time\tChT	\N	\N
+zone-names/227	Pacific/Tahiti	Pacific/Tahiti\tTahiti Time\tTAHT\tTahiti Summer Time\tTAHST\tTahiti Time\tTAHT	\N	\N
+zone-names/228	Pacific/Tarawa	Pacific/Tarawa\tGilbert Islands Time\tGILT\tGilbert Is. Summer Time\tGILST\tGilbert Is. Time\tGILT	\N	\N
+zone-names/229	Pacific/Wallis	Pacific/Wallis\tWallis & Futuna Time\tWFT\tWallis & Futuna Summer Time\tWFST\tWallis & Futuna Time\tWFT	\N	\N
+zone-names/230	Africa/Blantyre	Africa/Blantyre\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/231	Africa/Djibouti	Africa/Djibouti\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/232	Africa/Freetown	Africa/Freetown\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/233	Africa/Gaborone	Africa/Gaborone\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/234	Africa/Khartoum	Africa/Khartoum\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/235	Africa/Kinshasa	Africa/Kinshasa\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/236	Africa/Monrovia	Africa/Monrovia\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/237	Africa/Ndjamena	Africa/Ndjamena\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/238	Africa/Sao_Tome	Africa/Sao_Tome\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/239	Africa/Timbuktu	Africa/Timbuktu\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/240	Africa/Windhoek	Africa/Windhoek\tCentral Africa Time\tCAT\tWestern African Time\tWAT\tCentral African Time\tCAT	\N	\N
+zone-names/241	America/Antigua	America/Antigua\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/242	America/Caracas	America/Caracas\tVenezuela Time\tVET\tVenezuela Summer Time\tVEST\tVenezuela Time\tVET	\N	\N
+zone-names/243	America/Cayenne	America/Cayenne\tFrench Guiana Time\tGFT\tFrench Guiana Summer Time\tGFST\tFrench Guiana Time\tGFT	\N	\N
+zone-names/244	America/Cordoba	America/Cordoba\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/245	America/Creston	America/Creston\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/246	America/Curacao	America/Curacao\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/247	America/Detroit	America/Detroit\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/248	America/Godthab	America/Godthab\tWest Greenland Standard Time\tWGT\tWest Greenland Summer Time\tWGST\tWest Greenland Time\tWGT	\N	\N
+zone-names/249	America/Grenada	America/Grenada\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/250	America/Iqaluit	America/Iqaluit\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/251	America/Jamaica	America/Jamaica\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/252	America/Managua	America/Managua\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/253	America/Marigot	America/Marigot\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/254	America/Mendoza	America/Mendoza\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/255	America/Moncton	America/Moncton\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/256	America/Nipigon	America/Nipigon\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/257	America/Noronha	America/Noronha\tFernando de Noronha Standard Time\tFNT\tFernando de Noronha Summer Time\tFNST\tFernando de Noronha Time\tFNT	\N	\N
+zone-names/258	America/Ojinaga	America/Ojinaga\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/259	America/Tijuana	America/Tijuana\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/260	America/Toronto	America/Toronto\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/261	America/Tortola	America/Tortola\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/262	America/Yakutat	America/Yakutat\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/263	Asia/Choibalsan	Asia/Choibalsan\tUlaanbaatar Standard Time\tCHOT\tUlaanbaatar Summer Time\tCHOST\tUlaanbaatar Time\tCHOT	\N	\N
+zone-names/264	Asia/Phnom_Penh	Asia/Phnom_Penh\tIndochina Time\tICT\tIndochina Summer Time\tICST\tIndochina Time\tICT	\N	\N
+zone-names/265	Atlantic/Azores	Atlantic/Azores\tAzores Standard Time\tAZOT\tAzores Summer Time\tAZOST\tAzores Time\tAZOT	\N	\N
+zone-names/266	Atlantic/Canary	Atlantic/Canary\tWestern European Standard Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/267	Atlantic/Faeroe	Atlantic/Faeroe\tWestern European Standard Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/268	Australia/Eucla	Australia/Eucla\tAustralian Central Western Standard Time\tACWST\tAustralian Central Western Daylight Time\tACWDT\tAustralian Central Western Time\tACWT	\N	\N
+zone-names/269	Australia/Perth	Australia/Perth\tAustralian Western Standard Time\tAWST\tAustralian Western Daylight Time\tAWDT\tWestern Australia Time\tAWT	\N	\N
+zone-names/270	Europe/Belgrade	Europe/Belgrade\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/271	Europe/Brussels	Europe/Brussels\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/272	Europe/Budapest	Europe/Budapest\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/273	Europe/Busingen	Europe/Busingen\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/274	Europe/Chisinau	Europe/Chisinau\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/275	Europe/Guernsey	Europe/Guernsey\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/276	Europe/Helsinki	Europe/Helsinki\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/277	Europe/Sarajevo	Europe/Sarajevo\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/278	Europe/Uzhgorod	Europe/Uzhgorod\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/279	Indian/Maldives	Indian/Maldives\tMaldives Time\tMVT\tMaldives Summer Time\tMVST\tMaldives Time\tMVT	\N	\N
+zone-names/280	Pacific/Chatham	Pacific/Chatham\tChatham Standard Time\tCHAST\tChatham Daylight Time\tCHADT\tChatham Time\tCHAT	\N	\N
+zone-names/281	Pacific/Fakaofo	Pacific/Fakaofo\tTokelau Time\tTKT\tTokelau Summer Time\tTKST\tTokelau Time\tTKT	\N	\N
+zone-names/282	Pacific/Gambier	Pacific/Gambier\tGambier Time\tGAMT\tGambier Summer Time\tGAMST\tGambier Time\tGAMT	\N	\N
+zone-names/283	Pacific/Norfolk	Pacific/Norfolk\tNorfolk Island Standard Time\tNFT\tNorfolk Island Daylight Time\tNFST\tNorfolk Island Time\tNFT	\N	\N
+zone-names/284	SystemV/AST4ADT	SystemV/AST4ADT\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/285	SystemV/CST6CDT	SystemV/CST6CDT\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/286	SystemV/EST5EDT	SystemV/EST5EDT\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/287	SystemV/MST7MDT	SystemV/MST7MDT\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/288	SystemV/PST8PDT	SystemV/PST8PDT\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/289	SystemV/YST9YDT	SystemV/YST9YDT\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/290	Africa/Bujumbura	Africa/Bujumbura\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/291	Africa/Mogadishu	Africa/Mogadishu\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/292	America/Anguilla	America/Anguilla\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/293	America/Asuncion	America/Asuncion\tParaguay Standard Time\tPYT\tParaguay Summer Time\tPYST\tParaguay Time\tPYT	\N	\N
+zone-names/294	America/Barbados	America/Barbados\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/295	America/Dominica	America/Dominica\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/296	America/Edmonton	America/Edmonton\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/297	America/Eirunepe	America/Eirunepe\tAcre Standard Time\tACT\tAcre Summer Time\tACST\tAcre Time\tACT	\N	\N
+zone-names/298	America/Mazatlan	America/Mazatlan\tMexican Pacific Standard Time\tMST\tMexican Pacific Daylight Time\tMDT\tMexican Pacific Time\tMT	\N	\N
+zone-names/299	America/Miquelon	America/Miquelon\tSt. Pierre & Miquelon Standard Time\tPMST\tSt. Pierre & Miquelon Daylight Time\tPMDT\tSt. Pierre & Miquelon Time\tPMT	\N	\N
+zone-names/300	America/Montreal	America/Montreal\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/301	America/Resolute	America/Resolute\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/302	America/Santarem	America/Santarem\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/303	America/Santiago	America/Santiago\tChile Standard Time\tCLT\tChile Summer Time\tCLST\tChile Time\tCLT	\N	\N
+zone-names/304	America/Shiprock	America/Shiprock\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/305	America/St_Kitts	America/St_Kitts\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/306	America/St_Lucia	America/St_Lucia\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/307	America/Winnipeg	America/Winnipeg\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/308	Antarctica/Casey	Antarctica/Casey\tCasey Time\tAWST\tAustralian Western Daylight Time\tAWDT\tAustralian Western Time\tAWT	\N	\N
+zone-names/309	Antarctica/Davis	Antarctica/Davis\tDavis Time\tDAVT\tDavis Summer Time\tDAVST\tDavis Time\tDAVT	\N	\N
+zone-names/310	Antarctica/Syowa	Antarctica/Syowa\tSyowa Time\tSYOT\tSyowa Summer Time\tSYOST\tSyowa Time\tSYOT	\N	\N
+zone-names/311	Antarctica/Troll	Antarctica/Troll\tGreenwich Mean Time\tGMT\tCentral European Summer Time\tCEST\tTroll Time\tATT	\N	\N
+zone-names/312	Asia/Krasnoyarsk	Asia/Krasnoyarsk\tKrasnoyarsk Standard Time\tKRAT\tKrasnoyarsk Summer Time\tKRAST\tKrasnoyarsk Time\tKRAT	\N	\N
+zone-names/313	Asia/Novosibirsk	Asia/Novosibirsk\tNovosibirsk Standard Time\tNOVT\tNovosibirsk Summer Time\tNOVST\tNovosibirsk Time\tNOVT	\N	\N
+zone-names/314	Asia/Ulaanbaatar	Asia/Ulaanbaatar\tUlaanbaatar Standard Time\tULAT\tUlaanbaatar Summer Time\tULAST\tUlaanbaatar Time\tULAT	\N	\N
+zone-names/315	Asia/Vladivostok	Asia/Vladivostok\tVladivostok Standard Time\tVLAT\tVladivostok Summer Time\tVLAST\tVladivostok Time\tVLAT	\N	\N
+zone-names/316	Atlantic/Bermuda	Atlantic/Bermuda\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/317	Atlantic/Madeira	Atlantic/Madeira\tWestern European Standard Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/318	Atlantic/Stanley	Atlantic/Stanley\tFalkland Islands Standard Time\tFKT\tFalkland Islands Summer Time\tFKST\tFalkland Islands Time\tFKT	\N	\N
+zone-names/319	Australia/Currie	Australia/Currie\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/320	Australia/Darwin	Australia/Darwin\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/321	Australia/Hobart	Australia/Hobart\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/322	Australia/Sydney	Australia/Sydney\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/323	Europe/Amsterdam	Europe/Amsterdam\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/324	Europe/Gibraltar	Europe/Gibraltar\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/325	Europe/Ljubljana	Europe/Ljubljana\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/326	Europe/Mariehamn	Europe/Mariehamn\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/327	Europe/Podgorica	Europe/Podgorica\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/328	Europe/Stockholm	Europe/Stockholm\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/329	Europe/Volgograd	Europe/Volgograd\tVolgograd Standard Time\tMSK\tVolgograd Summer Time\tMSD\tVolgograd Time\tMT	\N	\N
+zone-names/330	Indian/Christmas	Indian/Christmas\tChristmas Island Time\tCXT\tChristmas Island Summer Time\tCXST\tChristmas Island Time\tCIT	\N	\N
+zone-names/331	Indian/Kerguelen	Indian/Kerguelen\tFrench Southern & Antarctic Time\tTFT\tFrench Southern & Antarctic Lands Summer Time\tTFST\tFrench Southern & Antarctic Lands Time\tTFT	\N	\N
+zone-names/332	Indian/Mauritius	Indian/Mauritius\tMauritius Standard Time\tMUT\tMauritius Summer Time\tMUST\tMauritius Time\tMUT	\N	\N
+zone-names/333	Pacific/Auckland	Pacific/Auckland\tNew Zealand Standard Time\tNZST\tNew Zealand Daylight Time\tNZDT\tNew Zealand Time\tNZT	\N	\N
+zone-names/334	Pacific/Funafuti	Pacific/Funafuti\tTuvalu Time\tTVT\tTuvalu Summer Time\tTVST\tTuvalu Time\tTVT	\N	\N
+zone-names/335	Pacific/Johnston	Pacific/Johnston\tHawaii-Aleutian Standard Time\tHAST\tHawaii-Aleutian Daylight Time\tHADT\tHawaii-Aleutian Time\tHAT	\N	\N
+zone-names/336	Pacific/Pitcairn	Pacific/Pitcairn\tPitcairn Time\tPST\tPitcairn Daylight Time\tPDT\tPitcairn Time\tPT	\N	\N
+zone-names/337	Africa/Libreville	Africa/Libreville\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/338	Africa/Lubumbashi	Africa/Lubumbashi\tCentral Africa Time\tCAT\tCentral African Summer Time\tCAST\tCentral Africa Time\tCAT	\N	\N
+zone-names/339	Africa/Nouakchott	Africa/Nouakchott\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/340	Africa/Porto-Novo	Africa/Porto-Novo\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/341	America/Araguaina	America/Araguaina\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/342	America/Boa_Vista	America/Boa_Vista\tAmazon Standard Time\tAMT\tAmazon Summer Time\tAMST\tAmazon Time\tAMT	\N	\N
+zone-names/343	America/Catamarca	America/Catamarca\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/344	America/Chihuahua	America/Chihuahua\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/345	America/Fortaleza	America/Fortaleza\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/346	America/Glace_Bay	America/Glace_Bay\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/347	America/Goose_Bay	America/Goose_Bay\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/348	America/Guatemala	America/Guatemala\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/349	America/Guayaquil	America/Guayaquil\tEcuador Time\tECT\tEcuador Summer Time\tECST\tEcuador Time\tECT	\N	\N
+zone-names/350	America/Matamoros	America/Matamoros\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/351	America/Menominee	America/Menominee\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/352	America/Monterrey	America/Monterrey\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/353	America/Sao_Paulo	America/Sao_Paulo\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/354	America/St_Thomas	America/St_Thomas\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/355	America/Vancouver	America/Vancouver\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/356	Antarctica/Mawson	Antarctica/Mawson\tMawson Time\tMAWT\tMawson Summer Time\tMAWST\tMawson Time\tMAWT	\N	\N
+zone-names/357	Antarctica/Vostok	Antarctica/Vostok\tVostok Time\tVOST\tVostok Summer Time\tVOSST\tVostok Time\tVOST	\N	\N
+zone-names/358	Asia/Kuala_Lumpur	Asia/Kuala_Lumpur\tMalaysia Time\tMYT\tMalaysia Summer Time\tMYST\tMalaysia Time\tMYT	\N	\N
+zone-names/359	Asia/Novokuznetsk	Asia/Novokuznetsk\tKrasnoyarsk Standard Time\tKRAT\tKrasnoyarsk Summer Time\tKRAST\tKrasnoyarsk Time\tKRAT	\N	\N
+zone-names/360	Europe/Bratislava	Europe/Bratislava\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/361	Europe/Copenhagen	Europe/Copenhagen\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/362	Europe/Luxembourg	Europe/Luxembourg\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/363	Europe/San_Marino	Europe/San_Marino\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/364	Europe/Simferopol	Europe/Simferopol\tMoscow Standard Time\tMSK\tMoscow Summer Time\tMSD\tMoscow Time\tMT	\N	\N
+zone-names/365	Europe/Zaporozhye	Europe/Zaporozhye\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/366	Pacific/Enderbury	Pacific/Enderbury\tPhoenix Islands Time\tPHOT\tPhoenix Is. Summer Time\tPHOST\tPhoenix Is. Time\tPHOT	\N	\N
+zone-names/367	Pacific/Galapagos	Pacific/Galapagos\tGalapagos Time\tGALT\tGalapagos Summer Time\tGALST\tGalapagos Time\tGALT	\N	\N
+zone-names/368	Pacific/Kwajalein	Pacific/Kwajalein\tMarshall Islands Time\tMHT\tMarshall Islands Summer Time\tMHST\tMarshall Islands Time\tMHT	\N	\N
+zone-names/369	Pacific/Marquesas	Pacific/Marquesas\tMarquesas Time\tMART\tMarquesas Summer Time\tMARST\tMarquesas Time\tMART	\N	\N
+zone-names/370	Pacific/Pago_Pago	Pacific/Pago_Pago\tSamoa Standard Time\tSST\tSamoa Daylight Time\tSDT\tSamoa Time\tST	\N	\N
+zone-names/371	Pacific/Rarotonga	Pacific/Rarotonga\tCook Islands Standard Time\tCKT\tCook Islands Half Summer Time\tCKHST\tCook Islands Time\tCKT	\N	\N
+zone-names/372	Pacific/Tongatapu	Pacific/Tongatapu\tTonga Standard Time\tTOT\tTonga Summer Time\tTOST\tTonga Time\tTOT	\N	\N
+zone-names/373	Africa/Addis_Ababa	Africa/Addis_Ababa\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/374	Africa/Brazzaville	Africa/Brazzaville\tWest Africa Standard Time\tWAT\tWest Africa Summer Time\tWAST\tWest Africa Time\tWAT	\N	\N
+zone-names/375	Africa/Ouagadougou	Africa/Ouagadougou\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/376	America/Costa_Rica	America/Costa_Rica\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/377	America/Grand_Turk	America/Grand_Turk\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/378	America/Guadeloupe	America/Guadeloupe\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/379	America/Hermosillo	America/Hermosillo\tMexican Pacific Standard Time\tMST\tMexican Pacific Daylight Time\tMDT\tMexican Pacific Time\tMT	\N	\N
+zone-names/380	America/Kralendijk	America/Kralendijk\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/381	America/Louisville	America/Louisville\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/382	America/Martinique	America/Martinique\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/383	America/Metlakatla	America/Metlakatla\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/384	America/Montevideo	America/Montevideo\tUruguay Standard Time\tUYT\tUruguay Summer Time\tUYST\tUruguay Time\tUYT	\N	\N
+zone-names/385	America/Montserrat	America/Montserrat\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/386	America/Paramaribo	America/Paramaribo\tSuriname Time\tSRT\tSuriname Summer Time\tSRST\tSuriname Time\tSRT	\N	\N
+zone-names/387	America/Rio_Branco	America/Rio_Branco\tAcre Standard Time\tACT\tAcre Summer Time\tACST\tAcre Time\tACT	\N	\N
+zone-names/388	America/St_Vincent	America/St_Vincent\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/389	America/Whitehorse	America/Whitehorse\tYukon Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/390	Antarctica/McMurdo	Antarctica/McMurdo\tNew Zealand Standard Time\tNZST\tNew Zealand Daylight Time\tNZDT\tNew Zealand Time\tNZT	\N	\N
+zone-names/391	Antarctica/Rothera	Antarctica/Rothera\tRothera Time\tROTT\tRothera Summer Time\tROTST\tRothera Time\tROTT	\N	\N
+zone-names/392	Asia/Yekaterinburg	Asia/Yekaterinburg\tYekaterinburg Standard Time\tYEKT\tYekaterinburg Summer Time\tYEKST\tYekaterinburg Time\tYEKT	\N	\N
+zone-names/393	Atlantic/Jan_Mayen	Atlantic/Jan_Mayen\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/394	Atlantic/Reykjavik	Atlantic/Reykjavik\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/395	Atlantic/St_Helena	Atlantic/St_Helena\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/396	Australia/Adelaide	Australia/Adelaide\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/397	Australia/Brisbane	Australia/Brisbane\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/398	Australia/Lindeman	Australia/Lindeman\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/399	Europe/Isle_of_Man	Europe/Isle_of_Man\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/400	Europe/Kaliningrad	Europe/Kaliningrad\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/401	Pacific/Kiritimati	Pacific/Kiritimati\tLine Islands Time\tLINT\tLine Is. Summer Time\tLINST\tLine Is. Time\tLINT	\N	\N
+zone-names/402	Africa/Johannesburg	Africa/Johannesburg\tSouth Africa Standard Time\tSAST\tSouth Africa Summer Time\tSAST\tSouth Africa Time\tSAT	\N	\N
+zone-names/403	America/El_Salvador	America/El_Salvador\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/404	America/Fort_Nelson	America/Fort_Nelson\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/405	America/Mexico_City	America/Mexico_City\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/406	America/Pangnirtung	America/Pangnirtung\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/407	America/Porto_Velho	America/Porto_Velho\tAmazon Standard Time\tAMT\tAmazon Summer Time\tAMST\tAmazon Time\tAMT	\N	\N
+zone-names/408	America/Puerto_Rico	America/Puerto_Rico\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/409	America/Rainy_River	America/Rainy_River\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/410	America/Tegucigalpa	America/Tegucigalpa\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/411	America/Thunder_Bay	America/Thunder_Bay\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/412	America/Yellowknife	America/Yellowknife\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/413	Arctic/Longyearbyen	Arctic/Longyearbyen\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/414	Atlantic/Cape_Verde	Atlantic/Cape_Verde\tCape Verde Standard Time\tCVT\tCape Verde Summer Time\tCVST\tCape Verde Time\tCVT	\N	\N
+zone-names/415	Australia/Lord_Howe	Australia/Lord_Howe\tLord Howe Standard Time\tLHST\tLord Howe Daylight Time\tLHDT\tLord Howe Time\tLHT	\N	\N
+zone-names/416	Australia/Melbourne	Australia/Melbourne\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/417	Indian/Antananarivo	Indian/Antananarivo\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/418	Pacific/Guadalcanal	Pacific/Guadalcanal\tSolomon Islands Time\tSBT\tSolomon Is. Summer Time\tSBST\tSolomon Is. Time\tSBT	\N	\N
+zone-names/419	Africa/Dar_es_Salaam	Africa/Dar_es_Salaam\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/420	America/Blanc-Sablon	America/Blanc-Sablon\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/421	America/Buenos_Aires	America/Buenos_Aires\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/422	America/Campo_Grande	America/Campo_Grande\tAmazon Standard Time\tAMT\tAmazon Summer Time\tAMST\tAmazon Time\tAMT	\N	\N
+zone-names/423	America/Danmarkshavn	America/Danmarkshavn\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/424	America/Dawson_Creek	America/Dawson_Creek\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/425	America/Indiana/Knox	America/Indiana/Knox\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/426	America/Rankin_Inlet	America/Rankin_Inlet\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/427	America/Santa_Isabel	America/Santa_Isabel\tNorthwest Mexico Standard Time\tPST\tNorthwest Mexico Daylight Time\tPDT\tNorthwest Mexico Time\tPT	\N	\N
+zone-names/428	America/Scoresbysund	America/Scoresbysund\tEast Greenland Standard Time\tEGT\tEast Greenland Summer Time\tEGST\tEast Greenland Time\tEGT	\N	\N
+zone-names/429	Antarctica/Macquarie	Antarctica/Macquarie\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/430	Pacific/Port_Moresby	Pacific/Port_Moresby\tPapua New Guinea Time\tPGT\tPapua New Guinea Summer Time\tPGST\tPapua New Guinea Time\tPGT	\N	\N
+zone-names/431	America/Cambridge_Bay	America/Cambridge_Bay\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/432	America/Ciudad_Juarez	America/Ciudad_Juarez\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/433	America/Coral_Harbour	America/Coral_Harbour\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/434	America/Indiana/Vevay	America/Indiana/Vevay\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/435	America/Lower_Princes	America/Lower_Princes\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/436	America/Port_of_Spain	America/Port_of_Spain\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/437	America/Santo_Domingo	America/Santo_Domingo\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/438	America/St_Barthelemy	America/St_Barthelemy\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/439	America/Swift_Current	America/Swift_Current\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/440	Antarctica/South_Pole	Antarctica/South_Pole\tNew Zealand Standard Time\tNZST\tNew Zealand Daylight Time\tNZDT\tNew Zealand Time\tNZT	\N	\N
+zone-names/441	Australia/Broken_Hill	Australia/Broken_Hill\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/442	America/Bahia_Banderas	America/Bahia_Banderas\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/443	America/Port-au-Prince	America/Port-au-Prince\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/444	Atlantic/South_Georgia	Atlantic/South_Georgia\tSouth Georgia Time\tGST\tSouth Georgia Daylight Time\tGDT\tSouth Georgia Time\tGT	\N	\N
+zone-names/445	America/Argentina/Salta	America/Argentina/Salta\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/446	America/Indiana/Marengo	America/Indiana/Marengo\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/447	America/Indiana/Winamac	America/Indiana/Winamac\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/448	America/Argentina/Tucuman	America/Argentina/Tucuman\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/449	America/Argentina/Ushuaia	America/Argentina/Ushuaia\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/450	America/Indiana/Tell_City	America/Indiana/Tell_City\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/451	America/Indiana/Vincennes	America/Indiana/Vincennes\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/452	Antarctica/DumontDUrville	Antarctica/DumontDUrville\tDumont-d\u2019Urville Time\tDDUT\tDumont-d'Urville Summer Time\tDDUST\tDumont-d'Urville Time\tDDUT	\N	\N
+zone-names/453	America/Argentina/La_Rioja	America/Argentina/La_Rioja\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/454	America/Argentina/San_Juan	America/Argentina/San_Juan\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/455	America/Argentina/San_Luis	America/Argentina/San_Luis\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/456	America/Indiana/Petersburg	America/Indiana/Petersburg\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/457	America/Kentucky/Monticello	America/Kentucky/Monticello\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/458	America/North_Dakota/Beulah	America/North_Dakota/Beulah\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/459	America/North_Dakota/Center	America/North_Dakota/Center\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/460	America/Argentina/Rio_Gallegos	America/Argentina/Rio_Gallegos\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/461	America/North_Dakota/New_Salem	America/North_Dakota/New_Salem\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/462	Asia/Chungking	Asia/Chungking\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/463	Asia/Kashgar	Asia/Kashgar\tXinjiang Standard Time\tXJT\tXinjiang Daylight Time\tXJDT\tXinjiang Time\tXJT	\N	\N
+zone-names/464	Chile/Continental	Chile/Continental\tChile Standard Time\tCLT\tChile Summer Time\tCLST\tChile Time\tCLT	\N	\N
+zone-names/465	CET	CET\tCentral European Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/466	Europe/Istanbul	Europe/Istanbul\tTurkey Time\tTRT\tTurkey Summer Time\tTRST\tTurkey Time\tTRT	\N	\N
+zone-names/467	America/Argentina/Catamarca	America/Argentina/Catamarca\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/468	Canada/Yukon	Canada/Yukon\tYukon Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/469	Canada/Atlantic	Canada/Atlantic\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/470	Australia/Tasmania	Australia/Tasmania\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/471	Libya	Libya\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/472	America/Argentina/Cordoba	America/Argentina/Cordoba\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/473	IST	IST\tIndia Standard Time\tIST\tIndia Daylight Time\tIDT\tIndia Time\tIT	\N	\N
+zone-names/474	US/Alaska	US/Alaska\tAlaska Standard Time\tAKST\tAlaska Daylight Time\tAKDT\tAlaska Time\tAKT	\N	\N
+zone-names/475	Cuba	Cuba\tCuba Standard Time\tCST\tCuba Daylight Time\tCDT\tCuba Time\tCT	\N	\N
+zone-names/476	Israel	Israel\tIsrael Standard Time\tIST\tIsrael Daylight Time\tIDT\tIsrael Time\tIT	\N	\N
+zone-names/477	US/Arizona	US/Arizona\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/478	Brazil/East	Brazil/East\tBrasilia Standard Time\tBRT\tBrasilia Summer Time\tBRST\tBrasilia Time\tBRT	\N	\N
+zone-names/479	Asia/Macao	Asia/Macao\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/480	Asia/Tomsk	Asia/Tomsk\tTomsk Standard Time\tGMT+07:00\tTomsk Daylight Time\tGMT+07:00\tTomsk Time\tGMT+07:00	\N	\N
+zone-names/481	America/Argentina/Mendoza	America/Argentina/Mendoza\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/482	Mexico/BajaSur	Mexico/BajaSur\tMexican Pacific Standard Time\tMST\tMexican Pacific Daylight Time\tMDT\tMexican Pacific Time\tMT	\N	\N
+zone-names/483	HST	HST\tHawaii Standard Time\tHST\tHawaii Standard Time\tHST\tHawaii Standard Time\tHST	\N	\N
+zone-names/484	Australia/ACT	Australia/ACT\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/485	GB-Eire	GB-Eire\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/486	Asia/Dacca	Asia/Dacca\tBangladesh Standard Time\tBDT\tBangladesh Summer Time\tBDST\tBangladesh Time\tBDT	\N	\N
+zone-names/487	Pacific/Samoa	Pacific/Samoa\tSamoa Standard Time\tSST\tSamoa Daylight Time\tSDT\tSamoa Time\tST	\N	\N
+zone-names/488	America/Fort_Wayne	America/Fort_Wayne\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/489	Europe/Saratov	Europe/Saratov\tSaratov Standard Time\tGMT+04:00\tSaratov Standard Time\tGMT+04:00\tSaratov Time\tGMT+04:00	\N	\N
+zone-names/490	GB	GB\tGreenwich Mean Time\tGMT\tBritish Summer Time\tBST\tBritish Time\tBT	\N	\N
+zone-names/491	Mexico/General	Mexico/General\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/492	Asia/Istanbul	Asia/Istanbul\tTurkey Time\tTRT\tTurkey Summer Time\tTRST\tTurkey Time\tTRT	\N	\N
+zone-names/493	NZ-CHAT	NZ-CHAT\tChatham Standard Time\tCHAST\tChatham Daylight Time\tCHADT\tChatham Time\tCHAT	\N	\N
+zone-names/494	America/Porto_Acre	America/Porto_Acre\tAcre Standard Time\tACT\tAcre Summer Time\tACST\tAcre Time\tACT	\N	\N
+zone-names/495	AGT	AGT\tArgentine Time\tART\tArgentine Summer Time\tARST\tArgentine Time\tART	\N	\N
+zone-names/496	US/Michigan	US/Michigan\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/497	Europe/Tiraspol	Europe/Tiraspol\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/498	Portugal	Portugal\tWestern European Standard Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/499	America/Argentina/Jujuy	America/Argentina/Jujuy\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/500	Universal	Universal\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/501	Asia/Tel_Aviv	Asia/Tel_Aviv\tIsrael Standard Time\tIST\tIsrael Daylight Time\tIDT\tIsrael Time\tIT	\N	\N
+zone-names/502	Pacific/Bougainville	Pacific/Bougainville\tBougainville Standard Time\tBST\tBougainville Daylight Time\tBST\tBougainville Time\tBT	\N	\N
+zone-names/503	US/Central	US/Central\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/504	Australia/North	Australia/North\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/505	VST	VST\tIndochina Time\tICT\tIndochina Summer Time\tICST\tIndochina Time\tICT	\N	\N
+zone-names/506	Australia/Yancowinna	Australia/Yancowinna\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/507	Australia/Victoria	Australia/Victoria\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/508	Asia/Barnaul	Asia/Barnaul\tBarnaul Standard Time\tGMT+07:00\tBarnaul Daylight Time\tGMT+07:00\tBarnaul Time\tGMT+07:00	\N	\N
+zone-names/509	EST	EST\tEastern Standard Time\tEST\tEastern Standard Time\tEST\tEastern Standard Time\tEST	\N	\N
+zone-names/510	Canada/Pacific	Canada/Pacific\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/511	Pacific/Chuuk	Pacific/Chuuk\tChuuk Time\tCHUT\tChuuk Summer Time\tCHUST\tChuuk Time\tCHUT	\N	\N
+zone-names/512	Etc/Universal	Etc/Universal\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/513	Canada/Newfoundland	Canada/Newfoundland\tNewfoundland Standard Time\tNST\tNewfoundland Daylight Time\tNDT\tNewfoundland Time\tNT	\N	\N
+zone-names/514	America/Kentucky/Louisville	America/Kentucky/Louisville\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/515	Asia/Ho_Chi_Minh	Asia/Ho_Chi_Minh\tIndochina Time\tICT\tIndochina Summer Time\tICST\tIndochina Time\tICT	\N	\N
+zone-names/516	Africa/Asmara	Africa/Asmara\tEast Africa Time\tEAT\tEastern African Summer Time\tEAST\tEastern Africa Time\tEAT	\N	\N
+zone-names/517	ROK	ROK\tKorean Standard Time\tKST\tKorean Daylight Time\tKDT\tKorean Time\tKT	\N	\N
+zone-names/518	Australia/Queensland	Australia/Queensland\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/519	Asia/Kolkata	Asia/Kolkata\tIndia Standard Time\tIST\tIndia Daylight Time\tIDT\tIndia Time\tIT	\N	\N
+zone-names/520	Australia/Canberra	Australia/Canberra\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/521	MET	MET\tMiddle Europe Time\tMET\tMiddle Europe Summer Time\tMEST\tMiddle Europe Time\tMET	\N	\N
+zone-names/522	Kwajalein	Kwajalein\tMarshall Islands Time\tMHT\tMarshall Islands Summer Time\tMHST\tMarshall Islands Time\tMHT	\N	\N
+zone-names/523	Asia/Ulan_Bator	Asia/Ulan_Bator\tUlaanbaatar Standard Time\tULAT\tUlaanbaatar Summer Time\tULAST\tUlaanbaatar Time\tULAT	\N	\N
+zone-names/524	NZ	NZ\tNew Zealand Standard Time\tNZST\tNew Zealand Daylight Time\tNZDT\tNew Zealand Time\tNZT	\N	\N
+zone-names/525	Eire	Eire\tGreenwich Mean Time\tGMT\tIrish Standard Time\tIST\tIrish Time\tIT	\N	\N
+zone-names/526	Atlantic/Faroe	Atlantic/Faroe\tWestern European Standard Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/527	Mexico/BajaNorte	Mexico/BajaNorte\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/528	Etc/UCT	Etc/UCT\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/529	America/Atka	America/Atka\tHawaii-Aleutian Standard Time\tHAST\tHawaii-Aleutian Daylight Time\tHADT\tHawaii-Aleutian Time\tHAT	\N	\N
+zone-names/530	America/Atikokan	America/Atikokan\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/531	Australia/NSW	Australia/NSW\tAustralian Eastern Standard Time\tAEST\tAustralian Eastern Daylight Time\tAEDT\tEastern Australia Time\tAET	\N	\N
+zone-names/532	US/Hawaii	US/Hawaii\tHawaii-Aleutian Standard Time\tHST\tHawaii-Aleutian Daylight Time\tHDT\tHawaii-Aleutian Time\tHST	\N	\N
+zone-names/533	Zulu	Zulu\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/534	Africa/El_Aaiun	Africa/El_Aaiun\tWestern European Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/535	Brazil/West	Brazil/West\tAmazon Standard Time\tAMT\tAmazon Summer Time\tAMST\tAmazon Time\tAMT	\N	\N
+zone-names/536	Chile/EasterIsland	Chile/EasterIsland\tEaster Island Standard Time\tEAST\tEaster Island Summer Time\tEASST\tEaster Island Time\tEAST	\N	\N
+zone-names/537	America/Indiana/Indianapolis	America/Indiana/Indianapolis\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/538	US/Mountain	US/Mountain\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/539	Asia/Damascus	Asia/Damascus\tEastern European Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/540	Poland	Poland\tCentral European Standard Time\tCET\tCentral European Summer Time\tCEST\tCentral European Time\tCET	\N	\N
+zone-names/541	Antarctica/Palmer	Antarctica/Palmer\tChile Time\tCLT\tChile Summer Time\tCLST\tChile Time\tCLT	\N	\N
+zone-names/542	Asia/Yangon	Asia/Yangon\tMyanmar Time\tMMT\tMyanmar Summer Time\tMMST\tMyanmar Time\tMMT	\N	\N
+zone-names/543	Brazil/DeNoronha	Brazil/DeNoronha\tFernando de Noronha Standard Time\tFNT\tFernando de Noronha Summer Time\tFNST\tFernando de Noronha Time\tFNT	\N	\N
+zone-names/544	Asia/Ashkhabad	Asia/Ashkhabad\tTurkmenistan Standard Time\tTMT\tTurkmenistan Summer Time\tTMST\tTurkmenistan Time\tTMT	\N	\N
+zone-names/545	Etc/Zulu	Etc/Zulu\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/546	America/Punta_Arenas	America/Punta_Arenas\tPunta Arenas Standard Time\tGMT-03:00\tPunta Arenas Standard Time\tGMT-03:00\tPunta Arenas Time\tGMT-03:00	\N	\N
+zone-names/547	US/Samoa	US/Samoa\tSamoa Standard Time\tSST\tSamoa Daylight Time\tSDT\tSamoa Time\tST	\N	\N
+zone-names/548	America/Coyhaique	America/Coyhaique\tCoyhaique Standard Time\tGMT-03:00\tCoyhaique Daylight Time\tGMT-03:00\tCoyhaique Time\tGMT-03:00	\N	\N
+zone-names/549	PRC	PRC\tChina Standard Time\tCST\tChina Daylight Time\tCDT\tChina Time\tCT	\N	\N
+zone-names/550	Iceland	Iceland\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/551	Pacific/Pohnpei	Pacific/Pohnpei\tPonape Time\tPONT\tPohnpei Summer Time\tPONST\tPonape Time\tPONT	\N	\N
+zone-names/552	Asia/Ujung_Pandang	Asia/Ujung_Pandang\tCentral Indonesia Time\tWITA\tCentral Indonesia Summer Time\tCIST\tCentral Indonesia Time\tWITA	\N	\N
+zone-names/553	America/Knox_IN	America/Knox_IN\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/554	Europe/Kirov	Europe/Kirov\tMoscow Standard Time\tMSK\tMoscow Daylight Time\tMSD\tMoscow Time\tMT	\N	\N
+zone-names/555	Pacific/Kanton	Pacific/Kanton\tPhoenix Islands Time\tPHOT\tPhoenix Is. Summer Time\tPHOST\tPhoenix Is. Time\tPHOT	\N	\N
+zone-names/556	Greenwich	Greenwich\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/557	Australia/South	Australia/South\tAustralian Central Standard Time\tACST\tAustralian Central Daylight Time\tACDT\tCentral Australia Time\tACT	\N	\N
+zone-names/558	Canada/Central	Canada/Central\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/559	IET	IET\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/560	US/Eastern	US/Eastern\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/561	Africa/Casablanca	Africa/Casablanca\tWestern European Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/562	Canada/Eastern	Canada/Eastern\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/563	Singapore	Singapore\tSingapore Standard Time\tSGT\tSingapore Summer Time\tSGST\tSingapore Time\tSGT	\N	\N
+zone-names/564	Brazil/Acre	Brazil/Acre\tAcre Standard Time\tACT\tAcre Summer Time\tACST\tAcre Time\tACT	\N	\N
+zone-names/565	US/East-Indiana	US/East-Indiana\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/566	Asia/Kathmandu	Asia/Kathmandu\tNepal Time\tNPT\tNepal Summer Time\tNPST\tNepal Time\tNPT	\N	\N
+zone-names/567	Australia/LHI	Australia/LHI\tLord Howe Standard Time\tLHST\tLord Howe Daylight Time\tLHDT\tLord Howe Time\tLHT	\N	\N
+zone-names/568	Canada/Mountain	Canada/Mountain\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/569	Australia/West	Australia/West\tAustralian Western Standard Time\tAWST\tAustralian Western Daylight Time\tAWDT\tWestern Australia Time\tAWT	\N	\N
+zone-names/570	US/Indiana-Starke	US/Indiana-Starke\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/571	Asia/Urumqi	Asia/Urumqi\tXinjiang Standard Time\tXJT\tXinjiang Daylight Time\tXJDT\tXinjiang Time\tXJT	\N	\N
+zone-names/572	US/Aleutian	US/Aleutian\tHawaii-Aleutian Standard Time\tHAST\tHawaii-Aleutian Daylight Time\tHADT\tHawaii-Aleutian Time\tHAT	\N	\N
+zone-names/573	Iran	Iran\tIran Standard Time\tIRST\tIran Daylight Time\tIRDT\tIran Time\tIRT	\N	\N
+zone-names/574	Asia/Thimbu	Asia/Thimbu\tBhutan Time\tBTT\tBhutan Summer Time\tBTST\tBhutan Time\tBTT	\N	\N
+zone-names/575	Navajo	Navajo\tMountain Standard Time\tMST\tMountain Daylight Time\tMDT\tMountain Time\tMT	\N	\N
+zone-names/576	Turkey	Turkey\tTurkey Time\tTRT\tTurkey Summer Time\tTRST\tTurkey Time\tTRT	\N	\N
+zone-names/577	Jamaica	Jamaica\tEastern Standard Time\tEST\tEastern Daylight Time\tEDT\tEastern Time\tET	\N	\N
+zone-names/578	WET	WET\tWestern European Time\tWET\tWestern European Summer Time\tWEST\tWestern European Time\tWET	\N	\N
+zone-names/579	Europe/Astrakhan	Europe/Astrakhan\tAstrakhan Standard Time\tGMT+04:00\tAstrakhan Standard Time\tGMT+04:00\tAstrakhan Time\tGMT+04:00	\N	\N
+zone-names/580	Etc/Greenwich	Etc/Greenwich\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT\tGreenwich Mean Time\tGMT	\N	\N
+zone-names/581	America/Ensenada	America/Ensenada\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+zone-names/582	America/Virgin	America/Virgin\tAtlantic Standard Time\tAST\tAtlantic Daylight Time\tADT\tAtlantic Time\tAT	\N	\N
+zone-names/583	MST	MST\tMountain Standard Time\tMST\tMountain Standard Time\tMST\tMountain Standard Time\tMST	\N	\N
+zone-names/584	Europe/Kyiv	Europe/Kyiv\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/585	Hongkong	Hongkong\tHong Kong Standard Time\tHKT\tHong Kong Summer Time\tHKST\tHong Kong Time\tHKT	\N	\N
+zone-names/586	UCT	UCT\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC\tCoordinated Universal Time\tUTC	\N	\N
+zone-names/587	America/Argentina/ComodRivadavia	America/Argentina/ComodRivadavia\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/588	Asia/Famagusta	Asia/Famagusta\tEastern European Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/589	Japan	Japan\tJapan Standard Time\tJST\tJapan Daylight Time\tJDT\tJapan Time\tJT	\N	\N
+zone-names/590	America/Nuuk	America/Nuuk\tWest Greenland Standard Time\tWGT\tWest Greenland Summer Time\tWGST\tWest Greenland Time\tWGT	\N	\N
+zone-names/591	Europe/Ulyanovsk	Europe/Ulyanovsk\tUlyanovsk Standard Time\tGMT+04:00\tUlyanovsk Standard Time\tGMT+04:00\tUlyanovsk Time\tGMT+04:00	\N	\N
+zone-names/592	W-SU	W-SU\tMoscow Standard Time\tMSK\tMoscow Summer Time\tMSD\tMoscow Time\tMT	\N	\N
+zone-names/593	EET	EET\tEastern European Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/594	America/Rosario	America/Rosario\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/595	Canada/Saskatchewan	Canada/Saskatchewan\tCentral Standard Time\tCST\tCentral Daylight Time\tCDT\tCentral Time\tCT	\N	\N
+zone-names/596	Egypt	Egypt\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/597	Asia/Srednekolymsk	Asia/Srednekolymsk\tSrednekolymsk Time\tSRET\tSrednekolymsk Daylight Time\tSREDT\tSrednekolymsk Time\tSRET	\N	\N
+zone-names/598	Asia/Amman	Asia/Amman\tEastern European Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/599	America/Argentina/Buenos_Aires	America/Argentina/Buenos_Aires\tArgentina Standard Time\tART\tArgentina Summer Time\tARST\tArgentina Time\tART	\N	\N
+zone-names/600	Europe/Nicosia	Europe/Nicosia\tEastern European Standard Time\tEET\tEastern European Summer Time\tEEST\tEastern European Time\tEET	\N	\N
+zone-names/601	US/Pacific	US/Pacific\tPacific Standard Time\tPST\tPacific Daylight Time\tPDT\tPacific Time\tPT	\N	\N
+# end: 602
