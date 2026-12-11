@@ -132,6 +132,29 @@ pub(crate) fn index_node(
     cx: &QueryContext<'_>,
     path: &str,
 ) -> Result<Option<IndexNode>, QueryError> {
+    open_index_node(cx, path, false)
+}
+
+/// [`index_node`] for a definition of any format version: compatVersion
+/// 1's `LuceneIndex` acquires its index node through the same tracker
+/// (task 1358).
+///
+/// # Errors
+///
+/// As [`index_node`].
+pub(crate) fn index_node_of_any_version(
+    cx: &QueryContext<'_>,
+    path: &str,
+) -> Result<Option<IndexNode>, QueryError> {
+    open_index_node(cx, path, true)
+}
+
+/// [`index_node`], a V1 definition opened only when `any_version`.
+fn open_index_node(
+    cx: &QueryContext<'_>,
+    path: &str,
+    any_version: bool,
+) -> Result<Option<IndexNode>, QueryError> {
     let mut node = cx.root;
     for element in path.split('/').filter(|element| !element.is_empty()) {
         match node
@@ -145,7 +168,7 @@ pub(crate) fn index_node(
     if !is_lucene_definition(&node)? {
         return Ok(None);
     }
-    let definition = match read_definition(cx, &node, path) {
+    let definition = match read_definition(cx, &node, path, any_version) {
         Ok(Some(definition)) => definition,
         Ok(None) => return Ok(None),
         Err(error) => return failure(&error).map(|()| None),
@@ -291,14 +314,20 @@ fn async_indexer_has_run(
 }
 
 /// `new LuceneIndexDefinition(root, defnNodeState, indexPath)`, or `None`
-/// for a V1 definition, which `LucenePropertyIndex` never plans.
-fn read_definition(
+/// for a V1 definition unless `any_version`: `LucenePropertyIndex` never
+/// plans one, and compatVersion 1's `LuceneIndex` (task 1358) reads it.
+///
+/// # Errors
+///
+/// What the constructor throws, and froe's own failures.
+pub(crate) fn read_definition(
     cx: &QueryContext<'_>,
     node: &NodeState<'_>,
     path: &str,
+    any_version: bool,
 ) -> Result<Option<LuceneDefinition>, IndexError> {
     let version = format_version(node, path)?;
-    if version < 2 {
+    if version < 2 && !any_version {
         return Ok(None);
     }
     let state = node.child_node(STORED_DEFINITION)?.unwrap_or(*node);
@@ -366,7 +395,12 @@ fn read_definition(
         selection_policy: reader.string(&state, "selectionPolicy")?,
         test_mode: reader.boolean(&state, "testMode", false)?,
         entry_count,
-        cost_per_entry: reader.double(&state, "costPerEntry", 1.0)?,
+        // `LuceneIndexDefinition.getDefaultCostPerEntry`: 1.5 for V1.
+        cost_per_entry: reader.double(
+            &state,
+            "costPerEntry",
+            if version < 2 { 1.5 } else { 1.0 },
+        )?,
         cost_per_execution: reader.double(&state, "costPerExecution", 1.0)?,
         query_paths: optional_strings("queryPaths")?,
         suggest_enabled: any_definition(|definition| definition.use_in_suggest),

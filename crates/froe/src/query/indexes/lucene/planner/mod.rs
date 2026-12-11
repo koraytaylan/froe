@@ -77,7 +77,9 @@ use crate::query::model::values::PropertyValue;
 
 use cost::PlannedProperty;
 use discovery::failure;
-pub(crate) use discovery::{IndexNode, index_node, index_node_paths};
+pub(crate) use discovery::{
+    IndexNode, index_node, index_node_of_any_version, index_node_paths, read_definition,
+};
 use restrictions::{
     can_eval_all_full_text, can_eval_node_type_restrictions, can_eval_path_restrictions,
     matches_value_pattern, simple_property,

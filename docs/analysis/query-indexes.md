@@ -1610,11 +1610,30 @@ finds an old-format full-text Lucene definition, and the constraint has at
 most one relative parent; estimate `defn.getFulltextEntryCount(numDocs)`,
 `costPerEntry` default 1.5. Its plan description is
 `<luceneQuery> ft:(<ft>)[ parent:<rel>]`, and it is wrapped by
-`AggregateIndex`. froe's document model already refuses compatVersion 1
-definitions for rebuild ([`lucene-oak-documents.md`](lucene-oak-documents.md) §1.2);
-for querying, froe should detect such a definition and report the query as
-unsupported rather than approximate it — the Sling image's `/oak:index/lucene`
-is compatVersion 2 (see [`../interop.md`](../interop.md)).
+`AggregateIndex`. froe answers it (task 1358 of plan 0013,
+`query/indexes/lucene/cursor/compat.rs`): `AggregateIndex`'s split of a
+composite condition into one `LuceneIndex` plan per term (plan text
+`aggregate ` + each term's description and a space, in the `HashMap` order
+of the term paths ` and(i)`/` or(i)`), Sling's `nt:file` → `jcr:content`
+aggregator, and the intersection/concatenation cursors. Notes:
+
+* `getOldFullTextIndexPath` reads the tracker's definition, which a tracker
+  that has not opened the index builds only from a stored
+  `:index-definition`. froe answers as a freshly started JVM's first query
+  (thread-race policy): a V1 definition without `:index-definition` is
+  skipped.
+* A V1 definition's default `costPerEntry` is 1.5
+  (`LuceneIndexDefinition.getDefaultCostPerEntry`).
+* Oak's plans of this index have a `null` plan name; froe carries `""` (an
+  aggregate plan's name is the base names joined, `null,null`).
+* `loadDocs` catches only `IOException`; any other exception escapes.
+* Refused as not built: excerpts (`LuceneIndex`'s own highlighter
+  configuration), spellcheck, suggest and `mlt` against a live reader, a
+  binary or multi-valued native value, and an analyzer offset past the end
+  of the text `tokenize` reads.
+
+The Sling image's `/oak:index/lucene` is compatVersion 2 (see
+[`../interop.md`](../interop.md)).
 
 ### 3.10 Lucene inputs froe cannot know
 
@@ -2284,7 +2303,12 @@ query, but no Oak 1.90.0 path that EXPLAIN or a search reaches adds one
 * The classic `QueryParser` (native queries) drops a `null` term query in
   `QueryParserBase.addClause` and answers an empty `BooleanQuery` for a
   `null` top-level query.
-* `LuceneIndex` (compatVersion 1, §3.9) is refused, not queried.
+* `LuceneIndex` (compatVersion 1, §3.9) adds no `null` clause either: its
+  `getFullTextQuery` visitors add what its own `tokenToQuery` returns, which
+  is never `null` (no token answers an empty `BooleanQuery`), and a `null`
+  token list from `tokenize`'s caught `IOException` throws a
+  `NullPointerException` before any clause is added (re-checked by task 1358
+  of plan 0013).
 
 One gap is left, and no real analyzer reaches it. The classic parser's
 `createFieldQuery` builds an unquoted text whose first token has position
