@@ -55,9 +55,13 @@ use crate::query::model::values::PropertyValue;
 use crate::query::model::values::conversion::BinaryContent;
 
 use super::{
-    Definition, EXPLANATION_COLUMN, Features, PathTransform, ResultRow, escapes, open_data,
-    search_exception,
+    Definition, EXCERPT_PREFIX, EXPLANATION_COLUMN, ExcerptMap, Features, PathTransform, ResultRow,
+    escapes, open_data, search_exception,
 };
+
+/// `QueryConstants.REP_FACET`: `IndexResultRow.getValue` counts the facets
+/// for every column starting with it.
+const FACET_PREFIX: &str = "rep:facet";
 
 /// `LUCENE_QUERY_BATCH_SIZE`.
 const FIRST_BATCH: i32 = 50;
@@ -146,6 +150,9 @@ pub(super) struct Pager<'a> {
     transform: PathTransform,
     /// Whether `oak:scoreExplanation` is restricted to IS NOT NULL.
     add_explain: bool,
+    /// Whether the rows get an excerpt map: `addExcerpt`, a `rep:excerpt`
+    /// restriction in the filter.
+    excerpts: ExcerptMap,
     /// The paging state.
     paging: Paging,
     /// The query's context.
@@ -193,7 +200,13 @@ impl<'a> Pager<'a> {
         let restriction = plan.filter.property_restriction(EXPLANATION_COLUMN);
         let add_explain = restriction
             .is_some_and(crate::query::model::filter::PropertyRestriction::is_not_null_restriction);
+        let excerpts = if plan.filter.property_restriction(EXCERPT_PREFIX).is_some() {
+            ExcerptMap::Computed
+        } else {
+            ExcerptMap::Null
+        };
         Ok(Self {
+            excerpts,
             transform: PathTransform::of(result),
             facets: facet_settings.map(|settings| (settings, result.facet_fields.clone())),
             facet_cache: None,
@@ -333,6 +346,7 @@ impl<'a> Pager<'a> {
                     path: String::new(),
                     columns: Vec::new(),
                     is_virtual: false,
+                    failing_columns: Vec::new(),
                 };
                 if !decorators.is_empty() {
                     let lucene_hit = lucene_hit(&searcher, hit)?;
@@ -360,7 +374,7 @@ impl<'a> Pager<'a> {
                 let converted = convert_to_row(
                     &searcher,
                     hit,
-                    explanation,
+                    (explanation, self.excerpts),
                     &self.plan,
                     &self.transform,
                     &mut paging.seen_paths,
@@ -386,39 +400,34 @@ impl<'a> Pager<'a> {
     /// Adds the facet columns to a Lucene document's `row`
     /// (`IndexResultRow.getValue` through the facet provider), counting
     /// them on the first row and copying them after, as Oak's provider
-    /// caches them. An error is not cached: the next row counts again.
-    ///
-    /// # Errors
-    ///
-    /// What counting raises (`RuntimeException` around the cause).
-    pub(super) fn facet_columns(
-        &mut self,
-        row: &mut IndexRow,
-        cx: &QueryContext<'_>,
-    ) -> Result<(), QueryError> {
+    /// caches them. What counting raises (`RuntimeException` around the
+    /// cause) is not cached: it is set on the row for every `rep:facet…`
+    /// column, raised only where the engine reads one, and the next row
+    /// counts again.
+    pub(super) fn facet_columns(&mut self, row: &mut IndexRow, cx: &QueryContext<'_>) {
         let Some((settings, fields)) = &self.facets else {
-            return Ok(());
+            return;
         };
         if self.facet_cache.is_none() {
             let Ok(Prepared::Query(query)) = &self.prepared else {
-                return Ok(());
+                return;
             };
             let facets = Facets::new(
                 &self.definition.lucene.definition,
                 *settings,
                 fields.clone(),
             );
-            let mut counted = IndexRow {
-                path: String::new(),
-                columns: Vec::new(),
-                is_virtual: false,
-            };
-            facets.summarize(query, &self.plan, &[], &mut counted, cx)?;
-            self.facet_cache = Some(counted.columns);
+            let mut counted = IndexRow::new(String::new());
+            match facets.summarize(query, &self.plan, &[], &mut counted, cx) {
+                Ok(()) => self.facet_cache = Some(counted.columns),
+                Err(error) => {
+                    row.fail_columns_with_prefix(FACET_PREFIX, error);
+                    return;
+                }
+            }
         }
         row.columns
             .extend(self.facet_cache.iter().flatten().cloned());
-        Ok(())
     }
 }
 
@@ -741,7 +750,7 @@ fn outside(searcher: &IndexSearcher<'_, '_>, doc: i32) -> QueryError {
 fn convert_to_row(
     searcher: &IndexSearcher<'_, '_>,
     hit: &Hit,
-    explanation: Option<String>,
+    (explanation, excerpts): (Option<String>, ExcerptMap),
     plan: &IndexPlan,
     transform: &PathTransform,
     seen_paths: &mut HashSet<String>,
@@ -792,6 +801,7 @@ fn convert_to_row(
         hit.score,
         explanation,
         true,
+        excerpts,
     )))
 }
 

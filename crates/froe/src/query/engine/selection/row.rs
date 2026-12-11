@@ -94,12 +94,15 @@ impl RowView for StoreRow<'_, '_> {
             .map(|current| current.value))
     }
 
-    fn index_column(&self, selector: usize, column: &str) -> Option<&PropertyValue> {
-        self.current(selector)?
-            .columns
-            .iter()
-            .find(|(name, _)| name == column)
-            .and_then(|(_, value)| value.as_ref())
+    fn index_column(
+        &self,
+        selector: usize,
+        column: &str,
+    ) -> Result<Option<&PropertyValue>, QueryError> {
+        match self.current(selector) {
+            Some(row) => row.column(column),
+            None => Ok(None),
+        }
     }
 
     fn uses_full_text_index(&self, selector: usize) -> bool {
@@ -349,6 +352,7 @@ mod tests {
                 path: path.to_owned(),
                 columns: vec![("jcr:score".to_owned(), Some(string("0.5")))],
                 is_virtual: false,
+                failing_columns: Vec::new(),
             }),
             full_text_index: true,
         }
@@ -423,9 +427,9 @@ mod tests {
             assert!(row.uses_full_text_index(0));
             assert!(!row.uses_full_text_index(1));
             assert!(!row.is_virtual_row(0));
-            assert_eq!(row.index_column(0, "jcr:score"), Some(&string("0.5")));
-            assert_eq!(row.index_column(0, "rep:excerpt"), None);
-            assert_eq!(row.index_column(1, "jcr:score"), None);
+            assert_eq!(row.index_column(0, "jcr:score"), Ok(Some(&string("0.5"))));
+            assert_eq!(row.index_column(0, "rep:excerpt"), Ok(None));
+            assert_eq!(row.index_column(1, "jcr:score"), Ok(None));
             // `property` is `currentOakProperty`: relative, pseudo and
             // missing properties.
             assert_eq!(

@@ -41,7 +41,7 @@ use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::PropertyType;
-use crate::query::model::values::conversion::ILLEGAL_ARGUMENT;
+use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, NULL_POINTER};
 
 /// `QueryConstants.FUNCTION_RESTRICTION_PREFIX`.
 pub(crate) const FUNCTION_RESTRICTION_PREFIX: &str = "function*";
@@ -99,6 +99,32 @@ pub(crate) struct Selection {
     pub(crate) potentially_slow: bool,
 }
 
+/// The tie-break's `p.getPlanName().compareTo(…)` when the challenging
+/// plan's name is `null` (probed in the image,
+/// `tests/fixtures/query-engine/`).
+const CHALLENGER_NAME_NULL: &str = "Cannot invoke \"String.compareTo(String)\" because the \
+     return value of \"org.apache.jackrabbit.oak.spi.query.QueryIndex$IndexPlan.getPlanName()\" \
+     is null";
+
+/// `String.compareTo(null)` inside the JDK when the best plan's name is
+/// `null` (probed in the image).
+const BEST_NAME_NULL: &str = "Cannot read field \"value\" because \"anotherString\" is null";
+
+/// `p.getPlanName().compareTo(bestPlan.getPlanName()) < 0`: whether the
+/// challenging advanced plan of the same cost wins the tie. A plan name
+/// of `""` is Java's `null` (a compatVersion 1 `LuceneIndex` plan, the
+/// only advanced plan without a name: [`IndexPlan::plan_name`] cannot hold
+/// `null`), which throws Oak's `NullPointerException`.
+fn wins_tie(challenger: &IndexPlan, best: &IndexPlan) -> Result<bool, QueryError> {
+    if challenger.plan_name.is_empty() {
+        return Err(QueryError::new(NULL_POINTER, CHALLENGER_NAME_NULL));
+    }
+    if best.plan_name.is_empty() {
+        return Err(QueryError::new(NULL_POINTER, BEST_NAME_NULL));
+    }
+    Ok(compare_utf16(&challenger.plan_name, &best.plan_name).is_lt())
+}
+
 /// `saturatedAdd(offset.orElse(0), limit.orElse(Long.MAX_VALUE))`: the most
 /// entries a plan needs to read (QE §5.1).
 pub(crate) fn max_entry_count(offset: Option<i64>, limit: Option<i64>) -> i64 {
@@ -120,7 +146,8 @@ pub(crate) fn max_entry_count(offset: Option<i64>, limit: Option<i64>) -> i64 {
 ///
 /// # Errors
 ///
-/// What an index raises while planning, or a counter that cannot be read.
+/// What an index raises while planning, a counter that cannot be read, or
+/// the tie-break's `NullPointerException` ([`wins_tie`]).
 pub(crate) fn best_plan(
     selector: usize,
     indexes: &[&dyn QueryIndex],
@@ -166,10 +193,12 @@ pub(crate) fn best_plan(
             #[expect(clippy::float_cmp, reason = "Java's `c == bestCost`")]
             let wins = cost < best_cost
                 || (cost == best_cost
-                    && best.as_ref().is_some_and(|(_, best_plan)| {
-                        best_plan.simple_cost.is_none()
-                            && compare_utf16(&plan.plan_name, &best_plan.plan_name).is_lt()
-                    }));
+                    && match &best {
+                        Some((_, best_plan)) if best_plan.simple_cost.is_none() => {
+                            wins_tie(&plan, best_plan)?
+                        }
+                        _ => false,
+                    });
             if wins {
                 best_cost = cost;
                 best = Some((position, plan));

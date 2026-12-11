@@ -110,6 +110,14 @@ pub struct QueryOutcome {
     pub rows: u64,
 }
 
+/// The stack [`run`] needs: its parsers bound a statement's nesting below
+/// what the image's JVM answers (QL §13.5), and the engine then recurses
+/// over trees that deep — the union of up to 4000 queries an `OR` becomes,
+/// a 500-level full-text expression. Run [`run`] on a thread with at least
+/// this much stack (`froe query` does); its inputs borrow the store and
+/// the caller's output, so [`run`] cannot move itself to such a thread.
+pub const STACK_SIZE: usize = 512 * 1024 * 1024;
+
 /// Answers `request` over the content tree below `super_root` (the head's
 /// super-root, whose `root` child is the repository root), delivering the
 /// columns and rows to `sink`.

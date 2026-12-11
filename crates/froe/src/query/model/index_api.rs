@@ -59,8 +59,17 @@ pub(crate) trait RowView {
         selector: usize,
         relative_path: &str,
     ) -> Result<Option<PropertyValue>, QueryError>;
-    /// `currentRow.getValue(column)`: what the index row holds for a column.
-    fn index_column(&self, selector: usize, column: &str) -> Option<&PropertyValue>;
+    /// `currentRow.getValue(column)`: what the index row holds for a column
+    /// ([`IndexRow::column`]).
+    ///
+    /// # Errors
+    ///
+    /// What the row throws when the column is read.
+    fn index_column(
+        &self,
+        selector: usize,
+        column: &str,
+    ) -> Result<Option<&PropertyValue>, QueryError>;
     /// Whether the selector's index is a `FulltextQueryIndex` (QI §1): its
     /// rows already satisfy the full-text conditions.
     fn uses_full_text_index(&self, selector: usize) -> bool;
@@ -118,7 +127,9 @@ pub(crate) struct IndexPlan {
     /// `sortOrder`: the orderings the plan serves, or `None`.
     pub(crate) sort_order: Option<Vec<OrderEntry>>,
     /// `planName` (the index path for Lucene): breaks equal-cost ties
-    /// between advanced plans (QE §5.2).
+    /// between advanced plans (QE §5.2). `""` stands for Java's `null`, the
+    /// name of a compatVersion 1 `LuceneIndex` plan, on which that
+    /// tie-break throws.
     pub(crate) plan_name: String,
     /// `pathPrefix`; builder default `/`.
     pub(crate) path_prefix: String,
@@ -181,6 +192,89 @@ pub(crate) struct IndexRow {
     /// `isVirtualRow()`: a spellcheck or suggest row, accepted without an
     /// existence or type check (QE §4.5).
     pub(crate) is_virtual: bool,
+    /// The columns whose `getValue(column)` throws: what Oak's row computes
+    /// only when the column is read, and fails on there (`FulltextIndex`'s
+    /// `IndexResultRow.getValue`: a score explanation, suggestion or
+    /// excerpt map that is `null`, a facet count that fails). The engine
+    /// raises the error where it reads the column ([`IndexRow::column`]);
+    /// a row whose column is never read never raises it.
+    ///
+    /// **Extension** of the frozen 1306 interface (plan 0013, the engine
+    /// follow-up to task 1338): Oak's `IndexRow` is an interface whose
+    /// `getValue` may throw, which a list of values cannot express. Set it
+    /// with [`IndexRow::fail_column`] and [`IndexRow::fail_columns_with_prefix`].
+    pub(crate) failing_columns: Vec<(FailingColumn, QueryError)>,
+}
+
+/// Which columns of an [`IndexRow`] throw when read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FailingColumn {
+    /// The column of this name.
+    Named(String),
+    /// Every column whose name starts with this (`columnName.startsWith`,
+    /// as Oak tests `rep:excerpt…` and `rep:facet…`).
+    Prefixed(String),
+}
+
+impl FailingColumn {
+    /// Whether reading `column` throws.
+    fn matches(&self, column: &str) -> bool {
+        match self {
+            Self::Named(name) => name == column,
+            Self::Prefixed(prefix) => column.starts_with(prefix.as_str()),
+        }
+    }
+}
+
+impl IndexRow {
+    /// A row at `path` with no columns.
+    pub(crate) fn new(path: String) -> Self {
+        Self {
+            path,
+            columns: Vec::new(),
+            is_virtual: false,
+            failing_columns: Vec::new(),
+        }
+    }
+
+    /// `getValue(column)`: the error of a failing column (the first that
+    /// matches), else the value the index set (`None`, a null, when it set
+    /// none).
+    ///
+    /// # Errors
+    ///
+    /// The exception Oak's row throws when the column is read.
+    pub(crate) fn column(&self, name: &str) -> Result<Option<&PropertyValue>, QueryError> {
+        if let Some((_, error)) = self
+            .failing_columns
+            .iter()
+            .find(|(failing, _)| failing.matches(name))
+        {
+            return Err(error.clone());
+        }
+        Ok(self
+            .columns
+            .iter()
+            .find(|(column, _)| column == name)
+            .and_then(|(_, value)| value.as_ref()))
+    }
+
+    /// Makes reading `column` throw `error`.
+    pub(crate) fn fail_column(&mut self, column: impl Into<String>, error: QueryError) {
+        self.failing_columns
+            .push((FailingColumn::Named(column.into()), error));
+    }
+
+    /// Makes reading any column whose name starts with `prefix` throw
+    /// `error`.
+    pub(crate) fn fail_columns_with_prefix(
+        &mut self,
+        prefix: impl Into<String>,
+        error: QueryError,
+    ) {
+        self.failing_columns
+            .push((FailingColumn::Prefixed(prefix.into()), error));
+    }
 }
 
 /// `Cursor`: the rows of one executed plan, in the index's order.

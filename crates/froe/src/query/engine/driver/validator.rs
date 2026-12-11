@@ -9,12 +9,18 @@
 //! match whose outcome in Java depends on its thread stack is refused as
 //! `R-query-stack-depth`.
 //!
-//! **Open (1318):** a pattern node without `comment` or `failQuery`, or
-//! whose pattern does not compile, makes `QueryValidator.init` throw while
-//! the repository starts (`Oak.createContentRepository`), so the image
-//! would not start at all. froe answers the statement with the exception
-//! `init` throws; the helpful-NPE text of a missing property is not
-//! probed.
+//! **At start-up.** A pattern node without `comment` or `failQuery`, with
+//! one of them multi-valued, or whose pattern does not compile, makes
+//! `QueryValidator.init` throw while the repository starts
+//! (`Oak.createNewContentRepository`, `Oak.java:791`), so the image would
+//! not start at all. froe answers the statement with the exception `init`
+//! throws. Probed in the image (`tests/fixtures/query-engine/`,
+//! `validator-*`): a missing property's helpful `NullPointerException`
+//! ([`MISSING_PROPERTY`]) escapes `Jcr.createRepository` unwrapped; a
+//! multi-valued one throws the segment state's `IllegalStateException`
+//! with a `null` message; a `failQuery` of another type converts as `getValue(BOOLEAN)`
+//! does (`"TRUE"` is true, `"yes"` and `1` are false) and a `comment` of
+//! any single type is read as a string.
 
 use crate::content::NodeState;
 use crate::query::QueryError;
@@ -32,7 +38,7 @@ const QUERY_VALIDATOR: &str = "queryValidator";
 /// The refusal of a match whose outcome in Java depends on its stack.
 const STACK_DEPTH_RULE: &str = "R-query-stack-depth";
 /// The helpful `NullPointerException` of
-/// `n.getProperty(name).getValue(type)` on a missing property (unprobed).
+/// `n.getProperty(name).getValue(type)` on a missing property (probed).
 const MISSING_PROPERTY: &str = "Cannot invoke \"org.apache.jackrabbit.oak.api.PropertyState.\
      getValue(org.apache.jackrabbit.oak.api.Type)\" because the return value of \
      \"org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)\" is null";
@@ -86,15 +92,19 @@ impl QueryValidator {
             } else {
                 single(&pattern, PropertyType::String)?
             };
-            let comment = entry.property("comment").map_err(read)?;
-            let fail_query = entry.property("failQuery").map_err(read)?;
-            let (Some(_comment), Some(fail_query)) = (comment, fail_query) else {
-                return Err(QueryError::new(NULL_POINTER, MISSING_PROPERTY));
-            };
-            let fail_query = match single(&stored_value(&fail_query)?, PropertyType::Boolean) {
-                Ok(text) => text == "true",
-                Err(error) => return Err(error),
-            };
+            // `n.getProperty("comment").getValue(Type.STRING)`, then
+            // `n.getProperty("failQuery").getValue(Type.BOOLEAN)`.
+            let missing = || QueryError::new(NULL_POINTER, MISSING_PROPERTY);
+            let comment = entry
+                .property("comment")
+                .map_err(read)?
+                .ok_or_else(missing)?;
+            single(&stored_value(&comment)?, PropertyType::String)?;
+            let fail_query = entry
+                .property("failQuery")
+                .map_err(read)?
+                .ok_or_else(missing)?;
+            let fail_query = single(&stored_value(&fail_query)?, PropertyType::Boolean)? == "true";
             validator.set_pattern(key, pattern, fail_query)?;
         }
         Ok(validator)
@@ -277,6 +287,71 @@ mod tests {
             assert!(validator.check_statement("[nt:base] where").is_err());
             assert!(validator.check_statement("[nt:base] where a=1").is_ok());
         });
+    }
+
+    fn load_error(node: Node) -> String {
+        let mut outcome = String::new();
+        with_root(&validator_root(&[("k", node)]), |root| {
+            outcome = match QueryValidator::load(root) {
+                Ok(_) => "loads".to_owned(),
+                Err(error) => error.to_string(),
+            };
+        });
+        outcome
+    }
+
+    fn blacklists(node: Node) -> bool {
+        let mut blacklisted = false;
+        with_root(&validator_root(&[("k", node)]), |root| {
+            blacklisted = QueryValidator::load(root)
+                .expect("loads")
+                .check_statement("x")
+                .is_err();
+        });
+        blacklisted
+    }
+
+    // The start-up failures probed in the image over a segment store
+    // (`tests/fixtures/query-engine/out/cases.tsv`, `validator-*`):
+    // `comment` is read before `failQuery`, each as
+    // `getProperty(name).getValue(type)`; an array's single read throws
+    // with a `null` message (froe's `""`).
+    #[test]
+    fn init_reads_comment_then_fail_query_as_oak_does() {
+        let base = || Node::typed("nt:unstructured").string("pattern", "x");
+        let npe = format!("java.lang.NullPointerException: {MISSING_PROPERTY}");
+        assert_eq!(load_error(base().boolean("failQuery", true)), npe);
+        assert_eq!(load_error(base().string("comment", "c")), npe);
+        assert_eq!(load_error(base()), npe);
+        assert_eq!(
+            load_error(
+                base()
+                    .multiple("comment", PropertyType::String, &["a", "b"])
+                    .boolean("failQuery", true)
+            ),
+            "java.lang.IllegalStateException: "
+        );
+        assert_eq!(
+            load_error(base().string("comment", "c").multiple(
+                "failQuery",
+                PropertyType::Boolean,
+                &["true", "false"]
+            )),
+            "java.lang.IllegalStateException: "
+        );
+        let typed = |fail_query: Node| fail_query.string("comment", "c");
+        assert!(!blacklists(typed(base().string("failQuery", "yes"))));
+        assert!(blacklists(typed(base().string("failQuery", "TRUE"))));
+        assert!(!blacklists(typed(base().prop(
+            "failQuery",
+            PropertyType::Long,
+            "1"
+        ))));
+        assert!(blacklists(
+            base()
+                .prop("comment", PropertyType::Long, "7")
+                .boolean("failQuery", true)
+        ));
     }
 
     // QL §13.3, §13.5: a pattern whose match in Java depends on its stack

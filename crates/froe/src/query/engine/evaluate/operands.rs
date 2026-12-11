@@ -278,7 +278,7 @@ impl Evaluator<'_> {
             })
         } else if index_column {
             walk.row
-                .index_column(selector, name)
+                .index_column(selector, name)?
                 .cloned()
                 .map(Current::memory)
         } else {

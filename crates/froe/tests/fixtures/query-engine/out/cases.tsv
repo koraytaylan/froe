@@ -1,0 +1,32 @@
+validator-no-comment	init	java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyState.getValue(org.apache.jackrabbit.oak.api.Type)" because the return value of "org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)" is null
+validator-no-fail-query	init	java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyState.getValue(org.apache.jackrabbit.oak.api.Type)" because the return value of "org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)" is null
+validator-neither	init	java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyState.getValue(org.apache.jackrabbit.oak.api.Type)" because the return value of "org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)" is null
+validator-comment-array	init	java.lang.IllegalStateException: null
+validator-fail-query-array	init	java.lang.IllegalStateException: null
+validator-fail-query-string-yes	ok	passes [\u000a{\u000a"key":"k"\u000a,"pattern":"x"\u000a,"comment":"c"\u000a,"failQuery":false\u000a,"executedLast":"2026-12-11 23:35:52.173"\u000a,"executedCount":1\u000a}]
+validator-fail-query-string-true	check	java.text.ParseException: Query is blacklisted: statement=x pattern=x
+validator-fail-query-long	ok	passes [\u000a{\u000a"key":"k"\u000a,"pattern":"x"\u000a,"comment":"c"\u000a,"failQuery":false\u000a,"executedLast":"2026-12-11 23:35:52.385"\u000a,"executedCount":1\u000a}]
+validator-comment-long	check	java.text.ParseException: Query is blacklisted: statement=x pattern=x
+validator-start-no-comment	start	java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyState.getValue(org.apache.jackrabbit.oak.api.Type)" because the return value of "org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)" is null
+validator-start-no-comment-trace	start	org.apache.jackrabbit.oak.query.QueryValidator.init(QueryValidator.java:129) / org.apache.jackrabbit.oak.Oak.createNewContentRepository(Oak.java:791) / org.apache.jackrabbit.oak.Oak.createContentRepository(Oak.java:691) / org.apache.jackrabbit.oak.jcr.Jcr.createContentRepository(Jcr.java:389) / org.apache.jackrabbit.oak.jcr.Jcr.createRepository(Jcr.java:398) / EngineProbe.validator(EngineProbe.java:179) /
+tie-null-second	execute	java.lang.NullPointerException: Cannot invoke "String.compareTo(String)" because the return value of "org.apache.jackrabbit.oak.spi.query.QueryIndex$IndexPlan.getPlanName()" is null
+tie-null-first	execute	java.lang.NullPointerException: Cannot read field "value" because "anotherString" is null
+tie-both-null	execute	java.lang.NullPointerException: Cannot invoke "String.compareTo(String)" because the return value of "org.apache.jackrabbit.oak.spi.query.QueryIndex$IndexPlan.getPlanName()" is null
+tie-named	ok	[nt:base] as [nt:base] /* second plan a */ | SELECT * FROM [nt:base] WHERE [x] = 1 |
+tie-null-unequal	ok	[nt:base] as [nt:base] /* first plan a */ | SELECT * FROM [nt:base] WHERE [x] = 1 |
+tie-explain-null-second	execute	java.lang.NullPointerException: Cannot invoke "String.compareTo(String)" because the return value of "org.apache.jackrabbit.oak.spi.query.QueryIndex$IndexPlan.getPlanName()" is null
+tie-measure-null-second	execute	java.lang.NullPointerException: Cannot invoke "String.compareTo(String)" because the return value of "org.apache.jackrabbit.oak.spi.query.QueryIndex$IndexPlan.getPlanName()" is null
+row-explanation-null	read	java.lang.NullPointerException: null
+row-suggest-on-document	read	java.lang.NullPointerException: null
+row-spellcheck-on-document	read	java.lang.NullPointerException: null
+row-excerpt-null-map	read	java.lang.NullPointerException: Cannot invoke "java.util.Map.get(Object)" because "this.resultRow.excerpts" is null
+row-excerpt-property-null-map	read	java.lang.NullPointerException: Cannot invoke "java.util.Map.get(Object)" because "this.resultRow.excerpts" is null
+row-facet-no-provider	ok	null
+row-score	ok	1.5
+row-excerpt-missing-key	ok	null
+row-explanation	ok	explained
+row-virtual-explanation	read	java.lang.NullPointerException: null
+row-virtual-excerpt	read	java.lang.NullPointerException: Cannot invoke "java.util.Map.get(Object)" because "this.resultRow.excerpts" is null
+row-virtual-suggest	ok	hello
+row-facet-io-exception	read	java.lang.RuntimeException: java.io.IOException: unreadable facets <- java.io.IOException: unreadable facets
+row-facet-runtime-exception	read	java.lang.RuntimeException: java.lang.IllegalStateException: bad facets <- java.lang.IllegalStateException: bad facets

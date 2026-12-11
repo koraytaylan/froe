@@ -48,11 +48,14 @@
 //! [`IndexRow`] holds its columns, where Oak's `IndexResultRow.getValue`
 //! computes each when read. The facet columns are counted once and copied
 //! onto every Lucene row (Oak's provider caches them); an error counting
-//! them is raised by the row that would have read them first. A column Oak
-//! would answer with `PropertyValues.newString(null)` — the explanation of
-//! a hybrid row, the suggestion of a Lucene row — throws a
-//! `NullPointerException` in Oak when read; froe leaves it absent (task
-//! 1338 reads [`IndexRow::columns`]).
+//! them is set on the row as a failing column, raised where the engine
+//! reads a facet column. A column Oak would answer with
+//! `PropertyValues.newString(null)` — the explanation of a hybrid or
+//! unexplained row, the suggestion of a Lucene row — and an excerpt read
+//! from a row whose excerpt map is `null` (a hybrid row, or no
+//! `rep:excerpt` restriction) throw Oak's `NullPointerException` when read
+//! ([`IndexRow::failing_columns`]; texts probed in the image,
+//! `tests/fixtures/query-engine/`).
 
 #![allow(
     dead_code,
@@ -107,6 +110,52 @@ const SCORE_COLUMN: &str = "jcr:score";
 
 /// `QueryConstants.OAK_SCORE_EXPLANATION`.
 const EXPLANATION_COLUMN: &str = "oak:scoreExplanation";
+
+/// `QueryConstants.REP_SPELLCHECK`.
+const SPELLCHECK_COLUMN: &str = "rep:spellcheck()";
+
+/// `QueryConstants.REP_SUGGEST`.
+const SUGGEST_COLUMN: &str = "rep:suggest()";
+
+/// `QueryConstants.REP_EXCERPT`: `IndexResultRow.getValue` reads the
+/// excerpt map for every column starting with it.
+const EXCERPT_PREFIX: &str = "rep:excerpt";
+
+/// The helpful `NullPointerException` of `resultRow.excerpts.get(column)`
+/// on a row whose excerpt map is `null` (probed in the image).
+const EXCERPT_MAP_NULL: &str = "Cannot invoke \"java.util.Map.get(Object)\" because \
+     \"this.resultRow.excerpts\" is null";
+
+/// `java.lang.NullPointerException`.
+const NULL_POINTER_EXCEPTION: &str = "java.lang.NullPointerException";
+
+/// `PropertyValues.newString(null)`: `requireNonNull` throws a
+/// `NullPointerException` without a message (probed in the image; froe
+/// writes Java's `null` message as `""`).
+pub(crate) fn null_string_column() -> QueryError {
+    QueryError::new(NULL_POINTER_EXCEPTION, "")
+}
+
+/// Reading an excerpt column of a row whose excerpt map is `null`.
+pub(crate) fn excerpt_map_null() -> QueryError {
+    QueryError::new(NULL_POINTER_EXCEPTION, EXCERPT_MAP_NULL)
+}
+
+/// Whether a row has `FulltextResultRow.excerpts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExcerptMap {
+    /// `getExcerpt(…)` ran: the plan's filter restricts `rep:excerpt`.
+    Computed,
+    /// `null`: a hybrid row, or no `rep:excerpt` restriction.
+    Null,
+}
+
+/// The columns Oak's `FulltextResultRow` of a virtual (spellcheck or
+/// suggest) row throws on: its explanation and its excerpt map are `null`.
+pub(crate) fn fail_virtual_row_columns(row: &mut IndexRow) {
+    row.fail_column(EXPLANATION_COLUMN, null_string_column());
+    row.fail_columns_with_prefix(EXCERPT_PREFIX, excerpt_map_null());
+}
 
 /// `JcrConstants.JCR_PRIMARYTYPE`.
 const PRIMARY_TYPE: &str = "jcr:primaryType";
@@ -758,37 +807,40 @@ pub(crate) struct ResultRow {
 
 impl ResultRow {
     /// `new FulltextResultRow(path, score, excerpts, facetProvider,
-    /// explanation)` of a Lucene document or a hybrid path.
+    /// explanation)` of a Lucene document or a hybrid path. Its suggestion
+    /// is `null`, so `rep:spellcheck()` and `rep:suggest()` throw when read;
+    /// so do a `null` explanation and, with a `null` map, any excerpt.
     pub(crate) fn document(
         path: String,
         score: f32,
         explanation: Option<String>,
         faceted: bool,
+        excerpts: ExcerptMap,
     ) -> Self {
-        let mut columns = vec![(
+        let mut row = IndexRow::new(path);
+        row.columns.push((
             SCORE_COLUMN.to_owned(),
             Some(PropertyValue::single(
                 PropertyType::Double,
                 Value::Double(f64::from(score)),
             )),
-        )];
-        if let Some(explanation) = explanation {
-            columns.push((
+        ));
+        match explanation {
+            Some(explanation) => row.columns.push((
                 EXPLANATION_COLUMN.to_owned(),
                 Some(PropertyValue::single(
                     PropertyType::String,
                     Value::String(explanation),
                 )),
-            ));
+            )),
+            None => row.fail_column(EXPLANATION_COLUMN, null_string_column()),
         }
-        Self {
-            row: IndexRow {
-                path,
-                columns,
-                is_virtual: false,
-            },
-            faceted,
+        row.fail_column(SPELLCHECK_COLUMN, null_string_column());
+        row.fail_column(SUGGEST_COLUMN, null_string_column());
+        if excerpts == ExcerptMap::Null {
+            row.fail_columns_with_prefix(EXCERPT_PREFIX, excerpt_map_null());
         }
+        Self { row, faceted }
     }
 }
 
@@ -821,7 +873,13 @@ impl LuceneCursor<'_> {
         if let Some(hybrid) = &mut self.hybrid {
             if hybrid.has_next()? {
                 let path = hybrid.next()?;
-                return Ok(Some(ResultRow::document(path, 0.0, None, false)));
+                return Ok(Some(ResultRow::document(
+                    path,
+                    0.0,
+                    None,
+                    false,
+                    ExcerptMap::Null,
+                )));
             }
             self.hybrid = None;
         }
@@ -875,9 +933,7 @@ impl Cursor for LuceneCursor<'_> {
                 }
             }
             if faceted {
-                self.pager
-                    .facet_columns(&mut row, &self.settings)
-                    .map_err(QueryError::while_iterating)?;
+                self.pager.facet_columns(&mut row, &self.settings);
             }
             row.path = self.index_path(std::mem::take(&mut row.path), row.is_virtual)?;
             self.rows += 1;

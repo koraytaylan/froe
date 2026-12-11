@@ -472,11 +472,16 @@ pub(crate) mod test_row {
         fn property(&self, _: usize, _: &str) -> Result<Option<PropertyValue>, QueryError> {
             unreachable!("evaluation reads through RowNodes")
         }
-        fn index_column(&self, selector: usize, column: &str) -> Option<&PropertyValue> {
-            self.columns
+        fn index_column(
+            &self,
+            selector: usize,
+            column: &str,
+        ) -> Result<Option<&PropertyValue>, QueryError> {
+            Ok(self
+                .columns
                 .iter()
                 .find(|(at, name, _)| *at == selector && name == column)
-                .map(|(_, _, value)| value)
+                .map(|(_, _, value)| value))
         }
         fn uses_full_text_index(&self, _: usize) -> bool {
             self.full_text

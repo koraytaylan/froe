@@ -68,6 +68,7 @@ fn score_row(path: String, score: f32) -> IndexRow {
             )),
         )],
         is_virtual: false,
+        failing_columns: Vec::new(),
     }
 }
 
@@ -342,6 +343,7 @@ impl Cursor for Aggregation<'_> {
                         path,
                         columns: current.columns.clone(),
                         is_virtual: false,
+                        failing_columns: Vec::new(),
                     }));
                 }
             }

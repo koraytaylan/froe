@@ -921,7 +921,7 @@ fn suggestion_row(result: &LookupResult) -> IndexRow {
         reason = "Java's long-to-double conversion rounds the same way"
     )]
     let score = result.value as f64;
-    IndexRow {
+    let mut row = IndexRow {
         path: "/".to_owned(),
         columns: vec![
             (
@@ -935,7 +935,10 @@ fn suggestion_row(result: &LookupResult) -> IndexRow {
             (SUGGEST_COLUMN.to_owned(), text()),
         ],
         is_virtual: true,
-    }
+        failing_columns: Vec::new(),
+    };
+    crate::query::indexes::lucene::cursor::fail_virtual_row_columns(&mut row);
+    row
 }
 
 /// An exception `loadDocs` catches.

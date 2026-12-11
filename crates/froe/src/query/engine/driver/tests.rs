@@ -22,6 +22,8 @@ use crate::writer::content_edit::fixture::{Node, standard_types, store};
 
 use super::execute;
 
+mod offered;
+
 /// What the sink received.
 #[derive(Default)]
 struct Collected {
@@ -145,31 +147,58 @@ fn request(statement: &str) -> QueryRequest {
     }
 }
 
+/// Runs `work` on a thread of the stack `query::run` needs
+/// ([`crate::query::STACK_SIZE`]), as `froe query` runs it.
+fn on_query_thread<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("froe-query-test".to_owned())
+            .stack_size(crate::query::STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .expect("the query thread starts")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// Runs `request` over a store of `content` with `settings`, offering the
 /// property, node-type and reference indexes.
 fn run_with(content: Vec<(&str, Node)>, request: &QueryRequest, settings: &Settings) -> Run {
-    let (segments, head) = store(&standard_types(), content);
-    let super_root = NodeState::new(&segments, head);
-    let root = super_root
-        .child_node("root")
-        .expect("readable")
-        .expect("a root");
-    let registry = TypeRegistry::new(&root).expect("a registry");
-    let cx = QueryContext {
-        provider: &segments,
-        root,
-        settings,
-        node_types: &registry,
-        data_store: None,
-    };
-    let binaries = StoreBinaries {
-        provider: &segments,
-    };
-    let property = PropertyIndex::new(&binaries);
-    let indexes: [&dyn QueryIndex; 3] = [&property, &NodeTypeIndex, &ReferenceIndex];
-    let mut collected = Collected::default();
-    let outcome = execute(&cx, &indexes, request, &mut collected);
-    Run { collected, outcome }
+    run_offering(content, request, settings, &[])
+}
+
+/// [`run_with`], offering `extra` indexes after the store's own.
+fn run_offering(
+    content: Vec<(&str, Node)>,
+    request: &QueryRequest,
+    settings: &Settings,
+    extra: &[&(dyn QueryIndex + Sync)],
+) -> Run {
+    on_query_thread(|| {
+        let (segments, head) = store(&standard_types(), content);
+        let super_root = NodeState::new(&segments, head);
+        let root = super_root
+            .child_node("root")
+            .expect("readable")
+            .expect("a root");
+        let registry = TypeRegistry::new(&root).expect("a registry");
+        let cx = QueryContext {
+            provider: &segments,
+            root,
+            settings,
+            node_types: &registry,
+            data_store: None,
+        };
+        let binaries = StoreBinaries {
+            provider: &segments,
+        };
+        let property = PropertyIndex::new(&binaries);
+        let mut indexes: Vec<&dyn QueryIndex> = vec![&property, &NodeTypeIndex, &ReferenceIndex];
+        indexes.extend(extra.iter().map(|index| *index as &dyn QueryIndex));
+        let mut collected = Collected::default();
+        let outcome = execute(&cx, &indexes, request, &mut collected);
+        Run { collected, outcome }
+    })
 }
 
 fn run(statement: &str) -> Run {
