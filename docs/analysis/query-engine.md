@@ -718,10 +718,11 @@ Mirror strategy (`strategy/ContentMirrorStoreStrategy.java`), `max = 100`:
   (`averageDepth` is integer-truncated), and then **× 10**.
 * `values` empty → **0** (returned before scaling).
 * `values` given: with `entryCount ≥ 0`: `keyCount = keyCount property ?:
-  entryCount / 10240` (`10 × NodeCounterEditor.DEFAULT_RESOLUTION`), `max(1, keyCount)`, `count = (long)(entryCount /
+  entryCount / 10000` (`10 × NodeCounterEditor.DEFAULT_RESOLUTION`, which is
+  1000), `max(1, keyCount)`, `count = (long)(entryCount /
   keyCount) + values.size()`. Without `entryCount`: if
   `getCountSync(:index) != −1`, sum `getCountSync(:index/<v>)` over existing
-  value nodes (a value node without one adds 10240 only once something was
+  value nodes (a value node without one adds 10000 only once something was
   added); a positive sum is the count. Still negative: count with
   `max' = max(10, 100 / size)`: for each value in set order, stop once `count >
   max'` and more than three values were read (extrapolate `count × size / i`),

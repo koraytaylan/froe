@@ -1,0 +1,4 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE              OUTPUT          ARGS
+MathPowProbe.java    math-pow.tsv
