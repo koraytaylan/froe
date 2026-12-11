@@ -319,6 +319,10 @@ five refused batches left the head unmoved. The phase ran alone after a fresh
   in the same batch; a `copy` after an operation on its source or target
   parent; value constraints other than `NAME`, `PATH`, `BOOLEAN` and the
   reference types; autocreated time, user and child-node items.
+  **Closed by plan 0012.** None of these refusals remains. Each is now either
+  reproduced or refused with the failure Oak itself raises. The refusals
+  left in `docs/content-edits.md` are plan 0012's decided ones (stack depth,
+  heap, deployment and similar), and none of them covers a case above.
 - **Oak's diff-based quirks are reproduced, not repaired**: a node whose two
   indexed properties share a value loses that key when one changes; a strong
   reference added in the commit that moves its target is not indexed.

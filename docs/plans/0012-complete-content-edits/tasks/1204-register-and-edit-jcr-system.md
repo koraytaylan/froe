@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/system/cnd.rs
   - crates/froe/src/writer/content_edit/system/privileges.rs
   - crates/froe/src/writer/content_edit/model.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "972c4d8"
 ---
 # Register And Edit Jcr System
 

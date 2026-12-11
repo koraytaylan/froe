@@ -12,8 +12,8 @@ touches:
   - docs/content-edits.md
   - docs/oak-segment-tar-feature-map.md
   - README.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "e44fb2d"
 ---
 # Expose And Document The Operations
 

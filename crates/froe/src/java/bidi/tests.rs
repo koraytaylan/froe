@@ -238,6 +238,40 @@ fn the_signatures_tell_every_class_apart() {
             panic!("{class:?} and {other:?} share a signature");
         }
     }
+    // The sweep keys supplementary code points apart (a surrogate pair is
+    // two units), so the classes they carry must differ there too: BN for
+    // the noncharacters and E0000..E0FFF, R/AL for the RTL default blocks.
+    let mut seen: HashMap<String, Class> = HashMap::new();
+    let mut classes = 0;
+    for class in Class::ALL {
+        let Some(point) = representative(class, true) else {
+            continue;
+        };
+        classes += 1;
+        if let Some(other) = seen.insert(signature(point), class) {
+            panic!("supplementary {class:?} and {other:?} share a signature");
+        }
+    }
+    assert!(classes >= 9, "only {classes} classes outside the BMP");
+}
+
+/// Every code point of the blocks the UCD `@missing` defaults give a class
+/// other than L (and the one on each side), plus every plane's
+/// noncharacters, one by one against the image's own signature.
+#[test]
+fn the_ucd_default_blocks_have_the_images_classes() {
+    let vectors = clean_room::load("wp10-bidi/bidi-defaults.tsv.gz");
+    let mut noncharacters = 0;
+    let comparison = vectors.compare(|case| {
+        let point = u32::from_str_radix(&case.input, 16).expect("hex");
+        if point & 0xFFFE == 0xFFFE || (0xFDD0..=0xFDEF).contains(&point) {
+            assert_eq!(data::class(point), Class::BN, "U+{point:04X}");
+            noncharacters += 1;
+        }
+        Outcome::returned(&signature(point))
+    });
+    comparison.assert_conforms();
+    assert_eq!(noncharacters, 17 * 2 + 32);
 }
 
 #[test]

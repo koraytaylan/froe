@@ -10,8 +10,8 @@ touches:
   - crates/froe/src/writer/content_edit/tree/binary.rs
   - crates/froe/src/writer/content_edit/operation.rs
   - crates/froe/src/writer/fault_injection/content_edit.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "271f00a"
 ---
 # Write File Data Store Binaries
 

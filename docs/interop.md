@@ -990,26 +990,33 @@ Then:
   checkpoint rather than the first oracle because the second boot's
   instance-keyed content makes the first non-deterministic.
 
-#### Why the comparison is re-keyed by `:path`
+#### Why the comparison is re-keyed by `:path`, and then ordered
 
 `Corpus.enumerate` keys every line by Lucene's **document number**, which is
-an artefact of the order documents were added in. The two sides do not share
-that order: Oak's own editor walks a node's children in the order its
-`MapRecord` yields them, which is by the hash of each name, and froe's
-rebuild walks them sorted by name. Neither order is part of the format —
-nothing in the index records it, and no query can observe it — so comparing
-the enumerations line for line would compare the walk rather than the index.
+the order documents were added in. Every document is identified by its own
+`:path`, which Oak's document maker stores on every document it makes. Both
+enumerations are re-keyed by it and rendered back in one canonical order, so
+the equality is first an equality of contents: the same fields with the same
+options, the same terms with the same statistics recomputed from live
+postings, the same postings with the same frequencies, positions and
+offsets, the same stored values, doc values and norms, over the same
+documents. The commit file's `counter` is excluded: it counts the flushes
+and merges that produced the index, not what is in it, and Oak rebuilds
+through its own merge policy where froe writes one segment in one commit.
 
-What *is* comparable is every document identified by its own `:path`, which
-Oak's document maker stores on every document it makes. Both enumerations
-are re-keyed by it and rendered back in one canonical order, so the equality
-is an equality of contents: the same fields with the same options, the same
-terms with the same statistics recomputed from live postings, the same
-postings with the same frequencies, positions and offsets, the same stored
-values, doc values and norms, over the same documents. The commit file's
-`counter` is excluded for the same kind of reason: it counts the flushes and
-merges that produced the index, not what is in it, and Oak rebuilds through
-its own merge policy where froe writes one segment in one commit.
+The number itself is compared next. A reader observes it, because Lucene
+returns hits of equal score in document-number order. Oak's editor adds a
+node's document as it **leaves** the node, taking the children in the order
+their `MapRecord` yields them, which is by each name's hash. Once the
+contents agree, the comparison therefore also requires the live documents'
+paths, in document-number order, to be the same sequence on both sides
+(`lucene_enumeration::compare`). Until task 1212, froe's offline rebuild
+walked pre-order with children sorted by name, and this comparison was
+deliberately order-blind; the phase now also requires that at least one
+definition's Oak order is not a name-sorted pre-order, so the check pins
+something. The `content_edit` phase's synchronous indexes go through the
+same comparison, and its `LO-*` cases pin the order for each path that
+numbers documents (see the `content_edit` section).
 
 #### The negative control
 
@@ -1105,6 +1112,15 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    inside the file (its `IndexWriter`'s `System.currentTimeMillis()` at
    the flush), so the replay cannot pin froe's reading to it.
    `:suggest-data`'s `lastUpdated` must match.
+   Two more definitions pin the **document order** each path that
+   numbers documents gives (`content_edit_lucene_order.rs`, cases
+   `LO-…`). They cover a subtree indexed three levels deep, whose
+   siblings' hash order is not their name order. Both are created with
+   it, so the commit reindexes them (`LO-start`). One then takes a
+   multi-level subtree in an incremental commit (`LO-subtree`). The other
+   is rebuilt by `reindex` set (`LO-reindex`). Both are enumerated in
+   document-number order and compared file by file. Oak's order must not
+   be a name-sorted pre-order, so the cases cannot pass vacuously.
    (Its first run, area `lucene` alone, found the merged segment's `.pos`
    written in field-number order; Lucene writes postings in field-name
    order. Fixed; the rerun: 28 cases, 8 814 digest lines, 11 indexes'
@@ -1128,6 +1144,22 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    Oak's booted repository commits on its own (Sling's discovery
    heartbeat) before its store is read, so froe's side commits once more
    too.
+
+Every Sling the phase compares boots with one extra feature file that
+turns off Oak's `PropertyIndexCleaner` (`LuceneIndexProviderService`
+`propIndexCleanerIntervalInSecs` = 0). The data-store variant's feature
+does the same. Each boot reads the web console to check that the
+configuration holds 0 and that Sling's scheduler has no cleaner job.
+
+The cleaner is a timer, not a commit hook. Every 600 s after activation it
+switches the hybrid definition's synchronous `:property-index` bucket once
+the async lane has moved (`BucketSwitcher`). It sets `head` to `2` and
+`previous` to `1`, and records `asyncIndexedToTimeAtSwitch` on bucket `1`.
+froe leaves bucket switching to the lane, and no commit in a batch drives
+it. Whether Oak's store held the switch therefore depended only on how
+long the case-running Sling had been up after `L17-values`. One run under
+host load of about 148 crossed the 600 s mark and differed on those five
+lines; earlier runs finished sooner.
 
 `FROE_INTEROP_CONTENT_EDIT_AREAS` (comma-separated: `plan-0011`, `session`,
 `indexes`, `lucene`, `registration`, `versions`, `access`, `users`, `datastore`) and
@@ -1261,6 +1293,29 @@ diagnostic are Oak's `System.currentTimeMillis()` at the flush (for
 example froe `1796914151795`, Oak `1796914151051`). Oak stores that value
 only inside the file, so the replay cannot pin it. Both comparisons now
 zero those digits and compare every other byte.
+
+**Close-out runs (2026-12-11, task 1212).** Two runs of the phase
+passed, the first at `5d07378` and the second at `f7bfba5`. The second ran
+after the document-order fixes. Those fixes are Oak's post-order numbering for
+the in-commit reindex (`067802e`) and the offline reindex (`a75b6a2`), and
+a fresh `:status` `uid` on a reindex (`c0e9841`). The second run adds the
+`LO-start`, `LO-subtree` and `LO-reindex` cases, and its Lucene comparison
+requires the same document-number order.
+
+| Measure | `5d07378` | `f7bfba5` |
+| --- | --- | --- |
+| Run time | 1 999 s | 1 588 s |
+| Cases | 301 main cases, 208 saved and 93 refused by both; plus FDS-1 to FDS-3, all saved | 304 main cases, 211 saved and 93 refused by both; plus FDS-1 to FDS-3, all saved |
+| Refused by froe alone | none | none |
+| In-scope digest lines identical | 16 278 | 16 423 |
+| Synchronous Lucene enumerated lines identical | 414 601 (16 indexes, the nested one included) | 414 897 (18 indexes, the nested one included), in Oak's document order |
+| Incremental directory files equal to Oak's | 35 | 35 |
+| Data-store lines identical | 8 983 (4 added records, all Oak's) | 8 999 (4 added records, all Oak's) |
+
+`lucene_reindex` passed with the same document-order comparison, in
+923 s. Both rebuilt definitions, `/oak:index/interopLucene` (24 documents)
+and `/oak:index/lucene` (8 365 documents), match Oak's own rebuild line for
+line, in Oak's document order.
 
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.

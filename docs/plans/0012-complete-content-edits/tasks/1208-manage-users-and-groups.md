@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/users/validators.rs
   - crates/froe/src/writer/content_edit/users/tests.rs
   - crates/froe/src/writer/content_edit/model.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "faac45c"
 ---
 # Manage Users And Groups
 

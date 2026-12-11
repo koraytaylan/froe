@@ -7,8 +7,8 @@ depends_on: []
 gated: false
 touches:
   - docs/plans/0011-surgical-content-edits/ARCHITECTURE.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "bc06ae9"
 ---
 # Write The Content Edit Safety Case
 

@@ -234,3 +234,161 @@ FDS-2's exemption for files that vary now covers only the digits of each
 `segments_N`, `.cfs`, `.cfe` and every other `.si` byte equal Oak's.
 
 ### Review
+
+The frozen range is `a07ba1d..6166e59`. It runs from the seven
+specifications to the commit that recorded the 2026-12-10 `interop_full`
+pass. One independent pass reviewed it against the pinned Oak 1.90.0
+sources. **The review's own report is not in the repository.** This
+section reconstructs it from the commits that fixed its findings and from
+the guard table above. The findings are numbered F1 to F5, and F5 has two
+parts. The record does not show whether the pass found anything it did not
+number.
+
+**F1 — the dry run's binaries.** The dry run's `StagedSegments` did not
+keep the bulk segments it wrote. A batch that read back a large binary or
+index file it had written could not be planned. Fixed in `a3ae42c`: bulk
+segments spill to an owner-only, unlinked temporary file and are read back
+from it, so memory stays bounded. Regressions:
+`a_spilled_bulk_segment_reads_back_and_leaves_no_file`,
+`a_dry_run_keeps_binary_content_out_of_memory_and_reads_it_back`,
+`a_binary_past_one_bulk_segment_is_read_back_and_extracted` and
+`an_index_file_past_one_bulk_segment_is_read_by_the_next_commit`.
+
+**F2 — Lucene files and the data store.** With `--data-store`, Lucene
+index files did not follow `DataStoreBlobStore.writeBlob`'s rule. Fixed in
+`f8892de5`. Every index file, whatever its size, is written by that rule:
+a `0x` id up to the minimum record length, a record past it. The files are
+reported after the content's binaries, in Lucene's close order, so the
+blob-id tracker lists them as Oak's copier uploads them. The directory
+reader also opens external chunks. Regressions:
+`every_lucene_file_goes_to_the_data_store_whatever_its_size` and
+`a_file_past_the_minimum_record_length_is_a_record_read_back_from_the_store`.
+The same commit added three refusals, `R-external-blob-store` for Lucene
+writes, `R-lucene-transient-upload` and `R-lucene-active-deletion`, with
+`an_unnamed_external_blob_store_refuses_lucene_files` and
+`a_store_marked_unsafe_for_active_deletion_is_refused`. `e769fe5`
+finished the follow-ups. It puts the index files in tracker order after
+the session's binaries of the same save, extends
+`R-lucene-active-deletion` to every path Oak's `IndexPathService` lists,
+and refuses offline reindex and import in a store with external binaries
+and no data store. `d67810e` later removed `R-lucene-transient-upload`.
+froe now writes Oak's copier-after-delete interleaving, regression
+`a_deleted_file_a_record_would_hold_gets_no_record`.
+
+**F3 — values drawn outside the log.** Three kinds of value were drawn
+without being recorded: the approximate counters' random draws, each
+Lucene file's `uniqueKey`, and `jcr:lastModified`. So a plan, its apply
+and a `--generated` replay could write different bytes. Fixed in
+`a3ae42c`. The counters draw from one `java.util.Random` seeded by a
+generated `counter-seed`, and the Lucene values are generated values under
+the batch clock. Regressions:
+`a_replay_writes_the_counters_and_index_files_byte_for_byte` and
+`a_seeded_counter_replays`. The guard table's row "plan 0012 review, F3"
+records the apply's comparison of those values.
+
+**F4 — when binaries are written.** Data-store records were not written
+when the operation created the value, as `ValueFactory.createBinary` does.
+Fixed in `a3ae42c`. Each new binary's record is written as its operation
+creates it, every created id is tracked in creation order, and the apply
+refuses binaries its plan did not show. A batch that changes nothing still
+writes its binaries. Regressions:
+`every_created_binary_leaves_its_record_and_tracker_line` and
+`binaries_created_under_the_lock_other_than_the_plans_are_refused`.
+
+**F5 — two messages.** Both fixed in `f8892de5`. (a) The
+index-lifecycle failure F-3 (`write-index-lifecycle.md` §8) now carries
+`, definition <AbstractNodeState.toString>`, as Oak's message does.
+Regression: `f3_names_the_definition_as_oak_prints_it`. (b) The hybrid
+unique check names the first violated key in `HashSetValuedHashMap`
+order, as the pinned image does. Regression:
+`a_hybrid_unique_check_reports_the_first_violated_key_in_oaks_order`.
+
+**The Lucene merge, suggester and `dirListing` fixes** (`99622bc`, the
+"Review fix" rows of the guard table):
+
+- The suggester's near-real-time merge cascade before the last merge now
+  leaves the merging segments out of the policy, as Lucene does.
+  Regressions: `merging_segments_are_left_out_as_lucene_leaves_them` and
+  `a_merge_whose_init_applies_the_commit_s_deletes_is_written`. That
+  commit kept the last merge's race with `close` as a refusal.
+  `d67810e` replaced the refusal with Oak's merge-thread-ahead
+  interleaving, regression
+  `deletes_reaching_the_merge_and_the_rest_follow_the_merge_thread`.
+- `mergePolicy` is read as `ConfigUtil` reads a string and compared with
+  `equalsIgnoreCase`. Regressions:
+  `the_policy_name_is_compared_as_java_equals_ignore_case_does`,
+  `the_policy_is_any_single_value_read_as_its_string` and
+  `a_multi_valued_policy_fails_as_config_util_does`.
+- `suggestUpdateFrequencyMinutes` is read as
+  `Math.toIntExact(getValue(LONG))`. Regressions:
+  `the_frequency_is_read_as_config_util_reads_an_int` and
+  `the_frequency_fails_where_math_to_int_exact_and_get_value_throw`.
+- `EdgeNGramTokenFilter` gives an empty token no gram. Regression:
+  `an_empty_token_gives_no_gram_and_passes_its_increment_on`.
+- `dirListing` is written in the order Oak's `OakDirectory` set iterates,
+  JDK 21's `ConcurrentHashMap.newKeySet()`. Regressions:
+  `a_fresh_directory_lists_its_files_in_hash_order`,
+  `an_unchanged_set_keeps_the_stored_order` and
+  `new_files_join_the_reopened_set_and_deleted_ones_leave_it`. The
+  set-order tests the guard table names,
+  `lucene_file_names_iterate_as_jdk_21_does` and
+  `colliding_names_iterate_as_jdk_21_does_through_tree_bins`, were
+  replaced when `98b15b5` rebuilt `java_hash` clean-room. The
+  `concurrent_set_*` tests in `java_hash/probe_tests.rs` now carry the
+  order.
+
+**Other fixes after the freeze.** The same close-out reproduced Java and
+segment-store orders that the range had refused as decided refusals. These
+include tree-bin member orders, the scan's default type, version locks and
+chained restores, the unique-key report order, cut authorizable paths,
+root flushes, namesake map entries, and Oak's own exceptions for three
+refusals. The commits run from `9f00e18` to `5119c20`. Each removed rule
+is a "removed: reproduced" row of the guard table, with its regression.
+The interop runs of the close-out found further differences, each
+recorded with its fix and regression under Verification report:
+`U-refused-copy`, `U16`, `LI-large-segment` and `FDS-2`.
+
+**Found against Oak after the 2026-12-10 chain:**
+
+- **`PropertyIndexCleaner` (`a61154d`, harness).** On a 600 s timer, Oak's
+  cleaner switched the hybrid `froeSync` bucket once case `L17-values` had
+  filled it. Under host load, the case-running Sling outlived the timer,
+  and the comparison saw five lines that froe, by design, leaves to the
+  lane. The compared Slings now boot with `propIndexCleanerIntervalInSecs`
+  set to 0. Each boot checks through the web console that the setting
+  holds and that the scheduler has no cleaner job. No froe code changed:
+  the cleaner is a timer, not a commit hook (`docs/interop.md`,
+  `content_edit`).
+- **In-commit reindex document order (`067802e`).** `FulltextIndexEditor`
+  adds a node's document when it leaves the node, and a commit's reindex
+  diffs against an empty state. So Oak numbers the documents post-order,
+  children in stored order. froe walked pre-order by name, and the
+  nested definition's `_0.cfs` (`LD-nested-start`) held the same documents
+  in another order. Regression:
+  `the_post_order_walk_leaves_each_node_after_its_children_in_storage_order`.
+- **Offline reindex document order (`a75b6a2`).** `froe index reindex`
+  walked pre-order by name. `lucene_reindex` had re-keyed its comparison by
+  `:path`, which hid the difference. The walk is now post-order, and the
+  enumeration comparison requires the same document-number order.
+  Regressions:
+  `documents_are_numbered_as_the_editor_leaves_each_node_in_storage_order`
+  and `the_comparison_refuses_the_same_documents_in_another_order`, plus
+  the new interop cases `LO-start`, `LO-subtree` and `LO-reindex`.
+- **Reindex `:status` uid (`c0e9841`).** `ReindexOperations.apply` removes
+  `:status` before the rebuild, so `configureUniqueId` draws a fresh
+  `uid`. froe kept the first build's. Found by `LO-reindex`. Regression:
+  `a_rebuild_of_a_built_definition_draws_a_new_uid`.
+- **Nested definitions in `froe index import` (known gap; found in the
+  record review; fix in progress).** The import plan accepts a nested
+  asynchronous Lucene definition. The apply then installs the rebuilt
+  definition as `/oak:index/<last path element>`, and the original stays
+  unchanged (`lucene_import::plan::plan_one`,
+  `lucene_import::apply::rewrite_the_spine`). Reachable through
+  `froe index dump` → `froe index import` of a nested definition, since the
+  dump lists nested definitions. Found by reading the code; no test covers
+  it yet.
+
+Two later `content_edit` runs passed (`docs/interop.md`). The second, at
+`f7bfba5`, includes every fix above except the import gap. `lucene_reindex`
+also passed with the document-order comparison. The full `interop_full`
+chain has not been rerun since 2026-12-10.

@@ -405,6 +405,14 @@ are re-keyed by each document's own stored `:path` and rendered back in one
 canonical order. The commit file's `counter` is excluded for the same kind
 of reason — it counts flushes and merges, not contents.
 
+*Correction (task 1212).* The order is observable: Lucene returns hits of
+equal score by document number. Oak's editor adds a node's document as it
+leaves the node, children in `MapRecord` order. froe's rebuild now walks
+that way (`walk_visible_post_order`), and the comparison requires the
+same document-number order once the contents agree
+(`docs/interop.md`, "Why the comparison is re-keyed by `:path`, and then
+ordered").
+
 **What the variant definition carries.** The branches the one Sling ships
 has none of, and which the first version of this phase did not reach
 either: `evaluatePathRestrictions`; an `ordered` property in the

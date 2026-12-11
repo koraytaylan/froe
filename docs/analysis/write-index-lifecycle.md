@@ -282,6 +282,18 @@ chance, and they are excluded from every comparison with Oak. Within froe
 they follow from the batch's generated `counter-seed`
 (`write-content-edits.md` §4.4), so a plan, its apply and a replay agree.
 
+A Lucene rebuild is the exception the other way: Lucene numbers documents
+in the order they are added, a reader observes that number (hits of equal
+score come back by it), and `FulltextIndexEditor` adds a node's document
+at its `leave`. The reindex inside a commit, the async lane's and
+oak-run's over a segment store all run that editor over the state against
+an empty one. So every froe rebuild — the commit's and the offline
+`froe index reindex` alike — walks post-order, children in stored order,
+hidden names skipped (`property_collector::walk_visible_post_order`). An
+incremental commit already followed the editor's diff (`indexed_nodes.rs`,
+`EventKey`). The `content_edit` phase's `LO-*` cases and the
+`lucene_reindex` phase compare the documents in document-number order.
+
 ### 2.6 Iteration order of the definitions, and why it matters once
 
 `definitions.getChildNodeNames()` on a builder nobody has modified yet is the

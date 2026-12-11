@@ -106,11 +106,12 @@ public class BidiProbe {
                 }
                 case "fsigrid" -> fsiGrid(vectors, arguments.length > 1 ? Integer.parseInt(arguments[1]) : 1);
                 case "classes" -> classes(vectors);
+                case "defaults" -> defaults(vectors);
                 case "brackets" -> brackets(vectors);
                 case "ucd" -> ucd(vectors, Path.of(arguments[1]));
                 default -> throw new IllegalArgumentException(
                     "usage: hand | pairs | triples | fuzz|pdfbox|deep|reorder SEED COUNT"
-                        + " | classes | brackets | ucd FILE | texts TEXT... | fsigrid [STEP]");
+                        + " | classes | defaults | brackets | ucd FILE | texts TEXT... | fsigrid [STEP]");
             }
         }
     }
@@ -515,6 +516,37 @@ public class BidiProbe {
                 start = point;
                 current = next;
             }
+        }
+    }
+
+    /** The blocks where UCD defaults give unassigned code points a class other than L. */
+    static final int[][] DEFAULT_BLOCKS = {
+        {0x0590, 0x08FF}, {0x2060, 0x206F}, {0xFB1D, 0xFDFF}, {0xFDD0, 0xFDEF}, {0xFE70, 0xFEFF},
+        {0xFFF0, 0xFFF8}, {0x10800, 0x10FFF}, {0x1E800, 0x1EFFF}, {0xE0000, 0xE0FFF}
+    };
+
+    /**
+     * Every code point of DEFAULT_BLOCKS and the one on each side of it, and
+     * every plane's xxFFFD..xxFFFF plus the next plane's first code point,
+     * with its own signature (one case per code point).
+     */
+    static void defaults(Vectors vectors) {
+        java.util.TreeSet<Integer> points = new java.util.TreeSet<>();
+        for (int[] block : DEFAULT_BLOCKS) {
+            for (int point = block[0] - 1; point <= block[1] + 1; point++) {
+                points.add(point);
+            }
+        }
+        for (int plane = 0; plane <= 0x10; plane++) {
+            for (int low = 0xFFFD; low <= 0x10000; low++) {
+                int point = (plane << 16) + low;
+                if (point <= 0x10FFFF) {
+                    points.add(point);
+                }
+            }
+        }
+        for (int point : points) {
+            vectors.run("defaults/" + hex(point), hex(point), () -> signature(point));
         }
     }
 

@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/index_maintenance/lifecycle_tests.rs
   - crates/froe/src/index/value_pattern.rs
   - crates/froe/src/index/lucene/term_lookup.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "f0a9a67"
 ---
 # Maintain The Index Lifecycle
 

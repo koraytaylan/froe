@@ -8,8 +8,8 @@ gated: false
 touches:
   - crates/froe/src/writer/content_edit/binary.rs
   - crates/froe/src/writer/record_writer/values.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "9b63593"
 ---
 # Write Binary Values From Files
 

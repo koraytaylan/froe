@@ -399,8 +399,15 @@ pub(crate) struct WalkedDocuments {
     pub(crate) facet_dimensions: Vec<FacetDimension>,
 }
 
-/// The walk and the maker: each document `subject` makes, in Oak's
-/// traversal order, handed to `add` with its node's absolute path.
+/// The walk and the maker: each document `subject` makes, handed to `add`
+/// with its node's absolute path, in the order Oak's editor adds them —
+/// as it **leaves** each node, children in storage order
+/// ([`super::property_collector::walk_visible_post_order`]). That order is
+/// the documents' numbers, which a reader observes: Lucene returns hits of
+/// equal score by number. A reindex inside a commit, the async lane's and
+/// oak-run's over a segment store all run `IndexUpdate`'s editor over the
+/// state against an empty one, so the one order serves the commit's
+/// rebuild and the offline `froe index reindex` alike.
 pub(crate) fn walk_documents(
     subject: &LuceneRebuildSubject<'_>,
     observer: &mut dyn ProgressObserver,
@@ -420,7 +427,7 @@ pub(crate) fn walk_documents(
 
     let step = Step::new(DOCUMENTS_STEP, WorkUnit::Nodes);
     observe(observer, &step, |observer| {
-        super::property_collector::walk_visible(state_root, |node, path| {
+        super::property_collector::walk_visible_post_order(state_root, |node, path| {
             nodes_visited += 1;
             observer.step_advanced(count(nodes_visited as usize));
             if definition.path_filter.filter(path) != PathVerdict::Include {

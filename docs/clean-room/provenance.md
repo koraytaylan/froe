@@ -26,10 +26,10 @@ wait for the package to land.
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
-| WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Pending |
+| WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Clean (dirty-room analyst, 2026-12-11; see "WP6 follow-up") |
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
-| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11) |
-| WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Pending |
+| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11), and the week-based follow-up reviewed clean (see "WP11 follow-up") |
+| WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Clean (dirty-room analyst, 2026-12-11; see WP10) |
 | WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 4 corrections and known divergences (none reachable through `DCTFilter`) in `questions/wp15.md` | `wp15-imageio-jpeg/` | Pending |
 
 ## Detail template
@@ -2422,6 +2422,23 @@ Copy this section for each work package.
     give the same bytes, end and position.
   - No change was needed past 4 GiB.
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** the changes of `c5af0fce` to
+    `tika/zip/{buffered,source,stream,mod}.rs`, the new
+    `tika/zip/caller_tests.rs`, the pass-through edits in
+    `tika/anpa/{mod,section}.rs`, `tika/odf/{support,picture}.rs` and
+    `tika/registry/entry.rs`, and the probe `TikaZipProbe.java` (public
+    API only).
+  - **Compared against:** the deleted drivers as of `31ac6efa^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R12–R15 rows.
+  - **Result:** no region needs an independent rewrite. The new end-of-data
+    model and the reset-after-throw follow the probes.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the 4 points settled
+  by probe in `questions/wp6.md` folded into spec-java-zip §3.4, §3.5 and
+  §4.
 
 ## Kept-file audit (dirty-room analyst, 2026-12-11)
 
@@ -2709,6 +2726,18 @@ Copy this section for each work package.
 - **Also:** pure renames requested in review (`Calendar` set-order
   counters; `CenturyPending`, `point_position` in `date_format.rs`).
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** the changes of `724816a8` to `tika/javatime/gregorian.rs`
+    (`week_based` and its use in `compute`) and the renames in
+    `gregorian.rs` and `date_format.rs`.
+  - **Compared against:** the deleted port as of `5b9c1a79^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R31–R34 rows.
+  - **Result:** no region needs an independent rewrite. The weekday
+    resolution is the session's own day-number arithmetic for the probed
+    rule.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
 
 ## WP10 — `java.text.Bidi` as `PDFBox` uses it (R30)
 
@@ -2773,6 +2802,13 @@ Copy this section for each work package.
   - `bidi-triples.tsv.gz`: 54,000 — every triple, two flags;
   - `bidi-classes.tsv.gz`: 1,199 — every code point's level signature, as
     runs;
+  - `bidi-defaults.tsv.gz`: 10,061 — each code point of the blocks the
+    UCD `@missing` defaults give a class other than L (0590–08FF,
+    2060–206F, FB1D–FDFF, FDD0–FDEF, FE70–FEFF, FFF0–FFF8, 10800–10FFF,
+    1E800–1EFFF, E0000–E0FFF, one past each end) and every plane's
+    xxFFFD–xxFFFF, with its own signature; froe matches on every one, so
+    `classes.txt` needed no change (the noncharacters, U+10FFFE–U+10FFFF
+    included, are BN in both);
   - `bidi-brackets.tsv`: 72 — bracket pairs;
   - `bidi-fuzz-seed-20261213.tsv.gz`: 10,000 seeded class-mix texts;
   - `bidi-pdfbox-seed-20261213.tsv.gz`: 10,000 seeded PDF-word-shaped
@@ -2808,7 +2844,23 @@ Copy this section for each work package.
   checked: redrawing their strings needs the dirty-room generator. The
   PDF text-extraction fixtures and the font-data tests pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/bidi/{mod,paragraph,line,sequence,data}.rs`, the
+    data files `classes.txt`, `brackets.txt` and `bidi-mirroring.txt`,
+    `tika/pdf/text/bidi.rs`, the `font_data/unicode/mod.rs` adapter, the
+    probe `BidiProbe.java` (public API only) and `make-bidi-tables.sh`.
+  - **Compared against:** the deleted engine and tables as of `1f0d59fa^`,
+    and the OpenJDK `jdk-21.0.10+7` sources of the classes in the R30 row.
+  - **Result:** no region needs an independent rewrite. The engine follows
+    UAX #9's rules in its own structure. The overall-direction and
+    cross-paragraph behaviour follows the probes. The data is generated
+    from the UCD and the PDFBox resource.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the probe-settled
+  points, the grid follow-up and the 8 corrections in `questions/wp10.md`
+  folded into spec-java-bidi §2.1–§2.4, §3, §6 and §7.
 
 ## WP15 — JPEG via `javax.imageio` (R45–R51)
 
