@@ -408,7 +408,7 @@ The match is then a **parent-path equality** followed by a **whole-string**
 regular-expression match — `Matcher.matches`, not `find`.
 
 The name expression is compiled and matched by froe's exact
-`java.util.regex` engine (`crate::regex`, [`java-regex.md`](java-regex.md)
+`java.util.regex` engine (`crate::regex`, [`spec-java-regex.md`](../clean-room/spec-java-regex.md)
 site C), so every pattern Java compiles is evaluated as Java evaluates it.
 
 > **Correction (plan 0012).** froe formerly evaluated a bounded subset here

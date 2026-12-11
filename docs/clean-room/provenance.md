@@ -7,6 +7,8 @@ wait for the package to land.
 
 ## Summary
 
+**Programme complete (2026-12-11).** All 20 packages, plus the kept-file audit rewrites, have landed and been reviewed clean. The close-out audit found no leftover of the old ports that needs an independent rewrite (inventory §7). The quarantined `docs/analysis` sections are withdrawn (process.md §5 step 4). Still to record: the whole-programme interop run (process.md §8.1, Wave 3). It is pending, and the coordinator records its result here.
+
 | WP | Implementer session(s) | Dates | §2.1 attestation | Questions | Probes and vectors | Similarity review (§6) |
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |

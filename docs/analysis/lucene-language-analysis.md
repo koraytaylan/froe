@@ -249,7 +249,7 @@ definitions reach.
 * **Not in this half**: tokenizers and char filters other than
   `PersianCharFilter`, and the generic filters.
   `CollationKeyFilterFactory` is ported with the generic half
-  (`lucene-collation.md`).
+  ([`spec-java-collator.md`](../clean-room/spec-java-collator.md)).
 * **State past a failure**: filters run eagerly, so a stateful filter
   *upstream* of one that throws (Snowball's fields, Hunspell's buffer
   capacity, the Chinese filter's leftover) has also processed the terms

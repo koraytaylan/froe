@@ -42,11 +42,8 @@ Code outside Oak, read from the pinned Sling image
 * The JVM: the image configuration sets `JAVA_VERSION=jdk-21.0.10+7`,
   `LANG=en_US.UTF-8` and **no `TZ`**; neither `bin/launch.sh` nor any feature
   file sets `oak.locksupport`, `update.limit`, `user.timezone`,
-  `oak.relaxed-locking` or `oak.refresh-interval`. `java.util.HashMap` was read
-  from a JDK 22.0.1 `src.zip`; the code paths §4 relies on (`hash`,
-  `putVal`, `resize`, `treeifyBin`, `putMapEntries` with `Math.ceil` sizing
-  since JDK 19) are the same in JDK 21 — **inferred, not read from the image**;
-  interop case I-4g (§11) confirms it.
+  `oak.relaxed-locking` or `oak.refresh-interval`. `HashMap` order (§4): see
+  [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md); interop case I-4g (§11) confirms it.
 * The Sling node types (`sling:Folder`, `sling:OrderedFolder`,
   `slingevent:Job` > `mix:lockable`, …) from the CNDs inside
   `org.apache.sling.jcr.resource` 3.3.6 and `org.apache.sling.event` 4.4.0.
@@ -558,27 +555,9 @@ was created (the segment's persisted state, or a flushed state), or, after a
 `reset`, the state it was reset to; a new node's base is `EMPTY_NODE`, so all its
 children are in `nodes`.
 
-**Java `HashMap` order** (`java.util.HashMap`, JDK 21): `spread(k) = h ^ (h >>> 16)`
-with `h = String.hashCode()` (UTF-16, froe's `utf16_string_hash`). `N.nodes` is
-a `new HashMap<>()`: capacity 16 on first insertion, doubled whenever the
-entry count (all keys, missing ones included) exceeds `0.75 × capacity`, and
-also doubled instead of treeified when an insertion makes a bin hold ≥ 9
-entries while the capacity is below 64. Bins iterate in index order
-`spread & (capacity − 1)`, entries within a bin in insertion order (resizes
-split bins preserving relative order). The copy `new HashMap<>(nodes)` has
-capacity `tableSizeFor(ceil(n / 0.75))` for `n` keys and is filled in the
-original's iteration order. Since the copy's capacity never exceeds the
-original's:
-
-> **Touched order** = the existing keys of `N.nodes` sorted by
-> `(spread & (C′ − 1), spread & (C − 1), insertion index)`, `C` the original
-> capacity, `C′` the copy's — valid while no bin of either map is treeified.
-
-A bin is treeified only when it reaches ≥ 9 entries at capacity ≥ 64; tree bins
-iterate by their `next` links, where `putTreeVal` links a new node directly
-after its tree parent and `moveRootToFront` moves the balanced root to the bin's
-front. Reaching it needs ≥ 9 touched names of one node colliding in the low six
-or more spread bits (Q3).
+**Java `HashMap` order**: the touched order is the iteration order of
+`new HashMap<>(N.nodes)`, a copy of a `new HashMap<>()` filled in insertion
+order; see [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md).
 
 **Flushes.** A `SegmentNodeBuilder.getNodeState()` writes the builder's state
 and `set`s the builder to the written `SegmentNodeState`:
@@ -967,7 +946,7 @@ string:
 
 | Type | Class | Constraint string → predicate |
 | --- | --- | --- |
-| `STRING`, `URI` | `StringConstraint` | `Pattern.compile(c)` with no flags; test `pattern.matcher(v.getString()).matches()` (whole value). An invalid pattern logs and leaves `pattern == null`; testing it throws `NullPointerException`, which fails the commit — but only if the loop reaches that constraint (an earlier constraint matching an earlier value returns first). Regex semantics: [`java-regex.md`](java-regex.md). |
+| `STRING`, `URI` | `StringConstraint` | `Pattern.compile(c)` with no flags; test `pattern.matcher(v.getString()).matches()` (whole value). An invalid pattern logs and leaves `pattern == null`; testing it throws `NullPointerException`, which fails the commit — but only if the loop reaches that constraint (an earlier constraint matching an earlier value returns first). Regex semantics: [`spec-java-regex.md`](../clean-room/spec-java-regex.md). |
 | `LONG` | `LongConstraint` | range (§9.2), bound `Long.parseLong` (optional `+`/`-`, decimal digits, **no whitespace**); compare `<`, equality `Long.equals` |
 | `BINARY` | `BinaryConstraint` | as `LONG`, value = `getBinary().getSize()` (the blob length) |
 | `DOUBLE` | `DoubleConstraint` | range, bound `Double.parseDouble` (trims leading/trailing characters ≤ U+0020; accepts `NaN`, `Infinity`, hexadecimal floats, `d`/`f` suffixes, exponents); compare primitive `<`; equality `Double.equals` (bitwise: `NaN` equals `NaN`, `0.0` ≠ `-0.0`) |
@@ -1007,7 +986,7 @@ already parses `DATE` values; the bound parser is the same grammar.
 ### 9.4 Disposition
 
 **Reproduce** every row. `STRING`/`URI` require the Java regular-expression
-engine of [`java-regex.md`](java-regex.md) (`Pattern.compile(c)` default
+engine of [`spec-java-regex.md`](../clean-room/spec-java-regex.md) (`Pattern.compile(c)` default
 flags, `Matcher.matches()`); `R-type-constraint` is withdrawn once that engine
 exists, and remains only for a pattern the engine cannot decide identically
 (which that specification bounds).
@@ -1269,17 +1248,12 @@ outside froe's scope: **R-system**, **R-hidden**, **R-version**,
    shown in the plan and overridable with `--now`; the alternative is always
    UTC (`Z`), which differs from Oak whenever the repository host's zone is not
    UTC.
-3. **Treeified `HashMap` bins** (§4.3): reproduce Java's red-black-tree bin
-   order (a port of `TreeNode.putTreeVal`/`balanceInsertion`/`moveRootToFront`,
-   tested differentially against the JDK) or refuse the case by name (it needs
-   ≥ 9 touched children of one node in one 64-plus-bucket bin within one
-   segment, and only matters when that node's order is then consumed).
-   *Recommended:* reproduce, so no Oak-accepted batch is refused.
+3. **Treeified `HashMap` bins** (§4.3): reproduced (`crate::java_hash`,
+   [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md)).
 4. **`add-node` without `primaryType`.** Allow it, meaning JCR `addNode(name)`
    with the default child type (§1.6)? *Recommended:* yes — it is the only way to
    express what an Oak client does with `addNode(name)`.
 
 No blocker: everything specified is determined by source. Two facts are
 inferred and must be confirmed by the interop cases named: the container's
-default time zone (I-1a) and JDK 21's `HashMap` matching the JDK 22 source read
-(I-4g).
+default time zone (I-1a) and JDK 21's `HashMap` order (I-4g).

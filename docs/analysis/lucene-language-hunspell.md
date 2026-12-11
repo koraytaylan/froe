@@ -117,46 +117,9 @@ values it analyses.
 
 ## 6. Charsets and lower-casing
 
-**Decoding** (`charset.rs`, over `crate::java_charset`). Java reads the
-affix file's rest and every dictionary through `new InputStreamReader(
-stream, decoder)` with one `Charset.forName(name).newDecoder()` —
-reporting malformed and unmappable input — that `StreamDecoder` resets at
-each stream's end and never flushes. So each stream decodes whole from a
-reset decoder, or the read throws. froe runs exactly that:
-`java_charset`'s `StreamDecoder` over the bytes with a `REPORT` decoder
-(`Charset::decode_reporting`, [`java-charsets.md`](java-charsets.md)),
-for all 173 charsets of the image, each decoder ported from the JDK
-sources over tables dumped from the image.
+**Decoding** (`charset.rs`, over `crate::java_charset`): see [`spec-java-charsets.md`](../clean-room/spec-java-charsets.md).
 
-The reads fall where Oak's streams put them. Every stream Oak opens for a
-definition's resource reads in full — `SegmentStream` (inline and block
-values alike, `min(len, left)`, from the 1.90 sources), a data store
-record (`ByteArrayInputStream`, or `BufferedInputStream` over the file —
-read from Oak trunk's `DataStoreBlobStore`; a local file reads in full
-either way) — so `StreamDecoder` fills its 8,192-byte buffer from the
-reader's start: the byte after the affix file's `SET` line (read singly
-by `getDictionaryEncoding`), or a dictionary's first byte
-(`Availability::Remaining`). `available()` (which `SegmentStream` answers
-0 for block values) changes when `StreamDecoder` stops reading, never
-these windows. Only `x-JISAutoDetect` depends on them: it copies plain
-ASCII (below `0x80`, not `ESC`) and, at the first other byte, chooses
-`ISO-2022-JP`, `EUC-JP` or `Shift_JIS` from the bytes its `decodeLoop`
-call holds from there on — the bytes up to the end of the `read` that
-brought the first one in, or, if the choice waits, the buffer compacted
-and topped up to 8,192 bytes from that first byte. The choice is reset
-only at a stream's end, so the affix file and each dictionary choose
-afresh.
-
-**`String.toLowerCase(Locale.ROOT)`** (§3) is
-`crate::java::to_lower_case` (`java/casing.rs`, the clean-room rewrite
-of WP8; formerly `stemmers::jvm::lower_case_with_locale`), the JVM's
-lower-casing for locales without special casing rules: the root
-locale has none, and its word `BreakIterator` (consulted for the final
-sigma by `ConditionalSpecialCasing.isFinalCased`) runs on the same
-`WordBreakIteratorData` as the stemmers' locales. Over the 40,434
-strings (45,897 capital sigmas) of letters, digits, marks, punctuation,
-ideographs, kana and supplementary characters measured from the image's
-`String.toLowerCase(Locale.ROOT)`, it agrees on every one.
+**`String.toLowerCase(Locale.ROOT)`** (§3) is `crate::java::to_lower_case` (`java/casing.rs`): see [`spec-java-string-character.md`](../clean-room/spec-java-string-character.md).
 
 ## 7. API
 

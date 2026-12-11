@@ -13,10 +13,7 @@ and its 9,140 JDK boundary vectors run against it.
 
 - Lucene 4.7.2 `analyzers-common`: `th/ThaiWordFilter.java`,
   `th/ThaiWordFilterFactory.java`, `util/CharArrayIterator.java`.
-- OpenJDK `jdk21u` tag `jdk-21.0.10-ga` (the image runs Temurin 21.0.10+7):
-  `src/java.base/share/classes/sun/text/RuleBasedBreakIterator.java`,
-  `DictionaryBasedBreakIterator.java`, `BreakDictionary.java`,
-  `CompactByteArray.java` and `SupplementaryCharacterData.java`.
+- The JDK's Thai word `BreakIterator`: see [`spec-java-breakiterator.md`](../clean-room/spec-java-breakiterator.md).
 
 ## Data
 
@@ -69,17 +66,7 @@ Thai word list. The project commits them as they are (see
   with the real `following`/`handlePrevious` path. If it is false,
   `create` throws `UnsupportedOperationException("This JRE does not have
   support for Thai segmentation")`.
-- **Iterator quirks reproduced:**
-  - `U+FFFF` in the text reads as `CharacterIterator.DONE`.
-  - Surrogate pairs are walked as code points.
-  - `divideUpDictionaryRange` aliases `currentBreakPositions` with
-    `bestBreakPositions` after a fallback. The port models this with an
-    arena of stacks.
-  - A dictionary run counted past the rule break, through lookahead, still
-    triggers the dictionary pass.
-- **Unreached branches.** Some branches cannot be reached with the JDK's
-  data, such as an out-of-range table index. These read as Java's "no
-  state" / `IGNORE` instead of throwing.
+- **The iterator's behaviour**: see [`spec-java-breakiterator.md`](../clean-room/spec-java-breakiterator.md).
 
 ## Vectors
 

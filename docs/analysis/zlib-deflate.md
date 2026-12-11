@@ -45,31 +45,7 @@ the amd64 output is the output on every architecture.
 
 ### 1.2 The Java driver
 
-`java/util/zip/Deflater.java` and `share/native/libzip/Deflater.c` at the
-same tag:
-
-* `init` calls `deflateInit2(strm, level, Z_DEFLATED, nowrap ? -MAX_WBITS : MAX_WBITS, DEF_MEM_LEVEL, strategy)`
-  with `MAX_WBITS = 15` and `DEF_MEM_LEVEL = 8` — a 32 KiB window, a
-  32768-entry hash, a 16384-entry symbol buffer, a 64 KiB pending buffer,
-  always. The constructor passes `DEFAULT_STRATEGY`; any other strategy can
-  only be set afterwards.
-* `setLevel`/`setStrategy` only record the change and set `setParams`. The
-  next `deflate` call then runs `deflateParams(strm, level, strategy)`
-  **instead of** `deflate` (`doDeflate`), with the caller's input and output
-  buffers; `Z_OK` clears `setParams`, `Z_BUF_ERROR` keeps it for the next
-  call, anything else throws `InternalError`. `deflateParams` itself runs
-  `deflate(strm, Z_BLOCK)` first when the compression function or the
-  strategy changes and the stream has been used (`last_flush != -2`).
-  Consequence: a `Deflater` given `setStrategy(FILTERED)` makes one call that
-  reads and writes nothing before compression starts.
-* `finish()` turns every later `deflate` into `Z_FINISH`, whatever flush the
-  caller passed. `NO_FLUSH = 0`, `SYNC_FLUSH = 2`, `FULL_FLUSH = 3`,
-  `FINISH = 4` are zlib's numbers; `Z_PARTIAL_FLUSH`, `Z_BLOCK` (other than
-  through `deflateParams`), `Z_RLE` and `Z_FIXED` are unreachable from Java.
-* `finished` is set when `deflate` returns `Z_STREAM_END`; `Z_BUF_ERROR` is
-  not an error to Java (it returns 0).
-* `reset()` is `deflateReset` plus clearing `finish`/`finished` and the input;
-  level and strategy stay.
+The `Deflater` driver: see [`spec-java-zip.md`](../clean-room/spec-java-zip.md).
 
 ### 1.3 Lucene
 
@@ -193,24 +169,7 @@ zlib's `strm->msg`. Not ported, because `Inflater` never reaches them: the
 gzip wrapper, `Z_FINISH`, `Z_BLOCK`/`Z_TREES`, `inflateSetDictionary`,
 `inflateMark`.
 
-`Inflater` (`java_inflater.rs`) is `java.util.zip.Inflater` of JDK 21 over
-it: `inflate(byte[])` calls zlib with `Z_PARTIAL_FLUSH` and maps the result as
-`Inflater.c`'s `checkInflateStatus` does (`Z_STREAM_END` sets `finished`,
-`Z_NEED_DICT` sets `needDict`, `Z_BUF_ERROR` uses nothing, `Z_DATA_ERROR`
-throws after counting the failing call's input and output into
-`getBytesRead`/`getBytesWritten`); `setInput`, `needsInput`, `finished`,
-`needsDictionary`, `getRemaining`, `getAdler`, `hasPendingOutput` and `reset`
-(which, as in the JDK, keeps the pending-output flag). How much output a
-`DataFormatException` takes with it depends on the caller's buffer sizes, so
-every caller replays its Java caller's:
-
-* `tika::zip::ZipInputStream` — `InflaterInputStream.read` with 512-byte
-  fills (spec: `tika-zipdocs.md`);
-* `tika::pdf::filter` `FlateDecode` — `PDFBox`'s `FlateFilter.decompress`,
-  2048-byte input reads and 1024-byte `inflate` calls, keeping earlier output
-  when a later call throws (spec: `tika-parsers.md` §5);
-* the language-analysis test fixtures (`tests/lucene_language/inflate.rs`),
-  which only need a complete stream.
+The `java.util.zip.Inflater` driver over it, and how each caller sizes its buffers: see [`spec-java-zip.md`](../clean-room/spec-java-zip.md).
 
 `inflate()` decodes a whole input as `Inflater` with `setInput(all)` and
 repeated `inflate(buffer)` does, and reports what Java would see: `finished()`

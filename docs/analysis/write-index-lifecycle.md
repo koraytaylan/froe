@@ -451,10 +451,7 @@ then for each `supersedes` entry, in its stored order:
 * `/path/@type`: if the index exists and has `declaringNodeTypes`, and the type
   is in it → rewrite `declaringNodeTypes` as `NAMES` holding the remaining
   names in **Java `HashSet` iteration order** (`SetUtils.toSet` → `new HashSet<>()`,
-  elements added in stored order; iteration by bucket index
-  `(h ^ (h >>> 16)) & (capacity − 1)` over `String.hashCode()`, capacity 16
-  doubling when the size exceeds 0.75 × capacity, chain order within a bucket
-  being insertion order).
+  elements added in stored order; [`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md)).
 
 If at least one entry was acted on, remove `:disableIndexesOnNextCycle`;
 otherwise it stays and the same test runs on every later commit, writing
@@ -1035,10 +1032,9 @@ list its files in `SegmentInfo.files()` order — the `HashSet<String>`
 Lucene builds from the files the segment's writers created, in creation
 order (flush: stored fields, doc values, postings, norms, field infos;
 merge: stored fields, postings, doc values, norms, field infos), sized as
-the image's JDK 21 sizes `new HashSet<>(c)` — `HashMap.newHashMap(max(n,
-12))`, sixteen buckets up to twelve files, where JDK 8's `n / .75 + 1`
-made thirty-two at twelve (found by the `ram/flushes` script, whose
-segments carry `.pay`) — so `.cfs` and `.cfe` are byte-identical too. Each
+the image's JDK 21 sizes `new HashSet<>(c)` ([`spec-java-hash-collections.md`](../clean-room/spec-java-hash-collections.md);
+found by the `ram/flushes` script, whose segments carry `.pay`) — so
+`.cfs` and `.cfe` are byte-identical too. Each
 descriptor's `timestamp` diagnostic (`System.currentTimeMillis()` when
 `setDiagnostics` runs) is the batch's instant, a generated `time` listed
 as `:data/timestamp` — the flush's, then each merge's that writes a

@@ -114,16 +114,8 @@ and needs no `luceneMatchVersion`. Also ported: `pt/RSLPStemmerBase`,
   then the stem dictionary (exact match on the lower-cased term), then
   stems; the region-1 `heden` rewrite is a `replaceAll` within R1.
 * **Lower-casing.** `String.toLowerCase(Locale)` for `de_DE`, `fr_FR`,
-  `nl_NL` and `pt_BR` is `Character.toLowerCase(int)` per code point,
-  except `İ` → `i` + U+0307 and `Σ` → `ς` when final-cased. Final-cased
-  means a cased code point between the sigma and the previous word
-  boundary and none before the next, the boundaries being what the JVM's
-  `sun.text.RuleBasedBreakIterator` answers. That iterator is stateful
-  (`following` resynchronises backwards and caches its last break) and
-  can be asked about offsets inside surrogate pairs, so
-  `stemmers/word_breaks.rs` ported the iterator itself over the dumped
-  tables rather than a segmentation (since WP8:
-  `crate::java::break_iterator`, see above).
+  `nl_NL` and `pt_BR`: see [`spec-java-string-character.md`](../clean-room/spec-java-string-character.md) and, for
+  the final sigma's word boundaries, [`spec-java-breakiterator.md`](../clean-room/spec-java-breakiterator.md).
 * **Letters.** `Character.isLetter(char)` is per UTF-16 unit, so a
   surrogate is never a letter: a term with an astral character is not
   stemmable by the string stemmers.

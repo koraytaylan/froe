@@ -14,7 +14,7 @@ with Oak's failure.
 The behaviour follows the specifications under `docs/analysis/`:
 [`write-content-edits.md`](analysis/write-content-edits.md) (the commit-hook
 chain), [`write-session-semantics.md`](analysis/write-session-semantics.md),
-[`java-regex.md`](analysis/java-regex.md),
+[`spec-java-regex.md`](clean-room/spec-java-regex.md),
 [`write-index-lifecycle.md`](analysis/write-index-lifecycle.md),
 [`write-registration-and-blobs.md`](analysis/write-registration-and-blobs.md),
 [`write-versioning.md`](analysis/write-versioning.md),
@@ -416,7 +416,7 @@ Binary sources:
 
 Value constraints of every type are evaluated as Oak evaluates them,
 regular expressions with Java's `java.util.regex` semantics
-([`java-regex.md`](analysis/java-regex.md)).
+([`spec-java-regex.md`](clean-room/spec-java-regex.md)).
 
 ## What the commit writes besides the batch
 

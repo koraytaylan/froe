@@ -3,7 +3,7 @@
 The `String` Oak 1.90.0 indexes as `:fulltext` for a binary whose
 `jcr:mimeType` is `text/plain`, `text/csv` or `text/tsv`, reproduced in
 `crates/froe/src/tika_text/` (decoding by
-[`java-charsets.md`](java-charsets.md)).
+[`spec-java-charsets.md`](../clean-room/spec-java-charsets.md)).
 
 ## Provenance
 

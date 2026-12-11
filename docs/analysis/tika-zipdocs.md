@@ -11,16 +11,14 @@ Xerces). Code: `crates/froe/src/tika/{zip,mime,odf,flatodf,idml,xlz}/`.
 Vectors: `crates/froe/tests/fixtures/tika/{zip,mime,odf,flatodf,idml,xlz}.zip`
 (generators and READMEs in the directories of the same names).
 
-Sources read, at the image's versions: JDK 21.0.10
-`java/util/zip/{ZipInputStream,InflaterInputStream,Inflater,ZipCoder,
-ZipUtils,ZipEntry}.java`, `native/libzip/zlib/{inflate,inftrees,inffast}.c`
-(zlib 1.3.1); `tika-parsers-1.28.5` `odf/*`, `indesign/*`, `xliff/*`,
-`xml/{XMLParser,ElementMetadataHandler,MetadataHandler,
+Sources read, at the image's versions: `tika-parsers-1.28.5` `odf/*`,
+`indesign/*`, `xliff/*`, `xml/{XMLParser,ElementMetadataHandler,MetadataHandler,
 AttributeMetadataHandler,AttributeDependantMetadataHandler,
 AbstractMetadataHandler}`; `tika-core-1.28.5` `sax/{XHTMLContentHandler,
 ElementMappingContentHandler,TeeContentHandler,
 EndDocumentShieldingContentHandler}`, `sax/xpath/*`, `metadata/*`,
-`extractor/*`, `mime/tika-mimetypes.xml`.
+`extractor/*`, `mime/tika-mimetypes.xml`. The zip layer beneath them:
+[`spec-java-zip.md`](../clean-room/spec-java-zip.md).
 
 | Parser | API | froe |
 |---|---|---|
@@ -36,29 +34,7 @@ Oak hands Tika a stream (`TikaInputStream.get(stream)`: no file, no open
 container), so every parser here takes its `ZipInputStream` branch;
 `ZipFile` is never reached.
 
-- **zlib and `Inflater`.** `crate::zlib::Inflater`: zlib 1.3.1's
-  `inflate.c`, `inftrees.c`, `inffast.c` (the JDK's bundled copy) state
-  machine for state machine, behind `java.util.zip.Inflater` — `setInput`,
-  `inflate(byte[])`, `needsInput`, `finished`, `getRemaining`,
-  `getBytesRead/Written`, `reset` (pending output kept as the JDK keeps it).
-  The input a call consumes and the output it produces match call for call;
-  errors keep zlib's messages (`invalid stored block lengths`, `invalid
-  distance too far back`, …), and the output a throwing call discarded
-  counts in `getBytesWritten`. Specified in `zlib-deflate.md` §3; the zip
-  reader no longer carries its own copy.
-- **`ZipInputStream`.** 512-byte `PushbackInputStream` fills, `readLOC`
-  (signature, flag bit 0 → `ZipException("encrypted ZIP entry not
-  supported")`, names through `ZipCoder` UTF-8 — malformed bytes throw
-  `IllegalArgumentException` — ZIP64 extra sizes), STORED (sizes from the
-  header, CRC checked on the read that delivers the last byte; STORED with
-  a data descriptor throws), DEFLATED (`InflaterInputStream.fill`,
-  `readEnd`: descriptor with or without signature, ZIP64 descriptor sizes,
-  `invalid entry size/compressed size/CRC`, EOF as `Unexpected end of
-  ZLIB input stream`), unknown methods throwing `invalid compression
-  method` on the first read, a truncated header ending the entries.
-  `available()` is 1 until an entry's data ends. `position()` is the count
-  of bytes read from the stream beneath — the `TikaInputStream` position
-  `SecureContentHandler` weighs the output against.
+- **zlib, `Inflater` and `ZipInputStream`**: see [`spec-java-zip.md`](../clean-room/spec-java-zip.md).
 
 The parsers read an entry as Java does: XML entries through the XML port's
 `parse_stream` over the zip stream itself (so Xerces' read sizes, the
