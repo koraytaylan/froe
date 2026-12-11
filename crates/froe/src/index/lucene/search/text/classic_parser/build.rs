@@ -13,7 +13,7 @@
 
 use super::{ClassicParseError, Failure};
 use crate::index::lucene::analysis::Analyzer;
-use crate::index::lucene::analysis::custom::{AnalysisError, JavaException};
+use crate::index::lucene::analysis::custom::JavaException;
 use crate::index::lucene::search::api::{Occur, Query, Term};
 use crate::index::lucene::search::scoring::multi_term::regexp::{self, RegexpError};
 use crate::java::to_lower_case;
@@ -119,6 +119,8 @@ fn set_boost(query: &mut Query, value: f32) {
         | Query::MatchAll { boost }
         | Query::ConstantScore { boost, .. }
         | Query::MoreLikeThis { boost, .. } => *boost = value,
+        // Only ever a clause of a synonym group, never boosted itself.
+        Query::Null => {}
     }
 }
 
@@ -340,34 +342,15 @@ impl Builder<'_> {
     ) -> Result<Option<Query>, Failure> {
         let field_name = String::from_utf16_lossy(field);
         let stream = self.analyzer.tokens_units(&field_name, text);
-        if let Some(failure) = stream.failure {
-            return match failure {
-                // `CachingTokenFilter` fills its whole cache in the first
-                // `incrementToken`, and `createFieldQuery` ignores the
-                // `IOException` that ends it: no token is counted, so the
-                // query is `null`. One from `reset` would be rethrown
-                // wrapped instead; which one it was is unknown when no
-                // token came first.
-                AnalysisError::Java(exception) if exception.is_io_exception() => {
-                    if stream.tokens.is_empty() {
-                        Err(Failure::Escaped(ClassicParseError::Refused(
-                            AnalysisError::Unsupported(format!(
-                                "a query analyzer whose stream throws {exception} before its \
-                                 first token, which Lucene's parser answers differently from \
-                                 reset and from the first token"
-                            )),
-                        )))
-                    } else {
-                        Ok(None)
-                    }
-                }
-                AnalysisError::Java(exception) => {
-                    Err(Failure::Escaped(ClassicParseError::Java(exception)))
-                }
-                refusal => Err(Failure::Escaped(ClassicParseError::Refused(refusal))),
-            };
-        }
-        let tokens = stream.tokens;
+        // An `IOException` filling the `CachingTokenFilter` leaves no token
+        // and a `null` query; one from `tokenStream` or `reset` is rethrown
+        // wrapped; `close` is swallowed (`TokenStreamResult::query_tokens`).
+        let tokens = stream.query_tokens().map_err(|failure| {
+            Failure::Escaped(match failure.query_builder_exception() {
+                Ok(exception) => ClassicParseError::Java(exception),
+                Err(refusal) => ClassicParseError::Refused(refusal),
+            })
+        })?;
         let term_of = |index: usize| Term {
             field: field_name.clone(),
             bytes: tokens[index].term.as_bytes().to_vec(),
@@ -436,15 +419,13 @@ impl Builder<'_> {
                 let mut group = match current.take() {
                     Some(Query::Boolean { clauses, .. }) => clauses,
                     Some(previous) => vec![(previous, Occur::Should)],
+                    // A first token at increment 0: `currentQuery` is still
+                    // `null`, and `add(null, SHOULD)` keeps it as a clause
+                    // (`BooleanQuery.add` checks only the count).
                     None => {
-                        // `add(null, SHOULD)`: a clause without a query,
-                        // which no Lucene query over it survives.
-                        return Err(Failure::Escaped(ClassicParseError::Refused(
-                            AnalysisError::Unsupported(
-                                "a query analyzer whose first token has position increment 0"
-                                    .to_owned(),
-                            ),
-                        )));
+                        let mut group = Vec::new();
+                        push_clause(&mut group, Query::Null, Occur::Should, max)?;
+                        group
                     }
                 };
                 push_clause(&mut group, term_query(index), Occur::Should, max)?;

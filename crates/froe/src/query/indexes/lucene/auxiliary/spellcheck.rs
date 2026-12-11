@@ -81,10 +81,10 @@ use super::suggest::{java_split, native_value, path_restriction, runtime, utf8_t
 use crate::content::node::NodeState;
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
-use crate::index::lucene::analysis::custom::{AnalysisError, unsupported_rule};
+use crate::index::lucene::analysis::custom::{AnalysisError, JavaException, unsupported_rule};
 use crate::index::lucene::analysis::field_names;
 use crate::index::lucene::analysis::{
-    Analyzer, AnalyzerSettings, DEFAULT_MAXIMUM_FIELD_LENGTH, TokenStreamResult,
+    Analyzer, AnalyzerSettings, DEFAULT_MAXIMUM_FIELD_LENGTH, Token, TokenStreamResult,
 };
 use crate::index::lucene::documents::rules::IndexingRules;
 use crate::index::lucene::search::api::{
@@ -245,21 +245,7 @@ impl<'definition> Spellcheck<'definition> {
         let stream = self
             .analyzer
             .tokens_units(FULLTEXT_FIELD, &escape(suggestion));
-        if let Some(failure) = &stream.failure {
-            // `createFieldQuery` ignores an `IOException` while filling its
-            // cache, which leaves no token and a `null` query; any other
-            // exception propagates. Both end the loop in `loadDocs`.
-            return match failure {
-                AnalysisError::Java(exception) => Err(runtime(format!(
-                    "the analyzer threw {}",
-                    exception.class_name
-                ))),
-                AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason) => Err(
-                    QueryError::refused(unsupported_rule(reason), reason.clone()),
-                ),
-            };
-        }
-        let Some(query) = phrase_query(&stream, self.check_field()) else {
+        let Some(query) = recheck_phrase(&stream, self.check_field())? else {
             return Ok(None);
         };
         Ok(Some(match descendant {
@@ -632,14 +618,48 @@ fn escape(text: &[u16]) -> Vec<u16> {
     escaped
 }
 
+/// `createPhraseQuery(field, escaped)` over the analyzed `stream`, its
+/// failure as `createFieldQuery` meets it
+/// ([`TokenStreamResult::query_tokens`]): an `IOException` filling the
+/// token cache leaves no token, so a `null` query; one from `tokenStream` or
+/// `reset` is rethrown as `RuntimeException("Error analyzing query text",
+/// e)`; anything else propagates; `close` is swallowed. Every exception
+/// ends `loadDocs`' loop, as the search of a `null` query does.
+///
+/// # Errors
+///
+/// The exception, or the refusal of an analyzer froe cannot decide.
+fn recheck_phrase(stream: &TokenStreamResult, field: &str) -> Result<Option<Query>, QueryError> {
+    match stream.query_tokens() {
+        Ok(tokens) => Ok(phrase_query(tokens, field)),
+        Err(failure) => Err(match failure.query_builder_exception() {
+            Ok(exception) | Err(AnalysisError::Java(exception)) => java_error(&exception),
+            Err(AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason)) => {
+                QueryError::refused(unsupported_rule(&reason), reason)
+            }
+        }),
+    }
+}
+
+/// A Java exception and its causes as the query error they are.
+fn java_error(exception: &JavaException) -> QueryError {
+    let error = QueryError::new(
+        exception.class_name.clone(),
+        exception.message.clone().unwrap_or_default(),
+    );
+    match &exception.cause {
+        Some(cause) => error.caused_by(java_error(cause)),
+        None => error,
+    }
+}
+
 /// `QueryBuilder.createFieldQuery(analyzer, MUST, field, text, quoted =
-/// true, slop 0)` over the analyzed `stream`: `None` without a token, a
+/// true, slop 0)` over the analyzed `tokens`: `None` without a token, a
 /// `TermQuery` for one, a `BooleanQuery` of `SHOULD` terms (coord disabled)
 /// for several at one position, a `MultiPhraseQuery` when some share a
 /// position, and a `PhraseQuery` otherwise; positions increment as
 /// `enablePositionIncrements` (true) has them.
-fn phrase_query(stream: &TokenStreamResult, field: &str) -> Option<Query> {
-    let tokens = &stream.tokens;
+fn phrase_query(tokens: &[Token], field: &str) -> Option<Query> {
     let term = |index: usize| Term {
         field: field.to_owned(),
         bytes: tokens[index].term.as_bytes().to_vec(),

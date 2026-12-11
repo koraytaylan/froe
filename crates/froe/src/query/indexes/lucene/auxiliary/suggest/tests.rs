@@ -736,3 +736,100 @@ fn utf8_decodes_as_lucene_does() {
     );
     assert!(utf8_to_utf16(&[0xe2, 0x82]).is_err());
 }
+
+/// The re-check's `parse("\"" + escape(key) + "\"")` over `:suggest`
+/// (`suggestAnalyzed`) with an analyzer that throws at each stage, or whose
+/// first token has position increment 0, against what the image builds
+/// (`tests/fixtures/lucene-query-analyzer-failures/`), compared as far as
+/// [`KeyQuery`] goes: which documents the query matches, or that it
+/// throws (any exception ends `loadDocs`' loop).
+#[test]
+fn the_recheck_answers_every_analyzer_failure_as_the_image() {
+    use crate::index::lucene::search::text::analysis_failures::{analyzer, vectors};
+    let words = |dump: &str| -> Vec<String> {
+        dump.split(":suggest|")
+            .skip(1)
+            .map(|rest| {
+                rest.chars()
+                    .take_while(char::is_ascii_alphanumeric)
+                    .collect()
+            })
+            .collect()
+    };
+    // The image's query, as the key query it matches like.
+    let expected = |result: &str| -> String {
+        if result.starts_with("! ") {
+            return "throws".to_owned();
+        }
+        let dump = result.split_once('\t').map_or("", |(_, dump)| dump);
+        if dump == "bool[coord,0]()" {
+            return "nothing".to_owned();
+        }
+        if dump.starts_with("term(") || dump.starts_with("bool[nocoord,0]") {
+            return format!("any({})", words(dump).join(","));
+        }
+        let body = dump
+            .split_once('(')
+            .and_then(|(_, body)| body.strip_suffix(')'))
+            .expect("a phrase dump");
+        let slots: Vec<(String, Vec<String>)> = if dump.starts_with("phrase[0]") {
+            body.split(", ")
+                .map(|part| {
+                    let (term, position) = part.split_once('@').expect("a position");
+                    (position.to_owned(), words(term))
+                })
+                .collect()
+        } else {
+            body.split("}, ")
+                .map(|part| {
+                    let (position, terms) = part.split_once(':').expect("a position");
+                    (position.to_owned(), words(terms))
+                })
+                .collect()
+        };
+        if let [(_, terms)] = &slots[..] {
+            return format!("any({})", terms.join(","));
+        }
+        let slots: Vec<String> = slots
+            .iter()
+            .map(|(position, terms)| format!("{position}:{}", terms.join(",")))
+            .collect();
+        format!("phrase({})", slots.join(";"))
+    };
+    let text = |bytes: &Vec<u8>| String::from_utf8(bytes.clone()).expect("UTF-8");
+    let vectors = vectors("suggest");
+    assert!(vectors.len() > 20, "only {} vectors", vectors.len());
+    let failures: Vec<String> = vectors
+        .iter()
+        .filter_map(|vector| {
+            let analyzer = analyzer(vector.spec);
+            let key: Vec<u16> = vector.text.encode_utf16().collect();
+            let stream =
+                analyzer.tokens_units(crate::index::lucene::analysis::field_names::SUGGEST, &key);
+            let actual = match super::recheck_key_query(&stream) {
+                Err(_) => "throws".to_owned(),
+                Ok(KeyQuery::Nothing) => "nothing".to_owned(),
+                Ok(KeyQuery::AnyOf(terms)) => {
+                    format!(
+                        "any({})",
+                        terms.iter().map(text).collect::<Vec<_>>().join(",")
+                    )
+                }
+                Ok(KeyQuery::Phrase(slots)) => {
+                    let slots: Vec<String> = slots
+                        .iter()
+                        .map(|(position, terms)| {
+                            let terms: Vec<String> = terms.iter().map(text).collect();
+                            format!("{position}:{}", terms.join(","))
+                        })
+                        .collect();
+                    format!("phrase({})", slots.join(";"))
+                }
+            };
+            let want = expected(vector.expected);
+            (actual != want)
+                .then(|| format!("{} {}: want {want}, got {actual}", vector.spec, vector.text))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

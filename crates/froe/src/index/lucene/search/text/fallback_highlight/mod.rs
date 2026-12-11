@@ -531,6 +531,7 @@ mod tests {
             final_position_increment: 0,
             final_offset: 0,
             failure: None,
+            failure_stage: crate::index::lucene::analysis::custom::StreamStage::default(),
         }
     }
 

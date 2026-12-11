@@ -693,6 +693,21 @@ fn key_query(analyzed: &TokenStreamResult) -> KeyQuery {
     KeyQuery::Phrase(slots)
 }
 
+/// The re-check query of the analyzed key, its failure as
+/// `createFieldQuery` meets it ([`TokenStreamResult::query_tokens`]): an
+/// `IOException` filling the token cache leaves no token, so a `null`
+/// field query, and `parse` answers an empty `BooleanQuery`, which matches
+/// nothing; any other exception ends `loadDocs`' loop.
+fn recheck_key_query(analyzed: &TokenStreamResult) -> Result<KeyQuery, SearchError> {
+    match analyzed.query_tokens() {
+        Ok([]) => Ok(KeyQuery::Nothing),
+        Ok(_) => Ok(key_query(analyzed)),
+        Err(failure) => Err(SearchError::Corrupt(format!(
+            "the analyzer threw: {failure:?}"
+        ))),
+    }
+}
+
 /// Whether the key's re-check finds a live document of `:data`, reading the
 /// first one's stored fields as `searcher.doc` does. Every path is
 /// accessible to the admin session.
@@ -703,8 +718,7 @@ fn accessible(
     descendant: Option<&str>,
 ) -> Result<bool, SearchError> {
     let stream = analyzer.tokens_units(field_names::SUGGEST, key);
-    analysis_failure(&stream)?;
-    let query = key_query(&stream);
+    let query = recheck_key_query(&stream)?;
     for leaf in leaves {
         let mut docs = match &query {
             KeyQuery::Nothing => Vec::new(),

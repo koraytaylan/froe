@@ -17,6 +17,8 @@
 //! * `fallback_highlight` — the weighted-span `Highlighter` (QI §6.2.2;
 //!   task 1353).
 
+#[cfg(test)]
+pub(crate) mod analysis_failures;
 pub(crate) mod classic_parser;
 pub(crate) mod fallback_highlight;
 pub(crate) mod postings_highlight;

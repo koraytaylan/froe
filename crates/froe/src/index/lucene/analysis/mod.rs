@@ -142,6 +142,7 @@ impl From<Staged> for TokenStreamResult {
             final_position_increment: staged.end.position_increment as i32,
             final_offset: staged.end.offset as i32,
             failure: None,
+            failure_stage: custom::StreamStage::default(),
         }
     }
 }
@@ -159,6 +160,104 @@ pub struct TokenStreamResult {
     /// stops the document's inversion there
     /// ([`crate::index::lucene::writer::Inversion::Deleted`]).
     pub failure: Option<custom::AnalysisError>,
+    /// The call [`Self::failure`] came out of; meaningless without one.
+    pub failure_stage: custom::StreamStage,
+}
+
+/// Why a query-side consumer of a stream — `QueryBuilder.createFieldQuery`
+/// or the flexible parser's `AnalyzerQueryNodeProcessor` — does not get its
+/// tokens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum QueryAnalysisFailure {
+    /// An `IOException` out of `analyzer.tokenStream` or `reset()`, which
+    /// the consumer's outer `catch (IOException e)` rethrows wrapped in a
+    /// `RuntimeException` of its own making.
+    Checked(custom::JavaException),
+    /// Any other exception or error, which propagates unchanged.
+    Thrown(custom::JavaException),
+    /// What froe refuses to decide ([`custom::AnalysisError::Unsupported`]).
+    Refused(custom::AnalysisError),
+}
+
+impl QueryAnalysisFailure {
+    /// What `QueryBuilder.createFieldQuery` throws: `new
+    /// RuntimeException("Error analyzing query text", e)` for a checked
+    /// one, anything else as it is; or the refusal.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, which no exception stands for.
+    pub(crate) fn query_builder_exception(
+        self,
+    ) -> Result<custom::JavaException, custom::AnalysisError> {
+        match self {
+            Self::Checked(cause) => {
+                Ok(custom::JavaException::runtime("Error analyzing query text").caused_by(cause))
+            }
+            Self::Thrown(exception) => Ok(exception),
+            Self::Refused(refusal) => Err(refusal),
+        }
+    }
+
+    /// What `AnalyzerQueryNodeProcessor.postProcessNode` throws: `new
+    /// RuntimeException(e)`, whose message is `e.toString()`, for a checked
+    /// one, anything else as it is; or the refusal.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, which no exception stands for.
+    pub(crate) fn flexible_parser_exception(
+        self,
+    ) -> Result<custom::JavaException, custom::AnalysisError> {
+        match self {
+            Self::Checked(cause) => Ok(custom::JavaException::with_units(
+                "java.lang.RuntimeException",
+                &cause.link_units(),
+            )
+            .caused_by(cause)),
+            Self::Thrown(exception) => Ok(exception),
+            Self::Refused(refusal) => Err(refusal),
+        }
+    }
+}
+
+impl TokenStreamResult {
+    /// The tokens `QueryBuilder.createFieldQuery` and
+    /// `AnalyzerQueryNodeProcessor.postProcessNode` count, from their shared
+    /// shape (Lucene 4.7.2): `tokenStream` and `reset()` inside an outer
+    /// `try` whose `catch (IOException e)` rethrows; the whole stream pulled
+    /// into a `CachingTokenFilter` by the first `incrementToken()`, inside
+    /// an inner `try` whose `catch (IOException e)` ignores it; and
+    /// `IOUtils.closeWhileHandlingException(source)` in the `finally`.
+    ///
+    /// So an `IOException` from `incrementToken()` or `end()` (the filter's
+    /// fill calls `end()`) leaves **no** token counted, whatever came before
+    /// it — the filter's cache keeps them, but the count is zero; anything
+    /// unchecked propagates; and whatever `close()` throws is swallowed,
+    /// leaving the tokens as they were.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryAnalysisFailure`]: what the consumer does instead.
+    pub(crate) fn query_tokens(&self) -> Result<&[Token], QueryAnalysisFailure> {
+        use custom::{AnalysisError, StreamStage};
+        let Some(failure) = &self.failure else {
+            return Ok(&self.tokens);
+        };
+        match (failure, self.failure_stage) {
+            (_, StreamStage::Close) => Ok(&self.tokens),
+            (AnalysisError::Java(exception), stage) if exception.is_io_exception() => match stage {
+                StreamStage::Open | StreamStage::Reset => {
+                    Err(QueryAnalysisFailure::Checked(exception.clone()))
+                }
+                _ => Ok(&[]),
+            },
+            (AnalysisError::Java(exception), _) => {
+                Err(QueryAnalysisFailure::Thrown(exception.clone()))
+            }
+            (refusal, _) => Err(QueryAnalysisFailure::Refused(refusal.clone())),
+        }
+    }
 }
 
 /// The fields the writer configuration gives an analyzer of their own,
@@ -390,12 +489,12 @@ impl Analyzer {
             units.to_vec(),
             limit,
         );
-        let (tokens, end, failure) = match outcome {
+        let (tokens, end, failure, failure_stage) = match outcome {
             Ok(value) => {
                 let end = (value.final_position_increment, value.final_offset);
-                (value.tokens, end, None)
+                (value.tokens, end, None, custom::StreamStage::default())
             }
-            Err(failure) => (failure.tokens, (0, 0), Some(failure.error)),
+            Err(failure) => (failure.tokens, (0, 0), Some(failure.error), failure.stage),
         };
         TokenStreamResult {
             tokens: tokens
@@ -413,6 +512,7 @@ impl Analyzer {
             final_position_increment: end.0,
             final_offset: end.1,
             failure,
+            failure_stage,
         }
     }
 }

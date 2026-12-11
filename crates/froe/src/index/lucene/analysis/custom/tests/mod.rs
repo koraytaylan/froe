@@ -4,6 +4,7 @@ mod compound;
 mod expected;
 pub(crate) mod harness;
 mod image_files;
+pub(crate) mod scripted;
 
 /// Runs one family and fails with every mismatch listed.
 pub(crate) fn assert_family(family: &str) {

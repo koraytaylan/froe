@@ -137,13 +137,39 @@ pub struct AnalyzedValue {
     pub final_position_increment: i32,
 }
 
-/// The tokens produced before a failure, and the failure.
+/// The call of the consuming workflow a failure came out of. Lucene's
+/// query-side consumers answer a failure by where it happened: an
+/// `IOException` from `tokenStream` or `reset()` is rethrown wrapped, one
+/// from `incrementToken()` or `end()` leaves `QueryBuilder` and
+/// `AnalyzerQueryNodeProcessor` without a token, and `close()` goes through
+/// `IOUtils.closeWhileHandlingException`, which swallows anything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StreamStage {
+    /// `Analyzer.tokenStream`: `initReader`, `createComponents` or
+    /// `TokenStreamComponents.setReader`.
+    Open,
+    /// `TokenStream.reset()`.
+    Reset,
+    /// `TokenStream.incrementToken()`.
+    #[default]
+    IncrementToken,
+    /// `TokenStream.end()`.
+    End,
+    /// `TokenStream.close()`, after the stream ended without a failure.
+    Close,
+}
+
+/// The tokens produced before a failure, the failure, and where it came
+/// from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalysisFailure {
     /// What the stream produced before it threw.
     pub tokens: Vec<AnalyzedToken>,
     /// What it threw.
     pub error: AnalysisError,
+    /// The call that threw it. A failure of `close()` after an earlier one
+    /// is not reported: the earlier one is what reaches the consumer.
+    pub stage: StreamStage,
 }
 
 /// An analyzer with its per-field components, as one `IndexWriter` holds it.
@@ -171,15 +197,11 @@ impl AnalyzerSession<'_> {
         field: &str,
         text: Vec<u16>,
     ) -> Result<AnalyzedValue, AnalysisFailure> {
-        let fail = |error| AnalysisFailure {
-            tokens: Vec::new(),
-            error,
-        };
         let reader: Box<dyn CharStream> = Box::new(StringReader::new(text));
         let components = self.analyzer.components();
-        let reader = components.init_reader(reader).map_err(fail)?;
+        let reader = components.init_reader(reader).map_err(opened)?;
         if !self.components.contains_key(field) {
-            let created = components.create_components().map_err(fail)?;
+            let created = components.create_components().map_err(opened)?;
             self.components
                 .insert(field.to_owned(), (created, Attributes::default()));
         }
@@ -187,23 +209,51 @@ impl AnalyzerSession<'_> {
             .components
             .get_mut(field)
             .expect("the field's components were inserted above");
-        stream.set_reader(reader).map_err(fail)?;
+        stream.set_reader(reader).map_err(opened)?;
         let mut tokens = Vec::new();
         let outcome = consume(stream.as_mut(), attributes, &mut tokens);
         let closed = stream.close();
-        match (outcome, closed) {
-            (Ok(value), Ok(())) => Ok(AnalyzedValue { tokens, ..value }),
-            (Err(error), _) | (Ok(_), Err(error)) => Err(AnalysisFailure { tokens, error }),
-        }
+        finish(tokens, outcome, closed)
     }
 }
 
-/// The consuming loop, up to and including `end()`.
+/// A failure of `Analyzer.tokenStream`, before any token.
+fn opened(error: AnalysisError) -> AnalysisFailure {
+    AnalysisFailure {
+        tokens: Vec::new(),
+        error,
+        stage: StreamStage::Open,
+    }
+}
+
+/// The value, or the first failure of the consuming loop and `close()`.
+fn finish(
+    tokens: Vec<AnalyzedToken>,
+    outcome: Result<AnalyzedValue, (StreamStage, AnalysisError)>,
+    closed: AnalysisResult<()>,
+) -> Result<AnalyzedValue, AnalysisFailure> {
+    match (outcome, closed) {
+        (Ok(value), Ok(())) => Ok(AnalyzedValue { tokens, ..value }),
+        (Err((stage, error)), _) => Err(AnalysisFailure {
+            tokens,
+            error,
+            stage,
+        }),
+        (Ok(_), Err(error)) => Err(AnalysisFailure {
+            tokens,
+            error,
+            stage: StreamStage::Close,
+        }),
+    }
+}
+
+/// The consuming loop, up to and including `end()`; a failure says which
+/// call threw it.
 fn consume(
     stream: &mut dyn TokenStream,
     attributes: &mut Attributes,
     tokens: &mut Vec<AnalyzedToken>,
-) -> AnalysisResult<AnalyzedValue> {
+) -> Result<AnalyzedValue, (StreamStage, AnalysisError)> {
     consume_at_most(stream, attributes, tokens, None)
 }
 
@@ -215,9 +265,14 @@ fn consume_at_most(
     attributes: &mut Attributes,
     tokens: &mut Vec<AnalyzedToken>,
     limit: Option<usize>,
-) -> AnalysisResult<AnalyzedValue> {
-    stream.reset()?;
-    while limit.is_none_or(|limit| tokens.len() < limit) && stream.increment_token(attributes)? {
+) -> Result<AnalyzedValue, (StreamStage, AnalysisError)> {
+    let at = |stage| move |error| (stage, error);
+    stream.reset().map_err(at(StreamStage::Reset))?;
+    while limit.is_none_or(|limit| tokens.len() < limit)
+        && stream
+            .increment_token(attributes)
+            .map_err(at(StreamStage::IncrementToken))?
+    {
         tokens.push(AnalyzedToken {
             term: attributes.term.to_vec(),
             position_increment: attributes.position_increment,
@@ -230,7 +285,7 @@ fn consume_at_most(
             payload: attributes.payload.clone(),
         });
     }
-    stream.end(attributes)?;
+    stream.end(attributes).map_err(at(StreamStage::End))?;
     Ok(AnalyzedValue {
         tokens: Vec::new(),
         final_start_offset: attributes.start_offset,
@@ -274,15 +329,11 @@ impl CustomAnalyzer {
         text: Vec<u16>,
         limit: Option<usize>,
     ) -> Result<AnalyzedValue, AnalysisFailure> {
-        let fail = |error| AnalysisFailure {
-            tokens: Vec::new(),
-            error,
-        };
         let reader: Box<dyn CharStream> = Box::new(StringReader::new(text));
         let components = self.components();
-        let reader = components.init_reader(reader).map_err(fail)?;
+        let reader = components.init_reader(reader).map_err(opened)?;
         if !cache.components.contains_key(field) {
-            let created = components.create_components().map_err(fail)?;
+            let created = components.create_components().map_err(opened)?;
             cache
                 .components
                 .insert(field.to_owned(), (created, Attributes::default()));
@@ -291,13 +342,10 @@ impl CustomAnalyzer {
             .components
             .get_mut(field)
             .expect("the field's components were inserted above");
-        stream.set_reader(reader).map_err(fail)?;
+        stream.set_reader(reader).map_err(opened)?;
         let mut tokens = Vec::new();
         let outcome = consume_at_most(stream.as_mut(), attributes, &mut tokens, limit);
         let closed = stream.close();
-        match (outcome, closed) {
-            (Ok(value), Ok(())) => Ok(AnalyzedValue { tokens, ..value }),
-            (Err(error), _) | (Ok(_), Err(error)) => Err(AnalysisFailure { tokens, error }),
-        }
+        finish(tokens, outcome, closed)
     }
 }

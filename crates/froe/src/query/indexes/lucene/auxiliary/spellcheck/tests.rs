@@ -515,3 +515,39 @@ fn escaping_marks_the_classic_syntax() {
         units("a\\-b\\:c\\\\d\\/e\\\"f é")
     );
 }
+
+/// The re-check's `createPhraseQuery(":fulltext", escape(text))` over an
+/// analyzer that throws at each stage, or whose first token has position
+/// increment 0, as the image builds it
+/// (`tests/fixtures/lucene-query-analyzer-failures/`).
+#[test]
+fn the_recheck_answers_every_analyzer_failure_as_the_image() {
+    use crate::index::lucene::search::text::analysis_failures::{esc_units, printed, replay};
+    let chain = |error: &crate::query::QueryError| {
+        let mut links = Vec::new();
+        let mut link = Some(error);
+        while let Some(error) = link {
+            let mut text = error.java_class.clone();
+            if !error.message.is_empty() {
+                text.push_str(": ");
+                text.push_str(&error.message);
+            }
+            links.push(text);
+            link = error.cause.as_deref();
+        }
+        links.join(" | ")
+    };
+    replay("phrase", |analyzer, text| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let stream = analyzer.tokens_units(super::FULLTEXT_FIELD, &escape(&units));
+        match super::recheck_phrase(&stream, super::FULLTEXT_FIELD) {
+            Ok(Some(query)) => printed(&query),
+            Ok(None) => "= null".to_owned(),
+            Err(error) if error.refusal.is_none() => {
+                let chain: Vec<u16> = chain(&error).encode_utf16().collect();
+                format!("! {}", esc_units(&chain))
+            }
+            Err(error) => format!("refused: {error}"),
+        }
+    });
+}

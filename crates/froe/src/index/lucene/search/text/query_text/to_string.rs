@@ -10,12 +10,12 @@
 //! argument; `Query.toString()` passes `""`, so Oak's EXPLAIN prints every
 //! field except the classic parser's default field `""` (QI §6.7).
 //!
-//! **No `null` clause.** `BooleanQuery.toString` prints `null` for a clause
-//! whose query is `null`, and `BooleanClause` accepts one. No Oak 1.90.0
-//! path builds one, which is why the frozen
-//! [`Query::Boolean`](crate::index::lucene::search::api::Query::Boolean)
-//! clause holds a `Query`, not an `Option<Query>` (QI §4.7 records the
-//! evidence).
+//! **A `null` clause.** `BooleanQuery.toString` prints `null` for a clause
+//! whose query is `null`, and `BooleanClause` accepts one. The classic
+//! parser builds one over an analyzer whose first token has position
+//! increment 0; it is
+//! [`Query::Null`](crate::index::lucene::search::api::Query::Null), printed
+//! `null`.
 
 use std::fmt::Write as _;
 
@@ -97,6 +97,8 @@ fn write_regexp(out: &mut String, term: &Term, boost: f32, field: &str) {
 
 fn write_query(out: &mut String, query: &Query, field: &str) {
     match query {
+        // `BooleanQuery.toString`'s `buffer.append("null")`.
+        Query::Null => out.push_str("null"),
         // `TermQuery` and `WildcardQuery` (whose term is the pattern).
         Query::Term { term, boost } | Query::Wildcard { term, boost } => {
             write_field(out, &term.field, field);
@@ -407,6 +409,7 @@ mod tests {
             | Query::MatchAll { boost }
             | Query::ConstantScore { boost, .. }
             | Query::MoreLikeThis { boost, .. } => *boost = value,
+            Query::Null => {}
         }
         query
     }

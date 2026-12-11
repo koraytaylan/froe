@@ -288,7 +288,7 @@ pub(super) fn render(case: &Case) -> Result<String, String> {
         let _ = writeln!(out, "input\t{}\t{}", escape_str(field), escape(input));
         match session.analyze_units(field, input.clone()) {
             Ok(value) => render_value(&mut out, &value),
-            Err(AnalysisFailure { tokens, error }) => {
+            Err(AnalysisFailure { tokens, error, .. }) => {
                 render_tokens(&mut out, &tokens);
                 match error {
                     AnalysisError::Java(exception) => {
