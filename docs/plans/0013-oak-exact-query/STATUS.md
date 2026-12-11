@@ -176,6 +176,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - QL #37's validator;
       - stores over 100000 nodes, with `build_wide`.
     - **Note:** `froe index` selection (plan 0010's reindex/import, not the commit path) still refuses `useInSimilarity`/`similarityTags`/`function`/`dynamicBoost` definitions (`writer/index/selection/refusal.rs`). Plan 0012 builds them on the commit path. Queries read whatever Oak wrote, so this does not limit 1363; recorded for the roll-up.
+  - **From 1345 (`911ab7e4`):** multi-term rewrites landed (prefix, wildcard, term and numeric range, fuzzy, regexp), with a code-point automaton and `regexp::parse`. They agree with the image's jar on 1447 oracle vectors (`tests/fixtures/lucene-multi-term/`). The 1343 multi-term hook and the 1353 `ScoringRewrite` hook are supplied. QI §5.6.2 is corrected.
+    - **Interim refusals to settle:** regexp nesting `MAX_NESTING = 200` (stack depth) and automata over `MAX_STATES = 100000` (heap or wall clock) are placeholders. They surface as `SearchError::Parse`, which the frozen enum forces.
+      - **1318** measures the image's failure points.
+      - **1348/1356** give them their refusal names (`R-query-stack-depth`, `R-query-heap`), not a parse error.
+    - **1348:**
+      - the filter scorer for `ConstantScore{MultiTermFilter}` enumerates through `AcceptedTerms::visit`;
+      - fuzzy `maxExpansions == 0` (an NPE in Java) is unreachable.
+    - **1351:** reuse `regexp::parse`, whose `RegexpError` keeps the Java class and message.
+  - **From 1325 (`d7bf2477`):** XPath statement optimisation landed; all 203 `xpath2sql` vectors and 17 `invalid:` lines hold. QL §7.8 is corrected: a split happens up to 1001 members, the node type is the literal's raw text, and branch re-optimisation is described.
+    - **1318:** measure the `UnionStatement.toString` overflow depth for unions after a split, which `Limits::tree_depth` bounds.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
