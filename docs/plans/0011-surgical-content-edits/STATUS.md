@@ -22,7 +22,7 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
   After the plan, `e901c30` made the dry run keep no binary content in memory and listed `content_edit` in `scripts/interop-fixture.sh`. The "refusals broader than Oak" in `ARCHITECTURE.md` § Known gaps were the starting point of plan 0012, which reproduces them or names Oak's own failure for each. That list describes this plan's range, not the current code.
 - **Known gaps** (these are index-command gaps that content edits make visible; plan 0012's status records them in full):
   - **The offline reindex refuses nested definitions.** A content edit rebuilds a nested definition inside its commit, but `froe index reindex` does not. Reachable whenever such a definition is named with `--index` or flagged `reindex = true`. The refusal is by name.
-  - **`froe index import` writes only under `/oak:index`.** It does not refuse a nested definition. Reachable through `froe index dump` → `froe index import` of a nested asynchronous Lucene definition.
+  - **`froe index import` writes only under `/oak:index`.** It does not refuse a nested definition. Found in the record review; fix in progress. Reachable through `froe index dump` → `froe index import` of a nested asynchronous Lucene definition.
 - **Outcome:** `froe get` reads any node or property by path. `froe apply` and the one-shot edit commands change a stopped repository in one head move per batch, keep the synchronous property-family indexes as Oak's commit would, and leave asynchronous indexes to their lane. Oak's own commit of the same batch is the oracle.
 
 _Last updated: 2026-12-11, against `develop` @ `f7bfba5`._

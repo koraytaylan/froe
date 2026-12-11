@@ -1294,6 +1294,29 @@ example froe `1796914151795`, Oak `1796914151051`). Oak stores that value
 only inside the file, so the replay cannot pin it. Both comparisons now
 zero those digits and compare every other byte.
 
+**Close-out runs (2026-12-11, task 1212).** Two runs of the phase
+passed, the first at `5d07378` and the second at `f7bfba5`. The second ran
+after the document-order fixes. Those fixes are Oak's post-order numbering for
+the in-commit reindex (`067802e`) and the offline reindex (`a75b6a2`), and
+a fresh `:status` `uid` on a reindex (`c0e9841`). The second run adds the
+`LO-start`, `LO-subtree` and `LO-reindex` cases, and its Lucene comparison
+requires the same document-number order.
+
+| Measure | `5d07378` | `f7bfba5` |
+| --- | --- | --- |
+| Run time | 1 999 s | 1 588 s |
+| Cases | 301 main cases, 208 saved and 93 refused by both; plus FDS-1 to FDS-3, all saved | 304 main cases, 211 saved and 93 refused by both; plus FDS-1 to FDS-3, all saved |
+| Refused by froe alone | none | none |
+| In-scope digest lines identical | 16 278 | 16 423 |
+| Synchronous Lucene enumerated lines identical | 414 601 (16 indexes, the nested one included) | 414 897 (18 indexes, the nested one included), in Oak's document order |
+| Incremental directory files equal to Oak's | 35 | 35 |
+| Data-store lines identical | 8 983 (4 added records, all Oak's) | 8 999 (4 added records, all Oak's) |
+
+`lucene_reindex` passed with the same document-order comparison, in
+923 s. Both rebuilt definitions, `/oak:index/interopLucene` (24 documents)
+and `/oak:index/lucene` (8 365 documents), match Oak's own rebuild line for
+line, in Oak's document order.
+
 The phase runs before `commit`, whose direct writes run none of Oak's
 index editors.
 

@@ -475,7 +475,7 @@ store bound, Oak's async indexer writes every Lucene index file through
 `BlobStoreBlobFactory` into that store, at every size
 ([`index-lucene-storage.md`](analysis/index-lucene-storage.md) §4), and so
 does froe with `--data-store DIR` — the same flag, settings and checks as
-`froe content edit --data-store`: content up to
+`froe apply --data-store`: content up to
 `--data-store-min-record-length` (4096 by default) becomes an in-memory
 `0x` id, longer content a record in the `FileDataStore` layout, fsynced
 before the head moves, and each record's id is appended to the blob-id
@@ -784,7 +784,7 @@ froe index import REPOSITORY --input DIRECTORY [--index PATH]… [--dry-run] [--
 wrote, or the one an oak-run out-of-band build produced.
 
 In a store with a data store, `--data-store` names it, as for
-`froe content edit` and `froe index reindex`: Oak's importer writes every
+`froe apply` and `froe index reindex`: Oak's importer writes every
 file through `BlobStoreBlobFactory` into the deployment's blob store, and
 so does froe — an in-memory `0x` id up to the minimum record length, a
 record above it, each record's id appended to the blob-id tracker in the
