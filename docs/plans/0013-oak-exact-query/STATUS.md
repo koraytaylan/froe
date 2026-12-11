@@ -243,6 +243,27 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1327/1359:** excerpt column values ("" and null when selected; the SIOOBE for a bare `rep:excerpt`).
     - **1338:** MEASURE and EXPLAIN return the inner query's column names; `a INNER JOIN b LEFT OUTER JOIN c` raises Oak's NPE at execute.
     - **Over-refusal, fixed separately:** an XPath `or` chain over one property is folded into `in(…)`; Oak answers it at 32000 terms. The 250 tree bound must not apply to it.
+  - **From 1360 (`c95f4258`):** facets landed and match the image on Oak-written fixtures (`tests/fixtures/query-facets/`).
+    - **1354:** call `plan_facet_fields` only when `propertyIndexEnabled`; a non-empty result is the `oak.facet.fields` attribute.
+    - **1357:**
+      - build one `Facets` per executed plan;
+      - a column with null facets falls back to the path row;
+      - errors are `java.lang.RuntimeException: <inner class>: <msg>`, read-phase.
+    - **`TOP_N_HEAP_LIMIT` (placeholder, `R-query-heap`):** measured in the follow-up below.
+    - **1375:** STATISTICAL sampling reads no stored fields (differs only for a document without `:path`, which Oak never writes); lenient UTF-8 on corrupt facet terms.
+  - **From 1363 (`a7ccab50`):** MoreLikeThis and feature-vector similarity landed, with the rerank, matching the image on Oak-written fixtures (`tests/fixtures/query-similar/`).
+    - **Extensions:** `LeafReaderView::field_by_number`/`num_docs`, and `IndexingRule::similarity_properties`.
+    - **1354/1357:**
+      - construct the feature with `Similar::new`, reading rules with `read_for_synchronous_editor`, not the reindex refusals;
+      - call `Similar::rerank` on each batch (`Some` ends the cursor).
+    - **1321:** merge the `best_restriction`/`native_value` copies (suggest, similar) with the filter's own.
+    - **1375:**
+      - a future `LeafReaderView` must override `field_by_number`;
+      - confirm the custom-analyzer failure rule under `maxNumTokensParsed`.
+  - **Auxiliary follow-up (launched after 1360/1363):**
+    - fold their QI §6.3/§6.6 corrections;
+    - fix the 1316 M2 fixture (needs `nodeScopeIndex` and vectors of at least 5 values);
+    - measure `TOP_N_HEAP_LIMIT` in the image.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
