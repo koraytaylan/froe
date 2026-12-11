@@ -178,8 +178,8 @@ what froe is about to change.
 ## What each command reports
 
 Every command reports the archive scan behind it (`opening archives`),
-because that is the first thing that takes time on a large store.
-Beyond that:
+because that is the first thing that takes time on a large store — except
+`froe query`, which reports nothing (below). Beyond that:
 
 | Command | Steps |
 | --- | --- |
@@ -202,6 +202,7 @@ Beyond that:
 | `index reindex` (plan; `--dry-run` runs the same pass read-only) | `inventorying indexes` (nodes), then per definition `collecting index entries` (nodes — the counting walk, so the plan can name a number) and `sorting index entries` (entries, only when the walk spilled). A `lucene` definition opens `making index documents` (nodes) for its own counting walk instead |
 | `index reindex` (apply) | per definition `collecting index entries` and `sorting index entries` again — the collecting walk this time — then `writing index records` (nodes) and, once over every rebuilt definition, `verifying the rebuilt indexes` (nodes). A confirmed run therefore walks the content twice per definition and no more: once to count, once to collect. The tail adds no walk of its own; it checks the entries it was given against the content they name |
 | `index reindex` (apply, a `lucene` definition) | `making index documents` (nodes — one document per included node with a rule), `writing index segments` (index documents — the writer's own merge of what it spilled) and `copying index files` (files — the segment's own file set into `:data`), then the shared `verifying the rebuilt indexes`. The same two-walk rule holds: one counting walk in the plan, one making walk in the apply |
+| `query` | nothing, not even the archive scan. Standard output carries the column names and the rows; standard error carries only the exception, as `<class>: <message>` after any rows already printed (exit code 3), a refusal as `<rule>: <message>` (exit code 4), or froe's own failure (exit code 1), so a successful query leaves it empty. The exception text keeps its line breaks and tabs, as the caller's `toString()` has them, and escapes every other control and bidirectional formatting character as `\uXXXX`. See [`query.md`](query.md) |
 | `summary`, `journal`, `archives`, `segments`, `segment`, `node`, `tree`, `checkpoints`, `debug` | the archive scan only — these do no other work worth waiting for |
 
 `check` gets one step *per revision* rather than one bar across all of
@@ -230,6 +231,12 @@ Known granularity limits, stated rather than hidden:
   exactly what the contract above exists to prevent: `froe digest store |
   diff - before.digest` and `froe digest store --output after.digest` report
   the same way.
+* `query` departs from the archive-scan rule on purpose: it plays a JCR
+  caller, whose standard error a comparison against Oak reads as exactly
+  one exception line, so a progress line there would be indistinguishable
+  from part of the answer. `--silent` and `--progress` are accepted and
+  change nothing. A query over a large store therefore opens its archives
+  silently.
 * A step whose first work is one long call — the head verification of a
   node with hundreds of thousands of children must materialise them all
   before it can walk any — shows the clock moving with no count until

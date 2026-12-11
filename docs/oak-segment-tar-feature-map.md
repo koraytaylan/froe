@@ -135,6 +135,17 @@ proves and the exit codes `froe index check` contracts.
 | `--reindex` | `OutOfBandIndexer`, `IndexUpdate` | `froe index reindex` | **Implemented** for the property family — `property`, `unique`, `reference`, `counter` (**beta** in `v0.12.0`; plan 0007's review is frozen — [its evidence](plans/0007-property-index-reindex/ARCHITECTURE.md)) — and for fulltext-enabled `lucene` definitions (**beta** in `v0.12.0`; plan 0010's review is frozen — [its evidence](plans/0010-lucene-offline-reindex/ARCHITECTURE.md)), which need `--binary-text` (`oak` extracts the text as the image's Tika does). A definition nested under a content node's `oak:index` is rebuilt over its owner's subtree with owner-relative paths, as Oak's `IndexUpdate` creates its editors at the owner; one whose owner the lane checkpoint does not hold is refused. A froe extension: Oak has no offline reindex that writes the result back, and rebuilds synchronously inside the first commit after startup instead. Refused by name for a Lucene definition: a `codec` nothing registers (Oak's own `Codec.forName` failure), a definition-level `valueRegex` Java cannot compile, a hybrid or synchronous definition, `similarityTags`, `useInSimilarity`, `dynamicBoost`, `function`, `compatVersion 1`, `maxFieldLength = 0`, two rules typing one `:dv` field differently, an `nt:base` rule with a `nullCheckEnabled` property, an analyzer whose answer depends on the consumer JVM or deployment (`R-analysis-undecidable`) or a hyphenation grammar's XML the parser port refuses (`R-hyphenation-xml`) — and, at document time, a `DATE` value that does not parse. A document whose inversion throws an `IllegalArgumentException` is kept deleted, as Lucene keeps it. |
 | `--index-import` | `IndexImporter`, `IndexDefinitionUpdater` | `froe index import` | **Implemented** (**beta** in `v0.12.0`; plan 0008's review is frozen — [its evidence](plans/0008-lucene-index-transport/ARCHITECTURE.md)). froe replaces oak-run's live bring-up-to-date with a precondition — the directory's checkpoint must resolve to the state the lane resumes from — because an offline tool has no editors to replay commits with. A definition is imported at its own index path, nested under a content node's `oak:index` or not, as `IndexImporter` addresses it. |
 
+### Queries (JCR `QueryManager`)
+
+Not an `oak-run` command: what a JCR caller gets from
+`QueryManager.createQuery(statement, language).execute()`. See
+[`query.md`](query.md) for the languages, options, output, exit codes, what
+is assumed about the JVM, and what is refused.
+
+| Feature | Java | froe command | Status |
+| --- | --- | --- | --- |
+| JCR-SQL2, SQL (JCR 1.0) and XPath queries over the store's own indexes, for an admin session | `QueryEngineImpl`, `QueryImpl`, `SQL2Parser`, `XPathToSQL2Converter`, the property family's and Lucene's `QueryIndex` implementations | `froe query` | **Planned** (plan [0013](plans/0013-oak-exact-query/SCOPE.md)). The command line, the text and JSON output, the exit codes and the caller's checks (`setLimit`, `setOffset`, typed bind values) are built; every statement is refused with `not-built` (exit code 4) until the engine is wired. When the plan closes: the same rows, order, columns, scores, excerpts, facets, spellcheck, suggest, `EXPLAIN`/`MEASURE` text and exceptions as Oak 1.90.0 in the pinned image, read-only; refused by name: `R-query-stack-depth`, `R-query-external-blob` (S3 or Azure) |
+
 ### The `froe` command surface
 
 Every command accepts the global `-s`/`--silent` and
@@ -166,6 +177,7 @@ introduction above):
 | `froe search-nodes REPOSITORY [--has-property N]… [--value N=V]…` | Nodes matching predicates, over every segment. |
 | `froe index list REPOSITORY [--index PATH]…` | Every index definition with its type, lane, lane checkpoint, sizes, estimates and drift verdict, plus warnings on standard error. |
 | `froe index definitions REPOSITORY [--output FILE] [--index PATH]…` | The definitions in oak-run's own JSON form, byte-compatible with `oak-run index --index-definitions-file` and Oak's definition updater. `--output` refuses an existing file rather than truncating it. |
+| `froe query REPOSITORY STATEMENT [--language sql2\|sql\|xpath] [--no-literals] [--limit N] [--offset N] [--bind NAME=[TYPE:]VALUE]… [--format text\|json] [--data-store DIR]` | A query answered as Oak 1.90.0 answers an admin session: column names, then one line per row; an Oak exception on standard error as `<class>: <message>` (exit 3), a refusal exit 4. **Planned**: every statement is refused `not-built` until plan 0013 wires the engine. See [`query.md`](query.md). |
 | `froe index check REPOSITORY [--index PATH]…` | Each index against the state it indexes — the head for a synchronous definition, the lane's checkpoint for an asynchronous one. Exits 0 when every checked index is consistent, 3 when any is inconsistent, 4 when none is inconsistent but some index with an applicable check could not be run. |
 
 Maintenance (mutating forms require a stopped repository and confirmation).
