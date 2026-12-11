@@ -42,6 +42,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - 1345/1348 supply the real multi-term rewrite hook.
       - 1355/1356 never leave a `MoreLikeThis` placeholder in an EXPLAIN tree.
       - 1358 re-checks the `null`-clause argument for compatVersion 1 (`LuceneIndex`). 1343 relied on QI §3.9 calling that path refused, but the plan's scope answers it.
+  - **From 1315 (`604fa456`):** the new probe is under `crates/froe-cli/tests/interop/query/`, and its smoke test passes in the image. Observations in the image, for 1318 to fold into QL and for 1338/1366 to reproduce:
+    - **EXPLAIN columns:** for `EXPLAIN`, JCR `getColumnNames()` returns the explained query's columns, while `getValue("plan" | "statement")` returns the plan and statement.
+    - **`jcr:path` type:** `jcr:path` reaches JCR `Row.getValues()` as a `String`.
+    - **When parse errors surface:** they surface at `execute()`, not `createQuery`.
+    - **Fixture builders (1316):** must post `_charset_=UTF-8`, or non-ASCII values are stored as ISO-8859-1.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
