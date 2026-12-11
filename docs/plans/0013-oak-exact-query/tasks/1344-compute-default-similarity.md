@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::scoring::similarity'
-status: planned
-merged_as: ""
+status: done
+merged_as: "394c2e40"
 ---
 # Compute Default Similarity
 
