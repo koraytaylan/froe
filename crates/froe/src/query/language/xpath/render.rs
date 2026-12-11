@@ -16,7 +16,6 @@ use std::rc::Rc;
 
 use super::iso9075;
 use super::tokenizer::{java_trim, message_text, units};
-use crate::java::unicode::character;
 use crate::query::QueryError;
 use crate::query::model::ast::QueryOptions;
 use crate::query::model::ast::Traversal;
@@ -648,20 +647,10 @@ fn parenthesised(text: Vec<u16>) -> Vec<u16> {
     out
 }
 
-/// `String.equalsIgnoreCase`, unit by unit: equal, or equal upper-cased,
-/// or equal lower-cased after upper-casing.
+/// `String.equalsIgnoreCase`: froe's shared port, which compares code
+/// point by code point.
 fn equals_ignore_case(a: &[u16], b: &[u16]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(&x, &y)| {
-            if x == y {
-                return true;
-            }
-            let (ux, uy) = (
-                character::to_upper_case(u32::from(x)),
-                character::to_upper_case(u32::from(y)),
-            );
-            ux == uy || character::to_lower_case(ux) == character::to_lower_case(uy)
-        })
+    crate::java::equals_ignore_case_utf16(a, b)
 }
 
 /// `SQL2Parser.escapeStringLiteral`: quoted, `'` doubled.

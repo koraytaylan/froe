@@ -19,7 +19,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::java::unicode::character::{is_letter_or_digit, to_lower_case, to_upper_case};
+use crate::java::equals_ignore_case;
+use crate::java::unicode::character::is_letter_or_digit;
 use crate::query::QueryError;
 use crate::query::model::ast::{Constraint, StaticOperand};
 use crate::query::model::settings::Settings;
@@ -424,24 +425,6 @@ fn encode_illegal_xml_characters(text: &[u16]) -> Vec<u16> {
     out
 }
 
-/// `String.equalsIgnoreCase`: the same length in units and each pair of
-/// code points equal, equal upper-cased, or equal lower-cased after
-/// upper-casing (Java SE 21 Javadoc; the probe shows Deseret pairs fold).
-fn equals_ignore_case(left: &str, right: &str) -> bool {
-    if left.encode_utf16().count() != right.encode_utf16().count()
-        || left.chars().count() != right.chars().count()
-    {
-        return false;
-    }
-    left.chars().zip(right.chars()).all(|(first, second)| {
-        let (first, second) = (u32::from(first), u32::from(second));
-        let (upper_first, upper_second) = (to_upper_case(first), to_upper_case(second));
-        first == second
-            || upper_first == upper_second
-            || to_lower_case(upper_first) == to_lower_case(upper_second)
-    })
-}
-
 /// `PathUtils.getParentPath` (assertions off).
 fn parent_path(path: &str) -> &str {
     if path.is_empty() || path == "/" {
@@ -481,6 +464,7 @@ fn elements(path: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::java::unicode::character::{to_lower_case, to_upper_case};
 
     /// A node of the tests' tree: its STRING properties and children.
     #[derive(Clone, Default)]
