@@ -415,7 +415,7 @@ Copy this section for each work package.
   cannot reach `crates/froe/src/regex/` (for example by listing caller
   files explicitly, or by deleting the R-entry files first as process.md
   §5 step 2 prescribes).
-- **Coordinator decision:** pending.
+- **Coordinator decision (2026-12-11):** the stopped session's work was discarded and WP7 was reassigned to a fresh session whose context never contained that grep output (its brief was rewritten from scratch and carried no part of the transcript). The private names the analyst found shared with the deleted port (`Carried`, `Program`, `append_position` and similar) and the `substitution.rs` decomposition are judged convergence on spec-fixed behaviour, per the WP7 §6 review; no rewrite required.
 
 ## WP7 — Regex (R1–R5), second session
 
