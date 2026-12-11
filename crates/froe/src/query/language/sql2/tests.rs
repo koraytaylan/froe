@@ -20,7 +20,7 @@ const SQL2_TXT: &str = include_str!("../../../../tests/fixtures/query/sql2.txt")
 
 /// The oracle's node types: name, mixin, named single-valued properties
 /// (`Sql2ParseVectors.java` `TYPES`).
-const TYPES: [(&str, bool, &[&str]); 6] = [
+const TYPES: [(&str, bool, &[&str]); 7] = [
     ("nt:base", false, &["jcr:primaryType"]),
     ("nt:unstructured", false, &["jcr:primaryType"]),
     (
@@ -34,6 +34,18 @@ const TYPES: [(&str, bool, &[&str]); 6] = [
         &["jcr:primaryType", "jcr:created", "jcr:createdBy"],
     ),
     ("mix:referenceable", true, &["jcr:uuid"]),
+    (
+        "nt:resource",
+        false,
+        &[
+            "jcr:primaryType",
+            "jcr:data",
+            "jcr:encoding",
+            "jcr:mimeType",
+            "jcr:lastModified",
+            "jcr:lastModifiedBy",
+        ],
+    ),
     ("test:empty", false, &[]),
 ];
 
@@ -75,13 +87,15 @@ fn store() -> (MemorySegments, RecordIdentifier) {
     (writer.finish().unwrap(), head)
 }
 
-/// Parses `statement` in `mode` (`sql2`, `nolit`, `xpath` or `sql1`).
-fn parse_in(mode: &str, statement: &[u16]) -> Result<Statement, QueryError> {
+/// Parses `statement` in `mode` (`sql2`, `nolit`, `xpath`, `sql1` or
+/// `sql1nolit`).
+pub(super) fn parse_in(mode: &str, statement: &[u16]) -> Result<Statement, QueryError> {
     let (dialect, allow_literals) = match mode {
         "sql2" => (Dialect::Sql2, true),
         "nolit" => (Dialect::Sql2, false),
         "xpath" => (Dialect::XPath, true),
         "sql1" => (Dialect::Sql1, true),
+        "sql1nolit" => (Dialect::Sql1, false),
         _ => panic!("unknown mode {mode}"),
     };
     let (segments, head) = store();
@@ -99,7 +113,7 @@ fn sql2(statement: &str) -> Result<Statement, QueryError> {
 }
 
 /// `Throwable.toString()` of an error Oak raises; a refusal fails.
-fn exception_text(error: &QueryError) -> String {
+pub(super) fn exception_text(error: &QueryError) -> String {
     assert!(error.refusal.is_none(), "refused: {error}");
     format!("{}: {}", error.java_class, error.message)
 }
@@ -134,7 +148,7 @@ fn unescape(text: &str) -> Vec<u16> {
 }
 
 /// The flags `Sql2ParseVectors.describe` prints.
-fn describe(statement: &Statement, input: &str) -> String {
+pub(super) fn describe(statement: &Statement, input: &str) -> String {
     let optional = |value: Option<i64>| value.map_or_else(|| "-".to_owned(), |v| v.to_string());
     match statement {
         Statement::Union(union) => format!(
@@ -181,17 +195,22 @@ fn describe_query(query: &Query, input: &str) -> String {
 }
 
 /// One vector: mode, statement, Oak's text and flags.
-struct Vector {
-    mode: String,
-    statement: Vec<u16>,
-    outcome: String,
-    flags: Option<String>,
+pub(super) struct Vector {
+    pub(super) mode: String,
+    pub(super) statement: Vec<u16>,
+    pub(super) outcome: String,
+    pub(super) flags: Option<String>,
 }
 
 /// The records of the vector fixture.
 fn vectors() -> Vec<Vector> {
+    records(VECTORS)
+}
+
+/// The records of a vector fixture (`Sql2ParseVectors.java`'s output).
+pub(super) fn records(text: &str) -> Vec<Vector> {
     let mut vectors: Vec<Vector> = Vec::new();
-    for line in VECTORS.lines() {
+    for line in text.lines() {
         if let Some(outcome) = line.strip_prefix("=> ") {
             let last = vectors.last_mut().expect("a statement first");
             last.outcome = String::from_utf16_lossy(&unescape(outcome));
@@ -199,7 +218,7 @@ fn vectors() -> Vec<Vector> {
             let last = vectors.last_mut().expect("a statement first");
             last.flags = Some(String::from_utf16_lossy(&unescape(flags)));
         } else if let Some((mode, statement)) = line.split_once(' ').or(Some((line, "")))
-            && ["sql2", "nolit", "xpath", "sql1"].contains(&mode)
+            && ["sql2", "nolit", "xpath", "sql1", "sql1nolit"].contains(&mode)
         {
             vectors.push(Vector {
                 mode: mode.to_owned(),

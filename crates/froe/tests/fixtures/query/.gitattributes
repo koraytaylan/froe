@@ -1,0 +1,5 @@
+# Oak's `sql1.txt` and the vectors from it are byte-exact data: a trailing
+# space ends one of its statements and one of Oak's exception texts, so
+# `git diff --check` must not judge them.
+sql1.txt -whitespace
+sql1-parse-vectors.txt -whitespace
