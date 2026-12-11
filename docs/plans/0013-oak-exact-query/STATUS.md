@@ -272,6 +272,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - Above oak-lucene's `MAX_ARRAY_LENGTH` (2147483391), Oak catches the IAE and the column is null; froe reproduces this.
       - Between the heap failure point (516947964 in an empty 2 GiB ergonomic heap, `OutOfMemoryError`) and that limit, the outcome depends on heap, so `R-query-heap` stays at `1 << 26`.
     - **1373:** confirm the `1 << 26` margin against the live Sling heap.
+  - **From 1327 (`1848566e`):** unselected `rep:excerpt…` columns landed. They match all 82 image probe rows unit for unit. New spec `docs/analysis/query-excerpts.md`; QL §12.2, §12.8 and §17 are corrected (highlight folding is ASCII-only).
+    - **1338:** call `unselected_excerpt` and implement `ExcerptTree` over the session tree. Switch the local literal conversions (`Cast`, stored binary) to 1319's.
+    - **1338/1365:** carry UTF-16 to the output layer so a split-pair highlight keeps Oak's unpaired surrogates (`simple_excerpt` already returns `Vec<u16>`).
+    - **Found and fixed:**
+      - **`equalsIgnoreCase` (`16f1093f`):** Java compares by code point (probed in the image; vectors in `fixtures/clean-room/q13-equals-ignore-case/`). There is now one shared `java::equals_ignore_case`.
+        - **Commit-path divergence fixed:** plan 0012's CND keyword reader did not match `İ` (U+0130) with `i`, as Java does.
+      - The oversized `xpath/mod.rs` was split by `73314ae7`.
   - **From 1319 (`d56f5096`):** value conversion, comparison, hashing and `CAST` landed, covering every QL §11.2 pair and the image's exception texts.
     - **Extension:** an `Origin` argument (segment or memory read), because Oak reads differently and the frozen `PropertyValue` cannot record it.
       - **1321/1329/1333:** pass `Origin::Segment` for row properties, and `Origin::Memory` for literals, binds, converted values and `*`.
