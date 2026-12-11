@@ -143,6 +143,15 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1342:** wire the name-based getters into `LeafReaderView` and cache the producers per leaf.
     - **1375:** confirm against the image's Lucene jar the paths only Lucene's own consumer chooses: norms TABLE/DELTA/GCD, `PACKED_SINGLE_BLOCK`, version-0 sorted sets, BYTES/FST norms, and `getDVField` returning null on a type mismatch.
     - **Latent bug, fixed with the postings fix:** `segment_reader/values.rs` reads the TABLE/DELTA/GCD norms packed version from `.nvd` instead of `.nvm` (unreachable while norms are UNCOMPRESSED); codec spec §8.2 gains those layouts.
+  - **From 1350 (`ae734329`):** the standard query parser landed. It agrees with the image on 387 oracle vectors (`tests/fixtures/lucene-standard-query-parser/`). `Query::Regexp` was added to the frozen `api.rs`, `to_string` and `rewrite`. Regexp is unreachable from Oak's full-text path (`/` is escaped), so it exists for native queries.
+    - **Spec corrections:** QI §4.5.2, §4.5.5, §4.5.6, §4.5.9, §4.7 and §5.10 (`ENABLE_POSITION_INCREMENTS` is true).
+    - **Interim refusals the plan must not keep:**
+      - The `replace_ignore_case` out-of-bounds substring: 1318 probes the image's `StringIndexOutOfBoundsException` text, and 1356 reproduces it.
+      - An analyzer IOException before the first token: Oak analyzes a `StringReader`, which cannot throw. 1356 confirms it is unreachable and replaces the refusal with an internal error.
+    - **1356:** call `parse` after `rewriteQueryText` with `ParserLimits` (1024), and map `StandardParseError` to Oak's outcomes.
+    - **1306/1318:** the real `nesting_depth`.
+    - **1345:** automaton term enumeration for `Query::Regexp`.
+    - **1351:** RegExp syntax validation, and building `Query::Regexp`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
