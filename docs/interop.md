@@ -764,6 +764,60 @@ naming `lucene:lucene` on both sides. The pristine store is asserted to
 answer five rows through that index first: a comparison against an empty
 answer would pass on a store whose index answers nothing.
 
+**A nested definition.** The fixture has none, so the phase boots Oak on
+a copy (port 8099), and Oak itself installs and builds
+`/content/slingshot/oak:index/froeNested` — a `lucene` definition on the
+`async` lane modelled on Sling's own `/oak:index/lucene`, with `jcr:title`
+ordered and `/resources/fonts` excluded — and the lane runs on past that
+build before the store is extracted. The commit that finishes a build draws
+the definition's `seed` after the cycle took its checkpoint, so until the
+next cycle `/:async` names a state without it, an out-of-band build there
+draws a different seed, and froe refuses the import as drift (§7.3 of
+`docs/index.md`); a store in service has always run on. The phase asserts
+that the lane checkpoint holds the built definition's seed.
+Both directions then run over that store with `--index` naming the nested
+path: froe's own dump put back after the hidden children are lost, and
+the judge's `OutOfBandBuild`, which addresses the definition by its path,
+at the lane checkpoint with `corrupt` flagged. Each must leave the same
+definition rendering — except `:index-definition`, which in the source is
+the clone Oak's lane took when it first built the new definition (`reindex`
+raised, no `reindexCount`, no `:version`), and after an import is the
+visible clone of the definition the import leaves, as Oak's importer
+writes it, which the phase asserts property for property instead — `reindexCount` one (round trip) or two (out of band)
+above the original, the files reading back, and a whole-store delta
+confined to the nested definition's subtree — nothing at
+`/oak:index/froeNested`, which is where the import once installed a nested
+definition while its reopen check, reading the untouched nested path,
+passed. Oak's checker runs at its full level over the out-of-band import,
+and Oak boots on it without a reindex or an index failure.
+
+*What Oak's query engine does with a nested Lucene definition.* Nothing,
+on the pinned image: the phase asks four statements of Oak on the store it
+built and on the import — an `ISDESCENDANTNODE([/content/slingshot])`
+fulltext statement, the same held to the index with
+`OPTION(INDEX NAME [froeNested])`, an unrestricted fulltext one and a
+`jcr:title` one held the same way — and on **Oak's own** store the first
+is planned through `/oak:index/lucene` and the three others as
+traversals. The lane maintains the nested definition; the planner never
+offers it. The phase therefore compares every answer, rows and plan — the
+plan less `estimatedEntries`, the chosen index's live document count, which
+each boot's own writes move by a few (8 366 against 8 370) — and
+requires only that some statement answers rows: the import changes no
+answer Oak gives, and the nested index's contents are held to Oak's by the
+two imports and Oak's checker rather than by a query.
+
+*Run of 2026-12-11* (same image, Podman on macOS arm64, a fresh `generate`
+of 52 896 nodes): **passed, 952 s**. The root halves as before (25 files
+read back, 29 and 33 digest lines in scope, 5 rows through
+`lucene:lucene`). Nested: 9 files read back byte for byte, 13 and 14
+digest lines all inside the nested definition, `reindexCount` 1 → 2 and
+1 → 3, `corrupt` cleared, Oak's checker clean at level 2; the four
+statements answered alike, two with rows (4 and 74), none planned through
+`froeNested`. Earlier runs that day found what the phase now encodes: the
+source store stopped right after the build gave the judge a seedless
+checkpoint (refused as `seed` drift), and the source's `:index-definition`
+is the build-start clone rather than the importer's.
+
 **Refusals**, each leaving the store byte-identical: a checkpoint the store
 does not hold, a checkpoint that resolves but is not the attachment state,
 a drifting definitions file, and a definition made synchronous.
@@ -902,6 +956,22 @@ into the run record. The reset scenario's rebuild runs at boot (froe raised
 the flag offline), so there the lanes are paused once it has landed and the
 extracted `/:async` is checked against the paused checkpoints the same way.
 
+**A nested definition is rebuilt beside the root ones.** Before anything
+is flagged, Oak installs and builds `/content/slingshot/oak:index/froeNested`
+(the definition the `lucene_import` phase imports), and the single flagging
+commit raises `reindex` on it together with the root definitions. Oak's
+`IndexUpdate` reaches the nested definition when its diff enters
+`/content/slingshot`, creates its editor there with root path `/`, and so
+indexes that subtree alone under owner-relative `:path`s; froe, named the
+nested path with `--index` (Sling's nodetype index does not declare
+`oak:QueryIndexDefinition`, so no enumeration lists it), walks the owner
+of the same lane checkpoint. The nested index is enumerated and compared
+whole like the others, its definition node compared with Oak's
+(`:status` included), and the delta must lie inside `/oak:index` and the
+nested definition's subtree. The phase also prints and checks the
+extracted `/:async`: its state is keyed by lane, and nothing in it names
+the nested definition.
+
 **Nothing is declared different.** The phase runs `--binary-text oak`:
 froe extracts each binary's text with its port of the image's Tika, as
 Oak's own rebuild does, and the enumerations are compared whole — the
@@ -943,6 +1013,21 @@ rebuild the comparison:
 
 No froe change was needed: froe's rebuild matched Oak's once the oracle
 was Oak's rebuild rather than its next cycle.
+
+**Run of 2026-12-11, with the nested definition** (same image, Podman on
+macOS arm64, a fresh `generate` of 52 896 nodes): **passed, 893 s**,
+canonical on attempt 1 of 3. Oak's lane built
+`/content/slingshot/oak:index/froeNested`, and the one flagging commit
+advanced it from `reindexCount` 1 to 2 beside the root definitions.
+froe, naming the three definitions, rebuilt the nested one from the lane
+checkpoint over its owner: 86 documents from 97 visited nodes, 20 carrying
+a binary's text, 3 561 enumerated lines identical to Oak's in Oak's
+document order, its definition node (`:status` included) equal, and both
+negative controls refused. `/oak:index/lucene` (8 372 documents) and
+`/oak:index/interopLucene` (24) were again identical. The whole-store delta
+was 36 lines, all inside `/oak:index` and the nested definition, and
+`/:async` after Oak's rebuild carried `async`, `async-temp` and
+`async-LastIndexedTo` alone — nothing keyed by the nested path.
 
 Then:
 
