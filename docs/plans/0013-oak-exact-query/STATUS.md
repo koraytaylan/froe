@@ -350,6 +350,18 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1357:**
       - reproduce a `java.lang.Error` escaping `loadDocs`' `catch (Exception)`;
       - suggest's re-check maps an analyzer exception to `SearchError::Corrupt`, which must become Oak's exception class.
+  - **From 1354 (`ecc91508`):** Lucene planning landed (discovery, gates, `PlanResult`, statistics, cost, description head). QI §3.2 is corrected: testMode's IllegalStateException is caught, so there is no plan.
+    - **1357:**
+      - owns `luceneQuery:` onward, the cursor and `QueryIndex`;
+      - uses `plans()`, `plan_result()`, `PlanResult` and `text::description_head`;
+      - reopens the reader.
+    - **Error mapping:** Oak exceptions give no plan from that definition. Record errors give `R-query-store-unreadable`; bounds give `R-query-stack-depth`.
+    - **Planner-exactness follow-up (launched after 1354):**
+      - plan old-format definitions at V2+ instead of `not-built`;
+      - make `hasSyncPropertyDefinitions` and the `ensureNodeTypeIndexingIsConsistent` detection exact;
+      - handle `persistence=file`;
+      - give a value pattern or `:indexName` that reads a stored binary its real `getValue(STRING)` instead of `NO_STORE`;
+      - add a real strict-path-restriction test.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
