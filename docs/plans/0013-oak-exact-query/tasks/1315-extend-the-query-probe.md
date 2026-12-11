@@ -15,8 +15,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe-cli --features interop --no-run'
-status: planned
-merged_as: ""
+status: done
+merged_as: "55edd286"
 ---
 # Extend The Query Probe
 
