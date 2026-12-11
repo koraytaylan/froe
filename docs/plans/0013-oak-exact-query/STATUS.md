@@ -313,6 +313,15 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - Use `side_limit`.
     - **1334/1338:** EXPLAIN/MEASURE of unions.
     - **TimSort follow-up (owner: a fix after 1338):** froe sorts with its own stable merge sort. It agrees with the JDK's TimSort for total orders, but the comparison order differs, which shows when a comparison throws (short or non-ISO DATE texts, unreadable binaries). Port TimSort's comparison sequence from the public algorithm description (`listsort.txt`) under the clean-room rule, or prove these inputs unreachable. The same applies to HashMap tree-bin `equals` order.
+  - **From 1329 (`a0f5aced`):** per-row evaluation of every operand, constraint and join condition landed, including join restrictions (QE §8.2) and push-down. QL §11.4 is corrected: missing intermediates make inexistence true. QL §11.3 is corrected: LENGTH counts UTF-8 bytes for stored values and UTF-16 units for in-memory ones.
+    - **Interface extension:** the new `operands::RowNodes: RowView` trait. 1332 implements it, and its `RowView::property` delegates to `Evaluator::current_oak_property`. 1375 records it.
+    - **Engine wiring:** apply `joins::JoinRestriction` in order through 1321's `restrict_property`/`restrict_path`.
+    - **1332:** cache `StoreMapper`'s namespace read instead of re-reading it per NAME conversion.
+    - **1365, close by probing in the image (not pins):**
+      - what `readString` gives for an external binary record (now `R-query-external-blob`; a FileDataStore read via `--data-store` must answer);
+      - identifier paths `[id]` in NAME conversions (now `None`; look the id up as Oak does);
+      - the null message of the `SIMILAR` IAE;
+      - the helpful-NPE texts for null outer-join sides, which assume Oak was compiled with local variable tables.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
