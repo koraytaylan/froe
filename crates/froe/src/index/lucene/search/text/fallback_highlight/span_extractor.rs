@@ -212,7 +212,8 @@ impl Extractor<'_, '_, '_> {
             | Query::Wildcard { .. }
             | Query::TermRange { .. }
             | Query::NumericRange { .. }
-            | Query::Fuzzy { .. } => {
+            | Query::Fuzzy { .. }
+            | Query::Regexp { .. } => {
                 let index = &leaf(&mut self.index, self.tokens, self.failure)?.0;
                 let rewritten = (self.multi_term)(query, &ShadowedLeaf::new(index))
                     .map_err(HighlightError::Search)?;
