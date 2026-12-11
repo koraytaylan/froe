@@ -1466,7 +1466,7 @@ selector's current row:
 | --- | --- |
 | `jcr:path` | `PATH` of the node's path (also answered for any column named `jcr:path` without a matching column, `getValue` fallback) |
 | `jcr:score` | the index row's `jcr:score` value as `DOUBLE`, else **null** (traversal and property-index rows have no score) |
-| `rep:excerpt` / `rep:excerpt(prop)` | the index row's excerpt; if absent, `SimpleExcerptProvider` builds one (§12.8) |
+| `rep:excerpt` / `rep:excerpt(prop)` | the index row's value of that name, null if the index sets none; `SimpleExcerptProvider` only answers `Row.getValue` of an excerpt column the statement did not select (§12.8) |
 | `rep:spellcheck()`, `rep:suggest()` | the index row's value |
 | `rep:facet(p)` | the index row's facet JSON |
 | `oak:scoreExplanation` | the index row's value |
@@ -1562,12 +1562,14 @@ emits a left row with a null right side when no right row matched.
 
 ### 12.8 `SimpleExcerptProvider`
 
-When a column `rep:excerpt` has no index-provided value
-(`ResultRowImpl.getValue`), `SimpleExcerptProvider.getExcerpt(path, column, query, highlight=true)`
+When `Row.getValue` asks for a `rep:excerpt…` column the statement did not
+select (`ResultRowImpl.getValue`, OAK-318), `SimpleExcerptProvider.getExcerpt(path, column, query, highlight=true)`
 returns `<div><span>…</span></div>` built from the node's string properties
-(or the named property), cut to fragments of 150 units with ` ...`, and with
-the query's full-text terms highlighted as `<strong>term</strong>` (case
-insensitive unless `oak.query.caseSensitiveHighlight`).
+(or the named property), **whole** (its 150-unit `noHighlight` cut is
+unreachable), escaped, with the query's full-text literals' tokens
+highlighted as `<strong>term</strong>` (ASCII-only case folding unless
+`oak.query.caseSensitiveHighlight`). [`query-excerpts.md`](query-excerpts.md)
+specifies it byte for byte, with the fallbacks and the probe.
 
 Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `excerpts`), through
 `Row.getValue` of a column the statement did not select, for a node with
@@ -1850,8 +1852,9 @@ are asserted by `crates/froe-cli/tests/interop/query/oracle.rs` `open_questions_
    columns is pinned by the cases of §12.8 (property order, escaping,
    whole-word case-insensitive highlighting, the path for a missing
    property, the `StringIndexOutOfBoundsException` of a bare
-   `rep:excerpt`); fragment cutting beyond 150 units follows the source of
-   §12.8. Index-answered excerpts belong to QI §6.2.
+   `rep:excerpt`); no fragment is cut, and the rest is specified in
+   [`query-excerpts.md`](query-excerpts.md) (task 1327). Index-answered
+   excerpts belong to QI §6.2.
 2. **Settled.** `mergeSorted` ties alternate sides, starting with the left
    (§12.4, `union_ties`).
 3. **Settled.** The probe was extended by task 1315 (`query/mod.rs`,
