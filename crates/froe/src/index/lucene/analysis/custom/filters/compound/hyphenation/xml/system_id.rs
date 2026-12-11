@@ -4,7 +4,7 @@
 //! - `expandSystemIdStrictOff`: Xerces' `URI` ([`XercesUri`]) parses the
 //!   identifier and the base, and resolves one against the other.
 //! - When Xerces rejects either, `expandSystemIdStrictOff1`: `java.net.URI`
-//!   ([`JavaUri`]) parses the identifier and resolves it against the base
+//!   (`crate::java::net::Uri`) parses the identifier and resolves it against the base
 //!   (Xerces still parses the base, and its rejection escapes as the
 //!   parse's exception).
 //! - When `java.net.URI` rejects the identifier too, `fixURI` turns spaces
@@ -13,9 +13,9 @@
 
 use super::super::super::super::super::error::JavaException;
 use super::super::super::super::super::image::USER_DIRECTORY;
-use super::java_uri::{JavaUri, JavaUriError};
 use super::xerces_uri::{UriError, XercesUri};
 use super::{XmlError, user_directory_uri};
+use crate::java::net::Uri as JavaUri;
 
 /// The class of the exception Xerces' `URI` throws.
 const MALFORMED_URI: &str = "com.sun.org.apache.xerces.internal.util.URI$MalformedURIException";
@@ -69,11 +69,11 @@ fn strict_off(system_id: &str, base: &str) -> Outcome {
 
 /// `expandSystemIdStrictOff1`.
 fn strict_off_java(system_id: &str, base: &str) -> Result<Outcome, XmlError> {
-    let Ok(uri) = JavaUri::parse(system_id) else {
+    let Ok(uri) = JavaUri::parse_str(system_id) else {
         return Ok(Outcome::Failed);
     };
     if let Some(scheme) = &uri.scheme {
-        if scheme.chars().count() > 1 {
+        if scheme.len() > 1 {
             return Ok(Outcome::Expanded(system_id.to_owned()));
         }
         return Ok(Outcome::Failed);
@@ -87,9 +87,11 @@ fn strict_off_java(system_id: &str, base: &str) -> Result<Outcome, XmlError> {
             )));
         }
     };
-    match JavaUri::parse(&base.render()) {
-        Ok(base) => Ok(Outcome::Expanded(uri.resolve_against(&base))),
-        Err(JavaUriError::Syntax) => Ok(Outcome::Failed),
+    match JavaUri::parse_str(&base.render()) {
+        Ok(base) => Ok(Outcome::Expanded(String::from_utf16_lossy(
+            &base.resolve(&uri).text,
+        ))),
+        Err(_) => Ok(Outcome::Failed),
     }
 }
 

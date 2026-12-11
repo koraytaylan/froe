@@ -34,8 +34,8 @@ pub(crate) fn parse_int(text: &[u16], radix: u32) -> Option<i32> {
     i32::try_from(value).ok()
 }
 
-/// `Float.parseFloat(text)` (`FloatingDecimal.readJavaFormatString`): the
-/// value, or `None` for its `NumberFormatException`.
+/// `Float.parseFloat(text)`, by the grammar of the `Double.valueOf`
+/// Javadoc: the value, or `None` for its `NumberFormatException`.
 #[must_use]
 pub(crate) fn parse_float(text: &[u16]) -> Option<f32> {
     // `String.trim`.
@@ -113,7 +113,7 @@ pub(crate) fn parse_float(text: &[u16]) -> Option<f32> {
     Some(sign * value)
 }
 
-/// `parseHexString`: `[-+]?0[xX](hex+\.?|hex*\.hex+)[pP][-+]?digit+[fFdD]?`,
+/// A hexadecimal literal: `[-+]?0[xX](hex+\.?|hex*\.hex+)[pP][-+]?digit+[fFdD]?`,
 /// rounded to the nearest `float`.
 fn parse_hex(text: &[u8]) -> Option<f32> {
     let (negative, body) = match text[0] {

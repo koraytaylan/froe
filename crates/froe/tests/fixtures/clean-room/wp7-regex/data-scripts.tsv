@@ -1,0 +1,625 @@
+# probe: RegexDataProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+script/ADLAM	ADLAM	ADLAM	\N	\N
+script/AHOM	AHOM	AHOM	\N	\N
+script/ANATOLIAN HIEROGLYPHS	ANATOLIAN HIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.ANATOLIAN HIEROGLYPHS
+script/ANATOLIAN-HIEROGLYPHS	ANATOLIAN-HIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.ANATOLIAN-HIEROGLYPHS
+script/ANATOLIANHIEROGLYPHS	ANATOLIANHIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.ANATOLIANHIEROGLYPHS
+script/ANATOLIAN_HIEROGLYPHS	ANATOLIAN_HIEROGLYPHS	ANATOLIAN_HIEROGLYPHS	\N	\N
+script/ARABIC	ARABIC	ARABIC	\N	\N
+script/ARMENIAN	ARMENIAN	ARMENIAN	\N	\N
+script/AVESTAN	AVESTAN	AVESTAN	\N	\N
+script/BALINESE	BALINESE	BALINESE	\N	\N
+script/BAMUM	BAMUM	BAMUM	\N	\N
+script/BASSA VAH	BASSA VAH	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.BASSA VAH
+script/BASSA-VAH	BASSA-VAH	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.BASSA-VAH
+script/BASSAVAH	BASSAVAH	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.BASSAVAH
+script/BASSA_VAH	BASSA_VAH	BASSA_VAH	\N	\N
+script/BATAK	BATAK	BATAK	\N	\N
+script/BENGALI	BENGALI	BENGALI	\N	\N
+script/BHAIKSUKI	BHAIKSUKI	BHAIKSUKI	\N	\N
+script/BOPOMOFO	BOPOMOFO	BOPOMOFO	\N	\N
+script/BRAHMI	BRAHMI	BRAHMI	\N	\N
+script/BRAILLE	BRAILLE	BRAILLE	\N	\N
+script/BUGINESE	BUGINESE	BUGINESE	\N	\N
+script/BUHID	BUHID	BUHID	\N	\N
+script/CANADIAN ABORIGINAL	CANADIAN ABORIGINAL	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CANADIAN ABORIGINAL
+script/CANADIAN-ABORIGINAL	CANADIAN-ABORIGINAL	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CANADIAN-ABORIGINAL
+script/CANADIANABORIGINAL	CANADIANABORIGINAL	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CANADIANABORIGINAL
+script/CANADIAN_ABORIGINAL	CANADIAN_ABORIGINAL	CANADIAN_ABORIGINAL	\N	\N
+script/CARIAN	CARIAN	CARIAN	\N	\N
+script/CAUCASIAN ALBANIAN	CAUCASIAN ALBANIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CAUCASIAN ALBANIAN
+script/CAUCASIAN-ALBANIAN	CAUCASIAN-ALBANIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CAUCASIAN-ALBANIAN
+script/CAUCASIANALBANIAN	CAUCASIANALBANIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CAUCASIANALBANIAN
+script/CAUCASIAN_ALBANIAN	CAUCASIAN_ALBANIAN	CAUCASIAN_ALBANIAN	\N	\N
+script/CHAKMA	CHAKMA	CHAKMA	\N	\N
+script/CHAM	CHAM	CHAM	\N	\N
+script/CHEROKEE	CHEROKEE	CHEROKEE	\N	\N
+script/CHORASMIAN	CHORASMIAN	CHORASMIAN	\N	\N
+script/COMMON	COMMON	COMMON	\N	\N
+script/COPTIC	COPTIC	COPTIC	\N	\N
+script/CUNEIFORM	CUNEIFORM	CUNEIFORM	\N	\N
+script/CYPRIOT	CYPRIOT	CYPRIOT	\N	\N
+script/CYPRO MINOAN	CYPRO MINOAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CYPRO MINOAN
+script/CYPRO-MINOAN	CYPRO-MINOAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CYPRO-MINOAN
+script/CYPROMINOAN	CYPROMINOAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.CYPROMINOAN
+script/CYPRO_MINOAN	CYPRO_MINOAN	CYPRO_MINOAN	\N	\N
+script/CYRILLIC	CYRILLIC	CYRILLIC	\N	\N
+script/DESERET	DESERET	DESERET	\N	\N
+script/DEVANAGARI	DEVANAGARI	DEVANAGARI	\N	\N
+script/DIVES AKURU	DIVES AKURU	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.DIVES AKURU
+script/DIVES-AKURU	DIVES-AKURU	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.DIVES-AKURU
+script/DIVESAKURU	DIVESAKURU	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.DIVESAKURU
+script/DIVES_AKURU	DIVES_AKURU	DIVES_AKURU	\N	\N
+script/DOGRA	DOGRA	DOGRA	\N	\N
+script/DUPLOYAN	DUPLOYAN	DUPLOYAN	\N	\N
+script/EGYPTIAN HIEROGLYPHS	EGYPTIAN HIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.EGYPTIAN HIEROGLYPHS
+script/EGYPTIAN-HIEROGLYPHS	EGYPTIAN-HIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.EGYPTIAN-HIEROGLYPHS
+script/EGYPTIANHIEROGLYPHS	EGYPTIANHIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.EGYPTIANHIEROGLYPHS
+script/EGYPTIAN_HIEROGLYPHS	EGYPTIAN_HIEROGLYPHS	EGYPTIAN_HIEROGLYPHS	\N	\N
+script/ELBASAN	ELBASAN	ELBASAN	\N	\N
+script/ELYMAIC	ELYMAIC	ELYMAIC	\N	\N
+script/ETHIOPIC	ETHIOPIC	ETHIOPIC	\N	\N
+script/GEORGIAN	GEORGIAN	GEORGIAN	\N	\N
+script/GLAGOLITIC	GLAGOLITIC	GLAGOLITIC	\N	\N
+script/GOTHIC	GOTHIC	GOTHIC	\N	\N
+script/GRANTHA	GRANTHA	GRANTHA	\N	\N
+script/GREEK	GREEK	GREEK	\N	\N
+script/GUJARATI	GUJARATI	GUJARATI	\N	\N
+script/GUNJALA GONDI	GUNJALA GONDI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.GUNJALA GONDI
+script/GUNJALA-GONDI	GUNJALA-GONDI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.GUNJALA-GONDI
+script/GUNJALAGONDI	GUNJALAGONDI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.GUNJALAGONDI
+script/GUNJALA_GONDI	GUNJALA_GONDI	GUNJALA_GONDI	\N	\N
+script/GURMUKHI	GURMUKHI	GURMUKHI	\N	\N
+script/HAN	HAN	HAN	\N	\N
+script/HANGUL	HANGUL	HANGUL	\N	\N
+script/HANIFI ROHINGYA	HANIFI ROHINGYA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.HANIFI ROHINGYA
+script/HANIFI-ROHINGYA	HANIFI-ROHINGYA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.HANIFI-ROHINGYA
+script/HANIFIROHINGYA	HANIFIROHINGYA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.HANIFIROHINGYA
+script/HANIFI_ROHINGYA	HANIFI_ROHINGYA	HANIFI_ROHINGYA	\N	\N
+script/HANUNOO	HANUNOO	HANUNOO	\N	\N
+script/HATRAN	HATRAN	HATRAN	\N	\N
+script/HEBREW	HEBREW	HEBREW	\N	\N
+script/HIRAGANA	HIRAGANA	HIRAGANA	\N	\N
+script/IMPERIAL ARAMAIC	IMPERIAL ARAMAIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.IMPERIAL ARAMAIC
+script/IMPERIAL-ARAMAIC	IMPERIAL-ARAMAIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.IMPERIAL-ARAMAIC
+script/IMPERIALARAMAIC	IMPERIALARAMAIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.IMPERIALARAMAIC
+script/IMPERIAL_ARAMAIC	IMPERIAL_ARAMAIC	IMPERIAL_ARAMAIC	\N	\N
+script/INHERITED	INHERITED	INHERITED	\N	\N
+script/INSCRIPTIONAL PAHLAVI	INSCRIPTIONAL PAHLAVI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.INSCRIPTIONAL PAHLAVI
+script/INSCRIPTIONAL PARTHIAN	INSCRIPTIONAL PARTHIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.INSCRIPTIONAL PARTHIAN
+script/INSCRIPTIONAL-PAHLAVI	INSCRIPTIONAL-PAHLAVI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.INSCRIPTIONAL-PAHLAVI
+script/INSCRIPTIONAL-PARTHIAN	INSCRIPTIONAL-PARTHIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.INSCRIPTIONAL-PARTHIAN
+script/INSCRIPTIONALPAHLAVI	INSCRIPTIONALPAHLAVI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.INSCRIPTIONALPAHLAVI
+script/INSCRIPTIONALPARTHIAN	INSCRIPTIONALPARTHIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.INSCRIPTIONALPARTHIAN
+script/INSCRIPTIONAL_PAHLAVI	INSCRIPTIONAL_PAHLAVI	INSCRIPTIONAL_PAHLAVI	\N	\N
+script/INSCRIPTIONAL_PARTHIAN	INSCRIPTIONAL_PARTHIAN	INSCRIPTIONAL_PARTHIAN	\N	\N
+script/JAVANESE	JAVANESE	JAVANESE	\N	\N
+script/KAITHI	KAITHI	KAITHI	\N	\N
+script/KANNADA	KANNADA	KANNADA	\N	\N
+script/KATAKANA	KATAKANA	KATAKANA	\N	\N
+script/KAWI	KAWI	KAWI	\N	\N
+script/KAYAH LI	KAYAH LI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.KAYAH LI
+script/KAYAH-LI	KAYAH-LI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.KAYAH-LI
+script/KAYAHLI	KAYAHLI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.KAYAHLI
+script/KAYAH_LI	KAYAH_LI	KAYAH_LI	\N	\N
+script/KHAROSHTHI	KHAROSHTHI	KHAROSHTHI	\N	\N
+script/KHITAN SMALL SCRIPT	KHITAN SMALL SCRIPT	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.KHITAN SMALL SCRIPT
+script/KHITAN-SMALL-SCRIPT	KHITAN-SMALL-SCRIPT	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.KHITAN-SMALL-SCRIPT
+script/KHITANSMALLSCRIPT	KHITANSMALLSCRIPT	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.KHITANSMALLSCRIPT
+script/KHITAN_SMALL_SCRIPT	KHITAN_SMALL_SCRIPT	KHITAN_SMALL_SCRIPT	\N	\N
+script/KHMER	KHMER	KHMER	\N	\N
+script/KHOJKI	KHOJKI	KHOJKI	\N	\N
+script/KHUDAWADI	KHUDAWADI	KHUDAWADI	\N	\N
+script/LAO	LAO	LAO	\N	\N
+script/LATIN	LATIN	LATIN	\N	\N
+script/LEPCHA	LEPCHA	LEPCHA	\N	\N
+script/LIMBU	LIMBU	LIMBU	\N	\N
+script/LINEAR A	LINEAR A	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.LINEAR A
+script/LINEAR B	LINEAR B	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.LINEAR B
+script/LINEAR-A	LINEAR-A	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.LINEAR-A
+script/LINEAR-B	LINEAR-B	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.LINEAR-B
+script/LINEARA	LINEARA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.LINEARA
+script/LINEARB	LINEARB	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.LINEARB
+script/LINEAR_A	LINEAR_A	LINEAR_A	\N	\N
+script/LINEAR_B	LINEAR_B	LINEAR_B	\N	\N
+script/LISU	LISU	LISU	\N	\N
+script/LYCIAN	LYCIAN	LYCIAN	\N	\N
+script/LYDIAN	LYDIAN	LYDIAN	\N	\N
+script/MAHAJANI	MAHAJANI	MAHAJANI	\N	\N
+script/MAKASAR	MAKASAR	MAKASAR	\N	\N
+script/MALAYALAM	MALAYALAM	MALAYALAM	\N	\N
+script/MANDAIC	MANDAIC	MANDAIC	\N	\N
+script/MANICHAEAN	MANICHAEAN	MANICHAEAN	\N	\N
+script/MARCHEN	MARCHEN	MARCHEN	\N	\N
+script/MASARAM GONDI	MASARAM GONDI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MASARAM GONDI
+script/MASARAM-GONDI	MASARAM-GONDI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MASARAM-GONDI
+script/MASARAMGONDI	MASARAMGONDI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MASARAMGONDI
+script/MASARAM_GONDI	MASARAM_GONDI	MASARAM_GONDI	\N	\N
+script/MEDEFAIDRIN	MEDEFAIDRIN	MEDEFAIDRIN	\N	\N
+script/MEETEI MAYEK	MEETEI MAYEK	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEETEI MAYEK
+script/MEETEI-MAYEK	MEETEI-MAYEK	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEETEI-MAYEK
+script/MEETEIMAYEK	MEETEIMAYEK	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEETEIMAYEK
+script/MEETEI_MAYEK	MEETEI_MAYEK	MEETEI_MAYEK	\N	\N
+script/MENDE KIKAKUI	MENDE KIKAKUI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MENDE KIKAKUI
+script/MENDE-KIKAKUI	MENDE-KIKAKUI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MENDE-KIKAKUI
+script/MENDEKIKAKUI	MENDEKIKAKUI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MENDEKIKAKUI
+script/MENDE_KIKAKUI	MENDE_KIKAKUI	MENDE_KIKAKUI	\N	\N
+script/MEROITIC CURSIVE	MEROITIC CURSIVE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEROITIC CURSIVE
+script/MEROITIC HIEROGLYPHS	MEROITIC HIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEROITIC HIEROGLYPHS
+script/MEROITIC-CURSIVE	MEROITIC-CURSIVE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEROITIC-CURSIVE
+script/MEROITIC-HIEROGLYPHS	MEROITIC-HIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEROITIC-HIEROGLYPHS
+script/MEROITICCURSIVE	MEROITICCURSIVE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEROITICCURSIVE
+script/MEROITICHIEROGLYPHS	MEROITICHIEROGLYPHS	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.MEROITICHIEROGLYPHS
+script/MEROITIC_CURSIVE	MEROITIC_CURSIVE	MEROITIC_CURSIVE	\N	\N
+script/MEROITIC_HIEROGLYPHS	MEROITIC_HIEROGLYPHS	MEROITIC_HIEROGLYPHS	\N	\N
+script/MIAO	MIAO	MIAO	\N	\N
+script/MODI	MODI	MODI	\N	\N
+script/MONGOLIAN	MONGOLIAN	MONGOLIAN	\N	\N
+script/MRO	MRO	MRO	\N	\N
+script/MULTANI	MULTANI	MULTANI	\N	\N
+script/MYANMAR	MYANMAR	MYANMAR	\N	\N
+script/NABATAEAN	NABATAEAN	NABATAEAN	\N	\N
+script/NAG MUNDARI	NAG MUNDARI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NAG MUNDARI
+script/NAG-MUNDARI	NAG-MUNDARI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NAG-MUNDARI
+script/NAGMUNDARI	NAGMUNDARI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NAGMUNDARI
+script/NAG_MUNDARI	NAG_MUNDARI	NAG_MUNDARI	\N	\N
+script/NANDINAGARI	NANDINAGARI	NANDINAGARI	\N	\N
+script/NEW TAI LUE	NEW TAI LUE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NEW TAI LUE
+script/NEW-TAI-LUE	NEW-TAI-LUE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NEW-TAI-LUE
+script/NEWA	NEWA	NEWA	\N	\N
+script/NEWTAILUE	NEWTAILUE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NEWTAILUE
+script/NEW_TAI_LUE	NEW_TAI_LUE	NEW_TAI_LUE	\N	\N
+script/NKO	NKO	NKO	\N	\N
+script/NUSHU	NUSHU	NUSHU	\N	\N
+script/NYIAKENG PUACHUE HMONG	NYIAKENG PUACHUE HMONG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NYIAKENG PUACHUE HMONG
+script/NYIAKENG-PUACHUE-HMONG	NYIAKENG-PUACHUE-HMONG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NYIAKENG-PUACHUE-HMONG
+script/NYIAKENGPUACHUEHMONG	NYIAKENGPUACHUEHMONG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.NYIAKENGPUACHUEHMONG
+script/NYIAKENG_PUACHUE_HMONG	NYIAKENG_PUACHUE_HMONG	NYIAKENG_PUACHUE_HMONG	\N	\N
+script/OGHAM	OGHAM	OGHAM	\N	\N
+script/OL CHIKI	OL CHIKI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OL CHIKI
+script/OL-CHIKI	OL-CHIKI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OL-CHIKI
+script/OLCHIKI	OLCHIKI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLCHIKI
+script/OLD HUNGARIAN	OLD HUNGARIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD HUNGARIAN
+script/OLD ITALIC	OLD ITALIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD ITALIC
+script/OLD NORTH ARABIAN	OLD NORTH ARABIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD NORTH ARABIAN
+script/OLD PERMIC	OLD PERMIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD PERMIC
+script/OLD PERSIAN	OLD PERSIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD PERSIAN
+script/OLD SOGDIAN	OLD SOGDIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD SOGDIAN
+script/OLD SOUTH ARABIAN	OLD SOUTH ARABIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD SOUTH ARABIAN
+script/OLD TURKIC	OLD TURKIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD TURKIC
+script/OLD UYGHUR	OLD UYGHUR	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD UYGHUR
+script/OLD-HUNGARIAN	OLD-HUNGARIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-HUNGARIAN
+script/OLD-ITALIC	OLD-ITALIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-ITALIC
+script/OLD-NORTH-ARABIAN	OLD-NORTH-ARABIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-NORTH-ARABIAN
+script/OLD-PERMIC	OLD-PERMIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-PERMIC
+script/OLD-PERSIAN	OLD-PERSIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-PERSIAN
+script/OLD-SOGDIAN	OLD-SOGDIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-SOGDIAN
+script/OLD-SOUTH-ARABIAN	OLD-SOUTH-ARABIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-SOUTH-ARABIAN
+script/OLD-TURKIC	OLD-TURKIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-TURKIC
+script/OLD-UYGHUR	OLD-UYGHUR	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLD-UYGHUR
+script/OLDHUNGARIAN	OLDHUNGARIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDHUNGARIAN
+script/OLDITALIC	OLDITALIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDITALIC
+script/OLDNORTHARABIAN	OLDNORTHARABIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDNORTHARABIAN
+script/OLDPERMIC	OLDPERMIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDPERMIC
+script/OLDPERSIAN	OLDPERSIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDPERSIAN
+script/OLDSOGDIAN	OLDSOGDIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDSOGDIAN
+script/OLDSOUTHARABIAN	OLDSOUTHARABIAN	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDSOUTHARABIAN
+script/OLDTURKIC	OLDTURKIC	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDTURKIC
+script/OLDUYGHUR	OLDUYGHUR	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.OLDUYGHUR
+script/OLD_HUNGARIAN	OLD_HUNGARIAN	OLD_HUNGARIAN	\N	\N
+script/OLD_ITALIC	OLD_ITALIC	OLD_ITALIC	\N	\N
+script/OLD_NORTH_ARABIAN	OLD_NORTH_ARABIAN	OLD_NORTH_ARABIAN	\N	\N
+script/OLD_PERMIC	OLD_PERMIC	OLD_PERMIC	\N	\N
+script/OLD_PERSIAN	OLD_PERSIAN	OLD_PERSIAN	\N	\N
+script/OLD_SOGDIAN	OLD_SOGDIAN	OLD_SOGDIAN	\N	\N
+script/OLD_SOUTH_ARABIAN	OLD_SOUTH_ARABIAN	OLD_SOUTH_ARABIAN	\N	\N
+script/OLD_TURKIC	OLD_TURKIC	OLD_TURKIC	\N	\N
+script/OLD_UYGHUR	OLD_UYGHUR	OLD_UYGHUR	\N	\N
+script/OL_CHIKI	OL_CHIKI	OL_CHIKI	\N	\N
+script/ORIYA	ORIYA	ORIYA	\N	\N
+script/OSAGE	OSAGE	OSAGE	\N	\N
+script/OSMANYA	OSMANYA	OSMANYA	\N	\N
+script/PAHAWH HMONG	PAHAWH HMONG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PAHAWH HMONG
+script/PAHAWH-HMONG	PAHAWH-HMONG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PAHAWH-HMONG
+script/PAHAWHHMONG	PAHAWHHMONG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PAHAWHHMONG
+script/PAHAWH_HMONG	PAHAWH_HMONG	PAHAWH_HMONG	\N	\N
+script/PALMYRENE	PALMYRENE	PALMYRENE	\N	\N
+script/PAU CIN HAU	PAU CIN HAU	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PAU CIN HAU
+script/PAU-CIN-HAU	PAU-CIN-HAU	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PAU-CIN-HAU
+script/PAUCINHAU	PAUCINHAU	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PAUCINHAU
+script/PAU_CIN_HAU	PAU_CIN_HAU	PAU_CIN_HAU	\N	\N
+script/PHAGS PA	PHAGS PA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PHAGS PA
+script/PHAGS-PA	PHAGS-PA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PHAGS-PA
+script/PHAGSPA	PHAGSPA	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PHAGSPA
+script/PHAGS_PA	PHAGS_PA	PHAGS_PA	\N	\N
+script/PHOENICIAN	PHOENICIAN	PHOENICIAN	\N	\N
+script/PSALTER PAHLAVI	PSALTER PAHLAVI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PSALTER PAHLAVI
+script/PSALTER-PAHLAVI	PSALTER-PAHLAVI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PSALTER-PAHLAVI
+script/PSALTERPAHLAVI	PSALTERPAHLAVI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.PSALTERPAHLAVI
+script/PSALTER_PAHLAVI	PSALTER_PAHLAVI	PSALTER_PAHLAVI	\N	\N
+script/REJANG	REJANG	REJANG	\N	\N
+script/RUNIC	RUNIC	RUNIC	\N	\N
+script/SAMARITAN	SAMARITAN	SAMARITAN	\N	\N
+script/SAURASHTRA	SAURASHTRA	SAURASHTRA	\N	\N
+script/SHARADA	SHARADA	SHARADA	\N	\N
+script/SHAVIAN	SHAVIAN	SHAVIAN	\N	\N
+script/SIDDHAM	SIDDHAM	SIDDHAM	\N	\N
+script/SIGNWRITING	SIGNWRITING	SIGNWRITING	\N	\N
+script/SINHALA	SINHALA	SINHALA	\N	\N
+script/SOGDIAN	SOGDIAN	SOGDIAN	\N	\N
+script/SORA SOMPENG	SORA SOMPENG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.SORA SOMPENG
+script/SORA-SOMPENG	SORA-SOMPENG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.SORA-SOMPENG
+script/SORASOMPENG	SORASOMPENG	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.SORASOMPENG
+script/SORA_SOMPENG	SORA_SOMPENG	SORA_SOMPENG	\N	\N
+script/SOYOMBO	SOYOMBO	SOYOMBO	\N	\N
+script/SUNDANESE	SUNDANESE	SUNDANESE	\N	\N
+script/SYLOTI NAGRI	SYLOTI NAGRI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.SYLOTI NAGRI
+script/SYLOTI-NAGRI	SYLOTI-NAGRI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.SYLOTI-NAGRI
+script/SYLOTINAGRI	SYLOTINAGRI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.SYLOTINAGRI
+script/SYLOTI_NAGRI	SYLOTI_NAGRI	SYLOTI_NAGRI	\N	\N
+script/SYRIAC	SYRIAC	SYRIAC	\N	\N
+script/TAGALOG	TAGALOG	TAGALOG	\N	\N
+script/TAGBANWA	TAGBANWA	TAGBANWA	\N	\N
+script/TAI LE	TAI LE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAI LE
+script/TAI THAM	TAI THAM	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAI THAM
+script/TAI VIET	TAI VIET	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAI VIET
+script/TAI-LE	TAI-LE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAI-LE
+script/TAI-THAM	TAI-THAM	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAI-THAM
+script/TAI-VIET	TAI-VIET	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAI-VIET
+script/TAILE	TAILE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAILE
+script/TAITHAM	TAITHAM	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAITHAM
+script/TAIVIET	TAIVIET	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.TAIVIET
+script/TAI_LE	TAI_LE	TAI_LE	\N	\N
+script/TAI_THAM	TAI_THAM	TAI_THAM	\N	\N
+script/TAI_VIET	TAI_VIET	TAI_VIET	\N	\N
+script/TAKRI	TAKRI	TAKRI	\N	\N
+script/TAMIL	TAMIL	TAMIL	\N	\N
+script/TANGSA	TANGSA	TANGSA	\N	\N
+script/TANGUT	TANGUT	TANGUT	\N	\N
+script/TELUGU	TELUGU	TELUGU	\N	\N
+script/THAANA	THAANA	THAANA	\N	\N
+script/THAI	THAI	THAI	\N	\N
+script/TIBETAN	TIBETAN	TIBETAN	\N	\N
+script/TIFINAGH	TIFINAGH	TIFINAGH	\N	\N
+script/TIRHUTA	TIRHUTA	TIRHUTA	\N	\N
+script/TOTO	TOTO	TOTO	\N	\N
+script/UGARITIC	UGARITIC	UGARITIC	\N	\N
+script/UNKNOWN	UNKNOWN	UNKNOWN	\N	\N
+script/VAI	VAI	VAI	\N	\N
+script/VITHKUQI	VITHKUQI	VITHKUQI	\N	\N
+script/WANCHO	WANCHO	WANCHO	\N	\N
+script/WARANG CITI	WARANG CITI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.WARANG CITI
+script/WARANG-CITI	WARANG-CITI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.WARANG-CITI
+script/WARANGCITI	WARANGCITI	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.WARANGCITI
+script/WARANG_CITI	WARANG_CITI	WARANG_CITI	\N	\N
+script/YEZIDI	YEZIDI	YEZIDI	\N	\N
+script/YI	YI	YI	\N	\N
+script/ZANABAZAR SQUARE	ZANABAZAR SQUARE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.ZANABAZAR SQUARE
+script/ZANABAZAR-SQUARE	ZANABAZAR-SQUARE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.ZANABAZAR-SQUARE
+script/ZANABAZARSQUARE	ZANABAZARSQUARE	\N	java.lang.IllegalArgumentException	No enum constant java.lang.Character.UnicodeScript.ZANABAZARSQUARE
+script/ZANABAZAR_SQUARE	ZANABAZAR_SQUARE	ZANABAZAR_SQUARE	\N	\N
+script/adlam	adlam	ADLAM	\N	\N
+script/ahom	ahom	AHOM	\N	\N
+script/anatolian_hieroglyphs	anatolian_hieroglyphs	ANATOLIAN_HIEROGLYPHS	\N	\N
+script/arabic	arabic	ARABIC	\N	\N
+script/armenian	armenian	ARMENIAN	\N	\N
+script/avestan	avestan	AVESTAN	\N	\N
+script/balinese	balinese	BALINESE	\N	\N
+script/bamum	bamum	BAMUM	\N	\N
+script/bassa_vah	bassa_vah	BASSA_VAH	\N	\N
+script/batak	batak	BATAK	\N	\N
+script/bengali	bengali	BENGALI	\N	\N
+script/bhaiksuki	bhaiksuki	BHAIKSUKI	\N	\N
+script/bopomofo	bopomofo	BOPOMOFO	\N	\N
+script/brahmi	brahmi	BRAHMI	\N	\N
+script/braille	braille	BRAILLE	\N	\N
+script/buginese	buginese	BUGINESE	\N	\N
+script/buhid	buhid	BUHID	\N	\N
+script/canadian_aboriginal	canadian_aboriginal	CANADIAN_ABORIGINAL	\N	\N
+script/carian	carian	CARIAN	\N	\N
+script/caucasian_albanian	caucasian_albanian	CAUCASIAN_ALBANIAN	\N	\N
+script/chakma	chakma	CHAKMA	\N	\N
+script/cham	cham	CHAM	\N	\N
+script/cherokee	cherokee	CHEROKEE	\N	\N
+script/chorasmian	chorasmian	CHORASMIAN	\N	\N
+script/common	common	COMMON	\N	\N
+script/coptic	coptic	COPTIC	\N	\N
+script/cuneiform	cuneiform	CUNEIFORM	\N	\N
+script/cypriot	cypriot	CYPRIOT	\N	\N
+script/cypro_minoan	cypro_minoan	CYPRO_MINOAN	\N	\N
+script/cyrillic	cyrillic	CYRILLIC	\N	\N
+script/deseret	deseret	DESERET	\N	\N
+script/devanagari	devanagari	DEVANAGARI	\N	\N
+script/dives_akuru	dives_akuru	DIVES_AKURU	\N	\N
+script/dogra	dogra	DOGRA	\N	\N
+script/duployan	duployan	DUPLOYAN	\N	\N
+script/egyptian_hieroglyphs	egyptian_hieroglyphs	EGYPTIAN_HIEROGLYPHS	\N	\N
+script/elbasan	elbasan	ELBASAN	\N	\N
+script/elymaic	elymaic	ELYMAIC	\N	\N
+script/ethiopic	ethiopic	ETHIOPIC	\N	\N
+script/georgian	georgian	GEORGIAN	\N	\N
+script/glagolitic	glagolitic	GLAGOLITIC	\N	\N
+script/gothic	gothic	GOTHIC	\N	\N
+script/grantha	grantha	GRANTHA	\N	\N
+script/greek	greek	GREEK	\N	\N
+script/gujarati	gujarati	GUJARATI	\N	\N
+script/gunjala_gondi	gunjala_gondi	GUNJALA_GONDI	\N	\N
+script/gurmukhi	gurmukhi	GURMUKHI	\N	\N
+script/han	han	HAN	\N	\N
+script/hangul	hangul	HANGUL	\N	\N
+script/hanifi_rohingya	hanifi_rohingya	HANIFI_ROHINGYA	\N	\N
+script/hanunoo	hanunoo	HANUNOO	\N	\N
+script/hatran	hatran	HATRAN	\N	\N
+script/hebrew	hebrew	HEBREW	\N	\N
+script/hiragana	hiragana	HIRAGANA	\N	\N
+script/imperial_aramaic	imperial_aramaic	IMPERIAL_ARAMAIC	\N	\N
+script/inherited	inherited	INHERITED	\N	\N
+script/inscriptional_pahlavi	inscriptional_pahlavi	INSCRIPTIONAL_PAHLAVI	\N	\N
+script/inscriptional_parthian	inscriptional_parthian	INSCRIPTIONAL_PARTHIAN	\N	\N
+script/javanese	javanese	JAVANESE	\N	\N
+script/kaithi	kaithi	KAITHI	\N	\N
+script/kannada	kannada	KANNADA	\N	\N
+script/katakana	katakana	KATAKANA	\N	\N
+script/kawi	kawi	KAWI	\N	\N
+script/kayah_li	kayah_li	KAYAH_LI	\N	\N
+script/kharoshthi	kharoshthi	KHAROSHTHI	\N	\N
+script/khitan_small_script	khitan_small_script	KHITAN_SMALL_SCRIPT	\N	\N
+script/khmer	khmer	KHMER	\N	\N
+script/khojki	khojki	KHOJKI	\N	\N
+script/khudawadi	khudawadi	KHUDAWADI	\N	\N
+script/lao	lao	LAO	\N	\N
+script/latin	latin	LATIN	\N	\N
+script/lepcha	lepcha	LEPCHA	\N	\N
+script/limbu	limbu	LIMBU	\N	\N
+script/linear_a	linear_a	LINEAR_A	\N	\N
+script/linear_b	linear_b	LINEAR_B	\N	\N
+script/lisu	lisu	LISU	\N	\N
+script/lycian	lycian	LYCIAN	\N	\N
+script/lydian	lydian	LYDIAN	\N	\N
+script/mahajani	mahajani	MAHAJANI	\N	\N
+script/makasar	makasar	MAKASAR	\N	\N
+script/malayalam	malayalam	MALAYALAM	\N	\N
+script/mandaic	mandaic	MANDAIC	\N	\N
+script/manichaean	manichaean	MANICHAEAN	\N	\N
+script/marchen	marchen	MARCHEN	\N	\N
+script/masaram_gondi	masaram_gondi	MASARAM_GONDI	\N	\N
+script/medefaidrin	medefaidrin	MEDEFAIDRIN	\N	\N
+script/meetei_mayek	meetei_mayek	MEETEI_MAYEK	\N	\N
+script/mende_kikakui	mende_kikakui	MENDE_KIKAKUI	\N	\N
+script/meroitic_cursive	meroitic_cursive	MEROITIC_CURSIVE	\N	\N
+script/meroitic_hieroglyphs	meroitic_hieroglyphs	MEROITIC_HIEROGLYPHS	\N	\N
+script/miao	miao	MIAO	\N	\N
+script/modi	modi	MODI	\N	\N
+script/mongolian	mongolian	MONGOLIAN	\N	\N
+script/mro	mro	MRO	\N	\N
+script/multani	multani	MULTANI	\N	\N
+script/myanmar	myanmar	MYANMAR	\N	\N
+script/nabataean	nabataean	NABATAEAN	\N	\N
+script/nag_mundari	nag_mundari	NAG_MUNDARI	\N	\N
+script/nandinagari	nandinagari	NANDINAGARI	\N	\N
+script/new_tai_lue	new_tai_lue	NEW_TAI_LUE	\N	\N
+script/newa	newa	NEWA	\N	\N
+script/nko	nko	NKO	\N	\N
+script/nushu	nushu	NUSHU	\N	\N
+script/nyiakeng_puachue_hmong	nyiakeng_puachue_hmong	NYIAKENG_PUACHUE_HMONG	\N	\N
+script/ogham	ogham	OGHAM	\N	\N
+script/ol_chiki	ol_chiki	OL_CHIKI	\N	\N
+script/old_hungarian	old_hungarian	OLD_HUNGARIAN	\N	\N
+script/old_italic	old_italic	OLD_ITALIC	\N	\N
+script/old_north_arabian	old_north_arabian	OLD_NORTH_ARABIAN	\N	\N
+script/old_permic	old_permic	OLD_PERMIC	\N	\N
+script/old_persian	old_persian	OLD_PERSIAN	\N	\N
+script/old_sogdian	old_sogdian	OLD_SOGDIAN	\N	\N
+script/old_south_arabian	old_south_arabian	OLD_SOUTH_ARABIAN	\N	\N
+script/old_turkic	old_turkic	OLD_TURKIC	\N	\N
+script/old_uyghur	old_uyghur	OLD_UYGHUR	\N	\N
+script/oriya	oriya	ORIYA	\N	\N
+script/osage	osage	OSAGE	\N	\N
+script/osmanya	osmanya	OSMANYA	\N	\N
+script/pahawh_hmong	pahawh_hmong	PAHAWH_HMONG	\N	\N
+script/palmyrene	palmyrene	PALMYRENE	\N	\N
+script/pau_cin_hau	pau_cin_hau	PAU_CIN_HAU	\N	\N
+script/phags_pa	phags_pa	PHAGS_PA	\N	\N
+script/phoenician	phoenician	PHOENICIAN	\N	\N
+script/psalter_pahlavi	psalter_pahlavi	PSALTER_PAHLAVI	\N	\N
+script/rejang	rejang	REJANG	\N	\N
+script/runic	runic	RUNIC	\N	\N
+script/samaritan	samaritan	SAMARITAN	\N	\N
+script/saurashtra	saurashtra	SAURASHTRA	\N	\N
+script/sharada	sharada	SHARADA	\N	\N
+script/shavian	shavian	SHAVIAN	\N	\N
+script/siddham	siddham	SIDDHAM	\N	\N
+script/signwriting	signwriting	SIGNWRITING	\N	\N
+script/sinhala	sinhala	SINHALA	\N	\N
+script/sogdian	sogdian	SOGDIAN	\N	\N
+script/sora_sompeng	sora_sompeng	SORA_SOMPENG	\N	\N
+script/soyombo	soyombo	SOYOMBO	\N	\N
+script/sundanese	sundanese	SUNDANESE	\N	\N
+script/syloti_nagri	syloti_nagri	SYLOTI_NAGRI	\N	\N
+script/syriac	syriac	SYRIAC	\N	\N
+script/tagalog	tagalog	TAGALOG	\N	\N
+script/tagbanwa	tagbanwa	TAGBANWA	\N	\N
+script/tai_le	tai_le	TAI_LE	\N	\N
+script/tai_tham	tai_tham	TAI_THAM	\N	\N
+script/tai_viet	tai_viet	TAI_VIET	\N	\N
+script/takri	takri	TAKRI	\N	\N
+script/tamil	tamil	TAMIL	\N	\N
+script/tangsa	tangsa	TANGSA	\N	\N
+script/tangut	tangut	TANGUT	\N	\N
+script/telugu	telugu	TELUGU	\N	\N
+script/thaana	thaana	THAANA	\N	\N
+script/thai	thai	THAI	\N	\N
+script/tibetan	tibetan	TIBETAN	\N	\N
+script/tifinagh	tifinagh	TIFINAGH	\N	\N
+script/tirhuta	tirhuta	TIRHUTA	\N	\N
+script/toto	toto	TOTO	\N	\N
+script/ugaritic	ugaritic	UGARITIC	\N	\N
+script/unknown	unknown	UNKNOWN	\N	\N
+script/vai	vai	VAI	\N	\N
+script/vithkuqi	vithkuqi	VITHKUQI	\N	\N
+script/wancho	wancho	WANCHO	\N	\N
+script/warang_citi	warang_citi	WARANG_CITI	\N	\N
+script/yezidi	yezidi	YEZIDI	\N	\N
+script/yi	yi	YI	\N	\N
+script/zanabazar_square	zanabazar_square	ZANABAZAR_SQUARE	\N	\N
+script4/ADLM	ADLM	ADLAM	\N	\N
+script4/AGHB	AGHB	CAUCASIAN_ALBANIAN	\N	\N
+script4/ARAB	ARAB	ARABIC	\N	\N
+script4/ARMI	ARMI	IMPERIAL_ARAMAIC	\N	\N
+script4/ARMN	ARMN	ARMENIAN	\N	\N
+script4/AVST	AVST	AVESTAN	\N	\N
+script4/BALI	BALI	BALINESE	\N	\N
+script4/BAMU	BAMU	BAMUM	\N	\N
+script4/BASS	BASS	BASSA_VAH	\N	\N
+script4/BATK	BATK	BATAK	\N	\N
+script4/BENG	BENG	BENGALI	\N	\N
+script4/BHKS	BHKS	BHAIKSUKI	\N	\N
+script4/BOPO	BOPO	BOPOMOFO	\N	\N
+script4/BRAH	BRAH	BRAHMI	\N	\N
+script4/BRAI	BRAI	BRAILLE	\N	\N
+script4/BUGI	BUGI	BUGINESE	\N	\N
+script4/BUHD	BUHD	BUHID	\N	\N
+script4/CAKM	CAKM	CHAKMA	\N	\N
+script4/CANS	CANS	CANADIAN_ABORIGINAL	\N	\N
+script4/CARI	CARI	CARIAN	\N	\N
+script4/CHER	CHER	CHEROKEE	\N	\N
+script4/CHRS	CHRS	CHORASMIAN	\N	\N
+script4/COPT	COPT	COPTIC	\N	\N
+script4/CPMN	CPMN	CYPRO_MINOAN	\N	\N
+script4/CPRT	CPRT	CYPRIOT	\N	\N
+script4/CYRL	CYRL	CYRILLIC	\N	\N
+script4/DEVA	DEVA	DEVANAGARI	\N	\N
+script4/DIAK	DIAK	DIVES_AKURU	\N	\N
+script4/DOGR	DOGR	DOGRA	\N	\N
+script4/DSRT	DSRT	DESERET	\N	\N
+script4/DUPL	DUPL	DUPLOYAN	\N	\N
+script4/EGYP	EGYP	EGYPTIAN_HIEROGLYPHS	\N	\N
+script4/ELBA	ELBA	ELBASAN	\N	\N
+script4/ELYM	ELYM	ELYMAIC	\N	\N
+script4/ETHI	ETHI	ETHIOPIC	\N	\N
+script4/GEOR	GEOR	GEORGIAN	\N	\N
+script4/GLAG	GLAG	GLAGOLITIC	\N	\N
+script4/GONG	GONG	GUNJALA_GONDI	\N	\N
+script4/GONM	GONM	MASARAM_GONDI	\N	\N
+script4/GOTH	GOTH	GOTHIC	\N	\N
+script4/GRAN	GRAN	GRANTHA	\N	\N
+script4/GREK	GREK	GREEK	\N	\N
+script4/GUJR	GUJR	GUJARATI	\N	\N
+script4/GURU	GURU	GURMUKHI	\N	\N
+script4/HANG	HANG	HANGUL	\N	\N
+script4/HANI	HANI	HAN	\N	\N
+script4/HANO	HANO	HANUNOO	\N	\N
+script4/HATR	HATR	HATRAN	\N	\N
+script4/HEBR	HEBR	HEBREW	\N	\N
+script4/HIRA	HIRA	HIRAGANA	\N	\N
+script4/HLUW	HLUW	ANATOLIAN_HIEROGLYPHS	\N	\N
+script4/HMNG	HMNG	PAHAWH_HMONG	\N	\N
+script4/HMNP	HMNP	NYIAKENG_PUACHUE_HMONG	\N	\N
+script4/HUNG	HUNG	OLD_HUNGARIAN	\N	\N
+script4/ITAL	ITAL	OLD_ITALIC	\N	\N
+script4/JAVA	JAVA	JAVANESE	\N	\N
+script4/KALI	KALI	KAYAH_LI	\N	\N
+script4/KANA	KANA	KATAKANA	\N	\N
+script4/KHAR	KHAR	KHAROSHTHI	\N	\N
+script4/KHMR	KHMR	KHMER	\N	\N
+script4/KHOJ	KHOJ	KHOJKI	\N	\N
+script4/KITS	KITS	KHITAN_SMALL_SCRIPT	\N	\N
+script4/KNDA	KNDA	KANNADA	\N	\N
+script4/KTHI	KTHI	KAITHI	\N	\N
+script4/LANA	LANA	TAI_THAM	\N	\N
+script4/LAOO	LAOO	LAO	\N	\N
+script4/LATN	LATN	LATIN	\N	\N
+script4/LEPC	LEPC	LEPCHA	\N	\N
+script4/LIMB	LIMB	LIMBU	\N	\N
+script4/LINA	LINA	LINEAR_A	\N	\N
+script4/LINB	LINB	LINEAR_B	\N	\N
+script4/LYCI	LYCI	LYCIAN	\N	\N
+script4/LYDI	LYDI	LYDIAN	\N	\N
+script4/MAHJ	MAHJ	MAHAJANI	\N	\N
+script4/MAKA	MAKA	MAKASAR	\N	\N
+script4/MAND	MAND	MANDAIC	\N	\N
+script4/MANI	MANI	MANICHAEAN	\N	\N
+script4/MARC	MARC	MARCHEN	\N	\N
+script4/MEDF	MEDF	MEDEFAIDRIN	\N	\N
+script4/MEND	MEND	MENDE_KIKAKUI	\N	\N
+script4/MERC	MERC	MEROITIC_CURSIVE	\N	\N
+script4/MERO	MERO	MEROITIC_HIEROGLYPHS	\N	\N
+script4/MLYM	MLYM	MALAYALAM	\N	\N
+script4/MONG	MONG	MONGOLIAN	\N	\N
+script4/MROO	MROO	MRO	\N	\N
+script4/MTEI	MTEI	MEETEI_MAYEK	\N	\N
+script4/MULT	MULT	MULTANI	\N	\N
+script4/MYMR	MYMR	MYANMAR	\N	\N
+script4/NAGM	NAGM	NAG_MUNDARI	\N	\N
+script4/NAND	NAND	NANDINAGARI	\N	\N
+script4/NARB	NARB	OLD_NORTH_ARABIAN	\N	\N
+script4/NBAT	NBAT	NABATAEAN	\N	\N
+script4/NKOO	NKOO	NKO	\N	\N
+script4/NSHU	NSHU	NUSHU	\N	\N
+script4/OGAM	OGAM	OGHAM	\N	\N
+script4/OLCK	OLCK	OL_CHIKI	\N	\N
+script4/ORKH	ORKH	OLD_TURKIC	\N	\N
+script4/ORYA	ORYA	ORIYA	\N	\N
+script4/OSGE	OSGE	OSAGE	\N	\N
+script4/OSMA	OSMA	OSMANYA	\N	\N
+script4/OUGR	OUGR	OLD_UYGHUR	\N	\N
+script4/PALM	PALM	PALMYRENE	\N	\N
+script4/PAUC	PAUC	PAU_CIN_HAU	\N	\N
+script4/PERM	PERM	OLD_PERMIC	\N	\N
+script4/PHAG	PHAG	PHAGS_PA	\N	\N
+script4/PHLI	PHLI	INSCRIPTIONAL_PAHLAVI	\N	\N
+script4/PHLP	PHLP	PSALTER_PAHLAVI	\N	\N
+script4/PHNX	PHNX	PHOENICIAN	\N	\N
+script4/PLRD	PLRD	MIAO	\N	\N
+script4/PRTI	PRTI	INSCRIPTIONAL_PARTHIAN	\N	\N
+script4/RJNG	RJNG	REJANG	\N	\N
+script4/ROHG	ROHG	HANIFI_ROHINGYA	\N	\N
+script4/RUNR	RUNR	RUNIC	\N	\N
+script4/SAMR	SAMR	SAMARITAN	\N	\N
+script4/SARB	SARB	OLD_SOUTH_ARABIAN	\N	\N
+script4/SAUR	SAUR	SAURASHTRA	\N	\N
+script4/SGNW	SGNW	SIGNWRITING	\N	\N
+script4/SHAW	SHAW	SHAVIAN	\N	\N
+script4/SHRD	SHRD	SHARADA	\N	\N
+script4/SIDD	SIDD	SIDDHAM	\N	\N
+script4/SIND	SIND	KHUDAWADI	\N	\N
+script4/SINH	SINH	SINHALA	\N	\N
+script4/SOGD	SOGD	SOGDIAN	\N	\N
+script4/SOGO	SOGO	OLD_SOGDIAN	\N	\N
+script4/SORA	SORA	SORA_SOMPENG	\N	\N
+script4/SOYO	SOYO	SOYOMBO	\N	\N
+script4/SUND	SUND	SUNDANESE	\N	\N
+script4/SYLO	SYLO	SYLOTI_NAGRI	\N	\N
+script4/SYRC	SYRC	SYRIAC	\N	\N
+script4/TAGB	TAGB	TAGBANWA	\N	\N
+script4/TAKR	TAKR	TAKRI	\N	\N
+script4/TALE	TALE	TAI_LE	\N	\N
+script4/TALU	TALU	NEW_TAI_LUE	\N	\N
+script4/TAML	TAML	TAMIL	\N	\N
+script4/TANG	TANG	TANGUT	\N	\N
+script4/TAVT	TAVT	TAI_VIET	\N	\N
+script4/TELU	TELU	TELUGU	\N	\N
+script4/TFNG	TFNG	TIFINAGH	\N	\N
+script4/TGLG	TGLG	TAGALOG	\N	\N
+script4/THAA	THAA	THAANA	\N	\N
+script4/TIBT	TIBT	TIBETAN	\N	\N
+script4/TIRH	TIRH	TIRHUTA	\N	\N
+script4/TNSA	TNSA	TANGSA	\N	\N
+script4/UGAR	UGAR	UGARITIC	\N	\N
+script4/VAII	VAII	VAI	\N	\N
+script4/VITH	VITH	VITHKUQI	\N	\N
+script4/WARA	WARA	WARANG_CITI	\N	\N
+script4/WCHO	WCHO	WANCHO	\N	\N
+script4/XPEO	XPEO	OLD_PERSIAN	\N	\N
+script4/XSUX	XSUX	CUNEIFORM	\N	\N
+script4/YEZI	YEZI	YEZIDI	\N	\N
+script4/YIII	YIII	YI	\N	\N
+script4/ZANB	ZANB	ZANABAZAR_SQUARE	\N	\N
+script4/ZINH	ZINH	INHERITED	\N	\N
+script4/ZYYY	ZYYY	COMMON	\N	\N
+script4/ZZZZ	ZZZZ	UNKNOWN	\N	\N
+# end: 619

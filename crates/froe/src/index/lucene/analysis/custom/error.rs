@@ -242,6 +242,10 @@ pub enum AnalysisError {
     /// history. The caller refuses it by name (`R-analysis-undecidable`,
     /// or `R-hyphenation-xml` for a hyphenation grammar's XML).
     Unsupported(String),
+    /// The same, with the decided cause named by the type the Tika
+    /// parsers use (`crate::tika::Undecidable`); the text is the refusal's
+    /// whole description, shown as [`AnalysisError::Unsupported`]'s is.
+    Undecidable(crate::tika::Undecidable, String),
 }
 
 impl From<JavaException> for AnalysisError {
@@ -254,7 +258,7 @@ impl fmt::Display for AnalysisError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Java(exception) => write!(formatter, "{exception}"),
-            Self::Unsupported(what) => {
+            Self::Unsupported(what) | Self::Undecidable(_, what) => {
                 write!(
                     formatter,
                     "decided by the consumer JVM or deployment: {what}"

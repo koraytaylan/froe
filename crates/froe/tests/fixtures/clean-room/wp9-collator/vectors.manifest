@@ -1,0 +1,16 @@
+# How every vector file of WP9 (spec-java-collator.md) was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# `CollatorProbe.java data` also writes the collation rules froe embeds
+# (src/index/lucene/analysis/custom/data/jdk/collation-rules.tsv): rerun it
+# with that file as OUTPUT to regenerate them.
+# PROBE                 OUTPUT                                  ARGS
+CollatorProbe.java      collator-hand.tsv.gz                    hand
+CollatorProbe.java      collator-faults.tsv.gz                  faults
+CollatorProbe.java      collator-display.tsv.gz                 display
+CollatorProbe.java      collator-points.tsv.gz                  points
+CollatorProbe.java      collator-locales.tsv.gz                 locales
+CollatorProbe.java      collator-tailorings.tsv.gz              tailorings
+CollatorProbe.java      collator-fuzz-seed-20261213.tsv.gz      fuzz 20261213 3000
+CollatorProbe.java      collator-planes.tsv.gz                  planes
+CollatorProbe.java      collator-surrogates.tsv.gz              surrogates
+CollatorProbe.java      collator-resets-stride-20.tsv.gz        resets 20

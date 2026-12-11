@@ -1,0 +1,11 @@
+# How every behaviour vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# (the data files the engine is built from are listed in data.manifest)
+# PROBE           OUTPUT                          ARGS
+RegexProbe.java   cases.tsv.gz                    cases
+RegexProbe.java   case.tsv.gz                     case
+RegexProbe.java   props.tsv.gz                    props
+RegexProbe.java   fuzz-seed-20261212.tsv.gz       fuzz 20261212 1500
+RegexProbe.java   lookbehind.tsv.gz               lookbehind
+RegexProbe.java   followup.tsv                    followup
+RegexProbe.java   grids.tsv.gz                    grids

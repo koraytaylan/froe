@@ -49,8 +49,14 @@ Apply in this order; the first failing check gives
      name as given.)
    - **NUL quirk:** a U+0000 code unit *resets* the "previous character"
      notion to "at start": `x\u0000` is rejected (looks like an empty
-     identifier at the end), while `a\u0000b` is accepted **(verify by
-     probe)**.
+     identifier at the end), while `a\u0000b` is accepted. Probed
+     (`names`, `nul/*`): a `/` (from `.`) may not follow a NUL (`a\0.b`
+     and `\0.a` are rejected) and the name may not end at one (`x\0`,
+     `a.\0`); anything else may follow it (`\0a`, `a\0\0b`). The same
+     holds inside `[L…;`, whose element may also end in `/` like a plain
+     name (`[La.;` asks the loader for `a.`). Every unit other than `.`,
+     `/`, `;`, `[` is an identifier unit, lone surrogates and spaces
+     included.
 3. **Too long:** if the slashed name's length in *modified UTF-8* (JVMS
    §4.4.7: U+0001–U+007F one byte, U+0000 and U+0080–U+07FF two bytes,
    other units — surrogates individually — three bytes) exceeds 65,535,
@@ -58,9 +64,12 @@ Apply in this order; the first failing check gives
    `Class name exceeds maximum length of 65535: ` followed by the slashed
    name in modified UTF-8, **cut to the first 1,023 bytes**, then turned
    back into a string by a lenient decoder: each well-formed 2-byte or
-   3-byte sequence becomes its unit; any byte that does not start a
-   complete well-formed sequence becomes the character with that byte's
-   value (Latin-1 style) and decoding resumes at the next byte. Example
+   3-byte sequence becomes its unit; any other byte becomes the character
+   with that byte's value (Latin-1 style) and decoding resumes at the next
+   byte, except at the cut: when the cut leaves the first two bytes of a
+   three-byte sequence (`E4 B8`), the lead byte becomes its character and
+   the rest is dropped, so the message ends in U+00E4 alone (probe
+   `names`, `length/3/pad-2/*`, `length/3s/pad-2/*`). Example
    (pinned): 21,846 × U+4E2D gives the prefix, 326 × U+4E2D and a final
    U+00E4 (from the cut lead byte `E4`). A name of exactly 65,535 bytes is
    accepted.
@@ -86,20 +95,30 @@ open), JEP 261 (resource encapsulation). Observable rules:
   the platform loader's delegation (boot and platform modules directly;
   the recorded table lists every class with its defining loader:
   `b` boot, `p` platform, `a` application). The table is the source of
-  truth (data, kept).
+  truth (data, kept). It records only the packages `oak-lucene`'s loader
+  reaches: the platform loader also finds class files of packages it
+  leaves out (e.g. `javax.crypto`), none of them reachable from
+  `oak-lucene` (probe `resources`).
 - **Resources** (name given as a path; the package is the part before the
   last `/`, with `/` → `.`):
   - a resource **in a package of a named module**: found only if it is a
     `.class` file of a class that exists, or if the package is **open** to all modules (the table marks
     them: `sun.misc` and `sun.reflect` of `jdk.unsupported`; froe's model
-    currently answers only `.class` files there and finds no other file in
-    them — keep that answer unless probe 2 shows a file);
+    answers only `.class` files there; probed (`resources`, `odd/19`–`22`):
+    these packages hold no other file);
     any other file in a package is **not found** (encapsulated);
   - a resource **outside every package** of the module (a "misc"
-    resource, e.g. under a directory name that is not a package): found;
-    the only such reachable JDK resource is
+    resource, e.g. under a directory name that is not a package): found.
+    Through the platform loader these include every module's
+    `module-info.class`, `java.base`'s
+    `META-INF/services/java.nio.file.spi.FileSystemProvider` and
     `com/sun/java/swing/plaf/gtk/resources/metacity/SwingFallbackTheme/metacity-1/metacity-theme-1.xml`
-    (`java.desktop`, boot loader; bytes carried as data);
+    (`java.desktop`, boot loader; bytes carried as data) (probe
+    `resources`, `odd/17`). From `oak-lucene`'s loader the services file
+    is unreachable (`META-INF.services` is neither boot-delegated nor
+    wired to the system bundle) and the root package goes to
+    `oak-lucene`'s own jar; froe answers `module-info.class` and does not
+    carry the services file;
   - a **directory** name (trailing `/`, or a package directory) is never
     found;
   - the platform loader's search covers boot and platform modules only;

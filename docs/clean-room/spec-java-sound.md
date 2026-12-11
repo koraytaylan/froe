@@ -58,17 +58,25 @@ Header (SMF 1.0 §2.1, "Standard MIDI Files 1.0", MMA):
 6. Read up to `n` tracks (none when `n ≤ 0`):
    - Find the next `MTrk`: repeatedly skip the previous non-`MTrk` chunk's
      length (as `DataInputStream.skipBytes`: loops over `skip` until done
-     or a skip returns ≤ 0; a non-positive length skips nothing), and if
-     fewer bytes than the length were skipped, stop reading tracks
-     **quietly** (the sequence keeps the tracks read so far); then read a
+     or a skip returns ≤ 0), and if the bytes skipped differ from the
+     length, stop reading tracks **quietly** (the sequence keeps the tracks
+     read so far). So a zero length skips nothing and the walk goes on,
+     while a **negative** length stops the list right after that chunk's
+     8-byte header (probe `midi/foreign/-1`, `-5`, `-2147483648`). On the
+     skip-fully stream a short skip lets `EOFException` escape
+     (`midi/foreign-short/*/fully`); then read a
      4-byte id and a signed 32-bit length (running out of data here is EOF
      and fails); repeat until the id is `MTrk`.
    - A negative `MTrk` length stops the track list quietly.
    - A length larger than the remaining data: the reader allocates the
      length and fails to fill it; the track list stops quietly and the
      whole remaining input counts as consumed with "asked past the end".
-     If that length exceeds 64 MiB, froe refuses (`Undecidable::Heap`,
-     the JVM heap decides between `OutOfMemoryError` and the quiet stop).
+     If that length exceeds 64 MiB, froe refuses (`Undecidable::Heap`:
+     the JVM heap decides between a failure and the quiet stop). Probed
+     with `-Xmx1g` (`midi-heap.tsv.gz`): lengths up to at least
+     1,006,632,960 read quietly; from 1,073,741,824 the read fails with
+     `java.io.IOException` (not `OutOfMemoryError`) and nothing is
+     consumed. The boundary moves with the heap, so the refusal stays.
    - Otherwise parse the chunk's bytes as a track (below).
 7. The result's track count is the number of tracks parsed.
 
@@ -105,6 +113,18 @@ current model).
 
 `Sequence.getPatchList()` returns an empty array in this JDK (Tika writes
 `patches = 0`).
+
+Probed (WP17, `questions/wp17.md`):
+- A type `2F` meta event with data also ends the track: it is stored as an
+  ordinary event, and the track still ends with its own empty
+  end-of-track event at the end tick (`midi/end/*`).
+- The end tick starts at 0 and becomes the maximum of 0 and every event's
+  tick, the empty end-of-track events included; events with negative
+  ticks sort before it (`midi/ticks/*`).
+- The reader never resets the stream, whatever the outcome, and reads
+  exactly what the format asks, with no read-ahead (every `midi/*` row).
+- Data bytes ≥ `80` after a channel status are taken as data, unchecked
+  (`midi/running/4`, `midi/status-after/*`).
 
 ### 2.2 `AudioSystem.getAudioFileFormat` provider chain
 
@@ -164,13 +184,18 @@ After the walk succeeds: the GUID must be the KSDATAFORMAT_SUBTYPE_PCM
 `-0000-0010-8000-00AA00389B71` (Microsoft WAVEFORMATEXTENSIBLE docs);
 otherwise Unsupported. PCM with 8 bits → `PCM_UNSIGNED`, other PCM →
 `PCM_SIGNED`, float → `PCM_FLOAT`. Then, if block align is 0, an
-`ArithmeticException` ("/ by zero") escapes and **fails the parse**.
+`ArithmeticException` escapes and **fails the parse**. Its message is
+"/ by zero" until HotSpot compiles the path, after which the JVM may
+throw a preallocated exception with a null message: JVM history. Tika
+records only the exception class, so the message is unobservable; froe
+reports "/ by zero" (coordinator note, 2026-12-10).
 Sample rate = the u32 converted to `float` (round to nearest).
-Properties, in this order: if the mask is non-zero, `channelOrder` (space-
-separated names of the set bits from bit 0 upward: FL FR FC LF BL BR FLC
-FLR BC SL SR TC TFL TFC TFR TBL TBC TBR for bits 0–17 — note `FLR`, not
-`FRC`, verify by probe — and `w<k+1>` for a set bit k ≥ 18) and
-`channelMask` (decimal); then always `validBitsPerSample` (decimal).
+Properties, in the order `properties()` iterates them (probed,
+`audio/ext/*`): always `validBitsPerSample` (decimal) first; then, if the
+mask is non-zero, `channelOrder` (space-separated names of the set bits
+from bit 0 upward: FL FR FC LF BL BR FLC FLR BC SL SR TC TFL TFC TFR TBL
+TBC TBR for bits 0–17 — `FLR`, not `FRC`, probed — and `w<k+1>` for a set
+bit k ≥ 18, i.e. `w19`…`w32`) and `channelMask` (decimal).
 
 #### 2.2.3 WAVE-float reader
 `fmt `: format tag must be 3 else Unsupported; channels; sample rate
@@ -188,9 +213,13 @@ Sequential, not chunk-limited:
   6 → ALAW, 7 → ULAW, else Unsupported; channels (LE signed 16) ≤ 0 →
   Unsupported; sample rate (LE signed 32; negative values pass through and
   become negative floats); byte rate and block align ignored; bits (LE
-  signed 16) ≤ 0 → Unsupported; PCM with 8 bits → PCM_UNSIGNED. If the
-  `fmt ` length exceeds the 16 bytes read, skip the excess (no even
-  padding of the `fmt ` chunk itself).
+  signed 16) ≤ 0 → Unsupported; PCM with 8 bits → PCM_UNSIGNED. The
+  excess is computed in `int` arithmetic with the chunk's 8-byte header
+  counted: `(length + 8) − 24`, skipped when `length + 8 > 24` (no even
+  padding of the `fmt ` chunk itself). A length from `0x7FFFFFF8` to
+  `0x7FFFFFFF` wraps negative and skips nothing, so `data` is looked for
+  right after the 16 bytes; `0x7FFFFFF7` skips and runs out (probe
+  `audio/fmt-length/*`).
 - Find `data` the same way as `fmt ` (odd lengths padded), then read its
   4-byte length (must be present).
 
@@ -228,8 +257,9 @@ mantissa 0 → 0.0; exponent 0x7FFF → 3.4028234663852886E38 (= `(double)
 Float.MAX_VALUE`); otherwise `hi × 2^(E−16383−31) + lo × 2^(E−16383−63)`
 where `hi`/`lo` are the unsigned upper/lower 32 mantissa bits and the
 powers of two are exact (`Math.pow(2, k)`: subnormal/zero below the
-normal range, +∞ above). A large exponent with zero mantissa yields
-`0 × ∞ = NaN`.
+normal range, +∞ above). A large exponent yields `0 × ∞ = NaN` whenever
+**either** 32-bit mantissa half is zero (probed over 33 exponents × 14
+mantissas, `audio/aiff-rate/*`).
 
 ## 3. Public references
 

@@ -4,7 +4,8 @@
 
 use super::error::JavaException;
 
-/// `NumberFormatException.forInputString(text, 10)`.
+/// The `NumberFormatException` `Integer.parseInt(text)` throws:
+/// `For input string: "text"`.
 fn for_input_string(text: &str) -> JavaException {
     JavaException::number_format(format!("For input string: \"{text}\""))
 }
@@ -52,12 +53,11 @@ pub(crate) fn parse_float(text: &str) -> Result<f32, JavaException> {
     if trimmed.is_empty() {
         return Err(JavaException::number_format("empty String"));
     }
-    // `readJavaFormatString` quotes the string after `trim`.
+    // `Float.parseFloat` quotes the string after `trim`.
     parse_float_literal(trimmed).ok_or_else(|| for_input_string(trimmed))
 }
 
-/// The grammar of `FloatingDecimal.readJavaFormatString`, over a trimmed
-/// string.
+/// The grammar of the `Double.valueOf` Javadoc, over a trimmed string.
 fn parse_float_literal(text: &str) -> Option<f32> {
     let (negative, unsigned) = match text.as_bytes().first()? {
         b'-' => (true, &text[1..]),

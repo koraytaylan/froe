@@ -279,7 +279,9 @@ pub(super) fn render(case: &Case) -> Result<String, String> {
             let _ = writeln!(out, "error\t{}\nend", escape(&exception.to_units()));
             return Ok(out);
         }
-        Err(AnalysisError::Unsupported(what)) => return Err(what),
+        Err(AnalysisError::Unsupported(what) | AnalysisError::Undecidable(_, what)) => {
+            return Err(what);
+        }
     };
     let mut session = analyzer.session();
     for (field, input) in &case.inputs {
@@ -292,7 +294,9 @@ pub(super) fn render(case: &Case) -> Result<String, String> {
                     AnalysisError::Java(exception) => {
                         let _ = writeln!(out, "fail\t{}", escape(&exception.to_units()));
                     }
-                    AnalysisError::Unsupported(what) => return Err(what),
+                    AnalysisError::Unsupported(what) | AnalysisError::Undecidable(_, what) => {
+                        return Err(what);
+                    }
                 }
             }
         }

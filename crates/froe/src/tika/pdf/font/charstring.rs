@@ -5,12 +5,11 @@
 //!
 //! The text path reads a glyph's width, never its outline: `render`'s
 //! coordinates, flex points and the accent's offset are not computed. The
-//! path is kept only as the shape of its segment list ([`Shape`]), because
+//! path is kept only as its segment count and last segment kind
+//! ([`Shape`], `docs/clean-room/spec-java-awt-geom.md` §2.2), because
 //! `seac` appends the base glyph's `GeneralPath` to the glyph's own, and
-//! when the base is the glyph itself that append is what decides the
-//! outcome (`Path2D.append` iterating over the path it grows runs past the
-//! iterator's copy of the coordinate array: an
-//! `ArrayIndexOutOfBoundsException`, unless the path is a lone `moveTo`).
+//! when the base is the glyph itself that append decides the outcome: the
+//! glyph fails unless its path has at most one segment.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

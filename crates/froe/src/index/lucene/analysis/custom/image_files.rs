@@ -1,54 +1,33 @@
-//! `java.io.File.exists()` as the Sling process of the pinned image answers
-//! it, for the names `MappingCharFilterFactory` asks about.
+//! `new java.io.File(name).exists()` as `MappingCharFilterFactory` asks it
+//! of the Sling process (its `mapping` argument names files), answered from
+//! the image's recorded file system (`custom::image`).
 //!
-//! `inform` reads `mapping` whole when `new File(mapping).exists()`, and
-//! split at commas otherwise. [`file_exists`] applies Java's normalisation
-//! (no NUL; repeated and trailing `/` removed) and then walks the image's
-//! file system as the kernel does, through [`super::image::exists`]: the
-//! working directory `/opt/sling` for a relative name, `.`, `..`, symbolic
-//! links and search permission for uid 999 with groups 999. Only the JDK
-//! and the bundles are the image's to answer for; a walk that reaches any
-//! other path, the deployment's file system, is refused
-//! (`data/image/README.md`).
+//! The name is a Java string: it is encoded to the file system with
+//! `sun.jnu.encoding` (UTF-8, an unpaired surrogate becoming `?`), a NUL
+//! makes the path invalid, and `java.io.File` normalises the separators
+//! (`crate::java::net::normalize_file_path`). Spec:
+//! `docs/clean-room/spec-java-net-uri-url.md` §6. Written clean-room; no
+//! JDK or prior-port source consulted.
 
 use super::image::{ContainerDependent, exists};
+use crate::java::net::normalize_file_path;
 
-/// A walk that reached the deployment's file system rather than a tree the
-/// image ships.
+/// A name whose answer is the deployment's file system's rather than the
+/// image's: the path the walk reached.
 #[derive(Debug)]
 pub(crate) struct HostDependent(pub(crate) String);
 
-/// `new File(name).exists()` in the image's Sling process.
+/// Whether `new File(name).exists()` is true for the UTF-16 `name`.
 pub(crate) fn file_exists(name: &[u16]) -> Result<bool, HostDependent> {
     if name.contains(&0) {
         return Ok(false);
     }
-    // `sun.jnu.encoding` is UTF-8; an unpaired surrogate becomes `?`, as
-    // the JDK's encoder replaces it.
-    let text: String = char::decode_utf16(name.iter().copied())
-        .map(|decoded| decoded.unwrap_or('?'))
-        .collect();
-    let normalized = normalize(&text);
+    let normalized = normalize_file_path(name);
     if normalized.is_empty() {
         return Ok(false);
     }
-    exists(&normalized).map_err(|ContainerDependent(path)| HostDependent(path))
-}
-
-/// `UnixFileSystem.normalize`: repeated `/` collapsed, a trailing `/`
-/// removed (but not from `/` itself).
-fn normalize(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    let mut previous_slash = false;
-    for character in path.chars() {
-        if character == '/' && previous_slash {
-            continue;
-        }
-        previous_slash = character == '/';
-        out.push(character);
-    }
-    if out.len() > 1 && out.ends_with('/') {
-        out.pop();
-    }
-    out
+    let path: String = char::decode_utf16(normalized.iter().copied())
+        .map(|decoded| decoded.unwrap_or('?'))
+        .collect();
+    exists(&path).map_err(|ContainerDependent(path)| HostDependent(path))
 }

@@ -155,8 +155,7 @@ fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r')
 }
 
-/// `Pattern.Bound.isWord` in the image's JDK 21: since JDK 19 `\b` uses
-/// the ASCII `\w`, `[a-zA-Z0-9_]`, without `UNICODE_CHARACTER_CLASS`
+/// A word character for `\b` in the image's JDK 21: the ASCII `\w`, `[a-zA-Z0-9_]`, without `UNICODE_CHARACTER_CLASS`
 /// (a vector with `graph` before `é` confirms it).
 fn is_word(byte: u8) -> bool {
     byte == b'_' || byte.is_ascii_alphanumeric()

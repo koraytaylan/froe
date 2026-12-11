@@ -200,9 +200,7 @@ impl Entry<'_, '_> {
     /// The entry's failure; [`Undecidable::Heap`] for an entry inflating
     /// past [`STRING_LIMIT`], which Java holds whole as a `String`.
     pub(crate) fn read_all(&mut self) -> Result<Vec<u8>, Halt> {
-        let data = self
-            .zip
-            .read_entry_keeping(STRING_LIMIT + 1, &mut |_| false);
+        let data = self.zip.read_to_end(STRING_LIMIT + 1);
         self.position.set(self.zip.position());
         if data.length > STRING_LIMIT as u64 {
             return Err(Halt::undecidable(
@@ -212,9 +210,7 @@ impl Entry<'_, '_> {
         }
         match data.end {
             EntryEnd::Complete => Ok(data.bytes),
-            EntryEnd::ThrowsAfter(error) | EntryEnd::ThrowsWithin(error) => {
-                Err(Halt::failed(error.to_string()))
-            }
+            EntryEnd::Throws(error) => Err(Halt::failed(error.to_string())),
         }
     }
 

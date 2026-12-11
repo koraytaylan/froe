@@ -11,17 +11,21 @@ wait for the package to land.
 |---|---|---|---|---|---|---|
 | WP0 | Agent session, harness build | 2026-12-10 | Yes (see WP0 below) | None | `harness-example/` | Not applicable: no JDK-derived area |
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | **One finding**: rewrite `java_charset/buffered.rs` (dirty-room analyst, 2026-12-10); rest clean. Rewritten by a fresh session (see "WP4a follow-up"); its review pending |
+| WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Clean (dirty-room analyst, 2026-12-10), after the `buffered.rs` finding was resolved by a fresh session's rewrite (see "WP4a follow-up") |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
+| WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Pending |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
-| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Pending |
-| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Pending |
-| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Pending |
-| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Pending |
-| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Pending |
-| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Pending |
-| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Pending |
+| WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP5 | Agent session, `StreamTokenizer` | 2026-12-10 | Yes (see WP5 below) | None asked; points settled by probe in `questions/wp5.md` | `wp5-stream-tokenizer/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP16 | Agent session, AWT geometry (same session as WP5) | 2026-12-10 | Yes, with one incidental exposure (see WP16 below) | None asked; points settled by probe in `questions/wp16.md` | `wp16-awt-geom/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP13 | Agent session, `jdk.xml` limits and SJSXP | 2026-12-10 | Yes, with incidental exposures (see WP13 below) | None asked; 4 corrections in `questions/wp13.md` | `wp13-jdk-xml/` | Clean for the WP13 code (dirty-room analyst, 2026-12-10); the pool-tracking region (inventory R41b) cut blind and rewritten in the follow-up session, and that rewrite and the C4 limit code reviewed clean (dirty-room analyst, 2026-12-11; see WP13) |
+| WP14 | Agent session, class names and platform resources | 2026-12-10 | Yes (see WP14 below) | None asked; 3 corrections in `questions/wp14.md` | `wp14-jdk-classloading/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
+| WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
+| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11 (see WP9 follow-up) |
+| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
 
 ## Detail template
 
@@ -359,7 +363,20 @@ Copy this section for each work package.
   (`IllegalArgumentException: Read-ahead limit < 0`), out-of-range
   `read` offsets, `close()` (`IOException: Stream closed` after it); seen
   once by a scratch probe, not committed.
-- **Similarity review:** pending.
+- **Spec follow-up:** the dirty-room analyst folded this session's points
+  and its §2.5.3 correction into `spec-java-charsets.md` §2.5 (items 1–5)
+  on 2026-12-10.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** the new `java_charset/buffered.rs`.
+  - **Compared against:** the OpenJDK `jdk-21.0.10+7` source of
+    `java.io.BufferedReader`, on the points the earlier finding raised.
+  - **Result:** the finding against the first `buffered.rs` is resolved,
+    and no region needs an independent rewrite. The identifiers and the
+    decomposition are the session's own. The orderings the model keeps
+    are the ones the logged-call probes pin.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here, because clean-room sessions read this file (process.md §6).
 
 ## WP7 — Regex (R1–R5): contamination incident, session stopped
 
@@ -396,6 +413,94 @@ Copy this section for each work package.
   files explicitly, or by deleting the R-entry files first as process.md
   §5 step 2 prescribes).
 - **Coordinator decision:** pending.
+
+## WP7 — Regex (R1–R5), second session
+
+- **Spec:** spec-java-regex.md. Base: `develop` at `e4136d9`. The API kept
+  for callers is the one the coordinator's brief lists (`Pattern`,
+  `Matcher`, `RegexError`, `SyntaxError`, `Limit`).
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-10. It had not seen the output behind the incident above.
+- **First action:** the session deleted the old engine unread with
+  `git rm` (commit `b1aad9c`, `refactor: remove the JDK-derived regex port
+  ahead of WP7`): 28 files under `crates/froe/src/regex/`, 8,845 lines.
+  The session then restored one of those files as data only:
+  `corpus.tsv`, the 524 black-box verdicts recorded from the pinned JDK
+  (sha256 `d7c6e1fcf3e5009a61355457d33ea519f325e69db97c354b58c56c940911a89e`).
+  It is replayed unchanged by `regex/tests/corpus.rs`; no other old file
+  was opened.
+- **Public references:** the Java SE 21 Javadoc of `Pattern`, `Matcher`
+  and `PatternSyntaxException`; UAX #29 (grapheme clusters, through the
+  WP1 foundation) and UAX #44.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history (no `git log`, `blame` or diff of the deleted files), no
+  quarantined document (`docs/analysis/java-regex.md`,
+  `scripts/GenerateRegexTables.java`, inventory §4), no dirty-room tool,
+  and no reflection into JDK internals in probes. The session ran no
+  recursive search over `crates/froe/src` or over history. The probe lint
+  passes.
+- **What the session read:** process.md, harness.md, spec-java-regex.md,
+  unicode-foundation.md and the WP1 module `crates/froe/src/java/unicode/`;
+  the twelve caller files the brief lists (the Lucene pattern filters and
+  `java_pattern.rs`, the Hunspell dictionary, the Lucene document name
+  pattern and rules, `value_pattern.rs`, the Tika detectors and MIME
+  modules, and the content-edit constraints).
+- **Questions asked:** none put to an analyst. `questions/wp7.md` records
+  the spec statements the probes contradicted or sharpened, and the
+  residual divergences.
+- **Probe programs** (`crates/froe/tests/fixtures/clean-room/wp7-regex/`):
+  - `RegexProbe.java` (`cases`, `case`, `props`, `lookbehind`,
+    `followup`, `grids`, `fuzz SEED COUNT`);
+  - `RegexDataProbe.java` (`scripts`, `blocks`, `names`, `lookups`,
+    `casing`, `graph`, `graph-fuzz SEED COUNT`): the data the engine is
+    built from.
+- **Data generator:** `make-regex-tables.py` (the `RegexDataProbe` outputs
+  → `src/regex/data/*.txt`: script and block names, character names,
+  special upper-casing, grapheme-break data).
+- **Vector files** (`vectors.manifest`, `data.manifest`):
+
+  | File | Rows | Content |
+  |---|---|---|
+  | `cases.tsv.gz` | 87,690 | Javadoc edge cases, syntax sweeps and error sweeps in 25 families (`err`, `quote`, `class`, `flags`, `look`, `look-c`, `bg`, `fixed`, `back`, `prop`, `stack`, …) |
+  | `case.tsv.gz` | 11,762 | Case-insensitive partner sets (`ci-*`) |
+  | `props.tsv.gz` | 255 | Membership dumps of every property and shorthand |
+  | `lookbehind.tsv.gz` | 133,342 | Which lookbehind bodies have an obvious maximum: 22 quantifiers × 11 units, alone, in pairs, nested and in alternations |
+  | `followup.tsv` | 238 | Questions the seeded fuzz raised: quotes, `&&`, lookbehind measuring, `(?c)`, empty iterations |
+  | `grids.tsv.gz` | 56,819 | Follow-up grids that pinned the full-fuzz residue: `&&` operands, nested lookbehind maxima, repeated captures, `\b{g}` anchors, `(?c)` over decomposed input, `find`'s minimum length, code-point lookbehind windows, lazy lookarounds, class escapes, code-point stepping |
+  | `fuzz-seed-20261212.tsv.gz` | 16,582 | 1,500 seeded patterns over several subjects, seed 20261212; the committed subset |
+  | `data-scripts.tsv`, `data-blocks.tsv.gz`, `data-names.tsv.gz`, `data-lookups.tsv`, `data-casing.tsv`, `data-graph.tsv.gz` | 619; 2,207; 34,903; 749; 309; 2,708 | The data dumps |
+  | `data-graph-fuzz-seed-20261213.tsv.gz` | 20,000 | Seeded grapheme-cluster strings, seed 20261213 |
+
+  The engine also replays the existing `Matcher` API vectors
+  (`tests/fixtures/java-regex-matcher/java-regex-matcher.tsv`, 18,252
+  lines) and `corpus.tsv`.
+- **Local parity run (not committed):** `RegexProbe.java fuzz 1 95000`,
+  seed 1, gave 1,035,980 rows (sha256 `0452e0dd…77db42a32`).
+  `RegexProbe.java fuzz 2 95000`, seed 2, gave 1,036,095 rows (sha256
+  `8206745d…d70b9ae0`). froe agrees on every row of both (2026-12-11).
+  (`full_fuzz_agrees_with_the_jdk`, `FROE_REGEX_FUZZ_FULL`, ignored by
+  default.)
+- **Decided refusals** (`RegexError::TooComplex(Limit::…)`, spec §9):
+  - `Limit::Depth`: a backtracking path deeper than 1,000 units, counted
+    as one per pattern element entered and one per iteration of a group
+    with choices. Below that the engine answers on the caller's thread up
+    to 96 units and on a 512 MiB-stack thread beyond. Refusals occur only in
+    the probe families that measure the JVM's stack (`stack`,
+    `stack-class`, `stack-nest`); no other committed row is refused.
+  - `Limit::Nesting`: groups or classes nested deeper than 100.
+  - `Limit::Length`: an input longer than a Java string can be.
+- **Divergences:** none in any committed or local corpus. Patterns with
+  lone surrogates compile (`Pattern::compile_utf16`), but a syntax error
+  in one is not compared: froe's message text is a Rust string and shows
+  the surrogate as U+FFFD.
+- **Replaced and deleted:**
+  - **Deleted:** the old engine, as above.
+  - **Added:** `crates/froe/src/regex/` (parser, analysis, backtracking
+    interpreter, `Matcher`, replacement strings and data tables), and the
+    probes and vectors above.
+- **Similarity review:** pending.
+
 ## WP2 — Number text
 
 - **Spec:** `spec-java-number-text.md`.
@@ -704,7 +809,32 @@ Copy this section for each work package.
   `malformed.tsv`, `roundtrip.tsv`, the WP4a corpora, `jdk-decoders.txt`,
   and the Hunspell, Tika and hyphenation suites.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java_charset/trie.rs`, `steps.rs`, `multi_byte.rs`,
+    `iscii.rs` and `jis_auto.rs`.
+  - **Compared against:** the deleted earlier port
+    (`java_charset_legacy/`, as of `23ca5f0^`), and the OpenJDK
+    `jdk-21.0.10+7` sources of the multi-byte decoder classes the spec's
+    part B covers.
+  - **Result:** no region needs an independent rewrite.
+    - The decoders replay probe-recorded tables and a probe-explored
+      state machine; the guessing order of `x-JISAutoDetect` is the
+      one spec §2.3.15 states.
+    - Its decomposition and names are its own; the names it shares
+      with either source are charset names and the decoding API.
+    - The incidental exposure above shaped nothing.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** both corrections of
+  `questions/wp4b.md` folded into spec §2.3.12 and §2.3.14; O1 recorded
+  in §2.3.14; coordinator decision O2 (froe reproduces a fresh JVM's
+  `Big5`) recorded in §2.3.4 and plan 0012's SCOPE.md. The retired
+  reflection generator `tests/fixtures/java_charset/GenerateCharsetTables.java`
+  and the Hunspell `CharsetTries.java` and `pack_charsets.py`, which fed
+  only the retired tables, were deleted.
 
 ## WP5 — `StreamTokenizer` for the CND lexer (R18)
 
@@ -755,7 +885,23 @@ Copy this section for each work package.
   the spec's own examples in `stream_tokenizer/tests.rs`. The `cnd.rs`
   tests and the node-type import tests pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Follow-up after merge:** the dirty-room analyst folded `questions/wp5.md`
+  into `spec-java-io-text.md` §2.3, and §5 now names
+  `stream_tokenizer/tests.rs` instead of the deleted port's tests.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `writer/content_edit/system/stream_tokenizer.rs` and the
+    `Token::Quoted` change in `cnd.rs`.
+  - **Compared against:** the deleted R18 port as of `8b72dff^`, and the
+    OpenJDK `jdk-21.0.10+7` source of `java.io.StreamTokenizer`.
+  - **Result:** no region needs an independent rewrite.
+    - The quirks it keeps are the ones spec §2.3 and the probes pin.
+    - Its decomposition and names are its own.
+    - The names it shares with the old port are the CND caller's API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
 
 ## WP16 — AWT geometry (R52–R53)
 
@@ -832,7 +978,34 @@ Copy this section for each work package.
   font tests and `tika_pdf_tests` (the pdf-font and pdf-text packs) pass
   unchanged.
 - **Contamination incidents:** none beyond the incidental exposure above.
-- **Similarity review:** pending.
+- **Follow-up after merge:**
+  - The dirty-room analyst folded `questions/wp16.md` into
+    `spec-java-awt-geom.md` §2.1–§2.2. §5 now names `geom/tests.rs` and
+    the `charstring.rs` self-append tests instead of the deleted port's
+    test.
+  - **The exposure, weighed.** The `Segment` enum the session saw carried
+    nothing beyond the three kinds that spec §2.2 names.
+  - **The `charstring.rs` module doc.** It was written with the R53 port
+    and explained the self-append failure through the JDK's internals. It
+    is rewritten in observable terms, pointing at spec §2.2. Nothing else
+    left in `charstring.rs` is R53-derived: the rest is the FontBox
+    handler (keep-classified), which calls the `Shape` API.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/pdf/font/geom.rs`, and the callers
+    `charstring.rs`, `mapper.rs` and `type1c.rs`.
+  - **Compared against:** the deleted R52 port and the R53 region as of
+    `ee40875^`, and the OpenJDK `jdk-21.0.10+7` sources of
+    `AffineTransform` and `Path2D`.
+  - **Result:** no region needs an independent rewrite.
+    - The width mapping implements spec §2.1's classes and term table.
+    - The segment model implements spec §2.2's rules, including the
+      append count formula. Its likeness to the old `Shape` is the spec's
+      model and the callers' method names, not copied structure.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
 
 ## WP13 — `jdk.xml` limits and the SJSXP reader (R41–R42)
 
@@ -906,13 +1079,174 @@ Copy this section for each work package.
 - **Refusals (`Undecidable`), each pinned by a vector:**
   - The `StAX` reader opening an external DTD or entity: `Deployment`.
   - A UCS-2 document of odd length in the pooled parser: `JvmHistory`.
-  - Hyphenation grammars (C4) whose general entities start more than
-    3,000,000 units in all, or whose declared values pass the parameter
-    (1,000,000) or total (50,000,000) size: `Unsupported`. Expansions,
-    attributes and names in C4 are reproduced exactly, message and
-    location included.
+  - (Removed in the follow-up session below: hyphenation grammars past
+    the C4 size and node limits, formerly `Unsupported`, now fail as the
+    image fails.) Expansions, attributes, names, sizes and nodes in C4
+    are reproduced exactly, message and location included.
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean for the WP13 code. Done on
+  2026-12-10 by the dirty-room analyst session.
+  - **Reviewed:** `tika/xml/limits.rs`, `tika/xml/stax.rs`, `HX/limits.rs`
+    and the rebuilt call sites in the kept Xerces files.
+  - **Compared against:** the R41–R42 regions as of `4b76207^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R41–R42 rows.
+  - **Result:** no region of the WP13 code needs an independent rewrite.
+    - The counting and comparison follow spec §2.2 and the probes; the
+      scanners' call sites and the function names and signatures they
+      use are the kept callers' API.
+    - Where the code resembles the earlier port, the likeness is that
+      API, the spec's counting rules, or a generic integer-grouping
+      helper for a public `MessageFormat` behaviour.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Kept `Entity` buffer fields (coordinator's question):** they are
+  R41-derived. Rewrite region independently: the tracking of what the
+  current parse wrote into pooled buffers, that is `tika/xml/state.rs`
+  `Entity::written` and `Entity::fresh` with the checks that read them,
+  their initialisers in `entity.rs`, and the UCS reader's `written`,
+  `fresh` argument and byte-store helper in `tika/xml/input.rs`, from
+  spec-jdk-xml §3.4 and §4 and the `pool.tsv` vectors.
+  - **Correction (dirty-room analyst, 2026-12-10, follow-up):** the same
+    region has a kept counterpart in the hyphenation grammar reader:
+    `HX/reads.rs`'s `odd` per-byte map, its updates in `read_ucs2`, and
+    the module doc's buffer-pool paragraph (the paragraph this entry's
+    incidental exposure names). The WP13 cut-over removed only its
+    refusal line. Both parts are now inventory row R41b, with the rewrite
+    scope in spec-jdk-xml §4; the HX part goes to the same blind
+    rewrite.
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
+  corrections and the probe findings of `questions/wp13.md` folded into
+  spec-jdk-xml §2.1–§2.4, §3.1, §3.2, §3.4, §4 and §6.
+- **Follow-up session (same clean-room implementer, 2026-12-10 to
+  2026-12-11, branch from `fea4101`, develop merged at `01d0145`):**
+  - **Attestation:** as above; inputs were spec-jdk-xml (§2, §3.4, §4,
+    §6, including the R41b rewrite scope), the probes below, and the
+    kept froe files outside R41b. No OpenJDK source, no quarantined file,
+    history, blame or diff.
+  - **C4 size and node limits, now reproduced (no refusal):** the
+    `Unsupported` refusals of grammars whose general entities start more
+    than 3,000,000 units, whose parameter entity passes 1,000,000 or
+    whose declared values pass 50,000,000 are removed. `HX/limits.rs`
+    counts the accumulated size (`JAXP00010004`), the parameter entity
+    size (`JAXP00010003`, the entity named `%name`) and the nodes in
+    entity references (`JAXP00010007`) the way the probes show the
+    image's scanners report what they read (questions/wp13.md, the §6
+    rows), with the image's message and location; the hooks are in
+    `HX/{input,loads,content,declarations,document,reads}.rs`.
+  - **Probe runs added to `XmlLimitsProbe.java` (all in
+    `vectors.manifest`):** `reduced` now covers C4 (1,526 documents);
+    `large` (7 documents at the real limits: 50,000,000-unit totals,
+    nested expansions, 1,000,000-unit parameter entities); `nodes` (297
+    node-count shapes); `literal-end` (33 entity values the stream ends
+    in); `c4fuzz 20261213 5000` (`c4-fuzz-seed-20261213.tsv.gz`, the
+    committed seeded subset, lowered limits). A `hex DOCUMENT...` mode
+    runs given documents, for local reduction only.
+  - **Local fuzz (not committed):** `c4fuzz 777001 100000`, run through
+    `limit_cases::local_fuzz_run` (`HX_C4_FUZZ`): first 99,959 of 100,000
+    conformed; 41 failed with the right code and value but a column 1–2
+    off (twice more). Closed in the second follow-up below.
+  - **Second follow-up (same implementer, 2026-12-11, from develop
+    `8cfec10`): the 41-case column residual.** An earlier reduction had
+    misread the case: entity values resolve `&#65;` when declared, so the
+    replacement text held `A<a b=...`, and the step at issue was the space
+    after the element name, not the reference.
+    - **Probe grid `align`** (new mode of `XmlLimitsProbe.java`). It puts
+      each of 23 snippets after 0 to 130 units of text, so every
+      alignment to the 64-unit loads is covered twice. The snippets are:
+      a space and spaces after a name; LF, CR and CRLF runs of 1–4;
+      decimal and hexadecimal character references; a named reference
+      and two in a row; built-in references; PI, comment, CDATA and end
+      tag; a reference in an attribute value. For each snippet the grid
+      sweeps two counts so the limit trips at every step through it: the
+      size total, through a filler whose least failing length the probe
+      finds by bisection, and the node count (14–25 elements before).
+      Parameter-entity references cannot stand in content, so the grid
+      has none; declared values are covered by `reduced`.
+    - **The rules the grid gave**, all in `HX/{input,content,limits}.rs`:
+      - a skipped space is checked once it is taken, not before;
+      - a `characters` event that a second `scanContent` call ended
+        (text of 65–128 units in an entity) is counted at once, even
+        before markup;
+      - a text event that reached an entity's end, continued in the
+        parent, is counted at the parent's next text call, or before the
+        parent's `&` is taken.
+
+      The column counter itself was right throughout: every difference
+      was when a count was checked.
+    - **Results.**
+      - Full local grid `align all`: 281,519 of 281,519 conform.
+      - Committed sample `align.tsv.gz` (`align all 15`, every 15th
+        case): conforms.
+      - `c4fuzz 777001 100000`: 100,000 of 100,000 conform.
+      - New seed `c4fuzz 20261211 100000`: 100,000 of 100,000 conform.
+    - **HX pooled-UCS-2 refusal:** same cause as `tika/xml`'s. The
+      analysis layer's `AnalysisError` has one refusal kind,
+      `Unsupported(String)`, with no typed cause. The message now names
+      `Undecidable::JvmHistory`'s description instead of adding a typed
+      variant to that public enum.
+    - **Typed cause (coordinator decision, 2026-12-11):** `AnalysisError`
+      gained `Undecidable(crate::tika::Undecidable, String)`. The HX
+      refusal travels as `Loaded::Undecidable` and `XmlError::Undecidable`,
+      replacing `Loaded::Refused`, which had no other producer. It reaches
+      callers as `AnalysisError::Undecidable(JvmHistory, …)`. Its display
+      text is unchanged, and every caller treats it as it treats
+      `Unsupported`. New test:
+      `reader_cases::an_odd_ucs2_grammar_is_refused_as_decided_by_the_jvm_history`.
+      No new sources.
+  - **C3 (`StAX`) error messages (keys only):** unobservable, so not
+    reproduced. The only `StAX` caller is the PDF XFA extraction
+    (`tika/pdf/extract/xfa.rs`); its failure text goes only into the
+    `EXCEPTION_WARNING` metadata value (`tika/pdf/extract/xmp` `record`).
+    The extraction head output keeps the number of values per metadata
+    name, not their text, and indexing reads back only `Content-Type`,
+    so the text reaches no Lucene field, extracted text, segment-store
+    property or stored log.
+  - **R41b rewrite (pooled-buffer tracking):** cut blind by scripts that
+    located the items by field, signature and line shape and printed
+    only line numbers, kinds and counts, never content:
+    - `tika/xml/state.rs` (26 lines), `entity.rs` (6), `input.rs` (32),
+      `scanner.rs` (2), `scanner11.rs` (1), `document.rs` (1), `sax.rs`
+      (1 doc line): the `written`/`fresh` fields, their checks,
+      initialisers, the `fresh` argument of `Reader::ucs` and the UCS
+      reader's byte-store code. The word match also took two lines outside
+      R41b (a `sax.rs` field doc and an `entity.rs` comment line about
+      Java encoding names); both were rewritten from their context;
+    - `HX/reads.rs` (55 lines): the `odd` map with its doc, its
+      initialisers, `read_ucs2` whole, the refusal-message constant, the
+      module doc's buffer-pool paragraph and one module-doc line, and
+      doc lines naming the map.
+
+    Rebuilt from spec-jdk-xml §3.4 and §4 and `pool.tsv` with a new
+    design: `tika/xml/state.rs` `Contents` (per entity character buffer:
+    the prefix this parse wrote, the extent an earlier parse left, a
+    pooled buffer for C1/C2 and a new zeroed one for C3), checked by
+    `Entity::at`, `slice`, `copy_within` and the new `Entity::grow`; the
+    UCS reader's `filled` high-water mark and `ReadContext::pooled` in
+    `tika/xml/input.rs`; `HX/reads.rs` `Pairing` (a mirror of the UCS-2
+    reader's byte buffer as this parse's reads stored it) and a new
+    `read_ucs2`. A stale position becoming visible is refused (`tika`:
+    `JvmHistory`; HX: `Unsupported`, since typed `JvmHistory`). `pool.tsv`, the decoder corpus and
+    the HX reader vectors pass unchanged.
+- **Similarity review of the follow-up (process.md §6):** clean. Done on
+  2026-12-11 by the dirty-room analyst session.
+  - **Reviewed:** the R41b rewrite (`tika/xml/{state,entity,input}.rs`
+    `Contents`, `filled`, `pooled`; `HX/reads.rs` `Pairing`, `read_ucs2`)
+    and the C4 size and node limit code (`HX/limits.rs` and its hooks in
+    `HX/{input,loads,content,declarations,document,reads}.rs`).
+  - **Compared against:** the removed R41b region as of `8cfec10^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R41 rows.
+  - **Result:** no region needs an independent rewrite. The pool tracking
+    is a new design from spec-jdk-xml §3.4 and §4; the limit code follows
+    the probe findings (questions/wp13.md, §6 rows) and spec §2.2–§2.4.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the §6 and §3.2
+  rows of `questions/wp13.md` folded into spec-jdk-xml §2.1 (table),
+  §2.3, §2.4 and §6: the C4 sizes and node count are modelled, with their
+  messages, counting points and the known location residual; C3 messages
+  stay keys (unobservable).
 
 ## WP14 — Class-name validation and platform-loader resources (R43–R44)
 
@@ -969,7 +1303,28 @@ Copy this section for each work package.
     table and is covered end to end by the `classpath-resolution`
     fixtures.
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session, strictly, given the GPLv2-only origin.
+  - **Reviewed:** `osgi/class_name.rs` and `osgi/platform.rs`, with their
+    tests.
+  - **Compared against:** the deleted R43 port and the R44 region as of
+    `30be8fc^`, and the OpenJDK `jdk-21.0.10+7` sources of the R43–R44
+    rows (the class-name checks in `java.base`'s native code and
+    HotSpot, and the built-in loader's resource lookup).
+  - **Result:** no region needs an independent rewrite.
+    - The checks follow spec §2.1, the JVMS and the probes; the
+      truncated-sequence rule is the probe's, and the checks are
+      expressed independently of either source.
+    - The resource lookup is a lookup over the recorded tables under
+      spec §2.2's encapsulation rules (JEP 261).
+    - The names shared with the deleted port are the callers' API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the three
+  corrections and the probe findings of `questions/wp14.md` folded into
+  spec-jdk-classloading §2.1 and §2.2.
 
 ## WP8 — Break iteration and casing (R25–R27)
 
@@ -1079,8 +1434,9 @@ Copy this section for each work package.
   answers and the 31,992-word check above.
 - **Existing fixtures:** pass unchanged, including `thai/boundaries.tsv`
   (9,140 vectors), the `thai.*` families, `lucene-language/thai/data.z`,
-  stemmers `data.z` and `lower-{tag}.tsv`, and
-  `lower-case-sigma.vectors.txt`.
+  stemmers `data.z` and `lower-{tag}.tsv`. *(Corrected after review:
+  `lower-case-sigma.vectors.txt` was not read by any test when WP8 landed;
+  see the follow-up below.)*
 - **Contamination incidents:**
   - First session (reported by the coordinator): a minor exposure — `grep`
     output that included lines from the old R-entry files. The second
@@ -1095,7 +1451,62 @@ Copy this section for each work package.
     shown. Later searches named caller files explicitly.
   - An auto-mode guard refused one recursive `grep` over
     `crates/froe/src`; it never ran.
-- **Similarity review:** pending (analyst).
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/break_iterator/**` (code and the two data files),
+    `java/casing.rs` and `language/stemmers/jdk_text.rs`.
+  - **Compared against:** the deleted R25–R27 ports as of `ce271e3^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the word break iterators, the
+    dictionary, and `String` lower-casing with its conditional casing.
+  - **Result:** no region needs an independent rewrite.
+    - The iterators run automata learned black-box and a fitted
+      dictionary division; their decomposition and names are their own.
+    - The lower-casing follows spec §3 of spec-java-string-character;
+      its cased ranges are the ones the `context` probe pins for every
+      code point.
+    - The names shared with the deleted ports are the callers' API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Thai word list, re-derived in the dirty room (2026-12-10):** the
+  analyst decoded the image's `thai_dict` resource (module
+  `jdk.localedata`, 308,377 bytes, SHA-256
+  `c5129c3875aecbdf860005efb4a720d94eddbd19e5ea63bbc1f0d378a9482e7a`,
+  confirmed in the pinned image through `jrt:/`) with an independent
+  decoder. It yields 31,992 words over a 70-character alphabet; sorted
+  by code point, one per line, they equal the committed
+  `java/break_iterator/thai-words.txt` below its 4 comment lines byte for
+  byte (SHA-256 of both:
+  `83a83ee5ed14b2e917b0808c23ef37e20ce1298e254e688208639ac9cae1180e`).
+  The list is data, carried under the owner's decision, with its licence
+  in `LICENSES/thai-dictionary.txt`. The decoder stays in the dirty room.
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the six
+  corrections of `questions/wp8.md` folded into spec-java-breakiterator
+  §3.2–§3.3 and spec-java-string-character §3; stale paths updated in
+  both specs and in `docs/analysis`.
+- **Generators retired after the review (dirty-room analyst,
+  2026-12-10):** `tests/fixtures/lucene-custom-analysis/ThaiBreakData.java`
+  and `WordBreakData.java` were deleted; the reflective `tables` and
+  `breaks` modes of `lucene-language/stemmers/StemmersJudge.java` were
+  removed (with their jobs in `gen_stemmers.py`). `WordBreakData.java`'s
+  public-API half, which writes `lower-case-sigma.vectors.txt`, lives on
+  as `SigmaVectors.java`; run in the pinned image it reproduces the
+  committed vectors byte for byte (4,931 lines).
+- **Fixture gap found in review:**
+  `tests/fixtures/lucene-custom-analysis/lower-case-sigma.vectors.txt`
+  was read only by a test in the deleted R27 file; since WP8 no test
+  reads it (contrary to "Existing fixtures" above). A clean-room harness
+  that replays it through `crate::java::to_lower_case` is outstanding.
+- **Fixture gap closed (WP8 implementer, 2026-12-10, on develop
+  `4772143`):** `java/casing/tests.rs`
+  `the_lucene_sigma_vectors_lower_case_as_the_image_does` replays all
+  4,931 lines of `lower-case-sigma.vectors.txt` (fixture and its README
+  opened by explicit path): the `nl_NL` and `fr_FR` lower-casings through
+  `crate::java::to_lower_case`, and the boundary column as the offsets
+  where `crate::java::BreakIterator::root_words` answers `isBoundary`
+  (the `isBoundary` answer at every offset 0..=length). All 4,931 pass with no code change;
+  the fixture is unchanged.
 
 ## WP17 — Java Sound (R54–R56)
 
@@ -1196,4 +1607,700 @@ Copy this section for each work package.
   expectation (spec §5). `tika_midi_tests` (563 vectors) and
   `tika_audio_tests` (581 vectors) pass unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-10 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/midi/smf.rs` and `tika/audio/{riff,wave,au,aiff}.rs`.
+  - **Compared against:** the deleted R54–R56 ports as of `19888ed^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R54–R56
+    rows.
+  - **Result:** no region needs an independent rewrite.
+    - The readers follow spec §2's steps, constants and conversions,
+      the probe findings and the kept callers' API; the RIFF walk and
+      the per-format readers are decomposed independently.
+    - The likeness of the SMF reader's outline to the earlier port is
+      that of the format, spec §2.1's step order and the crate API.
+  - **Details:** the identifier and structure comparison is kept with the
+    dirty-room analyst and the coordinator, not here, because clean-room
+    sessions read this file (process.md §6: findings go back only as
+    "rewrite region X independently").
+- **Spec follow-up (dirty-room analyst, 2026-12-10):** the four
+  corrections and the probe findings of `questions/wp17.md` folded into
+  spec-java-sound §2.1, §2.2.2, §2.2.4 and §2.2.7. Recorded there, per the
+  coordinator: the `ArithmeticException` message ("/ by zero", or none
+  once HotSpot compiles the path) is JVM history, and unobservable because
+  Tika records only the exception class.
+- **Kept `tika/audio/stream.rs` (dirty-room analyst, follow-up,
+  2026-12-10):** froe-original. It adapts the stream the readers see to
+  public behaviour: `DataInputStream` reads, commons-io `skipFully` and
+  Tika's skip-fully wrapper. Its two little-endian helpers were named
+  after JDK-private helpers, and two doc comments (with one in
+  `tika/audio/mod.rs`) named JDK-internal classes. The helpers are renamed
+  `le_int`/`le_short` (callers in `wave.rs` updated) and the comments now
+  point at spec-java-sound §2.2. No inventory row is needed.
+
+## WP12 — `java.net` URI, URL and `File` paths (R35–R40)
+
+- **Spec:** spec-java-net-uri-url.md.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10, on base `fe6abab`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document (`docs/analysis/` was not opened at
+  all), no dirty-room tool, and no reflection into JDK internals in probes.
+  `inventory.md` was read only for the R35–R40 rows (paths, names,
+  callers). `provenance.md` was read in its current form only.
+- **Cut-over:** commit `7ee875f` (`chore(clean-room): cut over WP12
+  (R35-R40), deleting the URI, URL and File ports unopened`):
+  `java/uri.rs` (R35), `tika/mime/uri.rs` (R36), `HX/java_uri.rs` (R37),
+  `HX/url.rs` (R38), `HX/jar.rs` and `HX/jrt.rs` (R39) and
+  `HX/external.rs` (R40) were deleted with `git rm` unopened (`HX` =
+  `index/lucene/analysis/custom/filters/compound/hyphenation/xml`); the
+  path-normalising function of `custom/image_files.rs` (R40) was cut by a
+  script that matched its signature line and printed only line counts.
+  That file's remaining comments were never displayed; its module and item
+  documentation were rewritten. The API was rebuilt from the compiler's
+  errors and the callers, opened by explicit path:
+  `writer/content_edit/system/cnd.rs` and `templates.rs` (callers of
+  `is_valid_java_uri`), `tika/mime/mod.rs`, `HX/system_id.rs`,
+  `HX/entities.rs`, `HX/xerces_uri.rs`, `HX/sweep.rs`, `HX/mod.rs`,
+  `custom/image.rs` (kept; gained `resolve_path`), the data READMEs and
+  formats under `custom/data/image/`, `filters/collation` (for the
+  default-locale key) and `custom/error.rs`.
+- **Inputs read besides the spec:** RFC 2396, RFC 2732, RFC 2373 §2.2 and
+  the Java SE 21 Javadoc of `java.net.URI`, `URL`, `JarURLConnection`,
+  `java.io.File` and `Integer.parseInt`; the existing fixtures named in
+  spec §9 (as data).
+- **Questions asked:** none; points settled by probe and four corrections
+  to the spec are in `questions/wp12.md`.
+- **New modules:**
+  - `crates/froe/src/java/net/` — one parser for all three former URI
+    copies: `chars.rs` (RFC 2396 classes with the Javadoc's "other"),
+    `uri.rs` (`new URI`, with the image's `URISyntaxException` reasons and
+    indexes), `resolve.rs` (`resolve`, `normalize`, rendering, decoded
+    getters, `toASCIIString`), `escape.rs` (`%`-decoding through
+    `crate::java_charset` and the strict URL-path decoding), `url.rs`
+    (`new URL` for the built-in protocols), `integer.rs`
+    (`Integer.parseInt` on a port), `file.rs` (`java.io.File`
+    normalisation) and `tests.rs`. `crate::java::is_valid_java_uri` keeps
+    its signature.
+  - `tika/mime/uri.rs` — a thin adapter (`resource_file_name`) over
+    `java::net::Uri`.
+  - `HX/external.rs` (opening `file:`, `jar:`, `jrt:`, `mailto:`, `jmod:`
+    URLs from the recorded image, with the refusals of spec §4) and
+    `HX/jrt.rs` (the recorded module image). `HX/system_id.rs` and
+    `HX/xerces_uri.rs` were re-pointed to `java::net`;
+    `custom/image_files.rs` uses `java::net::normalize_file_path`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp12-java-net/NetProbe.java`.
+  Public API only: `new URI`, its getters, `resolve`, `normalize`,
+  `toString`, `toASCIIString`; `new URL`, its getters, `toExternalForm`,
+  `openConnection().getInputStream()`; `new File(...).getPath()`/`exists()`;
+  `Integer.parseInt(CharSequence, int, int, int)`.
+- **Vector files** (all in `wp12-java-net/vectors.manifest`; 131,163
+  cases):
+  - `uri.tsv.gz`: 245 hand-picked URIs (RFC 2396 Appendix C examples,
+    RFC 2732 literals, IPv6 forms, ports, hostname label rules, escapes,
+    surrogates);
+  - `uri-sweep-0000-02ff.tsv.gz`: 28,416 cases, every unit U+0000–U+02FF in
+    37 component contexts; `uri-sweep-0300-ffff-step-251.tsv.gz`: 9,583
+    cases, every 251st unit above;
+  - `uri-fuzz-seed-20261210.tsv.gz`: 20,000 seeded structured URIs;
+  - `resolve.tsv.gz`: 3,614 base × child pairs (spec §8.3 grid);
+    `resolve-fuzz-seed-20261210.tsv.gz`: 20,000 seeded pairs;
+  - `url.tsv.gz`: 301 hand-picked specs;
+    `url-sweep-0000-02ff.tsv.gz`: 12,288 cases (every unit U+0000–U+02FF in
+    16 URL contexts); `url-sweep-0300-ffff-step-251.tsv.gz`: 4,144 cases
+    (the 17 BMP characters the host check refuses beyond ASCII come from
+    the local full sweep and are listed in `url.rs`);
+    `url-fuzz-seed-20261210.tsv.gz`: 20,000 seeded specs;
+  - `open.tsv.gz`: 1,422 opened URLs (every `%` pair over a 40-character
+    alphabet in `file:`, `jrt:` and `jar:` names, image files, `mailto:`,
+    `jmod:`); `open-fuzz-seed-20261210.tsv.gz`: 10,000 seeded escapes;
+  - `file.tsv.gz`: 28 `File` paths; `parse-int.tsv.gz`: 1,122 port texts.
+- **Full local parity corpus (not committed):** `uri-fuzz 1 1000000`, `uri-sweep 0 ffff 1`
+  (2,424,832 cases: every BMP unit in all 37 contexts), `resolve-fuzz 2
+  1000000`, `url-fuzz 3 1000000`, `url-sweep 0 ffff 1` (1,048,576 cases)
+  and `open-fuzz 4 200000`. All 6,673,408 cases conform after the fixes
+  the corpora drove (each recorded in `questions/wp12.md`). Rerun with the
+  ignored tests `java::net::tests::the_local_parity_corpus_matches_the_image`
+  (`FROE_WP12_PARITY_DIRECTORY`, a directory of decompressed `uri-*`,
+  `resolve-*` and `url-*` outputs) and
+  `HX::external::tests::the_local_opening_corpus_matches_the_image`
+  (`FROE_WP12_OPEN_CORPUS`). At most three probe JVMs ran at once.
+- **Divergences handled in the tests, not the code:**
+  - `toASCIIString` of a string with a lone surrogate: the image throws a
+    `NullPointerException` whose message is lost once HotSpot compiles the
+    path (`OmitStackTraceInFastThrow`); froe always gives the message. The
+    tests accept the form the vector recorded (153 + 76 committed cases).
+    No consumer calls `toASCIIString`. The same happens to the `jar:`
+    handler's `NullPointerException`s (46,032 cases of the local
+    `url-fuzz 3` corpus, none committed); the tests accept the recorded
+    form there too.
+  - URLs holding an unpaired surrogate are not opened by the tests (1 +
+    208 committed cases, 4,305 local): a system identifier comes from an
+    XML document, which cannot hold one, and the opener takes Rust text.
+  - The opening corpora were recorded in a scratch container where
+    `/nonexistent` is missing; froe leaves files outside the image's
+    recorded trees to the deployment (a decided refusal), and the tests
+    count that refusal as matching the image's "missing" answer for
+    `nonexistent` paths only. Every decoding error, `jrt:` lookup and
+    image file is compared exactly.
+- **Tests replaced:** the deleted modules' unit tests could not be moved
+  (deleted unopened); `java/net/tests.rs`, `tika/mime/uri.rs`,
+  `HX/jrt.rs` and `HX/external.rs` carry new black-box tests.
+  `tests/fixtures/java-uri-verdicts.tsv` (1,505 verdict lines; spec §9 says
+  1,520) passes unchanged, as do the `system_id.rs` expansions,
+  `image_cases.rs`, `vector_cases.rs`, `sweep.rs`, `image.rs`,
+  `mapping-image-files`/`image-file-exists`, `tika_mime_tests` and the
+  CND/template URI tests.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6): one finding.** Done on 2026-12-11
+  by the dirty-room analyst session.
+  - **Reviewed:** `java/net/{mod,uri,url,resolve,escape,chars,integer,file}.rs`,
+    `tika/mime/uri.rs`, the rebuilt `HX/{external,jrt}.rs`, and the
+    changed call sites in `HX/system_id.rs`, `HX/xerces_uri.rs`,
+    `custom/image_files.rs` and `custom/image.rs`.
+  - **Compared against:** the deleted R35–R40 ports as of `7ee875f^`, and
+    the OpenJDK `jdk-21.0.10+7` sources of the classes in the R35–R40
+    rows.
+  - **Clean:** everything except one region of `java/net/uri.rs`. The
+    character classes are stated from RFC 2396 and spec §2.2, with no
+    copied tables. Parsing, resolution, decoding, `URL` parsing and
+    opening follow the spec's steps, the probe findings and the callers'
+    API. `HX/jrt.rs` follows froe's own data format
+    (`data/image/jrt/README.md`) and the kept `custom/image.rs`.
+  - **Finding: rewrite the IPv6 literal parser in `java/net/uri.rs`
+    (`ipv6`, `after_gap`, `hex_sequence`) independently.** Its
+    decomposition and control structure follow earlier code beyond what
+    spec §2.4 and the probe log give. No observable behaviour is known to
+    be wrong: every reason and index it produces is pinned by the probe
+    corpora (`questions/wp12.md`, "Points settled by probe").
+  - **Details:** the identifier and structure comparison is kept with
+    the dirty-room analyst and the coordinator, not here, because
+    clean-room sessions read this file (process.md §6: findings go back
+    only as "rewrite region X independently").
+  - **Action:** a fresh clean-room session that has not read the region
+    rewrites it from spec §2.4 and the probe log, keeping the `uri*.tsv.gz`
+    vectors passing. The rest of WP12 stands.
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the four
+  corrections and the probe findings of `questions/wp12.md` folded into
+  spec-java-net-uri-url §1 (current paths), §2.4, §2.7, §3 and §9.
+
+### WP12 follow-up — IPv6 literal parser rewrite (inventory R35b)
+
+- **Spec:** spec-java-net-uri-url.md §2.4 ("Rewrite scope (inventory
+  R35b)") and `questions/wp12.md` ("Points settled by probe").
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-11, on base `f03ccde`. The session had not read the region
+  before.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `provenance.md` was read in its
+  current form only; the git history of `java/net/uri.rs` was not viewed.
+- **Cut:** commit `ad9eecbe` (`refactor(net): cut the IPv6 literal parser
+  from the URI parser for the clean-room rewrite (R35b)`) removed `ipv6`,
+  `after_gap`, `hex_sequence`, `hex_digits` and `at_gap` (108 lines) with a
+  script that located each function by its signature line and matching
+  closing brace and printed only line numbers and counts; their bodies
+  were never displayed. Only then was the rest of `uri.rs` (the callers:
+  `ipv6_reference`, `dotted_quad`, `server`) read, plus `java/net/url.rs`.
+- **Inputs read besides the spec:** RFC 2373 §2.2, RFC 2732; the WP12
+  vectors (as data) and the new probe output.
+- **Design:** `ipv6_address` cuts the literal at its first `::` into a head
+  and a tail, splits each on `:` into pieces (`pieces`), and checks every
+  piece by its place (`Piece::Head`/`Piece::Tail`, first or not) in
+  `ipv6_piece`, which returns the bytes it stands for (2 per group, 4 for
+  the final dotted quad, read by the kept `dotted_quad`); the total is
+  compared with 16 at the end. Shape modelled on `url.rs`'s
+  `ipv6_pieces`.
+- **Renames (review follow-up):** `url.rs` `is_valid_protocol` →
+  `is_protocol_name`; `uri.rs` `Parser` → `UriScan`.
+- **Questions asked:** none; the probe findings are in `questions/wp12.md`
+  ("Follow-up: the IPv6 literal (R35b rewrite)").
+- **Probe program:** `NetProbe.java` gained the public-API-only modes
+  `uri-ipv6` and `uri-ipv6-fuzz SEED COUNT`.
+- **Vector files** (in `wp12-java-net/vectors.manifest`):
+  - `uri-ipv6.tsv.gz`: 21,804 cases — group counts 0–9 at every `::`
+    position (and none), a second `::` at every later position, a final
+    dotted quad, 54 malformed or edge tokens (hex lengths, bad hex, dotted
+    quads good/short/long/over 255/overflowing, stray `.`, `%`, `]`, `/`,
+    non-ASCII) at every group position of every shape, 24 scopes after 8
+    addresses, and every prefix and suffix of 6 literals, each in two
+    wrappers (`//[…]/`, `s://u@[…]:8/p`);
+  - `uri-ipv6-fuzz-seed-20261211.tsv.gz`: 20,000 seeded random literals.
+- **Local parity corpus (not committed):** `uri-ipv6-fuzz 7 200000`
+  (200,000 cases): 0 divergent fields, through
+  `java::net::tests::the_local_parity_corpus_matches_the_image`.
+- **Existing vectors:** every WP12 vector file (`uri`, `uri-sweep-*`,
+  `uri-fuzz`, `resolve`, `resolve-fuzz`, `url*`, `open*`, `file`,
+  `parse-int`) passes unchanged.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/net/uri.rs` `ipv6_address`, `pieces`,
+    `ipv6_piece`, `Piece`, `UriScan`, and `java/net/url.rs`
+    `is_protocol_name`.
+  - **Compared against:** the removed region as of `ad9eecb^`, the
+    deleted R35 port as of `7ee875f^`, and the OpenJDK `jdk-21.0.10+7`
+    sources of the classes in the R35 row.
+  - **Result:** no region needs an independent rewrite. The IPv6 reader
+    is a new design (a cut at the first `::`, typed pieces, one byte-count
+    judgement) that follows RFC 2373 and the probe findings;
+    `is_protocol_name` is spec §3 step 3's rule.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the R35b section
+  of `questions/wp12.md` folded into spec-java-net-uri-url §2.4 ("IPv6
+  literal errors"), replacing the rewrite-scope note.
+
+### WP12 follow-up — supplementary planes and lone surrogates (2026-12-11)
+
+- **Session:** the same implementer session, on branch
+  `worktree-agent-a3e9c280d0a49a669` from develop `1dcc727`, at the
+  coordinator's request. The IPv6 literal parser, `Parser` and
+  `is_valid_protocol` were left untouched (being rewritten under R35b).
+- **Probe modes added** to `wp12-java-net/NetProbe.java`:
+  `uri-supplementary`/`url-supplementary FROM TO STEP` (each code point as
+  a surrogate pair in seven contexts: host, user information, path, query,
+  fragment, IPv6 scope, and for URI path+query+fragment together, for URL
+  an authority with two `@`) and `uri-lone`/`url-lone` (every surrogate
+  unit alone, and reversed, doubled and split pairs, in the same seven
+  contexts).
+- **Committed:** `uri-lone.tsv.gz` and `url-lone.tsv.gz` (14,966 cases
+  each), `uri-supplementary-step-4099.tsv.gz` and
+  `url-supplementary-step-4099.tsv.gz` (1,792 cases each); all conform.
+- **Full local sweep (not committed):** every code point U+10000–U+10FFFF
+  in all seven contexts for both URI and URL, 16 runs of 131,072 code
+  points: 14,680,064 cases, all conform. No fitted rule changed: the host
+  refusal list, the IPv6 scope set and the authority error index need no
+  supplementary entries. The runs went one JVM at a time; a first attempt
+  at three in parallel lost its podman connections, and the 13 orphaned
+  NetProbe containers it left were removed (no other session's container
+  was touched).
+- **What `HX/jrt.rs` was written from** (similarity review question): the
+  data READMEs `custom/data/image/README.md` and
+  `custom/data/image/jrt/README.md` (line format, front coding, and the
+  totals 28,446 resources and 4,212,394 carried bytes, which the test
+  asserts), the data files themselves (`head` and field counts of
+  `jrt/listing.txt`, the size of `contents.bin`), the kept
+  `custom/image.rs` (`EagerFailure`, the `include_*` layout) and the
+  caller `HX/sweep.rs` (`jrt::all()` yielding `(name, resource)` with
+  `bytes` and `size`). The deleted `jrt.rs` and its git history were never
+  visible to the implementer: it was removed with `git rm` in `7ee875f`
+  before any search, the session transcript holds no `Read` of it (only
+  two `Write`s of the new file) and no `git show`, `git log -p`,
+  `git blame` or `git cat-file`; the only `git diff` runs were `--check`
+  and `--cached --stat`. The same holds for the deleted `external.rs`.
+- **`HX/jrt.rs` question closed (dirty-room analyst, 2026-12-11):** the
+  account is consistent with the inputs named. `data/image/jrt/README.md`
+  gives the line format, the front coding, the `!offset:bits` field and
+  both totals the test asserts, and the loader follows that format and
+  the kept `custom/image.rs`. The closeness to the deleted file is that of
+  froe's own recorded format, which has no JDK counterpart. No rewrite
+  needed.
+
+## WP9 — `java.text.Collator` (R19–R23)
+
+- **Spec:** `spec-java-collator.md`. Built on WP1 (`unicode-foundation.md`,
+  `crate::java::unicode`, through the clean WP1 seam
+  `filters/collation/decomposition.rs`).
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-10 to 2026-12-11, on base `develop` at `fe6abab`.
+- **Sources consulted:** the spec; process.md, harness.md,
+  unicode-foundation.md and the WP0/WP1 harness and `crate::java::unicode`
+  API; `inventory.md` for the R19–R24 rows (paths, names, callers) and the
+  §4 lists only; the Java SE 21 Javadoc of `java.util.ResourceBundle.Control`
+  (`getCandidateLocales`, fetched) and, from general knowledge, of
+  `Collator`, `RuleBasedCollator`, `CollationElementIterator`,
+  `CollationKey` and `Locale`; black-box probes of the pinned image
+  (below). Callers and kept files were opened by explicit path:
+  `filters/collation/mod.rs` and `collator.rs` (Apache-2.0 Lucene-side
+  code the inventory keeps), `decomposition.rs` (WP1), `custom/error.rs`,
+  `custom/tests/{mod,harness}.rs`, the clean-room harness
+  (`tests/clean_room/`), and the fixture READMEs.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area, apart from the near misses listed under
+  incidents: no OpenJDK source, no body of an R19–R23 file or its history,
+  no quarantined document, no dirty-room tool, and no reflection into JDK
+  internals in probes. The cut-over commit `fa1ed1e`
+  (`chore(clean-room): delete the collator ports (R19-R23) for WP9
+  cut-over`) removed `collation/{locales,pattern,quotation,tables,elements,tests}.rs`,
+  `CollationData.java` and (separately, in this WP's commit)
+  `data/jdk/collation-rules.txt` with `git rm`, unopened. The API was
+  rebuilt from the compiler's errors and the callers.
+- **Questions asked:** none; the points settled by probe and 17
+  corrections to the spec are in `questions/wp9.md`.
+- **New modules** (`crates/froe/src/index/lucene/analysis/custom/filters/collation/`):
+  `prenormalize.rs` (rule pre-normalisation with the JDK's buffer and
+  stale-step faults), `rules.rs` (parser, merge, errors), `table.rs`
+  (orders, contractions, expansions, composed characters, elements),
+  `locales.rs` (resolution and per-tailoring table cache),
+  `collator.rs` (rewritten key building), and `tests.rs` (parity suite).
+  `data/jdk/collation-rules.txt` is replaced by `collation-rules.tsv`
+  (root rules, 30 distinct tailorings, 166 available locales), dumped by
+  `CollatorProbe.java data` through `getRules()` only.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp9-collator/CollatorProbe.java`.
+  It is public API only: `Collator.getInstance`, `getAvailableLocales`,
+  `RuleBasedCollator` (constructor, `getRules`, `clone`, `setStrength`,
+  `setDecomposition`, `getCollationKey`), `CollationKey.toByteArray`,
+  `Locale` and `java.text.Normalizer` (to pick NFKD-changing code
+  points). Exploratory variants of it (rule × text element dumps through
+  `getCollationElementIterator`) were run from the session's scratch
+  directory and are not committed; their findings are in the committed
+  vectors' `EXTRA_RULES`.
+- **Vector files** (all in `wp9-collator/vectors.manifest`):
+  - `collator-hand.tsv.gz`: 28,016 cases: 397 rule sets (333 hand rules
+    covering every relation, reset, prefix reset, expansion, contraction,
+    quoting, `@`, `!`, Thai/Lao, supplementary and composed characters
+    and the errors; 61 extra rules for supplementary slots, ignorables,
+    resets with extensions, the Romanian placement, unpaired surrogates,
+    empty rules, the reset anchor and the entry standing in after an
+    expanding reset, extension values and shared composed entries; `s300`/`t300`/`i300` for counters past 255), each
+    built and then keyed for 77 texts (300 for the counters) at
+    4 strengths × 3 decompositions;
+  - `collator-faults.tsv.gz`: 7,588 builds: the pre-normalisation growth
+    grid and the supplementary stale-step grid;
+  - `collator-display.tsv.gz`: 22,628 builds: the message quoting of a
+    sampled set of BMP units (everything below U+0800, every fourth unit,
+    space characters, surrogate edges) in two rule shapes;
+  - `collator-points.tsv.gz`: 23,989 cases: the root collator's TERTIARY
+    key at NO and FULL decomposition for the same BMP sample, every
+    0x101st supplementary code point and every NFKD-changing
+    supplementary code point;
+  - `collator-locales.tsv.gz`: 10,790 cases: every available locale's
+    defaults and 65 texts × 12 keys;
+  - `collator-tailorings.tsv.gz`: 7,462 cases: per distinct tailoring, up
+    to 600 texts built from the code points it names;
+  - `collator-fuzz-seed-20261213.tsv.gz`: 6,810 cases from 3,000 seeded
+    rule sets (seed 20261213) with 3 texts each.
+  Plus `collation-locales.txt` (8,680 resolution triples, kept) and the
+  unchanged analyzer fixtures `collation` (121 cases) and
+  `collation-locales` (143 cases).
+- **Full local parity corpus (not committed):** `CollatorProbe.java fuzz
+  <seed> 250000` for seeds 3001–3004 (1,000,000 rule sets, 2,262,532
+  cases) plus `display all` (78,080 cases) and `points all` (101,268
+  cases), run through `FROE_WP9_VECTORS=<files> cargo test -p froe --lib
+  collation::tests::local_vectors -- --nocapture`. The first pass found
+  five behaviours the committed vectors had missed (the reset anchor,
+  the entry standing in after an expanding reset, extension values
+  taken at build time, composed characters sharing their decomposition's
+  entry, adjacency against the stand-in); after fixing them all
+  2,441,880 cases match. Two fresh seeds (3005, 3006), never used for
+  fitting, were run afterwards as a hold-out: all 1,131,065 cases match.
+- **Divergences:** none known. Fitted points that the vectors cover only
+  thinly are listed as residual risks in the report: the merge rules
+  around expanding resets were found late (by the full fuzz run) and
+  rest on a few dozen hand cases plus the fuzz; the size the pre-normalisation
+  buffer grows to (never observable: the largest expansion is 4×);
+  whether planes 4 and above alias the BMP as `& 0x3FFFF` implies for
+  U+4xxxx (untested; no locale names such code points).
+- **Tests replaced:** the deleted `collation/tests.rs` (unopened) is
+  replaced by a new `tests.rs`: the seven vector files above, the 8,680
+  resolution triples, U+11938 coverage, and two env-gated helpers
+  (`FROE_WP9_VECTORS` runs local vector files; `FROE_WP9_DEBUG` prints one
+  case).
+- **Contamination incidents:** none. Two near misses, no content seen:
+  a `grep` over `docs/` for a collation term matched the quarantined
+  `docs/analysis/lucene-collation.md`; its lines were filtered out of the
+  output unseen and later searches excluded it. A recursive `grep` over
+  the worktree for the old data file's name touched `crates/froe/src`
+  (against the lead's addendum); it printed only class-name lines of
+  `data/jdk/osgi-classes.txt` (the R19–R23 files were already deleted). A
+  second such search was refused by the session's permission guard.
+- **Similarity review (process.md §6): one finding.** Done on 2026-12-11
+  by the dirty-room analyst session.
+  - **Reviewed:** `filters/collation/{prenormalize,rules,table,locales,collator,decomposition,mod}.rs`.
+  - **Compared against:** the deleted R19–R23 ports and the pre-WP9
+    `collator.rs`, as of `fa1ed1e^`, and the OpenJDK `jdk-21.0.10+7`
+    sources of the classes in the R19–R23 rows.
+  - **Clean:** everything except one region of `collator.rs`. The parser,
+    merge, tables, elements, pre-normalisation and locale resolution follow
+    the spec, the Javadoc and the probe findings with designs of their own.
+  - **Finding: rewrite `collator.rs` `Collator::key` independently
+    (inventory R23b).** The pre-WP9 `collator.rs` was not an R-entry, so
+    the session reasonably kept and edited it as Lucene-side code; its key
+    building was, however, JDK-derived, and the rewritten function follows
+    it beyond what spec §6.2 gives. No observable behaviour is known to be
+    wrong. Not an attestation breach.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+  - **Action:** a fresh clean-room session that has not read `collator.rs`
+    rewrites `Collator::key` from spec §6.2 (rewrite scope there) and the
+    WP9 vectors. The rest of WP9 stands.
+- **Rule data check (dirty-room analyst, 2026-12-11):**
+  `data/jdk/collation-rules.tsv` holds the same rule content as the
+  deleted `collation-rules.txt`. Decoded from their two escapings, the
+  root rules (850 units) are equal, the 30 distinct tailorings are the same
+  set, and each of the old file's 38 bundle lines equals the tailoring its
+  locale row names. The new file adds only the mapping of all 166
+  available locales.
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the 17 corrections
+  of `questions/wp9.md` folded into spec-java-collator §2, §4, §5, §5.1,
+  §6.1, §6.2 and §9.
+
+### WP9 follow-up — planes, lone surrogates, expanding-reset grid (2026-12-11)
+
+- **Session:** the same agent session as WP9, on the lead's request
+  after the WP9 merge. Same rules: public-API probes only, no OpenJDK
+  source, no old ports, no quarantined docs. `collator.rs` (inventory
+  R23b, pending its own rewrite) was not edited.
+- **Probe:** three new `CollatorProbe.java` modes. `planes [all]`: a
+  supplementary code point from every plane 1–16 (3 low halves, or 9
+  with `all`) in single entries, contractions (first and last place),
+  resets, expanding resets and extensions, keyed with the same low bits
+  in every other plane and in the BMP. `surrogates`: lone high and low
+  surrogates (U+D800, U+DBFF × U+DC00, U+DFFF) as entries, inside
+  contractions, in resets and extensions (31 rule shapes), keyed for 35
+  text shapes mixing lone units, a pair and letters. `resets [STRIDE]`:
+  7 base lists × all 120 reset texts of length 1–4 over `a`, `b`, `q` ×
+  4 relations × 14 following-entry kinds (including a second reset and a
+  reset replaced by another).
+- **Committed vectors:** `collator-planes.tsv.gz` (8,016 cases),
+  `collator-surrogates.tsv.gz` (4,284), `collator-resets-stride-20.tsv.gz`
+  (23,646; every 20th of the 47,040 rule sets), and 4 new hand rules
+  (`collator-hand.tsv.gz`, now 28,174 cases).
+- **Local runs (not committed):** `planes all` (23,696 cases) and
+  `resets 1` (490,728 cases) match. Hold-out fuzz seed 3007 (565,204
+  cases) found one rule: a reset replaced by the next reset still
+  becomes the entry before, so the second reset never "names the last
+  entry" (a new row in `questions/wp9.md`, with one for plane
+  aliasing); fixed in `rules.rs`.
+  A further fresh seed, 3008 (565,006 cases), then matched with no
+  change, and seeds 3001–3006 plus the full display and code-point
+  sweeps (3,572,945 cases) were re-run after the fix: all match.
+- **Findings:** plane aliasing is `code point & 0x3FFFF` in every plane,
+  as already implemented: planes 4, 8, 12 and 16 fall on the BMP slot of
+  their low 16 bits (with `< a < U+101234 < b`, U+1234 sorts as
+  U+101234). Lone surrogates needed no change. `key()` needed no
+  behaviour change.
+- **Contamination incidents:** none.
+
+### WP9 follow-up — `Collator::key` rewrite (inventory R23b)
+
+- **Spec:** spec-java-collator.md §6.2 (key layout and the R23b rewrite
+  scope), with §6.1 for the element values.
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-11, on base `develop` at `8f056eb`. The session had not read
+  `Collator::key` before, in any revision.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes. `provenance.md` was read in its
+  current form only; the git history and old versions of `collator.rs`
+  were not viewed, and no recursive search ran over `crates/froe/src`.
+- **Cut:** commit `912da5e` (`refactor(clean-room): cut Collator::key body
+  for clean-room rewrite (WP9 R23b)`) replaced the body of `Collator::key`
+  (54 lines) with `todo!()` using a script that located `fn key` by its
+  signature line and matching closing brace and printed only line numbers
+  and counts; the body was never displayed. Only then was the rest of
+  `collator.rs` (module header, struct, constructors, `key_bytes`,
+  `build`) read, with the clean WP9 modules `table.rs`, `decomposition.rs`
+  and the constants and `Rules` fields of `rules.rs`, the WP9 parity suite
+  `tests.rs`, `CollatorProbe.java` and the caller `mod.rs` (by explicit
+  path).
+- **Inputs read besides the spec:** process.md, harness.md, inventory.md
+  (R19–R24 rows, §4, §5), the WP9 vectors (as data) and the new probe
+  output.
+- **Design:** one pass over the masked elements fills three weight
+  vectors (`Levels`); each secondary weight is tagged with its origin (an
+  element with a primary weight, or a primary ignorable one). French
+  ordering is a post-pass over the finished secondary vector: reverse it,
+  then restore the order inside each run of ignorable-origin weights
+  (`chunk_by_mut`). The levels are then concatenated with the `0`
+  separators and, at IDENTICAL, the normalised text.
+- **Points settled by probe** (refining §6.2):
+  - French `@`: the secondary level reads backwards, but each run of
+    consecutive primary-ignorable secondaries keeps its source order and
+    moves as one block (`b ´ A i ´` → `i ´`, `A`, `´`, `b`); a text of
+    ignorables only is not reordered.
+  - Weights are 16-bit units: `primary + 1` for primary `0xffff` (an
+    unmapped U+FFFF, or the end marker masked at PRIMARY/SECONDARY) is
+    `0x0000` in the primary level.
+  - Fully ignorable elements (all fields zero after masking) add nothing;
+    an ignorable with only a tertiary weight adds only to the tertiary
+    level.
+- **Questions asked:** none.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp9-collator-keys/CollatorKeyProbe.java`
+  (public API only: `RuleBasedCollator(String)`, `clone`, `setStrength`,
+  `setDecomposition`, `getCollationKey(..).toByteArray`); modes `grid` and
+  `fuzz SEED COUNT`; same twelve-key row format as `CollatorProbe`.
+- **Vector files** (in `wp9-collator-keys/vectors.manifest`), run by
+  `filters/collation/key_tests.rs`:
+  - `collator-key-grid.tsv.gz`: 12,096 cases: 6 ignorable prefixes (none,
+    secondary, tertiary, mixed with an accent, fully ignorable, several
+    of each) × 4 bodies (plain; contraction `ch` with a lone `h` giving
+    the end marker and an expansion; an accent with a primary weight; an
+    expansion first) × French off/on = 48 rule sets, each keyed for 252
+    texts (every text of up to two characters over 14 pieces — mapped,
+    ignorable, contracting, expanding, precomposed `é`, unmapped `q`,
+    U+FFFF — plus 40 seeded longer ones) at 4 strengths × 3
+    decompositions;
+  - `collator-key-fuzz-seed-20261211.tsv.gz`: 5,788 cases from 1,500
+    seeded key-shaped rule sets (random ignorable prefix, body with
+    contractions and expansions, `@` half the time, Thai `!` sometimes;
+    1,072 build) with 4 texts each.
+- **Local parity corpus (not committed):** `CollatorKeyProbe.java fuzz 20261212 26000`
+  (100,100 cases, 74,100 key rows), run after the fit was final, then two
+  more seeds: `CollatorKeyProbe.java fuzz 20261214 30000`
+  (115,824 cases, 85,824 key rows) and `CollatorProbe.java fuzz 3007 50000`
+  (113,120 cases, 63,120 key rows), through
+  `FROE_WP9_KEY_VECTORS=<file> cargo test -p froe --lib
+  collator::key_tests::local_key_vectors` and `FROE_WP9_VECTORS=<file> …
+  collation::tests::local_vectors`. Every key row matches (223,044 key
+  rows, 0 divergent fields). One build row of seed 3007 diverges, outside
+  `Collator::key` (no keys are computed for it): `f27551/build`, rules
+  `=de;\u0E41<\u00C5&\u0316& \u212B< \u212B;\u00E6`, where the image
+  reports `The entries &A\u030A and <A\u030A are adjacent …` and froe's
+  rule merge (`rules.rs`, untouched here) names the first entry
+  `<A\u030A`. Left for the WP9 owner.
+- **Existing vectors:** every WP9 vector file (`collator-hand`,
+  `-faults`, `-display`, `-points`, `-locales`, `-tailorings`,
+  `-fuzz-seed-20261213`) and the analyzer fixtures `collation` and
+  `collation-locales` pass unchanged.
+- **Divergences:** none known in key building; the `rules.rs` message
+  divergence above is pre-existing and out of scope.
+- **Contamination incidents:** none.
+
+## WP6 — `java.util.zip` drivers (R12–R15)
+
+- **Spec:** spec-java-zip.md (§2 Inflater, §3 ZipInputStream with its
+  InflaterInputStream and PushbackInputStream behaviour, §4
+  BufferedInputStream, §5 Deflater). The zlib 1.3.1 engine under
+  `zlib/{inflate,deflate,trees}` and `checksum.rs` is upstream-licensed and
+  was kept; it was read as the spec allows.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-11, on base `e4733db8`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes.
+  - `inventory.md` was read only for the R12–R15 rows (paths, names,
+    callers) and the §6 note on entry names.
+  - The cut-over commit `31ac6efa` deleted `zlib/java_inflater.rs`,
+    `zlib/java_deflater.rs`, `tika/zip/stream.rs`, `tika/zip/mod.rs` and
+    `tika/zip/buffered.rs` (with their in-file tests) with `git rm`,
+    unopened. Only their line counts (`wc -l`) were looked at before the
+    deletion. No `git show`, `git log -p`, `git blame` or diff of them was
+    run.
+  - The quarantined parts of `docs/analysis/zlib-deflate.md` and
+    `docs/analysis/tika-zipdocs.md` were not opened (neither file was
+    opened at all).
+  - The API was learned from compiler errors and from the callers, opened
+    by explicit path:
+    - the kept zlib files `zlib/mod.rs`, `inflate/mod.rs`,
+      `deflate/mod.rs`, `lucene.rs`, `vector_tests.rs` and
+      `vector_inputs.rs`;
+    - `tika/zip/tests.rs`, `tika/odf/support.rs`, `tika/anpa/section.rs`,
+      `tika/pdf/filter/flate.rs`, `index/lucene/term_lookup/compressed.rs`
+      and `tests/lucene_language/inflate.rs`.
+  - After the cut-over, one recursive `grep` ran over the kept zlib engine
+    directories (`zlib/{deflate,trees,inflate}`) for module paths. It did
+    not cover the rest of `crates/froe/src`.
+  - Public references were used from the implementer's knowledge, and no
+    web page was fetched. They were the Java SE 21 Javadoc contracts of the
+    classes, RFC 1950/1951, the zlib manual and PKWARE APPNOTE §4.3.7,
+    §4.3.9 and §4.5.3.
+- **Incidental exposure:** none.
+- **What replaced what:**
+  - `zlib/inflater.rs` (`Inflater`, `InflateError`, `InflateOutcome`, the
+    whole-input `inflate`) and `zlib/deflater.rs` (`Deflater`,
+    `CompressionLevel`, `FlushMode`) are thin drivers over the kept
+    engine. `Wrapper` moved into `zlib/mod.rs`.
+  - `tika/zip/` is split into:
+    - `source.rs`: the source and `PushbackInputStream`, 512 bytes;
+    - `stream.rs`: `ZipInputStream` with its `InflaterInputStream`
+      behaviour;
+    - `name.rs`: entry names, decoded through `crate::java_charset`'s
+      UTF-8 reporting decoder;
+    - `buffered.rs`: the `BufferedInputStream` model and `BufferedEntry`.
+  - `odf/support.rs` now reads a whole entry with
+    `ZipInputStream::read_to_end`.
+  - The malformed-name bug in inventory §6 is fixed: the class and message
+    now match Java.
+- **Questions asked:** none. The points settled by probe and three
+  corrections to the spec are in `questions/wp6.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp6-zip/ZipProbe.java`.
+  It uses only the public API:
+  - `ZipInputStream` over a recording `InputStream`;
+  - `Inflater`, `Deflater`, `BufferedInputStream`, `CRC32`.
+
+  Traces longer than 300 tokens keep the first 300 and fold the rest into
+  a count and CRC-32 (the same in the Rust replay).
+- **Vector files** (all in `wp6-zip/vectors.manifest`; all conform):
+  - `zip.tsv.gz`: 5,623 hand-built archives. Each archive is read with
+    read sizes 1, 7, 512, 8192, mixed, skip-all and skip-odd. The
+    archives cover:
+    - local headers, STORED and DEFLATED entries, data descriptors with
+      and without a signature, and ZIP64 extras and descriptors;
+    - bad CRCs, sizes and signatures, unknown methods, and the encrypted
+      flag;
+    - truncation at every byte of several archives.
+  - `names.tsv.gz`: 152,584 entry names:
+    - every 1- and 2-byte name;
+    - 3- and 4-byte names over 22 leads × 14 tails;
+    - mixed prefixes and suffixes, with flag bit 11 set and clear;
+    - 20,000 seeded random names.
+  - `inflater.tsv.gz`: 3,367 call-by-call traces (raw and zlib), covering
+    chunked `setInput` and output buffers of 0, 1, 7, 512, 1024 and
+    65,536 bytes, corrupt bytes at many offsets, every 2-byte zlib header, a preset-dictionary header (`needsDictionary`, adler) and `reset`.
+  - `deflater.tsv.gz`: 163 scripts. They cover:
+    - levels, strategies and flush modes;
+    - `setLevel`/`setStrategy` before, during and after `finish`;
+    - small output buffers, `reset` reuse and bad arguments.
+  - `buffered.tsv.gz`: 2,160 mark/read/reset/skip/available scripts over
+    sources with fill bounds and a throwing end.
+  - The seeded fuzz subsets, seed 20261211:
+    - `zip-fuzz-seed-20261211.tsv.gz`, 2,500 cases;
+    - `inflater-fuzz-seed-20261211.tsv.gz`, 4,000 cases;
+    - `deflater-fuzz-seed-20261211.tsv.gz`, 3,000 cases;
+    - `buffered-fuzz-seed-20261211.tsv.gz`, 5,000 cases.
+
+  In all, 178,397 committed cases.
+- **Full local parity corpus (not committed):** `zip-fuzz` seeds 1001–1003, `inflater-fuzz` seeds
+  2001–2003, `deflater-fuzz` seeds 3001–3002 and `buffered-fuzz` seeds
+  4001–4003, 100,000 cases each. All 1,100,000 of 1,100,000 cases conform.
+  At most two probe JVMs ran at once, and every run exited 0. Rerun with
+  the ignored test
+  `tika::zip::probe_tests::the_local_parity_corpus_matches_the_image` and
+  `FROE_WP6_PARITY_DIRECTORY`.
+- **Divergences:** none remain.
+  - The fuzz found one rule the hand-picked cases missed: a later ZIP64
+    tag-1 record overrides an earlier one.
+  - The committed vectors were then regenerated with shorter fuzz inputs
+    and fewer cases, to keep the directory to about 8.6 MB.
+- **Existing fixtures:** these pass unchanged:
+  - `zlib/vector_tests.rs` (the deflate and boundary vectors are byte
+    identical; inflate traces), `tika/zip/tests.rs` with `zip.zip`, and
+    the PDF Flate vectors;
+  - the Lucene compressing-codec writer and reader tests;
+  - the ODF, IDML, XLZ and ANPA corpora.
+- **Not probed, by scope:** `setDictionary` on either class. No froe
+  consumer calls it (spec §1), and the new drivers do not offer it. The
+  inflater reports `needsDictionary` and the dictionary id, and that is
+  probed.
+- **Residual risk:** these points are not probed directly; the fixture
+  corpora exercise them indirectly:
+  - the `BufferedEntry` fill model of the real `TikaInputStream` stack (it
+    is probed only against the recording source);
+  - `ZipInputStream::position`/`watch_end` as the ODF reader uses them;
+  - ZIP64 data descriptors on entries past 4 GiB (the 24-byte form is
+    probed only through declared sizes).
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** pending.
+
+## Kept-file audit (dirty-room analyst, 2026-12-11)
+
+- **Why:** the WP9 review found JDK-derived code in a file kept as
+  Lucene-side (inventory R23b).
+- **Scope:** every kept file next to or called by an R-entry area: the
+  Lucene analysis tree, the Tika tree outside the R-rows, `java/`,
+  `java_number/`, the hashes and the writer's Java helpers.
+- **Compared against:** the OpenJDK `jdk-21.0.10+7` sources of the
+  modules those areas model, and the permissive upstream sources where
+  a file claims to port one.
+- **Result:** three small regions are to be rewritten clean-room:
+  inventory R29b, R57 and R58 (about 100 lines). 22 comments that named
+  JDK-internal classes or methods were neutralised. Everything else is
+  clean (inventory §6, item 9).
+- **Details:** kept with the dirty-room analyst and the coordinator, not
+  here (process.md §6).

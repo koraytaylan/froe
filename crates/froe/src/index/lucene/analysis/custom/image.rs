@@ -374,6 +374,13 @@ pub(crate) fn exists(path: &str) -> Result<bool, ContainerDependent> {
     }
 }
 
+/// The path the kernel's walk of the absolute or `user.dir`-relative
+/// `path` reaches, links followed; a failed walk as [`open_url_file`]
+/// reports it (`<path> (<errno text>)`, or the deployment's refusal).
+pub(crate) fn resolve_path(path: &str) -> Result<String, OpenFailure> {
+    resolve(path).map_err(|lookup| lookup.into_failure(path))
+}
+
 /// `new URL("file:" + path).openConnection().getInputStream()` for the
 /// normalized `java.io.File` path `file`: a directory (`isDirectory`
 /// following links) lists its entries, or fails with `exists, but is not

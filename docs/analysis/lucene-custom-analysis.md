@@ -755,7 +755,8 @@ to `ς` when final in its word). Final sigma follows
 `BreakIterator.getWordInstance(locale)`: for `fr_FR` and `nl_NL` the
 image's JDK returns a `RuleBasedBreakIterator` over `java.base`'s
 `WordBreakIteratorData`, which the Thai filter's rule engine runs without
-a dictionary (the bytes are in `custom/data/jdk/`). `String.toLowerCase`
+a dictionary (the bytes were in `custom/data/jdk/` until WP8, which
+replaced both with `crate::java::break_iterator` and `java/casing.rs`). `String.toLowerCase`
 and the word boundaries are checked against the image over 4931
 capital-sigma contexts (`lower-case-sigma.vectors.txt`). The Dutch
 stemmer throws `java.lang.StringIndexOutOfBoundsException: Index 0 out of
@@ -766,7 +767,9 @@ the classic chain before it yields no empty term in the image (`'s`,
 
 ## 5. What the port refuses
 
-The port reports `AnalysisError::Unsupported` rather than guess. A
+The port reports `AnalysisError::Unsupported` rather than guess, or
+`AnalysisError::Undecidable` when it names the deciding cause (an odd
+UCS-2 grammar's last byte: `Undecidable::JvmHistory`). A
 content edit or reindex refuses it as `R-hyphenation-xml` when a
 hyphenation grammar's XML is the cause, and as `R-analysis-undecidable`
 otherwise — every other case below is decided: it depends on the

@@ -1,154 +1,297 @@
-//! `Collator.getInstance(new Locale(language, country, variant))` on the
-//! pinned image: which `CollationData` bundle's tailoring is appended to the
-//! default rules, and the collator built from them.
+//! `Collator.getInstance(new Locale(language, country, variant))`: which
+//! built-in rules a locale gets, and their table, built once.
 //!
-//! `data/jdk/collation-rules.txt` was written inside the image by
-//! `CollationData.java` (kept beside the vectors): the default rules
-//! (`sun.util.locale.provider.CollationRules.DEFAULTRULES`) and, per bundle
-//! in `jdk.localedata`, the suffix `getRules()` shows after them. The rules
-//! are the `OpenJDK` locale data (GPL version 2 with the Classpath Exception, from the
-//! Unicode/ICU-derived `sun.text.resources.ext.CollationData_*` classes).
-//!
-//! Resolution follows `ResourceBundle.Control.getCandidateLocales` over the
-//! bundles that exist: the `Locale` constructor lower-cases the language and
-//! upper-cases the country (ASCII only) and maps `iw`/`ji`/`in` to
-//! `he`/`yi`/`id`; Norwegian (`no`, `nb`, `nn`) always reaches `no`;
-//! otherwise `language_COUNTRY`, then `language`, then the root. The
-//! constructor never sets a script, so `sr_Latn` is unreachable. The
-//! extractor's grid of 8680 triples, kept as a fixture, checks this.
-//!
-//! `CollatorProviderImpl` builds `new RuleBasedCollator(DEFAULTRULES +
-//! tailoring)` and sets `NO_DECOMPOSITION`; a tailoring that failed to parse
-//! would fall back to the default rules, which a test shows none does. The
-//! JVM caches the collator per locale; the port caches the built tables per
-//! bundle, which is the same thing because tables are immutable.
+//! Spec: `docs/clean-room/spec-java-collator.md` §2 and §4. The rule strings are
+//! `data/jdk/collation-rules.tsv`, dumped through
+//! `RuleBasedCollator.getRules()` by
+//! `tests/fixtures/clean-room/wp9-collator/CollatorProbe.java` (`data`
+//! mode): the root rules, each distinct tailoring as the text after the
+//! root, and which tailoring each available locale (by `toString()`) uses.
+//! The lookup order follows the `ResourceBundle.Control` Javadoc's candidate
+//! list; written clean-room, fitted to the 8680 resolution vectors.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use super::super::super::error::JavaException;
-use super::collator::Collator;
+use super::collator::{Collator, build};
 use super::decomposition::Decomposition;
-use super::tables::{Tables, build};
+use super::table::Table;
 
-/// The root bundle's name in the data file.
-const ROOT: &str = "root";
+/// The probe's dump.
+const DATA: &str = include_str!("../../data/jdk/collation-rules.tsv");
 
-/// `(bundle, rules)`: the root line holds the default rules, every other
-/// line the tailoring.
-fn bundles() -> &'static Vec<(String, Vec<u16>)> {
-    static BUNDLES: OnceLock<Vec<(String, Vec<u16>)>> = OnceLock::new();
-    BUNDLES.get_or_init(|| parse(include_str!("../../data/jdk/collation-rules.txt")))
+/// The parsed dump.
+struct Data {
+    root: Vec<u16>,
+    tailorings: Vec<Vec<u16>>,
+    /// Available locale (`toString()`) to tailoring, `None` for the root.
+    locales: HashMap<String, Option<usize>>,
+    /// Built tables: the root first, then each tailoring.
+    tables: Vec<OnceLock<Arc<Table>>>,
 }
 
-/// Reads the data file: `bundle<TAB>rules`, `\uXXXX` escapes.
-fn parse(text: &str) -> Vec<(String, Vec<u16>)> {
-    text.lines()
-        .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| line.split_once('\t'))
-        .map(|(name, rules)| (name.to_owned(), unescape(rules)))
-        .collect()
-}
-
-/// Decodes `\uXXXX` escapes into UTF-16.
-pub(crate) fn unescape(text: &str) -> Vec<u16> {
-    let mut units = Vec::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("\\u") {
-        units.extend(rest[..at].encode_utf16());
-        let hex = &rest[at + 2..at + 6];
-        units.push(u16::from_str_radix(hex, 16).unwrap_or(0));
-        rest = &rest[at + 6..];
+/// A dump field's UTF-16 units (`\uXXXX`, `\t`, `\n`, `\r`, `\\`).
+fn unescape(field: &str) -> Vec<u16> {
+    let bytes = field.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] != b'\\' {
+            out.push(u16::from(bytes[at]));
+            at += 1;
+            continue;
+        }
+        match bytes.get(at + 1) {
+            Some(b'u') => {
+                let digits = field.get(at + 2..at + 6).expect("a four-digit escape");
+                out.push(u16::from_str_radix(digits, 16).expect("hex digits"));
+                at += 6;
+            }
+            Some(b't') => {
+                out.push(0x09);
+                at += 2;
+            }
+            Some(b'n') => {
+                out.push(0x0a);
+                at += 2;
+            }
+            Some(b'r') => {
+                out.push(0x0d);
+                at += 2;
+            }
+            _ => {
+                out.push(0x5c);
+                at += 2;
+            }
+        }
     }
-    units.extend(rest.encode_utf16());
-    units
+    out
 }
 
-/// The rules of one bundle.
-fn rules_of(bundle: &str) -> Option<&'static [u16]> {
-    bundles()
-        .iter()
-        .find(|(name, _)| name == bundle)
-        .map(|(_, rules)| rules.as_slice())
+fn data() -> &'static Data {
+    static DATA_CELL: OnceLock<Data> = OnceLock::new();
+    DATA_CELL.get_or_init(|| {
+        let mut root = Vec::new();
+        let mut tailorings: Vec<(usize, Vec<u16>)> = Vec::new();
+        let mut locales = HashMap::new();
+        for line in DATA.lines().filter(|line| !line.starts_with('#')).skip(1) {
+            let mut fields = line.split('\t');
+            let (Some(id), Some(input), Some(result)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            if id == "root" {
+                root = unescape(result);
+            } else if let Some(index) = id.strip_prefix("tailoring/") {
+                tailorings.push((index.parse().expect("a tailoring index"), unescape(result)));
+            } else if id.starts_with("locale/") {
+                let index: i64 = result.parse().expect("a tailoring index");
+                let tailoring = usize::try_from(index).ok();
+                locales.insert(String::from_utf16_lossy(&unescape(input)), tailoring);
+            }
+        }
+        tailorings.sort_by_key(|(index, _)| *index);
+        let tailorings: Vec<Vec<u16>> = tailorings.into_iter().map(|(_, rules)| rules).collect();
+        let tables = (0..=tailorings.len()).map(|_| OnceLock::new()).collect();
+        Data {
+            root,
+            tailorings,
+            locales,
+            tables,
+        }
+    })
 }
 
-/// The bundle `new Locale(language, country, variant)` resolves to.
-pub(crate) fn resolve(language: &str, country: &str, _variant: &str) -> &'static str {
-    let language = language.to_ascii_lowercase();
-    let country = country.to_ascii_uppercase();
-    let language = match language.as_str() {
-        "iw" => "he",
-        "ji" => "yi",
-        "in" => "id",
-        other => other,
+/// The table of `tailoring` (`None` for the root rules).
+fn table(tailoring: Option<usize>) -> Result<Arc<Table>, JavaException> {
+    let data = data();
+    let slot = tailoring.map_or(0, |index| index + 1);
+    if let Some(table) = data.tables[slot].get() {
+        return Ok(Arc::clone(table));
+    }
+    let mut rules = data.root.clone();
+    if let Some(index) = tailoring {
+        rules.extend_from_slice(&data.tailorings[index]);
+    }
+    let built = Arc::new(build(&rules)?);
+    Ok(Arc::clone(data.tables[slot].get_or_init(|| built)))
+}
+
+/// A locale as `new Locale(language, country, variant)` normalises it,
+/// with the script a lookup adds.
+#[derive(Clone)]
+struct Locale {
+    language: String,
+    script: String,
+    country: String,
+    variant: String,
+}
+
+impl Locale {
+    fn new(language: &str, script: &str, country: &str, variant: &str) -> Self {
+        Self {
+            language: language.to_owned(),
+            script: script.to_owned(),
+            country: country.to_owned(),
+            variant: variant.to_owned(),
+        }
+    }
+
+    /// `toString()`, the key available locales are listed by.
+    fn key(&self) -> String {
+        let mut out = self.language.clone();
+        if !self.country.is_empty() || !self.variant.is_empty() || !self.script.is_empty() {
+            out.push('_');
+            out.push_str(&self.country);
+        }
+        if !self.variant.is_empty() {
+            out.push('_');
+            out.push_str(&self.variant);
+        }
+        if !self.script.is_empty() {
+            out.push_str("_#");
+            out.push_str(&self.script);
+        }
+        out
+    }
+}
+
+/// `ResourceBundle.Control.getCandidateLocales` without the special cases:
+/// variants shortened at `_` or `-`, then the country, then the language.
+fn default_candidates(locale: &Locale) -> Vec<Locale> {
+    let parts: Vec<&str> = if locale.variant.is_empty() {
+        Vec::new()
+    } else {
+        locale.variant.split(['_', '-']).collect()
     };
-    if matches!(language, "no" | "nb" | "nn") {
-        return name_of("no").unwrap_or(ROOT);
+    let variants: Vec<String> = (1..=parts.len())
+        .rev()
+        .map(|count| parts[..count].join("_"))
+        .collect();
+    let (language, country) = (locale.language.as_str(), locale.country.as_str());
+    let mut out = Vec::new();
+    if !locale.script.is_empty() {
+        let script = locale.script.as_str();
+        out.extend(
+            variants
+                .iter()
+                .map(|variant| Locale::new(language, script, country, variant)),
+        );
+        if !country.is_empty() {
+            out.push(Locale::new(language, script, country, ""));
+        }
+        out.push(Locale::new(language, script, "", ""));
     }
-    if !country.is_empty()
-        && let Some(name) = name_of(&format!("{language}_{country}"))
-    {
-        return name;
+    out.extend(
+        variants
+            .iter()
+            .map(|variant| Locale::new(language, "", country, variant)),
+    );
+    if !country.is_empty() {
+        out.push(Locale::new(language, "", country, ""));
     }
-    if !language.is_empty()
-        && language != ROOT
-        && let Some(name) = name_of(language)
-    {
-        return name;
+    if !language.is_empty() {
+        out.push(Locale::new(language, "", "", ""));
     }
-    ROOT
+    out
 }
 
-/// The stored name equal to `bundle`.
-fn name_of(bundle: &str) -> Option<&'static str> {
-    bundles()
+/// The lookup's candidate keys, most specific first, root last.
+fn candidate_keys(language: &str, country: &str, variant: &str) -> Vec<String> {
+    let mut language = language.to_ascii_lowercase();
+    match language.as_str() {
+        "iw" => "he".clone_into(&mut language),
+        "ji" => "yi".clone_into(&mut language),
+        "in" => "id".clone_into(&mut language),
+        _ => {}
+    }
+    let mut locale = Locale::new(&language, "", &country.to_ascii_uppercase(), variant);
+    let mut keys = Vec::new();
+    match (
+        locale.language.as_str(),
+        locale.country.as_str(),
+        locale.variant.as_str(),
+    ) {
+        ("ja", "JP", "JP") => keys.push("ja_JP_JP_#u-ca-japanese".to_owned()),
+        ("th", "TH", "TH") => keys.push("th_TH_TH_#u-nu-thai".to_owned()),
+        ("no", "NO", "NY") => locale = Locale::new("nn", "", "NO", ""),
+        _ => {}
+    }
+    if locale.language == "zh" {
+        match locale.country.as_str() {
+            "CN" | "SG" => "Hans".clone_into(&mut locale.script),
+            "HK" | "MO" | "TW" => "Hant".clone_into(&mut locale.script),
+            _ => {}
+        }
+    }
+    let mut candidates = default_candidates(&locale);
+    match locale.language.as_str() {
+        "nn" => candidates.extend(default_candidates(&Locale::new("no", "", "NO", "NY"))),
+        "no" | "nb" => {
+            let other = if locale.language == "no" { "nb" } else { "no" };
+            candidates = candidates
+                .into_iter()
+                .flat_map(|candidate| {
+                    let mut twin = candidate.clone();
+                    other.clone_into(&mut twin.language);
+                    [candidate, twin]
+                })
+                .collect();
+        }
+        _ => {}
+    }
+    keys.extend(candidates.iter().map(Locale::key));
+    keys.push(String::new());
+    keys
+}
+
+/// The tailoring `Collator.getInstance` picks for the locale, `None` for
+/// the root rules.
+pub(super) fn tailoring_for(language: &str, country: &str, variant: &str) -> Option<usize> {
+    let data = data();
+    candidate_keys(language, country, variant)
         .iter()
-        .find(|(name, _)| name == bundle)
-        .map(|(name, _)| name.as_str())
+        .find_map(|key| data.locales.get(key).copied())
+        .flatten()
 }
 
-/// `DEFAULTRULES + tailoring` of a bundle.
-pub(crate) fn full_rules(bundle: &str) -> Vec<u16> {
-    let mut rules = rules_of(ROOT).unwrap_or_default().to_vec();
-    if bundle != ROOT {
-        rules.extend_from_slice(rules_of(bundle).unwrap_or_default());
-    }
-    rules
-}
-
-/// The tables of one bundle, built once.
-fn tables_of(bundle: &'static str) -> Result<Arc<Tables>, JavaException> {
-    static CACHE: OnceLock<Mutex<HashMap<&'static str, Arc<Tables>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(tables) = cache
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(bundle)
-    {
-        return Ok(Arc::clone(tables));
-    }
-    let tables = match build(&full_rules(bundle)) {
-        Ok(tables) => tables,
-        Err(error) if error.class_name == "java.text.ParseException" => build(&full_rules(ROOT))?,
-        Err(error) => return Err(error),
-    };
-    let tables = Arc::new(tables);
-    cache
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(bundle, Arc::clone(&tables));
-    Ok(tables)
-}
-
-/// `Collator.getInstance(new Locale(language, country, variant))`.
-pub(crate) fn collator_for(
+/// `Collator.getInstance(new Locale(language, country, variant))`: tertiary
+/// strength, no decomposition.
+pub(super) fn collator_for(
     language: &str,
     country: &str,
     variant: &str,
 ) -> Result<Collator, JavaException> {
-    let bundle = resolve(language, country, variant);
-    Ok(Collator::from_tables(
-        tables_of(bundle)?,
-        Decomposition::None,
-    ))
+    collator_of(tailoring_for(language, country, variant))
+}
+
+/// The locale collator over `tailoring`.
+pub(super) fn collator_of(tailoring: Option<usize>) -> Result<Collator, JavaException> {
+    Ok(Collator::from_table(table(tailoring)?, Decomposition::None))
+}
+
+/// Whether a locale (by its `toString()`) is available.
+#[cfg(test)]
+pub(super) fn is_available(key: &str) -> bool {
+    data().locales.contains_key(key)
+}
+
+/// The tailoring of an available locale, by its `toString()` (`None` for
+/// the root rules or an unavailable locale).
+#[cfg(test)]
+pub(super) fn tailoring_of_available(key: &str) -> Option<usize> {
+    data().locales.get(key).copied().flatten()
+}
+
+/// `getRules()` of the collator over `tailoring`.
+#[cfg(test)]
+pub(super) fn rules_of(tailoring: Option<usize>) -> Vec<u16> {
+    let data = data();
+    let mut rules = data.root.clone();
+    if let Some(index) = tailoring {
+        rules.extend_from_slice(&data.tailorings[index]);
+    }
+    rules
 }

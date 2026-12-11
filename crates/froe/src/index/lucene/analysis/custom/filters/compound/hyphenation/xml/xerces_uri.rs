@@ -98,7 +98,7 @@ fn all_valid(chars: &[char], valid: fn(char) -> bool) -> bool {
 /// a failure, or -1, is the `-2` Xerces stores.
 fn parse_port(text: &str) -> i64 {
     let units: Vec<u16> = text.encode_utf16().collect();
-    match super::url::parse_int(&units, 10) {
+    match crate::java::net::parse_int(&units) {
         Ok(-1) | Err(_) => -2,
         Ok(port) => i64::from(port),
     }

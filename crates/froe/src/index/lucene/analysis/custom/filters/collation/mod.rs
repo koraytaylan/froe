@@ -1,17 +1,16 @@
 //! `org.apache.lucene.collation`: `CollationKeyFilterFactory` and
-//! `CollationKeyFilter`, over a port of the JDK 21 `java.text.RuleBasedCollator`
-//! the filter calls (`docs/analysis/lucene-collation.md`).
+//! `CollationKeyFilter`, over a clean-room `java.text.RuleBasedCollator`
+//! (`docs/clean-room/spec-java-collator.md`).
 //!
 //! The filter replaces each term with `IndexableBinaryStringTools`'s encoding
 //! of `collator.getCollationKey(term).toByteArray()`.
 
 mod collator;
 mod decomposition;
-mod elements;
 mod locales;
-mod pattern;
-mod quotation;
-mod tables;
+mod prenormalize;
+mod rules;
+mod table;
 
 #[cfg(test)]
 mod tests;
@@ -24,13 +23,13 @@ use super::super::stream::{Attributes, TokenStream, delegate_to_input};
 use super::super::version::Version;
 use collator::Collator;
 use decomposition::Decomposition;
-use pattern::{IDENTICAL, PRIMARY, SECONDARY, TERTIARY};
+use rules::{IDENTICAL, PRIMARY, SECONDARY, TERTIARY};
 
 /// `Collator.getInstance().getCollationKey(text).toByteArray()` in the
 /// image's default locale, `en_US`: what `FileURLConnection` sorts a
 /// directory's listing by.
 pub(crate) fn default_locale_key(text: &[u16]) -> Result<Vec<u8>, JavaException> {
-    locales::collator_for("en", "US", "")?.key_bytes(text)
+    Ok(locales::collator_for("en", "US", "")?.key_bytes(text))
 }
 
 /// `CollationKeyFilter`.
@@ -46,7 +45,7 @@ impl TokenStream for CollationKeyFilter {
         if !self.input.increment_token(attributes)? {
             return Ok(false);
         }
-        let key = self.collator.key_bytes(&attributes.term)?;
+        let key = self.collator.key_bytes(&attributes.term);
         *attributes.term = encode(&key);
         Ok(true)
     }

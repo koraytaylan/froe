@@ -74,4 +74,4 @@ logging every `read`/`ready()` call; `buffered-reader.tsv.gz` and
 
 | Spec statement | Probe and case id | Observed behaviour | Spec amended |
 |---|---|---|---|
-| §2.5.3: "while fewer than `len` units were delivered and the underlying reader is `ready()`, it repeats" | `BufferedReaderProbe`, `buffered-reader-fuzz-seed-20261212.tsv.gz` `fuzz/0`, `fuzz/41`; `buffered-reader.tsv.gz` `pick/360` | A step that delivers 0 units (the reader below answering 0 to a direct read) ends the loop at once, without a `ready()` call; a first step of 0 returns 0. | No (for the analyst). The implementation follows the probe. |
+| §2.5.3: "while fewer than `len` units were delivered and the underlying reader is `ready()`, it repeats" | `BufferedReaderProbe`, `buffered-reader-fuzz-seed-20261212.tsv.gz` `fuzz/0`, `fuzz/41`; `buffered-reader.tsv.gz` `pick/360` | A step that delivers 0 units (the reader below answering 0 to a direct read) ends the loop at once, without a `ready()` call; a first step of 0 returns 0. | Yes: §2.5.3 amended by the dirty-room analyst, 2026-12-10, with the other follow-up points in §2.5. |
