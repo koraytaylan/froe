@@ -29,6 +29,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - `GenericJavaHashMap`/`Set`, `JavaLinkedHashSet` and `JavaListValuedHashMap` landed, probe-proved for Comparable and non-Comparable keys.
     - **Decision (thread-race policy, applied to identity hashes):** non-Comparable keys that tie in a tree slot are ordered by the JVM's identity hashes in Oak, which vary from run to run, so any relative order is a real Oak outcome. froe produces its one fixed order and does not refuse. The case is reachable only when nine or more keys share a slot of a table of 64 or more slots, and some share a hashCode. The sites are 1306, 1319, 1320 and the union/`IN` code; each documents this at its site.
     - 1318 confirms which commons-collections version the image bundles; `ArrayListValuedHashMap` was ported from master.
+  - **From 1303 (`a73f76b0`):**
+    - The planner helpers have landed: `are_all_descendants_included`, the value-pattern query reads, `longest_prefix`/`prefix_for_like` over UTF-16 units, `estimated_node_count_as_oak`, `PlannerPropertyFields` and `planner_definition_entries`.
+    - `longest_prefix` takes neutral restriction types; 1336 adapts 1306's `PropertyRestriction` to them.
+    - **For 1336:**
+      - check `ValuePattern::compile_error()` where Oak builds `PropertyIndexPlan`;
+      - reproduce Oak's lazy NullPointerException for a single non-STRING prefix value, if the planner can ever see one;
+      - `approximate_count_sync` and `combined_count` treat an unconvertible value as 0 or absent where Oak's `getValue(LONG)` throws, so the query path must throw as Oak does.
+    - **For 1337:** confirm that the node-type and reference planners enumerate `/oak:index` in raw stored order too.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
