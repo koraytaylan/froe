@@ -2966,6 +2966,24 @@ fieldNorm`, value `queryWeight * fieldWeight`; collapses to `fieldExpl` when
 order and wraps a `coord(i/n)` node only when the factor ≠ 1. Reproducing
 this column means porting every `explain` of every weight in the tree.
 
+`IndexSearcher.explain(query, doc)` builds a fresh normalized weight and
+picks the leaf with `ReaderUtil.subIndex`, the last leaf whose `docBase` is
+at most `doc`; nothing bounds `doc` above. Oak explains every hit of a batch
+before `convertToRow`, so a `HitQueue` sentinel (doc `Integer.MAX_VALUE`,
+§5.7.1) is explained too, against the last leaf with a local id past its
+`maxDoc`. Over several leaves no scorer reaches that id: term, phrase and
+constant-score weights answer their non-match texts, while match-all (which
+never consults its scorer) answers a match. Over **one** leaf the local id
+is the scorer's own `NO_MORE_DOCS`, so a fresh scorer advanced there reports
+it as reached: a term or phrase on a field without norms explains a match
+with frequency `0.0` (`termFreq=0.0`, `phraseFreq=0.0`), and one on a field
+with norms throws `ArrayIndexOutOfBoundsException: Index 2147483647 out of
+bounds for length <maxDoc>` from the uncompressed norms array; a constant
+score over a query or filter explains a match. Deleted documents are
+explained like live ones: postings skip them, match-all does not. Task 1349
+of plan 0013 confirmed all of this against the image
+(`lucene-explanation-vectors.tsv`).
+
 ---
 
 ### 5.9 Facets, excerpts, spellcheck, suggest — reader needs only
@@ -3767,7 +3785,11 @@ and property conditions of a native query are left to the query engine.
 `timeZone = TimeZone.getDefault()` are used when a range query's endpoints
 parse as dates (`getRangeQuery` → `DateFormat.getDateInstance(SHORT, locale)`).
 froe cannot know the image JVM's default locale/time zone from the store;
-treat the image's values (to be recorded by an interop probe) as constants.
+it treats the image's values as constants: `Locale.getDefault()` is `en_US`
+and `TimeZone.getDefault()` is `Etc/UTC` (offset 0, no daylight saving),
+probed in the pinned image as the `sling` user, with its `LANG`/`LC_ALL=
+en_US.UTF-8`, unset `TZ` and `/etc/timezone` of `Etc/UTC` (task 1349 of
+plan 0013; `lucene-explanation-vectors.tsv` records them in its header).
 
 ### 6.8 `oak:scoreExplanation`
 
@@ -3856,7 +3878,7 @@ assumption froe makes and how the interop suite pins it:
 | Feature toggle `FT_OAK-10532` (improved IS NULL cost) | §3.4 | disabled (registered with `new AtomicBoolean()`) | `estimatedEntries` of an `IS NULL` query in EXPLAIN |
 | System properties (`oak.fulltext.useActualEntryCount`, `oak.fulltext.defaultPropertyWeight`, `oak.lucene.*`, `oak.traversing.warning`) | §3, §6 | the defaults in the code | record the image's JVM arguments once |
 | Query limits (`limitReads`, `limitInMemory`, strict path restriction) | §2, §3.7.2 | `QueryEngineSettings` defaults | engine specification pins the image's OSGi values |
-| JVM default locale (lower-casing of wildcard/fuzzy/range terms; native-query date parsing) and time zone | §4, §6.7 | a non-Turkish locale, the image's zone | record `user.language`/`user.timezone` once |
+| JVM default locale (lower-casing of wildcard/fuzzy/range terms; native-query date parsing) and time zone | §4, §6.7 | `en_US` and `Etc/UTC`, the image's (probed, task 1349 of plan 0013) | recorded in the header of `lucene-explanation-vectors.tsv` |
 | `Math.log` (idf) and `Math.pow` (counter cost) results on the image's JVM | §5.4.2, §2.3.3 | the correctly rounded results | idf and cost test cases in §8 |
 | A registered `FulltextQueryTermsProvider` / `IndexAugmentorFactory` | §4 | none in the stock image | EXPLAIN `luceneQuery` of a full-text query |
 | JDK sentence `BreakIterator` rules (postings highlighter) | §6.2 | a port of the JDK 21 rules | excerpt test cases |
@@ -4259,8 +4281,8 @@ validation, `isNot` and the EXPLAIN text) and `Query::to_string` with Java
 come from the JVM and not from the store: `Locale.getDefault()` (lower-casing
 of wildcard/fuzzy/range terms, §4.5.6 step 8) and the set of bound
 `FulltextQueryTermsProvider` services (§4.5.1); froe should fix both to the
-pinned image's observed values (expected: a non-Turkish default locale, no
-providers) and record the assumption.
+pinned image's observed values (the default locale is `en_US`, probed by
+task 1349 of plan 0013; no providers) and record the assumption.
 
 ### 9.3 Auxiliary features
 

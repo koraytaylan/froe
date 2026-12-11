@@ -268,7 +268,13 @@ it is **restarted on the store** with its defaults (QE §13, QI §7, QL §16):
   `/oak:index/queryValidator` once, when the repository starts.
 * **The image's default locale and time zone.** They affect lower-casing
   (`LOWER`, `UPPER`, wildcard, fuzzy and range terms) and the parsing of
-  dates in native queries. The image runs a non-Turkish locale.
+  dates in native queries. froe assumes what the pinned image's JVM
+  reports: locale **`en_US`** (`user.language=en`, `user.country=US`, from
+  the image's `LANG`/`LC_ALL=en_US.UTF-8`) and time zone **`Etc/UTC`**
+  (offset 0, no daylight saving, from `/etc/timezone`; `TZ` is unset).
+  Neither the launch script nor any feature file overrides them. A JVM
+  started with another locale, a Turkish one above all, or another zone
+  can answer differently.
 * **The JDK's arithmetic and texts.** Java hash orders, `float` and `double`
   scoring, `Math.log` and `Math.pow`, and the JDK's exception texts are
   reproduced as the image's JDK produces them.

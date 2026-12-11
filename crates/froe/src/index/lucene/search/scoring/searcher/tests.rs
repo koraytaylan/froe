@@ -20,21 +20,21 @@ use crate::index::lucene::search::scoring::basic::tests::{
 use crate::index::lucene::search::scoring::multi_term::DEFAULT_MAX_CLAUSE_COUNT;
 use crate::index::lucene::search::text::query_text::query_to_string;
 
-fn term(field: &str, text: &str) -> Term {
+pub(super) fn term(field: &str, text: &str) -> Term {
     Term {
         field: field.to_owned(),
         bytes: text.as_bytes().to_vec(),
     }
 }
 
-fn text(word: &str, boost: f32) -> Query {
+pub(super) fn text(word: &str, boost: f32) -> Query {
     Query::Term {
         term: term(":fulltext", word),
         boost,
     }
 }
 
-fn phrase(slop: i32, words: &[&str]) -> Query {
+pub(super) fn phrase(slop: i32, words: &[&str]) -> Query {
     Query::Phrase {
         terms: words.iter().map(|word| term(":fulltext", word)).collect(),
         positions: (0..words.len() as i32).collect(),
@@ -57,12 +57,17 @@ fn multi_phrase(arrays: &[&[&str]]) -> Query {
 }
 
 /// A clause: a word is a `:fulltext` term query.
-enum Clause {
+pub(super) enum Clause {
     Word(&'static str),
     Query(Query),
 }
 
-fn boolean(disable_coord: bool, msm: i32, boost: f32, clauses: Vec<(Occur, Clause)>) -> Query {
+pub(super) fn boolean(
+    disable_coord: bool,
+    msm: i32,
+    boost: f32,
+    clauses: Vec<(Occur, Clause)>,
+) -> Query {
     Query::Boolean {
         clauses: clauses
             .into_iter()
@@ -80,7 +85,7 @@ fn boolean(disable_coord: bool, msm: i32, boost: f32, clauses: Vec<(Occur, Claus
     }
 }
 
-fn prefix(text: &str) -> Query {
+pub(super) fn prefix(text: &str) -> Query {
     Query::Prefix {
         prefix: term(":fulltext", text),
         boost: 1.0,
@@ -89,7 +94,7 @@ fn prefix(text: &str) -> Query {
 
 /// `SearchVectors.queries()`, in its order.
 #[expect(clippy::too_many_lines, reason = "the corpus, one query per entry")]
-fn queries() -> Vec<Query> {
+pub(super) fn queries() -> Vec<Query> {
     use Clause::{Query as Q, Word as W};
     use Occur::{Must, MustNot, Should};
     vec![
@@ -304,7 +309,7 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-fn unhex(text: &str) -> Vec<u8> {
+pub(super) fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())
         .step_by(2)
         .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hex"))
